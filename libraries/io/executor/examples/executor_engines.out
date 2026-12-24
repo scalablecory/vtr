@@ -1,0 +1,8 @@
+ 4 s: engine 3 shut down
+ 4 s: engine 1 shut down
+ 4 s: no launch: I/O failure
+14 s: engine 1 is fine
+14 s: engine 4 is fine
+14 s: engine 2 is fine
+14 s: engine 3 is fine
+14 s: ready

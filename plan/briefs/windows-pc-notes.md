@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Guides for ten of the core and I/O libraries** (`usage-core-3`, 12l batch 2), `executor`
+  and `simulation` among them. `async-io` has none yet, while its datagram socket is yours.
+  - **For your datagram socket:** a `receive_from` given an empty lease waits, and the next
+    datagram is then a success of size 0 and lost. Seen in the simulator; not tried on
+    `uring` or `iocp`. The concept in `concepts.hpp` does not say what an empty lease does.
+    Wanted: it answers `no_buffer_space` at once, with a case in the shared contract suite
+    (12m, under `simulation`).
+  - `core-cache` is gone: nothing used it, and it was no faster than the default pool (0040's
+    second amendment). `TSAN` in `tools/ci/run.py` (yours) still names its test; harmless.
+  - `parse::feeder` is new: it runs a kernel over a read buffer that is used again.
 - **Guides for seven of `hal/linux`** (`usage-linux`, 12l batch 13a), with no change of
   library code. `uring` has none yet, while its datagram path is yours: say in
   `plan/claims.md` when the PC can take it.

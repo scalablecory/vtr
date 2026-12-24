@@ -60,11 +60,10 @@ Claude's reading, the protocol both leads follow:
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also `xhci-defects`: headers and tests of `hal/xhci`, `hal/dwc2` and
   `libraries/platform/usb`, where after a failed device the next port's requests reach it.
-- **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
-  `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
-  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With
-  it: the removal of `libraries/core/core-cache` (`plan/upkeep.md`, WR-C6) and of its
-  mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
+- **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
+  and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
+  waits for ever without memory for its first task, a world that spins when nothing can
+  happen, timers held up by a task that yields.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,

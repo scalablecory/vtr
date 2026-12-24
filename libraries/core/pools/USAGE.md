@@ -228,8 +228,8 @@ object's constructor leaves out shows old bytes in the same way.
   `vtr panic: assertion failed: stats_.live_bytes == 0`. C++ destroys what was made last
   first, so make the pool before all that borrows from it, as in each program here.
 - **Two threads use one pool**, or a buffer is let go on another thread than it was
-  borrowed on. Nothing is locked, and nothing notices.
-  [`vtr::core-cache`](../core-cache/README.md) is made for that.
+  borrowed on. Nothing is locked, and nothing notices. Give each thread a pool of its own,
+  and send a buffer back to its thread through a ring of [`vtr::sync`](../sync/USAGE.md).
 - **The pool stays large after a burst.** A piece of memory goes back only when all its
   buffers have. After 1000 buffers of 2048 bytes, a quarter of them still out, one in each
   piece, the pool still held all of its memory.

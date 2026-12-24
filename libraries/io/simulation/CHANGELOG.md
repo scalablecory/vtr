@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, a guide with four programs that ctest runs; `simulation_example` is gone,
+  and `simulation_pizza` takes its place in the footprint gate.
+- Known hazards (README): `exec::run` over a world never returns when every task waits for
+  something that cannot happen.
+- Known hazards (README): A receive given an empty lease does not fail.
 - Added: `vtr/net/testing/stop_sweep.hpp`, sweeps that stop a protocol's `run`, or let
   something happen to it, at every moment of a scenario on `sim_network`. A timer that a
   stopped run leaves armed fails the sweep.

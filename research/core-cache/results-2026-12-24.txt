@@ -1,0 +1,11 @@
+handover.cpp, 2026-12-24 04:18, Ryzen 9 5950X, WSL2, GCC 14 -O2, two runs of nine rounds.
+Other work was running (one-minute load 9 on 32 hardware threads), so these compare the
+three with one another and are no measurement for a claim of their own.
+
+core-cache    33.9 to  36.5 ns a block
+default_pool  38.6 to  42.0 ns a block
+malloc        62.5 to  64.1 ns a block
+
+core-cache    33.4 to  36.3 ns a block
+default_pool  38.9 to  43.6 ns a block
+malloc        57.8 to  72.5 ns a block

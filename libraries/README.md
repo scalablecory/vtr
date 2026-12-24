@@ -14,7 +14,7 @@ what each library is for, how they depend on each other and what conventions the
 
 | Area | Libraries |
 |---|---|
-| [`core/`](core/README.md) | core, wide, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, core-cache, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
+| [`core/`](core/README.md) | core, wide, fmath, linalg, charconv, parse, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi |
 | [`io/`](io/README.md) | async-io, executor, simulation |
 | [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, mdns, uri, field-coding, qpack, http, http2, web, web-json, quic, http3, ntp, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
@@ -69,7 +69,6 @@ unavoidable.
 | `libraries/core/core` | `vtr::core` | `<vtr/core/...>` | `vtr` |
 | `libraries/core/coro` | `vtr::coro` | `<vtr/coro/...>` | `vtr` |
 | `libraries/core/pools` | `vtr::pools` | `<vtr/pools/...>` | `vtr` |
-| `libraries/core/core-cache` | `vtr::core-cache` | `<vtr/core-cache/...>` | `vtr::core_cache` |
 | `libraries/core/time` | `vtr::time` | `<vtr/time/...>` | `vtr::time` (clocks and durations; not the `time/` area) |
 | `hal/linux/allocators-hosted` | `vtr::allocators-hosted` | `<vtr/allocators_hosted/...>` | `vtr::alloc` |
 | `hal/linux/gheap-linux` | `vtr::gheap-linux` | `<vtr/gheap/linux.hpp>` | `vtr::gheap` |
@@ -91,7 +90,7 @@ A search for one of these finds unrelated things. Before naming a public type, r
 | Name | One | The other |
 |---|---|---|
 | `pool_stats` | `vtr::pool_stats`: buffer pools (`pools`) | `vtr::alloc::pool_stats`: allocator pools, other fields (`allocators`) |
-| "pool" | buffer pools (`pools`) | allocator pools (`allocators`), coroutine frame pools (`coro`), per-core caches (`core-cache`) |
+| "pool" | buffer pools (`pools`) | allocator pools (`allocators`), coroutine frame pools (`coro`) |
 | `address.hpp` | physical, bus and DMA addresses (`core`) | IP and MAC addresses (`async-io`) |
 | `empty()` | "holds no storage" on `vtr::lease` | "size 0" on a slice |
 | `secret` | `crypto::secret<N>`: copyable | `tls::secret<H>` (a `tls::secret_bytes`): move-only |

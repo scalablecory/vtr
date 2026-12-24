@@ -2,14 +2,17 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::fmath`, include `<vtr/fmath/...>`, namespace `vtr::fmath`.
+
 Freestanding double-precision math in `vtr/fmath/fmath.hpp` (`vtr/fmath/sqrt.hpp` alone
 has `sqrt`, `fabs`, `isnan`, `isinf` and `isfinite`), for estimators and statistics on
 targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`, the regularized
 incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`, `normal_quantile`,
-`chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision
-0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All
-      `constexpr`; no errno,
-no global state, no allocation; every iteration bounded; NaN outside each domain.
+`chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision 0033) `pow`, `cbrt`,
+`hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All `constexpr`; no
+errno, no global state, no allocation; every iteration bounded; NaN outside each domain,
+except that the chi-squared functions take a negative x as 0. [USAGE.md](USAGE.md) shows
+it in use.
 
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
 double, and `sqrt` against the hardware's correctly rounded square root; the same on
@@ -28,6 +31,7 @@ y = 0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.47, `log1p` 1.5
 | `log` | within 0.52 ulp of the exact value over all positive doubles (the double-double logarithm rounded once; against mpmath on 1066 arguments, `log_reference.inc`, 600 of them in [0.5, 1/sqrt 2) where the double-only form reached 1.21 ulp, review NM-6: worst 0.511 ulp) |
 | `lgamma` (x > 0) | 1e-14 relative or absolute; near its zeros at 1 and 2 accurate relative (series about 2 in zeta(k) - 1) |
 | `gamma_p`, `gamma_q` | each relative to itself, for any a > 0 (no iteration limit is reachable), against mpmath (`gamma_reference.inc`, a from 1e-300 to 1e15, reviews NM-4, NM-5 and M3T-10). For a >= 1 beyond \|x / a - 1\| = 1/2 (the exponent in double-double): within 8 eps (measured 5.88 on 49 rows; the double form was up to 2323 eps off). Elsewhere within c (1 + \|e\|) eps, e = a (log(x/a) - (x/a - 1)) the prefix's exponent (the result's own condition number in x, up to about 700 for a normal result): c = 8 for a < 1 (Q formed directly below x = a + 1; measured 6.1 on 151 rows, a down to 1e-300), 6 for a >= 100 within 1/2 (Temme's expansion; 4.0 on 123, a up to 1e15) and 5 for 1 <= a < 100 within 1/2 (3.53 on 28). In plain relative terms that is about 1.4e-15 where \|e\| is small and up to about 1e-12 for results near 1e-300 near the transition. At the review's worst arguments: Q(0.005, 1) 3.9e-16 (was 5.4e-13), P(1431, 1057) 6.7e-15 (was 1.7e-14), P(3000, 1450) and Q(5000, 8100) correctly rounded (were 8.2e-14 and 5.2e-13). For a subnormal a, P is 1 (to within 1e-305) and Q its small positive complement, accurate absolutely (subnormal) |
+| `normal_cdf` | not bounded by a test in ulps; the worst of 300,000 random arguments against glibc's `erfcl` was 64 ulp from -5 to 5 and 1,051 from -37 to -5 (2.4e-13 relative) |
 | `normal_quantile` | Phi(result) within (1 + z^2) 2e-15 relative of p, down to p = 1e-260 |
 | `chi2_quantile` | the CDF (or survival function, for p > 1/2) of the result within 1e-13 relative of p plus a few ulps of x, nu from 0.01 to 1e5; within 2e-9 of SciPy at p = 0.025, nu = 1e8 and 1e9 (review NM-4: 8.4e-6 off before); 0 when the quantile is below 2^-1073 |
 | `pow` | within 2 + \|y ln x\| / 16 ulp (2 ulp over transfer-curve exponents on (0, 1]), up to the overflow threshold (+-inf beyond it, never NaN); every C99 Annex F special case; `pow(x, 1)` is x |
@@ -73,16 +77,12 @@ from Machin's formula), then Taylor kernels on the double-double remainder; `ata
 reduction about 1/2, 1, 3/2 and infinity and an odd series. Series coefficients are
 constexpr tables, so no division runs per term.
 
-Example: `examples/confidence.cpp` (chi-squared confidence intervals of a measured
-deviation).
+Examples: `examples/fmath_first.cpp` (a dimmer's table, computed by the compiler),
+`examples/fmath_dice.cpp` (a chi-squared test), `examples/fmath_poll.cpp` (Wilson's
+interval of a share).
 
-Untrusted input: none (numbers, not bytes)
-Footprint gate: `fmath_footprint`
-
-## Not supported
-Single precision, `tan`, `asin`, `acos`, the gamma function of negative
-arguments, the beta and t distributions (not needed yet), rounding modes other than
-round to nearest.
+Untrusted input: none (numbers, not bytes).
+Footprint gate: `fmath_footprint`.
 
 ## Ownership, cancellation, allocation
 Pure functions. No allocation.
@@ -92,7 +92,7 @@ Pure functions. No allocation.
   and RISC-V with double precision in hardware (`detail::sqrt_is_instruction`, from the
   compiler's own macros). In constant evaluation, with software doubles (Cortex-M33,
   RV32IMAC) and with GCC for anything but x86, whose builtin can be a call to libm, it is
-  an exact 128-bit integer root: about a hundred times the instructions (Performance).
+  an exact 128-bit integer root: about a hundred times the instructions (Benchmarks).
 - Iteration bounds: 1,000,000 for the incomplete gamma series and continued fraction, a
   guard that no argument reaches (they run only where about 90 terms or fewer are
   needed: a < 100, or x more than a / 2 from a; Temme's expansion is O(1) for any a; a
@@ -113,6 +113,11 @@ Pure functions. No allocation.
 - **Not a drop-in libm.** Names match the standard ones inside `vtr::fmath`; with `using`
   both in scope, calls are ambiguous (deliberately not resolved silently).
 
+## Not supported
+Single precision, `tan`, `asin`, `acos`, the gamma function of negative
+arguments, the beta and t distributions (not needed yet), rounding modes other than
+round to nearest.
+
 ## Verification
 `fmath_test` (also in `linux-fma`) checks the accuracy table above against long double
 references, closed forms and mpmath tables, over random arguments spanning each
@@ -129,7 +134,7 @@ exact squares and their neighbours, subnormals, every exponent), and the zeros,
 infinities, NaNs and negatives. `freestanding_link_probe` takes a square root in an image
 with no libm.
 
-## Performance
+## Benchmarks
 `benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2:
