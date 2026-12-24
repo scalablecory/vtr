@@ -30,6 +30,11 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`parse`: a kernel that looks more than two bytes ahead could panic where a peer cut its
+  bytes.** No kernel in the tree could: `http`'s, the only one, gave no panic and no other
+  result in 5 million cut heads, before and after. A seam run now ends as soon as it has
+  moved; `http`'s heads cost the same instructions within 0.01%. `seam_iterator::crossed` is
+  gone, and `kernel.hpp` states the two rules that a kernel keeps.
 - **`mdns` and `linklocal`: seven defects, and their guides.** What your paths meet:
   - `mdns::valid_hostname` takes letters, digits and inner hyphens only (RFC 1123 2.1).
     `linux_common.hpp` and `mdns_option.hpp` still name only the length when they refuse
