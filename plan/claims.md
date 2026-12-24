@@ -33,21 +33,29 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
-- **Linux lead, QUIC and HTTP/3 batch** (worker branch, 2026-12-23): `libraries/net/quic`,
-  `libraries/net/http3`, `libraries/net/qpack`, the datagram socket path ECN needs
-  (`libraries/io/async-io`'s datagram socket, `hal/linux` uring UDP, the netstack's IP
-  layer, the simulator's datagram), `tools/interop/`, `examples/hello-web/qns`, decision
-  0125; phase 11's QUIC, HTTP/3 and external-evidence items, WR-T7.
+- **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
+  4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
+  datagram socket path ECN needs (`libraries/io/async-io`'s datagram socket, `hal/linux`
+  uring UDP, the netstack's IP layer, the simulator's datagram), `tools/interop/`,
+  `examples/hello-web/qns`, decision 0125; phase 11's ECN and handshake-loss items and its
+  other open QUIC and HTTP/3 items.
+- **Linux lead, hello-web's dashboard batch** (2026-12-24, under M5's path): 12g's server
+  metrics panels, the UEFI display sink, the live log's line time, the event-log GIF.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-- **PC lead, 12l batch 1** (2026-12-23): guides, examples and READMEs of `libraries/core/`
-  `time`, `pools`, `arena`, and later corrections to those of the batch's other components.
+- **PC lead, 12l batch 1** (2026-12-23): only the measured table in `pools`' guide, and
+  corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12l batch 10, the buses** (2026-12-24): guides, examples and READMEs of
-  `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
+- **PC lead, `dhcp-defects`** (2026-12-24): `libraries/net/dhcp`'s headers, source and tests:
+  a pause after a refused request, and offers of addresses that no host may have; the same
+  of `libraries/net/dhcp6`. The web host uses both clients; their API does not change.
+- **PC lead, `bus-defects`** (2026-12-24): `hal/bcm2835`'s `bsc.hpp`, `hal/rp2350`'s
+  `i2c.hpp`, `hal/dwc2`, `libraries/platform/usb`'s `hid_keyboard.hpp`, with their tests,
+  guides and READMEs; the guides of `i2c` and `i2s`; the bus demos of
+  `platforms/aarch64-kernel`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
 - **PC lead, `core-defects`** (2026-12-24): headers, source and tests of

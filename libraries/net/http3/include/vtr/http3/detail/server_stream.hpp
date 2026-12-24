@@ -17,8 +17,8 @@ namespace vtr::http3 {
 // each piece is what server_connection::read_body moved from the stream into a buffer of
 // chunk_bytes in the request's arena (taken at the first read), borrowed until the next
 // read(); an empty piece means the body ended. The stream's credit grows only by what has
-// been read. An error ends the body for good, as server.hpp's "Bodies" says. No trailers
-// are given (HTTP/3's are dropped).
+// been read. An error ends the body for good, as server.hpp's "Bodies" says. The request's
+// trailers are given once the body has ended (trailers()).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 class server<Socket, Timers, Handler, Frames>::body_reader {
 public:
@@ -76,7 +76,12 @@ public:
   [[nodiscard]] bool done() const noexcept { return finished_; }
   // Body bytes taken by read() so far (the piece it last returned included).
   [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
-  [[nodiscard]] std::span<const http::field> trailers() const noexcept { return {}; }
+  // The request's trailer fields, in its arena: empty until the body has ended (done()),
+  // and when it had none.
+  [[nodiscard]] std::span<const http::field> trailers() const noexcept {
+    const http::request_head* head = finished_ ? r_->owner->h3.request_head(r_->stream) : nullptr;
+    return head != nullptr ? head->trailers() : std::span<const http::field>{};
+  }
   // The request's arena (as http::request::arena()): it lives, with the head, until the
   // request ends, unless taken.
   [[nodiscard]] alloc::arena& arena() const noexcept { return *arena_; }
@@ -133,18 +138,41 @@ private:
 // carries no content-length; one finished before anything was written declares 0. A
 // write returning false means the response failed (the stream reset, the heap refused, the
 // connection ended): stop writing. finish() is called for the handler if it returns
-// without. Not offered: trailers (add_trailer refuses each).
+// without. Trailers (add_trailer) go after the body, ending the stream.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 class server<Socket, Timers, Handler, Frames>::response_stream : public http::response_fields {
 public:
   static constexpr std::uint64_t unknown_length = server_connection::unknown_length;
   std::uint64_t content_length = unknown_length;
 
-  // HTTP/3 trailers are not sent: refused, so a handler written for every version sees it.
+  // Trailers held in the object itself: a fast-path size, not a limit (past it, all are in
+  // the response's response_more).
+  static constexpr unsigned inline_trailers = 4;
+
+  // A trailer field, sent after the body in a HEADERS frame of its own that ends the
+  // stream (RFC 9114 4.1), and dropped if the response has no content (HEAD, 1xx, 204,
+  // 304); refused as add_field refuses (and when the memory past inline_trailers refuses).
+  // Name and value are borrowed until finish() returns: a handler that does not call
+  // finish() must pass storage that outlives it (literals). No count limit: the section
+  // is bounded as a head is, by the heap.
   bool add_trailer(std::string_view name, std::string_view value) noexcept {
-    (void)name;
-    (void)value;
-    return false;
+    if (!valid_field(name, value) ||
+        http::detail::owned_by_connection(name, http::prepared_for::response, 0))
+      return false;
+    if (trailer_count_ < inline_trailers) [[likely]] {
+      trailers_[trailer_count_++] = {name, value};
+      return true;
+    }
+    if (!more_.add(http::response_more::list::trailers, {trailers_, trailer_count_}, {name, value}))
+      return false;
+    ++trailer_count_;
+    return true;
+  }
+  // The trailers added, in order.
+  [[nodiscard]] std::span<const http::field> trailers() const noexcept {
+    if (trailer_count_ <= inline_trailers) [[likely]]
+      return {trailers_, trailer_count_};
+    return more_.fields(http::response_more::list::trailers);
   }
   vtr::task<bool> write(std::string_view s) {
     co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
@@ -212,7 +240,7 @@ public:
 private:
   friend class server;
   response_stream(server& s, run& r, io::cancel_token stop) noexcept
-      : self_(&s), r_(&r), stop_(stop) {}
+      : http::response_fields(s.responses_, s.memory_), self_(&s), r_(&r), stop_(stop) {}
 
   bool fail() noexcept {
     failed_ = true;
@@ -248,13 +276,19 @@ private:
       content_length = written_;
     }
     finished_ = true;
+    const bool trailing = trailer_count_ != 0;
     if (!head_sent_) {
       head_sent_ = true;
       if (content_length == unknown_length)
         content_length = 0;
-      return self_->send_head(s, r_->stream, *this, prepared_, content_length, true) || fail();
+      if (!self_->send_head(s, r_->stream, *this, prepared_, content_length, !trailing))
+        return fail();
+      if (!trailing || s.h3.response_ended(r_->stream)) // no content: trailers dropped
+        return true;
     }
-    if (!s.h3.respond_data(r_->stream, {}, true))
+    const bool ended = trailing ? s.h3.respond_trailers(r_->stream, trailers())
+                                : s.h3.respond_data(r_->stream, {}, true);
+    if (!ended)
       return fail();
     self_->wake();
     return true;
@@ -264,6 +298,9 @@ private:
   run* r_; // valid while the task runs
   io::cancel_token stop_;
   std::uint64_t written_ = 0;
+  // The first trailers add_trailer took; past inline_trailers all are in more_.
+  http::field trailers_[inline_trailers]{};
+  std::uint32_t trailer_count_ = 0;
   bool head_sent_ = false;
   bool finished_ = false;
   bool failed_ = false;

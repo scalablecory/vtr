@@ -17,3 +17,6 @@ vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
 vtr_example(NAME http3_hello SOURCES examples/hello.cpp DEPS http3 RUN FOOTPRINT http3)
 vtr_fuzz(NAME http3_frame_fuzz SOURCES fuzz/http3_frame_fuzz.cpp DEPS http3
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# The server connection over quic's in-memory harness: what a client writes on its streams.
+vtr_fuzz(NAME http3_server_fuzz SOURCES fuzz/http3_server_fuzz.cpp DEPS http3 random
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/server_corpus)

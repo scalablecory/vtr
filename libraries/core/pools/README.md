@@ -1,24 +1,32 @@
 # pools
 
-Status: preview (0.4.0). Freestanding, header-only.
+Status: preview (0.4.0). Decision 0113 (items 7 and 9).
 
-- `vtr/pools/buffer_pool.hpp`: `buffer_pool` over caller memory (or `fixed_buffer_pool<Size,
-  Count>` with inline storage). `try_acquire(headroom)` returns a lease or an empty lease
-  when exhausted. Statistics: reserved, live, cached bytes, high water, failures.
-- `vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A = alloc::pages>`, a
-  `buffer_pool` that takes nothing until used, grows by slabs from an allocator of the
-  family and gives empty slabs back with one spare (decision 0113 item 7). Code that takes
-  `buffer_pool&` (the stack, the drivers, `alloc::arena_memory::pages`) takes it unchanged.
-  Its constructor is `constexpr`, so a pool with static storage needs no initializer;
-  `source()` reaches a stateful allocator (a twin makes one refuse).
-- `vtr/pools/object_pool.hpp`: `object_pool<T, A = alloc::pages>`, objects built in place
-  in the slots of a `paged_buffer_pool<A>` (no count: it grows by slabs and gives empty
-  ones back with one spare, decision 0113 item 9), each owned by a move-only `pool_ptr<T>`;
-  `acquire(args...)` gives an empty handle when `A` refuses.
-- Example: `examples/pools_example.cpp`.
+Names: target `vtr::pools`, include `<vtr/pools/...>`, namespace `vtr`.
 
-Untrusted input: none
-Footprint gate: `pools_footprint`
+Buffers and objects of one size, lent out and given back by themselves. A buffer is lent
+as a `lease` ([buffer](../buffer/README.md)), an object as a `pool_ptr`; "none left" is an
+empty one. Freestanding and header-only, for one core. [USAGE.md](USAGE.md) shows it in
+use.
+
+- `buffer_pool` over the caller's memory, or `fixed_buffer_pool<Size, Count>` with its
+  own. `try_acquire(headroom)` returns a lease, or an empty one when exhausted.
+- `paged_buffer_pool<A>`: a `buffer_pool` that takes nothing until used, grows by slabs
+  from an allocator and gives empty ones back but for one spare. Code that takes a
+  `buffer_pool&` (the stack, the drivers, an arena's memory) takes it unchanged.
+- `object_pool<T, A>`: objects built in place in the slots of a paged pool.
+- `constexpr` constructors, so that a pool with static storage needs no initializer.
+- Statistics: bytes reserved, live and cached, the high water, and refusals.
+
+API: `vtr/pools/buffer_pool.hpp`, `vtr/pools/paged_buffer_pool.hpp` (its `source()`
+reaches an allocator with state, which a test makes refuse), `vtr/pools/object_pool.hpp`.
+
+Examples: `examples/pools_example.cpp` (a pool that grows), `examples/pools_village.cpp`
+(a fixed number), `examples/pools_fireworks.cpp` (objects), `examples/pools_used.cpp` (old
+bytes in a buffer) and `examples/pools_post_test.cpp` (a test).
+
+Untrusted input: none.
+Footprint gate: `pools_footprint`.
 
 ## Files
 - `include/vtr/pools/buffer_pool.hpp`: `buffer_pool` (the acquire fast path, the release
@@ -28,8 +36,10 @@ Footprint gate: `pools_footprint`
 - `include/vtr/pools/detail/paged_buffer_pool_impl.hpp`: its members: growth, release,
   slabs and records taken and given back.
 - `include/vtr/pools/object_pool.hpp`: `object_pool<T, A>`, `pool_ptr<T>`.
+- `examples/post.hpp`: the mailbox that three of the examples share.
 
-## Ownership
+## Ownership, cancellation, allocation
+
 A lease or `pool_ptr` returns its slot on destruction. Releasing a buffer that is not
 leased, or a pointer the pool does not own, panics (checked ownership transitions). The
 pool must outlive every lease it issued (asserted on destruction).
@@ -39,11 +49,20 @@ that slab's buffers (a pointer that is not one of them panics) and the buffer's 
 (a second release panics). A paged pool's allocator outlives it; the pool's destructor
 gives every slab back.
 
-## Locality and concurrency
+### Errors
+
+The library throws nothing. Exhaustion is an empty lease or handle, counted in
+`stats().acquire_failures`. Releasing what was not leased, or destroying a pool with
+leases outstanding, panics. `object_pool::acquire` lets the constructor's exception
+through and gives the slot back first.
+
+### Concurrency
+
 Single core, no synchronization. Per-core caches with remote frees are a separate
 component, `core-cache` (`libraries/core/core-cache`).
 
-## Allocation
+### Allocation
+
 `buffer_pool` and `fixed_buffer_pool`: none after construction; capacity is fixed.
 Exhaustion is reported, never fatal.
 
@@ -56,19 +75,21 @@ nothing constructed; a constructor that throws gives its slot back first.
 and nothing else, sized to the stride (the buffer's size rounded to 64 bytes): a stride of
 at most `large_stride` (8 KiB) shares the smallest power-of-two run of pages that holds
 `slab_buffers` (4) of them, a page at least (`slab_count`: 32 buffers of 128 bytes in a
-page, 12 of 320 bytes, 4 of 2 KiB in 8 KiB, 4 of 4 KiB in 16 KiB, 4 of 8 KiB in 32 KiB).
-A larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB buffer costs
+page, 12 of 320 bytes, 4 of 2 KiB in 8 KiB, 4 of 4 KiB in 16 KiB, 4 of 8 KiB in 32 KiB). A
+larger buffer is a slab of its own, a run of exactly its stride (a 128 KiB buffer costs
 128 KiB of the page heap). Every slab's header (48 bytes on a 64-bit target) and its state
 bytes, one a buffer, are a record of `detail::slab_record_bytes` (112 on a 64-bit target)
 from `alloc::default_pool`, the program's bucketed pool, shared with everything else that
 allocates there; a record freed on another CPU goes back through that pool's cross-CPU
-inbox. An empty pool takes a slab on `try_acquire`; the default pool refusing the record or
-`A` refusing the run is an empty lease, counted in `acquire_failures` and
-`slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's other
-free buffers fill a slab; otherwise it is kept as the one spare, which a later release
-gives back under the same rule. An idle pool holds its current slab, at most that spare,
-and their records: a used pool of 128-byte buffers keeps a page, one of 2 KiB buffers
-8 KiB.
+inbox. An empty pool takes a slab on `try_acquire`; the default pool refusing the record
+or `A` refusing the run is an empty lease, counted in `acquire_failures` and
+`slab_stats::refusals`. A slab with no buffer leased goes back to `A` once the pool's
+other free buffers fill a slab; otherwise it is kept as the one spare, which a later
+release gives back under the same rule. An idle pool holds its current slab, at most that
+spare, and their records: a used pool of 128-byte buffers keeps a page, one of 2 KiB
+buffers 8 KiB.
+
+## Limits and frames
 
 Fixed limits: the count and buffer size given at construction (`fixed_buffer_pool<Size,
 Count>`); a paged pool and an object pool have no count, only their buffer size; blocks
@@ -76,6 +97,14 @@ aligned to 64 bytes, so an object pool refuses (at compile time) a type aligned 
 No coroutines, no frames.
 
 ## Known hazards
+
+- **A buffer comes back with its old bytes.** Nothing clears it, so `append` over bytes
+  that are then not written shows, or sends, what the last borrower wrote. A buffer that
+  nobody used yet starts with the free list's addresses.
+- **An object pool is slow in random order.** Where the object just given back is taken
+  again, it is two to five times as quick as `new`. Where many are alive and any of them
+  goes back, it takes up to twice as long as `new` for objects of up to 200 bytes, and up
+  to a third longer for 1500 ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is
@@ -83,9 +112,6 @@ No coroutines, no frames.
 - **A paged pool's count and owns.** Its `count()` changes as it grows and gives slabs
   back, and `owns()` through a `buffer_pool&` is false for its buffers
   (`paged_buffer_pool::owns` walks its slabs).
-
-Exhaustion is reported (an empty lease, a null pointer), and misuse panics: releasing what
-was not leased, or destroying a pool with leases outstanding.
 
 ## Not supported
 
@@ -96,25 +122,15 @@ was not leased, or destroying a pool with leases outstanding.
 
 ## Verification
 
-- `tests/pools_test.cpp` (12 cases): exhaustion, reuse and accounting; leases moving
-  without double release; double, foreign and misaligned releases panic.
-- `tests/pools_object_test.cpp` (8 cases): the object pool constant-initialized, built with
-  its arguments, growing past a slab and giving slabs back with one spare, slots aligned,
-  a refusing allocator (an empty handle, then served), handles destroying and moving, a
-  throwing constructor's slot given back, and a pool destroyed with objects live panics.
-- `tests/pools_paged_test.cpp` (25 cases): a pool with static storage constant-initialized;
-  growth past the first slab and give-back with one spare (a spare taken again as the
-  current slab, a spare the destructor gives back) over the hosted pages, a span provider
-  and a counting allocator; each stride's slab size, a run holding exactly its buffers, and
-  records that do not overlap; the web host's small pools used and emptied keep one slab;
-  large buffers as slabs of their own; a record given back on another thread; a refusing
-  allocator (slab, large run) and recovery; leases through `buffer_pool&` detached and
-  released as the arena does; double, foreign, misaligned and out-of-range releases panic.
-- Mutations: `tests/mutations.json`. One entry survives by design: a refused record (the
-  default pool refuses only when the page heap is out of pages, which no hosted test
-  arranges).
-- The web app's exhaustion test (`m1_sim_exhaustion`) empties pools under load and checks
-  recovery.
+[tests/README.md](tests/README.md) has the evidence, case by case.
+
+- `pools_test` (12 cases): exhaustion, reuse, accounting, and releases that panic.
+- `pools_object_test` (8 cases): growth, a refusing allocator, a throwing constructor.
+- `pools_paged_test` (25 cases): slab sizes, growth and give-back, refusals, releases that
+  panic.
+- The examples' output, compared line for line.
+- Mutations: `tests/mutations.json`, one of which survives by design.
+- `m1_sim_exhaustion` (the web app's twin) empties pools under load and checks recovery.
 
 ## Benchmarks
 

@@ -42,6 +42,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
+  # The board code of acpi's usage guide, booted: its example file itself.
+  vtr_uefi_image(NAME guides_demo SOURCES demo/guides_demo.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform/acpi/examples/acpi_image.cpp
+    DEPS x86_64-uefi)
+  vtr_qemu_test(NAME guides_qemu IMAGE guides_demo TIMEOUT 60
+    EXPECT "guides: acpi: [1-9][0-9]* processors" "guides demo ok")
   # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60

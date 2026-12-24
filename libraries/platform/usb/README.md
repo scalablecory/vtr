@@ -2,10 +2,13 @@
 
 Status: experimental (0.1.0). Decision 0070.
 
+Names: target `vtr::usb`, include `<vtr/usb/...>`, namespace `vtr::usb`.
+
 The portable half of a USB host: what a class driver and a host controller driver share,
 with no controller in it (DWC2 is `hal/dwc2`, xHCI `hal/xhci`). It is the core the
 Raspberry Pi compositions use to bring up a CDC-ECM network function, directly on a root
-port or behind a hub; it is not a device-side (gadget) stack.
+port or behind a hub; it is not a device-side (gadget) stack. [USAGE.md](USAGE.md) shows
+it in use.
 
 - Chapter 9 setup packets, request builders and descriptor parsers (device,
   configuration walk, interface, endpoint, strings, the MAC address string). Speeds low
@@ -54,8 +57,8 @@ port or behind a hub; it is not a device-side (gadget) stack.
   request refused for want of a resource (no_buffer_space) or canceled as "present",
   and asks again at the next check.
 
-Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`)
-Footprint gate: `usb_footprint`
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`).
+Footprint gate: `usb_footprint`.
 
 ## Files
 
@@ -337,7 +340,9 @@ loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model ass
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 (`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
-models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The cases
+models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The
+examples of the usage guide run as tests, and `kernel_guides_raspi3b_qemu`
+(`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`. The cases
 each test covers are in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json` and `tests/mass_storage_mutations.json`.
 

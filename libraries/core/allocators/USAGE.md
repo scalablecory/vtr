@@ -79,10 +79,11 @@ functions are static and the type holds nothing, so all sounds share one fast me
 the vectors stay as small as they were. An allocator that is an object works too, as in
 the test below; a container then takes `allocator_ref` of it, a pointer.
 
-`free_list_heap` turns any block of memory into a heap for one thread. It adds 32 bytes to
-each block and aligns to 16. Link `vtr::allocators`; a program that is not built with this
-repository's CMake also needs `vtr_allocators_hosted_pages`, which gets the pages from
-Linux.
+`free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
+each block and aligns to 16, and ends the program when the memory you give it is smaller
+than 64 bytes, counted between multiples of 16. Link `vtr::allocators`; a program that is
+not built with this repository's CMake also needs `vtr_allocators_hosted_pages`, which
+gets the pages from Linux.
 
 The standard has another way, `std::pmr`: a container there keeps a pointer to a
 `memory_resource`, and each call is a virtual one. Take that if the choice is made while
@@ -137,8 +138,9 @@ private:
 follow, and `destroy` undoes both. They and the concept `allocator` come with
 `<vtr/allocators/allocator.hpp>`. `create` returns `nullptr` when there is no memory, so
 the class can say no and stay as it was. It is `noexcept`: a constructor that throws ends
-the program. The playlist keeps a reference to its allocator, which must live longer. It
-can take its memory from the pool, or from the stack:
+the program. The playlist keeps a reference to its allocator, which must live longer, and
+so must the titles, which it does not copy. It can take its memory from the pool, or from
+the stack:
 
 <!-- example: examples/allocators_playlist.cpp#use -->
 ```cpp
@@ -240,6 +242,7 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `vtr::gheap` | the same, where a misused block must be noticed, or where there is no `malloc` |
 | `default_pool` | small blocks that come and go; also what coroutines use |
 | `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
+| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. When any of many goes next, it takes [up to twice as long as `new`](../pools/USAGE.md#lend-out-objects) for objects of up to 200 bytes |
 | `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
 | `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |
@@ -275,7 +278,9 @@ them has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6
   cannot take that for an answer, so `std_allocator` ends the program:
   `vtr panic: std_allocator: out of memory`. An allocator for containers should therefore
   have somewhere else to go, as `fast_first` has. `from_pmr` does not return `nullptr`
-  either: when its resource throws `std::bad_alloc`, the program ends.
+  either: when its resource throws `std::bad_alloc`, the program ends. So a stranger
+  who sends a length ends your program if you pass it to `resize` unchecked, where
+  `std::allocator` would throw.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<fast_first>);` checks

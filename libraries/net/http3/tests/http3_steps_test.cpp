@@ -224,3 +224,88 @@ TEST_CASE("http3 steps: release before the response's end resets with H3_REQUEST
   CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::request_cancelled));
   CHECK(fx.server->request_head(id) == nullptr);
 }
+
+TEST_CASE("http3 steps: trailers go as a HEADERS frame after the DATA, ending the stream") {
+  fixture fx;
+  REQUIRE(fx.start());
+  bool early = true, ended = false, after = true;
+  fx.handler = [&](stream_id id) {
+    const vtr::http::field trailers[] = {{"X-Checksum", "abc"},
+                                         {":status", "500"},
+                                         {"content-length", "9"},
+                                         {"connection", "close"}};
+    early = fx.server->respond_trailers(id, trailers); // no head yet
+    CHECK(fx.server->respond_head(id, 200, {}));
+    CHECK(fx.server->respond_data(id, text("body"), false));
+    ended = fx.server->respond_trailers(id, trailers);
+    CHECK(fx.server->response_ended(id));
+    after = fx.server->respond_data(id, text("late"), true);
+    fx.server->release(id);
+  };
+  const stream_id id = fx.get("/");
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK(!early);
+  CHECK(ended);
+  CHECK(!after);
+  auto r = fx.read_response(id);
+  CHECK_EQ(r.status, std::string("200"));
+  CHECK_EQ(r.body, std::string("body"));
+  CHECK_EQ(r.trailer_sections, 1u);
+  CHECK_EQ(r.trailers["x-checksum"], std::string("abc"));
+  CHECK_EQ(r.trailers.size(), 1u); // pseudo, framing and connection fields dropped
+  const auto frames = fx.frames(id);
+  REQUIRE(!frames.empty());
+  CHECK(frames.back().type == h3::frame_type::headers);
+  CHECK(fx.reset_code.count(id) == 0);
+}
+
+TEST_CASE("http3 steps: no trailers, or no content, end the stream without a HEADERS frame") {
+  fixture fx;
+  REQUIRE(fx.start());
+  fx.handler = [&](stream_id id) {
+    const vtr::http::field trailers[] = {{"x-t", "1"}};
+    const auto* head = fx.server->request_head(id);
+    if (head->target == "/none") {
+      CHECK(fx.server->respond_head(id, 200, {}));
+      CHECK(fx.server->respond_trailers(id, {}));
+    } else {
+      CHECK(fx.server->respond_head(id, 204, {}, 0, false)); // ends the stream
+      CHECK(!fx.server->respond_trailers(id, trailers));
+    }
+    fx.server->release(id);
+  };
+  const stream_id a = fx.get("/none");
+  const stream_id b = fx.get("/empty");
+  REQUIRE(fx.run([&] { return fx.fin[a] && fx.fin[b]; }));
+  CHECK_EQ(fx.read_response(a).trailer_sections, 0u);
+  CHECK_EQ(fx.read_response(b).trailer_sections, 0u);
+  CHECK_EQ(fx.read_response(b).status, std::string("204"));
+}
+
+TEST_CASE("http3 steps: trailers the heap refuses change nothing, and the next try goes") {
+  fixture fx;
+  switch_heap heap;
+  fx.memory.take = switch_take;
+  fx.memory.give = switch_give;
+  fx.memory.ctx = &heap;
+  fx.memory.keep_spare = false;
+  REQUIRE(fx.start());
+  bool refused = false, ended_refused = true;
+  fx.handler = [&](stream_id id) {
+    const vtr::http::field trailers[] = {{"x-checksum", "a-value-for-the-table"}};
+    CHECK(fx.server->respond_head(id, 200, {}));
+    heap.refusing = true;
+    refused = !fx.server->respond_trailers(id, trailers);
+    ended_refused = fx.server->response_ended(id);
+    heap.refusing = false;
+    CHECK(fx.server->respond_trailers(id, trailers));
+    fx.server->release(id);
+  };
+  const stream_id id = fx.get("/");
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK(refused);
+  CHECK(!ended_refused);
+  auto r = fx.read_response(id);
+  CHECK_EQ(r.trailers["x-checksum"], std::string("a-value-for-the-table"));
+  CHECK_EQ(r.trailer_sections, 1u);
+}

@@ -402,11 +402,11 @@ std::optional<pci::address> find_network_card(volatile std::uint32_t* window, un
 }
 ```
 
-The build compiles this for a 64-bit Arm without an operating system. Where the window is,
-the machine says: `acpi::tables::mcfg()` of the library `acpi` finds it on a PC, and the
-library `devicetree` on a board that has a tree. `ecam_access` wants the address at which
-bus 0 is or would be. If the buses do not start at 0, `enumerate` finds nothing, because
-it begins at bus 0; `assign` begins where you say.
+A test boots this in a 64-bit Arm image on QEMU, and it finds the card there. Where the
+window is, the machine says: `acpi::tables::mcfg()` of the library `acpi` finds it on a
+PC, and the library `devicetree` on a board that has a tree. `ecam_access` wants the
+address at which bus 0 is or would be. If the buses do not start at 0, `enumerate` finds
+nothing, because it begins at bus 0; `assign` begins where you say.
 
 ## When it goes wrong
 

@@ -59,9 +59,14 @@ Since a596484f9:
     not cached; a TCP retry needs one buffer, not two.
   - Filed in 11d: a hundred lookups of one name are a hundred queries, which makes forging an
     answer easier.
-- **The guides of `sync`, `log`, `telemetry` and `random`,** and `buffer`'s rewritten. A
-  sceptical reader tried to break them in two rounds, and found defects in the libraries
-  that are open under batch 1 in 12m. The batch's gate runs when it closes.
+- **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
+  `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
+  which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
+  transfer that a late `poll()` split; `hid::keyboard` remembers a key over an unplug.
+- **The guides of the core** (12l batch 1), all twelve. Sceptical readers tried to break
+  them, and found defects in the libraries that are open under batch 1 in 12m.
+  - One to know when you write a timeout: `time::seconds(0.5)` is 0, without a warning from
+    GCC. Write `milliseconds(500)`.
   - One that a user can meet unseen: one key used for a `random::generator` and for
     `siphash24` gives away the generator's numbers. The PC's lead looked through the tree:
     netstack derives a key for each purpose, and no other library uses one key in two ways.
@@ -80,6 +85,13 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   claim, so the PC has not touched either. `pool-release` comes next and adds about 2 KB, so
   measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
   that itself after its merges? Answer here.
+
+- **For the files that you keep under `.claude/`,** from the self-review of 12l's batch 1:
+  - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
+    tool drops it; that joined words in CMake lines more than once.
+  - The `measure` skill: before a comparison is reported, say what each side does to the
+    bytes. A pool that zeroed its objects was compared with a heap that did not, and the
+    finding turned round when both did the same.
 
 ## Known gaps
 

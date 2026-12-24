@@ -221,7 +221,7 @@ parts of the same area, each closed as a batch.
         the batch's notes entry records it, and the lead checks that when a batch closes.
   - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
         whether its test starts one from WSL.
-- [ ] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
+- [x] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
       `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
         `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
@@ -269,7 +269,8 @@ parts of the same area, each closed as a batch.
         gone: a limit belongs to the work let in (`INTENT.md`, "Limits"). A fresh agent
         wrote an address book from `gheap`'s new guide, with a bug on request: it
         compiled, ran right and was caught the first time.
-  - [ ] The other two, `throw-trace` and `dns`, are not written.
+  - [x] The third, `dns`, landed with batch 5's work (2026-12-24). The fourth,
+        `throw-trace`, is batch 2's first guide (step 1).
   - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of
         the last three sounds from the guide: it compiled and ran right the first time,
         and the header names, the codes that go with each kind and an object in two lists
@@ -315,6 +316,25 @@ parts of the same area, each closed as a batch.
         nobody can forge, a source that fails) from the guide; it guessed one header's
         name wrong, which the guide now gives, and missed that a key must be kept for the
         codes to outlive the program. Found: `between` is wrong for wide ranges (12m).
+  - [x] `time`: an informed demo. A fresh agent wrote four chess clocks from the guide; it
+        compiled at the third try, because the guide named no header, which it does now.
+        Programs written to break the guide found that a copied timer node counts as being
+        in the list (12m).
+  - [x] `arena`: an informed demo. A fresh agent counted the words of a text in one arena:
+        it compiled and ran right the first time, and `allocate`, `extend` and `held()`
+        are now explained. Corrected: `test_memory` does not overwrite a room of the
+        caller's own; two arenas on one memory are only wrong on two threads; the guide's
+        first `read_line` took an empty line for an error.
+  - [x] `pools`: an informed demo. A fresh agent wrote a mixer that sends sound to several
+        listeners from both kinds of pool; it compiled at the third try, because the guide
+        did not name `fixed_buffer_pool`'s header, which it does now, with a packet that
+        gets its address in front. Found: `object_pool` is slower than `new` in random
+        order (12m); a first measurement said "always", because it zeroed the pool's large
+        objects and not the heap's. A fixed object pool is no wish: decision 0113 item 9
+        removed it.
+  - [x] The second reader's second round: `buffer`'s line reader broke twice and is now a
+        photo (the line reader is a wish in 12m); `random` says that a key has one use;
+        `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
@@ -398,8 +418,36 @@ parts of the same area, each closed as a batch.
   - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock
         rate behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for
         an absent vendor or before the devices behind a switch are ready.
-- [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+- [x] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
+  - [x] Grades: all eight are informed demos, each with a 12m item. What they share is one
+        item: every program writes the loop that drives its bus.
+  - [x] Boards: the programs of `i2c`, `spi`, `gpio` and `usb` for a Raspberry Pi 3 are
+        booted on QEMU's model of it (`kernel_guides_raspi3b_qemu`), and each guide says
+        what that did not show. Those of `pwm` and `i2s` are only compiled, because QEMU
+        models neither. `adc` has no board program. Batch 9's boot programs are booted
+        now too (`kernel_guides_virt_qemu`, and `acpi`'s on UEFI). Nothing has run on a
+        real board.
+  - [x] Claude's choice: every board program is for the Raspberry Pi 3, which QEMU can
+        boot. The alternative was the RP2350, which QEMU does not model.
+  - [x] Claude's choice: `usb` reads a stick's first block and sends the reader to `fat`
+        and `exfat` for files. The alternative, a file read from a stick, needs two more
+        libraries on the page.
+  - [x] Sceptical readers read every guide. What they found was mostly in the examples:
+        a button's bounce of more than 20 ms counted twice, a tone and a meter for one
+        format only, buffers that ended before the controller, a USB device that hangs
+        reported as canceled; and in the texts, wiring, voltages and the loss of data on a
+        stick. Corrected. Programs written to break them tried the new button, tone and
+        USB timeout, not the meter.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide but `serial-bus`'s.
+        All seven compiled the first time and gave the right answers. It could not find
+        how a simulated bus shares an executor's loop, and without that a program hangs;
+        `adc` has a program for it now, which the others point to.
+  - [x] Intent review: "serves", no findings. As it proposed, `adc` says at the start that
+        its only driver has never run on a board.
+  - [x] Defects found, open in 12m: the Pi's I2C controller reports success when it lost a
+        repeated start; `usb`'s keyboard remembers a held key over a replug; and two
+        suspicions to check.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
