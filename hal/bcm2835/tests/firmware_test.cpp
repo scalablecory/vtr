@@ -2,13 +2,12 @@
 // (firmware_model.hpp) through the mailbox model: board serial and OTP, clocks and power
 // domains the firmware owns, temperature and throttling, and the framebuffer; every answer
 // the model can give that the driver must refuse.
-#include "firmware_model.hpp"
-#include "models.hpp"
-
 #include <utility>
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/bcm2835/framebuffer.hpp>
 #include <vtr/bcm2835/revision.hpp>
+#include <vtr/bcm2835/testing/firmware_model.hpp>
+#include <vtr/bcm2835/testing/models.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

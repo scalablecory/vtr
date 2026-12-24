@@ -1,8 +1,8 @@
 // The 64-bit timer and the GPIO driver against their register models (tests/models.hpp).
-#include "gpio_bus.hpp"
-#include "models.hpp"
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/testing/gpio_bus.hpp>
+#include <vtr/rp2350/testing/models.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/testing/testing.hpp>
 

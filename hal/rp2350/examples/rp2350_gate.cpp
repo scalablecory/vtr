@@ -1,11 +1,11 @@
 // A garden gate's servo motor, by a PIO program that goes on by itself: it repeats the last
 // pulse until your program sends another width. On a PC, with a model of the chip's PIO.
-#include "../tests/pio_model.hpp" // the model: only this file needs it
 #include <cstddef>
 #include <cstdio>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_asm.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
+#include <vtr/rp2350/testing/pio_model.hpp> // the model: only this file needs it
 
 // guide: program
 namespace pio = vtr::rp2350::pio;

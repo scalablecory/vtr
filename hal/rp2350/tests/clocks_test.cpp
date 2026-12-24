@@ -3,8 +3,8 @@
 // in both directions, and each failure (no clock on XIN, a PLL that never locks, a mux
 // that never switches, a plan outside the limits). Every test checks that the model saw
 // no glitch and no register fault.
-#include "clocks_model.hpp"
 #include <vtr/rp2350/clocks.hpp>
+#include <vtr/rp2350/testing/clocks_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;

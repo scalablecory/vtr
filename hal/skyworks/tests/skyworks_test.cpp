@@ -1,12 +1,12 @@
 // The Si534x driver against the Si5340 register model (tests/si5340_model.hpp) at 0x74,
 // as on the HAT: bring-up in the device's order, the register list in pages and bursts,
 // and phase-continuous frequency steps through N0's numerator.
-#include "si5340_model.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/skyworks/si534x.hpp>
+#include <vtr/skyworks/testing/si5340_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

@@ -1,11 +1,11 @@
 // The HAT's ensemble synthesizer on a simulated I2C bus: an Si5340 brought up in the order
 // the reference manual gives, its outputs enabled, then steered: +5e-8 for 2 s moves the
 // 10 MHz output's phase by 100 ns (one cycle), continuously.
-#include "../tests/si5340_model.hpp"
 #include <array>
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/skyworks/si534x.hpp>
+#include <vtr/skyworks/testing/si5340_model.hpp>
 
 namespace sb = vtr::serial_bus;
 namespace s = vtr::skyworks::si534x;

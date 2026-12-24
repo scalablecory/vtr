@@ -1,10 +1,10 @@
 // The I2C master against the DW_apb_i2c model (tests/i2c_model.hpp): the HAT's three
 // TMP117s (0x48 to 0x4a) and the Si5340 (0x74) on I2C1.
-#include "i2c_model.hpp"
 #include <array>
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/testing/i2c_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;

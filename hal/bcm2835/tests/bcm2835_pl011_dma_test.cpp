@@ -4,7 +4,6 @@
 // contract, polled only when a line fires, on a kick or at next_due(). Then what the contract
 // does not reach: the quiet line that is not polled, errors in their place, a ring that
 // filled, what each stop leaves behind, and memory the engine may still write.
-#include "dma_model.hpp"
 #include "thrown_by.hpp"
 
 #include <concepts>
@@ -14,6 +13,7 @@
 #include <string>
 #include <vtr/arm/testing/pl011_model.hpp>
 #include <vtr/bcm2835/pl011_dma.hpp>
+#include <vtr/bcm2835/testing/dma_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/stream_contract.hpp>

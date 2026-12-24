@@ -2,10 +2,9 @@
 // generators (clock_models.hpp, QEMU raspi3b's reset values), the manual's rules for
 // changing a generator, the temperature sensor's start-up and bounded wait, and the board
 // revision code decoded and checked against a composition.
-#include "clock_models.hpp"
-
 #include <vtr/bcm2835/cprman.hpp>
 #include <vtr/bcm2835/revision.hpp>
+#include <vtr/bcm2835/testing/clock_models.hpp>
 #include <vtr/bcm2835/thermal.hpp>
 #include <vtr/testing/testing.hpp>
 

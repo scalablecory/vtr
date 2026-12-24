@@ -1,7 +1,7 @@
 // Says in words why a TMP117 gives no temperature, and tries each fault on the model.
-#include "../tests/tmp117_model.hpp"
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp>
 #include <vtr/ti/tmp117.hpp>
 
 using vtr::serial_bus::device_error;

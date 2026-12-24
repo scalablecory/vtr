@@ -1,13 +1,13 @@
-// The DAC8830 and TMP117 drivers against their register models (tests/dac8830_model.hpp,
-// tests/tmp117_model.hpp), on the simulated buses, with the HAT's wiring: two DACs on one
+// The DAC8830 and TMP117 drivers against their register models (testing/dac8830_model.hpp,
+// testing/tmp117_model.hpp), on the simulated buses, with the HAT's wiring: two DACs on one
 // SPI bus (coarse and fine), three sensors at 0x48, 0x49 and 0x4A on one I2C bus.
-#include "dac8830_model.hpp"
-#include "tmp117_model.hpp"
 #include <array>
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/ti/dac8830.hpp>
+#include <vtr/ti/testing/dac8830_model.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp>
 #include <vtr/ti/tmp117.hpp>
 
 using namespace vtr;

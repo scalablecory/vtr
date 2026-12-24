@@ -4,13 +4,13 @@
 // whatever the phase; the active time never past the period; a disabled channel's level
 // whatever a stopped channel would put out; a polarity change through the inactive level;
 // writes spaced and repeated on BERR, and given up; who owns the clock.
-#include "bus_drive.hpp"
-#include "pwm_model.hpp"
-#include "routed_bus.hpp"
 #include "thrown_by.hpp"
 
 #include <cstdio>
 #include <vtr/bcm2835/pwm.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
+#include <vtr/bcm2835/testing/pwm_model.hpp>
+#include <vtr/bcm2835/testing/routed_bus.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pwm/testing/contract.hpp>
 #include <vtr/testing/testing.hpp>

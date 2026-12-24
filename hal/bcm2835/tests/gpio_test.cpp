@@ -3,10 +3,9 @@
 // level written before its function, claims and give-back, GPFSEL fields, GPPUD's
 // sequence, the pad groups, how a status bit becomes an edge kind, stray status bits, and
 // the cost of the bank without edges.
-#include "gpio_model.hpp"
-
 #include <cstdio>
 #include <vtr/bcm2835/gpio.hpp>
+#include <vtr/bcm2835/testing/gpio_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/gpio/testing/contract.hpp>
 #include <vtr/testing/testing.hpp>

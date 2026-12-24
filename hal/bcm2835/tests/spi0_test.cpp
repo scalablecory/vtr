@@ -4,11 +4,10 @@
 // longer than the FIFO with the in-flight cap, the idle time between transactions, the
 // setup and hold the block can give, a stall, a stray byte, the queue and abandoned
 // transfers.
-#include "bus_drive.hpp"
-#include "spi0_model.hpp"
-
 #include <cstdio>
 #include <vtr/bcm2835/spi0.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
+#include <vtr/bcm2835/testing/spi0_model.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/spi/testing/contract.hpp>
 #include <vtr/testing/testing.hpp>

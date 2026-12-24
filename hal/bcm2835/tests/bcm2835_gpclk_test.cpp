@@ -2,12 +2,12 @@
 // (gpio_model.hpp): the pin carries the clock only while the generator runs, the manual's
 // limits on what a pin may carry, who owns the generator and the pin and until when, and a
 // generator that does not stop or does not run. Also the library's error codes.
-#include "clock_models.hpp"
-#include "gpio_model.hpp"
 #include "thrown_by.hpp"
 
 #include <string_view>
 #include <vtr/bcm2835/gpclk.hpp>
+#include <vtr/bcm2835/testing/clock_models.hpp>
+#include <vtr/bcm2835/testing/gpio_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

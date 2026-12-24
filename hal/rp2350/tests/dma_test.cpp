@@ -1,14 +1,14 @@
 // The DMA driver against the DMA model (tests/dma_model.hpp), with the SPI and PIO models
 // behind it: SPI frames to and from a TDC, the edge captures streamed into a ring.
-#include "dma_model.hpp"
-#include "pio_model.hpp"
-#include "spi_model.hpp"
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/dma.hpp>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
 #include <vtr/rp2350/spi.hpp>
+#include <vtr/rp2350/testing/dma_model.hpp>
+#include <vtr/rp2350/testing/pio_model.hpp>
+#include <vtr/rp2350/testing/spi_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;

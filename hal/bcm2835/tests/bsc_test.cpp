@@ -4,12 +4,11 @@
 // STOP and START when the controller finished first), transfers longer than the FIFO, a
 // refused repeated START, the last byte before a repeated START refused, a read that is
 // not last, a stall, a controller that finishes early, the queue and abandoned transfers.
-#include "bsc_model.hpp"
-#include "bus_drive.hpp"
-
 #include <algorithm>
 #include <cstdio>
 #include <vtr/bcm2835/bsc.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
 #include <vtr/i2c/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/testing.hpp>

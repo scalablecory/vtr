@@ -1,11 +1,11 @@
 // Sets a DAC8830's output in volts, and holds the voltage a meter would show against it.
-#include "../tests/dac8830_model.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/ti/dac8830.hpp>
+#include <vtr/ti/testing/dac8830_model.hpp>
 
 namespace dac8830 = vtr::ti::dac8830;
 

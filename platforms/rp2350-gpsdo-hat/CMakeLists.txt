@@ -18,13 +18,6 @@ vtr_test(NAME gpsdo_hat_twin_test SOURCES tests/twin_test.cpp
   DEPS rp2350-gpsdo-hat clocksim)
 vtr_benchmark(NAME gpsdo_hat_bench SOURCES benchmarks/second_bench.cpp
   DEPS rp2350-gpsdo-hat clocksim)
-# The drivers' register models are those of their own tests (hal/sciosense, hal/ti).
-foreach(t gpsdo_hat_twin_test gpsdo_hat_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE
-      ${VTR_ROOT}/hal/sciosense/tests ${VTR_ROOT}/hal/ti/tests)
-  endif()
-endforeach()
 # The twin runs the loop for simulated hours through header-only code: optimized in every
 # preset, as gpsdo_test is (-ffp-contract=off keeps the arithmetic as written). 288 s at
 # -O0 under the outer tier's load, 21 s at -O2 alone at load 4 (2026-12-13).

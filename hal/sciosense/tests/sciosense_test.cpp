@@ -1,10 +1,10 @@
 // The AS6500 driver against its register model (tests/as6500_model.hpp), wired as on the
 // HAT: two converters on one SPI bus, chip selects 0 and 1.
-#include "as6500_model.hpp"
 #include <array>
 #include <cstdint>
 #include <vector>
 #include <vtr/sciosense/as6500.hpp>
+#include <vtr/sciosense/testing/as6500_model.hpp>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/testing/testing.hpp>
 

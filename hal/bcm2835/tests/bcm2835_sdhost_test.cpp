@@ -4,11 +4,11 @@
 // loses words, cancellation in each phase, and the card's pins. Every fixture checks on
 // destruction that the model saw no access or order the block's drivers avoid, and no card
 // rule broken.
-#include "gpio_model.hpp"
 #include "thrown_by.hpp"
 
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/pins.hpp>
+#include <vtr/bcm2835/testing/gpio_model.hpp>
 #include <vtr/bcm2835/testing/sdhost_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>

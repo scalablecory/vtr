@@ -1,12 +1,12 @@
 // The SPI master and slave against the PL022 model (tests/spi_model.hpp).
-#include "models.hpp"
-#include "spi_model.hpp"
 #include <array>
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/serial.hpp>
 #include <vtr/rp2350/spi.hpp>
+#include <vtr/rp2350/testing/models.hpp>
+#include <vtr/rp2350/testing/spi_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;

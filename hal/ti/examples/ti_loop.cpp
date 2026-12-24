@@ -1,8 +1,8 @@
 // Reads a TMP117 from a program's own loop, which never stands still for the conversion, and
 // gives up on a sensor that does not answer in time.
-#include "../tests/tmp117_model.hpp"
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp>
 #include <vtr/ti/tmp117.hpp>
 
 namespace tmp117 = vtr::ti::tmp117;

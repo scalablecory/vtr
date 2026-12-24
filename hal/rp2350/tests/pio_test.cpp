@@ -1,11 +1,11 @@
 // The PIO encoder, the block driver and the HAT's three programs, executed by the PIO
 // model (tests/pio_model.hpp).
-#include "pio_model.hpp"
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_asm.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
+#include <vtr/rp2350/testing/pio_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;

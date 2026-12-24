@@ -2,10 +2,10 @@
 // step, and `seen` reads the wire as the lights would.
 #include "rp2350_tank.hpp"
 
-#include "../tests/pio_model.hpp" // the model: only this file needs it
 #include <cstddef>
 #include <cstdio>
 #include <vector>
+#include <vtr/rp2350/testing/pio_model.hpp> // the model: only this file needs it
 
 constexpr std::uint8_t pin = 2;
 

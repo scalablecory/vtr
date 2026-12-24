@@ -2,10 +2,10 @@
 // block that restarts the board.
 #include "bcm2835_mast.hpp"
 
-#include "../tests/firmware_model.hpp" // the models: only this file needs them
-#include "../tests/models.hpp"
 #include <array>
 #include <cstdio>
+#include <vtr/bcm2835/testing/firmware_model.hpp> // the models: only this file needs them
+#include <vtr/bcm2835/testing/models.hpp>
 
 namespace model = vtr::bcm2835::model;
 

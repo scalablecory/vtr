@@ -1,10 +1,10 @@
 // An AS6500 on a simulated SPI bus: started with the HAT's configuration (10 MHz REFCLK,
 // 1 ps LSB), two edges captured on STOP1 and STOP2, drained on its interrupt, and turned
 // into time against the reference by gpsdo's converter.
-#include "../tests/as6500_model.hpp"
 #include <cstdio>
 #include <vtr/gpsdo/capture.hpp>
 #include <vtr/sciosense/as6500.hpp>
+#include <vtr/sciosense/testing/as6500_model.hpp>
 #include <vtr/serial_bus/sim.hpp>
 
 namespace sb = vtr::serial_bus;

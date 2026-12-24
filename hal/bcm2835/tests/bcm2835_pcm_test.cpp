@@ -4,9 +4,6 @@
 // directions with poll() as late as service_slack() allows, a gap when it is later still,
 // that channels keep their places after a gap at any phase and with slow register accesses,
 // cancel, stop, no bit clock, a generator that does not stop, the FIFO's measured depth.
-#include "bus_drive.hpp"
-#include "pcm_model.hpp"
-#include "routed_bus.hpp"
 #include "thrown_by.hpp"
 
 #include <algorithm>
@@ -14,6 +11,9 @@
 #include <cstdio>
 #include <vector>
 #include <vtr/bcm2835/pcm.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
+#include <vtr/bcm2835/testing/pcm_model.hpp>
+#include <vtr/bcm2835/testing/routed_bus.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/i2s/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>

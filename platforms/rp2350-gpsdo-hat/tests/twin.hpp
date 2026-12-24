@@ -25,14 +25,14 @@
 #include <string_view>
 #include <vector>
 
-#include <as6500_model.hpp>
-#include <dac8830_model.hpp>
-#include <tmp117_model.hpp>
 #include <vtr/clocksim/hat.hpp>
 #include <vtr/gpsdo_hat/firmware.hpp>
 #include <vtr/hatproto/frame.hpp>
 #include <vtr/nmea/writer.hpp>
+#include <vtr/sciosense/testing/as6500_model.hpp>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/dac8830_model.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp>
 
 namespace vtr::gpsdo_hat::twin {
 

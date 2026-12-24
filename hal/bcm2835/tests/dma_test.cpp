@@ -6,14 +6,13 @@
 // channels' chains, peripheral transfers paced by DREQ, errors, the bound, cancels,
 // abandoned transfers and refusals; the interrupt; and a stop whose writes do not drain:
 // what is kept, what gives it back, and what destroying the driver leaves.
-#include "bus_drive.hpp"
-#include "dma_model.hpp"
-
 #include <array>
 #include <cstring>
 #include <new>
 #include <utility>
 #include <vtr/bcm2835/dma.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
+#include <vtr/bcm2835/testing/dma_model.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>

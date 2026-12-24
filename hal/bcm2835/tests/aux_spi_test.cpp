@@ -3,11 +3,10 @@
 // field, AUX_ENABLES shared with the mini UART, the chip select held across FIFO entries
 // (TXHOLD) and released by the last (IO), 12- and 24-bit words, the modes the block has,
 // a stall, a stray word and the queue.
-#include "aux_spi_model.hpp"
-#include "bus_drive.hpp"
-
 #include <cstdio>
 #include <vtr/bcm2835/aux_spi.hpp>
+#include <vtr/bcm2835/testing/aux_spi_model.hpp>
+#include <vtr/bcm2835/testing/bus_drive.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/spi/testing/contract.hpp>
 #include <vtr/testing/testing.hpp>
