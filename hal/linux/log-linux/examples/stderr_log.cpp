@@ -1,34 +1,63 @@
-// The log on a Linux process's stderr: coloured on a terminal unless NO_COLOR is set,
-// plain when stderr is a pipe or a file. Runs as log_linux_example_runs.
-#include <ctime>
-#include <vtr/io/address.hpp>
+// A server logs to a pipe, and the program that reads it stands still for a while. The server
+// does not: it loses lines, and says how many.
+#include <chrono>
+#include <cstdio>
+#include <fcntl.h>
+#include <string>
+#include <unistd.h>
 #include <vtr/log/linux.hpp>
 #include <vtr/log/logger.hpp>
 
-namespace {
-// CLOCK_MONOTONIC as the logger's clock.
-struct monotonic {
-  vtr::time::instant now() noexcept {
-    timespec ts{};
-    ::clock_gettime(CLOCK_MONOTONIC, &ts);
-    return vtr::time::instant{ts.tv_sec * 1'000'000'000 + ts.tv_nsec};
+using namespace vtr;
+
+// The time since Linux started, for the log.
+struct steady {
+  time::instant now() noexcept {
+    return time::instant{
+        std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count()};
   }
 };
-} // namespace
+
+// Shows the last `lines` lines of what has come through the pipe.
+void read_log(int pipe, int lines) {
+  std::string text(1 << 16, '\0');
+  const ssize_t got = ::read(pipe, text.data(), text.size());
+  text.resize(got > 0 ? static_cast<std::size_t>(got) : 0);
+  std::size_t from = text.size();
+  for (; from > 0; --from)
+    if (text[from - 1] == '\n' && lines-- == 0)
+      break;
+  std::fputs(text.c_str() + from, stdout);
+}
 
 int main() {
-  using namespace vtr;
-  namespace lx = log::linux_stderr;
-  using console = log::console_sink<lx::fd_out>;
-  monotonic clock;
+  int ends[2];
+  if (::pipe(ends) != 0)
+    return 1;
+  ::fcntl(ends[1], F_SETPIPE_SZ, 4096); // a small one, which is soon full
+
+  // guide: log
+  using log::linux_stderr::fd_out;
+  using console = log::console_sink<fd_out>;
+  steady clock;
+  const int to = ends[1]; // STDERR_FILENO in your server
   log::logger<log::config, log::sinks<console>> lg(
       time::clock_ref(clock),
-      log::sinks<console>(console(lx::fd_out{}, lx::stderr_options(clock.now()))));
-  lg.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(
-      io::ipv4_address::from_octets(10, 0, 2, 15), 86400u);
-  lg.notice<log::cat::ntp, "synchronized, offset {offset}">(time::microseconds(-312));
-  lg.warning<log::cat::tls, "handshake failed: alert {alert}">(40u);
-  lg.error<log::cat::http, "GET {path} {status}">("/fail", 500u);
+      log::sinks<console>(
+          console(fd_out::never_blocking(to), log::linux_stderr::options_for(to, clock.now()))));
+  // guide: end
+
+  for (unsigned page = 1; page <= 200; ++page) {
+    lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
+    lg.drain_some(8);
+  }
+  std::puts("200 pages served; the reader wakes up, and reads to:");
+  read_log(ends[0], 2);
+
+  lg.warning<log::cat::http, "GET {path} {status}">("/old", 404u);
   lg.drain_some(8);
-  return lg.sinks().get<0>().out().failures() == 0 ? 0 : 1;
+  std::puts("then:");
+  read_log(ends[0], 2);
+  ::close(ends[0]);
+  ::close(ends[1]);
 }

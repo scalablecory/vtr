@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`), and an example whose reader stands still.
 - `fd_out::never_blocking`: a pipe, FIFO or terminal written through a non-blocking
   description of its own, a socket with `MSG_DONTWAIT | MSG_NOSIGNAL`; `blocks()`.
   `fd_out` is movable and counts the lines it drops (`dropped_lines()`), writing a notice

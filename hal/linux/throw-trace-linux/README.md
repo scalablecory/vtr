@@ -40,8 +40,7 @@ CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
 target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
 ```
 
-Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
-where the runtime's `__cxa_throw` was found).
+[USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: a program file's appended name table (`throw_trace_names_fuzz`).
 Footprint gate: `throw-trace-linux_footprint`.
@@ -85,32 +84,26 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (12 cases): the runtime's `__cxa_throw` and
-  `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
-  found by the default search, the caller's own definition never answered, an unknown name
-  not found, and with no definition the line on standard error and the abort (in a child
-  process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught with
-  their traces, eight threads each finding all 2,000 of their own throws, 300 children of
-  `fork()` that throw while six threads of the parent do, 3,000 signals whose handler
-  finds a trace while its thread throws, and a retained trace found after the producing
-  thread exits, with its final release on another thread. linux-gcc, linux-clang,
-  linux-asan, linux-tsan.
-- `throw_trace_linux_appended_test` (5 cases): a table after a program part read from the
-  file (mapped from inside a page); none for a file without a footer, with the footer cut
-  off, shorter than a footer, or missing; none for a footer whose size runs past the file
-  or disagrees with the table's own, or a table whose header is wrong; and the test's own
-  executable, whose table `vtr_trace_names` appended, naming and classing one of its
-  functions at its offset from `__ehdr_start`.
+- `throw_trace_linux_test` (12 cases): finding the runtime's functions, throws from inside
+  libstdc++.so, and throws in threads, in children of `fork()` and under signals.
+  linux-gcc, linux-clang, linux-asan, linux-tsan.
+- `throw_trace_linux_appended_test` (5 cases): the table of names behind a program's end,
+  whole, cut off, wrong and missing.
 - throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
-- Mutations: `tests/mutations.json`; the four that survive by design say why there (the
-  kept lookup, ASan's interceptor, a size check pread(2) repeats, and the unmapping no
-  case can see).
+- [tests/README.md](tests/README.md) says what each test holds. Mutations:
+  `tests/mutations.json`.
 
 ## Benchmarks
-`throw_trace_linux_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, not pinned),
-linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load of 0.92
-to 1.06, `tools/bench/collect.py --runs 5`, fastest median of five: `vector::at`'s throw
-from inside libstdc++.so and its catch, interposed and traced, 5.11 us; one
-`next_definition` lookup of `__cxa_throw`, 104 ns (paid once per program and function).
+
+2026-12-24, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
+6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
+measurement lock at a 1-minute load average of 0.94 to 1.10, fastest of 5 runs. Reproduce
+with `tools/bench/collect.py --preset linux-clang --runs 5 throw_trace_linux_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| `vector::at`'s throw from inside libstdc++.so and its catch, interposed and traced | 2251.9 |
+| `next_definition` of `__cxa_throw` (once per program and function) | 41.0 |
+
 A throw without the interposer is not measured beside it here; `throw-trace`'s README
 gives the capture's cost against the runtime's throw alone.

@@ -24,7 +24,7 @@ LD_PRELOAD=build/linux-clang/vtr/malloc-shim/vtr_malloc_shim_preload.so program
 Or link `vtr::malloc-shim`. Then `vtr::malloc_shim::owns(block)` says whether a block is
 the heap's, and `vtr::malloc_shim::stats()` what the heap holds.
 
-Example: `examples/malloc_shim_example.cpp`.
+[USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: `malloc-shim_footprint`
@@ -59,12 +59,12 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Not supported
 
 - Another C library than glibc; a statically linked program.
-- A sanitizer's build: its runtime is the `malloc` there. Only `malloc_shim_functions_test`
-  runs in one.
+- A sanitizer's build: its runtime is the `malloc` there. Only
+  `malloc_shim_functions_test` runs in one.
 - The C library's other calls about its heap (tuning, statistics) still speak of its own,
   unused one.
-- The C library's bare fork (with an underscore), which runs no handlers, in a program with
-  threads.
+- The C library's bare fork (with an underscore), which runs no handlers, in a program
+  with threads.
 
 ## Verification
 
@@ -84,15 +84,28 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Benchmarks
 
 `malloc_shim_bench`: a `malloc` and its `free` through the C names, in rounds of 64.
-2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
+2026-12-24, AMD Ryzen 9 5950X (32 hardware threads, not pinned), kernel
 6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
-measurement lock at a 1-minute load average of 0.96 to 0.99, fastest of 5 runs. Reproduce
+measurement lock at a 1-minute load average of 0.94 to 1.10, fastest of 5 runs. Reproduce
 with `tools/bench/collect.py --preset linux-clang --runs 5 malloc_shim_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| 64 bytes | 8.2 |
+| 64 bytes | 8.1 |
 | 4 KiB | 19.4 |
-| 100 KiB | 82.2 |
+| 100 KiB | 85.3 |
+
+With several threads, each of which takes and frees its own rounds of 64 blocks of 64
+bytes: the time that passes for each pair of one thread, in ns, median and range of 5
+runs, the same day and machine, under the lock at a load of 0.42 to 1.55. glibc is 2.39.
+The program, 30,000 rounds in each thread, is not in the tree. It was one binary, started
+as it is, with the shim in `LD_PRELOAD`, and with
+`MALLOC_CHECK_=3 LD_PRELOAD=libc_malloc_debug.so.0`.
+
+| | 1 thread | 8 threads |
+|---|---|---|
+| glibc | 11.6 (11.3 to 11.8) | 12.3 (12.3 to 13.4) |
+| the shim | 9.4 (9.3 to 9.4) | 14.7 (10.3 to 15.3) |
+| glibc with `MALLOC_CHECK_=3` | 20.4 (20.3 to 20.7) | 1196 (1185 to 1211) |
 
 The heap under it, beside other allocators, is measured in `hal/linux/gheap-linux`.

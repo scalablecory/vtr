@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`), and an example whose trace `addr2line` names.
+
 - Tests that a child of `fork()` can throw and that a signal handler finds a trace,
   whatever the other threads or its own were doing (the fix is throw-trace's).
 

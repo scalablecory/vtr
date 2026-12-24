@@ -1,0 +1,6 @@
+200 pages served; the reader wakes up, and reads to:
++... I http GET /news 200
++... I http GET /news 200
+then:
+log: 54 lines dropped: the output was not ready
++... W http GET /old 404

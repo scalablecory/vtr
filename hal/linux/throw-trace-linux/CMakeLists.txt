@@ -32,7 +32,8 @@ endif()
 vtr_benchmark(NAME throw_trace_linux_bench SOURCES benchmarks/interpose_bench.cpp
   DEPS throw-trace-linux)
 vtr_example(NAME throw_trace_linux_example SOURCES examples/interpose_example.cpp
-  DEPS throw-trace-linux RUN FOOTPRINT throw-trace-linux)
+  DEPS throw-trace-linux OUTPUT examples/interpose_example.out
+  DRIVER examples/interpose_example.py FOOTPRINT throw-trace-linux)
 foreach(t throw_trace_linux_test throw_trace_linux_bench throw_trace_linux_example)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_linux_capture)
