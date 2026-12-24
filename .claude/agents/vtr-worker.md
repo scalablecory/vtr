@@ -192,7 +192,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   backend gauges are reported as unavailable, never zero. A panic test returns right after
   the call that must panic. Before the first gate, run every test
   `tools/check.py list --tests <component>` names on both, its `*_footprint*` tests left
-  to the gate.
+  to the gate. The `*_runs` example tests are among them: each compiler has its own
+  expected output (`*.clang.out`), so a change to a caller's code path is grepped against
+  those files and the `USAGE.md` output blocks for the numbers they print (frame peaks,
+  bytes, counts) first.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
   file at its first build, before you write mutation entries. After a component's first
   code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
@@ -389,7 +392,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   changed since main (`--standalone` forces it); when it is skipped although a required
   library changed, the output names the cheaper check. Before the first gate,
   `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
-  item is gated by name.
+  item is gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its
+  log), not only its last lines, and fix them all before the next run.
 
 ## Before you report
 

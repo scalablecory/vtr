@@ -565,8 +565,40 @@ parts of the same area, each closed as a batch.
         `verify` refuses every public key of small order now (decision 0045, amendment of
         2026-12-24), at 0.2 % more instructions and 96 bytes; a dropped `fill`, `equal` or
         answer about a certificate draws a warning.
-- [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
+- [x] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
+  - [x] Grades: all eight are informed demos, each with a 12m item.
+  - [x] Alternatives today, for the last six. `block`: a file with `fsync` and `rename`, or
+        SQLite, and for testing `kill -9`, which was measured: 200 kills of a program that
+        never flushes lost nothing, where the disk in memory lost the score in 423 of 1000
+        power cuts. `partition`: `sfdisk` and `sgdisk`, tried on the guide's images: both
+        list the same table and repair a damaged first copy. `flash`: the store of the
+        chip's maker, NVS or littlefs. `spi-nor`: Linux's mtd, the maker's code, SFUD.
+        `sd`: the driver of the board's maker; a PC's reader is a USB device. `sdio`:
+        Linux's own layer. Those of the last four were not measured, and each guide sends
+        there whoever is served better by them.
+  - [x] Newcomer check: a fresh agent wrote a program from each of the last six guides.
+        Four compiled and ran right at once: two counters that never disagree, with a wrong
+        version that the test catches (`block`), a copy of 64 blocks through a swapped card
+        (`sd`), only the changed units of an image rewritten (`spi-nor`), a name through
+        9,300 power cuts (`flash`). Two did not: `sdio`'s compiled and wrote nothing, since
+        no example showed `commit`; `partition`'s stopped at the name of the disk in memory.
+        The guides show both now, and no second newcomer has read them since.
+  - [x] Second readers for the last six. The findings that would have hurt a reader most:
+        `flash`'s log lost its newest entries after one failed write; `partition`'s `find`
+        said "no such partition" for a disk whose first block was erased; `sd`'s station
+        repaired a camera's card, and left a healthy one marked when it was full; `sd`'s
+        loop never came back from an empty slot; `sdio`'s loop did not stop while frames
+        came; `block` told a program to go on after a failed flush, which loses data on
+        Linux. The examples are corrected, and what is the library's is in 12m.
+  - [ ] What the guides say of real chips and cards beyond the sources in the tree is from
+        general knowledge: seconds for an erase of 64 KiB, a cell that reads differently a
+        day later, the volts of the chips. Not looked up.
+  - [x] Intent review of the last six: "serves", no findings. It proposed three corrections,
+        which are made: no wish waits for room (decision 0124), `partition`'s second example
+        prints the error's text and not its number, and `flash`'s guide sends the reader to
+        the data sheet for a unit's erases. `partition::describe` was added within this
+        phase, by the lead's order, as 12m's shared item on errors.
   - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
         code. Alternatives today: the system's own exFAT driver and plain files, or `fat`
         for cards of up to 32 GB, and FatFs on a small controller; none was measured:

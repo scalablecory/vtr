@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- A usage guide, `USAGE.md`: what card it is, and frames from a radio chip through lost
+  answers. Its examples replace `sdio_example`.
 - New: SDIO cards over a controller that can take them (decision 0219): the commands,
   registers and CIS reader without I/O, the bus with its functions, turns, repeats and
   interrupt, and a simulated card and controller. Hazards: the README's "An `io_failure`

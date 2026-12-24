@@ -83,9 +83,9 @@ Claude's reading, the protocol both leads follow:
   and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
   and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
   `virtio` follow when the work on them has landed.
-- **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`, and a `describe(error)` in the headers of `block`, `partition`,
-  `sd`, `sdio`, `flash` and `spi-nor`.
+- **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
+  `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
+  another operation first). And a draft in `bug-reports/gcc/` on `alignas` in coroutines.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of

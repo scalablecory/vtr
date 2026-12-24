@@ -31,6 +31,28 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
+  the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
+  this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on
+  2026-12-24 and 73,201 at noon (2,406 functions). `net-low-defects` adds 62 at most. The
+  budget and the image are yours: win it back, or set the budget anew with its reason.
+- **For hello-web's theme (j6): `vtr::theme`'s public headers are final in name and shape,**
+  and reach main with its tests and guide. `DEPS theme`; `<vtr/theme/checked.hpp>` for the
+  theme at compile time, `<vtr/theme/css.hpp>` for `css_sheet<day, night>`,
+  `<vtr/theme/terminal.hpp>` for the console. In short:
+  `theme::from(0x6d28d9).with(danger, 0xb00020).add(track, theme::mix(surface, text, 0.08))
+  .add(lane, theme::categories())`, then `theme::checked<look, theme::dark> night;` and
+  `night[accent].css()`, with roles of the program's own (`theme::role track{"track"}`).
+- **GCC 14 ignores `alignas` on a coroutine's local variable** (it honours it on a type;
+  Clang does both). One use in the tree, `examples/https/https_h2.hpp:69`, harmless today. For
+  `.claude/rules/code.md`: put the alignment on a type. A draft report goes to
+  `bug-reports/gcc/`.
+- **For `.claude/rules/drivers.md`, "Register models"** (the PC does not edit `.claude/`): "A
+  device model used by tests is `<dev>_model` in the component's `tests/`, or in
+  include/vtr/NAME/testing/ (as `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`) once a
+  second component or a user's program uses it (`tests.md`)." `hal/rp2350/tests/dma_model.hpp`,
+  which it names today, moves with `errors-and-models` and stays as one include until then:
+  delete it in the same commit.
 - **`crypto-safer`: Ed25519 refuses public keys of small order** (decision 0045, amended), a
   key of 32 zero bytes among them, under which a forged certificate chain passed. And a
   dropped answer warns: `fill` of every random source, `crypto::equal`, `gcm_open`,
