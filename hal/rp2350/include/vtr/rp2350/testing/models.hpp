@@ -1,5 +1,5 @@
 // Register models of the RP2350's timer (datasheet 12.8) and GPIOs (chapter 9: IO_BANK0,
-// PADS_BANK0 and the SIO GPIO registers), for the drivers' host tests.
+// PADS_BANK0 and the SIO GPIO registers), for tests and examples on a host. Not for images.
 //
 // timer_model: the 64-bit count advances `per_read` counts on every read of a count
 // register, so a driver's read straddles time as on the chip; alarms arm on a write to
@@ -11,19 +11,20 @@
 // a configuration made. Edge interrupts latch in INTR on input changes (9.5).
 #pragma once
 
-#include "model_bus.hpp"
 #include <array>
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/testing/model_bus.hpp>
 #include <vtr/rp2350/timer.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// The 64-bit timer and its alarms: `s.bus()` is the driver's bus.
 class timer_model {
 public:
   using sp = space<20>;
-  sp s;
+  sp s; // the block's registers
   std::uint64_t count = 0;
   std::uint64_t per_read = 1;
   std::array<std::uint32_t, 4> alarm{};
@@ -50,19 +51,20 @@ public:
   }
   timer_model(const timer_model&) = delete;
 
-  // Time passes: `n` counts, alarms matching on the way.
-  void advance(std::uint64_t n) noexcept {
-    if (n == 0)
+  // Time passes: `counts` counts, alarms matching on the way.
+  void advance(std::uint64_t counts) noexcept {
+    if (counts == 0)
       return;
-    // An armed alarm matches if its value is among the low words count + 1 .. count + n.
+    // An armed alarm matches if its value is among the low words count + 1 .. count + counts.
     const auto first = static_cast<std::uint32_t>(count + 1);
     const auto armed = static_cast<std::uint32_t>(s.peek(0x020));
     for (unsigned a = 0; a < 4; ++a)
-      if ((armed >> a) & 1u && (n > 0xffffffffull || std::uint32_t(alarm[a] - first) < n)) {
+      if ((armed >> a) & 1u &&
+          (counts > 0xffffffffull || std::uint32_t(alarm[a] - first) < counts)) {
         s.raise(0x03c, 1u << a);
         s.poke(0x020, s.peek(0x020) & ~(1u << a));
       }
-    count += n;
+    count += counts;
   }
 
 private:
@@ -89,6 +91,8 @@ private:
   }
 };
 
+// The pins, with their pads and what the world outside drives: make_gpio() (gpio_bus.hpp)
+// gives the driver over it.
 class gpio_model {
 public:
   using io_space = space<128>;
@@ -104,6 +108,7 @@ public:
   // What a peripheral function drives when selected (FUNCSEL other than SIO and NULL).
   std::array<int, gpio_count> peripheral_out{}; // -1 not driven, 0, 1
   std::array<bool, gpio_count> level{};
+  // A pin's level became `level`.
   struct change {
     unsigned pin;
     bool level;
@@ -143,18 +148,19 @@ public:
   }
   gpio_model(const gpio_model&) = delete;
 
-  void drive(unsigned pin, ext e) noexcept {
-    outside[pin] = e;
+  void drive(unsigned pin, ext to) noexcept {
+    outside[pin] = to;
     update();
   }
-  [[nodiscard]] std::uint32_t ctrl(unsigned p) const noexcept {
-    return static_cast<std::uint32_t>(io.peek(gpio_regs::ctrl(p)));
+  [[nodiscard]] std::uint32_t ctrl(unsigned pin) const noexcept {
+    return static_cast<std::uint32_t>(io.peek(gpio_regs::ctrl(pin)));
   }
-  [[nodiscard]] std::uint32_t pad(unsigned p) const noexcept {
-    return static_cast<std::uint32_t>(pads.peek(gpio_regs::pad(p)));
+  [[nodiscard]] std::uint32_t pad(unsigned pin) const noexcept {
+    return static_cast<std::uint32_t>(pads.peek(gpio_regs::pad(pin)));
   }
-  [[nodiscard]] bool sio_bit(std::uint32_t lo, std::uint32_t hi, unsigned p) const noexcept {
-    return (sio.peek(p < 32 ? lo : hi) >> (p % 32)) & 1u;
+  // The pin's bit of a pair of SIO registers (`lo` for GPIO 0 to 31).
+  [[nodiscard]] bool sio_bit(std::uint32_t lo, std::uint32_t hi, unsigned pin) const noexcept {
+    return (sio.peek(pin < 32 ? lo : hi) >> (pin % 32)) & 1u;
   }
   [[nodiscard]] unsigned transitions(unsigned pin) const noexcept {
     unsigned n = 0;
@@ -163,7 +169,7 @@ public:
     return n;
   }
   // The chip's own drive of a pin, as the pad presents it.
-  [[nodiscard]] bool driven(unsigned p) const noexcept { return drive_state(p).oe; }
+  [[nodiscard]] bool driven(unsigned pin) const noexcept { return drive_state(pin).oe; }
 
 private:
   struct pad_latch {
@@ -308,4 +314,4 @@ private:
   }
 };
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing

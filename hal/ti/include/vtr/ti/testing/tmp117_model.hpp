@@ -1,6 +1,6 @@
-// Register model of the TMP117 (SNOSD82D), written from its datasheet, for the driver tests,
-// the example and the GPSDO HAT's twin: a byte-level target on the simulated I2C bus of
-// vtr/serial_bus/sim.hpp.
+// Register model of the TMP117 (SNOSD82D), written from its datasheet, for tests, examples
+// and simulated boards: a byte-level target on the simulated I2C bus of
+// vtr/serial_bus/sim.hpp. Not for images.
 //
 // Modelled: registers 0x00 to 0x08 and 0x0F behind the pointer; a POR load of 1.5 ms
 // (EEPROM_Busy set, configuration and limit writes ignored); conversions of 15.5 ms per
@@ -18,14 +18,16 @@
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 
-namespace vtr::ti::model {
+namespace vtr::ti::testing {
 
 namespace sb = vtr::serial_bus;
 
+// One TMP117: attach it to an address of a sim::i2c_controller and set the temperature it
+// measures. It converts in the simulated clock's time.
 class tmp117_model final : public sb::sim::i2c_target {
 public:
-  // `c` must outlive the model.
-  explicit tmp117_model(const sb::sim::clock& c) noexcept : clock_(&c) { power_on(); }
+  // `clock` must outlive the model.
+  explicit tmp117_model(const sb::sim::clock& clock) noexcept : clock_(&clock) { power_on(); }
 
   // The die's temperature, °C.
   double celsius = 25.0;
@@ -52,7 +54,7 @@ public:
     schedule_continuous();
   }
 
-  [[nodiscard]] std::uint16_t reg(std::uint8_t r) const noexcept { return regs_[r & 0x0F]; }
+  [[nodiscard]] std::uint16_t reg(std::uint8_t at) const noexcept { return regs_[at & 0x0F]; }
   [[nodiscard]] unsigned mode() const noexcept { return (regs_[1] >> 10) & 3u; }
 
   bool start(bool read) noexcept override {
@@ -63,15 +65,15 @@ public:
     index_ = 0;
     return true;
   }
-  bool write(std::uint8_t b) noexcept override {
+  bool write(std::uint8_t byte) noexcept override {
     if (index_ == 0) {
-      if (b > 0x0F || (b > 0x08 && b != 0x0F))
+      if (byte > 0x0F || (byte > 0x08 && byte != 0x0F))
         ++bad_pointer;
-      pointer_ = b & 0x0F;
+      pointer_ = byte & 0x0F;
     } else if (index_ == 1) {
-      hi_ = b;
+      hi_ = byte;
     } else if (index_ == 2) {
-      store(static_cast<std::uint16_t>(hi_ << 8 | b));
+      store(static_cast<std::uint16_t>(hi_ << 8 | byte));
     }
     ++index_;
     return true;
@@ -186,4 +188,4 @@ private:
   bool converting_ = false;
 };
 
-} // namespace vtr::ti::model
+} // namespace vtr::ti::testing

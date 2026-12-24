@@ -73,7 +73,7 @@ transfer owns its memory and control blocks on a non-coherent SoC.
    pauses the channel and reports the bytes moved from CONBLK_AD and TXFR_LEN.
 
 ## Consequences
-- The register models (`hal/bcm2835/tests/bsc_model.hpp`, `spi0_model.hpp`,
+- The register models (`vtr/bcm2835/testing/bsc_model.hpp`, `spi0_model.hpp`,
   `aux_spi_model.hpp`, `dma_model.hpp`) encode readings of the manual that phase 15 must
   check on silicon: the BSC's DLEN counting a byte when it is loaded (not when acknowledged),
   a NACK discarding a queued START and ending with STOP and DONE, DONE staying until

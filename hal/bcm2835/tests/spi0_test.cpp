@@ -13,8 +13,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using bcm2835::model::drive;
-using bcm2835::model::spi0_model;
+using bcm2835::testing::drive;
+using bcm2835::testing::spi0_model;
 using spi::error;
 using spi::message;
 using spi::testing::recorder;
@@ -22,7 +22,7 @@ using spi::testing::recorder;
 namespace {
 
 using model_bus = spi0_model::space::bus_type;
-using spi_t = bcm2835::spi0<model_bus, bcm2835::model::vclock>;
+using spi_t = bcm2835::spi0<model_bus, bcm2835::testing::vclock>;
 
 constexpr bcm2835::spi0_config board{.core_hz = 250'000'000};
 
@@ -86,18 +86,18 @@ TEST_CASE("spi0: the controller passes the SPI contract over the register model"
 }
 
 namespace {
-using irq_spi_t = bcm2835::spi0<model_bus, bcm2835::model::vclock, 8, true>;
+using irq_spi_t = bcm2835::spi0<model_bus, bcm2835::testing::vclock, 8, true>;
 
 // The fixture with an interrupt-driven controller, polled only when its line is high or a
 // bound has come.
 struct irq_fixture : fixture {
   using controller_type = irq_spi_t;
   irq_spi_t irq_ctl{m.s.bus(), m.clock, board};
-  bcm2835::model::line_run last;
+  bcm2835::testing::line_run last;
   bool dead = false; // the line never reaches the CPU
   irq_spi_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
-    last = bcm2835::model::drive_on_line(
+    last = bcm2835::testing::drive_on_line(
         irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t));
     return last.done;
   }
@@ -211,7 +211,7 @@ TEST_CASE("spi0: what the block cannot do is unsupported at attach") {
   c.cs_hold_ns = 500;
   CHECK(f.ctl.attach(c).has_value());
   CHECK_EQ(f.ctl.attach(at(2)).error(), error::invalid_argument);
-  bcm2835::spi0<model_bus, bcm2835::model::vclock> nocore(f.m.s.bus(), f.m.clock, {});
+  bcm2835::spi0<model_bus, bcm2835::testing::vclock> nocore(f.m.s.bus(), f.m.clock, {});
   CHECK_EQ(nocore.attach(at(1)).error(), error::unsupported);
 }
 
@@ -282,7 +282,7 @@ TEST_CASE("spi0: the cancel of a queued transfer makes poll() due") {
   REQUIRE(!b.status);
   CHECK_EQ(b.status.error(), error::canceled);
   CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
-  bcm2835::model::settle(f.ctl, f.m);
+  bcm2835::testing::settle(f.ctl, f.m);
 }
 
 TEST_CASE("spi0: a canceled wait for one chip select's idle time does not delay another's") {
@@ -301,7 +301,7 @@ TEST_CASE("spi0: a canceled wait for one chip select's idle time does not delay 
   REQUIRE(f.ctl.in_flight() == 0u);
   start_detached(send(*other, filled(f, 1), message::write(1), r3));
   CHECK(f.ctl.next_due() <= f.m.clock.t);
-  bcm2835::model::settle(f.ctl, f.m);
+  bcm2835::testing::settle(f.ctl, f.m);
 }
 
 TEST_CASE("spi0: a stall is timeout at the bound with the chip select released") {
@@ -338,7 +338,7 @@ TEST_CASE("spi0: a full queue refuses at once; an abandoned transfer keeps its l
   spi0_model m;
   recorder t;
   m.connect(0, t);
-  bcm2835::spi0<model_bus, bcm2835::model::vclock, 2> ctl(m.s.bus(), m.clock, board);
+  bcm2835::spi0<model_bus, bcm2835::testing::vclock, 2> ctl(m.s.bus(), m.clock, board);
   fixed_buffer_pool<64, 4> pool;
   auto d = ctl.attach(at(0));
   REQUIRE(d.has_value());
@@ -348,7 +348,7 @@ TEST_CASE("spi0: a full queue refuses at once; an abandoned transfer keeps its l
     return l;
   };
   spi::completion c1, c2, c3;
-  bcm2835::model::done_hook h3;
+  bcm2835::testing::done_hook h3;
   {
     auto t1 = send(*d, one(), message::write(1), c1);
     t1.handle().resume();
@@ -361,7 +361,7 @@ TEST_CASE("spi0: a full queue refuses at once; an abandoned transfer keeps its l
   }
   CHECK_EQ(ctl.table_stats().abandoned, 1u);
   CHECK_EQ(pool.available(), 2u);
-  bcm2835::model::settle(ctl, m);
+  bcm2835::testing::settle(ctl, m);
   CHECK_EQ(ctl.in_flight(), 0u);
   CHECK(c2.status.has_value());
   c2.buffer.reset();

@@ -32,7 +32,7 @@ constexpr std::uint32_t width(unsigned microseconds) { return microseconds / 10 
 
 int main() {
   constexpr std::uint8_t pin = 7;
-  vtr::rp2350::model::pio_model chip;
+  vtr::rp2350::testing::pio_model chip;
   pio::block block(chip.s.bus());
 
   // guide: start

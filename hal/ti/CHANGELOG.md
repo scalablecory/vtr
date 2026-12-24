@@ -11,9 +11,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `tmp117::config::valid()`: refuses a cycle over 7 and a mode or averaging past its
   enumerators; `configure` refuses an invalid config with `out_of_range` before the bus
   (an averaging of 4 had been masked to 0 and written).
-- The register models are `tests/dac8830_model.hpp` (`model::dac8830_model`) and
-  `tests/tmp117_model.hpp` (`model::tmp117_model`), one per part; tests/models.hpp is
-  gone (the GPSDO HAT's twin includes the new names).
+- The register models are public, one per part, for a program's own tests:
+  `vtr/ti/testing/dac8830_model.hpp` (`testing::dac8830_model`) and
+  `vtr/ti/testing/tmp117_model.hpp` (`testing::tmp117_model`). tests/models.hpp is gone.
 - README: the `Names:` line and the fixed headings; mutations in `tests/mutations.json`.
 
 ## 0.1.0

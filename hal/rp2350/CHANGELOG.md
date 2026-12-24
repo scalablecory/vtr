@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The register models are public, for a program's own tests: the headers of
+  `vtr/rp2350/testing/`, in namespace `vtr::rp2350::testing`.
 - Breaking: `spi_master::open` returns whether it opened, `[[nodiscard]]`. It is false, and
   touches nothing, while a DMA exchange runs; it disabled the SSP under it before.
   Usage guide unchanged: it names the SPI header, and opens no master.

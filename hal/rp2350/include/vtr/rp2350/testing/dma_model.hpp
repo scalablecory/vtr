@@ -1,7 +1,7 @@
 // The DMA controller (datasheet 12.6) for the driver's tests: 16 channels with alias 0's
 // registers and AL1_CTRL, INTR, MULTI_CHAN_TRIGGER and CHAN_ABORT; SRAM at 0x20000000;
 // peripheral registers reached through ports (the SPI and PIO models' buses) and paced
-// by DREQ functions the test supplies.
+// by DREQ functions the test supplies. Not for images.
 //
 // Time passes in steps: each read of the DMA's registers is one step, and `step(n)`
 // runs more. In a step each running channel whose DREQ is asserted (its TREQ_SEL 63:
@@ -21,21 +21,23 @@
 // aliases (`unsupported`).
 #pragma once
 
-#include "model_bus.hpp"
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
 #include <vtr/rp2350/dma.hpp>
+#include <vtr/rp2350/testing/model_bus.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// The DMA block and the SRAM it copies in: `s.bus()` is the driver's bus.
 class dma_model {
 public:
   using sp = space<16 * 5 + 4>;
-  sp s;
+  sp s; // the block's registers
   static constexpr std::uint32_t sram_base = 0x20000000, sram_size = 0x10000;
   std::vector<std::uint8_t> sram = std::vector<std::uint8_t>(sram_size);
+  // Peripheral registers at [base, base + size), read and written by the functions.
   struct port {
     std::uint32_t base, size;
     std::function<std::uint32_t(std::uint32_t)> read;        // offset
@@ -67,15 +69,19 @@ public:
   dma_model(const dma_model&) = delete;
   dma_model& operator=(const dma_model&) = delete;
 
-  void step(unsigned n = 1) {
-    for (unsigned i = 0; i < n; ++i)
+  void step(unsigned count = 1) {
+    for (unsigned i = 0; i < count; ++i)
       step1();
   }
-  [[nodiscard]] bool busy(unsigned c) const noexcept { return ch_[c].busy; }
+  [[nodiscard]] bool busy(unsigned channel_index) const noexcept { return ch_[channel_index].busy; }
   [[nodiscard]] std::uint32_t intr() const noexcept { return intr_; }
-  [[nodiscard]] std::uint32_t write_addr(unsigned c) const noexcept { return ch_[c].write; }
+  [[nodiscard]] std::uint32_t write_addr(unsigned channel_index) const noexcept {
+    return ch_[channel_index].write;
+  }
   // A bus error on the channel's next transfer (as if its address were forbidden).
-  void fail_next(unsigned c, bool on_read) noexcept { ch_[c].inject = on_read ? 1 : 2; }
+  void fail_next(unsigned channel_index, bool on_read) noexcept {
+    ch_[channel_index].inject = on_read ? 1 : 2;
+  }
   std::uint8_t* mem(std::uint32_t addr) noexcept { return &sram[addr - sram_base]; }
 
 private:
@@ -349,4 +355,4 @@ private:
   }
 };
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing

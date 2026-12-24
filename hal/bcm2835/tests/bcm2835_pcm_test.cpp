@@ -21,20 +21,20 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using bcm2835::model::cprman_model;
-using bcm2835::model::done_hook;
-using bcm2835::model::drive;
-using bcm2835::model::pcm_model;
-using bcm2835::model::settle_once;
-using bcm2835::model::thrown_by;
+using bcm2835::testing::cprman_model;
+using bcm2835::testing::done_hook;
+using bcm2835::testing::drive;
+using bcm2835::testing::pcm_model;
+using bcm2835::testing::settle_once;
+using bcm2835::testing::thrown_by;
 using i2s::error;
 namespace regs_of = bcm2835::pcm_regs;
 
 namespace {
 
 constexpr auto no_error = static_cast<error>(0xff);
-using routed_bus = bcm2835::model::routed_bus<pcm_model::space>;
-using pcm_t = bcm2835::pcm_controller<routed_bus, bcm2835::model::vclock>;
+using routed_bus = bcm2835::testing::routed_bus<pcm_model::space>;
+using pcm_t = bcm2835::pcm_controller<routed_bus, bcm2835::testing::vclock>;
 using port_t = pcm_t::port;
 static_assert(i2s::controller<pcm_t>);
 

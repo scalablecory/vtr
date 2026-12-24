@@ -1,7 +1,7 @@
 // A DW_apb_i2c (datasheet 12.2) as a master with 7-bit addressing, and the bus behind it:
 // devices with a register pointer (the TMP117's 16-bit registers, the Si5340's 8-bit
 // ones), a device that stretches the clock, another master that wins arbitration, a
-// device holding SDA low and SCL held low.
+// device holding SDA low and SCL held low. Not for images.
 //
 // Time passes on register reads: each read of the block is one tick. A command in the
 // TX FIFO (IC_DATA_CMD, 12.2.7) takes one tick, or `stretch_ticks` more while a device
@@ -14,14 +14,16 @@
 // RX FIFO (`rx_under`), a read that did not fit the RX FIFO (`rx_over`).
 #pragma once
 
-#include "model_bus.hpp"
 #include <cstdint>
 #include <deque>
+#include <utility>
 #include <vector>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/testing/model_bus.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// A device on the model's bus: a register file behind a pointer.
 struct i2c_device {
   std::uint8_t addr = 0;
   unsigned reg_bytes = 1; // bytes per register: 2 for the TMP117, 1 for the Si5340
@@ -32,11 +34,13 @@ struct i2c_device {
   bool have_ptr = false;
 };
 
+// The I2C block with `devices` on its bus: `s.bus()` and `resets.bus()` are the driver's
+// buses, a model_lines its recovery lines.
 class i2c_model {
 public:
   using sp = space<32>;
-  sp s;
-  sp resets;
+  sp s;      // the block's registers
+  sp resets; // the RESETS block's
   std::vector<i2c_device> devices;
   unsigned stretch_ticks = 0;      // per byte
   unsigned commands_per_tick = 1;  // more: the CPU stalled while the bus ran on
@@ -80,9 +84,9 @@ public:
   i2c_model(const i2c_model&) = delete;
   i2c_model& operator=(const i2c_model&) = delete;
 
-  i2c_device* find(std::uint8_t a) noexcept {
+  i2c_device* find(std::uint8_t address) noexcept {
     for (auto& d : devices)
-      if (d.addr == a)
+      if (d.addr == address)
         return &d;
     return nullptr;
   }
@@ -360,9 +364,10 @@ struct model_lines {
   [[nodiscard]] bool sda() noexcept { return m->sda_level(); }
 };
 
+// A delay that does not wait: it adds the microseconds asked for to `*us`.
 struct count_delay {
   std::uint64_t* us;
-  void wait_us(std::uint32_t n) noexcept { *us += n; }
+  void wait_us(std::uint32_t wait) noexcept { *us += wait; }
 };
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing

@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
 # ScioSense parts on SPI (decisions 0025, 0036): the AS6500 time-to-digital converter.
 # Header-only, over a serial-bus endpoint; its results are decoded by gpsdo's capture
-# path. Register model in tests/as6500_model.hpp.
+# path. Register model in include/vtr/sciosense/testing/.
 vtr_library(NAME sciosense KIND driver HEADER_ONLY DEPS serial-bus gpsdo)
 vtr_test(NAME sciosense_test SOURCES tests/sciosense_test.cpp DEPS sciosense serial-bus gpsdo)
 vtr_fuzz(NAME sciosense_as6500_fuzz SOURCES fuzz/as6500_fuzz.cpp DEPS sciosense serial-bus gpsdo

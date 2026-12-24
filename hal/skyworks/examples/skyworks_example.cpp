@@ -13,7 +13,7 @@ namespace s = vtr::skyworks::si534x;
 int main() {
   sb::sim::clock clock;
   sb::sim::i2c_controller<1> i2c;
-  vtr::skyworks::model::si5340 hw(clock);
+  vtr::skyworks::testing::si5340_model hw(clock);
   (void)i2c.attach(0x74, hw);
   sb::i2c_device dev(i2c, s::i2c_address(0, 0));
   s::synth syn(dev, clock);

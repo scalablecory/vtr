@@ -1,17 +1,11 @@
 // A register model of the BCM2835 DMA engine's legacy channels, written from the BCM2835
-// ARM Peripherals manual, chapter 4, and a model of memory that is not coherent with the
-// CPU's cache, for the DMA domains' cache maintenance (decision 0039).
+// ARM Peripherals manual, chapter 4, over memory that is not coherent with the CPU's cache
+// (coherence_model.hpp). Not for images.
 //
-// Memory (coherence_model): the CPU's view (`cpu`, standing for its data cache, by
-// 64-byte line), memory itself (`ram`) and each line as it was when it last agreed with
-// memory (`snap`). A line whose CPU view differs from its snapshot is dirty. clean()
-// writes dirty lines back; invalidate() (DC CIVAC: clean and invalidate) writes dirty
-// lines back, then reloads the CPU's view from memory. The engine reads and writes `ram`
-// only, so a buffer the CPU wrote and nobody cleaned reaches the engine stale, and one the
-// engine wrote reads stale to a CPU that did not invalidate (or is overwritten by a dirty
-// line written back over it). With `coherent` the engine uses the CPU's view directly.
-// Bus addresses: physical address p (an offset into the arena) is bus 0xc0000000 + p (the
-// Pi 3's dma-ranges); 0x7e000000..0x7effffff are peripherals, served by `peripheral`.
+// Memory: the engine reads and writes the coherence model's `ram`, or with `coherent` the
+// CPU's view directly. Bus addresses: physical address p (an offset into the arena) is bus
+// 0xc0000000 + p (the Pi 3's dma-ranges); 0x7e000000..0x7effffff are peripherals, served by
+// `peripheral`.
 //
 // The engine (dma_model): a channel runs while its CS.ACTIVE is set and ENABLE has its
 // bit: it loads the control block at CONBLK_AD (TI, SOURCE_AD, DEST_AD, TXFR_LEN,
@@ -46,70 +40,21 @@
 // fails), writes_stuck, lose_interrupts (INT is never set).
 #pragma once
 
-#include "bsc_model.hpp" // vclock
-
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <span>
 #include <utility>
 #include <vtr/barrier/dma.hpp>
 #include <vtr/bcm2835/dma.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp> // vclock
+#include <vtr/bcm2835/testing/coherence_model.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/regs/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
-inline constexpr std::uint32_t pi3_bus_base = 0xc0000000u;
-
-template <std::size_t Size>
-struct coherence_model {
-  static constexpr std::size_t line = 64;
-  alignas(64) std::array<std::byte, Size> cpu{};
-  std::array<std::byte, Size> ram{}, snap{};
-  std::uint64_t cleans = 0, invalidates = 0, written_back = 0;
-
-  [[nodiscard]] std::uint64_t offset_of(const void* p) const noexcept {
-    return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(p) -
-                                      reinterpret_cast<std::uintptr_t>(cpu.data()));
-  }
-  void clean(std::span<const std::byte> s) noexcept {
-    ++cleans;
-    each_line(s, [&](std::size_t at) { write_back(at); });
-  }
-  void invalidate(std::span<const std::byte> s) noexcept {
-    ++invalidates;
-    each_line(s, [&](std::size_t at) {
-      write_back(at);
-      std::memcpy(&cpu[at], &ram[at], line);
-      std::memcpy(&snap[at], &ram[at], line);
-    });
-  }
-  // Everything in agreement (as after a full clean and invalidate).
-  void sync() noexcept {
-    ram = cpu;
-    snap = cpu;
-  }
-
-private:
-  template <class F>
-  void each_line(std::span<const std::byte> s, F f) noexcept {
-    const std::uint64_t first = offset_of(s.data());
-    if (first >= Size || s.empty())
-      return;
-    std::uint64_t end = first + s.size();
-    end = end > Size ? Size : end;
-    for (std::uint64_t at = first & ~std::uint64_t{line - 1}; at < end; at += line)
-      f(static_cast<std::size_t>(at));
-  }
-  void write_back(std::size_t at) noexcept {
-    if (std::memcmp(&cpu[at], &snap[at], line) != 0) {
-      std::memcpy(&ram[at], &cpu[at], line);
-      std::memcpy(&snap[at], &cpu[at], line);
-      ++written_back;
-    }
-  }
-};
+inline constexpr std::uint32_t pi3_bus_base = 0xc0000000u; // physical address 0, on the bus
 
 // A FIFO register at a peripheral address: words written are kept, words read count up.
 struct fifo_peripheral {
@@ -128,6 +73,8 @@ struct wired_peripherals {
   void (*write)(void* context, std::uint32_t address, std::uint32_t value) noexcept = nullptr;
 };
 
+// The engine's 15 channels over a coherence_model, which must outlive it: `s.bus()` is the
+// driver's bus, and advance_to() lets the transfers run.
 template <std::size_t Size>
 struct dma_model {
   using space = regs::sim_space<15 * 9 + 2>;
@@ -145,6 +92,7 @@ struct dma_model {
   unsigned violations = 0;
   std::uint64_t blocks_loaded = 0, words = 0, interrupts = 0;
 
+  // A channel's registers, and the word it has under way.
   struct channel {
     std::uint32_t cs = 0, conblk = 0, ti = 0, src = 0, dst = 0, len = 0, stride = 0, next = 0,
                   debug = 0;
@@ -158,7 +106,7 @@ struct dma_model {
   barrier::doorbell_check start_check;
 #endif
 
-  explicit dma_model(coherence_model<Size>& m) : mem(m) {
+  explicit dma_model(coherence_model<Size>& memory) : mem(memory) {
     for (std::uint32_t c = 0; c < 15; ++c)
       for (std::uint32_t r = 0; r <= 0x20; r += 4)
         s.add(c * 0x100 + r, 4, regs::access::rw, 0, &on_read, &on_write, this);
@@ -175,23 +123,23 @@ struct dma_model {
         t = ch[c].due;
     return t;
   }
-  void advance_to(time::instant t) noexcept {
+  void advance_to(time::instant until) noexcept {
     for (;;) {
       const time::instant n = next_due();
-      if (n > t)
+      if (n > until)
         break;
       clock.t = n;
       for (std::uint32_t c = 0; c < 15; ++c)
         if (running(c) && ch[c].due <= n)
           move_word(c);
     }
-    if (t > clock.t)
-      clock.t = t;
+    if (until > clock.t)
+      clock.t = until;
   }
-  [[nodiscard]] bool running(std::uint32_t c) const noexcept {
-    return !stall && (ch[c].cs & dma_regs::cs_active) != 0 && (enable & (1u << c)) != 0 &&
-           (ch[c].cs & dma_regs::cs_error) == 0 && (ch[c].debug & dma_regs::debug_errors) == 0 &&
-           !ch[c].late;
+  [[nodiscard]] bool running(std::uint32_t number) const noexcept {
+    const channel& k = ch[number];
+    return !stall && (k.cs & dma_regs::cs_active) != 0 && (enable & (1u << number)) != 0 &&
+           (k.cs & dma_regs::cs_error) == 0 && (k.debug & dma_regs::debug_errors) == 0 && !k.late;
   }
   // The level of GPU interrupt `gpu` (16 to 27).
   [[nodiscard]] bool line(unsigned gpu) const noexcept {
@@ -464,4 +412,4 @@ private:
   }
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

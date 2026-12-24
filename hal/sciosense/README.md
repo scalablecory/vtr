@@ -20,8 +20,7 @@ Footprint gate: `sciosense_footprint`
 `hal/sciosense`, a driver component named for the vendor, as `hal/arm` and
 `hal/cadence` are: it names a device and its registers (decision 0025: `hal/`, kind
 `driver`) but no OS or MCU, taking its bus through the `serial-bus` concepts (decision
-0036). The HAT's other parts are in `hal/ti` and `hal/skyworks`. The register model is
-`tests/as6500_model.hpp`.
+0036). The HAT's other parts are in `hal/ti` and `hal/skyworks`.
 
 ## API
 `vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`): `config` and `config_image`,
@@ -34,19 +33,20 @@ read-back of all zeros or all ones is `wrong_id`, any other difference
 
 ## Files
 - `include/vtr/sciosense/as6500.hpp`: opcodes, the configuration image, the driver.
-- `tests/as6500_model.hpp`: the AS6500 register model.
+- `include/vtr/sciosense/testing/as6500_model.hpp`: the AS6500 register model, for the tests
+  of programs that use the part.
 
 ## Register model
-`model::as6500`: an opcode per chip select; the configuration written and read with
-auto-increment; the result registers read from 8 to 31, a channel's FIFO popped when its
-last byte (STOP byte #1) is read and 0xFFFFFF twice when it is empty; power-on reset
+`testing::as6500_model`: an opcode per chip select; the configuration written and read
+with auto-increment; the result registers read from 8 to 31, a channel's FIFO popped when
+its last byte (STOP byte #1) is read and 0xFFFFFF twice when it is empty; power-on reset
 (configuration to 0, registers 13 and 14 to 5, FIFOs cleared, measuring stopped); init
 (measuring, configuration and FIFOs kept); accesses within tPOR counted. Edges come in
 through `stop(ch, refid, tstop)`: stored when measuring and the channel's pin and hit are
 enabled and its FIFO (16, 8 or 4 deep) has room, refused when full, and the two stops
-after a read from a full FIFO refused (tFIFO_RESTART). `interrupt_low()` is the
-INTERRUPT pin, with COMMON_FIFO_READ. Faults: configuration writes lost, MISO stuck low,
-nothing on the chip select.
+after a read from a full FIFO refused (tFIFO_RESTART). `interrupt_low()` is the INTERRUPT
+pin, with COMMON_FIFO_READ. Faults: configuration writes lost, MISO stuck low, nothing on
+the chip select.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. The driver holds pointers to its endpoint and delay. `drain` calls

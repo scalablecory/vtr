@@ -34,15 +34,15 @@ Eight lights show how full a rainwater tank is. This runs on a PC:
 // step, and `seen` reads the wire as the lights would.
 #include "rp2350_tank.hpp"
 
-#include "../tests/pio_model.hpp" // the model: only this file needs it
 #include <cstddef>
 #include <cstdio>
 #include <vector>
+#include <vtr/rp2350/testing/pio_model.hpp> // the model: only this file needs it
 
 constexpr std::uint8_t pin = 2;
 
 // Every light the wire told a color, as one letter: Blue, Red or - for dark.
-void seen(const vtr::rp2350::model::pio_model& chip) {
+void seen(const vtr::rp2350::testing::pio_model& chip) {
   const std::vector<std::uint64_t> up = chip.rises(pin), down = chip.falls(pin);
   std::uint32_t bits = 0;
   for (std::size_t i = 0; i < down.size(); ++i) {
@@ -58,7 +58,7 @@ void seen(const vtr::rp2350::model::pio_model& chip) {
 
 int main() {
   for (const int percent : {80, 45, 6}) {
-    vtr::rp2350::model::pio_model chip;
+    vtr::rp2350::testing::pio_model chip;
     tank::pio::block block(chip.s.bus());
     tank::strip lights(block);
     if (!lights.start(pin))
@@ -364,8 +364,8 @@ chip of a Pico 2 W.
 
 ## Testing your program
 
-The models are in this library's tests, and may change without notice. For PIO it is
-`pio_model`, in `tests/pio_model.hpp`:
+The library has a model of each block it drives, in `vtr/rp2350/testing/`. For PIO it is
+`testing::pio_model`, in `vtr/rp2350/testing/pio_model.hpp`:
 
 - **`run(n)`** lets `n` ticks of the 150 MHz clock go by. Time stands still otherwise, so
   a loop that waits for the chip has to call it.
@@ -387,8 +387,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   Wanted: `configure` takes the pins it drives, and hands them over.
 - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: with another clock the
   pulses have another length, and nothing says so. Wanted: the time of a step.
-- `#include "../tests/pio_model.hpp" // the model: only this file needs it` breaks 3:
-  the model is in this library's tests. Wanted: it is part of the library.
 - "every block is tested against a model written" breaks 4: nothing shows yet that the
   chip does what the models do, and a Pico 2 has no start-up here. Wanted: a run on a
   board.

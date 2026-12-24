@@ -1,6 +1,7 @@
 // A register model of the RP2350's clock tree, written from datasheet chapter 8: the
 // XOSC fed by a clock on XIN (8.2), both PLLs (8.6), the clk_ref, clk_sys, clk_peri,
-// clk_usb and clk_adc generators (8.1) and the RESETS bits of the PLLs (7.5).
+// clk_usb and clk_adc generators (8.1) and the RESETS bits of the PLLs (7.5). Not for
+// images.
 //
 // What it checks is the glitch rules of 8.1.3.2 and the PLL sequence of 8.6.4. Each
 // event that would glitch or corrupt a running clock is counted in `glitches` with its
@@ -16,19 +17,23 @@
 // runs down in `count_reads` reads if XIN has a clock and never otherwise.
 #pragma once
 
-#include "model_bus.hpp"
 #include <array>
 #include <cstdint>
 #include <vtr/rp2350/clocks.hpp>
+#include <vtr/rp2350/testing/model_bus.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// The clock tree: hand the five blocks' buses (`clocks.bus()` and so on) to clocks<bus>, then
+// ask what each clock runs at.
 class clocks_model {
 public:
+  // The index into `glitch`, as the header comment explains each.
   enum glitch_kind : unsigned { aux_live, dirty_source, pll_live, xin_live, kinds };
   using sp = space<16>;
   static constexpr std::uint64_t rosc_hz = 11'000'000;
 
+  // The blocks' registers.
   sp clocks, xosc, pll_sys, pll_usb, resets;
   std::array<unsigned, kinds> glitch{};
   unsigned switch_reads = 2, lock_reads = 3, count_reads = 4, stable_reads = 2;
@@ -89,8 +94,8 @@ public:
   }
 
   // --- the tree as it runs ---------------------------------------------------------------
-  [[nodiscard]] std::uint32_t reg(const sp& s, std::uint32_t off) const noexcept {
-    return static_cast<std::uint32_t>(s.peek(off));
+  [[nodiscard]] std::uint32_t reg(const sp& block, std::uint32_t off) const noexcept {
+    return static_cast<std::uint32_t>(block.peek(off));
   }
   [[nodiscard]] unsigned ref_src() const noexcept { return reg(clocks, 0x030) & 3; }
   [[nodiscard]] unsigned sys_src() const noexcept { return reg(clocks, 0x03c) & 1; }
@@ -394,4 +399,4 @@ private:
   std::array<std::uint64_t, 3> gen_old_{};
 };
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing

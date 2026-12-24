@@ -14,9 +14,9 @@ model on a simulated bus, which stands in for the board.
 <!-- example: examples/ti_thermometer.cpp -->
 ```cpp
 // A thermometer on a TMP117, run on a simulated bus with a model of the sensor on it.
-#include "../tests/tmp117_model.hpp" // the model: only this file's main needs it
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp> // the model: only this file's main needs it
 #include <vtr/ti/tmp117.hpp>
 
 // The program. On a board, `bus` is the sensor on your I2C controller and `delay` your timer.
@@ -36,7 +36,7 @@ void show_temperature(auto& bus, auto& delay) {
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
-  vtr::ti::model::tmp117_model part(clock);
+  vtr::ti::testing::tmp117_model part(clock);
   controller.attach(0x48, part);
   vtr::serial_bus::i2c_device bus(controller, 0x48);
 
@@ -186,14 +186,14 @@ and its own `sensor`.
 ## Set a voltage
 
 The DAC sits on SPI, and its bench is made the same way: a simulated controller, and the
-model from `tests/dac8830_model.hpp`, whose `volts(reference)` is what a meter on the pin
-would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the clock it
-takes (`dac8830` is `vtr::ti::dac8830`).
+model from `vtr/ti/testing/dac8830_model.hpp`, whose `volts(reference)` is what a meter on
+the pin would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the
+clock it takes (`dac8830` is `vtr::ti::dac8830`).
 
 <!-- example: examples/ti_voltage.cpp#bus -->
 ```cpp
 vtr::serial_bus::sim::spi_controller<1> controller; // the bench: one chip select
-vtr::ti::model::dac8830_model part;
+vtr::ti::testing::dac8830_model part;
 controller.attach(0, part);
 
 // From here on, as on a board.
@@ -315,13 +315,10 @@ about pull-up resistors, noise or a sensor warmed by its neighbour.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 The drivers are thorough about what a bus can do to them. They have run on models only,
-not yet on the chips, and the models are not yet yours to use.
+not yet on the chips.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `#include "../tests/tmp117_model.hpp"` breaks 5: the model that this guide runs on is in
-  the library's own tests, where a program outside this repository cannot include it.
-  Wanted: `#include <vtr/ti/testing/tmp117_model.hpp>`.
 - `std::round(volts / reference * 65536)` breaks 4: the driver turns codes into volts and
   not volts into codes. Wanted: `dac.write_volts(3.3)`.
 - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`

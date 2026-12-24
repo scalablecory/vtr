@@ -23,6 +23,7 @@
 // or read empty, ST without I2CEN, an odd or zero CDIV, FEDL or REDL above CDIV / 2.
 // Faults for the tests: stall (no progress at all), fail_next (the next transfer
 // sets DONE after its address with its bytes unmoved), stretch(at, ns).
+// Not for images.
 #pragma once
 
 #include <array>
@@ -33,7 +34,7 @@
 #include <vtr/regs/sim.hpp>
 #include <vtr/time/time.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
 inline constexpr std::uint32_t bsc_cdiv_of_zero = 32768; // the divisor when CDIV is 0
 
@@ -43,14 +44,15 @@ struct vclock {
   [[nodiscard]] time::instant now() const noexcept { return t; }
 };
 
+// A FIFO of `N` bytes: push() when it is not full, pop() when it is not empty.
 template <std::size_t N>
 struct byte_fifo {
   std::array<std::uint8_t, N> b{};
   std::size_t head = 0, count = 0;
   [[nodiscard]] bool empty() const noexcept { return count == 0; }
   [[nodiscard]] bool full() const noexcept { return count == N; }
-  void push(std::uint8_t v) noexcept {
-    b[(head + count) % N] = v;
+  void push(std::uint8_t byte) noexcept {
+    b[(head + count) % N] = byte;
     ++count;
   }
   std::uint8_t pop() noexcept {
@@ -62,6 +64,8 @@ struct byte_fifo {
   void clear() noexcept { head = count = 0; }
 };
 
+// One BSC with its bus: `s.bus()` is the driver's bus, and connect() puts a device on the
+// wires.
 struct bsc_model {
   using space = regs::sim_space<16>;
   using target = i2c::sim::target;
@@ -74,10 +78,11 @@ struct bsc_model {
     for (const std::uint32_t off : {r::c, r::s, r::dlen, r::a, r::fifo, r::div, r::del, r::clkt})
       s.add(off, 4, regs::access::rw, 0, &on_read, &on_write, this);
   }
-  bool connect(std::uint8_t at, target& t) noexcept {
+  // `device` answers at address `at` and must outlive the model; false when the bus is full.
+  bool connect(std::uint8_t at, target& device) noexcept {
     for (auto& e : targets)
       if (e.t == nullptr) {
-        e = {at, &t};
+        e = {at, &device};
         return true;
       }
     return false;
@@ -86,13 +91,13 @@ struct bsc_model {
   [[nodiscard]] time::instant next_due() const noexcept {
     return phase == phase_t::idle || waiting || stall || stalled ? time::instant::max() : due;
   }
-  void advance_to(time::instant t) noexcept {
-    while (phase != phase_t::idle && !waiting && !stall && !stalled && due <= t) {
+  void advance_to(time::instant until) noexcept {
+    while (phase != phase_t::idle && !waiting && !stall && !stalled && due <= until) {
       clock.t = due;
       step();
     }
-    if (t > clock.t)
-      clock.t = t;
+    if (until > clock.t)
+      clock.t = until;
   }
   [[nodiscard]] std::uint32_t hz() const noexcept {
     return core_hz / (div == 0 ? bsc_cdiv_of_zero : div);
@@ -402,4 +407,4 @@ private:
   pending_t pending{};
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

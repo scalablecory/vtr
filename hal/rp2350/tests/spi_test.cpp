@@ -1,4 +1,4 @@
-// The SPI master and slave against the PL022 model (tests/spi_model.hpp).
+// The SPI master and slave against the PL022 model (testing/spi_model.hpp).
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -10,8 +10,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
-using model::model_cs;
-using model::spi_model;
+using testing::model_cs;
+using testing::spi_model;
 using bus = spi_model::sp::bus_type;
 using master = spi_master<bus, model_cs>;
 
@@ -207,7 +207,7 @@ TEST_CASE("rp2350 spi master: a new clk_peri rate reprograms the divider") {
 namespace {
 // The GPIO model's three blocks behind one bus type, the block chosen by `which`.
 struct gbus {
-  model::gpio_model* m;
+  testing::gpio_model* m;
   unsigned which;
   template <vtr::regs::word T>
   T read(std::uint32_t off) noexcept {
@@ -228,7 +228,7 @@ struct gbus {
 } // namespace
 
 TEST_CASE("rp2350 spi master: GPIO chip selects start high and go low only while selected") {
-  model::gpio_model g;
+  testing::gpio_model g;
   gpio<gbus> io({gbus{&g, 0}, gbus{&g, 1}, gbus{&g, 2}});
   gpio_chip_selects<gbus, 4> cs(io, {9, 12, 13, 14});
   REQUIRE(cs.open());

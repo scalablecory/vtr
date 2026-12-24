@@ -1,4 +1,4 @@
-// The DMA driver against the DMA model (tests/dma_model.hpp), with the SPI and PIO models
+// The DMA driver against the DMA model (testing/dma_model.hpp), with the SPI and PIO models
 // behind it: SPI frames to and from a TDC, the edge captures streamed into a ring.
 #include <cstdint>
 #include <vector>
@@ -12,7 +12,7 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
-using model::dma_model;
+using testing::dma_model;
 using dbus = dma_model::sp::bus_type;
 using dma_t = dma<dbus>;
 
@@ -212,15 +212,15 @@ TEST_CASE("rp2350 dma: an abort that never finishes is reported, bounded") {
 // --- SPI frames to and from a TDC ---------------------------------------------------------------
 
 namespace {
-using sbus = model::spi_model::sp::bus_type;
-using master = spi_master<sbus, model::model_cs>;
+using sbus = testing::spi_model::sp::bus_type;
+using master = spi_master<sbus, testing::model_cs>;
 constexpr std::uint32_t spi1_base = 0x40088000;
 
 struct spi_rig {
   dma_model dm;
-  model::spi_model sm{1};
+  testing::spi_model sm{1};
   dma_t d{dm.s.bus()};
-  master s{sm.s.bus(), sm.resets.bus(), block_reset::spi1, model::model_cs{&sm}, sm.clk_hz};
+  master s{sm.s.bus(), sm.resets.bus(), block_reset::spi1, testing::model_cs{&sm}, sm.clk_hz};
   master::dma_channels ch{0, 1, spi1_base + spi_regs::dr};
   spi_rig() {
     sm.devices[0].mode = spi_mode::mode1;
@@ -375,12 +375,12 @@ TEST_CASE("rp2350 dma: a DMA bus error in an exchange is a fault with the select
 // ------------------------------------------------------------
 
 namespace {
-using pbus = model::pio_model::sp::bus_type;
+using pbus = testing::pio_model::sp::bus_type;
 constexpr std::uint32_t pio0_base = 0x50200000, ring_addr = ram + 0x1000;
 
 struct ring_rig {
   dma_model dm;
-  model::pio_model pm;
+  testing::pio_model pm;
   pio::block<pbus> b{pm.s.bus()};
   dma_t d{dm.s.bus()};
   fifo_ring ring;

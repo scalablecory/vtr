@@ -17,10 +17,10 @@
 
 using namespace vtr;
 using bcm2835::gpio_function;
-using bcm2835::model::cprman_model;
-using bcm2835::model::drive;
-using bcm2835::model::pwm_model;
-using bcm2835::model::thrown_by;
+using bcm2835::testing::cprman_model;
+using bcm2835::testing::drive;
+using bcm2835::testing::pwm_model;
+using bcm2835::testing::thrown_by;
 using pwm::error;
 using pwm::polarity;
 using pwm::waveform;
@@ -28,10 +28,10 @@ namespace clocks = bcm2835::clocks;
 
 namespace {
 
-using routed_bus = bcm2835::model::routed_bus<pwm_model::space>;
+using routed_bus = bcm2835::testing::routed_bus<pwm_model::space>;
 static_assert(regs::bus<routed_bus>);
 
-using block_t = bcm2835::pwm_block<routed_bus, bcm2835::model::vclock>;
+using block_t = bcm2835::pwm_block<routed_bus, bcm2835::testing::vclock>;
 static_assert(pwm::controller<block_t>);
 
 struct fixture {
@@ -214,7 +214,7 @@ TEST_CASE("bcm2835 pwm: a disabled channel holds its inactive level, stopped or 
       CHECK(!ch->current().enabled);
       for (int i = 0; i < 50; ++i) {
         CHECK_EQ(rig.regs.level(0), inactive);
-        bcm2835::model::settle(rig.block, rig.regs);
+        bcm2835::testing::settle(rig.block, rig.regs);
         rig.regs.advance_to(rig.now() + time::nanoseconds(3'700));
       }
       // Stopped where that is certain to be low; at once in effect then, else after a
@@ -262,10 +262,10 @@ TEST_CASE("bcm2835 pwm: both channels at once: every write spaced, the CTL bits 
   waveform inverted = us100;
   inverted.polarity = polarity::inverted;
   pwm::result<waveform> ra = none, rb = none;
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(apply(*a, ms1, ra), &ha);
   start_detached(apply(*b, inverted, rb), &hb);
-  bcm2835::model::settle(f.block, f.regs);
+  bcm2835::testing::settle(f.block, f.regs);
   REQUIRE(ha.done);
   REQUIRE(hb.done);
   CHECK(ra.has_value());
@@ -294,7 +294,7 @@ TEST_CASE("bcm2835 pwm: a write BERR reports is made again; three in a row fail 
   REQUIRE(!got.has_value());
   CHECK(got.error() == error::fault);
   CHECK_EQ(f.block.faults(), 1u);
-  bcm2835::model::settle(f.block, f.regs); // what was in effect is written back
+  bcm2835::testing::settle(f.block, f.regs); // what was in effect is written back
   CHECK(runs(f, 0, us100));
   CHECK(ch->current() == us100);
   // The same for DAT, which a change of duty alone writes.
@@ -302,7 +302,7 @@ TEST_CASE("bcm2835 pwm: a write BERR reports is made again; three in a row fail 
   f.regs.fail_writes = 3;
   REQUIRE(f.run(apply(*ch, ms1_long, got)));
   CHECK(!got.has_value());
-  bcm2835::model::settle(f.block, f.regs);
+  bcm2835::testing::settle(f.block, f.regs);
   CHECK(runs(f, 0, ms1));
 }
 
@@ -314,26 +314,26 @@ TEST_CASE("bcm2835 pwm: an apply that waits while a bad CTL write stops its chan
   REQUIRE(b.has_value());
   pwm::result<waveform> ra = none, rb = none;
   REQUIRE(f.run(apply(*a, ms1, ra)));
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(apply(*a, ms1_long, ra), &ha);
   while (f.regs.ch[0].duty_reg != 14'400)
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   // Most of the period later, the other channel's start goes wrong once.
   f.regs.advance_to(f.now() + time::microseconds(900));
   start_detached(apply(*b, us100, rb), &hb);
   while (f.regs.ch[1].duty_reg != 960 || f.regs.ch[1].range_reg != 1'920)
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   REQUIRE(!ha.done);
   f.regs.fail_writes = 1;
   while (!f.regs.on(1))
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   const time::instant repaired = f.now();
   CHECK(f.regs.on(0));
   while (!ha.done)
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   CHECK((f.now() - repaired).ns >= 1'000'000); // a whole period from the repair
   CHECK(runs(f, 0, ms1_long));
-  bcm2835::model::settle(f.block, f.regs);
+  bcm2835::testing::settle(f.block, f.regs);
   CHECK(hb.done);
   CHECK(rb.has_value());
 }
@@ -347,12 +347,12 @@ TEST_CASE("bcm2835 pwm: after a CTL write given up on the other channel's wavefo
   auto other = f.block.attach(1);
   REQUIRE(other.has_value());
   pwm::result<waveform> second = none;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(apply(*other, ms1, second), &hook);
   while (f.regs.ch[1].duty_reg != 4'800 || f.regs.ch[1].range_reg != 19'200)
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   f.regs.fail_writes = 3; // the next write is CTL's
-  bcm2835::model::settle(f.block, f.regs);
+  bcm2835::testing::settle(f.block, f.regs);
   REQUIRE(hook.done);
   CHECK(!second.has_value());
   CHECK(f.regs.on(0)); // the first channel's waveform is put back
@@ -371,10 +371,10 @@ TEST_CASE("bcm2835 pwm: a canceled or replaced apply that waits behind another i
   REQUIRE(ch.has_value());
   pwm::result<waveform> first = none, a = none, b = none, c = none;
   REQUIRE(f.run(apply(*ch, s1, first)));
-  bcm2835::model::done_hook ha, hb, hc;
+  bcm2835::testing::done_hook ha, hb, hc;
   start_detached(apply(*ch, s1_long, a), &ha);
   while (f.regs.ch[0].duty_reg != pwm::to_ticks(s1_long.duty_ns, 19'200'000))
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   f.regs.advance_to(f.now() + time::milliseconds(1));
   while (f.block.poll()) {
   }
@@ -411,17 +411,17 @@ TEST_CASE("bcm2835 pwm: a cancel at any step ends before the first write or with
         REQUIRE(ch.has_value());
         pwm::result<waveform> got = none;
         REQUIRE(f.run(apply(*ch, ms1, got)));
-        bcm2835::model::settle(f.block, f.regs);
+        bcm2835::testing::settle(f.block, f.regs);
         const std::uint64_t before = f.regs.writes;
-        bcm2835::model::done_hook hook;
+        bcm2835::testing::done_hook hook;
         io::cancel_source stop;
         got = none;
         start_detached(apply_until(*ch, next, stop.token(), got), &hook);
         for (int i = 0; i < steps && !hook.done; ++i)
-          bcm2835::model::settle_once(f.block, f.regs);
+          bcm2835::testing::settle_once(f.block, f.regs);
         const bool wrote = f.regs.writes != before;
         stop.request_cancel();
-        bcm2835::model::settle(f.block, f.regs);
+        bcm2835::testing::settle(f.block, f.regs);
         f.regs.advance_to(f.now() + time::milliseconds(3));
         REQUIRE(hook.done);
         CHECK_EQ(got.has_value(), wrote);
@@ -448,19 +448,19 @@ TEST_CASE("bcm2835 pwm: the channels take turns at the registers") {
   REQUIRE(a.has_value());
   REQUIRE(b.has_value());
   pwm::result<waveform> ra = none, rb = none;
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(apply(*a, ms1, ra), &ha);
   start_detached(apply(*b, us100, rb), &hb);
   const auto before = f.regs.writes;
   while (f.regs.writes < before + 2) // of the three that each start takes
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   const auto touched = [&](std::uint32_t n, const waveform& w) {
     return f.regs.ch[n].range_reg == pwm::to_ticks(w.period_ns, 19'200'000) ||
            f.regs.ch[n].duty_reg == pwm::to_ticks(w.duty_ns, 19'200'000);
   };
   CHECK(touched(0, ms1));
   CHECK(touched(1, us100));
-  bcm2835::model::settle(f.block, f.regs);
+  bcm2835::testing::settle(f.block, f.regs);
   CHECK(ha.done && hb.done);
 }
 
@@ -471,12 +471,12 @@ TEST_CASE("bcm2835 pwm: a block that takes no write is tried at intervals, not i
   pwm::result<waveform> got = none;
   REQUIRE(f.run(apply(*ch, us100, got))); // what is to be restored
   f.regs.fail_writes = 1'000'000;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(apply(*ch, ms1, got), &hook);
   const std::uint64_t before = f.regs.writes;
   const time::instant until = f.now() + time::milliseconds(100);
   while (f.now() < until)
-    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+    REQUIRE(bcm2835::testing::settle_once(f.block, f.regs));
   CHECK(hook.done);
   CHECK(!got.has_value());
   CHECK(f.regs.writes - before >= 90u * 6u);

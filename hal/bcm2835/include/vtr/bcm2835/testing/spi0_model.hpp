@@ -12,18 +12,21 @@
 // set; an odd CDIV (the errata: it must be even).
 // Faults: stall_after (the next transaction stops after that many bytes), extra_next
 // (the next transaction's receive FIFO gains one byte more than was sent).
+// Not for images.
 #pragma once
 
-#include "bsc_model.hpp" // vclock, byte_fifo
-
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vtr/bcm2835/spi0.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp> // vclock, byte_fifo
 #include <vtr/regs/sim.hpp>
 #include <vtr/spi/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// SPI0 with its devices: `s.bus()` is the driver's bus, and connect() puts a device on a
+// chip select.
 struct spi0_model {
   using space = regs::sim_space<8>;
   using target = spi::sim::target;
@@ -36,29 +39,29 @@ struct spi0_model {
     for (const std::uint32_t off : {r::cs, r::fifo, r::clk, r::dlen, r::ltoh, r::dc})
       s.add(off, 4, regs::access::rw, 0, &on_read, &on_write, this);
   }
-  void connect(std::uint32_t line, target& t) noexcept { targets[line] = &t; }
+  void connect(std::uint32_t line, target& device) noexcept { targets[line] = &device; }
 
   [[nodiscard]] time::instant next_due() const noexcept {
     return shifting ? due : time::instant::max();
   }
-  void advance_to(time::instant t) noexcept {
-    while (shifting && due <= t) {
+  void advance_to(time::instant until) noexcept {
+    while (shifting && due <= until) {
       clock.t = due;
       end_byte();
     }
-    if (t > clock.t)
-      clock.t = t;
+    if (until > clock.t)
+      clock.t = until;
   }
   [[nodiscard]] std::uint32_t hz() const noexcept {
     return core_hz / (cdiv == 0 ? spi0_max_cdiv : cdiv);
   }
-  [[nodiscard]] bool asserted(std::uint32_t n) const noexcept {
-    return (cs & spi0_regs::cs_ta) != 0 && (cs & 3u) == n;
+  [[nodiscard]] bool asserted(std::uint32_t chip_select) const noexcept {
+    return (cs & spi0_regs::cs_ta) != 0 && (cs & 3u) == chip_select;
   }
-  // Line n's level: its polarity's active level while asserted, the other otherwise.
-  [[nodiscard]] bool line(std::uint32_t n) const noexcept {
-    const bool high = (cs & (spi0_regs::cs_cspol0 << n)) != 0;
-    return asserted(n) ? high : !high;
+  // A line's level: its polarity's active level while asserted, the other otherwise.
+  [[nodiscard]] bool line(std::uint32_t chip_select) const noexcept {
+    const bool high = (cs & (spi0_regs::cs_cspol0 << chip_select)) != 0;
+    return asserted(chip_select) ? high : !high;
   }
   [[nodiscard]] bool irq() const noexcept {
     namespace r = spi0_regs;
@@ -203,4 +206,4 @@ private:
   time::instant due{};
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

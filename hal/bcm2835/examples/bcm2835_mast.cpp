@@ -7,7 +7,7 @@
 #include <vtr/bcm2835/testing/firmware_model.hpp> // the models: only this file needs them
 #include <vtr/bcm2835/testing/models.hpp>
 
-namespace model = vtr::bcm2835::model;
+namespace model = vtr::bcm2835::testing;
 
 void show(const std::expected<mast::health, mast::pi::firmware_error>& now) {
   if (!now) {

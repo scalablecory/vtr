@@ -1,6 +1,6 @@
-// Register model of the DAC8830 (SLAS449D), written from its datasheet, for the driver tests,
-// the example and the GPSDO HAT's twin: a byte-level target on the simulated SPI bus of
-// vtr/serial_bus/sim.hpp.
+// Register model of the DAC8830 (SLAS449D), written from its datasheet, for tests, examples
+// and simulated boards: a byte-level target on the simulated SPI bus of
+// vtr/serial_bus/sim.hpp. Not for images.
 //
 // Modelled: the 16-bit shift register clocked while CS is low; CS rising moves it into the
 // DAC latch, whatever it holds: a word cut short leaves old bits in it ("if less than 16
@@ -13,14 +13,16 @@
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 
-namespace vtr::ti::model {
+namespace vtr::ti::testing {
 
+// One DAC8830: attach it to a chip select of a sim::spi_controller, then read `latch` or
+// volts() for what its output holds.
 class dac8830_model final : public serial_bus::sim::spi_target {
 public:
-  void select(const serial_bus::spi_config& c) noexcept override {
-    if (c.mode != serial_bus::spi_mode::mode0)
+  void select(const serial_bus::spi_config& config) noexcept override {
+    if (config.mode != serial_bus::spi_mode::mode0)
       ++wrong_mode;
-    if (c.max_hz > 50'000'000)
+    if (config.max_hz > 50'000'000)
       ++too_fast;
     bits_ = 0;
   }
@@ -47,4 +49,4 @@ private:
   unsigned bits_ = 0;            // clocked in since CS fell
 };
 
-} // namespace vtr::ti::model
+} // namespace vtr::ti::testing

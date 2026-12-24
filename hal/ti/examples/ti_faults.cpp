@@ -37,7 +37,7 @@ void report(const char* fault, auto& bus, auto& delay) {
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
-  vtr::ti::model::tmp117_model part(clock);
+  vtr::ti::testing::tmp117_model part(clock);
   controller.attach(0x48, part);
   vtr::serial_bus::i2c_device bus(controller, 0x48);
 

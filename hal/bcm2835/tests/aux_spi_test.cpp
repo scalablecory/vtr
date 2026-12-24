@@ -12,8 +12,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using bcm2835::model::aux_spi_model;
-using bcm2835::model::drive;
+using bcm2835::testing::aux_spi_model;
+using bcm2835::testing::drive;
 using spi::error;
 using spi::message;
 using spi::testing::recorder;
@@ -21,7 +21,7 @@ using spi::testing::recorder;
 namespace {
 
 using model_bus = aux_spi_model::space::bus_type;
-using aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::model::vclock>;
+using aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::testing::vclock>;
 
 struct fixture {
   explicit fixture(unsigned which = 1)
@@ -87,18 +87,18 @@ TEST_CASE("aux spi: SPI1 and SPI2 pass the SPI contract over the register model"
 }
 
 namespace {
-using irq_aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::model::vclock, 8, true>;
+using irq_aux_t = bcm2835::aux_spi<model_bus, model_bus, bcm2835::testing::vclock, 8, true>;
 
 // The fixture with an interrupt-driven controller, polled only when its line is high or a
 // bound has come.
 struct irq_fixture : fixture {
   using controller_type = irq_aux_t;
   irq_aux_t irq_ctl{m.aux.bus(), m.s.bus(), m.clock, cfg(1)};
-  bcm2835::model::line_run last;
+  bcm2835::testing::line_run last;
   bool dead = false; // the line never reaches the CPU
   irq_aux_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
-    last = bcm2835::model::drive_on_line(
+    last = bcm2835::testing::drive_on_line(
         irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t));
     return last.done;
   }
@@ -160,7 +160,7 @@ TEST_CASE("aux spi: a poll that comes late finds no word lost") {
   auto d = f.ctl.attach(at(0));
   REQUIRE(d.has_value());
   spi::completion c;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(send(*d, filled(f, 16), message::exchange(16), c), &hook);
   for (int i = 0; i < 20 && !hook.done; ++i) {
     f.ctl.poll();
@@ -297,7 +297,7 @@ TEST_CASE("aux spi: the cancel of a queued transfer makes poll() due") {
   REQUIRE(!b.status);
   CHECK_EQ(b.status.error(), error::canceled);
   CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
-  bcm2835::model::settle(f.ctl, f.m);
+  bcm2835::testing::settle(f.ctl, f.m);
 }
 
 TEST_CASE("aux spi: a canceled wait for a chip select's idle time does not delay another's") {
@@ -316,7 +316,7 @@ TEST_CASE("aux spi: a canceled wait for a chip select's idle time does not delay
   REQUIRE(f.ctl.in_flight() == 0u);
   start_detached(send(*other, filled(f, 1), message::write(1), c2));
   CHECK(f.ctl.next_due() <= f.m.clock.t);
-  bcm2835::model::settle(f.ctl, f.m);
+  bcm2835::testing::settle(f.ctl, f.m);
 }
 
 TEST_CASE("aux spi: a stall is timeout; a stray word is fault; the bus works after") {

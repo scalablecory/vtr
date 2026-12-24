@@ -20,13 +20,13 @@
 
 using namespace vtr;
 using bcm2835::dma_error;
-using bcm2835::model::drive;
+using bcm2835::testing::drive;
 
 namespace {
 
 constexpr std::size_t arena = 256 * 1024;
-using mem_t = bcm2835::model::coherence_model<arena>;
-using model_t = bcm2835::model::dma_model<arena>;
+using mem_t = bcm2835::testing::coherence_model<arena>;
+using model_t = bcm2835::testing::dma_model<arena>;
 mem_t g_mem;
 std::uint64_t g_coherent_calls = 0;
 
@@ -55,14 +55,14 @@ template <class M>
 struct domain_of : machine::linear_dma_domain<M> {
   domain_of()
       : machine::linear_dma_domain<M>(
-            {phys_addr{0}, dma_addr{bcm2835::model::pi3_bus_base}, arena}) {}
+            {phys_addr{0}, dma_addr{bcm2835::testing::pi3_bus_base}, arena}) {}
 };
 
 using model_bus = model_t::space::bus_type;
 template <class M, std::size_t Depth = 4>
-using channel_t = bcm2835::dma_channel<model_bus, domain_of<M>, bcm2835::model::vclock, Depth>;
-using irq_channel_t =
-    bcm2835::dma_channel<model_bus, domain_of<noncoherent_memory>, bcm2835::model::vclock, 4, true>;
+using channel_t = bcm2835::dma_channel<model_bus, domain_of<M>, bcm2835::testing::vclock, Depth>;
+using irq_channel_t = bcm2835::dma_channel<model_bus, domain_of<noncoherent_memory>,
+                                           bcm2835::testing::vclock, 4, true>;
 
 // Arena layout: control blocks at 0, then buffers at 4 KiB.
 constexpr std::size_t cb_at = 0, buffers_at = 4096;
@@ -203,7 +203,8 @@ struct static_counter : domain_of<noncoherent_memory> {
   }
   void unmap_static(std::span<const std::byte>) noexcept { --live; }
 };
-using counted_channel = bcm2835::dma_channel<model_bus, static_counter, bcm2835::model::vclock, 4>;
+using counted_channel =
+    bcm2835::dma_channel<model_bus, static_counter, bcm2835::testing::vclock, 4>;
 } // namespace
 
 TEST_CASE("dma: a second init maps the control blocks once, and a refused one not at all") {
@@ -306,14 +307,14 @@ TEST_CASE("dma: a configured block limit chains; a cancel in the second block co
   CHECK(holds(c.destination, 9));
   // 1024 + 100 words: the cancel lands in the second block.
   io::cancel_source s;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(
       copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c, s.token()),
       &hook);
   ch.poll();
   m.advance_to(m.clock.t + time::nanoseconds((256 + 100) * m.word_ns));
   s.request_cancel();
-  bcm2835::model::settle(ch, m);
+  bcm2835::testing::settle(ch, m);
   REQUIRE(hook.done);
   CHECK_EQ(c.status.error(), dma_error::canceled);
   CHECK_EQ(c.transferred, 1024u + 400u);
@@ -430,13 +431,13 @@ TEST_CASE("dma: a cancel stops the transfer in flight and reports what moved") {
   REQUIRE(f.chan.init().has_value());
   io::cancel_source s;
   bcm2835::dma_completion c;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(
       send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, c, s.token()), &hook);
   f.chan.poll();
   f.m.advance_to(f.m.clock.t + time::nanoseconds(3 * f.m.dreq_word_ns));
   s.request_cancel();
-  bcm2835::model::settle(f.chan, f.m);
+  bcm2835::testing::settle(f.chan, f.m);
   REQUIRE(hook.done);
   CHECK_EQ(c.status.error(), dma_error::canceled);
   CHECK_EQ(c.transferred, 12u);
@@ -449,13 +450,13 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
   REQUIRE(f.chan.init().has_value());
   io::cancel_source s;
   bcm2835::dma_completion a, b;
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(send_to(f.chan, region(buffers_at, 16, 1), {dma_addr{0x7e204004u}, 6}, a), &ha);
   start_detached(copy_into(f.chan, region(buffers_at + 64, 8, 1), region(buffers_at + 128, 8, 0), b,
                            s.token()),
                  &hb);
   s.request_cancel();
-  bcm2835::model::settle(f.chan, f.m);
+  bcm2835::testing::settle(f.chan, f.m);
   REQUIRE(ha.done);
   REQUIRE(hb.done);
   CHECK(a.status.has_value());
@@ -478,7 +479,7 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
   }
   CHECK_EQ(f.chan.table_stats().abandoned, 1u);
   CHECK_EQ(released, 0); // the engine still has them
-  bcm2835::model::settle(f.chan, f.m);
+  bcm2835::testing::settle(f.chan, f.m);
   CHECK_EQ(f.chan.in_flight(), 0u);
   CHECK_EQ(released, 2);
   CHECK_EQ(f.m.ch[4].cs & bcm2835::dma_regs::cs_active, 0u);
@@ -496,7 +497,7 @@ TEST_CASE("dma: a chain whose last write is out is not done, though ACTIVE is cl
         {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = per_block});
     REQUIRE(ch.init().has_value());
     bcm2835::dma_completion c;
-    bcm2835::model::done_hook hook;
+    bcm2835::testing::done_hook hook;
     start_detached(copy_into(ch, region(buffers_at, 128, 1), region(buffers_at + 4096, 128, 0), c),
                    &hook);
     ch.poll();
@@ -508,7 +509,7 @@ TEST_CASE("dma: a chain whose last write is out is not done, though ACTIVE is cl
     ch.poll();
     CHECK(!hook.done);
     m.land_writes();
-    bcm2835::model::settle(ch, m);
+    bcm2835::testing::settle(ch, m);
     REQUIRE(hook.done);
     CHECK(c.status.has_value());
     CHECK(holds(c.destination, 1));
@@ -524,7 +525,7 @@ TEST_CASE("dma: a chain whose last write never lands ends at the bound, with the
                                    {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 64});
   REQUIRE(ch.init().has_value());
   bcm2835::dma_completion c;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(copy_into(ch, region(buffers_at, 128, 1), region(buffers_at + 4096, 128, 0), c),
                  &hook);
   ch.poll();
@@ -649,7 +650,7 @@ TEST_CASE("dma: the cancel of a queued transfer makes poll() due") {
   REQUIRE(!b.status);
   CHECK_EQ(b.status.error(), dma_error::canceled);
   CHECK(f.chan.next_due() > f.m.clock.t); // the one in flight goes on
-  bcm2835::model::settle(f.chan, f.m);
+  bcm2835::testing::settle(f.chan, f.m);
   CHECK(a.status.has_value());
 }
 
@@ -675,7 +676,7 @@ TEST_CASE("dma: the two priorities reach CS") {
   start_detached(copy_into(ch, region(buffers_at, 64, 1), region(buffers_at + 256, 64, 0), c));
   ch.poll();
   CHECK_EQ((m.ch[4].cs >> bcm2835::dma_regs::cs_priority_shift) & 0xffu, 0x95u);
-  bcm2835::model::settle(ch, m);
+  bcm2835::testing::settle(ch, m);
   CHECK(c.status.has_value());
 }
 
@@ -696,13 +697,13 @@ struct counting_domain : machine::linear_dma_domain<noncoherent_memory> {
   }
 };
 using counting_channel =
-    bcm2835::dma_channel<model_bus, counting_domain, bcm2835::model::vclock, 4>;
+    bcm2835::dma_channel<model_bus, counting_domain, bcm2835::testing::vclock, 4>;
 } // namespace
 
 TEST_CASE("dma: a copy whose destination is refused leaves its source unmapped") {
   model_t m{g_mem};
   g_mem.sync();
-  counting_domain dom{bcm2835::model::pi3_bus_base};
+  counting_domain dom{bcm2835::testing::pi3_bus_base};
   counting_channel ch(m.s.bus(), dom, m.clock, blocks(1), {.channel = 4, .channel_mask = pi3_mask});
   REQUIRE(ch.init().has_value());
   alignas(64) static std::byte outside[64];
@@ -745,7 +746,7 @@ TEST_CASE("dma: with interrupts one line rise ends a chain, and the driver relea
                      {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 1024});
     REQUIRE(ch.init().has_value());
     bcm2835::dma_completion c;
-    const auto run = bcm2835::model::drive_on_line(
+    const auto run = bcm2835::testing::drive_on_line(
         ch, m, [&] { return m.line(20); },
         copy_into(ch, region(buffers_at, 3000, 9), region(buffers_at + 4096, 3000, 0), c));
     REQUIRE(run.done);
@@ -778,7 +779,7 @@ TEST_CASE("dma: a lost interrupt costs the wait to the bound, not the transfer")
   irq_channel_t ch(m.s.bus(), dom, m.clock, blocks(4), {.channel = 4, .channel_mask = pi3_mask});
   REQUIRE(ch.init().has_value());
   bcm2835::dma_completion c;
-  const auto run = bcm2835::model::drive_on_line(
+  const auto run = bcm2835::testing::drive_on_line(
       ch, m, [&] { return m.line(20); },
       copy_into(ch, region(buffers_at, 1000, 9), region(buffers_at + 4096, 1000, 0), c));
   REQUIRE(run.done);
@@ -797,7 +798,7 @@ TEST_CASE("dma: channels 11 and 12 share a line, and each releases only its own 
   REQUIRE(a.init().has_value());
   REQUIRE(b.init().has_value());
   bcm2835::dma_completion ca, cb;
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(copy_into(a, region(buffers_at, 64, 1), region(buffers_at + 256, 64, 0), ca), &ha);
   start_detached(copy_into(b, region(buffers_at + 512, 64, 2), region(buffers_at + 768, 64, 0), cb),
                  &hb);
@@ -825,7 +826,7 @@ TEST_CASE("dma: with interrupts a stopped transfer leaves the line low") {
   REQUIRE(ch.init().has_value());
   io::cancel_source s;
   bcm2835::dma_completion c;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   start_detached(
       copy_into(ch, region(buffers_at, 64, 1), region(buffers_at + 256, 64, 0), c, s.token()),
       &hook);
@@ -874,7 +875,7 @@ struct wedged_copy : fixture<noncoherent_memory> {
   counted leases;
   io::cancel_source source;
   bcm2835::dma_completion done;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
   explicit wedged_copy(why w) {
     (void)chan.init();
     start_detached(copy_into(chan, leases.at(buffers_at, 64, 1), leases.at(dst_at, 64, 0), done,
@@ -940,7 +941,7 @@ TEST_CASE("dma: a wedged channel refuses queued and new transfers with their lea
   REQUIRE(f.chan.init().has_value());
   io::cancel_source s;
   bcm2835::dma_completion a, b, c;
-  bcm2835::model::done_hook ha, hb;
+  bcm2835::testing::done_hook ha, hb;
   start_detached(copy_into(f.chan, region(buffers_at, 64, 1), region(dst_at, 64, 0), a, s.token()),
                  &ha);
   start_detached(copy_into(f.chan, region(buffers_at + 256, 64, 1), region(dst_at + 256, 64, 0), b),

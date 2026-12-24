@@ -16,10 +16,10 @@ using gpio::edge;
 
 namespace {
 
-using model_bus = bcm2835::model::gpio_model::space::bus_type;
+using model_bus = bcm2835::testing::gpio_model::space::bus_type;
 using bank_t = bcm2835::gpio_bank<model_bus, true>;
 using level_bank = bcm2835::gpio_bank<model_bus, true, true>;
-using model_t = bcm2835::model::gpio_model;
+using model_t = bcm2835::testing::gpio_model;
 namespace gpio_regs = bcm2835::gpio_regs;
 
 constexpr auto no_gpio_error = static_cast<gpio::error>(0xff);
@@ -43,7 +43,7 @@ bool drive(B& b, task<void> t, int max_polls = 1000) {
 
 // Static pins of a bank with level waits: output 17, input 40 (the second word), pulled down.
 struct static_fixture {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   level_bank bank{m.s.bus()};
   decltype(bank.take_output<17>(false)) out_ = bank.take_output<17>(false);
   decltype(bank.take_input<40>()) in_ = bank.take_input<40>(gpio::pull::down);
@@ -63,7 +63,7 @@ struct static_fixture {
 
 // Run-time pins of a bank without level waits: output 53 (the last), input 0.
 struct dynamic_fixture {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   decltype(bank.take_output(0, false)) out_ = bank.take_output(53, false);
   decltype(bank.take_input(0)) in_ = bank.take_input(0, gpio::pull::down);
@@ -127,7 +127,7 @@ TEST_CASE("bcm2835 gpio: the bank passes the GPIO contract with run-time pins") 
 }
 
 TEST_CASE("bcm2835 gpio: an output's level is set before its function, so the line moves once") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   m.drive(17, true); // the line is high from outside while the pin is an input
   m.release(17);     // no pull: the line keeps its level
@@ -143,7 +143,7 @@ TEST_CASE("bcm2835 gpio: an output's level is set before its function, so the li
 }
 
 TEST_CASE("bcm2835 gpio: pins are claimed once and given back as inputs") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   {
     auto a = bank.take_output<17>(true);
@@ -172,7 +172,7 @@ TEST_CASE("bcm2835 gpio: pins are claimed once and given back as inputs") {
 }
 
 TEST_CASE("bcm2835 gpio: the function select writes one 3-bit field and keeps its neighbours") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   const gpio_function all[] = {gpio_function::input, gpio_function::output, gpio_function::alt0,
                                gpio_function::alt1,  gpio_function::alt2,   gpio_function::alt3,
@@ -195,7 +195,7 @@ TEST_CASE("bcm2835 gpio: the function select writes one 3-bit field and keeps it
 }
 
 TEST_CASE("bcm2835 gpio: the pull follows GPPUD's set-up and hold; group options are refused") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   REQUIRE(bank.configure_pad(gpio::dynamic_index{40}, {.pull = gpio::pull::up}).has_value());
   CHECK_EQ(m.pull[40], bcm2835::gpio_regs::pud_up);
@@ -225,8 +225,8 @@ TEST_CASE("bcm2835 gpio: the pull follows GPPUD's set-up and hold; group options
 }
 
 TEST_CASE("bcm2835 pads: drive, slew and hysteresis per group, with the password") {
-  bcm2835::model::pads_model m;
-  bcm2835::pads<bcm2835::model::pads_model::space::bus_type> p{m.s.bus()};
+  bcm2835::testing::pads_model m;
+  bcm2835::pads<bcm2835::testing::pads_model::space::bus_type> p{m.s.bus()};
   CHECK_EQ(bcm2835::pad_group_of(0), 0u);
   CHECK_EQ(bcm2835::pad_group_of(27), 0u);
   CHECK_EQ(bcm2835::pad_group_of(28), 1u);
@@ -268,7 +268,7 @@ task<void> wait_into(bank_t::pin<gpio::dynamic_index>& p, gpio::result<gpio::edg
 } // namespace
 
 TEST_CASE("bcm2835 gpio: a pin armed for both edges reports the kind its level shows") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   auto in = bank.take_input(22, gpio::pull::none);
   REQUIRE(in.has_value());
@@ -500,7 +500,7 @@ TEST_CASE("bcm2835 gpio: a pin given back while waited for can be waited for by 
 }
 
 TEST_CASE("bcm2835 gpio: a status bit nobody armed is cleared and counted") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   auto in = bank.take_input(5);
   REQUIRE(in.has_value());
@@ -574,7 +574,7 @@ TEST_CASE("bcm2835 gpio: a pin armed over a detector firmware left on reports it
 }
 
 TEST_CASE("bcm2835 gpio: giving back an armed pin disarms it and clears its status") {
-  bcm2835::model::gpio_model m;
+  bcm2835::testing::gpio_model m;
   bank_t bank{m.s.bus()};
   {
     auto in = bank.take_input(30);

@@ -19,19 +19,21 @@
 // than 24 bits; a transfer with the master not enabled in AUX_ENABLES.
 // Faults: stall_after (the next transaction stops after that many words), extra_next
 // (its receive FIFO gains one more word than was sent).
+// Not for images.
 #pragma once
 
-#include "bsc_model.hpp" // vclock
-
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vtr/bcm2835/aux_spi.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp> // vclock
 #include <vtr/regs/sim.hpp>
 #include <vtr/spi/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// A FIFO of words, each with whether it came through TXHOLD.
 template <std::size_t N>
 struct word_fifo {
   std::array<std::uint32_t, N> w{};
@@ -39,15 +41,15 @@ struct word_fifo {
   std::size_t head = 0, count = 0;
   [[nodiscard]] bool empty() const noexcept { return count == 0; }
   [[nodiscard]] bool full() const noexcept { return count == N; }
-  void push(std::uint32_t v, bool h = false) noexcept {
-    w[(head + count) % N] = v;
-    hold[(head + count) % N] = h;
+  void push(std::uint32_t word, bool holds = false) noexcept {
+    w[(head + count) % N] = word;
+    hold[(head + count) % N] = holds;
     ++count;
   }
-  std::uint32_t pop(bool* h = nullptr) noexcept {
+  // Whether the oldest word came through TXHOLD.
+  [[nodiscard]] bool front_holds() const noexcept { return hold[head]; }
+  std::uint32_t pop() noexcept {
     const std::uint32_t v = w[head];
-    if (h != nullptr)
-      *h = hold[head];
     head = (head + 1) % N;
     --count;
     return v;
@@ -55,6 +57,8 @@ struct word_fifo {
   void clear() noexcept { head = count = 0; }
 };
 
+// One master with its devices: `aux.bus()` and `s.bus()` are the driver's buses, and connect()
+// puts a device on a chip select.
 struct aux_spi_model {
   using space = regs::sim_space<12>;
   using target = spi::sim::target;
@@ -73,18 +77,18 @@ struct aux_spi_model {
       s.add(r::txhold + 4 * k, 4, regs::access::rw, 0, &on_read, &on_write, this);
     }
   }
-  void connect(std::uint32_t cs, target& t) noexcept { targets[cs] = &t; }
+  void connect(std::uint32_t cs, target& device) noexcept { targets[cs] = &device; }
 
   [[nodiscard]] time::instant next_due() const noexcept {
     return shifting ? due : time::instant::max();
   }
-  void advance_to(time::instant t) noexcept {
-    while (shifting && due <= t) {
+  void advance_to(time::instant until) noexcept {
+    while (shifting && due <= until) {
       clock.t = due;
       end_entry();
     }
-    if (t > clock.t)
-      clock.t = t;
+    if (until > clock.t)
+      clock.t = until;
   }
   [[nodiscard]] std::uint32_t hz() const noexcept {
     return core_hz / (2 * ((cntl0 >> aux_spi_regs::speed_shift) + 1));
@@ -209,7 +213,8 @@ private:
         (cntl0 & r::cntl0_var_width) == 0 || (cntl0 & r::cntl0_msbf_out) == 0 ||
         (cntl1 & r::cntl1_msbf_in) == 0)
       ++violations;
-    entry = tx.pop(&entry_holds);
+    entry_holds = tx.front_holds();
+    entry = tx.pop();
     entry_bits = (entry >> r::width_shift) & 31u;
     if (entry_bits == 0 || entry_bits > 24)
       ++violations;
@@ -265,4 +270,4 @@ private:
   time::instant due{};
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

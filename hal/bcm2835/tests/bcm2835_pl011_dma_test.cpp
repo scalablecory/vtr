@@ -22,13 +22,13 @@
 
 using namespace vtr;
 using arm::testing::pl011_model;
-using bcm2835::model::thrown_by;
+using bcm2835::testing::thrown_by;
 
 namespace {
 
 constexpr std::size_t arena = 64 * 1024;
-using mem_t = bcm2835::model::coherence_model<arena>;
-using engine_t = bcm2835::model::dma_model<arena>;
+using mem_t = bcm2835::testing::coherence_model<arena>;
+using engine_t = bcm2835::testing::dma_model<arena>;
 mem_t g_mem;
 
 struct arena_memory { // physical memory from 0, behind a cache
@@ -38,7 +38,7 @@ struct arena_memory { // physical memory from 0, behind a cache
   static void invalidate(std::span<const std::byte> s) noexcept { g_mem.invalidate(s); }
 };
 struct domain_t : machine::linear_dma_domain<arena_memory> {
-  domain_t() : linear_dma_domain({phys_addr{0}, dma_addr{bcm2835::model::pi3_bus_base}, arena}) {}
+  domain_t() : linear_dma_domain({phys_addr{0}, dma_addr{bcm2835::testing::pi3_bus_base}, arena}) {}
 };
 
 // Both blocks' registers behind one bus type.
@@ -69,8 +69,8 @@ private:
 };
 
 template <bool Interrupts>
-using port_of = bcm2835::pl011_dma_port<any_bus, domain_t, bcm2835::model::vclock, Interrupts>;
-using device_t = bcm2835::pl011_dma<any_bus, domain_t, bcm2835::model::vclock>;
+using port_of = bcm2835::pl011_dma_port<any_bus, domain_t, bcm2835::testing::vclock, Interrupts>;
+using device_t = bcm2835::pl011_dma<any_bus, domain_t, bcm2835::testing::vclock>;
 
 constexpr std::uint32_t pi3_mask = 0x7f35; // the Pi 3 firmware's brcm,dma-channel-mask
 constexpr std::int64_t char_ns = 86'805;   // 115200 baud

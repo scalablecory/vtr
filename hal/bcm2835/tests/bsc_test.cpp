@@ -14,8 +14,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-using bcm2835::model::bsc_model;
-using bcm2835::model::drive;
+using bcm2835::testing::bsc_model;
+using bcm2835::testing::drive;
 using i2c::address;
 using i2c::error;
 using i2c::message;
@@ -24,7 +24,7 @@ using i2c::testing::recorder;
 namespace {
 
 using model_bus = bsc_model::space::bus_type;
-using bsc_t = bcm2835::bsc<model_bus, bcm2835::model::vclock>;
+using bsc_t = bcm2835::bsc<model_bus, bcm2835::testing::vclock>;
 
 constexpr bcm2835::bsc_config board{.core_hz = 250'000'000, .max_hz = 400'000};
 
@@ -105,19 +105,19 @@ TEST_CASE("bsc: the controller passes the I2C contract over the register model")
 }
 
 namespace {
-using irq_bsc_t = bcm2835::bsc<model_bus, bcm2835::model::vclock, 8, 8, true>;
+using irq_bsc_t = bcm2835::bsc<model_bus, bcm2835::testing::vclock, 8, 8, true>;
 
 // The fixture with an interrupt-driven controller, polled only when its line is high or
 // next_due() has come.
 struct irq_fixture : fixture {
   using controller_type = irq_bsc_t;
   irq_bsc_t irq_ctl{m.s.bus(), m.clock, board};
-  bcm2835::model::line_run last;
+  bcm2835::testing::line_run last;
   time::duration latency{}; // from the line or next_due() to the poll
   bool dead = false;        // the line never reaches the CPU
   irq_bsc_t& controller() { return irq_ctl; }
   bool run(task<void> t) {
-    last = bcm2835::model::drive_on_line(
+    last = bcm2835::testing::drive_on_line(
         irq_ctl, m, [this] { return !dead && m.irq(); }, std::move(t), 20000, latency);
     return last.done;
   }
@@ -231,7 +231,7 @@ TEST_CASE("bsc: the divider, delays and stretch timeout follow the device's rate
   CHECK(f.run(send(*slowest, filled(f, 1), message::write(1), c)));
   CHECK_EQ(f.m.last_div, 62'500u); // past the 32768 that a CDIV of 0 stands for
   bsc_model m2;
-  bcm2835::bsc<model_bus, bcm2835::model::vclock> nocore(m2.s.bus(), m2.clock, {});
+  bcm2835::bsc<model_bus, bcm2835::testing::vclock> nocore(m2.s.bus(), m2.clock, {});
   CHECK_EQ(nocore.attach({address::seven(0x50), 100'000}).error(), error::unsupported);
   CHECK_EQ(f.m.violations, 0u);
 }
@@ -301,7 +301,7 @@ struct late_run {
   }
   void nobody_polls() { bed.m.advance_to(bed.m.clock.t + time::milliseconds(1)); }
   void finish() {
-    bcm2835::model::settle(ctl, bed.m);
+    bcm2835::testing::settle(ctl, bed.m);
     REQUIRE(hook.done);
     CHECK_EQ(bed.m.violations, 0u);
     CHECK_EQ(bed.m.aborts, 0u);
@@ -316,7 +316,7 @@ struct late_run {
   Ctl ctl;
   i2c::result<typename Ctl::device_type> device;
   i2c::completion got;
-  bcm2835::model::done_hook hook;
+  bcm2835::testing::done_hook hook;
 };
 } // namespace
 
@@ -537,7 +537,7 @@ TEST_CASE("bsc: the cancel of a queued transfer makes poll() due") {
   REQUIRE(!b.status);
   CHECK_EQ(b.status.error(), error::canceled);
   CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
-  bcm2835::model::settle(f.ctl, f.m);
+  bcm2835::testing::settle(f.ctl, f.m);
 }
 
 TEST_CASE("bsc: a controller that finishes before every byte moved is fault") {
@@ -555,7 +555,7 @@ TEST_CASE("bsc: a full queue refuses at once; an abandoned transfer keeps its le
   bsc_model m;
   recorder t;
   m.connect(0x50, t);
-  bcm2835::bsc<model_bus, bcm2835::model::vclock, 2> ctl(m.s.bus(), m.clock, board);
+  bcm2835::bsc<model_bus, bcm2835::testing::vclock, 2> ctl(m.s.bus(), m.clock, board);
   fixed_buffer_pool<64, 4> pool;
   auto d = ctl.attach({address::seven(0x50), 100'000});
   REQUIRE(d.has_value());
@@ -565,7 +565,7 @@ TEST_CASE("bsc: a full queue refuses at once; an abandoned transfer keeps its le
     return l;
   };
   i2c::completion c1, c2, c3;
-  bcm2835::model::done_hook h3;
+  bcm2835::testing::done_hook h3;
   {
     auto t1 = send(*d, one(), message::write(1), c1);
     t1.handle().resume();
@@ -578,7 +578,7 @@ TEST_CASE("bsc: a full queue refuses at once; an abandoned transfer keeps its le
   } // its task is destroyed: abandoned
   CHECK_EQ(ctl.table_stats().abandoned, 1u);
   CHECK_EQ(pool.available(), 2u);
-  bcm2835::model::settle(ctl, m);
+  bcm2835::testing::settle(ctl, m);
   CHECK_EQ(ctl.in_flight(), 0u);
   CHECK(c2.status.has_value());
   c2.buffer.reset();

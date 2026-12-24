@@ -1,5 +1,5 @@
 // A PL022 SSP (datasheet 12.3) in 8-bit Motorola mode, as master with devices on chip
-// selects, or as slave clocked by an outside master.
+// selects, or as slave clocked by an outside master. Not for images.
 //
 // Time passes on status reads: each SSPSR read is one `tick`, and a master frame takes
 // `frame_ticks` ticks once a word waits in the TX FIFO and the SSP is enabled. A finished
@@ -12,14 +12,15 @@
 // still queued (`cs_busy`), and per device a frame in the wrong mode or above its rate.
 #pragma once
 
-#include "model_bus.hpp"
 #include <cstdint>
 #include <deque>
 #include <vector>
 #include <vtr/rp2350/spi.hpp>
+#include <vtr/rp2350/testing/model_bus.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// A device on a chip select: the bytes it answers with, and what it was sent.
 struct spi_device {
   spi_mode mode = spi_mode::mode0;
   std::uint32_t max_hz = 1'000'000;
@@ -29,10 +30,12 @@ struct spi_device {
   unsigned wrong_mode = 0, too_fast = 0;
 };
 
+// The SSP with `devices` on its chip selects: `s.bus()` and `resets.bus()` are the driver's
+// buses, a model_cs its chip selects.
 class spi_model {
 public:
   using sp = space<16>;
-  sp s;
+  sp s; // the block's registers
   std::uint32_t clk_hz = 150'000'000;
   unsigned frame_ticks = 1;
   bool stuck_clock = false;     // the shifter never finishes a frame
@@ -66,12 +69,12 @@ public:
   static constexpr unsigned reset_bit_n = 19; // SPI1
 
   // The chip-select lines, as the CS object drives them.
-  void select(unsigned i, bool on) {
+  void select(unsigned device, bool on) {
     if (busy())
       ++cs_busy;
-    if (on && !devices[i].selected)
-      devices[i].transactions.emplace_back();
-    devices[i].selected = on;
+    if (on && !devices[device].selected)
+      devices[device].transactions.emplace_back();
+    devices[device].selected = on;
   }
   // The outside master clocks one frame (slave mode): returns what the SSP sent.
   std::uint8_t clock_in(std::uint8_t mosi) {
@@ -252,8 +255,8 @@ private:
 struct model_cs {
   spi_model* m;
   [[nodiscard]] unsigned count() const noexcept { return static_cast<unsigned>(m->devices.size()); }
-  void select(unsigned i) noexcept { m->select(i, true); }
-  void deselect(unsigned i) noexcept { m->select(i, false); }
+  void select(unsigned device) noexcept { m->select(device, true); }
+  void deselect(unsigned device) noexcept { m->select(device, false); }
 };
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing

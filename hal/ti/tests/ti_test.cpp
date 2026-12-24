@@ -14,7 +14,7 @@ using namespace vtr;
 namespace sb = vtr::serial_bus;
 namespace d = vtr::ti::dac8830;
 namespace t = vtr::ti::tmp117;
-namespace m = vtr::ti::model;
+namespace m = vtr::ti::testing;
 
 namespace {
 

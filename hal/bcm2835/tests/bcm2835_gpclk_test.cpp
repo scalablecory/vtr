@@ -13,25 +13,25 @@
 using namespace vtr;
 using bcm2835::clock_source;
 using bcm2835::gpio_function;
-using bcm2835::model::thrown_by;
+using bcm2835::testing::thrown_by;
 namespace clocks = bcm2835::clocks;
 
 namespace {
 
-using cprman_t = bcm2835::cprman<bcm2835::model::cprman_model::space::bus_type>;
-using bank_t = bcm2835::gpio_bank<bcm2835::model::gpio_model::space::bus_type>;
-using output_t = bcm2835::clock_output<bcm2835::model::cprman_model::space::bus_type, bank_t>;
+using cprman_t = bcm2835::cprman<bcm2835::testing::cprman_model::space::bus_type>;
+using bank_t = bcm2835::gpio_bank<bcm2835::testing::gpio_model::space::bus_type>;
+using output_t = bcm2835::clock_output<bcm2835::testing::cprman_model::space::bus_type, bank_t>;
 
 struct fixture {
   static constexpr std::uint32_t pin = 4;
   fixture() {
     regs.pin_context = &pins;
     regs.pin_carries = [](void* p) {
-      return static_cast<bcm2835::model::gpio_model*>(p)->function(pin) != gpio_function::input;
+      return static_cast<bcm2835::testing::gpio_model*>(p)->function(pin) != gpio_function::input;
     };
   }
-  bcm2835::model::cprman_model regs;
-  bcm2835::model::gpio_model pins;
+  bcm2835::testing::cprman_model regs;
+  bcm2835::testing::gpio_model pins;
   cprman_t clk{regs.s.bus(), 19'200'000};
   bank_t bank{pins.s.bus()};
   [[nodiscard]] bool running() { return clk.state(clocks::gp0).enabled; }

@@ -6,7 +6,7 @@
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/testing/clocks_model.hpp>
 
-namespace m = vtr::rp2350::model;
+namespace m = vtr::rp2350::testing;
 using namespace vtr::rp2350;
 
 int main() {

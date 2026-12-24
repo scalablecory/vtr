@@ -19,27 +19,30 @@
 // block runs; a FIFO written when full or while it is being cleared, or read when empty.
 // Time within poll(): each register access takes `access_clocks` bit clocks (0: none), and
 // the one that `pause_in` counts down to takes `pause_clocks` more, once.
+// Not for images.
 #pragma once
-
-#include "bsc_model.hpp" // vclock
-#include "clock_models.hpp"
 
 #include <array>
 #include <cstdint>
 #include <deque>
 #include <utility>
 #include <vtr/bcm2835/pcm_format.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp> // vclock
+#include <vtr/bcm2835/testing/clock_models.hpp>
 #include <vtr/i2s/sim.hpp>
 #include <vtr/regs/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// The PCM block between the clock manager's model, a far end that listens and one that
+// speaks: `window.bus()` is the driver's bus.
 struct pcm_model {
   using space = regs::sim_space<10>;
   static constexpr std::uint32_t live_bits = pcm_regs::cs_en | pcm_regs::cs_rxon |
                                              pcm_regs::cs_txon | pcm_regs::cs_txerr |
                                              pcm_regs::cs_rxerr;
 
+  // All three must outlive the model.
   pcm_model(cprman_model& clocks, i2s::sim::sink& to, i2s::sim::source& from)
       : clk(&clocks), sink(&to), source(&from) {
     for (std::uint32_t off = 0; off <= pcm_regs::gray; off += 4)
@@ -307,4 +310,4 @@ private:
   std::uint64_t ticks = 0, running_hz = 0;
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

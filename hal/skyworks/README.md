@@ -20,9 +20,8 @@ Footprint gate: `skyworks_footprint`
 ## Where it lives, and why
 `hal/skyworks`, a driver component named for the vendor, as `hal/arm` and `hal/cadence`
 are: it names a device and its registers (decision 0025: `hal/`, kind `driver`) but no OS
-or MCU, taking its bus through the `serial-bus` concepts (decision 0036). The HAT's
-other parts are in `hal/ti` and `hal/sciosense`. The register model is
-`tests/si5340_model.hpp`.
+or MCU, taking its bus through the `serial-bus` concepts (decision 0036). The HAT's other
+parts are in `hal/ti` and `hal/sciosense`.
 
 ## API
 `vtr/skyworks/si534x.hpp` (`vtr::skyworks::si534x`):
@@ -34,11 +33,12 @@ sends nothing. On the HAT the address is 0x74, and a DCO's resolution is about 7
 
 ## Files
 - `include/vtr/skyworks/si534x.hpp`: registers, bring-up, status, N dividers and `dco`.
-- `tests/si5340_model.hpp`: the Si5340 register model.
+- `include/vtr/skyworks/testing/si5340_model.hpp`: the Si5340 register model, for the tests of
+  programs that use the part.
 
 ## Register model
-`model::si5340`: 16 pages of 256 registers, PAGE at 0x01 and DEVICE_READY at 0xFE on
-every page, auto-increment wrapping within the page; identity Si5340B rev D (settable);
+`testing::si5340_model`: 16 pages of 256 registers, PAGE at 0x01 and DEVICE_READY at 0xFE
+on every page, auto-increment wrapping within the page; identity Si5340B rev D (settable);
 DEVICE_READY after 12 ms. It counts every access before DEVICE_READY, every write before
 IO_VDD_SEL, preamble values for the wrong revision, list writes within 300 ms of the
 preamble, and a soft reset or postamble out of order. SOFT_RST calibrates and relocks

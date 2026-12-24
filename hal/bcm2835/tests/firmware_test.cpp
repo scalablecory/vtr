@@ -12,7 +12,7 @@
 
 using namespace vtr;
 using namespace vtr::bcm2835;
-namespace m = vtr::bcm2835::model;
+namespace m = vtr::bcm2835::testing;
 
 namespace {
 struct rig {

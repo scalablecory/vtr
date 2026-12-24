@@ -11,20 +11,22 @@
 // Violations: a write while the PWM clock is stopped, a write under BERR's limit, a mode the
 // model does not have, a period whose DAT is past its RNG.
 // Faults: fail_writes (the next writes of RNG, DAT or CTL set BERR and are corrupted).
+// Not for images.
 #pragma once
-
-#include "bsc_model.hpp" // vclock
-#include "clock_models.hpp"
 
 #include <array>
 #include <cstdint>
 #include <utility>
 #include <vector>
 #include <vtr/bcm2835/pwm.hpp>
+#include <vtr/bcm2835/testing/bsc_model.hpp> // vclock
+#include <vtr/bcm2835/testing/clock_models.hpp>
 #include <vtr/regs/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// The PWM block's two channels: `window.bus()` is the driver's bus, and each channel's `log`
+// is the waveform it put out.
 struct pwm_model {
   using space = regs::sim_space<8>;
   static constexpr std::uint32_t sync_clocks = 8;
@@ -33,6 +35,7 @@ struct pwm_model {
     std::uint32_t range = 0, duty = 0;
     std::uint64_t count = 0;
   };
+  // A channel: what its registers hold, the period it runs, and those it ran.
   struct channel {
     std::uint32_t range_reg = 32, duty_reg = 0; // RNG and DAT
     std::uint32_t range = 0, duty = 0;          // the running period's
@@ -48,14 +51,15 @@ struct pwm_model {
       window.add(off, 4, regs::access::rw, 0, &on_read, &on_write, this);
   }
 
-  [[nodiscard]] bool on(std::uint32_t n) const noexcept {
-    return (ctl >> (8 * n) & pwm_regs::ctl_pwen) != 0;
+  // Whether channel `number` (0 or 1) runs, and the level it puts out now.
+  [[nodiscard]] bool on(std::uint32_t number) const noexcept {
+    return (ctl >> (8 * number) & pwm_regs::ctl_pwen) != 0;
   }
-  [[nodiscard]] bool level(std::uint32_t n) const noexcept {
-    const bool pola = (ctl >> (8 * n) & pwm_regs::ctl_pola) != 0;
-    if (!on(n))
+  [[nodiscard]] bool level(std::uint32_t number) const noexcept {
+    const bool pola = (ctl >> (8 * number) & pwm_regs::ctl_pola) != 0;
+    if (!on(number))
       return pola && !off_is_low;
-    const channel& c = ch[n];
+    const channel& c = ch[number];
     return (since_start(c) < c.duty) != pola;
   }
   // The end of a running period that will load something new.
@@ -67,9 +71,9 @@ struct pwm_model {
           due = end;
     return due;
   }
-  void advance_to(time::instant t) noexcept {
-    if (t > clock.t)
-      clock.t = t;
+  void advance_to(time::instant until) noexcept {
+    if (until > clock.t)
+      clock.t = until;
     for (std::uint32_t n = 0; n < 2; ++n)
       while (on(n) && at(ch[n], ch[n].origin_ticks + ch[n].range) <= clock.t)
         end_periods(n);
@@ -192,4 +196,4 @@ private:
   }
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

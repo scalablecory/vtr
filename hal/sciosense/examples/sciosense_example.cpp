@@ -13,7 +13,7 @@ namespace a = vtr::sciosense::as6500;
 int main() {
   sb::sim::clock clock;
   sb::sim::spi_controller<2> spi;
-  vtr::sciosense::model::as6500 hw(clock);
+  vtr::sciosense::testing::as6500_model hw(clock);
   (void)spi.attach(0, hw);
   sb::spi_device dev(spi, {0, a::spi_mode_required, 20'000'000});
   a::tdc tdc1(dev, clock);

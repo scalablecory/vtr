@@ -11,8 +11,8 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
-using model::gbus;
-using model::gpio_model;
+using testing::gbus;
+using testing::gpio_model;
 using vtr::arm::testing::pl011_model;
 
 namespace {
@@ -85,7 +85,7 @@ TEST_CASE("rp2350 uart: both ports run at the receiver's and the Pi's rates from
 
 TEST_CASE("rp2350 uart: the pins are function 2, RX pulled up and TX driven") {
   gpio_model m;
-  auto g = model::make_gpio(m);
+  auto g = testing::make_gpio(m);
   REQUIRE(connect_uart(g, uart0_pins));
   REQUIRE(connect_uart(g, uart1_pins));
   for (unsigned p : {0u, 1u, 4u, 5u})
@@ -94,12 +94,12 @@ TEST_CASE("rp2350 uart: the pins are function 2, RX pulled up and TX driven") {
   CHECK(m.pad(5) & gpio_regs::pad_pue);
   CHECK(m.pad(1) & gpio_regs::pad_od);
   CHECK(!(m.pad(4) & gpio_regs::pad_od));
-  CHECK_EQ(model::faults(m), 0u);
+  CHECK_EQ(testing::faults(m), 0u);
 }
 
 TEST_CASE("rp2350 uart: the receiver's switch keeps UART_SEL low and TX undriven while unpowered") {
   gpio_model m;
-  auto g = model::make_gpio(m);
+  auto g = testing::make_gpio(m);
   m.peripheral_out[4] = 1; // UART1's TX idles high when connected
   uart_switch<gbus> sw(g);
   sw.open();
@@ -136,5 +136,5 @@ TEST_CASE("rp2350 uart: the receiver's switch keeps UART_SEL low and TX undriven
   CHECK(!m.level[2]);
   CHECK(!m.driven(4));
   CHECK(!(m.pad(5) & gpio_regs::pad_pue));
-  CHECK_EQ(model::faults(m), 0u);
+  CHECK_EQ(testing::faults(m), 0u);
 }

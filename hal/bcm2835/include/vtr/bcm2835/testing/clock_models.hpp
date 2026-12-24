@@ -1,4 +1,4 @@
-// Register models of CPRMAN (the clock manager) and the temperature sensor.
+// Register models of CPRMAN (the clock manager) and the temperature sensor. Not for images.
 //
 // cprman_model: the general-purpose generators as the BCM2835 ARM Peripherals manual (6.3)
 // describes them, the others and the PLLs at the offsets the device tree binding's clock
@@ -22,11 +22,13 @@
 #include <vtr/bcm2835/thermal.hpp>
 #include <vtr/regs/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// The clock manager: `s.bus()` is the bus of cprman<bus>, gen() a generator's state.
 struct cprman_model {
   using space = regs::sim_space<64>;
   space s;
+  // A generator's registers, and how far it is with starting or stopping.
   struct generator {
     std::uint32_t ctl_off = 0, ctl = 0, div = 0;
     unsigned stopping = 0; // CTL reads left before BUSY clears
@@ -167,6 +169,7 @@ private:
   }
 };
 
+// The temperature sensor of a BCM2837 at `temperature_mc`, thousandths of a degree.
 struct thermal_model {
   using space = regs::sim_space<8>;
   space s;
@@ -208,4 +211,4 @@ struct thermal_model {
   }
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

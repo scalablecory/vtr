@@ -1,6 +1,7 @@
-// A model of the VideoCore firmware's property channel for the tags of phase 13f (board,
-// OTP, clocks, power domains, temperature and throttling, the framebuffer), written from
-// the firmware's documented "Mailbox property interface". It answers the way the firmware
+// A model of the VideoCore firmware's property channel for the tags firmware.hpp and
+// framebuffer.hpp send (board, OTP, clocks, power domains, temperature and throttling, the
+// framebuffer), written from the firmware's documented "Mailbox property interface". Not for
+// images. It answers the way the firmware
 // does: a tag it handles gets bit 31 and its response length in its code word, a tag it does
 // not know is left untouched (the caller sees tag_unanswered), a framebuffer setting in a
 // message takes effect for the rest of that message (an allocation in it is for the new
@@ -24,17 +25,21 @@
 #include <cstdint>
 #include <vtr/bcm2835/firmware.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// The firmware of one board: its state is what the board is, its faults how it answers. Call
+// it with a message's words, as mailbox_model's `firmware` does.
 struct firmware_model {
   // --- state ------------------------------------------------------------------------------
   std::uint32_t revision = 0xa02082; // Pi 3B, 1 GB, Sony UK, BCM2837
   std::uint64_t serial = 0x00000000c0ffee42ull;
+  // A power domain.
   struct power {
     bool on = false;
     std::uint32_t timing_us = 1500;
   };
   std::array<power, 9> domains{};
+  // A clock the firmware owns, rates in hertz.
   struct clock {
     bool exists = false, on = false;
     std::uint32_t rate = 0, min = 0, max = 0;
@@ -266,4 +271,4 @@ private:
   }
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

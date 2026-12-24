@@ -1,6 +1,6 @@
 // A register model of the Si5340 (Si5341/40 Rev D data sheet and Family Reference Manual,
-// "RM"), for the driver's tests, fuzz target and example: an I2C target on
-// vtr/serial_bus/sim.hpp.
+// "RM"), for tests, examples and simulated boards: an I2C target on
+// vtr/serial_bus/sim.hpp. Not for images.
 //
 // The I2C side (RM 8): a write's first byte sets the register address within the current
 // page, later bytes are written with auto-increment that wraps at 0xFF within the page; a
@@ -26,11 +26,13 @@
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 
-namespace vtr::skyworks::model {
+namespace vtr::skyworks::testing {
 
 namespace sb = vtr::serial_bus;
 
-class si5340 final : public sb::sim::i2c_target {
+// One Si5340: attach it to its address on a sim::i2c_controller. frequency() and
+// phase_cycles() say what its first output does.
+class si5340_model final : public sb::sim::i2c_target {
 public:
   // The model's frequency plan for N0: Fvco 14 GHz, N0 = 700 (NUM 700 x 2^31, DEN 2^31,
   // as ClockBuilder Pro shifts them), R0 = 2: 10 MHz.
@@ -39,7 +41,8 @@ public:
   static constexpr std::uint64_t nominal_num = std::uint64_t{700} << 31;
   static constexpr std::uint32_t nominal_den = std::uint32_t{1} << 31;
 
-  explicit si5340(const sb::sim::clock& c) noexcept : clock_(&c) { power_on(); }
+  // `clock` must outlive the model.
+  explicit si5340_model(const sb::sim::clock& clock) noexcept : clock_(&clock) { power_on(); }
 
   // Faults and identity.
   bool never_ready = false;
@@ -80,11 +83,17 @@ public:
     record_n0();
   }
 
-  [[nodiscard]] std::uint8_t peek(std::uint16_t a) const noexcept {
-    return mem_[a >> 8 & 0x0F][a & 0xFF];
+  // A register by its page and address (0xPPAA), past the bus.
+  [[nodiscard]] std::uint8_t peek(std::uint16_t reg) const noexcept {
+    return mem_[reg >> 8 & 0x0F][reg & 0xFF];
   }
-  void set(std::uint16_t a, std::uint8_t v) noexcept { mem_[a >> 8 & 0x0F][a & 0xFF] = v; }
-  [[nodiscard]] std::uint64_t active_num(unsigned n) const noexcept { return active_num_[n & 3]; }
+  void set(std::uint16_t reg, std::uint8_t value) noexcept {
+    mem_[reg >> 8 & 0x0F][reg & 0xFF] = value;
+  }
+  // The numerator divider N0 to N3 runs with.
+  [[nodiscard]] std::uint64_t active_num(unsigned divider) const noexcept {
+    return active_num_[divider & 3];
+  }
   [[nodiscard]] bool outputs_enabled() const noexcept { return (peek(0x0102) & 1u) != 0; }
   [[nodiscard]] bool ready() const noexcept {
     return !never_ready && clock_->now_us() >= powered_at_ + ready_after_us;
@@ -104,12 +113,12 @@ public:
     index_ = 0;
     return true;
   }
-  bool write(std::uint8_t b) noexcept override {
+  bool write(std::uint8_t byte) noexcept override {
     if (index_++ == 0) {
-      addr_ = b;
+      addr_ = byte;
       return true;
     }
-    store(b);
+    store(byte);
     addr_ = static_cast<std::uint8_t>(addr_ + 1);
     return true;
   }
@@ -269,4 +278,4 @@ private:
   bool io_vdd_ = false, in_preamble_ = false, reset_seen_ = false;
 };
 
-} // namespace vtr::skyworks::model
+} // namespace vtr::skyworks::testing

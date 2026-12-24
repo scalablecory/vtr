@@ -43,7 +43,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # simulated buses, another machine or a heap, and no static constructors.
     add_test(NAME gpsdo_hat_fw_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:gpsdo_hat_fw>
-      --forbid "vtr::clocksim::" --forbid "vtr::serial_bus::sim::" --forbid "model::"
+      --forbid "vtr::clocksim::" --forbid "vtr::serial_bus::sim::" --forbid "::testing::"
       --forbid "vtr::cortex_m::" --forbid "vtr::x86_64::" --forbid "vtr::platform::"
       --forbid "vtr::alloc::" --forbid "malloc" --no-init-array
       --require "vtr::gpsdo_hat::" --require "vtr::gpsdo::discipline::"

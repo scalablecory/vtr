@@ -59,7 +59,8 @@ stack) go together.
         pointer: `printf` and an `error_domain` take it as it is, so when 13j's E9 makes the
         errors throw, the domain calls the same function. A `switch` with a case for each
         value and no `default`, so that a new value without a text is a compiler warning
-        (an error here), and "unknown error" after it.
+        (an error here), and "unknown error" after it. A value that means that nothing went
+        wrong ("none", "ok") has the text "no error".
       - The words: for the person who runs the program. What happened, then, if it is
         known, what to look at: "nobody answers at this address: check the wiring and the
         address pins". A cause that is not certain is asked or offered, not stated. One line
@@ -76,22 +77,23 @@ stack) go together.
         2: wanted `describe(reading.error())`.
 - [ ] Shared: register models where a user can include them. A model in a driver's
       `tests/` cannot be included by a program outside the repository, so nobody can test
-      a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
-      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
-      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices, and
+      a program without the part. It is so for `virtio`
+      ([guide](../hal/virtio/USAGE.md)), whose models are of devices, and
       for `phy` ([guide](../libraries/net/phy/USAGE.md)), whose `tests/sim_phy.hpp`
       `cadence`'s tests use too.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
-      rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
-      GPSDO HAT's twin is that second user for some
-      (`platforms/rp2350-gpsdo-hat/CMakeLists.txt`, held in
-      `tools/check-deps/foreign-includes.json`).
+      rule for a model that a second component uses (`.claude/rules/drivers.md`).
+      - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
+        `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
+      - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
+        `.claude/rules/drivers.md` names that path as its example. Its sentence should name
+        `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
+      - [ ] The five components' models keep public members of one letter (`s`, a block's
+        registers), which `tools/lint/ratchet.json` holds: their tests and examples use them.
       - The form: include/vtr/NAME/testing/PART_model.hpp (a simulated device keeps its
         name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
-      - `#include "../tests/tmp117_model.hpp"` breaks 5: wanted
-        `#include <vtr/ti/testing/tmp117_model.hpp>`.
 
 Each batch of 12l appends its components' items under its own heading below.
 
@@ -2358,8 +2360,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
         partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
         goes through `pm::reset()`.
-      - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
-        breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
+      - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
         the mailbox's interrupt.
       - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
@@ -2396,8 +2397,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: it is right for
         one clock only. Wanted: the time of a step, with the divider from the running
         `clock_plan`.
-      - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
-        breaks 3: wanted the models in `testing/`.
+      - [x] The models are in `vtr/rp2350/testing/`, for a program's own tests.
       - "every block is tested against a model written" breaks 4: wanted a start-up for a
         Pico 2, with the image definition that `platforms/rp2350-gpsdo-hat` has, and a run
         (phase 15b).
@@ -2469,11 +2469,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1 reads
             0: `fifo_depth` in the configuration says what the block does not
             (`designware_i2c_test`).
-- [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include
-      them, and a DAC that takes volts.
+- [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.
-      - Its two models, and texts for its errors: the shared items above.
+      - [x] Its two models are in `vtr/ti/testing/`, for a program's own tests.
       - `std::round(volts / reference * 65536)` breaks 4: wanted `dac.write_volts(3.3)`.
       - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.

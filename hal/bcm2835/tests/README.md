@@ -1,11 +1,12 @@
 # bcm2835 tests
 
-The evidence behind the Verification summary in `../README.md`. The mutations are in
+The evidence behind the Verification summary in `../README.md`. The register models are in
+`hal/bcm2835/include/vtr/bcm2835/testing/`, called `testing/` here. The mutations are in
 `mutations.json` (`tools/mutate.py --spec hal/bcm2835/tests/mutations.json`).
 
 ## bcm2835_test
 
-`tests/bcm2835_test.cpp` against register models (`tests/models.hpp`): every driver's
+`tests/bcm2835_test.cpp` against register models (`testing/models.hpp`): every driver's
 register sequence and its refusals (lines past the banks, channels 0 and 2, divisors out
 of range, misaligned buffers, a firmware that never answers or answers on another channel,
 tags past the buffer, an RNG that never fills, writes without the password), with the
@@ -21,7 +22,7 @@ flags).
 
 ## bcm2835_gpio_test and bcm2835_gpio_asm_check
 
-`bcm2835_gpio_test` against `tests/gpio_model.hpp` (a GPIO block with per-pin wire,
+`bcm2835_gpio_test` against `testing/gpio_model.hpp` (a GPIO block with per-pin wire,
 driver and pull state, write-1-to-clear event status, GPPUD's timing checked; the pads
 with their password): the GPIO contract suite with static and run-time pins, the level
 before the function, claims and give-back, the GPFSEL field, the pull's sequence and the
@@ -37,7 +38,7 @@ base, a read, and a run-time pin.
 
 ## bcm2835_soc_test
 
-Against `tests/clock_models.hpp` (CPRMAN at QEMU raspi3b's reset values, BUSY, the
+Against `testing/clock_models.hpp` (CPRMAN at QEMU raspi3b's reset values, BUSY, the
 password and the reshaping rules checked; the thermal sensor): PLL, channel and generator
 rates, MASH and fractions, set_rate's sequence, a generator that never stops, every
 refusal, divisor rounding; the sensor's start, a firmware-started sensor, no valid
@@ -45,7 +46,7 @@ conversion, the conversion; the revision codes and board checks.
 
 ## bcm2835_firmware_test and the fuzz targets
 
-`bcm2835_firmware_test` against `tests/firmware_model.hpp` (written from the firmware's
+`bcm2835_firmware_test` against `testing/firmware_model.hpp` (written from the firmware's
 property interface: every tag the drivers send, with faults for unknown tags, wrong ids,
 a stuck power domain, short answers and each framebuffer refusal): serial, model, OTP,
 clocks, power domains, temperature, throttling and its sticky bits, the framebuffer
@@ -60,11 +61,11 @@ survived by reading the value's bytes as an error.
 
 ## The buses and DMA (decision 0094)
 
-Each test drives its driver and model in virtual time (`tests/bus_drive.hpp`: poll until
+Each test drives its driver and model in virtual time (`testing/bus_drive.hpp`: poll until
 no progress, then move the model's clock to the next bus event or the driver's bound),
 and checks the model's `violations` and `faults()` at zero.
 
-- `bcm2835_bsc_test` against `tests/bsc_model.hpp` (a BSC with an event-driven bus:
+- `bcm2835_bsc_test` against `testing/bsc_model.hpp` (a BSC with an event-driven bus:
   START, address, bytes, STOP in SCL periods, clock stretching against CLKT, DLEN's
   counter apart from its register, a START queued while active taken as a repeated
   START, a NACK dropping it; faults: stall, early DONE, a stretch past the bound): the
@@ -77,17 +78,17 @@ and checks the model's `violations` and `faults()` at zero.
   a restart and mid-segment; unsupported shapes; stretching inside the bound; a stall
   (timeout at 2 × 29 clocks + 27 ms, the controller stopped, the bus usable); early DONE
   (fault); a full queue and an abandoned transfer.
-- `bcm2835_spi_test` against `tests/spi0_model.hpp` (SPI0 with its FIFOs, CS lines of
+- `bcm2835_spi_test` against `testing/spi0_model.hpp` (SPI0 with its FIFOs, CS lines of
   either polarity, a byte every 8 SCL periods, RXF stopping the clock; faults: stall, a
   stray byte): the SPI contract suite; the divider (65536 written as 0); refusals; an
   active-high chip select idling low; 200 bytes through the FIFO; the idle time; a stall
   (timeout, the chip select released); a stray byte (fault); the queue and abandon.
-- `bcm2835_aux_spi_test` against `tests/aux_spi_model.hpp` (SPI1 or SPI2 and
+- `bcm2835_aux_spi_test` against `testing/aux_spi_model.hpp` (SPI1 or SPI2 and
   AUX_ENABLES; variable-width entries, TXHOLD and IO, a word received into a full FIFO
   lost): the SPI contract suite on SPI1 and SPI2; SPEED and AUX_ENABLES (the mini UART
   kept); one chip-select assertion for ten entries; 12- and 24-bit words; the modes; the
   idle time; a stall and a stray word.
-- `bcm2835_dma_test` against `tests/dma_model.hpp` (15 channels, lite on 7 to 14, a word
+- `bcm2835_dma_test` against `testing/dma_model.hpp` (15 channels, lite on 7 to 14, a word
   every 10 ns or every 1 µs when DREQ paces it, the control block read from memory, the
   pause and the outstanding writes; a cache model of a non-coherent SoC, the CPU's
   64-byte lines apart from memory, `clean` writing dirty lines back and `invalidate`
@@ -127,12 +128,12 @@ and checks the model's `violations` and `faults()` at zero.
 
 ## The clock outputs, PWM and PCM (decision 0216)
 
-- `bcm2835_gpclk_test` against `tests/clock_models.hpp` and `tests/gpio_model.hpp`.
-- `bcm2835_pwm_test` against `tests/pwm_model.hpp` (RNG and DAT in effect at the period's
+- `bcm2835_gpclk_test` against `testing/clock_models.hpp` and `testing/gpio_model.hpp`.
+- `bcm2835_pwm_test` against `testing/pwm_model.hpp` (RNG and DAT in effect at the period's
   end or at once, the synchroniser's BERR): the PWM contract suite under both readings;
   a canceled apply behind another due at once; a cancel at each step of an apply; the
   channels taking turns.
-- `bcm2835_pcm_test` against `tests/pcm_model.hpp` (a bit clock at a time: the wire
+- `bcm2835_pcm_test` against `testing/pcm_model.hpp` (a bit clock at a time: the wire
   decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
   I²S contract suite; every format's wire; gaps at every phase of a frame in both
   directions; a read ended by closing its port, then another format opened.

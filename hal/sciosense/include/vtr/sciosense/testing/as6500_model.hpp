@@ -1,5 +1,5 @@
-// A register model of the AS6500 (DS000640 v4-00), written from the datasheet, for the
-// driver's tests, fuzz target and example: an SPI target on vtr/serial_bus/sim.hpp.
+// A register model of the AS6500 (DS000640 v4-00), written from the datasheet, for tests,
+// examples and simulated boards: an SPI target on vtr/serial_bus/sim.hpp. Not for images.
 //
 // The SPI side: an opcode per chip select (section 8.5.3), the 17 configuration bytes
 // written and read with auto-increment, the result registers read from address 8 to 31.
@@ -21,13 +21,16 @@
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 
-namespace vtr::sciosense::model {
+namespace vtr::sciosense::testing {
 
 namespace sb = vtr::serial_bus;
 
-class as6500 final : public sb::sim::spi_target {
+// One AS6500: attach it to a chip select of a sim::spi_controller, and give it edges with
+// stop().
+class as6500_model final : public sb::sim::spi_target {
 public:
-  explicit as6500(const sb::sim::clock& c) noexcept : clock_(&c) { power_on(); }
+  // `clock` must outlive the model.
+  explicit as6500_model(const sb::sim::clock& clock) noexcept : clock_(&clock) { power_on(); }
 
   // Faults.
   bool ignore_config_writes = false; // configuration writes are lost (a bad MOSI line)
@@ -73,7 +76,7 @@ public:
       ++dropped;
       return false;
     }
-    f.e[(f.head + f.n) % 16] = {refid & 0xFF'FFFFu, tstop & 0xFF'FFFFu};
+    f.entries[(f.head + f.n) % 16] = {refid & 0xFF'FFFFu, tstop & 0xFF'FFFFu};
     ++f.n;
     return true;
   }
@@ -89,8 +92,8 @@ public:
     return (cfg[2] & 0x40) != 0 ? any && all : any;
   }
 
-  void select(const sb::spi_config& c) noexcept override {
-    if (c.mode != sb::spi_mode::mode1)
+  void select(const sb::spi_config& config) noexcept override {
+    if (config.mode != sb::spi_mode::mode1)
       ++wrong_mode;
     if (clock_->now_us() < ready_at_)
       ++early;
@@ -126,7 +129,7 @@ private:
     std::uint32_t refid = 0, tstop = 0;
   };
   struct channel_fifo {
-    std::array<entry, 16> e{};
+    std::array<entry, 16> entries{};
     unsigned head = 0, n = 0, restart = 0;
     entry latched{};
   };
@@ -177,7 +180,7 @@ private:
     auto& f = fifo_[(a - 8) / 6];
     const unsigned k = (a - 8) % 6;
     if (k == 0 || index_ == 1) // a channel's first byte, or a read that starts inside it
-      f.latched = f.n > 0 ? f.e[f.head] : entry{0xFF'FFFFu, 0xFF'FFFFu};
+      f.latched = f.n > 0 ? f.entries[f.head] : entry{0xFF'FFFFu, 0xFF'FFFFu};
     const std::uint32_t v = k < 3 ? f.latched.refid : f.latched.tstop;
     const unsigned shift = 8 * (2 - k % 3);
     if (k == 5 && f.n > 0) { // STOP byte #1: the result is taken
@@ -195,4 +198,4 @@ private:
   kind op_ = none;
 };
 
-} // namespace vtr::sciosense::model
+} // namespace vtr::sciosense::testing

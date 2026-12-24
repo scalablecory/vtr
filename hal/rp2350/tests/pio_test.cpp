@@ -1,5 +1,5 @@
 // The PIO encoder, the block driver and the HAT's three programs, executed by the PIO
-// model (tests/pio_model.hpp).
+// model (testing/pio_model.hpp).
 #include <cstdint>
 #include <vector>
 #include <vtr/rp2350/pio.hpp>
@@ -10,7 +10,7 @@
 
 using namespace vtr::rp2350;
 using namespace vtr::rp2350::pio;
-using model::pio_model;
+using testing::pio_model;
 using bus = pio_model::sp::bus_type;
 
 // CHECK_EQ's report of both values, then stop the case (the arguments have no effects).

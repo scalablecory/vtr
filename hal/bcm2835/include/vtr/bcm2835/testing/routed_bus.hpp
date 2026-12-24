@@ -1,15 +1,14 @@
 // One bus type for a block and the clock manager, as on the board, where both are behind the
 // same mmio bus: the two register models have spaces of different sizes, and a driver that
-// takes a cprman<B> has its own block behind a B too.
+// takes a cprman<B> has its own block behind a B too. Not for images.
 #pragma once
-
-#include "clock_models.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <vtr/bcm2835/testing/clock_models.hpp>
 #include <vtr/regs/regs.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
 // The bus of a block (a Space's) or of the clock manager, whichever it was made from.
 template <class Space>
@@ -34,4 +33,4 @@ private:
   std::optional<cprman_model::space::bus_type> clocks_;
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

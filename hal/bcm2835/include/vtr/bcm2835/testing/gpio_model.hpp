@@ -15,6 +15,7 @@
 //   pin only if at least 150 bus accesses passed since GPPUD was written (else
 //   pud_violations counts it and the pin keeps its pull), and GPPUD or GPPUDCLK released
 //   less than 150 accesses after the clock was asserted is a violation too.
+// Not for images.
 #pragma once
 
 #include <array>
@@ -22,8 +23,10 @@
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/regs/sim.hpp>
 
-namespace vtr::bcm2835::model {
+namespace vtr::bcm2835::testing {
 
+// The GPIO block and its wires: `s.bus()` is the driver's bus, and drive() is what a button
+// or another chip does to a pin.
 struct gpio_model {
   using space = regs::sim_space<64>;
   space s;
@@ -53,31 +56,32 @@ struct gpio_model {
   }
 
   // --- the test's side ------------------------------------------------------------------
-  void drive(std::uint32_t n, bool level) {
-    driven[n] = true;
-    external[n] = level;
-    update(n);
+  void drive(std::uint32_t pin, bool level) {
+    driven[pin] = true;
+    external[pin] = level;
+    update(pin);
   }
-  void release(std::uint32_t n) {
-    driven[n] = false;
-    update(n);
+  void release(std::uint32_t pin) {
+    driven[pin] = false;
+    update(pin);
   }
   // The driver's accesses a planned move can follow.
   enum class point : std::uint8_t { none, status_read, status_cleared, level_read };
-  // Drives pin n to `level` right after the `skip`-th next access of kind `at` (0: the next).
-  void move_at(point at, unsigned skip, std::uint32_t n, bool level) {
-    planned_ = {at, skip, n, level};
+  // Drives `pin` to `level` right after the `skip`-th next access of kind `at` (0: the next).
+  void move_at(point at, unsigned skip, std::uint32_t pin, bool level) {
+    planned_ = {at, skip, pin, level};
   }
   [[nodiscard]] bool move_pending() const { return planned_.at != point::none; }
-  [[nodiscard]] gpio_function function(std::uint32_t n) const {
-    return static_cast<gpio_function>((s.peek(gpio_regs::fsel + (n / 10) * 4) >> (3 * (n % 10))) &
-                                      7u);
+  [[nodiscard]] gpio_function function(std::uint32_t pin) const {
+    return static_cast<gpio_function>(
+        (s.peek(gpio_regs::fsel + (pin / 10) * 4) >> (3 * (pin % 10))) & 7u);
   }
-  [[nodiscard]] bool status(std::uint32_t n) const {
-    return ((s.peek(gpio_regs::event + (n / 32) * 4) >> (n % 32)) & 1u) != 0;
+  [[nodiscard]] bool status(std::uint32_t pin) const {
+    return ((s.peek(gpio_regs::event + (pin / 32) * 4) >> (pin % 32)) & 1u) != 0;
   }
-  [[nodiscard]] bool enabled(std::uint32_t reg, std::uint32_t n) const {
-    return ((s.peek(reg + (n / 32) * 4) >> (n % 32)) & 1u) != 0;
+  // The pin's bit in the pair of registers at `reg`.
+  [[nodiscard]] bool enabled(std::uint32_t reg, std::uint32_t pin) const {
+    return ((s.peek(reg + (pin / 32) * 4) >> (pin % 32)) & 1u) != 0;
   }
 
 private:
@@ -226,4 +230,4 @@ struct pads_model {
   }
 };
 
-} // namespace vtr::bcm2835::model
+} // namespace vtr::bcm2835::testing

@@ -15,12 +15,12 @@ namespace clocks = bcm2835::clocks;
 namespace chans = bcm2835::pll_channels;
 
 namespace {
-using cprman_t = bcm2835::cprman<bcm2835::model::cprman_model::space::bus_type>;
+using cprman_t = bcm2835::cprman<bcm2835::testing::cprman_model::space::bus_type>;
 constexpr std::uint32_t osc = 19'200'000;
 } // namespace
 
 TEST_CASE("bcm2835 cprman: the PLLs and channels as QEMU raspi3b starts them") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   // PLLD: 19.2 MHz * (52 + 0x15556 / 2^20) = 1'000'000'012 (truncated), * 2 (prescaler).
   CHECK_EQ(c.pll_rate(bcm2835::plls::d), 2'000'000'024ull);
@@ -36,7 +36,7 @@ TEST_CASE("bcm2835 cprman: the PLLs and channels as QEMU raspi3b starts them") {
 }
 
 TEST_CASE("bcm2835 cprman: a powered-down or reset PLL gives 0, and so do its channels") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   m.s.poke(bcm2835::plls::d.ctrl, 0x21034 | bcm2835::cprman_regs::pll_pwrdn);
   CHECK_EQ(c.pll_rate(bcm2835::plls::d), 0ull);
@@ -48,7 +48,7 @@ TEST_CASE("bcm2835 cprman: a powered-down or reset PLL gives 0, and so do its ch
 }
 
 TEST_CASE("bcm2835 cprman: the generators' rates from their sources and divisors") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   // UART: PLLD per / 10.4167 (MASH 1) = 48 MHz less 375 Hz (QEMU's own figure).
   const auto u = c.state(clocks::uart);
@@ -68,7 +68,7 @@ TEST_CASE("bcm2835 cprman: the generators' rates from their sources and divisors
 }
 
 TEST_CASE("bcm2835 cprman: MASH 0 ignores the fraction; a fraction finer than DIVF is cut") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   auto& g = m.gen(clocks::gp1.ctl);
   g.ctl = 1 | bcm2835::cprman_regs::enab; // the crystal, MASH 0
@@ -86,7 +86,7 @@ TEST_CASE("bcm2835 cprman: MASH 0 ignores the fraction; a fraction finer than DI
 }
 
 TEST_CASE("bcm2835 cprman: set_rate stops, waits, divides, selects, then enables alone") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   // GP0 at 1 MHz from the crystal, integer divisor.
   const auto r = c.set_rate(clocks::gp0, clock_source::osc, 1'000'000, 0);
@@ -114,7 +114,7 @@ TEST_CASE("bcm2835 cprman: set_rate stops, waits, divides, selects, then enables
 }
 
 TEST_CASE("bcm2835 cprman: a generator that does not stop is reported, nothing written after") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   REQUIRE(c.set_rate(clocks::gp2, clock_source::osc, 2'000'000, 0).has_value());
   m.stuck_busy = true;
@@ -128,7 +128,7 @@ TEST_CASE("bcm2835 cprman: a generator that does not stop is reported, nothing w
 }
 
 TEST_CASE("bcm2835 cprman: refusals before anything is written") {
-  bcm2835::model::cprman_model m;
+  bcm2835::testing::cprman_model m;
   cprman_t c{m.s.bus(), osc};
   const auto writes = m.s.writes();
   // The firmware's generator.
@@ -182,11 +182,11 @@ TEST_CASE("bcm2835 cprman: divisor_for rounds to the generator's fraction width"
 // --- temperature sensor -------------------------------------------------------------------
 
 namespace {
-using thermal_t = bcm2835::thermal<bcm2835::model::thermal_model::space::bus_type>;
+using thermal_t = bcm2835::thermal<bcm2835::testing::thermal_model::space::bus_type>;
 }
 
 TEST_CASE("bcm2835 thermal: started from reset in two writes, read once valid") {
-  bcm2835::model::thermal_model m;
+  bcm2835::testing::thermal_model m;
   thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(t.init());
   CHECK_EQ(m.starts, 1u);
@@ -202,7 +202,7 @@ TEST_CASE("bcm2835 thermal: started from reset in two writes, read once valid") 
 }
 
 TEST_CASE("bcm2835 thermal: a sensor the firmware started is left alone") {
-  bcm2835::model::thermal_model m;
+  bcm2835::testing::thermal_model m;
   m.ctl = bcm2835::thermal_regs::rstb | (1u << 2);
   thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(!t.init());
@@ -213,7 +213,7 @@ TEST_CASE("bcm2835 thermal: a sensor the firmware started is left alone") {
 }
 
 TEST_CASE("bcm2835 thermal: no valid conversion is a bounded failure") {
-  bcm2835::model::thermal_model m;
+  bcm2835::testing::thermal_model m;
   thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(t.read().error() == bcm2835::thermal_error::not_valid); // never started
   CHECK_EQ(m.s.reads(), bcm2835::thermal_max_polls);
@@ -227,8 +227,8 @@ TEST_CASE("bcm2835 thermal: the conversion at its ends, with each SoC's coeffici
   // Which SoC it is has to be said: the offsets differ.
   static_assert(
       !std::is_constructible_v<thermal_t,
-                               decltype(std::declval<bcm2835::model::thermal_model&>().s.bus())>);
-  bcm2835::model::thermal_model m;
+                               decltype(std::declval<bcm2835::testing::thermal_model&>().s.bus())>);
+  bcm2835::testing::thermal_model m;
   thermal_t t{m.s.bus(), bcm2835::thermal_bcm2835}; // Linux's bcm2835.dtsi and bcm2836.dtsi
   CHECK_EQ(t.convert(0), 407'000);
   CHECK_EQ(t.convert(1023), 407'000 - 538 * 1023);

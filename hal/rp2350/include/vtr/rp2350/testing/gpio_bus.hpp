@@ -1,13 +1,14 @@
 // The GPIO model's three blocks (IO_BANK0, PADS_BANK0, SIO) behind one bus type, the
-// block chosen by `which`, as gpio<B> takes three buses of one type.
+// block chosen by `which`, as gpio<B> takes three buses of one type. Not for images.
 #pragma once
 
-#include "models.hpp"
 #include <cstdint>
 #include <vtr/rp2350/gpio.hpp>
+#include <vtr/rp2350/testing/models.hpp>
 
-namespace vtr::rp2350::model {
+namespace vtr::rp2350::testing {
 
+// The bus of one of a gpio_model's blocks; make_gpio() makes the three.
 struct gbus {
   gpio_model* m = nullptr;
   unsigned which = 0; // 0 io, 1 pads, 2 sio
@@ -18,20 +19,23 @@ struct gbus {
                         : m->sio.bus().read<T>(off);
   }
   template <vtr::regs::word T>
-  void write(std::uint32_t off, T v) noexcept {
+  void write(std::uint32_t off, T value) noexcept {
     if (which == 0)
-      m->io.bus().write<T>(off, v);
+      m->io.bus().write<T>(off, value);
     else if (which == 1)
-      m->pads.bus().write<T>(off, v);
+      m->pads.bus().write<T>(off, value);
     else
-      m->sio.bus().write<T>(off, v);
+      m->sio.bus().write<T>(off, value);
   }
 };
-inline gpio<gbus> make_gpio(gpio_model& m) {
-  return gpio<gbus>({gbus{&m, 0}, gbus{&m, 1}, gbus{&m, 2}});
+// The driver over `model`, which must outlive it.
+inline gpio<gbus> make_gpio(gpio_model& model) {
+  return gpio<gbus>({gbus{&model, 0}, gbus{&model, 1}, gbus{&model, 2}});
 }
-inline unsigned faults(const gpio_model& m) {
-  return m.io.faults() + m.pads.faults() + m.sio.faults() + m.io.alias_reads + m.pads.alias_reads;
+// Accesses that the blocks do not accept, and reads of an atomic alias.
+inline unsigned faults(const gpio_model& model) {
+  return model.io.faults() + model.pads.faults() + model.sio.faults() + model.io.alias_reads +
+         model.pads.alias_reads;
 }
 
-} // namespace vtr::rp2350::model
+} // namespace vtr::rp2350::testing
