@@ -437,10 +437,8 @@ TEST_CASE("usb shared bus: a hub that is driven again knows the port it had left
   x.inner.emplace(x.bus, x.ex, x.pool);
   CHECK(start_inner(x).has_value());
   CHECK(x.bus.owes(&x.inner_device.ep0, 2));
-  const time::instant began = x.world.now();
-  const ended r = one(x, *x.inner, 2, 0); // its reset sees to it: nothing is asked first
-  CHECK(r.ok);
-  CHECK(r.at - began < time::milliseconds(45));
+  CHECK(one(x, *x.inner, 2, 0).ok);
+  CHECK_EQ(x.inner_model.disables, 0u); // its reset sees to it: nothing is asked first
   CHECK(!x.bus.owed());
 }
 
