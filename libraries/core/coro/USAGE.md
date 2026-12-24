@@ -152,7 +152,7 @@ debug build:
 <!-- output: examples/coro_cost.gcc.out -->
 ```text
 one_question      112 bytes, 2 allocations
-product_page      216 bytes, 6 allocations
+product_page      208 bytes, 6 allocations
 buffer_inside    4224 bytes, 2 allocations
 buffer_scoped    4232 bytes, 2 allocations
 buffer_outside    136 bytes, 2 allocations
@@ -163,7 +163,7 @@ Clang 20 in its optimized one:
 <!-- output: examples/coro_cost.clang.out -->
 ```text
 one_question       80 bytes, 2 allocations
-product_page      264 bytes, 4 allocations
+product_page      256 bytes, 4 allocations
 buffer_inside    4176 bytes, 2 allocations
 buffer_scoped      80 bytes, 2 allocations
 buffer_outside     80 bytes, 2 allocations

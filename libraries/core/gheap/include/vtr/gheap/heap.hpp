@@ -146,7 +146,7 @@ public:
   more look(std::size_t segments) noexcept;
   void end_round() noexcept {
     quiet_ = 0;
-    kept_ = false;
+    kept_ = 0;
   }
   // The same for every segment, and the pages kept for the next allocation too.
   void collect_all() noexcept;
@@ -253,12 +253,12 @@ private:
   bin bins_[classes::count]{};
   segment_type* filed_[segment_type::pages] = {}; // segments by their longest free run
   std::uint32_t rooms_ = 0;                       // which of filed_ are not empty, a bit each
+  // Of look()'s round, in one word: the sweeps since one found something, and whether any of
+  // those left an empty page for the next allocation.
+  std::uint32_t quiet_ : 31 = 0;
+  std::uint32_t kept_ : 1 = 0;
   std::size_t segments_ = 0;
   segment_type* ring_ = nullptr; // all of them; the one the next sweep looks at
-  // Of look()'s round: the sweeps since one found something, and whether any of those left an
-  // empty page for the next allocation.
-  std::size_t quiet_ = 0;
-  bool kept_ = false;
   [[no_unique_address]] typename hardening::key_source keys_;
   [[no_unique_address]] std::conditional_t<concurrent, pending_chain, no_chain> chain_;
 };
