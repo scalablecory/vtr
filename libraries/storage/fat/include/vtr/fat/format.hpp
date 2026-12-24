@@ -6,7 +6,8 @@
 // changes only it, and the device is flushed around them.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
-// FAT32 above; the cluster size is the smallest power of two that puts the cluster count
+// FAT32 above. The cluster size, unless asked for, is the one that the specification's tables
+// give for the size (detail::usual_cluster_bytes), or the nearest that puts the cluster count
 // in the type's range (spec 3.5: FAT12 < 4085 <= FAT16 < 65525 <= FAT32), at most 32 KiB.
 #pragma once
 
@@ -80,6 +81,26 @@ constexpr plan plan_for(fat_type t, std::uint64_t total, std::uint32_t bps, std:
   return p;
 }
 
+// The cluster size for a volume of `bytes`: the specification's tables DskTableFAT16 and
+// DskTableFAT32, which other systems follow. It has none for FAT12: the smallest that fits.
+constexpr std::uint32_t usual_cluster_bytes(fat_type type, std::uint64_t bytes) noexcept {
+  constexpr std::uint64_t mib = 1u << 20, gib = 1u << 30;
+  if (type == fat_type::fat12)
+    return 512;
+  if (type == fat_type::fat16)
+    return bytes <= 16 * mib    ? 1024
+           : bytes <= 128 * mib ? 2048
+           : bytes <= 256 * mib ? 4096
+           : bytes <= 512 * mib ? 8192
+           : bytes <= 1 * gib   ? 16384
+                                : 32768;
+  return bytes <= 260 * mib  ? 512
+         : bytes <= 8 * gib  ? 4096
+         : bytes <= 16 * gib ? 8192
+         : bytes <= 32 * gib ? 16384
+                             : 32768;
+}
+
 constexpr plan choose(std::uint64_t total, std::uint32_t bps, const format_options& o) noexcept {
   fat_type order[3] = {fat_type::fat12, fat_type::fat16, fat_type::fat32};
   int first = 0, last = 2;
@@ -98,15 +119,22 @@ constexpr plan choose(std::uint64_t total, std::uint32_t bps, const format_optio
     first = bytes < (16u << 20) ? 0 : bytes < (512u << 20) ? 1 : 2;
     break;
   }
-  for (int t = first; t <= last; ++t)
-    for (std::uint32_t spc = o.sectors_per_cluster ? o.sectors_per_cluster : 1; spc <= 128;
-         spc *= 2) {
-      plan p = plan_for(order[t], total, bps, spc, o);
-      if (p.ok)
+  for (int t = first; t <= last; ++t) {
+    if (o.sectors_per_cluster != 0) {
+      if (plan p = plan_for(order[t], total, bps, o.sectors_per_cluster, o); p.ok)
         return p;
-      if (o.sectors_per_cluster)
-        break;
+      continue;
     }
+    const std::uint32_t usual = usual_cluster_bytes(order[t], bytes);
+    const std::uint32_t start = usual > bps ? usual / bps : 1;
+    // The usual size, else the next one that gives a cluster count in the type's range.
+    for (std::uint32_t spc = start; spc <= 128; spc *= 2)
+      if (plan p = plan_for(order[t], total, bps, spc, o); p.ok)
+        return p;
+    for (std::uint32_t spc = start / 2; spc != 0; spc /= 2)
+      if (plan p = plan_for(order[t], total, bps, spc, o); p.ok)
+        return p;
+  }
   return {};
 }
 
@@ -177,19 +205,19 @@ task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte>
 // zeroed areas in fewer requests.
 template <io::block_device D>
 task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options o = {}) {
-  const io::block_geometry g = dev.geometry();
-  if (g.read_only)
+  const io::block_geometry shape = dev.geometry();
+  if (shape.read_only)
     co_return std::unexpected(error::read_only);
-  const std::uint32_t bps = g.block_size;
+  const std::uint32_t bps = shape.block_size;
   // The options as parse_boot_sector will check them: a cluster size that is a power of two
   // up to 128 sectors (0: chosen), a media byte of 0xF0 or 0xF8 to 0xFF, a label.
   const std::uint32_t spc = o.sectors_per_cluster;
   if (bps > 4096 || scratch.size() < bps ||
-      reinterpret_cast<std::uintptr_t>(scratch.data()) % g.buffer_alignment || o.num_fats == 0 ||
-      o.num_fats > 4 || (o.root_entries * 32) % bps || (spc & (spc - 1)) != 0 || spc > 128 ||
-      (o.media != 0xf0 && o.media < 0xf8) || o.label == nullptr)
+      reinterpret_cast<std::uintptr_t>(scratch.data()) % shape.buffer_alignment ||
+      o.num_fats == 0 || o.num_fats > 4 || (o.root_entries * 32) % bps || (spc & (spc - 1)) != 0 ||
+      spc > 128 || (o.media != 0xf0 && o.media < 0xf8) || o.label == nullptr)
     co_return std::unexpected(error::invalid_argument);
-  const std::uint64_t total = g.block_count > 0xffffffffu ? 0xffffffffu : g.block_count;
+  const std::uint64_t total = shape.block_count > 0xffffffffu ? 0xffffffffu : shape.block_count;
   const detail::plan p = detail::choose(total, bps, o);
   if (!p.ok)
     co_return std::unexpected(error::unsupported); // no cluster size fits the size
@@ -211,8 +239,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
   std::uint64_t chunk = scratch.size() / bps;
-  if (chunk > g.max_transfer_blocks)
-    chunk = g.max_transfer_blocks;
+  if (chunk > shape.max_transfer_blocks)
+    chunk = shape.max_transfer_blocks;
   std::memset(scratch.data(), 0, chunk * bps);
   for (std::uint64_t at = 0; at < zero_end;) {
     const std::uint64_t n = zero_end - at < chunk ? zero_end - at : chunk;

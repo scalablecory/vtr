@@ -34,12 +34,14 @@
 // file anything. Two that prove one cluster and claim the same (first cluster and size) are
 // one file under two names: the one found second (depth first, in directory order) loses
 // it. Two that differ cannot be told apart: repair() then changes nothing and fails with
-// corrupt, and repair_report::undecided counts them. Of entries that prove nothing the one
+// corrupt, and repair_report::undecided counts them. repair_options say what to do instead when
+// one of the two is a file; two directories stay undecided. Of entries that prove nothing the one
 // found first keeps a cluster. The root keeps its chain against any entry.
 //
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one. The
-// bodies of checker's walk are in detail/check_impl.hpp.
+// bodies of checker's walk are in detail/check_impl.hpp, detail/check_claims.hpp and
+// detail/check_settle.hpp.
 #pragma once
 
 #include <algorithm>
@@ -47,6 +49,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <type_traits>
 #include <vtr/fat/fat.hpp>
 
 namespace vtr::fat {
@@ -73,10 +76,16 @@ struct repair_report {
       lfns_removed = 0,           // orphan long-name slots deleted
       clusters_freed = 0,         // lost clusters given back
       fat_sectors_copied = 0,     // FAT sectors whose copies differed
-      undecided = 0; // times two entries proved one cluster: with any, nothing was changed
+      undecided = 0,              // times two entries proved one cluster: nothing was changed
+      tails = 0;                  // files whose chain was longer than their size
+  std::uint64_t tail_bytes = 0;   // the clusters past the size of all of those
+  // Only repair() with options sets these.
+  std::uint32_t tails_kept = 0, // files made as long as their chain
+      files_copied = 0,         // files given clusters of their own
+      notes = 0;                // files a repair_note was due for
   [[nodiscard]] bool changed() const noexcept {
     return chains_cut || sizes_cut || first_clusters_cleared || entries_removed || lfns_removed ||
-           clusters_freed || fat_sectors_copied;
+           clusters_freed || fat_sectors_copied || tails_kept || files_copied;
   }
 };
 
@@ -90,9 +99,49 @@ constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
   return 2 * check_bitmap_words(geo);
 }
 
-// `Fix`: repair() rather than check(), so that a program that only checks has none of the
-// repair's code.
-template <class V, bool Fix>
+// What repair() does when a file proves a cluster that another entry proves too. Of two files
+// it is done to the one found second, of a file and a directory to the file.
+enum class shared_clusters : std::uint8_t {
+  // What repair() without options does: changes nothing and fails with corrupt, except that of
+  // two files with the same first cluster and size the one found second is emptied.
+  refuse,
+  // Gives it clusters of its own with the same bytes, so that both entries keep their name,
+  // size and contents. Also when they make the same claim: a torn new entry may have the bytes
+  // of an older file, and which of the two is right a person can tell. Fails with no_space on a
+  // volume without room for the copy, not counting lost clusters; both can be read then.
+  copy,
+  // Makes it an empty file and frees the clusters that were its alone. It may be the older and
+  // rightful one: for a full volume, after its files were read.
+  empty
+};
+
+// A file whose entry or chain repair() changed. A FAT entry does not say which directory it is
+// in: `name` is the 8.3 name, which other directories may have too, and `entry` the slot, which
+// fat::file::entry and fat::entry_info::where() give for a path.
+struct repair_note {
+  short_name name{};
+  slot_pos entry{};
+  std::uint32_t size_before = 0, size_after = 0;
+  // The clusters past the size, in bytes: freed, or with keep_tails now part of the file.
+  std::uint64_t tail_bytes = 0;
+  bool copied = false; // it had clusters of another entry, and has its own now
+};
+
+// What repair() leaves to its caller, and where it says what became of each file.
+struct repair_options {
+  shared_clusters on_shared = shared_clusters::refuse;
+  // A file whose chain is longer than its size gets the size of its chain, to the end of the
+  // last cluster, rather than losing the rest. Such a tail is an append that no sync made
+  // durable, or synced bytes whose size a torn directory sector lost: nothing on the volume
+  // tells the two apart, and what follows the last byte written is whatever was there before.
+  bool keep_tails = false;
+  // Filled in the order found; repair_report::notes counts those that had no room too.
+  std::span<repair_note> notes{};
+};
+
+// `Job`: a program that only checks has none of the repair's code, and one that repairs
+// without options none of theirs.
+template <class V, check_job Job>
 struct checker {
   using kind = typename V::kind;
   using access = typename V::access;
@@ -100,7 +149,7 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  static constexpr bool fix = Fix;
+  static constexpr bool fix = Job != check_job::check, settles = Job == check_job::settle;
   check_report r{};
   repair_report fixed{};
 
@@ -132,8 +181,9 @@ struct checker {
   task<result<void>> set_entry(slot_pos p, std::uint32_t first, std::uint32_t size);
 
   struct walked {
-    std::uint32_t n = 0; // clusters marked
-    bool broken = false; // it reached a free, bad, out-of-range or already reached cluster
+    std::uint32_t n = 0;    // clusters marked
+    bool broken = false;    // it reached a free, bad, out-of-range or already reached cluster
+    std::uint32_t tail = 0; // clusters past `limit` that no other entry had, cut off
   };
   // Marks the chain from `first` (counting what is wrong). Repairing, a broken chain is
   // ended at its last good cluster, and one longer than `limit` clusters (0: no limit) at
@@ -184,8 +234,15 @@ struct checker {
       co_return false;
     co_return co_await proves(what);
   }
-  // Reserves the chain from `first`; it ends at one that is reserved (undecided).
-  task<result<void>> reserve(std::uint32_t first);
+  // A file's entry.
+  struct found_file {
+    slot_pos entry{};
+    short_name name{};
+    claim what{};
+  };
+  // Reserves the chain from `first`; it ends at one that is reserved: undecided, unless the
+  // file whose chain it is `gives_way`, and then waits for give_way().
+  task<result<void>> reserve(std::uint32_t first, const found_file* gives_way);
   // A sound entry whose first cluster is reserved already. Undecided unless the entry it was
   // reserved for made the same claim: one file under two names.
   void second_name(const claim& what) noexcept;
@@ -197,6 +254,44 @@ struct checker {
   std::array<claim, 8> shared_{};
   std::size_t shared_count_ = 0;
 
+  // --- one file's entry (detail/check_settle.hpp) ------------------------------------------
+  // Clusters of the chain from `first` that no entry has yet.
+  task<result<std::uint32_t>> length(std::uint32_t first);
+  // Reports a change: the file's new size, and the clusters it had past the old one.
+  void note(const found_file& at, std::uint32_t size, std::uint32_t tail,
+            bool copied = false) noexcept;
+  // Marks the file's chain, and repairing makes its size and its chain agree.
+  task<result<void>> settle(found_file at, bool sound);
+  // With options: copies or empties a file that proves a cluster another entry proves.
+  task<result<void>> give_way(const found_file& at);
+
+  // What only repair() with options holds.
+  struct settling {
+    repair_options how{};
+    // Clusters that a directory proves and a file found before it proved too: a directory
+    // cannot be copied, so files keep away from them.
+    std::array<std::uint32_t, 8> yielded{};
+    std::size_t yield_count = 0;
+    bool yield_added = false; // by this survey, which is then made again
+    // The files that give way after this survey.
+    std::array<found_file, 8> waiting{};
+    std::size_t waiting_count = 0;
+
+    bool yields(std::uint32_t cluster) const noexcept {
+      return std::find(yielded.begin(), yielded.begin() + yield_count, cluster) !=
+             yielded.begin() + yield_count;
+    }
+    // False when it is there already (another directory proves it) or there is no room.
+    bool yield(std::uint32_t cluster) noexcept {
+      if (yields(cluster) || yield_count == yielded.size())
+        return false;
+      yielded[yield_count++] = cluster;
+      return yield_added = true;
+    }
+  };
+  struct nothing {};
+  [[no_unique_address]] std::conditional_t<settles, settling, nothing> extra{};
+
   // The tree from `root`, depth first: survey_dir() or scan() for each directory.
   task<result<void>> walk(const frame& root, bool surveying);
 
@@ -204,6 +299,10 @@ struct checker {
   // subdirectories go on `stack`.
   task<result<void>> scan(const frame& d, pending& stack);
 
+  // The volume once: the survey and, unless it found files that give way, the tree, the FAT,
+  // its copies and FSInfo.
+  task<result<void>> pass();
+  // Passes until no file gives way.
   task<result<check_report>> run();
 
   static std::uint64_t hash(std::span<const std::byte> s) noexcept {
@@ -218,7 +317,7 @@ struct checker {
 // check_bitmap_words(vol.geometry()) words.
 template <class V>
 task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
-  checker<V, false> c{vol, bitmap};
+  checker<V, check_job::check> c{vol, bitmap};
   co_return co_await c.run();
 }
 
@@ -230,7 +329,20 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
-  checker<V, true> c{vol, bitmap};
+  checker<V, check_job::repair> c{vol, bitmap};
+  auto r = co_await c.run();
+  if (out != nullptr)
+    *out = c.fixed;
+  co_return r;
+}
+
+// The same with options, for a volume on which two files share clusters, or whose files' tails
+// are wanted or are to be named. `how.notes` must outlive the task.
+template <class V>
+task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap, repair_options how,
+                                  repair_report* out = nullptr) {
+  checker<V, check_job::settle> c{vol, bitmap};
+  c.extra.how = how;
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;
@@ -240,5 +352,6 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
 } // namespace vtr::fat
 
 #include <vtr/fat/detail/check_claims.hpp> // who keeps a contested cluster
+#include <vtr/fat/detail/check_settle.hpp> // one file's entry
 
 #include <vtr/fat/detail/check_impl.hpp> // IWYU pragma: export

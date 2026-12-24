@@ -157,7 +157,7 @@ struct file {
   std::uint8_t attributes = 0;
   slot_pos entry{}; // its short entry; lba 0 for the root directory
   bool root = false;
-  bool writable = true; // open_mode::write
+  bool writable = true; // open_mode::write, and the entry is not marked read-only
   // The cluster at `cached_index` of the chain (0 if none yet): sequential access walks
   // on from it.
   std::uint32_t cached_index = 0, cached_cluster = 0;
@@ -170,6 +170,7 @@ struct dir_cursor {
   std::uint32_t cluster = 0; // current cluster (chains)
   std::uint64_t index = 0;   // next slot's index in the directory
   bool done = false;
+  bool of_file = false; // list() was given a file, no directory: next() fails with not_dir
 };
 
 struct open_mode {
@@ -181,10 +182,16 @@ struct open_mode {
 
 struct mount_options {
   bool read_only = false;
-  // Date and time written into entries (spec 4.4 encoding: date = (year - 1980) << 9 |
-  // month << 5 | day, time = hour << 11 | minute << 5 | second / 2). The composition sets
-  // them from its clock with set_time(); the default is 1980-01-01 00:00.
-  std::uint16_t date = (1 << 5) | 1, time = 0;
+  // Date and time written into entries, as volume::set_time() takes them. A date of 0: what
+  // set_time() last set, or 1980-01-01 00:00.
+  std::uint16_t date = 0, time = 0;
+};
+
+// A date and time for set_time(). FAT counts from 1980 to 2107, in steps of two seconds.
+struct calendar_time {
+  int year = 1980;
+  unsigned month = 1, day = 1; // 1 to 12, 1 to 31
+  unsigned hour = 0, minute = 0, second = 0;
 };
 
 struct volume_stats {
@@ -193,7 +200,9 @@ struct volume_stats {
       syncs = 0, flushes = 0;
 };
 
-template <class V, bool Fix>
+// What a checker (check.hpp) does: check(), repair(), or repair() with options.
+enum class check_job : std::uint8_t { check, repair, settle };
+template <class V, check_job Job>
 struct checker;
 
 namespace detail {
@@ -215,7 +224,7 @@ class volume {
   static_assert(detail::sectors_a_step <= block::sectors_together &&
                     CacheSectors >= block::sectors_together,
                 "a step would load its sectors in turn for ever");
-  template <class V, bool Fix>
+  template <class V, check_job Job>
   friend struct checker;
   using kind = detail::sector_kind;
   enum class access : std::uint8_t { read, write, overwrite };
@@ -240,9 +249,23 @@ public:
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   // Free clusters, when known (FSInfo at mount, kept up to date): 0xFFFFFFFF if unknown.
   [[nodiscard]] std::uint32_t free_hint() const noexcept { return free_count_; }
+  // The date and time that entries made or changed from now on get, also over a mount (the
+  // composition sets them from its clock). Encoded as spec 4.4 says: date = (year - 1980) << 9
+  // | month << 5 | day, time = hour << 11 | minute << 5 | second / 2.
   void set_time(std::uint16_t date, std::uint16_t time) noexcept {
     date_ = date;
     time_ = time;
+  }
+  // False, and nothing changes, for a time that FAT cannot write: a year before 1980, as from
+  // a clock that was never set, or after 2107, or a field out of its range.
+  bool set_time(const calendar_time& now) noexcept {
+    if (now.year < 1980 || now.year > 2107 || now.month - 1 > 11 || now.day - 1 > 30 ||
+        now.hour > 23 || now.minute > 59 || now.second > 59)
+      return false;
+    set_time(static_cast<std::uint16_t>(static_cast<unsigned>(now.year - 1980) << 9 |
+                                        now.month << 5 | now.day),
+             static_cast<std::uint16_t>(now.hour << 11 | now.minute << 5 | now.second / 2));
+    return true;
   }
   D& device() const noexcept { return *dev_; }
 
@@ -272,6 +295,9 @@ public:
   // resolved and fail with invalid_name).
   task<result<entry_info>> stat(std::string_view path);
 
+  // Opens a file or a directory. A file marked read-only opens in any mode, but a write or
+  // truncate through the handle, and open_mode::truncate, fail with read_only; remove() does
+  // not look at the mark.
   task<result<file>> open(std::string_view path, open_mode m = {});
 
   task<result<file>> mkdir(std::string_view path);
@@ -286,10 +312,11 @@ public:
     c.fixed_root = dir.root && l_.type != fat_type::fat32;
     c.first_cluster = dir.root && l_.type == fat_type::fat32 ? l_.root_cluster : dir.first_cluster;
     c.cluster = c.first_cluster;
+    c.of_file = !dir.is_dir();
     return c;
   }
   // The next entry (long name assembled; "." and "..", volume labels and deleted entries
-  // skipped), or not_found at the end.
+  // skipped), or not_found at the end; not_dir when list() was given a file.
   task<result<entry_info>> next(dir_cursor& c);
 
   // --- files -------------------------------------------------------------------------------------
