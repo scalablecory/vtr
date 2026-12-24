@@ -9,7 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `gheap_compare`: a benchmark beside glibc's malloc, mimalloc and tcmalloc (decision 0206).
 - `gheap_compare`'s `swing`: nine of ten large blocks go and come back, over and over.
 - A child forked in a program with threads has a heap that works (`pthread_atfork`).
-- A usage guide (`USAGE.md`) with four examples whose output is checked, in place of the one
+- A usage guide (`USAGE.md`) with five examples whose output is checked, in place of the one
   example there was.
 - Known hazards (README): A fork during the first call can leave the child without a heap; A
   forked child keeps the other threads' free memory; Idle threads keep memory; A real-time

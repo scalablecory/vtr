@@ -84,26 +84,14 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (12 cases): the runtime's `__cxa_throw` and
-  `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
-  found by the default search, the caller's own definition never answered, an unknown name
-  not found, and with no definition the line on standard error and the abort (in a child
-  process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught with
-  their traces, eight threads each finding all 2,000 of their own throws, 300 children of
-  `fork()` that throw while six threads of the parent do, 3,000 signals whose handler
-  finds a trace while its thread throws, and a retained trace found after the producing
-  thread exits, with its final release on another thread. linux-gcc, linux-clang,
-  linux-asan, linux-tsan.
-- `throw_trace_linux_appended_test` (5 cases): a table after a program part read from the
-  file (mapped from inside a page); none for a file without a footer, with the footer cut
-  off, shorter than a footer, or missing; none for a footer whose size runs past the file
-  or disagrees with the table's own, or a table whose header is wrong; and the test's own
-  executable, whose table `vtr_trace_names` appended, naming and classing one of its
-  functions at its offset from `__ehdr_start`.
+- `throw_trace_linux_test` (12 cases): finding the runtime's functions, throws from inside
+  libstdc++.so, and throws in threads, in children of `fork()` and under signals.
+  linux-gcc, linux-clang, linux-asan, linux-tsan.
+- `throw_trace_linux_appended_test` (5 cases): the table of names behind a program's end,
+  whole, cut off, wrong and missing.
 - throw-trace's `throw_trace_test` runs with this capture on every hosted preset.
-- Mutations: `tests/mutations.json`; the four that survive by design say why there (the
-  kept lookup, ASan's interceptor, a size check pread(2) repeats, and the unmapping no
-  case can see).
+- [tests/README.md](tests/README.md) says what each test holds. Mutations:
+  `tests/mutations.json`.
 
 ## Benchmarks
 `throw_trace_linux_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, not pinned),

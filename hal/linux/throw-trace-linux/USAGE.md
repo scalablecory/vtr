@@ -72,7 +72,7 @@ int main() {
 }
 ```
 
-`backtrace_symbols_fd` is glibc's. It prints a line such as
+`backtrace_symbols_fd` is glibc's, from `<execinfo.h>`. It prints a line such as
 `./bakery(+0x2357)[0x55e4750d1357]` for each function, those of the C and C++ libraries
 too. `+0x2357` is the place in the program's file, and the same in every run.
 `addr2line -Cfpsi -e bakery 0x2357` names it, with file and line. For a program linked
