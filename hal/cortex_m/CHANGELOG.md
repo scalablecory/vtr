@@ -4,9 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
-- A usage guide (`USAGE.md`), whose examples, a door alarm and a water meter, are booted on
-  QEMU, in place of the example that wrote to a simulated UART. New hazard, found while
-  writing it: "A device that holds its interrupt stops the program".
+- A usage guide (`USAGE.md`), whose examples, a door alarm and a water meter, are booted
+  on QEMU, in place of the example that wrote to a simulated UART.
+- Fixed: a device that held its interrupt re-entered the handler for ever, and no
+  coroutine ran to serve it. The handler shuts the line now, and the new `enable_line`
+  opens it, as `riscv`'s does. Breaking for a device's driver, which has to call it;
+  `self_interrupt` opens the line itself. New hazards: "A line needs `enable_line` after
+  each interrupt" and "A device served by a coroutine brings one interrupt with nothing to
+  serve".
 - `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and
   say how much, where each character waited for up to 100,000 reads. New:
   `console_try_again`, for a panic. New hazard: "A console that takes nothing loses text".

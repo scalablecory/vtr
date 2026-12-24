@@ -1947,6 +1947,14 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
         off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
+      - `bool bind_scanner() { return a64::bind_spi(interrupt, line, /*edge=*/false); }`
+        (`arm`'s guide) breaks 2: a binding cannot be undone, and a second one of the same
+        interrupt gives false, so a function that opens a device works once. Wanted: a
+        binding that ends with its owner.
+      - `a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here` (`arm`'s
+        guide) breaks 2: whoever forgets it leaves a pointer to a dead object, and the next
+        interrupt writes through it. Wanted: a sink that takes itself out, or `run` that
+        sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
       - Holds 3: another serial port, another interrupt controller and more cores are
@@ -1974,13 +1982,15 @@ Each batch of 12l appends its components' items under its own heading below.
         the board's, as `aarch64` takes a serial port in two functions.
       - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
         panic at the first interrupt without one.
-      - `VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)` breaks 2: a defect.
-        `vtr_cm_irq` only counts and raises, so a device that holds its line re-enters it
-        for ever and no coroutine runs to serve it: `cm_guides_qemu` with the meter's clear
-        taken out printed nothing more and ran into its 55 s (2026-12-24). The hook is the
-        way round it, and an image has one. Wanted: the handler disables the line in the
-        NVIC, and the program enables it once the device is served, as `riscv`'s
-        `platform::enable_line` and `arm`'s `rearm_spi` do.
+      - `cm::enable_line(meter_line); // the handler shut it` breaks 2: wanted that the next
+        `wait` on the line opens it, on every machine (`riscv`'s `enable_line`, `aarch64`'s
+        `rearm_spi`), so that nobody can forget it.
+      - `constexpr unsigned meter_line = 0;` breaks 4: wanted `route_device_lines`, as
+        `platforms/riscv32-virt` has it; the lines are one range of eight inputs.
+      - [x] A device that held its line re-entered the handler for ever, and no coroutine
+        ran to serve it (a water meter without its clear ran into the 55 s of
+        `cm_guides_qemu`). The handler shuts the line now, and `enable_line` opens it
+        (`cm_held_line_qemu`).
       - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
         wanted `vtr::platform::run(house());`, as for `aarch64`.
       - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
@@ -2010,17 +2020,11 @@ Each batch of 12l appends its components' items under its own heading below.
         2: wanted an argument of the constructor.
       - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
         rearms its line.
-      - `auto scanner = port.connect();` breaks 2: a defect. `scanner = port.connect();` on a
-        stream that is open gives a closed one: `connect` opens the port, and then the move
-        assignment closes the old handle, and with it the port they share. A probe over the
-        model read `state_conflict` from the new stream (2026-12-24); `close()` first and
-        then `connect()` works. Wanted: a handle that is no longer the port's current one
-        does not close it.
-      - A defect on QEMU: `pl011::uart::open` empties the FIFO by LCR_H.FEN, for which QEMU
-        does not call `accept_input` (`hw/char/pl011.c`; reading DR does). If characters
-        waited there, those behind them never come. `kernel_guides_virt_qemu` hung so in 1 of
-        5 runs under load, and in 3 of 3 with a pause before `open` (2026-12-24); its program
-        now speaks first. Wanted: `open` reads DR until RXFE, with a test that types early.
+      - [x] `scanner = port.connect();` over an open stream gives an open one, where the move
+        assignment closed the port that both shared; an overrun counts once, not twice; and
+        `open` reads DR after it turned the FIFOs on, without which QEMU took no more
+        characters (`accept_input` in `hw/char/pl011.c`), so that `kernel_guides_virt_qemu`
+        hung in 1 of 5 runs under load (`arm_test`).
       - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
         then a value for it.
       - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
