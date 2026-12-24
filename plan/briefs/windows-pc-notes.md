@@ -20,6 +20,9 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Guides for seven of `hal/linux`** (`usage-linux`, 12l batch 13a), with no change of
+  library code. `uring` has none yet, while its datagram path is yours: say in
+  `plan/claims.md` when the PC can take it.
 - **`dns` remembers a lookup that failed** (`dns-failures`, RFC 9520, decision 0236
   auto-accepted): for 1 s, doubling to 30 s, and no server is asked meanwhile.
   - **Two calls wanted in `platforms/web-host/`, yours:** `lease_resolver` and

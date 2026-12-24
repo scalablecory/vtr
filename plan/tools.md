@@ -607,6 +607,11 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
+  (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
+  has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
+  its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
+  lead, 2026-12-24.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
