@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`) and six examples whose output is tested, on a simulated clock
+  but for the one with threads. The old `sync_example` only exercised what `sync_test`
+  covers.
 - The model checker moved from `tests/` to the test harness, `vtr/testing/model.hpp`, for
   every component's tests, in namespace `vtr::testing::model`. New: `spin_pause()` for a
   loop that waits, so a spin lock can be under test, and threads that wait on each other

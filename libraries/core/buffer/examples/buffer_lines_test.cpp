@@ -20,11 +20,8 @@ int main() {
   // guide: full
   line_reader mail;
   int taken = 0;
-  vtr::lease next = packet("no end in sight ");
-  while (mail.add(std::move(next))) {
+  while (mail.add(packet("no end in sight ")))
     ++taken;
-    next = packet("no end in sight ");
-  }
-  std::printf("took %d packets, and the next is still here: %u bytes\n", taken, next.size());
+  std::printf("took %d packets and refused the next: %d held\n", taken, packets_out);
   // guide: end
 }

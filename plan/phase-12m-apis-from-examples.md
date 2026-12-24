@@ -192,6 +192,20 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
         (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
         where a body is sent to many or a head arrives in pieces, or remove them.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
+      itself, and a task can await what another thread sends. Target example:
+      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
+      the sound thread's levels awaited by a task.
+      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
+      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
+        when the answer is not used (`[[nodiscard]]` on the awaited result).
+      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
+        `co_await line.lock(hung_up)`, for a mutex.
+      - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
+      - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
+        between two executors.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/rings_test.cpp`.
 
 ### Batch 2, I/O and the runtime's corners
 

@@ -298,6 +298,11 @@ parts of the same area, each closed as a batch.
         the guide now gives them, and `spare()` with `commit()`. Claim cut: that what a
         slice's last copy calls stays on its thread. Found: nothing in the tree uses
         `share`, `chain` or `io_vector` (12m).
+  - [x] `sync`: an informed demo. A fresh agent wrote a kitchen (a queue of orders, two
+        ovens, an opening, a waiter who gives up) and a logger fed by two threads: both
+        compiled and ran right the first time, and the event, the shape of `mpsc_ring` and
+        what a ring left over does are now in the guide. Corrected: the README said that
+        every wait takes a token, which `mutex::lock` does not.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
