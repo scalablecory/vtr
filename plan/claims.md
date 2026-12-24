@@ -57,9 +57,12 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12l batch 4** (2026-12-24): guides, examples and READMEs of `libraries/net/`
-  `ethernet`, `ip`, `udp`, `tcp` and `phy`; no source. `netstack`'s guide waits for your work
-  there. Also later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+- **PC lead, `net-low-defects`** (2026-12-24): source and tests of `libraries/net/tcp`,
+  `ethernet`, `ip` and `phy`: the defects that 12l batch 4 filed in 12m (keep-alive after
+  `shutdown_write`, timers after `abort`, the neighbour cache's expired entry). Of
+  `libraries/net/netstack` only a call whose signature that changes. Also later corrections
+  to the guides of those four, `udp`, `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+  `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:

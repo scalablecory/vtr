@@ -483,6 +483,43 @@ parts of the same area, each closed as a batch.
         with the word "Status" as their reason, and 413 and 507 have no text of their own.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
+  - [x] `udp`: an informed demo. Today: an operating system's socket, which the page says
+        at its top. A fresh agent's name service compiled at once and was right. A sceptic
+        found that the answering example would answer another service like it forever,
+        answered addresses that no machine has, and could be made to send more than it got;
+        the example now refuses all three. Cut or corrected: "the order matters" (only for
+        `finish`), and what it said of a sum of zero.
+  - [x] `ip`: an informed demo. A ping's answer, the reason why a packet did not arrive,
+        pieces put together, a neighbour's question over IPv6. A fresh agent's search for a
+        path's packet size compiled at once and was right. Cut or corrected: "a piece ends
+        its packet", a count of hops that was off by one, `parse_ns` "checks" a message
+        whose type it never looks at, and a collector that a flood could keep full.
+  - [x] `ethernet`: an informed demo. Who has this address, a sender that finds its
+        neighbours, a watcher. A fresh agent's presence watcher took five tries to
+        compile, all over the types for time, which the page now explains. Cut or
+        corrected: advice to drop every frame that is not for your own address (which
+        drops the questions too), `false` where a packet can never go, and a watcher that
+        was full and did not say so.
+  - [x] `tcp`: an informed demo. What losses cost a download, a web server that is the
+        whole computer, how each kind of trouble looks. Linux's `curl` fetched its page, by
+        hand. A fresh agent's comparison of buffer sizes was right after two compile errors,
+        and took a connection never opened for one that ended well; the page now says so.
+        A sceptic found that the server reset whoever sent a body, refused visitors with
+        ECN and cut a long page silently (all corrected), and two defects of the library,
+        hazards in the README and open in 12m. Cut: advice to end with `orphan`, "without
+        a timer nothing is sent again", and an example of an end that never reads which
+        did not show one.
+  - [x] `phy`: an informed demo. A port brought up, a bus of one's own, a link followed. A
+        fresh agent's four ports compiled at once and ran. A sceptic found that the
+        follower reported a perfect link when the PHY lost its power at the wrong moment,
+        did not start it again after, and that the bus could hand out the answer to the
+        question before; all corrected. No PHY on a board has been tried, and the page
+        says so. The intent review of these five: serves, no findings.
+  - [ ] `netstack` waits for the work under way there. To look at when it is written: on a
+        /31 link it takes its peer for the broadcast address (four comparisons with
+        `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
+        later piece of the same packet starts a new one, which its IPv6 half no longer
+        does (RFC 5722).
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers

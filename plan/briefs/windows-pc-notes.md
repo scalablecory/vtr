@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`netstack`, two defects in the IP layer that you hold** (found by the readers of `ip`'s
+  and `udp`'s guides, noted in 12l batch 4 under its open line): on a /31 it takes its peer
+  for the broadcast address, in four comparisons; and its IPv4 reassembly frees the slot
+  when pieces overlap, so a later piece starts a new one, which the IPv6 half no longer
+  does (RFC 5722). `subnet_broadcast()` itself is `ip`'s, and is mended here.
+- **`tcp`, two defects that every host has until `net-low-defects` lands:** keep-alive in
+  FIN-WAIT-2 counts probes that it never sends and ends a live connection, and `abort`
+  leaves the RACK and tail-probe timers set, so a second reset can go out minutes later.
 - **`http` and `web`: statuses without words of their own.** Found while writing
   `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
   of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and
