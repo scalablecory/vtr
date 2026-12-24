@@ -9,7 +9,7 @@
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/ti/tmp117.hpp>
 
-std::optional<double> board_celsius();
+bool thermometer(void (*show)(std::optional<double>));
 
 // guide: board
 namespace rp = vtr::rp2350;
@@ -27,8 +27,9 @@ struct timer_delay {
   }
 };
 
-// The temperature, from a TMP117 at address 0x48 with SDA on GPIO 2 and SCL on GPIO 3.
-std::optional<double> board_celsius() {
+// Sets the board up once, then shows a temperature every second. The TMP117 is at address
+// 0x48, with SDA on GPIO 2 and SCL on GPIO 3. Returns false when the board does not start.
+bool thermometer(void (*show)(std::optional<double>)) {
   const registers resets(rp::base::resets);
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
                                 registers(rp::base::pll_sys), registers(rp::base::pll_usb),
@@ -37,7 +38,7 @@ std::optional<double> board_celsius() {
       !rp::resets<registers>(resets).release(
           rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |
           rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
-    return std::nullopt;
+    return false;
 
   rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
@@ -48,13 +49,16 @@ std::optional<double> board_celsius() {
   rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
                             rp::gpio_i2c_lines(pins, 2, 3), delay, clock_hz, 400'000);
   if (!controller.open())
-    return std::nullopt;
+    return false;
 
+  // From here on, as on the bench.
   vtr::serial_bus::i2c_device bus(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(bus, delay); // from here on, as on the bench
-  if (!sensor.probe())
-    return std::nullopt;
-  const auto reading = sensor.measure();
-  return reading ? std::optional(reading->celsius()) : std::nullopt;
+  vtr::ti::tmp117::sensor sensor(bus, delay);
+  while (true) {
+    const auto found = sensor.probe(); // each time: the sensor may have been away
+    const auto reading = found ? sensor.measure() : std::unexpected(found.error());
+    show(reading ? std::optional(reading->celsius()) : std::nullopt);
+    delay.wait_us(1'000'000);
+  }
 }
 // guide: end

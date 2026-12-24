@@ -115,10 +115,10 @@ How strong a color can be depends on its lightness too. For a darker or a lighte
 lower the chroma until `fits` is true for each hue.
 
 A palette costs nothing you would notice, a photograph does: a conversion takes about a
-microsecond and a `gamut_map` up to twenty, on a 2.8 GHz Haswell processor
-([the numbers](README.md#benchmarks)). For colors known when you build, the compiler can
-do it: the operations are `constexpr`, and `examples/color_panel.cpp` has it finish the
-pixels of a scale for a panel with primaries of its own.
+microsecond, and a `gamut_map` about twenty when the color does not fit, on a 2.8 GHz
+Haswell processor ([the numbers](README.md#benchmarks)). For colors known when you build,
+the compiler can do it: the operations are `constexpr`, and `examples/color_panel.cpp` has
+it finish the pixels of a scale for a panel with primaries of its own.
 
 ## Make a brand color readable as text
 
@@ -231,5 +231,5 @@ good as the middle, and it is slow for photographs.
 - `shade[0] += step; // lightness` breaks 2: a coordinate has a number, not a name.
   Wanted: `shade.lightness += step`.
 - "wants lookup tables for 8- and 10-bit inputs, which the library does not build yet"
-  breaks 4: a megapixel through `gamut_map` takes some twenty seconds. Wanted: a table
-  that the library builds for a pixel format.
+  breaks 4: a megapixel takes a second to convert, and some twenty through `gamut_map` if
+  none of its colors fit. Wanted: a table that the library builds for a pixel format.

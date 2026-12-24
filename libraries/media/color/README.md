@@ -117,7 +117,8 @@ overlap (in-place conversion included): convert into a separate buffer.
 - **The last digits depend on the compiler's flags.** The library is headers, compiled
   with the caller's flags. Built with `-ffp-contract=off`, as vtr's targets are, results
   are the same with and without FMA instructions; a caller's target does not inherit that
-  flag, and with GCC's default a `double` result changes in its last digits.
+  flag, and where it has FMA (`-march=haswell`, say; baseline x86-64 has not), GCC's
+  default changes a `double` result in its last digits.
 - **BT.601's luma coefficients do not match its own primaries.** 0.299 and 0.114 come
   from the 1953 NTSC primaries and illuminant C; SMPTE C and EBU material has Kr near
   0.212. Interoperable signals use the printed values (`bt601_luma`), so Y' is not the

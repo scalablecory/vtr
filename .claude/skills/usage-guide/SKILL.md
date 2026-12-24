@@ -43,10 +43,12 @@ the one that a real caller has over the one that shows a feature.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
-  corrected was a claim true of the example and false of a reader's program. For each
-  sentence that says what the library does, name the header line or the test; for each
-  loop, the fault that would keep it going; for each number, what prints it. Try the
-  inputs beside the ones shown (every hue, a dark background, a file cut short).
+  corrected was a claim true of the example and false of a reader's program. Check each
+  sentence that says what the library does against the header or a test, each loop against
+  a fault that would keep it going, each number against what prints it. Try the inputs
+  beside the ones shown (every hue, a dark background, a file cut short). List the claims
+  that you cut or corrected in the batch's notes; an empty list means the pass was
+  skipped.
 
 ## 3. Grade it
 

@@ -67,7 +67,8 @@ over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_
 
 What talks to the sensor stays as it is; what the bench made, the board now makes. Here it
 is for an RP2350, the chip of a Raspberry Pi Pico 2: a delay, the clocks and blocks to
-start, the pins and the I2C controller. The last lines are the first program's.
+start, the pins and the I2C controller, all set up once. The loop at the end is the
+program.
 
 <!-- example: examples/ti_board.cpp#board -->
 ```cpp
@@ -86,8 +87,9 @@ struct timer_delay {
   }
 };
 
-// The temperature, from a TMP117 at address 0x48 with SDA on GPIO 2 and SCL on GPIO 3.
-std::optional<double> board_celsius() {
+// Sets the board up once, then shows a temperature every second. The TMP117 is at address
+// 0x48, with SDA on GPIO 2 and SCL on GPIO 3. Returns false when the board does not start.
+bool thermometer(void (*show)(std::optional<double>)) {
   const registers resets(rp::base::resets);
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
                                 registers(rp::base::pll_sys), registers(rp::base::pll_usb),
@@ -96,7 +98,7 @@ std::optional<double> board_celsius() {
       !rp::resets<registers>(resets).release(
           rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |
           rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
-    return std::nullopt;
+    return false;
 
   rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
@@ -107,20 +109,24 @@ std::optional<double> board_celsius() {
   rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
                             rp::gpio_i2c_lines(pins, 2, 3), delay, clock_hz, 400'000);
   if (!controller.open())
-    return std::nullopt;
+    return false;
 
+  // From here on, as on the bench.
   vtr::serial_bus::i2c_device bus(controller, 0x48);
-  vtr::ti::tmp117::sensor sensor(bus, delay); // from here on, as on the bench
-  if (!sensor.probe())
-    return std::nullopt;
-  const auto reading = sensor.measure();
-  return reading ? std::optional(reading->celsius()) : std::nullopt;
+  vtr::ti::tmp117::sensor sensor(bus, delay);
+  while (true) {
+    const auto found = sensor.probe(); // each time: the sensor may have been away
+    const auto reading = found ? sensor.measure() : std::unexpected(found.error());
+    show(reading ? std::optional(reading->celsius()) : std::nullopt);
+    delay.wait_us(1'000'000);
+  }
 }
 ```
 
-The build compiles this for the chip. It has not run on one yet. For a chip that
-`hal/` does not know, `controller` is a class with
-`write_read(address, write, read) noexcept`, and `delay` one with `wait_us(n) noexcept`.
+The build compiles this for the chip and does not link it: an image also needs start-up
+code and a memory map, and this has not run on a chip yet. For one that `hal/` does not
+know, `controller` is a class with `write_read(address, write, read) noexcept`, which
+returns a `serial_bus::bus_result<void>`, and `delay` one with `wait_us(n) noexcept`.
 
 ## Read it without stopping the program
 
@@ -277,17 +283,9 @@ part.celsius = 200;
 report("nonsense:", bus, clock);
 part.celsius = 25;
 
-report("bad setting:", bus, clock, {.cycle = 8});
-
 controller.inject(
     {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
 report("bus glitch:", bus, clock);
-
-// Settings written while the part still starts up, by a program that did not probe().
-part.power_on();
-vtr::ti::tmp117::sensor hasty(bus, clock);
-if (const auto set = hasty.configure({.cycle = 1}); !set)
-  std::printf("%-12s %s\n", "no probe():", why(set.error()));
 ```
 
 <!-- output: examples/ti_faults.out -->
@@ -297,13 +295,11 @@ unplugged:   nothing at this address: check the wiring and the address pin
 other part:  another part answers at this address
 stuck:       the sensor answers but does not get ready
 nonsense:    a temperature that no TMP117 measures: check the wiring
-bad setting: the program asked for a setting that the part does not have
 bus glitch:  the bus failed: try again
-no probe():  the sensor did not keep the settings: configure it again
 ```
 
-`report` is a few lines of the example: it probes, configures, measures and prints
-`why()`. An `i2c_controller<3>` takes three parts, each at its address, all on one clock.
+`report` is a few lines of the example: it probes, measures and prints `why()`. An
+`i2c_controller<3>` takes three parts, each at its address, all on one clock.
 
 Time is simulated as well. A half-second conversion takes no time to test, and
 `clock.now_us()` says how long your program would have waited.

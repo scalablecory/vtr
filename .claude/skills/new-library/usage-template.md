@@ -58,7 +58,7 @@ A picture has no marker: `![What it shows](examples/first.svg)`, where the `.svg
 - One example for each task, `examples/<name>_<task>.cpp`. It opens with a line saying
   what it does, handles its errors as a real program would, and prints to standard output.
 - A loop over a device, a stream or a file has a bound, and the example runs it against
-  each fault that the guide names, so the output shows how it ends.
+  each fault that could keep it going, so the output shows how it ends.
 
 An example is registered in the component's `CMakeLists.txt` with its expected output,
 which the test `<example>_runs` compares line for line:

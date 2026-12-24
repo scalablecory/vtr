@@ -27,11 +27,10 @@ const char* why(device_error e) {
 }
 // guide: end
 
-void report(const char* fault, auto& bus, auto& delay, vtr::ti::tmp117::config settings = {}) {
+void report(const char* fault, auto& bus, auto& delay) {
   vtr::ti::tmp117::sensor sensor(bus, delay);
   const auto found = sensor.probe();
-  const auto set = found ? sensor.configure(settings) : std::unexpected(found.error());
-  const auto reading = set ? sensor.measure() : std::unexpected(set.error());
+  const auto reading = found ? sensor.measure() : std::unexpected(found.error());
   std::printf("%-12s %s\n", fault, reading ? "a temperature" : why(reading.error()));
 }
 
@@ -60,16 +59,8 @@ int main() {
   report("nonsense:", bus, clock);
   part.celsius = 25;
 
-  report("bad setting:", bus, clock, {.cycle = 8});
-
   controller.inject(
       {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
   report("bus glitch:", bus, clock);
-
-  // Settings written while the part still starts up, by a program that did not probe().
-  part.power_on();
-  vtr::ti::tmp117::sensor hasty(bus, clock);
-  if (const auto set = hasty.configure({.cycle = 1}); !set)
-    std::printf("%-12s %s\n", "no probe():", why(set.error()));
   // guide: end
 }

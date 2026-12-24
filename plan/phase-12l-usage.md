@@ -167,9 +167,11 @@ has passed, and a batch closes only when the tool shows all of its components co
 
    More pilots (Claude's reading of what the first three could not show): the first guide
    of each new kind goes through the same two reviews before the rest of its batch goes
-   on. The kinds are a coroutine library (`coro`, batch 1), an allocator (`arena`, batch
-   1), a support component in the short form (`throw-trace`, batch 2) and a protocol or
-   server (`http`, batch 3). So does the first guide graded shippable, whichever it is.
+   on. The kinds are a coroutine library (`coro`, batch 1), an allocator (`gheap`, batch
+   1), a support component in the short form (`throw-trace`, batch 2) and a protocol
+   (`dns`, batch 5). So does the first guide graded shippable, whichever it is. (`arena`,
+   `pools` and hello-web's path, `http` with it, are being changed on Linux, so they are
+   no pilots and come at the end of their batches.)
 2. **Per component, in this order** (the skill): read the README, the public headers and
    the existing examples and tests; list the real-world tasks a user of the component
    has (from its callers in the tree, hello-web, the collector, and the comparable
@@ -219,8 +221,8 @@ parts of the same area, each closed as a batch.
         the batch's notes entry records it, and the lead checks that when a batch closes.
   - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
         whether its test starts one from WSL.
-- [ ] Batch 1, core: the pilots first (step 1), then `core`, `coro`, `buffer`, `pools`,
-      `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`, `random`, `time`.
+- [ ] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
+      `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
         `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
         with a 12m item. A fresh agent wrote a program from each guide: `color` and `ti`

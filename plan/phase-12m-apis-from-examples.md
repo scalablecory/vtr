@@ -61,6 +61,31 @@ stack) go together.
       `tools/check-deps/foreign-includes.json`).
       - `#include "../tests/tmp117_model.hpp"` breaks 5: wanted
         `#include <vtr/ti/testing/tmp117_model.hpp>`.
+
+Each batch of 12l appends its components' items under its own heading below.
+
+### Batch 1, core
+
+### Batch 2, I/O and the runtime's corners
+
+### Batch 3, the web stack
+
+### Batch 4, the network stack, lower layers
+
+### Batch 5, the network services
+
+### Batch 6, security
+
+### Batch 7, storage
+
+### Batch 8, time
+
+### Batch 9, platform, the machine
+
+### Batch 10, platform, the buses
+
+### Batches 11 and 12, audio, signals and pictures
+
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
@@ -75,7 +100,7 @@ stack) go together.
       - `shade[0] += step; // lightness` breaks 2: wanted a name for each coordinate.
       - "wants lookup tables for 8- and 10-bit inputs, which the library does not build
         yet" breaks 4: wanted a table that the library builds for a pixel format; a
-        `gamut_map` takes up to 20 us a pixel.
+        `gamut_map` takes about 20 us for a color that does not fit.
       - Holds 3: another space, white, number type or pixel format is another template
         argument or a struct of the user's own, and no call changes.
   - [ ] Defect: greys and white converted to Oklch come out with a chroma of 1e-8 to 4e-8
@@ -106,6 +131,13 @@ stack) go together.
         channel count is a field of `description`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
+
+### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
+
+### Batch 14, CPUs and SoCs
+
+### Batch 15, device drivers
+
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include
       them, and a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
