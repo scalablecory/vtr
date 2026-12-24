@@ -132,7 +132,7 @@ nothing to its PL011, so these rest on the manual and the register models:
   and 14. The model gives the single request of DDI 0183 2.4.3.
 
 ## Evidence
-- Register models: `hal/bcm2835/tests/dma_model.hpp` (stuck writes, lost interrupts, both
+- Register models: `vtr/bcm2835/testing/dma_model.hpp` (stuck writes, lost interrupts, both
   readings of INTEN), `vtr/arm/testing/pl011_model.hpp` (DMACR's requests).
 - QEMU raspi3b: `kernel_bus_irq_raspi3b_qemu` shows the BSC's and a DMA channel's lines
   reaching their drivers and going low when polled. QEMU ends each operation inside the

@@ -7,6 +7,7 @@
 #include <vtr/adc/testing/contract.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cmath>
@@ -232,4 +233,8 @@ TEST_CASE("adc: a channel destroyed under its capture frees the input; the captu
   REQUIRE(drive_until(f.ctl, hook));
   CHECK(out.status.has_value());
   CHECK_EQ(out.transferred, 8u);
+}
+
+TEST_CASE("adc: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::conversion), "");
 }

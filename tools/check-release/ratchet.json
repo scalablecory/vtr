@@ -51,8 +51,6 @@
     "netstack": ["Ownership and lifetime", "Cancellation", "Locality and concurrency", "Routes and the interface MTU", "Path MTU", "Allocation", "Not supported after Benchmarks", "Known hazards after Benchmarks", "Verification after Benchmarks"],
     "quic": ["Limits", "Known hazards after Not supported"],
     "rp2350-gpsdo-hat": ["The composition", "The image and its budget"],
-    "sciosense": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
-    "skyworks": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
     "tls": ["API"],
     "tls-stream": ["API", "Limits"],
     "uring": ["Ownership and lifetime", "Cancellation", "System calls", "Failures", "Locality and concurrency", "Allocation", "Pay-for-use"]
@@ -64,8 +62,6 @@
     "quic": ["no Names: line"],
     "riscv32-virt": ["no Names: line"],
     "rp2350-gpsdo-hat": ["no Names: line"],
-    "sciosense": ["no Names: line"],
-    "skyworks": ["no Names: line"],
     "tls": ["no Names: line"],
     "tls-stream": ["no Names: line"],
     "uring": ["no Names: line"],

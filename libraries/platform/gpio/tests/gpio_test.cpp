@@ -8,6 +8,7 @@
 #include <vtr/gpio/sim.hpp>
 #include <vtr/gpio/testing/contract.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
@@ -500,4 +501,8 @@ TEST_CASE("gpio: bank_bit's arithmetic, constant for static pins") {
   CHECK_EQ(dyn::shift({53}), 9u);
   using whole = gpio::bank_bit<gpio::dynamic_index, 1, 32>;
   CHECK_EQ(whole::mask({4}), ~0u);
+}
+
+TEST_CASE("gpio: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
 }

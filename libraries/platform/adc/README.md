@@ -17,6 +17,7 @@ signal-processing library (filters and averages over samples are the caller's).
   voltage.
 - `channel` and `controller` concepts; `check_capture`, the request check every
   controller makes.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::converter<Inputs, Depth>`: inputs at voltages a test sets, conversions in virtual
   time, a FIFO that overflows when polled late, and faults.
 - `testing::run_case`: the contract suite.

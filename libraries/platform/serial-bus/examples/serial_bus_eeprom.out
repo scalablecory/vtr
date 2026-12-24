@@ -1,9 +1,9 @@
 write: ok
 read:  a text that goes on in the next page
-write: the bus failed
+write: the transfer did not finish in time: on I2C, a device may hold the clock line
 read:  A TEXT THAT GOES ON IN the next page
-write: does not fit
-read:  does not fit
-write: no answer
-read:  no answer
+write: the device does not accept this value
+read:  the device does not accept this value
+write: nobody answers at this address: check the wiring and the address pins
+read:  nobody answers at this address: check the wiring and the address pins
 gave up twice in 20 ms

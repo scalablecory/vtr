@@ -12,17 +12,10 @@
 #include <string_view>
 #include <vtr/charconv/integer.hpp>
 
+#include <vtr/nmea/error.hpp> // IWYU pragma: export
 #include <vtr/nmea/framer.hpp>
 
 namespace vtr::nmea {
-
-enum class errc : std::uint8_t {
-  bad_address,    // not 5 upper-case letters or digits, or 'P' and fewer than 3 more
-  wrong_sentence, // a decoder was given another sentence type
-  too_few_fields, // a field the sentence requires is missing
-  bad_value,      // a field's text is not in its format
-  out_of_range,   // a field is in its format but its value is out of range
-};
 
 // A decoding failure and where: the 0-based field index after the address, or
 // `address_field` for the address itself.

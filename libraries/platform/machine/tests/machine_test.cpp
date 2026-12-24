@@ -3,6 +3,7 @@
 #include <string>
 #include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -229,4 +230,9 @@ TEST_CASE("machine: a non-coherent domain cleans before a device reads and inval
   log_memory::calls.clear();
   CHECK(!none.map(l, machine::dma_direction::to_device).has_value());
   CHECK_EQ(log_memory::calls, std::string());
+}
+
+TEST_CASE("machine: each reason for no mapping has a text of its own") {
+  using machine::dma_error;
+  CHECK_EQ(testing::error_text_fault(dma_error::unaddressable, dma_error::exhausted), "");
 }

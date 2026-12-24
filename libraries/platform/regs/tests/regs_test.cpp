@@ -6,6 +6,7 @@
 #include <vector>
 #include <vtr/regs/regs.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::regs;
@@ -232,4 +233,8 @@ TEST_CASE("regs: the native bus reads and writes memory at base plus offset") {
   CHECK_EQ(c, 0x11223344u);
   CHECK_EQ(mem[0x1f], 0xa0);
   CHECK_EQ(b.get<ctrl::count>(), 0x1122u);
+}
+
+TEST_CASE("regs: each kind of fault, and none, has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(fault_kind::none, fault_kind::write_read_only), "");
 }

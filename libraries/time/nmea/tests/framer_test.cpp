@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <vtr/nmea/framer.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::nmea;
@@ -334,4 +335,8 @@ TEST_CASE("framer: checksum and hex helpers") {
   CHECK_EQ(hex_value('g'), -1);
   CHECK(is_sentence_char('^'));
   CHECK(!is_sentence_char('*'));
+}
+
+TEST_CASE("framer: each reason for a rejection has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(reject::checksum_mismatch, reject::interrupted), "");
 }

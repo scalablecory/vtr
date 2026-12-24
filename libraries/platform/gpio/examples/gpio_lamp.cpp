@@ -19,7 +19,7 @@ struct shown_lamp { // says when it changes
 
 vtr::task<void> show_end(vtr::task<gpio::error> work) {
   const gpio::error end = co_await std::move(work);
-  std::puts(end == gpio::error::canceled ? "stopped" : "failed");
+  std::puts(describe(end));
 }
 
 int main() {

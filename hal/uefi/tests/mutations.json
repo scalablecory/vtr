@@ -100,5 +100,7 @@
    "test": "uefi_rtc_test", "filter": "GetTime's time"},
   {"file": "hal/uefi/include/vtr/uefi/rtc.hpp", "why": "the seconds of the day are dropped",
    "from": "  return ((days * 24 + t.hour) * 60 + t.minute) * 60 + t.second;", "to": "  return ((days * 24 + t.hour) * 60 + t.minute) * 60;",
-   "test": "uefi_rtc_test", "filter": "a time is Unix seconds"}
+   "test": "uefi_rtc_test", "filter": "a time is Unix seconds"},
+ {"file": "hal/uefi/include/vtr/uefi/rtc.hpp", "from": "\"the real-time clock failed\"", "to": "\"no real-time clock\"", "test": "uefi_rtc_test", "filter": "each reason", "why": "two values have the same text"},
+ {"file": "hal/uefi/include/vtr/uefi/memory_map.hpp", "from": "\"the UEFI memory map ends inside an entry\"", "to": "\"two ranges in the UEFI memory map overlap\"", "test": "memory_map_test", "filter": "each fault of a memory map", "why": "two values have the same text"}
 ]

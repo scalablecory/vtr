@@ -37,7 +37,7 @@ Footprint gate: `timebase_footprint`.
   TAI - UTC = 37 s; later changes from GNSS or the IERS list with `add`, validated), UTC
   as POSIX seconds with a flag for 23:59:60, `to_utc` / `to_tai`, `pending_at` (a leap
   second at the end of the current UTC day: NTP's leap indicator, PTP's leap61/leap59);
-  GPS, Galileo and BeiDou week and time of week.
+  GPS, Galileo and BeiDou week and time of week; `time_error` and its text, `describe`.
 - `include/vtr/timebase/fixed.hpp`: the generic pieces protocol formats are built from
   (the formats themselves belong to the protocol libraries): binary fixed point of any
   width (`to_binary_fixed<F>`: NTP's 32.32 and 16.16 are F = 32 and 16 of seconds since

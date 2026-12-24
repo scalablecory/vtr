@@ -15,6 +15,7 @@ target_link_libraries(vtr_testing_main PRIVATE vtr_warnings vtr_profile)
 add_library(vtr_fuzz_replay STATIC src/fuzz_replay.cpp)
 if(VTR_BUILD_TESTS)
   vtr_test(NAME testing_own_stack_test SOURCES tests/own_stack_test.cpp DEPS core)
+  vtr_test(NAME testing_error_texts_test SOURCES tests/error_texts_test.cpp)
 endif()
 if(WIN32 AND VTR_BUILD_TESTS)
   vtr_test(NAME testing_child_steps_test SOURCES tests/child_steps_windows.cpp DEPS core

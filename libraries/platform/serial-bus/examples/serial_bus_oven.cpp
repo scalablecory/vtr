@@ -10,8 +10,8 @@ namespace sb = vtr::serial_bus;
 // The chip takes no command: it sends 32 bits, the temperature in the upper 14.
 void show_oven(sb::spi_endpoint auto& chip) {
   std::array<std::uint8_t, 4> in{};
-  if (!chip.transfer({}, in)) {
-    std::puts("the bus failed");
+  if (const auto done = chip.transfer({}, in); !done) {
+    std::puts(describe(done.error()));
     return;
   }
   const std::uint32_t bits = std::uint32_t{in[0]} << 24 | in[1] << 16 | in[2] << 8 | in[3];

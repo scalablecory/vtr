@@ -92,7 +92,7 @@ The tests are `bcm2835_gpclk_test` (G), `bcm2835_pwm_test` (W) and `bcm2835_pcm_
 - GPCLK: the limit at the pin under load.
 
 ## Evidence
-- Register models in virtual time: `hal/bcm2835/tests/pwm_model.hpp` (both readings of
+- Register models in virtual time: `vtr/bcm2835/testing/pwm_model.hpp` (both readings of
   item 3), `pcm_model.hpp` (a bit clock at a time), `clock_models.hpp`.
 - Decision 0088's contract suites pass on the PWM and PCM drivers over them.
 - The Pi 3B's use of GP2: `bcm2837-rpi-3-b.dts` in the Linux tree, the `uart0` node's

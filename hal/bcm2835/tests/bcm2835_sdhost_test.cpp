@@ -4,11 +4,11 @@
 // loses words, cancellation in each phase, and the card's pins. Every fixture checks on
 // destruction that the model saw no access or order the block's drivers avoid, and no card
 // rule broken.
-#include "gpio_model.hpp"
 #include "thrown_by.hpp"
 
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/pins.hpp>
+#include <vtr/bcm2835/testing/gpio_model.hpp>
 #include <vtr/bcm2835/testing/sdhost_model.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -238,7 +238,7 @@ TEST_CASE("sdhost: init refuses a core clock it cannot divide, and does not run"
   sim::virtual_clock clock{world};
   driver host;
   for (std::uint32_t bad : {0u, 400'000u * 2049u + 1}) {
-    const auto why = bcm2835::model::thrown_by<vtr::invalid_argument>(
+    const auto why = bcm2835::testing::thrown_by<vtr::invalid_argument>(
         [&] { host.init(dev.bus(), time::clock_ref(clock), {.core_hz = bad}); });
     REQUIRE(why.has_value());
     CHECK(*why == error::bad_config);
@@ -829,7 +829,7 @@ TEST_CASE("sdhost: a status left by an earlier request does not end the next") {
 
 TEST_CASE("sdhost: the card's pins go to one of the two controllers, never to both") {
   using namespace bcm2835;
-  model::gpio_model gpio;
+  bcm2835::testing::gpio_model gpio;
   gpio_bank bank(gpio.s.bus());
   const auto on = [&](gpio_function f) {
     unsigned pins = 0;

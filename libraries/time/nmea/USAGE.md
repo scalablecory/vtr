@@ -283,6 +283,8 @@ for (const int quality : {0, 1}) { // no fix, then one
   w.field("545.4").field("M").field("46.9").field("M").field("").field("");
   if (const auto sent = w.finish())
     framer.feed_all(*sent, show); // show: what your program does with a sentence
+  else
+    std::puts(describe(sent.error()));
 }
 ```
 
@@ -331,8 +333,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: receivers send VTG and GLL from
   the factory, and TXT is where they complain about their antenna. Wanted: a decoder for
   each.
-- `if (const auto sent = w.finish())` breaks 2: when it is false, the error has a name in
-  the source and no text. Wanted: `describe(sent.error())`.
 - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
 - Held by the release check: `tests/fields_test.cpp`.
 - Held by the release check: `tests/framer_test.cpp`.

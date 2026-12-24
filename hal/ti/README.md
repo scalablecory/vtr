@@ -43,7 +43,8 @@ Footprint gate: `ti_footprint`.
 - `include/vtr/ti/dac8830.hpp`: the DAC8830 driver.
 - `include/vtr/ti/tmp117.hpp`: the TMP117 registers, configuration word and its
   `valid()`, reading decoder and driver.
-- `tests/dac8830_model.hpp`, `tests/tmp117_model.hpp`: the register models.
+- `include/vtr/ti/testing/dac8830_model.hpp`, `include/vtr/ti/testing/tmp117_model.hpp`: the
+  register models, for the tests of programs that use the parts.
 - `tests/mutations.json`: the mutations `ti_test` kills.
 
 ### Where it lives, and why
@@ -57,11 +58,11 @@ follows the existing pattern and keeps the gates per vendor; the HAT's other par
 (`platforms/rp2350-gpsdo-hat/tests/twin.hpp`) uses the register models too.
 
 ### Register models
-- `model::dac8830_model`: a 16-bit shift register clocked while CS is low, moved into
+- `testing::dac8830_model`: a 16-bit shift register clocked while CS is low, moved into
   the latch at CS rising whatever it holds (a short word leaves old bits, SLAS449D
   "Power-On Reset"); counts transfers in another SPI mode, faster than 50 MHz, or not 16
   bits.
-- `model::tmp117_model`: registers 0x00 to 0x08 and 0x0F behind the pointer, MSB first;
+- `testing::tmp117_model`: registers 0x00 to 0x08 and 0x0F behind the pointer, MSB first;
   a 1.5 ms POR load with EEPROM_Busy set and configuration and limit writes ignored;
   15.5 ms per averaged conversion; Data_Ready set at the end and cleared by reading the
   configuration or temperature register; one-shot returning to shutdown; continuous mode

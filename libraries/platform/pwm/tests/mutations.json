@@ -172,5 +172,6 @@
   "test": "pwm_test",
   "filter": "works on after an early cancel",
   "why": "a restore that changes nothing leaves the slot committed for good"
- }
+ },
+ {"file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp", "from": "\"a newer signal took its place\"", "to": "\"canceled\"", "test": "pwm_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

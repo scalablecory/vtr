@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   ended by the same shutdown, also when the program had started the host again. The
   shutdown ends what was submitted before it.
   Usage guide unchanged: it names the SD host's header, and starts no card.
+- The register models are public, for a program's own tests: the headers of
+  `vtr/bcm2835/testing/`, in namespace `vtr::bcm2835::testing`.
 - Fixed: a second `dma_channel::init` reset the channel under a running transfer, and
   mapped the control blocks again without ending the first mapping. It is `in_use` during a
   transfer, and maps them once. Control blocks the engine cannot reach no longer stay

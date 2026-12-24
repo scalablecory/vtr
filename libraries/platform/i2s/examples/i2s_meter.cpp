@@ -8,17 +8,6 @@
 
 namespace i2s = vtr::i2s;
 
-const char* say(i2s::error why) {
-  switch (why) {
-  case i2s::error::stopped:
-    return "stopped";
-  case i2s::error::timeout:
-    return "no clock comes";
-  default:
-    return "the port failed";
-  }
-}
-
 // guide: loudness
 constexpr std::uint32_t frames = 4800; // 100 ms at 48 kHz
 using sound_memory = std::array<std::byte, frames * 2 * 4>;
@@ -31,7 +20,7 @@ vtr::task<void> watch(i2s::port auto& port, sound_memory& memory) {
   for (;;) {
     const auto got = co_await port.read(vtr::lease::borrow(memory), frames);
     if (!got.status) {
-      std::puts(say(got.status.error()));
+      std::puts(describe(got.status.error()));
       co_return;
     }
     std::int64_t peak = 0;

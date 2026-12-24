@@ -8,6 +8,7 @@
 #include <vtr/i2c/sim.hpp>
 #include <vtr/i2c/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
@@ -307,4 +308,8 @@ TEST_CASE("i2c: address validity and the request check") {
   static_assert(!i2c::check(0, message::read(0)).has_value());
   static_assert(!i2c::check(1, message::write(1).then(i2c::segment_kind::read, 0)).has_value());
   static_assert(i2c::check(5, message::write_read(2, 3)).has_value());
+}
+
+TEST_CASE("i2c: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::bus_stuck), "");
 }

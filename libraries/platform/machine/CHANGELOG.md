@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(dma_error)`: why a device cannot have a buffer, in words.
+  Usage guide unchanged: the driver in it counts the refusal and shows no text.
 - `USAGE.md`, the usage guide, with two examples in the place of the old one, and the
   common sections in the README. Its table of HAL concepts names today's backends, and it
   names three hazards more:

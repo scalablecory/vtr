@@ -21,7 +21,7 @@ bytes. [USAGE.md](USAGE.md) shows it in use.
   extensible for more than two channels, PCM above 16 bits or a channel mask.
 
 API: `vtr/wav/wav.hpp` (`description`, `validate`, `header_bytes`, `write_header`,
-`reader`, `error`).
+`reader`), which includes `vtr/wav/error.hpp` (`error` and its text, `describe`).
 
 - Reading: `reader::window` and `feed` until `ready`; `info` and `data_bytes`; the caller
   reads exactly that payload; then, to check the rest of the file, `resume_after_data`
