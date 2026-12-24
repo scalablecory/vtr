@@ -399,8 +399,7 @@ task<io::result<void>> disk<H, T>::start(usb::device& on, storage_function funct
     } made(*this);
     dev_ = &on;
     const running now(*this);
-    task<io::result<void>> step = bring_up(function, stop);
-    r = co_await std::move(step);
+    r = co_await bring_up(function, stop);
     if (r)
       made.of = nullptr;
   }

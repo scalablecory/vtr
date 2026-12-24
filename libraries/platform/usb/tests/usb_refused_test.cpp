@@ -150,7 +150,8 @@ int refused_at_each_turn(what op, void (*prepare)(rig&)) {
     if (r.kind == thrown::out_of_space) {
       ++refused;
       if (op == what::start)
-        CHECK(!f.drive.ready());
+        // Attached only with what the stick said of itself.
+        CHECK(!f.drive.ready() && f.drive.attached() == (f.drive.info().id.vendor[0] != '\0'));
       else if (f.drive.stats().failed != failed_before)
         CHECK(!f.drive.ready()); // why the command failed was not learned: another medium?
     }
