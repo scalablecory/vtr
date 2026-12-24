@@ -356,6 +356,37 @@ TEST_CASE("quic adapter: handshake and a 20 KB exchange over the simulator, clea
   CHECK(round_trip({.latency = time::milliseconds(5)}, 1, 20'000));
 }
 
+TEST_CASE("quic adapter: a served connection advertises its datagram pool's buffer size as its "
+          "receive limit") {
+  fixture f({}, 5);
+  auto ss = sim::legacy::datagram_socket::bind(f.net, f.server_ep);
+  auto cs = sim::legacy::datagram_socket::bind(f.net, f.client_ep);
+  REQUIRE(ss.has_value());
+  REQUIRE(cs.has_value());
+  const config cfg{.entropy = random::entropy_ref(f.ent), .static_key = f.key};
+  REQUIRE(cfg.max_udp_payload_size == 0); // none configured: the pool's size goes out
+  REQUIRE(f.pool.buffer_size() > cfg.max_datagram_size);
+  auto srv = std::make_unique<server_side>();
+  endpoint ep(endpoint_config{.connection = cfg,
+                              .tls = {&srv->tls,
+                                      +[](void* p, std::size_t) noexcept -> tls_session* {
+                                        return static_cast<fake_tls*>(p);
+                                      }}},
+              srv->slots);
+  server_app sapp;
+  driver_stats sst, cst;
+  f.ex.spawn(serve(f, *ss, ep, sapp, sst));
+  auto cst_mem = std::make_unique<storage>();
+  connection client(cst_mem->memory());
+  fake_tls ctls({.seed = 3});
+  client_app capp;
+  bool done = false;
+  f.ex.spawn(run_client(f, *cs, client, ctls, cfg, capp, cst, done));
+  CHECK(f.run_until([&] { return client.handshake_confirmed(); }, time::seconds(60)));
+  CHECK_EQ(client.peer_parameters().max_udp_payload_size, f.pool.buffer_size());
+  CHECK(f.shutdown());
+}
+
 TEST_CASE("quic adapter: the same with jitter, loss and duplication, fixed seeds") {
   // Virtual time; load on the shared machine was ~36 when the timeout was set.
   for (std::uint64_t seed = 1; seed <= 4; ++seed)

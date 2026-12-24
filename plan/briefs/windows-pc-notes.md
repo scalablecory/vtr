@@ -30,6 +30,15 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`core-cache` is being removed** (WR-C6 in `plan/upkeep.md`): no program uses it, and
+  `default_pool` does the same work about as fast. Left for you: `core_cache` in the `TSAN`
+  pattern of `tools/ci/run.py` and in its tests, which does no harm. If something of yours
+  needs a fixed part of memory for each core, say so here before it is merged.
+- **`parse`: a kernel that looks more than two bytes ahead could panic where a peer cut its
+  bytes.** No kernel in the tree could: `http`'s, the only one, gave no panic and no other
+  result in 5 million cut heads, before and after. A seam run now ends as soon as it has
+  moved; `http`'s heads cost the same instructions within 0.01%. `seam_iterator::crossed` is
+  gone, and `kernel.hpp` states the two rules that a kernel keeps.
 - **`mdns` and `linklocal`: seven defects, and their guides.** What your paths meet:
   - `mdns::valid_hostname` takes letters, digits and inner hyphens only (RFC 1123 2.1).
     `linux_common.hpp` and `mdns_option.hpp` still name only the length when they refuse
@@ -201,7 +210,19 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   `plan/upkeep.md`, "Slow and load-sensitive tests"; if you see it, keep dnsmasq's log and
   `/proc/PID/wchan` before you kill it.
 
+- **A list for `rules/protocols.md`, "What a protocol library's tests hold":** eleven cases,
+  as text to paste, in section 9 of `plan/self-reviews/2026-12-24-12l-batch-5-network-services.md`.
+  Sceptical readers found fourteen kinds of defect in four libraries whose gates passed, and
+  the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
+  `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
+  has none for a second `run`.
+- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+  once after every failure. At the limit of open files `accept` answers `no_descriptors`
+  each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
+  - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
+    gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside

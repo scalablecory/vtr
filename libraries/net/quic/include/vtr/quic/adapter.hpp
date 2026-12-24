@@ -127,9 +127,11 @@ public:
   // (the idle timeout, or the end of closing or draining) gets one more run, so the handler
   // sees its closed event: a closed slot is not run again, and without that run a silent
   // peer's state would outlive its connection. A datagram never closes a server's
-  // connection at once (a stateless reset drains it).
+  // connection at once (a stateless reset drains it). The connections accepted advertise
+  // the pool's buffer size as their receive limit (endpoint::limit_receive).
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
+    ep.limit_receive(pool_->buffer_size());
     time::duration backoff = time::milliseconds(1);
     std::array<std::byte, 1500> reply_buf{};
     bool all = true;

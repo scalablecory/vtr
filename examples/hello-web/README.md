@@ -277,7 +277,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 
 - `hello_web_h3_twin` (`sim/twin_h3.cpp`, 12 cases): hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
-  404 and `/metrics`, no Alt-Svc over HTTP/3 and the service's counts; `/metrics`' `http3`
+  404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
+  octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3`
   row (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on
   port 80 (every TLS alternative) and on TCP 443 (h3 alone); a `/log` stream over HTTP/2
   on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443 read frame
@@ -313,7 +314,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   clock, the memory gauges (each pool listed in order with its size and strides, the page
   heap where the build has one, the arenas; a load of five held connections seen as five
   more conn buffers leased, and none once they end) and the pool registry past its first
-  page, `/metrics.js` and `/log.js` as JavaScript, and a view with no hooks answering 404;
+  page and with its page source refusing (the pools left out in `pools_unlisted`, those
+  listed kept), `/metrics.js` and `/log.js` as JavaScript, and a view with no hooks answering 404;
   `/now` 503 with Retry-After and no Date until the first step, then the servers' time
   within a second as JSON (its quality, stratum, offset and age) and Date on every
   response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with four

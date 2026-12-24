@@ -481,3 +481,23 @@ TEST_CASE("quic endpoint: without records a closing connection keeps its slot") 
   CHECK_EQ(h.ep->statistics().retired, 0u);
   CHECK(h.server.state() == conn_state::closing);
 }
+
+TEST_CASE("quic endpoint: the receive buffers' size is advertised, under a configured limit, "
+          "within the send size and 65527") {
+  struct trial {
+    std::size_t configured, buffers, advertised;
+  };
+  // The send size is 1200; each bound at its last value inside and its first outside.
+  for (const trial t :
+       {trial{0, 2048, 2048}, trial{1500, 2048, 1500}, trial{4000, 2048, 2048},
+        trial{2048, 2048, 2048}, trial{0, 1199, 1200}, trial{0, 1200, 1200}, trial{0, 1201, 1201},
+        trial{0, 65527, 65527}, trial{0, 65528, 65527}, trial{0, 70000, 65527}}) {
+    harness h;
+    REQUIRE(h.scfg->max_datagram_size == 1200);
+    h.scfg->max_udp_payload_size = t.configured;
+    h.reconfigure_server();
+    h.ep->limit_receive(t.buffers);
+    REQUIRE(h.handshake());
+    CHECK_EQ(h.client.peer_parameters().max_udp_payload_size, t.advertised);
+  }
+}
