@@ -671,6 +671,12 @@ parts of the same area, each closed as a batch.
         it that the chip counts to 16. The call for the speed and the type of an error it
         had to guess. The guide has a table of the questions now, its first program tells
         "no answer" from "not known", and the models' switches are named.
+  - [x] `rp1`: an informed demo, short form. `today:` Linux with `libgpiod`; nothing here
+        starts on a Pi 5. A fresh agent wrote the door of a chicken coop on the model, with
+        a link that is lost while the door moves. One name was invented, the model's call
+        that takes the link away; with `link_down()` in its place it compiled, and its
+        output was right. The guide has that case as an example now: a waiting task sleeps
+        on, and an output stays as it was.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

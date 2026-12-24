@@ -22,12 +22,15 @@ Pi 5, or want to try your program for its pins on a PC first.
   [`pwm`](../../libraries/platform/pwm/USAGE.md), and `adc_block` measures voltages, and
   the heat of the chip.
 - **Each part is handed out once.** `chip.claim(...)` gives a part of the chip to one
-  driver. The next one that asks for it gets `in_use`.
-- **Interrupts, or none.** A part can raise an interrupt of the processor. Without that
-  you ask it with `poll()`, as below, and nothing else changes.
-- **A model of the chip and its bus,** `rp1::testing::rp1_model`, for tests on a PC.
+  driver. The next one that asks for it gets `rp1::error::in_use`. `claim_gpio(chip)`
+  claims the three parts that the pins need.
+- **Interrupts, or none.** `pins.route(...)` makes the chip raise an interrupt of the
+  processor. The examples here do without, and call `poll()` in a loop.
+- **A model of the chip and its bus,** `rp1::testing::rp1_model`, for tests on a PC. The
+  examples run on it.
 
-It allocates nothing. The processor waits for the bus at each read, not at a write.
+It allocates nothing. The processor waits for the bus at each read, not at a write, so a
+write never says that it failed.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -126,8 +129,14 @@ int main() {
 blue was first; the red lamp is off, the blue one on
 ```
 
-If both press between two calls of `poll()`, the one with the lower pin number wins. Link
-`vtr::rp1`, `vtr::gpio`, `vtr::pci` and `vtr::coro`.
+If both press between two calls of `poll()`, the one with the lower pin number wins. The
+`true` in `gpio_bank<..., true>` is for pins that can wait; without it they only read and
+write. Link `vtr::rp1`, `vtr::gpio`, `vtr::pci` and `vtr::coro`.
+
+The bench has two parts. `fixture` is the chip on its bus, and `bench.rp1.link_down()`
+takes it away. `gpio_model` is the wires: `drive` puts a level on one, `wire` says what
+is on it. If you only want to know whether your program is right, the simulated pins of
+`gpio`'s guide need less. Take this bench to test the start and the loss of the chip.
 
 ### On a board
 
@@ -161,11 +170,49 @@ const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& 
 
 - **`bank_voltage::v3_3` is right for a Pi 5.** The other value, on pins that have 3.3 V,
   may damage the chip.
-- **If the chip is gone, a pin reads as high.** `read()` has no error, so a lost link and
-  a button that nobody presses look the same. `pins.gone()` counts the polls that found no
-  chip, and taking a pin says `fault` then.
 - **`identify` says what is wrong:** `not_rp1` for another device, and
   `firmware_not_running` when you ask too early.
+
+### When the chip is lost, or a pin is taken
+
+<!-- example: examples/rp1_lost.cpp#taken -->
+```cpp
+if (rp1::claim_gpio(chip).error() == rp1::error::in_use)
+  std::puts("the pins have an owner already");
+if (pins.take_input(23).error() == gpio::error::in_use)
+  std::puts("pin 23 is taken");
+```
+
+<!-- example: examples/rp1_lost.cpp#lost -->
+```cpp
+bench.rp1.link_down(); // on a board: the chip lost its power, or was reset
+pins.poll();
+if (pins.gone() != 0) { // how many polls found no chip, ever
+  std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
+  lamp->write(false); // goes nowhere, and says nothing
+  std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
+  now.solved.request_cancel();
+  pins.poll(); // here the wait ends, as canceled
+  std::printf("canceled: %d tasks wait\n", now.playing);
+}
+if (pins.take_input(7).error() == gpio::error::fault)
+  std::puts("no more pins can be taken");
+```
+
+<!-- output: examples/rp1_lost.out -->
+```text
+the pins have an owner already
+pin 23 is taken
+the chip is gone; 1 task still waits for the button
+the lamp is still on
+canceled: 0 tasks wait
+no more pins can be taken
+```
+
+- **Ask `pins.gone()` after each `poll()`.** Nothing else tells you: a waiting task sleeps
+  on, and `read()` gives true, as for a button that nobody presses.
+- **An output keeps its last level for as long as the chip has power.** Your program
+  cannot reach it any more. A motor needs a stop that does not depend on this chip.
 
 ## Where it stands
 

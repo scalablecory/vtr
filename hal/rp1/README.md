@@ -141,7 +141,8 @@ rp1::spi_block<rp1::mmio_window<>, Clock, designware::no_gpio_selects,
 ```
 
 Examples: `examples/rp1_quiz.cpp` (bring-up on the simulated bus, then two buttons and two
-lamps, polled) and `examples/rp1_quiz_pi5.cpp` (the same for a board, compiled only).
+lamps, polled), `examples/rp1_quiz_pi5.cpp` (the same for a board, compiled only) and
+`examples/rp1_lost.cpp` (a pin that is taken, a chip that is lost).
 
 Standards: Raspberry Pi, *RP1 Peripherals*, build 2023-11-07 (b9b6f74), release 1.1:
 2.2 (Table 1), 2.3.1 (Table 2), 2.4, 2.5, 3.1 (Tables 4 to 21), 3.3, 3.5, 3.6, 3.7, 6, 6.1

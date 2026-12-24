@@ -1760,8 +1760,31 @@ Each batch of 12l appends its components' items under its own heading below.
         `fixture.hpp`'s bus with one chip on it, in `testing/`.
       - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
       - A pin's `read()` is true when the link is lost (a probe over the model,
-        2026-12-24), as an open button is. Wanted: `digital_input` can say `fault`.
+        2026-12-24), as an open button is, and a task in `wait_edge` sleeps on. Wanted:
+        `digital_input` can say `fault`, and the poll that finds no chip ends the waits
+        with it.
       - Holds 2: each step names its error, and a part that is taken says `in_use`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
+      Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
+      `start` names the program, the pin and the time of a step, once each.
+      - `block_.exec(0, pio::ins_set_pindirs_1); // the pin is an output` breaks 1: wanted
+        `configure` to set the direction of the pins in `out_base` and `set_base`, and to
+        take a `gpio` that it hands them over from.
+      - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` is right for one clock only.
+        Wanted: the time of a step, with the divider from the running `clock_plan`.
+      - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
+        breaks 3: wanted the models in `testing/`.
+      - "every block is tested against a model written" breaks 4: wanted a start-up for a
+        Pico 2, with the image definition that `platforms/rp2350-gpsdo-hat` has, and a run
+        (phase 15b).
+      - Held by the release check: `vtr/rp2350/clocks.hpp pll_config`,
+        `vtr/rp2350/dma.hpp dma_config`, `vtr/rp2350/gpio.hpp pad_config`,
+        `vtr/rp2350/pio.hpp sm_config`, `tests/clocks_test.cpp`, `tests/dma_test.cpp`,
+        `tests/i2c_test.cpp`, `tests/pio_test.cpp`, `tests/spi_test.cpp`,
+        `tests/target_probe.cpp`, `tests/timer_gpio_test.cpp`, `tests/uart_test.cpp`.
+      - Holds 2: a wrong program does not compile, and a full place or a running helper is
+        an error with a name.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
       Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
