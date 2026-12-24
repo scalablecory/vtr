@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and four examples in place of the one that there was. The
+  README's list of tests moved to `tests/README.md`, and its stack figures are measured.
+- Known hazards (README): "The end of a cut-off text can end a number early".
 - An integer of more than 64 bits, as `basic_writer::value`'s argument or as a described
   member, does not compile. With the compiler's extensions on (`-std=gnu++23`, CMake's
   default) `__int128` was taken as an integer and its low 64 bits were written; without

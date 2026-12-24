@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`json` has a usage guide** (12l batch 3's pilot). Its README's sample waited for `end`,
+  which never comes after an `error`, and looped for ever on broken text; it is put right,
+  and no code in the tree has the loop but a benchmark on its own text. A number at the end
+  of a cut-off text can end early when a program takes a `json::reader`'s elements as they
+  come (a new hazard in the README); `json::read` refuses such a text.
+- **Each usage guide has two readers from its first draft,** one of them against the code
+  (the `usage-guide` skill, section 5).
 - **After an `exfat` operation that failed, look at `needs_repair()`** (`exfat-refusals`). A
   `rename`, or a `create` or `mkdir` whose directory grows, that a device error or a refused
   frame breaks off either undoes itself or has the volume refuse writes until `repair()`,

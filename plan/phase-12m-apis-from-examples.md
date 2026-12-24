@@ -673,7 +673,37 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json`: one answer for each number type, whatever the compiler's options.
+- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
+      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
+      that knows its line. Target example: examples/json_target.cpp (new): today's
+      `json_where.cpp` in half the lines, its settings in standard containers with their
+      defaults beside them.
+      - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
+        members, where there is a heap. First, because it decided the sceptical reader
+        against the library for a tool's settings and for a service, and glaze has it.
+      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
+        what it needs beside the struct.
+      - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
+        `json::place_of(text, wanted.error())`.
+      - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
+        `json::fields` that lets it be absent. Today a default inside a `std::optional` is
+        lost without a word.
+      - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
+        breaks 1: wanted `json::fields<settings>()`.
+      - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
+      - `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5`
+        breaks 5: wanted a reader that hands a number out only when what ends it is there.
+        One line in `read_number`, with `unexpected_end` when the text ends inside a list or
+        an object; a reader of the guide found it.
+      - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
+        `in.find("now")`.
+      - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
+        breaks 3: wanted `json::read_next<hour>(in, notes)`.
+      - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
+        `room` from a `write` that gave `false`.
+      - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
+        `json::writer_options`.
+  - One answer for each number type, whatever the compiler's options:
   - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
         `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it

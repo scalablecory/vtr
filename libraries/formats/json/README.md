@@ -7,8 +7,9 @@ Names: target `vtr::json`, include `<vtr/json/...>`, namespace `vtr::json`.
 JSON (RFC 8259) read and written in document order, with no document tree and no
 allocation: a pull reader over a text in caller memory and a writer into a caller's
 sink, with exact numbers. Portable and freestanding (it needs only `core`, and
-`charconv` for the numbers' values), and useful without HTTP; `web`'s JSON binding is built on it. It is not a DOM, a schema validator
-or a JSON Pointer evaluator.
+`charconv` for the numbers' values), and useful without HTTP; `web`'s JSON binding is
+built on it. It is not a DOM, a schema validator or a JSON Pointer evaluator.
+[USAGE.md](USAGE.md) shows it in use.
 
 - One token per `next()`: begin and end of objects and arrays, member names, strings,
   numbers, literals, the end of the text, or an error with its code and byte offset.
@@ -43,17 +44,21 @@ API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
 ```cpp
 namespace json = vtr::json;
 json::reader r(body);                                    // body outlives r
-for (json::token t = r.next(); t != json::token::end; t = r.next())
+json::token t = r.next();
+for (; t != json::token::end && t != json::token::error; t = r.next())
   if (t == json::token::number)
     total += json::to_integer<std::int64_t>(r.text()).value_or(0);
+if (t == json::token::error) refuse(*r.failure());       // after an error `end` never comes
 char out[256];
 json::writer w{json::buffer_sink{out}};
 w.begin_object(); w.key("total"); w.value(total); w.end_object();
 if (w.complete()) send(w.out().view());                  // else w.failure() says why
 ```
 
-Example: `examples/json_example.cpp` (an item read from a body with its members in any
-order, an unknown member skipped and a bad one named by its pointer; a response written).
+Examples: `examples/json_first.cpp` (a server's settings, and what is wrong with them),
+`examples/json_where.cpp` (nested lists, and the line and column of a mistake),
+`examples/json_forecast.cpp` (one value, and a list of any length, out of a large text),
+`examples/json_write.cpp` (into an array, a `std::string` and a file).
 
 Standards: RFC 8259 (JSON); RFC 6901 (JSON Pointer, writing only); Unicode 15.0 section
 3.9 (UTF-8 well-formedness, Table 3-7).
@@ -124,8 +129,9 @@ at line rate (decision 0096 item 4) or the outcome is the caller's to map:
 - `read`: `std::expected<T, read_failure>`; `write` records in its writer.
 Misuse that is the caller's bug panics (`VTR_ASSERT`): a writer call out of structure
 (a value with no member name, a member name in an array, a wrong or extra close, a
-second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to_errc` let a caller raise a code as a vtr failure
-(a configuration file it cannot start without); no conversion boundary.
+second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to_errc` let
+a caller raise a code as a vtr failure (a configuration file it cannot start without); no
+conversion boundary.
 
 ## Limits and frames
 
@@ -137,10 +143,13 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
 - `read<T>`: a reader of `depth<T> + extra_depth` levels with a path (on the stack), T
   itself twice (the value and its `std::expected`), and in the store each escaped
   string's raw size and, on a refusal, the pointer (at most twice the path's raw names
-  plus 21 bytes an index).
+  plus 21 bytes an index). An `alloc::arena` over a caller's array keeps part of it for
+  itself: 100 bytes more than the text is long hold every string of it.
 - Numbers: `charconv`'s limits (its README's "Limits and frames").
-- Stack: the reader and writer under 100 bytes besides themselves; a number read or
-  written takes `charconv`'s stack (up to 2.5 KiB to write a double).
+- Stack: the reader and writer under 100 bytes besides themselves; a double read or
+  written takes `charconv`'s stack (up to 3.0 KiB to write one). `read` of a described
+  type of 32 bytes with a double took 1.9 KB in all with g++-14 and 3.3 KB with clang++-20
+  (x86-64, `-O2`, the stack painted and counted, 2026-12-24).
 - No coroutines, no frames.
 
 ## Known hazards
@@ -151,6 +160,10 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   "8e294" about 50 ms of one core (of "8e307", measured: 24 ms). A route that reads
   doubles from a peer bounds it by the body size it accepts (16 KiB is about 12 ms), or
   reads such members as integers.
+- **The end of a cut-off text can end a number early:** of `{"t":-3.5}` cut after `-3`,
+  the reader hands out the number `-3`, and says `unexpected_end` at the next `next()`. A
+  program that stops at the value it wants reads one token more before it believes a
+  number. `read` goes to the end and refuses the text.
 - A writer's output after a failure is a prefix of the text, not JSON: check
   `complete()` before sending it.
 
@@ -171,30 +184,17 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
 
 ## Verification
 
-- `json_number_test` (5 cases): RFC 8259's number grammar checked before `charconv`
-  converts, and the error codes (the conversions are `charconv_test`'s).
-- `json_conformance_test` (5 cases): JSONTestSuite's categories written from its file
-  names (72 y_, 128 n_, 23 i_), each read from an exact-size heap copy.
-- `json_reader_test` (18 cases): tokens, offsets, the state before `next()`, Table 3-7's
-  UTF-8, texts cut off inside longer buffers, strings, `skip`, depth and paths (after an
-  error where a `,` or close is due: the container's).
-- `json_writer_test` (15 cases): structure, escapes, numbers, characters refused, a full
-  sink at every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
-- `json_gnu_test`, whose one case `json_writer_test` runs too: with the compiler's
-  extensions on and off, `__int128` and a 64-bit enumeration are refused.
-- `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()`
-  against a full read, the text rewritten and read back the same.
-- `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle
-  (`fuzz/read_fuzz_skip.hpp`) on hand-built token lists.
-- `json_fields_test` (25 cases): described types read and written, every member kind,
-  round trips, escapes and surrogate pairs, each refusal's code and pointer, a text cut
-  off (after a member's value: the object's pointer), a full store, the names and members
-  a description accepts, an empty type, and a read beside namespace-scope functions named
-  like the walk's locals (GCC 14.2 crashed).
-- `json_fields_refused_*`: a description with a name that is not plain ASCII, a name
-  twice, or a member under two names does not compile; one with no members does.
-- `web_json_fuzz` (in `web-json`): `read` on any text, an accepted value rewritten and
-  reread to the same text.
+Test by test: [tests/README.md](tests/README.md).
+
+- The reader: `json_reader_test`, `json_number_test`, and `json_conformance_test`
+  (JSONTestSuite's categories written from its file names).
+- The writer: `json_writer_test`, and `json_gnu_test` with the compiler's extensions on.
+- Described types: `json_fields_test`, and `json_fields_refused_*` for descriptions that
+  do not compile.
+- Random text: `json_read_fuzz` (its `skip()` oracle: `json_fuzz_check_test`), and
+  `web_json_fuzz` in `web-json` for `read`.
+- The guide's programs: `json_first_runs`, `json_where_runs`, `json_forecast_runs` (a text
+  cut off inside a number) and `json_write_runs`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
