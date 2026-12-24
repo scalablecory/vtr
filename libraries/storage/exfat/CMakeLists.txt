@@ -14,9 +14,28 @@ vtr_test(NAME exfat_torn_test SOURCES tests/exfat_torn_test.cpp DEPS exfat block
 vtr_test(NAME exfat_lookup_test SOURCES tests/exfat_lookup_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_repair_check_test SOURCES tests/exfat_repair_check_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_step_test SOURCES tests/exfat_step_test.cpp DEPS exfat block REFUSES_NTH)
+# The guide's programs on cards that show why each of their steps is there.
+vtr_test(NAME exfat_records_test SOURCES tests/exfat_records_test.cpp DEPS exfat block partition)
+vtr_test(NAME exfat_clips_test SOURCES tests/exfat_clips_test.cpp DEPS exfat block)
 vtr_fuzz(NAME exfat_fuzz SOURCES fuzz/exfat_fuzz.cpp DEPS exfat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME exfat_repair_fuzz SOURCES fuzz/exfat_repair_fuzz.cpp DEPS exfat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/exfat_repair_fuzz_corpus)
-vtr_example(NAME exfat_example SOURCES examples/exfat_example.cpp DEPS exfat block RUN FOOTPRINT exfat)
+vtr_example(NAME exfat_first SOURCES examples/exfat_first.cpp DEPS exfat block
+  OUTPUT examples/exfat_first.out FOOTPRINT exfat)
+vtr_example(NAME exfat_card SOURCES examples/exfat_card.cpp DEPS exfat fat block partition
+  OUTPUT examples/exfat_card.out)
+vtr_example(NAME exfat_power SOURCES examples/exfat_power.cpp DEPS exfat block partition
+  OUTPUT examples/exfat_power.out)
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(exfat_cost_output "")
+if(CMAKE_CXX_FLAGS OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # other frames: a sanitizer's, or another target's
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(exfat_cost_output OUTPUT examples/exfat_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(exfat_cost_output OUTPUT examples/exfat_cost.clang.out)
+endif()
+vtr_example(NAME exfat_cost SOURCES examples/exfat_cost.cpp DEPS exfat block ${exfat_cost_output})
 vtr_benchmark(NAME exfat_bench SOURCES benchmarks/exfat_bench.cpp DEPS exfat block)
