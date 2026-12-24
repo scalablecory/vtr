@@ -327,6 +327,7 @@ TEST_CASE("allocators: a mapped provider grants the largest mapped size up to th
   REQUIRE(run.has_value());
   CHECK_EQ(run->page_bytes, huge_page_2m);
   CHECK(!p.decommit(run->memory)); // the map is not changed
+  CHECK(!may_take_pages<decltype(p)>);
   CHECK_EQ(p.used(), huge_page_2m);
   p.deallocate(run->memory, 4096);
   auto small = p.allocate_huge(2 * 65536, 4096, 65536); // a size the map does not have

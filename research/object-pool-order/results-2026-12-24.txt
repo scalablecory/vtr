@@ -1,0 +1,59 @@
+op_fair.cpp, 2026-12-24 02:42:39 to 02:43:02, Ryzen 9 5950X (32 MiB of L3 for a core), WSL2,
+-O2, one core, nothing else running; ns, best of 9 rounds of 1,000,000 pairs.
+One-minute load: 1.75 before, 1.63 between, 1.53 after (falling from earlier work).
+
+GCC 14
+   20 B,      1 live, same      pool    6.3  new   10.1  gheap   11.3 ns
+   20 B,   1000 live, in order  pool    9.7  new    9.9  gheap    8.8 ns
+   20 B,   1000 live, scattered pool   18.9  new   10.2  gheap    9.7 ns
+   20 B, 100000 live, in order  pool    9.1  new   10.0  gheap    6.6 ns
+   20 B, 100000 live, scattered pool   56.8  new   28.6  gheap   20.3 ns
+   64 B,      1 live, same      pool    5.8  new    9.8  gheap   12.5 ns
+   64 B,   1000 live, in order  pool    7.6  new   10.1  gheap    9.0 ns
+   64 B,   1000 live, scattered pool   17.5  new    9.8  gheap    9.4 ns
+   64 B, 100000 live, in order  pool    7.2  new    9.4  gheap    6.2 ns
+   64 B, 100000 live, scattered pool   51.5  new   41.1  gheap   20.1 ns
+  200 B,      1 live, same      pool    5.2  new    9.6  gheap    9.4 ns
+  200 B,   1000 live, in order  pool    7.6  new    9.4  gheap    6.2 ns
+  200 B,   1000 live, scattered pool   17.1  new    9.8  gheap    9.6 ns
+  200 B, 100000 live, in order  pool    9.3  new    9.4  gheap    7.0 ns
+  200 B, 100000 live, scattered pool   74.7  new   54.5  gheap   31.9 ns
+ 1500 B,      1 live, same      pool    5.1  new   26.0  gheap   11.8 ns
+ 1500 B,   1000 live, in order  pool    9.4  new   16.7  gheap    7.0 ns
+ 1500 B,   1000 live, scattered pool   16.6  new   18.6  gheap   18.1 ns
+ 1500 B, 100000 live, in order  pool   25.1  new   16.9  gheap   17.0 ns
+ 1500 B, 100000 live, scattered pool  115.1  new   91.5  gheap   59.2 ns
+
+Clang 20
+   20 B,      1 live, same      pool    5.3  new    9.0  gheap   10.0 ns
+   20 B,   1000 live, in order  pool    8.1  new    9.2  gheap    8.7 ns
+   20 B,   1000 live, scattered pool   16.7  new    9.4  gheap   10.2 ns
+   20 B, 100000 live, in order  pool    8.7  new    9.2  gheap    6.3 ns
+   20 B, 100000 live, scattered pool   48.5  new   26.1  gheap   18.5 ns
+   64 B,      1 live, same      pool    5.4  new    9.1  gheap   10.0 ns
+   64 B,   1000 live, in order  pool    7.8  new    9.1  gheap    8.6 ns
+   64 B,   1000 live, scattered pool   16.6  new    9.8  gheap   10.6 ns
+   64 B, 100000 live, in order  pool    9.0  new    9.2  gheap    6.3 ns
+   64 B, 100000 live, scattered pool   47.7  new   40.9  gheap   19.8 ns
+  200 B,      1 live, same      pool    5.2  new    9.1  gheap    9.4 ns
+  200 B,   1000 live, in order  pool    8.1  new    9.1  gheap    6.5 ns
+  200 B,   1000 live, scattered pool   15.3  new    9.8  gheap   10.4 ns
+  200 B, 100000 live, in order  pool    8.7  new    9.6  gheap    7.6 ns
+  200 B, 100000 live, scattered pool   71.9  new   53.2  gheap   36.1 ns
+ 1500 B,      1 live, same      pool    5.3  new   25.8  gheap    9.9 ns
+ 1500 B,   1000 live, in order  pool    8.9  new   16.6  gheap    7.1 ns
+ 1500 B,   1000 live, scattered pool   15.8  new   18.3  gheap   18.5 ns
+ 1500 B, 100000 live, in order  pool   27.6  new   16.9  gheap   19.7 ns
+ 1500 B, 100000 live, scattered pool  108.4  new   87.9  gheap   66.8 ns
+
+op_queue.cpp, GCC 14, the same machine and day, after the window (load 1.86 before, 2.04
+after): 1500 bytes, the oldest goes back; best of 5. "Same place": how often the next object
+is made where the last one was. A slab has 5 places.
+
+  1000 alive (  1 MB): pool  10.7 (100% same place)  new  17.9 (100%)  gheap   7.7 ( 10%)
+  3000 alive (  4 MB): pool  11.9 (100% same place)  new  17.6 (100%)  gheap   7.4 (  2%)
+ 10000 alive ( 15 MB): pool  12.5 (100% same place)  new  18.0 (100%)  gheap   7.5 (  2%)
+ 20000 alive ( 30 MB): pool  14.8 (100% same place)  new  17.9 (100%)  gheap   7.9 (  2%)
+ 30000 alive ( 46 MB): pool  20.3 (100% same place)  new  17.7 (100%)  gheap   8.8 (  2%)
+ 50000 alive ( 76 MB): pool  27.0 (100% same place)  new  18.2 (100%)  gheap  11.7 (  2%)
+100000 alive (153 MB): pool  26.8 (100% same place)  new  18.5 (100%)  gheap  22.8 ( 33%)

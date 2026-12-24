@@ -20,13 +20,29 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
+  segments still in use stay up to as much as the heap has in use, or 8 MiB. A program that
+  frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
+  and empties a few times is 19 to 23% slower, still quicker than glibc. A provider that
+  never takes pages says `takes_pages = false`, and nothing of it is compiled: hello_web +0.
+  - `tools/tests/test_mutate_held.py` ("a killed run blocks builds") failed once in
+    `ci.sh deps` and passed before and after on the same tree.
+- **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
+  ever at its first throw, and so could a signal handler that asks for a trace: the hosted
+  table was under a spin lock. It has none now; an image's records are as before. hello_web
+  grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
+  some of the application's own frames as the platform's on hello-web's error page (yours).
 - **The guides of `dhcp` and `dhcp6`** (12l batch 5). Clang gives `dhcp6::client::run` a frame
   of 30 KB: `vtr::task` is `coro_await_elidable`, so it seems that states awaited at once
   land in `run`'s frame, past decision 0040's block (12h has the item; the PC fixes the two
   clients). `http` and `ntp`, which are yours, may have the same shape; the sizes follow.
-- **vtr in a program outside the tree does not work well:** a second `add_subdirectory`
-  fails, and an installed `pools` does not link. The PC fixes it under the claim
-  `consumer-build`, which touches `cmake/vtr.cmake`.
+- **vtr works in a project outside the tree** (`consumer-build`), by `include` and
+  `vtr_require`, by `add_subdirectory`, and installed; `tests/consumer/` builds and runs each.
+  - The hosted page source is the archive `vtr::system-pages`, which `vtr::allocators` links
+    (0113 item 5, auto-accepted). `vtr_allocators_hosted_pages` is gone. A program whose own
+    source is in a library sets the property `VTR_OWN_SYSTEM_PAGES`. No image changes.
+  - **A new `USAGE.md` needs the line that links "In your own program",** or `ci.sh deps`
+    fails: `tools/usage/usage.py sync NAME` writes it.
 - **`bus-defects`:** four driver defects, for the Pi phases.
   - **`dwc2` on a Pi could complete a read before its last bytes were in memory:** GAHBCFG
     bit 4 is the BCM2835's own "wait for outstanding AXI writes", and the driver wrote

@@ -60,6 +60,8 @@ neither printed anything. `feed_all` takes a `std::string_view` of as many bytes
 have, one here; keep the end of each line in it, because that is what ends a sentence. The
 library is headers only and allocates nothing; link `vtr::nmea`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Set a clock
 
 RMC, another kind of sentence, has the date as well, and the position and the speed

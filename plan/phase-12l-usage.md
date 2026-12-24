@@ -338,6 +338,25 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
+  - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
+        programs, for a throw that is caught, one that nobody catches and one in a
+        coroutine; Windows and images are only linked to. Cut: "only your application's
+        functions", since optimized Clang's `main` counted as the platform's (12m). Also
+        run: 30 calls deep, 20 exceptions held at once, 32 threads that throw at once, a
+        stripped program, and what the capture costs
+        (`research/exception-traces/capture_cost.cpp`). A fresh agent wrote an adder of
+        lines `name=number` from the guide alone. It would use the library for coroutines
+        and without an operating system, and cpptrace for this program, which is what the
+        guide advises. What it doubted is now said plainly. A sceptical reader ran the
+        copied code: the handler hid deaths (`throw 42`, a core dump), a plugin's trace
+        named a function that never ran, and a child of `fork()` hung at its first throw.
+        The handler now ends in the usual one, `print_trace` works from any library and
+        shows what has no name by its file, and the hang is fixed in the library.
+  - [x] "In your own program" in `libraries/USAGE.md` says how a program outside this tree
+        gets vtr, and each guide links it (`usage.py sync` writes the line). Its CMake
+        text is a project that a test builds (`tests/consumer/`). `throw-trace`'s fresh
+        reader had to guess all of that. Behind it, no program outside the tree that takes
+        memory linked, and two `add_subdirectory` calls failed: both work now.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

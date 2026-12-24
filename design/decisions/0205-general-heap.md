@@ -124,12 +124,12 @@ Three records written after or beside that research bind the design:
   `collect()`. That length bounds memory in transit; it is not a limit on load.
 - **10. Memory goes back at a bounded cost a call.** The slow path and `collect()`, which
   an executor calls at its idle point, purge a bounded number of pages whose delay has
-  passed. There is no background thread. The heap fills its fullest segments first so
-  that whole ones empty, returns whole huge pages, and breaks one only under a configured
-  memory target or in `give_back()`, a program's request for all that can go back, now: the
-  cache whatever its delay, and the free pages inside segments in use. That call alone is
-  not bounded, and it reaches the caller's heap and those without a thread, not the heaps
-  other threads are using.
+  passed. There is no background thread. The heap fills its fullest segments first so that
+  whole ones empty, returns whole huge pages, and breaks one only past the bound below,
+  under a configured memory target or in `give_back()`, a program's request for all that
+  can go back, now: the cache whatever its delay, and the free pages inside segments in
+  use. That call alone is not bounded, and it reaches the caller's heap and those without
+  a thread, not the heaps other threads are using.
   - A page run whose last block comes back goes to its segment at once, unless no other of
     its class has a block to give. Keeping up to eight empty pages a heap was tried: a 4 KiB
     pair takes a third fewer instructions, 195. But the pages kept hold their segments, 33 MiB
@@ -144,6 +144,28 @@ Three records written after or beside that research bind the design:
     the owner needs to wake for it. The alternative, a `bool` that is true while anything is
     left, makes a loop spin for the whole delay; a time to wake at would say more, but the
     store without a clock has none to give.
+  - A heap bounds the free pages it keeps in segments still in use (2026-12-24): as many as
+    its pages in use, or `heap_free_bytes`, 8 MiB. With nine of ten blocks of 1 to 300 kB
+    freed it kept 276 MiB resident where glibc keeps 78; now 115, and on eight threads 703
+    where it was 1904 (glibc 720). Past the bound a page that empties sends back the free
+    pages of one segment that has the average or more. Returning on to a margin below the
+    bound, to be called less often, was tried and takes more calls, since the pages are
+    wanted again: in the test's 100 slow waves 397 with half the bound as margin, 190 with a
+    quarter and 82 with none, before the raise's halving was right; with it, 107 with none,
+    and the margins were not counted again. The average matters where segments are unevenly
+    empty; with blocks freed at random, returning any segment's takes up to 7% more calls.
+  - A page returned and wanted again within the delay raises the bound by one, and each
+    delay that has passed halves the raise, whatever happened meanwhile; `give_back()` ends
+    it. So a program that swings pays at first and then keeps its peak, never more than the
+    heap without a bound does. Twenty swings to a tenth and back take 19 to 23% longer than
+    without the bound and 10 to 23% less time than with glibc's `malloc`; two hundred, 9%
+    longer. Accepted for the memory. A swing to a half, or a steady load, returns nothing.
+  - The bound acts at a call: a page of the heap's own that empties, or `collect()`, which
+    also takes in what other heaps freed and answers `later` while the raise holds memory. A
+    program that makes no call keeps what it has. A thread for it, or a timer, is refused:
+    the heap has none, and an executor's idle point is the place (phase 13i).
+  - Freeing everything takes 497 calls for 2,000 blocks, where one `give_back()` returns the
+    same: 3 ms more, once.
 - **11. The provider contract gains page sizes, a huge request and `decommit`**, as the
   concept `alloc::paging_provider`, which refines `memory_provider`:
   - `page_sizes()` says which sizes the provider can back memory with now. It is a hint
@@ -155,6 +177,11 @@ Three records written after or beside that research bind the design:
     allocation. The span stays the caller's and usable, its contents unspecified. It
     returns whether the pages went back, so that a heap's accounts are true; a false is
     not a failure.
+  - A provider whose `decommit` never returns true may say so when it is compiled
+    (`takes_pages = false`, read by `alloc::may_take_pages`), as `mapped_provider` does. A
+    heap over it has no bound on free pages: no field, no clock read and no code. Without
+    this the bound cost an image that cannot use it 720 bytes of `.text` and 384 of heap
+    objects (`gheap_demo`, kvm-x86_64).
   - 0113 item 1 stands: a provider stays commit-only. `decommit` keeps the address range
     and the next touch commits it again, so there is still no reserve step and no
     `reserving_provider`. The user 0113 did not have for more than give and take is this
@@ -243,7 +270,8 @@ Three records written after or beside that research bind the design:
   slow path looks at 8 full pages for blocks others freed, in turn, before it takes a new
   page: with every full page looked at in vain moving to the end, all are looked at before
   their number has grown by about an eighth. The cache holds 16 runs and 64 MiB, for one
-  second where the policy has a clock.
+  second where the policy has a clock. A page that empties over the bound on free pages has
+  at most 8 segments looked at and one's pages returned.
 - **20. What heaps share is under a spin lock, the provider under another**, since a
   provider has none (item 13). Neither is held for the other's work, but that the map asks
   for a larger table while its own is held. So a call that the cache can serve does not

@@ -81,14 +81,14 @@ the test below; a container then takes `allocator_ref` of it, a pointer.
 
 `free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
 each block and aligns to 16, and ends the program when the memory you give it is smaller
-than 64 bytes, counted between multiples of 16. Link `vtr::allocators`; a program that is
-not built with this repository's CMake also needs `vtr_allocators_hosted_pages`, which
-gets the pages from Linux.
+than 64 bytes, counted between multiples of 16. Link `vtr::allocators`.
 
 The standard has another way, `std::pmr`: a container there keeps a pointer to a
 `memory_resource`, and each call is a virtual one. Take that if the choice is made while
 the program runs. Here the choice is part of the type, and it works without an operating
 system too.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Let a class of yours take its memory from anywhere
 
@@ -242,7 +242,7 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `vtr::gheap` | the same, where a misused block must be noticed, or where there is no `malloc` |
 | `default_pool` | small blocks that come and go; also what coroutines use |
 | `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
-| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. When any of many goes next, it takes [up to twice as long as `new`](../pools/USAGE.md#lend-out-objects) for objects of up to 200 bytes |
+| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. When any of many goes next, it takes [up to twice as long as `new`](../pools/USAGE.md#lend-out-objects) for objects of up to 200 bytes. In a queue that outgrows the processor's cache it is slower than `new` too |
 | `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
 | `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |
@@ -386,7 +386,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `std::bad_alloc`. Wanted: the same line, and the exception.
 - `struct counting_memory {` breaks 4: each test writes this again. Wanted:
   `vtr::alloc::testing::counting<> memory;`, with the refusals.
-- "links the page source besides `vtr::allocators`" breaks 1: without that second target
-  the linker asks for `take_system_chunks`, which does not say what is missing. Wanted:
-  `vtr::allocators` brings it.
 - Held by the release check: `tests/family_test.cpp`.

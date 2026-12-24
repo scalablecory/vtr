@@ -113,6 +113,8 @@ address already.
 Link `vtr::linklocal` and `vtr::netstack`, for the next section also `vtr::dhcp`, and for
 the workshop of this page `vtr::simulation`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Beside dhcp
 
 A machine waits ten seconds for a server, then helps itself, and changes to a server's
@@ -177,10 +179,14 @@ public:
 
   // May run again after it has ended.
   vtr::task<void> run(vtr::io::cancel_token stop) {
-    client_.set_mac(machine_->mac()); // a client that has run believes that it has a lease still
+    cable_in(); // a client that has run before believes that it has its address still
     vtr::io::linked_cancel_source both(stop); // or when one of the two ends by an exception
     co_await vtr::exec::when_all(both.source(), client_.run(both.token()), stand_in(both.token()));
   }
+
+  // The cable is in again, and maybe in another network: lets go of a server's address, which
+  // is of no use there, and asks as at the start. Open connections end.
+  void cable_in() noexcept { client_.set_mac(machine_->mac()); }
 
   // Until the address may have changed or is gone, also because `run` ends; or until `stop`.
   // For one caller at a time, who tells the others.
@@ -243,6 +249,14 @@ workshop, both ways:
 
 <!-- output: examples/linklocal_moved.out -->
 ```text
+nobody tells it
+    60 s: in the house: a server's address
+    93 s: on the laptop's cable: 10.0.0.50, and the laptop does not reach it
+   693 s: ten minutes later: 169.254.195.236, and the laptop reaches it
+with cable_in()
+    60 s: in the house: a server's address
+    90 s: on the laptop's cable: 169.254.195.236, and the laptop reaches it
+   690 s: ten minutes later: 169.254.195.236, and the laptop reaches it
 ```
 
 If you write your own class, three things in it are easy to miss. The first two are in the
@@ -386,7 +400,7 @@ one.
 
 <!-- output: examples/linklocal_cost.out -->
 ```text
-the agent:   176 bytes, and its host 32
+the agent:   184 bytes, and its host 32
 frames sent: 5 in the first minute
              5 after 23 hours
 ```

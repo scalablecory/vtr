@@ -12,9 +12,7 @@ vtr_test(NAME coro_refused_test SOURCES tests/coro_refused_test.cpp DEPS coro)
 if(TARGET coro_refused_test)
   # It brings a page source that refuses, in place of the build's, and the default pool has
   # to use that one under the sanitizers as well.
-  get_target_property(coro_refused_links coro_refused_test LINK_LIBRARIES)
-  list(REMOVE_ITEM coro_refused_links vtr_allocators_hosted_pages vtr_allocators_windows_pages)
-  set_target_properties(coro_refused_test PROPERTIES LINK_LIBRARIES "${coro_refused_links}")
+  set_target_properties(coro_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(coro_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
 # Something that is no allocator, named for a coroutine's frame, must not compile, and the

@@ -19,9 +19,10 @@ set the pages aside, takes 2 MiB and 1 GiB pages from the kernel's reserved pool
 
 It is also every hosted program's system page source (decision 0113 item 5): the two
 functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
-`give_system_chunks`, over mmap, in the object library `vtr_allocators_hosted_pages`,
-which `cmake/vtr.cmake` links into every hosted executable. The system page heap takes
-its chunks there (but under a sanitizer: `VTR_ALLOC_SANITIZERS_TAKE_NEW`).
+`give_system_chunks`, over mmap, in the archive `vtr::system-pages`, which
+`vtr::allocators` links in a hosted build (allocators' README says how a program replaces
+it). The system page heap takes its chunks there (but under a sanitizer:
+`VTR_ALLOC_SANITIZERS_TAKE_NEW`).
 
 Untrusted input: none
 Footprint gate: `allocators-hosted_footprint`
@@ -32,7 +33,7 @@ Footprint gate: `allocators-hosted_footprint`
   `mmap_provider` and `hugetlb_provider`.
 - `src/mmap_huge.cpp`: their page sizes (read from `/sys`), huge requests and decommit; an
   object of its own, so a program that only maps links none of it.
-- `src/system_chunks.cpp`: the system page source (`vtr_allocators_hosted_pages`).
+- `src/system_chunks.cpp`: the system page source (`vtr::system-pages`).
 
 ## Ownership, cancellation, allocation
 

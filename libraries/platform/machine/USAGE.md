@@ -142,6 +142,8 @@ A panic's text is worth one wait more, also on a port that has stalled: that is 
 
 Link `vtr::machine`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Give a device a buffer that it can reach
 
 A device that reads and writes memory by itself (DMA) may count addresses its own way, may

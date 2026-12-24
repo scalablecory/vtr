@@ -11,20 +11,7 @@
 //       --link allocators-hosted
 //       --flags="-include $PWD/hal/linux/allocators-hosted/src/system_chunks.cpp"
 //
-// The same with `clang` for Clang 20. First results (2026-12-24, Ryzen 9 5950X, -O2, GCC 14,
-// load about 3, so provisional; ns, best of 9):
-//
-//   object    alive   goes back   object_pool     new   gheap
-//     20 B        1   the same            5.4     9.7    10.6
-//     20 B     1000   the oldest          7.7     9.5     8.5
-//     20 B     1000   any                17.9     9.8    10.0
-//     20 B   100000   any                52.8    27.4    19.6
-//    200 B     1000   any                17.1    10.3    10.2
-//    200 B   100000   any               139.4    78.2    37.6
-//   1500 B        1   the same            5.4    27.1    10.6
-//   1500 B     1000   the oldest          9.9    17.5     7.5
-//   1500 B     1000   any                17.9    19.5    19.7
-//   1500 B   100000   any               120.6    93.7    60.7
+// The same with `clang` for Clang 20. Results, on a quiet machine: results-2026-12-24.txt.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

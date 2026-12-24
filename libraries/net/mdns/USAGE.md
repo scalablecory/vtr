@@ -148,6 +148,8 @@ In an image, the stack stands on your network card's driver, and `machine_life` 
 it is. Link `vtr::mdns` and `vtr::netstack`; for the house of this page also
 `vtr::simulation`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## A name tag to copy
 
 The parts belong together, so here they are in one class. It is yours: take it from
@@ -155,8 +157,8 @@ The parts belong together, so here they are in one class. It is yours: take it f
 
 <!-- example: examples/name_tag.hpp#tag -->
 ```cpp
-// A name for this machine, and up to four services under it. A name may have small letters,
-// digits and hyphens. All texts must live as long as this does.
+// A name for this machine's IPv4 address, and up to four services under it. A name may have
+// letters, digits and hyphens. All texts must live as long as this does.
 class name_tag {
   struct watcher {
     name_tag* tag;
@@ -168,18 +170,19 @@ public:
                                          vtr::alloc::default_pool, 4>;
 
   // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
-  // that is not allowed, and out_of_space when the stack has no room for a socket or a group.
+  // that is not allowed or, with message_too_long, when all texts together do not fit in one
+  // message, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)
       : machine_(&machine), changed_(loop), socket_(machine.udp_bind(vtr::mdns::port)),
         responder_(socket_, loop, buffers_, &vtr::net::interface_address, &machine,
                    {.seed = secret, .hostname = hostname, .on_link = &vtr::net::interface_on_link},
                    watcher{this}) {
-    for (const char* c = hostname; *c != '\0'; ++c)
-      if (!(*c >= 'a' && *c <= 'z') && !(*c >= '0' && *c <= '9') && *c != '-')
-        vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-    if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers))
-      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+    if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers)) {
+      const bool too_long = responder_.message_size(offers) > buffers_.buffer_size();
+      vtr::raise<vtr::invalid_argument>(too_long ? vtr::errc::message_too_long
+                                                 : vtr::errc::invalid_argument);
+    }
     if (!machine.join_group(vtr::mdns::group))
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   }
@@ -187,7 +190,8 @@ public:
   name_tag& operator=(const name_tag&) = delete;
   ~name_tag() { machine_->leave_group(vtr::mdns::group); }
 
-  // Has the name until `stop`, and gives it back. It may run again after it has ended.
+  // Has the name until `stop`, and gives it back, for which it needs the address still. It may
+  // run again after it has ended.
   vtr::task<void> run(vtr::io::cancel_token stop) {
     struct running {
       name_tag* tag;
@@ -197,7 +201,6 @@ public:
       }
     } mark{this};
     running_ = true;
-    responder_.link_changed(true); // somebody may have taken the name since the last run
     co_await responder_.run(stop);
   }
 
@@ -345,7 +348,7 @@ inline const char* why_not_found(const vtr::mdns::responder_stats& before, const
     return "the name is new: it is being checked and announced";
   if (more(&stats::answered_multicast) || more(&stats::answered_unicast) ||
       more(&stats::legacy_unicast) || more(&stats::suppressed) || more(&stats::rate_limited))
-    return "somebody asked for us, and has the answer"; // or had it, from a moment ago
+    return "somebody asked for us, and we sent an answer"; // or just had, for another
   if (more(&stats::queries))
     return "somebody asks, but not for what we have";
   return "we hear no question";
@@ -389,7 +392,7 @@ all is well
    1.0 s: we are coffee.local
   30.0 s: coffee.local is 10.0.0.2
   33.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
-  60.0 s: somebody asked for us, and has the answer
+  60.0 s: somebody asked for us, and we sent an answer
 no address
   33.0 s: coffee.local is not found
   36.0 s: nobody offers _http._tcp
@@ -446,6 +449,10 @@ it has another address
   62.0 s: coffee.local is 10.0.0.77, for 120 s; the service, for 4500 s; where the service is, for 120 s;
 it stops
  120.0 s: coffee.local is 10.0.0.77, for 0 s; the service, for 0 s; where the service is, for 0 s;
+name and address go at once
+  61.0 s: goodbyes heard: 0
+the name goes first
+  61.0 s: goodbyes heard: 1
 ```
 
 - **Stop it, do not just switch it off.** The line "for 0 s" takes the name out of all
@@ -471,6 +478,10 @@ tag.address_changed();
 
 <!-- example: examples/mdns_life.cpp#order -->
 ```cpp
+stop_name.request_cancel();
+while (tag.running())
+  co_await tag.wait_for_change({});
+stop_network.request_cancel(); // the address goes here, and not before
 ```
 
 - **In your own machine** nothing stays: `run` holds nothing when it has ended. The socket
@@ -491,7 +502,8 @@ struct found_service {
 
 class finder {
 public:
-  // Anyone can answer, as often as they like: more services than this are left out.
+  // Anyone can answer, as often as they like: more services than this are left out. One that
+  // nobody gives an address for makes room for the next.
   static constexpr std::size_t most = 32;
 
   finder(vtr::net::stack& machine, vtr::exec::executor& loop) : machine_(&machine), loop_(&loop) {}
@@ -535,11 +547,11 @@ public:
     bool news = true;
     for (int round = 0; (round < 3 || (news && round < 10)) && !stop.requested(); ++round) {
       const std::size_t before = found.size();
-      if (before < most)
+      if (std::ranges::count_if(found, has_address) < static_cast<std::ptrdiff_t>(most))
         co_await ask(socket, wanted, vtr::dns::type_ptr, found);
       int asked = 0; // most answers have told it all; ask for what is missing, a few at a time
       for (entry& e : found)
-        if (e.address.is_any() && e.attempts < 3 && asked < 6) {
+        if (!has_address(e) && e.attempts < 3 && asked < 6) {
           ++e.attempts;
           ++asked;
           co_await ask(socket, e.port == 0 ? e.instance : e.host,
@@ -555,7 +567,7 @@ public:
       news = asked != 0 || found.size() != before;
     }
     for (const entry& e : found)
-      if (!e.address.is_any())
+      if (has_address(e))
         complete.push_back({text(e.instance, wanted.size), text(e.host, 1), e.address, e.port});
     co_return complete;
   }
@@ -575,6 +587,15 @@ and not for a list that stays right: it does not hear when somebody comes or goe
 
 <!-- output: examples/mdns_crowd.out -->
 ```text
+somebody invents 32 names, and no address for any
+  15.0 s: "Coffee machine" on coffee.local, 10.0.0.67:80
+somebody invents 20 whole services
+   8.0 s: 21 services, the coffee machine among them
+somebody invents 100 whole services
+   8.0 s: 32 services, the coffee machine is not among them
+somebody has a title with a purpose
+   8.0 s: "??2J???exe.moc" on stranger.local, 10.0.0.66:80
+   8.0 s: "Coffee machine" on coffee.local, 10.0.0.67:80
 ```
 
 - It finds only answers that fit into one packet. For a machine whose services do not, give
@@ -618,22 +639,22 @@ With GCC 14 in this repository's debug build:
 ```text
 a name
 the responder: 1328 bytes
-frames:        at most 4064 bytes at once
+frames:        at most 3648 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       82833
+wakeups:       82834
 a name and a service
 the responder: 2560 bytes
-frames:        at most 4200 bytes at once
+frames:        at most 3776 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       82833
+wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2560 bytes
-frames:        at most 4200 bytes at once
+frames:        at most 3776 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       36
+wakeups:       37
 ```
 
 Clang 20 in its optimized one:
@@ -642,22 +663,22 @@ Clang 20 in its optimized one:
 ```text
 a name
 the responder: 1328 bytes
-frames:        at most 3752 bytes at once
+frames:        at most 2440 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       82833
+wakeups:       82834
 a name and a service
 the responder: 2560 bytes
-frames:        at most 4568 bytes at once
+frames:        at most 2688 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       82833
+wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2560 bytes
-frames:        at most 4568 bytes at once
+frames:        at most 2688 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
-wakeups:       36
+wakeups:       37
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an

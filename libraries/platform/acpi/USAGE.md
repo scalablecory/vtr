@@ -107,6 +107,8 @@ the file. Its place there plus 0xe0000 is the first address that the program wan
 tables, a 32-bit number, and 24 bytes in a 64-bit one on machines that have it. Save some
 pages around that as the second file.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Start the other processors
 
 A processor is started by its APIC id, and the ids need not count from 0 without gaps.

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr::allocators` links the system's page source in a hosted build, as the archive
+  `vtr::system-pages`, which is also in its installed package (decision 0113 item 5). A
+  program outside this repository linked `vtr_allocators_hosted_pages` by hand, or did not
+  link. The property `VTR_OWN_SYSTEM_PAGES` leaves it out for a program that has its own.
+  Known hazard, now in the README; it was so before:
+  "A shared library can have a page heap of its own."
 - `default_pool` gives a burst's memory back in time that grows with the burst, not with
   its square (decision 0235). It took a chunk's blocks off the free lists by walking them,
   so blocks freed in a scattered order cost 21 s for a map of 1,600,000 nodes. Now the
@@ -25,6 +31,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `allocate_huge`, `decommit`), `page_size_set`, and `mapped_provider`, which makes a no-OS
   provider one; `paging_contract` in the provider contract suite. Additions only:
   `memory_provider` and the existing providers are unchanged.
+- `may_take_pages<P>`: false for a paging provider whose `takes_pages` is, as
+  `mapped_provider`'s, so that a heap over it leaves out what only decommitted pages need.
+  Usage guide unchanged: only who writes a provider for a heap meets it.
 - Known hazards (README): A huge run goes back whole; `mapped_provider` believes its `Map`.
 - `default_pool`'s allocate is a leaf that saves no registers when the CPU's state exists
   and the bucket's free list holds a block (attaching a thread or borrowing a state is out

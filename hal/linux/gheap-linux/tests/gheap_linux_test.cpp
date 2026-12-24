@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <span>
 #include <string>
 #include <sys/wait.h>
 #include <thread>
@@ -28,10 +29,13 @@ struct eager_system : linux_heap_system<alloc::mmap_provider> {
 };
 using eager_heap = system_heap<eager_system>;
 
-// Above a target of nothing: free pages inside segments in use go back too.
+// Above a target of nothing: free pages inside segments in use go back too. The heap's own bound
+// on those is out of the way.
 struct frugal_provider : alloc::mmap_provider {};
 struct frugal_system : linux_heap_system<frugal_provider> {
-  static store_options options() noexcept { return {.purge_delay_ms = 0, .memory_target = 0}; }
+  static store_options options() noexcept {
+    return {.purge_delay_ms = 0, .memory_target = 0, .heap_free_bytes = std::size_t{1} << 30};
+  }
 };
 using frugal_heap = system_heap<frugal_system>;
 
@@ -85,8 +89,8 @@ bool has_huge_pages() { return alloc::mmap_provider{}.page_sizes().contains(allo
 
 } // namespace
 
-TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while blocks come "
-          "and go") {
+TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while more of the "
+          "heap is used than free") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
   const auto blocks = fill<eager_heap>(16000, 4000); // some 63 MiB in 2 MiB segments
@@ -97,7 +101,7 @@ TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole wh
   CHECK(full.all_advised());
   std::vector<std::byte*> kept;
   for (std::size_t i = 0; i < blocks.size(); ++i)
-    if (i % 100 == 0) // several in every segment
+    if (i % 160 < 96) // six pages of ten, 16 blocks each: some in every segment
       kept.push_back(blocks[i]);
     else
       eager_heap::deallocate(blocks[i]);
@@ -106,12 +110,61 @@ TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole wh
   const backing sparse = backing_of(kept);
   CHECK(sparse.huge >= full.huge); // no huge page of a segment in use was split or went back
   CHECK_EQ(eager_heap::stats().store.returned, 0u);
+  eager_heap::give_back();
+  CHECK(eager_heap::stats().store.returned >= 20 * mib); // so much was free, and stayed
   for (std::byte* block : kept)
     eager_heap::deallocate(block);
   for (int i = 0; i < 100; ++i)
     eager_heap::collect();
   CHECK_EQ(eager_heap::stats().store.held, 0u);
   CHECK(eager_system::memory().mapped_bytes() < mib); // but the heap's own pages and its map
+}
+
+// The options a program gets, and each decommit counted: only one can split a huge page.
+struct watched_provider : alloc::mmap_provider {
+  static inline std::atomic<std::size_t> decommits{0};
+  bool decommit(std::span<std::byte> pages) noexcept {
+    ++decommits;
+    return mmap_provider::decommit(pages);
+  }
+};
+using watched_heap = system_heap<linux_heap_system<watched_provider>>;
+
+TEST_CASE("gheap linux: under a steady load no huge page of a segment is split") {
+  if (!has_huge_pages())
+    SKIP("transparent huge pages are off");
+  std::uint64_t random = 1;
+  const auto next = [&](std::size_t below) {
+    random = random * 6364136223846793005u + 1442695040888963407u;
+    return static_cast<std::size_t>(random >> 33) % below;
+  };
+  std::vector<std::byte*> stay, replaced; // some of both in every segment
+  const auto one = [&] {                  // 1 to 120 kB, so that pages empty all the time
+    const std::size_t bytes = 1000 + next(119'000);
+    auto* const block = static_cast<std::byte*>(watched_heap::allocate(bytes));
+    REQUIRE(block != nullptr);
+    std::memset(block, 0x5a, bytes);
+    return block;
+  };
+  for (int i = 0; i < 1500; ++i)
+    (i % 4 == 0 ? stay : replaced).push_back(one());
+  const backing full = backing_of(stay);
+  for (int step = 0; step < 30'000; ++step) {
+    std::byte*& block = replaced[next(replaced.size())];
+    watched_heap::deallocate(block);
+    block = one();
+    if (step % 100 == 0)
+      watched_heap::collect();
+  }
+  const backing later = backing_of(stay);
+  std::printf("  %zu MiB in huge pages, then %zu MiB\n", full.huge / mib, later.huge / mib);
+  CHECK_EQ(watched_provider::decommits.load(), 0u);
+  CHECK(later.huge >= full.huge);
+  watched_heap::give_back();
+  CHECK(watched_provider::decommits.load() > 0); // pages were free all along
+  for (auto* const blocks : {&stay, &replaced})
+    for (std::byte* const block : *blocks)
+      watched_heap::deallocate(block);
 }
 
 TEST_CASE("gheap linux: a large block asks for huge pages, and goes back whole") {

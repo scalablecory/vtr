@@ -65,6 +65,8 @@ The bank must outlive its pins.
 arrive as one. So the task arms the pin first, then reads the level after each wait, and
 never counts edges. `poll()` is what wakes it. Link `vtr::gpio`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Switch a lamp with a push button
 
 One press closes the contacts many times within a few milliseconds. This waits until
