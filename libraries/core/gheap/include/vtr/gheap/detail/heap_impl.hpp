@@ -361,6 +361,7 @@ bool heap<Store>::sweep_run(slot& run, bool keep_none, bool& segment_gone) noexc
   const bool only = run.previous == nullptr && run.next == nullptr;
   if (only && !keep_none && !run.idle) {
     run.idle = true; // a free after this one says otherwise
+    kept_ = true;
     return taken;
   }
   segment_gone = retire(run);
@@ -402,14 +403,26 @@ void heap<Store>::return_free_pages(segment_type& one) noexcept {
 }
 
 template <class Store>
-bool heap<Store>::collect(std::size_t segments) noexcept {
+more heap<Store>::look(std::size_t segments) noexcept {
   flush();
-  bool found = false;
   for (std::size_t left = segments < segments_ ? segments : segments_; left > 0 && ring_ != nullptr;
        --left)
-    found = sweep(false) || found;
-  store_->purge(segments);
-  return found;
+    if (sweep(false))
+      end_round();
+    else
+      ++quiet_;
+  const more cached = store_->purge(segments);
+  if (quiet_ < segments_)
+    return more::now;
+  return cached == more::none && kept_ ? more::later : cached;
+}
+
+template <class Store>
+more heap<Store>::collect(std::size_t segments) noexcept {
+  const more left = look(segments);
+  if (left != more::now)
+    end_round();
+  return left;
 }
 
 template <class Store>

@@ -139,11 +139,14 @@ bool segment_store<Provider, Policy>::drop_oldest(bool any) noexcept {
 }
 
 template <alloc::paging_provider Provider, class Policy>
-bool segment_store<Provider, Policy>::purge(std::size_t runs) noexcept {
+more segment_store<Provider, Policy>::purge(std::size_t runs) noexcept {
   while (runs > 0 && drop_oldest(false))
     --runs;
   const guard hold(lock_);
-  return cached_ == 0;
+  if (cached_ == 0)
+    return more::none;
+  // With runs left to drop, the oldest was just found waiting.
+  return runs == 0 && due(cache_[0], now_ms()) ? more::now : more::later;
 }
 
 template <alloc::paging_provider Provider, class Policy>

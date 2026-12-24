@@ -39,7 +39,7 @@ using heap = vtr::gheap::system_heap<my_system>;       // no state: every object
 void* block = heap::allocate(5000);                    // nullptr when there is no memory
 block = heap::reallocate(block, 9000);
 heap::deallocate(block);                               // from any thread, size optional
-heap::collect();                                       // at the thread's idle point
+heap::collect();                                       // when idle; says when to call again
 heap::give_back();                                     // before a long time of little use
 ```
 
@@ -107,6 +107,11 @@ refusal there refuses the one allocation. The bounds that exist are of work or o
 - memory waits for its next use at most `purge_delay_ms` (1 s), where the policy has a
   clock, in at most 16 runs and `cache_bytes` (64 MiB).
 
+`collect(n)` looks at `n` segments and gives back at most `n` cached runs, and answers
+`more::now` until every segment has been looked at since the last find (a
+`system_heap`: also every heap without a thread). `more::later` means that memory waits for
+its delay, or an empty page for its class; `more::none`, that nothing is left to do.
+
 A request is rounded up to its class: to the next 16 bytes up to 128, above that at most a
 quarter more. With the default alignment, which grows with the size to 64 bytes, a small
 one can take more (100 bytes a block of 128, not 112). A large one is rounded to whole
@@ -154,10 +159,10 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
 
 What each covers is in `tests/README.md`.
 
-- `gheap_page_test` (7 cases), `gheap_heap_test` (9), `gheap_store_test` (15): blocks
+- `gheap_page_test` (7 cases), `gheap_heap_test` (10), `gheap_store_test` (16): blocks
   whole and apart under churn, refusals at every provider call, the cache and its delay.
 - `gheap_hardening_test` (19): a panic for each check.
-- `gheap_remote_test` (5), `gheap_system_test` (14), `gheap_reentry_test` (1): threads
+- `gheap_remote_test` (5), `gheap_system_test` (17), `gheap_reentry_test` (1): threads
   freeing each other's blocks, and threads that exit.
 - `gheap_model_test` (6): the interleavings of what threads share.
 - `gheap_fuzz`, `gheap_fuzz_check_test` (2): any order of calls, against a model.

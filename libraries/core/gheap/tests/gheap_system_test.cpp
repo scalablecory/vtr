@@ -14,6 +14,7 @@
 #include <memory_resource>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <vtr/allocators/std_adapter.hpp>
 #include <vtr/gheap/system_heap.hpp>
@@ -45,7 +46,7 @@ using shared_heap = gheap::system_heap<test_system<Case>>;
 
 TEST_CASE("gheap system: nothing is taken from the system before the first allocation") {
   using heap = shared_heap<0>;
-  CHECK(!heap::collect());
+  CHECK(heap::collect() == gheap::more::none);
   CHECK_EQ(heap::stats().heaps, 0u);
   CHECK_EQ(heap::stats().store.held, 0u);
   heap::deallocate(heap::allocate(100));
@@ -163,7 +164,7 @@ TEST_CASE("gheap system: what a thread has freed goes back to its owner at the e
         mine = nullptr;
       }
     }).join();
-    CHECK(heap::collect()); // the block is there to be taken back at the first look
+    CHECK(heap::collect() == gheap::more::now); // the block is taken back at the first look
     heap::deallocate(mine);
     heap::deallocate(other);
     for (int i = 0; i < 6; ++i)
@@ -195,6 +196,86 @@ TEST_CASE("gheap system: collect looks after every heap without a thread in turn
   for (int i = 0; i < 4 * threads; ++i) // two looks at each, and one at this thread's own
     heap::collect();
   CHECK_EQ(heap::stats().store.segments, 0u);
+}
+
+TEST_CASE("gheap system: the list of heaps without a thread goes in turn, one put back first") {
+  struct node {
+    node* next_abandoned = nullptr;
+  };
+  gheap::abandoned_list<alloc::concurrent, node> list;
+  node one, two;
+  list.push_first(one); // on the empty list
+  list.push(two);
+  CHECK_EQ(list.count(), 2u);
+  CHECK(list.pop() == &one);
+  list.push_first(one);
+  CHECK(list.pop() == &one);
+  list.push(one);
+  CHECK(list.pop() == &two);
+  CHECK(list.pop() == &one);
+  CHECK(list.pop() == nullptr);
+  CHECK_EQ(list.count(), 0u);
+}
+
+TEST_CASE("gheap system: collect says now until this heap and all without a thread are done") {
+  using heap = shared_heap<14>;
+  constexpr std::size_t threads = 4, segments[threads] = {14, 6, 4, 2};
+  std::vector<void*> blocks[threads]; // each a page, 31 to a segment
+  std::atomic<std::size_t> ready{0}, leaves{0};
+  std::vector<std::thread> running;
+  for (std::size_t who = 0; who < threads; ++who)
+    running.emplace_back([&, who] {
+      for (std::size_t i = 0; i < segments[who] * 31; ++i)
+        blocks[who].push_back(heap::allocate(mib / 16));
+      ++ready;
+      while (ready.load() != threads || leaves.load() < who) // gives its heap up in turn
+        std::this_thread::yield();
+    });
+  for (std::thread& one : running) {
+    one.join();
+    ++leaves;
+  }
+  const auto rounds_end = [](int most) { // calls until the answer is another
+    int calls = 1;
+    gheap::more left = heap::collect();
+    for (; left == gheap::more::now && calls <= most; ++calls)
+      left = heap::collect();
+    CHECK(left == gheap::more::none);
+    return calls;
+  };
+  CHECK_EQ(rounds_end(100), 7 + 3 + 2 + 1);    // no heap of this thread's yet; two segments a call
+  void* const mine = heap::allocate(mib / 16); // takes the first over, and a segment more
+  for (int round = 0; round < 2; ++round)
+    CHECK_EQ(rounds_end(100), 8);
+  const std::size_t held = heap::stats().store.held;
+  for (std::vector<void*>& of : blocks)
+    for (std::size_t i = 31; i < 62; ++i) // of one segment of each, all
+      heap::deallocate(std::exchange(of[i], nullptr));
+  rounds_end(100);
+  CHECK(heap::stats().store.held <= held - 3 * 2 * mib); // and out of the cache as well
+  heap::deallocate(mine);
+  for (const std::vector<void*>& of : blocks)
+    for (void* block : of)
+      heap::deallocate(block);
+}
+
+TEST_CASE("gheap system: collect says later while a heap without a thread keeps an empty page") {
+  using heap = shared_heap<15>;
+  static void* left = nullptr;
+  struct late {
+    bool set = false;
+    ~late() { left = heap::reallocate(heap::allocate(100), 5000); } // on the heap given up
+  };
+  std::thread([] {
+    static thread_local late one;
+    one.set = true;
+    heap::deallocate(heap::allocate(16));
+  }).join();
+  CHECK_EQ(heap::stats().heaps, 1u);
+  CHECK(heap::collect() == gheap::more::later);
+  CHECK(heap::collect() == gheap::more::now); // the page went, and the rest is looked at again
+  CHECK(heap::collect() == gheap::more::none);
+  heap::deallocate(left);
 }
 
 TEST_CASE("gheap system: give_back asks this thread's heap and all without a thread at once") {

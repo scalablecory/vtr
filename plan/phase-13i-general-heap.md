@@ -180,9 +180,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         reaches the caller's heap and those without a thread, not other threads' heaps.
   - [ ] No executor calls `collect()` at its idle point yet: it comes with the wiring of
         the heap into the hosts and images.
-  - [ ] `collect()` can answer `false` with memory still to give back: it drops the result
-        of `store_->purge(segments)` (`detail/heap_impl.hpp`), which gives back at most
-        two runs a call. An idle loop that stops at `false` keeps the rest.
+  - [x] `collect()` says when to call again: `more::now` until a whole round over the heap's
+        segments, and those of the heaps without a thread, has found nothing and no cached
+        run is due; `later` while something waits out its delay; else `none` (decision 0205
+        item 10; `gheap_heap_test`, `gheap_store_test`, `gheap_system_test`, and
+        `gheap_fuzz`'s model). It answered `false` with segments and cached runs left.
   - [ ] With nine of ten blocks freed the heap keeps far more than glibc: 2,000 vectors of
         1 to 300 kB, 200 left, are 326 MiB resident here and 83 with glibc's `malloc`,
         neither asked; after `give_back()` 54, after `malloc_trim(0)` 34 (2026-12-23, Ryzen 9

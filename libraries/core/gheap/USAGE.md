@@ -173,8 +173,11 @@ thread takes that heap over as its own.
 `give_back()` goes through all of a thread's heap. For a thread that is idle now and then
 there is `heap::collect()`, a small step at a time: it takes back what others have freed,
 and returns at most two of the 2 MiB pieces that have been wholly free for a second. Call
-it each time the thread is idle. When it returns `false` it has nothing to take back at
-the moment, which does not say that every free piece has been returned.
+it each time the thread is idle, and go by its answer. `vtr::gheap::more::now` asks for
+another call as soon as there is time, and does not come for ever. After `more::later` the
+thread can sleep, but not for longer than a second, since something free is waiting out
+its delay. After `more::none` it can sleep until there is work: nothing more will go back
+until somebody allocates or frees.
 
 ## Give it memory of your own
 
