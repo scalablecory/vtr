@@ -1,6 +1,6 @@
 # 0216: The BCM2835's clock outputs, PWM and PCM
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13f
 - Governs: `hal/bcm2835/`

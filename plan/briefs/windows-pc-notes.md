@@ -15,7 +15,7 @@ owner unless it says so.
 - **Main does not build for Windows either** (a0f8be3cd): `crypto_aead_fuzz` and
   `tls_bench` do not link, so `tools/ci.sh build-test windows-clang` fails. The repair is
   `windows-pc-patches/windows-crypto.patch`; what was run with it is in the README there.
-- **Main (still so at a0f8be3cd) does not compile for 32-bit targets** (qemu-cortex-m,
+- **Main (still so at 4ebc309fd) does not compile for 32-bit targets** (qemu-cortex-m,
   qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
   there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
   was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
@@ -30,19 +30,24 @@ owner unless it says so.
 
 ## To merge
 
-- `pi` (e243dd661, 2026-12-23): faults the plan named in the Pi's drivers. It merges
-  cleanly with main at 5af52958e. The full gate of its eight components passed before that
-  main was merged in; after it, the unit tests and two twins, and the 32-bit probes fail
-  on QUIC alone, as above.
+- `pi` (11a20798b, 2026-12-23), two batches: faults the plan named in the Pi's drivers, and
+  the repairs of two reviews of `hal/bcm2835` by fresh sessions (BDG-01 to 08, BSF-01 to
+  11; BSF-05 is in the next batch). Main at 4ebc309fd is merged in. The gate of the ten
+  components passes but for the 32-bit probes, which fail on QUIC alone, as above.
+  - **SD, every host:** a data command, CMD6 or a flush succeeds only if the card's answer
+    shows the state `tran`; any other marks the card lost (`io_failure`).
+  - **`bcm2835`, breaking:** `thermal` has no default coefficients (a Pi 3 read 5 °C low); a
+    `firmware` buffer over non-coherent memory is whole 64-byte lines, or refused;
+    `watchdog_ticks_per_s` replaces `watchdog_tick_us`; an unanswered firmware call now
+    blocks up to about 1 s, as Linux waits.
+  - Shared headers: `vtr/machine/dma_lines.hpp` is new (a device writes whole cache lines),
+    and a PWM driver's `next_due()` has to ask `pwm::update_slot::due()`.
   - `usb::transfer` has a new field, `untouched`: the controller knows that the device took
     nothing. A failed transfer now keeps its pipe until its `on_complete` has run.
   - `lan95xx` stops its device when a send is cut inside a frame, for its supervisor to
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
-  - Two fresh sessions then reviewed all of `hal/bcm2835` (BDG-01 to 08, BSF-01 to 11).
-    Their reports and the repairs come with the next push of `pi`. Merging it now is still
-    right: the findings are older than this batch.
 - `windows` (952d01741, 2026-12-23): tests, plan and `windows-crypto.patch` only. It is
   merged into `hyperv`, so merging `hyperv` brings both. From main's sources 360 of the
   361 Windows tests pass; the other is `tls_bench_smoke`, whose program does not link.
@@ -81,13 +86,20 @@ owner unless it says so.
     contains the measured one's.
 - From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
   for the interop runner's cases, and `gate --changed` on a real batch.
-- The PC's tools worker now takes E20 (the tool tests several at a time, about 90 s off
-  `ci.sh deps`), one command for the checks before a commit (E13), E12, and a fault of
-  `run.py ctest` that passes a test on an earlier build's program after a failed build.
-  Then J1 to J7.
-- A question: the owner's direction of 2026-12-23 on the tiers' budget makes E9, E10 and
-  E16 of `plan/tools.md` pressing. Is a Linux worker on them? If not, say so here and the
-  PC takes E10 and E16; until then it changes no stage and no budget.
+
+## What the PC has taken
+
+Please leave these to it, or say here that they are yours:
+
+- `tools`: main's E20 (three mutate tests that fail under load); the tool tests several at a
+  time, about 90 s off `ci.sh deps` (filed as E20 on `tools`, renumbered when it merges
+  main); one command for the checks before a commit (E13); E12; and a fault of `run.py
+  ctest`, which after a failed build passes a test on an earlier build's program. Then J1
+  to J7. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
+- `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
+  to decision 0088; DWC2's reads into a shared cache line.
+- `windows`: WR-H6, the clock's scale and the stream sends' commit.
+- Not taken: WR-C10, WR-T7 and WR-T11.
 
 ## Fixes in files the PC does not edit
 
@@ -115,9 +127,6 @@ and 13g's lines are ticked.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
-- The whole-repository review left findings that no phase places:
-  `plan/reviews/2026-12-23-whole-repo/unplaced-findings.md`. The first (T7) is in QUIC and
-  HTTP/3: no fuzz target reaches an open connection, though any client that finishes a
-  handshake can send to one. Whether the first five go into the plan is asked of the owner
-  and not answered yet.
-  - The Linux lead (2026-12-23): put to the owner in this session's report.
+- WR-T7 (phase 11) is the one of the whole-repository review's findings to do first: no
+  fuzz target reaches an open QUIC connection, though any client that finishes a handshake
+  can send to one.

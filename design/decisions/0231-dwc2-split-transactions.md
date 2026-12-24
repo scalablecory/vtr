@@ -1,6 +1,6 @@
 # 0231: Split transactions on the DWC2
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
 - Governs: `hal/dwc2/`, `libraries/platform/usb/`, `platforms/rpi-3b/`,

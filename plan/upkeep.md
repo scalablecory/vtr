@@ -106,6 +106,15 @@ Placed by Claude under the delegation, 2026-12-11.
       2026-12-11: decision 0062 (proposed, decided by Claude under the delegation) keeps
       them; `libraries/README.md`'s "Names that differ" maps directory, target, include
       path and namespace for the sixteen components that differ.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] READMEs behind the tree (WR-T11, S): six still say what the tree no longer does.
+        `http2`'s README line 8; `web-host`'s line 658 (a second TLS server, where line
+        308 says one); `fat`'s line 150; `ntp`'s line 175 and `udp`'s line 30 (no IPv6);
+        `http`'s line 438 (HTTP/2 and 3 as future). Correct them; no tool finds the next.
+  - [ ] A second machine's numbers beside the 2014 reference machine's (WR-T3, S; a
+        habit, not a batch): crypto, tls and field-coding already have 5950X numbers
+        beside. When a README's benchmark table is next measured, add the second
+        machine's column.
 
 ## Code structure
 
@@ -196,6 +205,16 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
   - [ ] `pop`, `push_chain` and `recycle` are near-copies of `page_heap`'s: extract them
         when 0113 step (c) retires `page_heap` on the constrained targets, or share
         them then.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] Remove `core-cache` (WR-C6, S): `libraries/core/core-cache/` is superseded and has
+        no user outside itself (its test, benchmark and example). The other allocators the
+        review counted each have users. Remove it from `cmake/registry.json`,
+        `libraries/README.md` and every reference in one pass.
+  - [ ] The ring's doorbell fences once for each message (WR-C9, S; documentation only):
+        `should_ring` starts with `A::fence()`
+        (`libraries/core/sync/include/vtr/sync/rings.hpp`), and the headers' examples
+        (`hal/linux/uring/include/vtr/uring/doorbell.hpp`) show one push. Document "push
+        all, then ask once".
 
 ## Slow and load-sensitive tests
 

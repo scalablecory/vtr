@@ -98,6 +98,13 @@ shows (M5) have landed.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10)... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 8's `ntp-math`... (done: plan/done/phase-13-precision-time.md)
+- [ ] `sqrt` runs an integer Newton method at run time too (WR-C7, S; from the
+      whole-repository review, placed by the lead 2026-12-23): the 128-bit method in both
+      evaluations (`libraries/core/fmath/include/vtr/fmath/fmath.hpp`), about 40 calls in
+      libraries and hal, this phase's Cholesky and quantiles among them. Use the
+      instruction under `if !consteval`. Both are correctly rounded, so the invariant
+      "constant evaluation agrees with run time" holds; the tests show it, at both
+      evaluations, on the same inputs.
 
 Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
 (software, driver, NIC hardware) and their HAL interface.

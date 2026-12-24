@@ -1,6 +1,7 @@
 # 0211: The I/O completion port backend
 
-- Status: proposed (decided by Claude under the owner's delegation of 2026-12-13)
+- Status: auto-accepted (decided by Claude under the owner's delegation of 2026-12-13;
+  implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `hal/windows/iocp/`

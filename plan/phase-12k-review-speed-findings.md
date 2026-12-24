@@ -448,7 +448,8 @@ when a server sent T1 = 0; `processor_ids` writing past its span; exFAT's repair
 a file whose length was too large; `edf_avar` dividing by zero; and the GPSDO HAT's SPI
 bytes out of order.
 
-Fixed: WR-N16, WR-H13, WR-A8, WR-A11, WR-H14.
+Fixed: WR-N16, WR-H13, WR-A8, WR-A11, WR-H14; WR-N1 (the quic-ring-copy patch, applied
+at 868971133: `libraries/net/quic/src/buffers.cpp` copies in one or two pieces).
 
 ## Left out, and why
 

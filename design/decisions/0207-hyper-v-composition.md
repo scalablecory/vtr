@@ -1,6 +1,6 @@
 # 0207: The Hyper-V image: two network devices in one, chosen at boot, and a reset where it cannot go on
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `examples/web-app/`, `platforms/hyperv-x86_64/`, `platforms/web-host/`
