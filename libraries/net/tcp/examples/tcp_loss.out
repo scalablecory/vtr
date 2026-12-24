@@ -1,0 +1,5 @@
+lost  fastest   middle  slowest
+ 0 %    0.5 s    0.5 s    0.5 s
+ 1 %    0.8 s    3.0 s    4.6 s
+ 3 %    3.7 s    6.2 s    8.4 s
+10 %   12.6 s   25.7 s   70.6 s

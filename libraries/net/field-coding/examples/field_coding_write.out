@@ -1,0 +1,6 @@
+date, 25 bytes: 0f 12 96 d0 7a be 94 10 54 d4 44 a8 20 05 95 04 0b 81 66 e0 82 a6 2d 1b ff
+authorization, 30 bytes: 1f 08 9b ba 34 18 8a 6c e5 e6 7f dc 5b 6b 8f a5 7d c9 8b 8d b9 31 e9 a0 82 c2 9f dd 90 41
+custom-key, 20 bytes: 00 88 25 a8 49 e9 5b a9 7d 7f 89 25 a8 49 e9 5b b8 e8 b4 bf
+the same for HTTP/3, 20 bytes: 2f 01 25 a8 49 e9 5b a9 7d 7f 89 25 a8 49 e9 5b b8 e8 b4 bf
+server, 6 bytes: 0f 27 83 ee 9b 3f
+no room, 0 bytes:

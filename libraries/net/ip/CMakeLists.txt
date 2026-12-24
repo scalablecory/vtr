@@ -10,6 +10,14 @@ vtr_fuzz(NAME igmp_query_fuzz SOURCES fuzz/igmp_fuzz.cpp DEPS ip
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/igmp_corpus)
 vtr_fuzz(NAME ipv6_packet_fuzz SOURCES fuzz/ipv6_fuzz.cpp DEPS ip
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/ipv6_corpus)
-vtr_example(NAME ip_example SOURCES examples/ip_example.cpp DEPS ip RUN FOOTPRINT ip)
+# The usage guide's programs (USAGE.md), their output checked.
+vtr_example(NAME ip_ping SOURCES examples/ip_ping.cpp DEPS ip FOOTPRINT ip
+  OUTPUT examples/ip_ping.out)
+foreach(example ip_way ip_six)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS ip
+    OUTPUT examples/${example}.out)
+endforeach()
+vtr_example(NAME ip_pieces SOURCES examples/ip_pieces.cpp DEPS ip time
+  OUTPUT examples/ip_pieces.out)
 vtr_benchmark(NAME ip_bench SOURCES benchmarks/ip_bench.cpp DEPS ip)
 vtr_fuzz(NAME ip_checksum_fuzz SOURCES fuzz/checksum_fuzz.cpp DEPS ip CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/checksum_corpus)

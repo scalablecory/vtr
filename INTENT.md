@@ -120,7 +120,13 @@ Things are made actually usable by people, and the hello-web showcase should shi
   understand", one "designed to instantly hook interest with something real"
   (2026-12-24). Operations show as log lines that evolve from start to finish. Logging
   stays "cheap to emit" and "easy to turn off (like log level filters at runtime *and*
-  compiletime)" (2026-12-24; 12g (j)).
+  compiletime)" (2026-12-24; 12g (j)). Its colors come from the media color library, "a
+  color theme with fantastic color theory" (2026-12-24). That theory lives in its own
+  compile-time theming library: themes extrapolated from a few colors, constraints such
+  as contrast checked, overrides allowed (2026-12-24). Its companion is a static theming
+  website running the library itself as WebAssembly, where a theme is made visually and
+  given as C++: "genuinely useful, it dogfoods the library, it is an ambitious showcase"
+  (2026-12-24; phase 12o).
 
 ## Testing
 

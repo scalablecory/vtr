@@ -9,8 +9,14 @@ vtr_test(NAME phy_test SOURCES tests/phy_test.cpp DEPS phy)
 vtr_fuzz(NAME phy_registers_fuzz SOURCES fuzz/registers_fuzz.cpp DEPS phy
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME phy_bench SOURCES benchmarks/phy_bench.cpp DEPS phy)
-vtr_example(NAME phy_example SOURCES examples/phy_example.cpp DEPS phy RUN FOOTPRINT phy)
-foreach(t phy_bench phy_example)
+# The usage guide's programs (USAGE.md), their output checked.
+vtr_example(NAME phy_link SOURCES examples/phy_link.cpp DEPS phy FOOTPRINT phy
+  OUTPUT examples/phy_link.out)
+foreach(example phy_bus phy_follow phy_ten_gig)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS phy
+    OUTPUT examples/${example}.out)
+endforeach()
+foreach(t phy_bench phy_link phy_bus phy_follow phy_ten_gig)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
