@@ -10,6 +10,7 @@ import time
 
 from . import apply
 from . import contain
+from . import verdicts
 
 CXX_SUFFIXES = ('.cpp', '.cc', '.cxx', '.c', '.S')
 HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
@@ -123,11 +124,12 @@ def compile_check(path, db, test=None, root=None):
     return 'built', ''
 
 
-def compile_pass(muts, preset, tree, dbs=None, log=None):
+def compile_pass(muts, preset, tree, dbs=None, log=None, book=verdicts.NoBook()):
     """Compiles each mutant of `muts` ((index, entry) pairs); prints a line for each that
     does not build, and returns the pairs that did or could not be checked, and the
     number that did not build. `dbs` ({preset: CompileDb}) keeps the databases read for the
-    next call (another spec's); `log` (a times.Recorder) gets each mutant's time."""
+    next call (another spec's); `log` (a times.Recorder) gets each mutant's time, `book` (a
+    verdicts.Book) those that do not build."""
     dbs = {} if dbs is None else dbs
     keep, invalid, unchecked = [], 0, 0
     for i, m in muts:
@@ -148,6 +150,7 @@ def compile_pass(muts, preset, tree, dbs=None, log=None):
             log.compile(m, time.monotonic() - start)
         if verdict == 'invalid':
             print('[INVALID] %s: %s' % (apply.label_of(m, tree.root, i), detail))
+            book.add(m, 'invalid', detail)
             invalid += 1
             continue
         unchecked += verdict == 'unchecked'

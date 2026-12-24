@@ -444,6 +444,13 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_limited(*end[1].split()[4:]), (0, ['#2', '#3'], []))
         self.assertEqual(self.run_limited(*spec, '--yes'), (0, ['#0', '#1', '#2', '#3'], []))
 
+    def test_entries_whose_oracle_skips_here_are_not_counted_as_left(self):
+        self.limited([('S', '0; echo "SKIP""PED"; exit 1', 0, True), ('A', 0, 1.1, True),
+                      ('B', 0, 0, True)])
+        status, ran, end = self.run_limited('--spec', 'one_mutations.json')
+        self.assertEqual((status, ran), (3, ['#1']))
+        self.assertTrue(end[0].endswith('1 of 2 entries have a verdict, 1 left'), end)
+
     def test_a_stopped_run_appends_what_it_killed_and_the_next_one_the_rest(self):
         self.limited([('A', 0, 0, True), ('B', 0, 1.1, True), ('C', 0, 0, True)])
         path = Path(self.root, 'one_mutations.json')

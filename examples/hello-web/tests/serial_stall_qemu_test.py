@@ -18,8 +18,8 @@ instead (hw/char/pl011.c's pl011_write_txdata), which no guest code can avoid. I
    line, and a line after the stall says lines were lost (the paced console's notice of
    lines it cut, or the drain's report of records a full ring dropped: LOSS_LINE).
 
-usage: serial_stall_qemu_test.py IMAGE [--cpu MODEL] [--expect TEXT]...
-       (both as hello_qemu_test.py's)
+usage: serial_stall_qemu_test.py IMAGE [--cpu MODEL] [--expect TEXT]... [--keep-console FILE]
+       (hello_lab.py's options)
 """
 import fcntl
 import os
@@ -27,19 +27,17 @@ import re
 import struct
 import subprocess
 import sys
-import tempfile
 import termios
 import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 sys.path.insert(0, HERE)
+import hello_lab  # noqa: E402  (first: it finds the tools' modules)
 import hello_qemu_test as hello  # noqa: E402
 import netns  # noqa: E402
 import qemu_run  # noqa: E402
+from hello_lab import plain, wait_for  # noqa: E402
 
 READY = re.compile(r'ready: vtr\.local serving HTTP')
 # The paced console's notice of lines it cut short (libraries/core/log's paced.hpp): change
@@ -50,7 +48,7 @@ CUT_LINE = r'^log: \d+ console lines? cut short$'
 DROPPED_LINE = r' W log  dropped \d+ records on core 0$'
 LOSS_LINE = '(%s|%s)' % (CUT_LINE, DROPPED_LINE)
 # The first GET of / in the run, after the stall (the others are of /items/1).
-REQUEST_LINE = r' I http %s GET / HTTP/1\.1 200 ' % re.escape(hello.HOST_ADDR)
+REQUEST_LINE = r' I http %s GET / HTTP/1\.1 200 ' % re.escape(hello_lab.HOST_ADDR)
 PIPE_BYTES = 4096   # the output pipe's size: one page, the smallest Linux allows
 BASELINE = 20       # GETs with the reader running
 STALLED = 20        # GETs measured with the pipe full
@@ -64,14 +62,13 @@ FLOOR_S = 0.5
 
 
 class Reader(threading.Thread):
-    """Copies the serial pipe into `sink` while `running` is set."""
+    """Copies the serial pipe into the console file `out` while `running` is set."""
 
-    def __init__(self, fd, sink):
+    def __init__(self, fd, out):
         super().__init__(daemon=True)
-        self.fd, self.sink = fd, sink
+        self.fd, self.out = fd, out
         self.running = threading.Event()
         self.running.set()
-        self.lock = threading.Lock()
         self.done = False
 
     def run(self):
@@ -83,14 +80,7 @@ class Reader(threading.Thread):
             except BlockingIOError:
                 time.sleep(0.01)
                 continue
-            with self.lock:
-                self.sink.extend(data)
-
-    def text(self):
-        with self.lock:
-            raw = bytes(self.sink)
-        text = raw.decode('utf-8', 'replace').replace('\r\n', '\n')
-        return qemu_run.screen_text_module().SGR.sub('', text)
+            os.write(self.out.fileno(), data)
 
 
 def queued(fd):
@@ -104,28 +94,6 @@ def timed_get(addr, path):
     return got, time.monotonic() - started
 
 
-def wait_for(reader, guest, pattern, deadline, what):
-    while time.monotonic() < deadline and guest.poll() is None:
-        found = re.search(pattern, reader.text(), re.MULTILINE)
-        if found:
-            return found
-        time.sleep(0.2)
-    raise RuntimeError('no %s on the console' % what)
-
-
-def wait_quiet(reader, deadline):
-    """Until the console has not grown for a second: the drain caught up."""
-    size, since = len(reader.text()), time.monotonic()
-    while time.monotonic() < deadline:
-        time.sleep(0.2)
-        now = len(reader.text())
-        if now != size:
-            size, since = now, time.monotonic()
-        elif time.monotonic() - since >= 1:
-            return
-    raise RuntimeError('the console did not go quiet after the stall')
-
-
 def serial_to_pipe(cmd, prefix):
     """`cmd` with its serial port on the FIFO pair at `prefix` (.in and .out)."""
     at = cmd.index('-serial')
@@ -133,20 +101,22 @@ def serial_to_pipe(cmd, prefix):
         cmd[at + 2:]
 
 
-def run(image, tmp, log):
+def run(args, tmp, out):
+    """The steps above, the console in OUT: why one failed, or None."""
     prefix = os.path.join(tmp, 'serial')
     os.mkfifo(prefix + '.in')
     os.mkfifo(prefix + '.out')
     fd = os.open(prefix + '.out', os.O_RDONLY | os.O_NONBLOCK)
     fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, PIPE_BYTES)
-    reader = Reader(fd, bytearray())
+    reader = Reader(fd, out)
     reader.start()
-    guest = subprocess.Popen(serial_to_pipe(hello.boot_command(image, 'x86_64', tmp), prefix),
-                             stdout=log, stderr=subprocess.STDOUT)
+    guest = subprocess.Popen(
+        serial_to_pipe(hello_lab.boot_command(args.image, 'x86_64', tmp, cpu=args.cpu), prefix),
+        stdout=out, stderr=subprocess.STDOUT)
     try:
         # 1. Boot.
-        wait_for(reader, guest, READY.pattern, time.monotonic() + 30, 'ready line')
-        absent = hello.missing_texts(reader.text())
+        wait_for(out, guest, READY, time.monotonic() + 30, 'ready line')
+        absent = hello_lab.missing_texts(args.expect, plain(out))
         if absent:
             raise RuntimeError('not on the console: %r' % absent)
         addr = netns.resolve('vtr', time.time() + 10)
@@ -162,7 +132,7 @@ def run(image, tmp, log):
         # 3. The reader stops; the pipe fills from the requests' log lines.
         reader.running.clear()
         time.sleep(0.2)
-        stopped_at = len(reader.text())
+        stopped_at = len(plain(out))
         sent = 0
         deadline = time.monotonic() + FILL_S
         while queued(fd) < PIPE_BYTES:
@@ -187,21 +157,22 @@ def run(image, tmp, log):
                                % (max(stalled) * 1000, bound * 1000))
         # 4. The reader resumes: the lines lost are reported, and new lines go out.
         reader.running.set()
-        wait_quiet(reader, time.monotonic() + 20)
+        if qemu_run.wait_quiet(lambda: hello_lab.output(out), 1.0, 20.0) is None:
+            raise RuntimeError('the console did not go quiet after the stall')
         got, _ = timed_get(addr, '/')
         if got[0] != 200:
             raise RuntimeError('GET after the stall: %r' % (got,))
-        wait_for(reader, guest, REQUEST_LINE, time.monotonic() + 10,
+        wait_for(out, guest, REQUEST_LINE, time.monotonic() + 10,
                  'log line of the GET after the stall')
-        after = reader.text()[stopped_at:]
+        after = plain(out)[stopped_at:]
         losses = re.findall(LOSS_LINE, after, re.MULTILINE)
         if not losses:
             raise RuntimeError('no line after the stall says lines were lost')
         print('serial_stall_qemu: after the stall: %d loss reports, the first "%s"'
               % (len(losses), losses[0]))
-        return None, reader
+        return None
     except RuntimeError as e:
-        return str(e), reader
+        return str(e)
     finally:
         guest.kill()
         guest.wait()
@@ -210,25 +181,19 @@ def run(image, tmp, log):
 
 
 def main():
-    image = sys.argv[1]
-    netns.reexec_in_netns()
-    netns.setup_tap('tap0', hello.HOST_ADDR + '/24')
-    dns = netns.Dnsmasq('tap0')
-    tmp = tempfile.mkdtemp(prefix='vtr-serial-stall-')
-    log = qemu_run.output_file()
+    args = hello_lab.arguments(__doc__).parse_args()
+    lab = hello_lab.Lab(ntp=False)
+    dns = netns.Dnsmasq('tap0', extra=[hello_lab.NO_PING])
+    out = lab.console(args.keep_console)
     started = time.monotonic()
     try:
-        problem, reader = run(image, tmp, log)
+        problem = run(args, lab.tmp, out)
     finally:
         dns.stop()
     if problem:
-        whole = os.path.join(tmp, 'console.txt')
-        with open(whole, 'w') as f:
-            f.write(reader.text())
-        print('serial_stall_qemu: the whole console is in %s' % whole)
-        sys.stdout.write(reader.text()[-4000:])
-        sys.stdout.write(hello.output(log)[-2000:])
+        sys.stdout.write(plain(out)[-4000:])
         sys.exit('serial_stall_qemu FAILED: ' + problem)
+    lab.done()
     print('serial_stall_qemu ok: %.1f s' % (time.monotonic() - started))
 
 

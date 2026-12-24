@@ -91,7 +91,10 @@ import json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.join(ROOT, 'examples', 'hello-web', 'tests')]
+import hello_lab as lab  # noqa: E402
+import qemu_run  # noqa: E402  (hello_lab finds it)
+import self_signed_check  # noqa: E402
 import cdp  # noqa: E402
 import gif  # noqa: E402
 import h2  # noqa: E402
@@ -430,22 +433,12 @@ def save(picture, path, optimizer, log=print, fast=False):
     return after
 
 
-def console_text(out):
-    # The child's stdout shares this file offset. Read a snapshot without seeking:
-    # a concurrent append between seek and read could otherwise leave us at EOF.
-    return os.pread(out.fileno(), os.fstat(out.fileno()).st_size, 0).decode(
-        errors='replace').replace('\r\n', '\n').replace('\r', '\n')
-
-
-def wait_for(out, pattern, timeout, plain):
-    """Waits until the console (SGR codes removed by PLAIN) matches PATTERN: the match."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        found = re.search(pattern, plain(console_text(out)), re.MULTILINE)
-        if found:
-            return found
-        time.sleep(0.2)
-    raise RuntimeError('no console line matching %r in %d s' % (pattern, timeout))
+def wait_for(out, pattern, timeout):
+    """Waits until the console matches PATTERN: the match."""
+    found = lab.wait_console(out, pattern, timeout)
+    if not found:
+        raise RuntimeError('no console line matching %r in %d s' % (pattern, timeout))
+    return found
 
 
 class Recorder(threading.Thread):
@@ -465,7 +458,7 @@ class Recorder(threading.Thread):
             path = os.path.join(self.tmp, 'frame-%04d.ppm' % len(self.frames))
             try:
                 self.dump(path)
-            except OSError as e:
+            except (OSError, RuntimeError) as e:
                 self.failure = e
                 return
             self.frames.append((at, path))
@@ -504,7 +497,7 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
-def drive_before_ensemble(out, args, plain, addr, secure):
+def drive_before_ensemble(out, args, addr, secure):
     """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
     traffic = time.monotonic()
     first_request = None
@@ -523,21 +516,21 @@ def drive_before_ensemble(out, args, plain, addr, secure):
     kept = drive(TRAFFIC, request, secure.requests)
     traffic_end = time.monotonic()
     if args.live_ntp or args.lan_tap:
-        wait_for(out, r' ntp  ensemble acquired: ', 120, plain)
-        wait_for(out, r' ntp  ensemble refined: ', 180, plain)
-        queried = set(re.findall(r' ntp  (\S+) queried', plain(console_text(out))))
+        wait_for(out, r' ntp  ensemble acquired: ', 120)
+        wait_for(out, r' ntp  ensemble refined: ', 180)
+        queried = set(re.findall(r' ntp  (\S+) queried', lab.plain(out)))
         if len(queried) < 2:
             raise RuntimeError('live capture needs query log lines for distinct servers')
     return kept, traffic, first_response, traffic_end, first_request
 
 
-def boot(lab, args, plain, tmp, shell):
+def boot(args, tmp, shell):
     """One boot of the image: its frames from the display's first picture through
     TRAFFIC, the quiet screen's last picture, the bodies kept and the dashboard's PNG
     (taken by SHELL, the headless Chromium shell, as shoot_dashboard does), or None when the console
     has no line for NTP's first adjustment (the move to NTP's time is in the pictures: boot
     again)."""
-    out = lab.qemu_run.output_file()
+    out = qemu_run.output_file()
     display = 'VGA,xres=%d,yres=%d' % args.display
     command = lab.boot_command(args.image, 'x86_64', tmp, display)
     if args.lan_tap:
@@ -550,43 +543,43 @@ def boot(lab, args, plain, tmp, shell):
                         args.interval)
     try:
         # From the grid's first picture (the firmware's screen before it is not the log).
-        wait_for(out, r'^display: \d+x\d+, \d+ columns', 30, plain)
+        wait_for(out, r'^display: \d+x\d+, \d+ columns', 30)
         recorder.start()
         # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
         # the lease (DHCP's first message waits a random delay).
-        addr = wait_for(out, r' dhcp address ([0-9.]+),', 60, plain).group(1)
+        addr = wait_for(out, r' dhcp address ([0-9.]+),', 60).group(1)
         # NTP set the clock: the log's lines show UTC from then on.
         wait_for(out, r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} ',
-                 120 if args.live_ntp or args.lan_tap else 60, plain)
+                 120 if args.live_ntp or args.lan_tap else 60)
         # NTP's first adjustment after the RTC's time (host_events::ntp_adjusted; mirrored in
         # hello_qemu_test.py's MOVED_LINE).
         if not re.search(r" I ntp  clock moved from the RTC's time to NTP's by ",
-                         plain(console_text(out))):
+                         lab.plain(out)):
             recorder.stop()
             return None
         print('screenshots: %s ready, its clock on NTP\'s time; driving the traffic' % addr)
-        seen = lab.self_signed_check.identity(console_text(out))
+        seen = self_signed_check.identity(lab.output(out))
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
-        secure = Http2(addr, seen[0], lab.self_signed_check.fingerprint_of)
+        secure = Http2(addr, seen[0], self_signed_check.fingerprint_of)
         kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
-            out, args, plain, addr, secure)
+            out, args, addr, secure)
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
                   'boot_to_ensemble_ready_s':
                       time.monotonic() - boot_started if args.live_ntp or args.lan_tap else None}
         print('screenshots: timeline %s' % json.dumps(timing), flush=True)
         ppm = os.path.join(tmp, 'screen.ppm')
-        for _ in range(10):
-            time.sleep(1.2)  # past a status line refresh (1 s)
-            before = console_text(out)
+        ended = None
+
+        def last_picture():
+            nonlocal ended
             if recorder.is_alive():
                 recorder.stop()
             ended = time.monotonic()
             lab.monitor(tmp, 'screendump ' + ppm)
-            if console_text(out) == before:
-                break
-        else:
+
+        if qemu_run.screendump_when_quiet(lambda: lab.output(out), last_picture) is None:
             raise RuntimeError('the console never went quiet for a screendump')
         # The display is taken: the browser's own requests may scroll the log from here.
         with cdp.Browser(shell, args.dashboard_width, 600, os.path.join(tmp, 'profile')) as page:
@@ -618,7 +611,7 @@ def boot(lab, args, plain, tmp, shell):
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
-            f.write(console_text(out))
+            f.write(lab.output(out))
         if 'addr' in locals():
             try:
                 conn = http.client.HTTPConnection(addr, timeout=3)
@@ -659,10 +652,6 @@ def write_animation(run, path, log=print):
 def take(args, optimizer):
     """Boots the image in the lab (again while the console lacks NTP's first adjustment, up
     to ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
-    sys.path.insert(0, os.path.join(ROOT, 'examples', 'hello-web', 'tests'))
-    import hello_qemu_test as lab  # the lab's helpers, its netns, ntp_peer and qemu_run
-    st = lab.qemu_run.screen_text_module()
-    plain = lambda text: st.SGR.sub('', text)  # noqa: E731
     make, shell = browser(), headless_shell()
     if shell is None:
         raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
@@ -690,7 +679,7 @@ def take(args, optimizer):
         attempts = 1 if args.live_ntp or args.lan_tap else ATTEMPTS
         for attempt in range(attempts):
             tmp = tempfile.mkdtemp(prefix='vtr-shots-')
-            run = boot(lab, args, plain, tmp, shell)
+            run = boot(args, tmp, shell)
             if run:
                 break
             if attempt + 1 < attempts:

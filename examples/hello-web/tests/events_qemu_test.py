@@ -2,6 +2,9 @@
 """Native events_app coroutine/fetch wiring, on both UEFI architectures.
 
 Uses the real TAP lab and DHCP-selected DNS; outgoing fetch is plain HTTP.
+
+usage: events_qemu_test.py IMAGE [--arch x86_64|aarch64] [--keep-console FILE]
+       (hello_lab.py's options)
 """
 from contextlib import closing
 import http.client
@@ -10,16 +13,15 @@ import re
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import hello_lab  # noqa: E402  (first: it finds the tools' modules)
 import hello_qemu_test as hello  # noqa: E402
 from events_linux_test import Upstream  # noqa: E402
-from link_local_qemu_test import plain, wait_for  # noqa: E402
+from hello_lab import HOST_ADDR, plain, wait_for  # noqa: E402
 import netns  # noqa: E402
-import qemu_run  # noqa: E402
 
 
 def fetch(address, upstream):
@@ -37,7 +39,7 @@ def resolver(answer):
     """Zero-TTL DNS answers let the next fetch observe refusal and recovery."""
     return netns.Dnsmasq(dns_port=53, extra=[
         '--no-resolv', '--no-hosts', '--address=/upstream.test/' + answer,
-        '--dhcp-option=option:dns-server,' + hello.HOST_ADDR, '--log-queries'])
+        '--dhcp-option=option:dns-server,' + HOST_ADDR, '--log-queries', hello_lab.NO_PING])
 
 
 def throw_then_fetch(address, upstream):
@@ -91,63 +93,63 @@ def exercise(address, upstream, out, guest):
     lines = plain(out)
     if len(re.findall(r'GET /fetch/fail HTTP/1.1 threw: 500', lines)) != 1:
         raise RuntimeError('awaited throw was not logged exactly once')
-    if not re.search(r'dns  upstream\.test → ' + re.escape(hello.HOST_ADDR), lines):
+    if not re.search(r'dns  upstream\.test → ' + re.escape(HOST_ADDR), lines):
         raise RuntimeError('missing fetch DNS event')
 
 
 def main():
-    image = sys.argv[1]
-    arch = sys.argv[sys.argv.index('--arch') + 1]
-    netns.reexec_in_netns()
-    netns.setup_tap('tap0', hello.HOST_ADDR + '/24')
+    args = hello_lab.arguments(__doc__).parse_args()
+    lab = hello_lab.Lab(ntp=False)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix='vtr-events-qemu-') as tmp:
-        out = qemu_run.output_file()
-        dns = resolver(hello.HOST_ADDR)
+    out = lab.console(args.keep_console)
+    dns = resolver(HOST_ADDR)
+    upstream = Upstream(dual=True)
+    guest = subprocess.Popen(hello_lab.boot_command(args.image, args.arch, lab.tmp, cpu=args.cpu),
+                             stdout=out, stderr=subprocess.STDOUT)
+    try:
+        leased = wait_for(out, guest, r'^address (192\.168\.100\.\d+) at ', started + 45, 'lease')
+        address = leased.group(1)
+        wait_for(out, guest, r'ready: serving HTTP on http://', started + 50, 'HTTP listener')
+        absent = hello_lab.missing_texts(args.expect, plain(out))
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
+        exercise(address, upstream, out, guest)
+        upstream.stop()
+        upstream = None
+        if hello.get(address, '/fetch')[0] != 502:
+            raise RuntimeError('refused upstream did not yield 502')
         upstream = Upstream(dual=True)
-        guest = subprocess.Popen(hello.boot_command(image, arch, tmp), stdout=out,
-                                 stderr=subprocess.STDOUT)
-        try:
-            leased = wait_for(out, guest, r'^address (192\.168\.100\.\d+) at ',
-                              started + 45, 'lease')
-            address = leased.group(1)
-            wait_for(out, guest, r'ready: serving HTTP on http://', started + 50, 'HTTP listener')
-            exercise(address, upstream, out, guest)
+        fetch(address, upstream)
+        if not re.search(r'query\[A\] upstream\.test from ' + re.escape(address),
+                         dns.read_log()):
+            raise RuntimeError('lease-selected DNS did not receive the fetch query')
+        dns.stop()
+        dns = resolver('')  # dnsmasq's local NXDOMAIN answer.
+        before = len(upstream.peers)
+        if hello.get(address, '/fetch')[0] != 502 or len(upstream.peers) != before:
+            raise RuntimeError('resolver failure did not yield 502 without HTTP')
+        dns.stop()
+        dns = resolver(HOST_ADDR)
+        fetch(address, upstream)
+        wait_for(out, guest, r'(?:GET /fetch HTTP/1.1 200[\s\S]*?){4}',
+                 time.monotonic() + 5, 'four completed successful fetch logs')
+        lines = plain(out)
+        for status, count in ((200, 4), (502, 2)):
+            if len(re.findall(r'GET /fetch HTTP/1.1 %d ' % status, lines)) != count:
+                raise RuntimeError('fetch status %d not logged exactly %d times' %
+                                   (status, count))
+    except Exception:
+        print(plain(out)[-5000:])
+        raise
+    finally:
+        guest.kill()
+        guest.wait()
+        if upstream:
             upstream.stop()
-            upstream = None
-            if hello.get(address, '/fetch')[0] != 502:
-                raise RuntimeError('refused upstream did not yield 502')
-            upstream = Upstream(dual=True)
-            fetch(address, upstream)
-            if not re.search(r'query\[A\] upstream\.test from ' + re.escape(address),
-                             dns.read_log()):
-                raise RuntimeError('lease-selected DNS did not receive the fetch query')
-            dns.stop()
-            dns = resolver('')  # dnsmasq's local NXDOMAIN answer.
-            before = len(upstream.peers)
-            if hello.get(address, '/fetch')[0] != 502 or len(upstream.peers) != before:
-                raise RuntimeError('resolver failure did not yield 502 without HTTP')
-            dns.stop()
-            dns = resolver(hello.HOST_ADDR)
-            fetch(address, upstream)
-            wait_for(out, guest, r'(?:GET /fetch HTTP/1.1 200[\s\S]*?){4}',
-                     time.monotonic() + 5, 'four completed successful fetch logs')
-            lines = plain(out)
-            for status, count in ((200, 4), (502, 2)):
-                if len(re.findall(r'GET /fetch HTTP/1.1 %d ' % status, lines)) != count:
-                    raise RuntimeError('fetch status %d not logged exactly %d times' %
-                                       (status, count))
-        except Exception:
-            print(plain(out)[-5000:])
-            raise
-        finally:
-            guest.kill()
-            guest.wait()
-            if upstream:
-                upstream.stop()
-            dns.stop()
-            out.close()
-    print('events_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
+        dns.stop()
+        out.close()
+    lab.done()
+    print('events_qemu ok: %s, %.1f s' % (args.arch, time.monotonic() - started))
 
 
 if __name__ == '__main__':
