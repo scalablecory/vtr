@@ -1,6 +1,6 @@
 # 0218: Raw flash: what a flash device promises
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13f
 - Governs: `libraries/storage/flash/`, `libraries/storage/spi-nor/`, `hal/sifive/`

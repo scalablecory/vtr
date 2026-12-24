@@ -1,7 +1,8 @@
 # 0202: NetVSC: Hyper-V's network adapter as a packet device, and how far RNDIS is followed
 
-- Status: proposed (its deviations from [MS-RNDIS] are accepted by the PC's lead, whom the
-  owner told to decide; "what is followed", below, says how)
+- Status: auto-accepted (its deviations from [MS-RNDIS] are accepted by the PC's lead,
+  whom the owner told to decide; "what is followed", below, says how; implemented before
+  the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `examples/web-app/`, `hal/hyperv/`, `platforms/web-host/`

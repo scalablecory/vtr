@@ -89,7 +89,7 @@ under the delegation; each item's history is in the 13b file):
       - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
 - [x] DWC2 split transactions, control, bulk and interrupt: a full- or low-speed device
       behind a high-speed hub. An option of the driver, `dwc2::host<dwc2::splits<Bus>,
-      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, proposed), `dwc2_split_test`.
+      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, auto-accepted), `dwc2_split_test`.
       - [ ] Only the register model has run them: QEMU's DWC2 ignores HCSPLT and its hub is
             full speed. To verify on hardware (phase 15, a Pi 3B): a keyboard and a
             full-speed network adapter behind the LAN9514's hub; which halt reasons the
