@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The register models are public, for a program's own tests: the headers of
+  `vtr/bcm2835/testing/`, in namespace `vtr::bcm2835::testing`.
 - Fixed: a second `dma_channel::init` reset the channel under a running transfer, and
   mapped the control blocks again without ending the first mapping. It is `in_use` during a
   transfer, and maps them once. Control blocks the engine cannot reach no longer stay

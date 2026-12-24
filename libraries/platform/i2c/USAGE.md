@@ -28,8 +28,7 @@ vtr::task<void> show_room(const char* room, i2c::device auto& sensor, vtr::lease
   buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds
   const auto done = co_await sensor.transfer(std::move(buffer), i2c::message::write_read(1, 2));
   if (!done.status) {
-    const bool missing = done.status.error() == i2c::error::nack_address;
-    std::printf("%s: %s\n", room, missing ? "no answer" : "the bus failed");
+    std::printf("%s: %s\n", room, describe(done.status.error()));
     co_return;
   }
   const auto bytes = done.buffer.bytes();
@@ -85,7 +84,7 @@ int main() {
 ```text
 asked; free to do something else
 kitchen: 21.50 C
-cellar: no answer
+cellar: nobody answers at this address: check the wiring and the address pins
 freezer: -18.25 C
 267 us on the bus
 ```
@@ -253,7 +252,8 @@ that Linux gives a program (`/dev/i2c-1`).
 ## When it goes wrong
 
 `transfer` does not throw. `done.status` holds an `i2c::error`, and `done.transferred`
-says how many bytes had moved, at least:
+says how many bytes had moved, at least. `describe` has a text for each error to show, and
+they mean:
 
 - `nack_address`: nothing at this address, or a chip that is busy.
 - `nack_data`: the chip refused a byte. It has taken those before it.
@@ -350,10 +350,10 @@ std::printf("gave up after %lld ms\n",
 start number 1
 start number 2
 start number 3
-a line is held low
-the chip holds the clock
+a line of the bus stays low: look for a short, a missing pull-up or a stuck device
+a device held the clock line low for too long
 the number was not kept
-no answer
+nobody answers at this address: check the wiring and the address pins
 gave up after 11 ms
 ```
 
@@ -389,6 +389,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: a result
   can leave a task only through a task that stores it. Wanted:
   `bus.run(count_start(memory))`.
-- `std::puts("a line is held low");` breaks 2: the errors have names in the source and no
-  text. Wanted: `describe(number.error())`.
 - Held by the release check: `vtr/i2c/i2c.hpp device_config`.

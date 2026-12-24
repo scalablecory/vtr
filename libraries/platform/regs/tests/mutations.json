@@ -61,5 +61,6 @@
   "to": "requires(true)\n  value<R> read()",
   "test": "regs_refused_2",
   "why": "a read of a write-only register does not compile"
- }
+ },
+ {"file": "libraries/platform/regs/include/vtr/regs/sim.hpp", "from": "\"there is no register at this offset\"", "to": "\"no error\"", "test": "regs_test", "filter": "each kind of fault", "why": "two values have the same text"}
 ]

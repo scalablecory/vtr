@@ -46,6 +46,28 @@ enum class error : std::uint8_t {
   fault,            // any other controller failure (a register reading all ones)
   conversion,       // the converter flagged the conversion as failed
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "there is no such input, or the request is not a valid one";
+  case error::unsupported:
+    return "the converter cannot measure at this rate";
+  case error::in_use:
+    return "another part of the program has this input";
+  case error::no_buffer_space:
+    return "too many requests wait for this converter";
+  case error::timeout:
+    return "the converter does not answer";
+  case error::fault:
+    return "samples were lost, or the converter's controller failed";
+  case error::conversion:
+    return "the converter says that a measurement failed";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using result = std::expected<T, error>;

@@ -2,11 +2,11 @@
 // clocks come up from the 12 MHz TCXO on XIN, then move to the 10 MHz OCXO through the
 // board's XIN mux (GPIO 28, XIN_SEL). On the board the buses are regs::mmio_bus at the
 // blocks' addresses (rp2350::base) and the mux is a GPIO write.
-#include "../tests/clocks_model.hpp"
 #include <cstdio>
 #include <vtr/rp2350/clocks.hpp>
+#include <vtr/rp2350/testing/clocks_model.hpp>
 
-namespace m = vtr::rp2350::model;
+namespace m = vtr::rp2350::testing;
 using namespace vtr::rp2350;
 
 int main() {

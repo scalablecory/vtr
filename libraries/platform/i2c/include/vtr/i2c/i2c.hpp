@@ -69,6 +69,36 @@ enum class error : std::uint8_t {
   clock_stretch_timeout, // a target held SCL low past the controller's bound
   bus_stuck,             // a line held low that recovery did not free
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "the request is not a valid one: nothing was sent";
+  case error::unsupported:
+    return "this controller cannot do that: check the clock rate and the kind of address";
+  case error::in_use:
+    return "another part of the program has this address";
+  case error::no_buffer_space:
+    return "too many requests wait for this controller";
+  case error::timeout:
+    return "the controller did not finish in time";
+  case error::fault:
+    return "the bus controller failed";
+  case error::nack_address:
+    return "nobody answers at this address: check the wiring and the address pins";
+  case error::nack_data:
+    return "the device refused a byte that was written to it";
+  case error::arbitration_lost:
+    return "another controller took the bus";
+  case error::clock_stretch_timeout:
+    return "a device held the clock line low for too long";
+  case error::bus_stuck:
+    return "a line of the bus stays low: look for a short, a missing pull-up or a stuck device";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using result = std::expected<T, error>;

@@ -98,7 +98,7 @@ qemu_virt
   cpus     1 x arm,cortex-a76
   console  arm,pl011 at 0x9000000
 README.md
-  device tree: bad magic
+  this is not a device tree
 ```
 
 Try your own: Linux on a Raspberry Pi keeps the tree that it booted with in
@@ -335,15 +335,15 @@ struct tally {
 <!-- output: examples/devicetree_damaged.out -->
 ```text
 cut short: 0 read
-  3091 refused, device tree: shorter than its header or its totalsize
+  3091 refused, the device tree ends too early
 one byte wrong: 1831 read
-    35 refused, device tree: a block lies outside the blob
-     4 refused, device tree: bad magic
-   933 refused, device tree: bad structure token
-     4 refused, device tree: shorter than its header or its totalsize
-     1 refused, device tree: unbalanced nodes
-     4 refused, device tree: unsupported version
-   279 refused, device tree: unterminated name
+     4 refused, a version of the device tree format that this program cannot read
+     4 refused, the device tree ends too early
+   279 refused, the device tree is damaged: a name in it has no end
+     1 refused, the device tree is damaged: a node in it has no beginning or no end
+    35 refused, the device tree is damaged: a part of it lies outside the whole
+   933 refused, the device tree is damaged: neither a node nor a property where one must be
+     4 refused, this is not a device tree
 ```
 
 Most of the 1831 that were read have a wrong letter or number in them somewhere, and

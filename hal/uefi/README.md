@@ -39,7 +39,8 @@ Footprint gate: `m1_footprint_uefi`
   so a map that outgrows the room is an error. At most 8 attempts.
 - `include/vtr/uefi/memory_map.hpp`: `validate` (well-formed descriptors, the end of RAM,
   conventional totals) and `select_conventional<N>` (the largest N conventional regions
-  above a floor, largest first, with a count of those left out).
+  above a floor, largest first, with a count of those left out); `describe` says in words
+  what `validate` refused, as those of `gop.hpp` and `rtc.hpp` do for their reasons.
 - `include/vtr/uefi/console.hpp`: `firmware_console`, ConOut as a `machine::console`,
   until ExitBootServices.
 - `include/vtr/uefi/gop.hpp`: the GOP structures; `read_mode` (one mode into a

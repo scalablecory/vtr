@@ -32,7 +32,7 @@ vtr::task<void> show_knob(spi::device auto& converter, unsigned input, vtr::leas
   bytes[2] = std::byte{0};
   const auto done = co_await converter.transfer(std::move(buffer), spi::message::exchange(3));
   if (!done.status) {
-    std::puts("the bus failed");
+    std::puts(describe(done.status.error()));
     co_return;
   }
   const auto answer = done.buffer.bytes();
@@ -218,7 +218,7 @@ for the buses that Linux gives a program (`/dev/spidev0.0`).
 
 `transfer` does not throw. `done.status` holds an `spi::error`, and `done.transferred`
 says how many bytes had moved, at least. They went out: after a failed write the chip may
-have changed.
+have changed. `describe` has a text for each error to show, and they mean:
 
 - `timeout`: the transfer did not end in time. With more than 64 bytes on the Pi, it can
   also be your loop that came too late.
@@ -274,10 +274,10 @@ std::printf("after %lld ms\n", static_cast<long long>((bus.now() - before).ns / 
 <!-- output: examples/spi_who.out -->
 ```text
 maker ef, kind 40, size 20
-the bus failed
+the bus controller failed
 nobody there
 nobody there
-the controller does not finish
+the controller did not finish in time
 after 100 ms
 ```
 
@@ -306,9 +306,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: a result
   can leave a task only through a task that stores it. Wanted:
   `bus.run(who_is_there(chip))`.
-- `std::puts(found.error() == spi::error::timeout ? "the controller does not finish"`
-  breaks 2: the errors have names in the source and no text. Wanted:
-  `describe(found.error())`.
 - "a chip select held across transactions" breaks 4: a display that wants a command and
   then a picture larger than one buffer cannot have it. Wanted: `chip.hold()`, a chip
   select that a scope keeps on.

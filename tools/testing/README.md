@@ -17,6 +17,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   the zero limit) is not run either.
 - `include/vtr/testing/reserved_addresses.hpp`, `src/reserved_addresses.cpp`: addresses
   with no memory behind them, for spans too large to allocate (`buffer_test`, `tcp_test`).
+- `include/vtr/testing/error_texts.hpp`: `error_text_fault(first, last)`, what is wrong with
+  the texts that `describe` gives an error enumeration's values (tested by
+  `testing_error_texts_test`).
 - `include/vtr/testing/own_stack.hpp`: `own_stack`, a stack a call runs on that is searched
   afterwards for copies of a secret (Linux without a sanitizer; tested by
   `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).

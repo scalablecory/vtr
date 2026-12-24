@@ -81,13 +81,13 @@ Claude's reading, the protocol both leads follow:
   interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
   `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
   readers found.
-- **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
-  enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
-  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
-  `acpi`, `regs`, `devicetree` and `machine`, `libraries/time/nmea` and `timebase`, `hal/ti`
-  and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
-  and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
-  `virtio` follow when the work on them has landed.
+- **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
+  `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
+  `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
+  reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
+  `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
+  `platforms/rp2350-gpsdo-hat`. Also a `describe(error)` for the enumerations that have none
+  in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
 - **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
   `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
   another operation first); then what a volume of `fat` or `exfat` says after a failed flush

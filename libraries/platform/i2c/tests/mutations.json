@@ -68,5 +68,6 @@
   "to": "cfg.max_hz",
   "test": "i2c_test",
   "why": "a 10-bit address on a controller without 10-bit addressing is unsupported"
- }
+ },
+ {"file": "libraries/platform/i2c/include/vtr/i2c/i2c.hpp", "from": "\"the controller did not finish in time\"", "to": "\"canceled\"", "test": "i2c_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

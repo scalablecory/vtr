@@ -1,8 +1,8 @@
 start number 1
 start number 2
 start number 3
-a line is held low
-the chip holds the clock
+a line of the bus stays low: look for a short, a missing pull-up or a stuck device
+a device held the clock line low for too long
 the number was not kept
-no answer
+nobody answers at this address: check the wiring and the address pins
 gave up after 11 ms

@@ -19,7 +19,7 @@ and does no I/O. [USAGE.md](USAGE.md) shows it in use.
   written. A PCM sample outside -1 to 1 is refused, or limited with `clipping::hard`.
 
 API: `vtr/audio_sample/convert.hpp` (`format`, `bytes_per_sample`, `decode`, `encode`,
-`clipping`, `error`).
+`clipping`, `error` and its text, `describe`).
 
 Examples: `examples/sample_first.cpp` (what each format costs),
 `examples/sample_louder.cpp` (a raw stream turned up), `examples/sample_fade.cpp` (dither,

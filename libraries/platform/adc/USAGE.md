@@ -143,7 +143,8 @@ capture and a pause allocate nothing.
 ## When it goes wrong
 
 Nothing here throws. `read()` returns an `adc::error` instead of a number, and a capture
-has it in `status`, with the samples that came before in its buffer:
+has it in `status`, with the samples that came before in its buffer. `describe` has a text
+for each to show, and they mean:
 
 - `timeout`: no reading came in time. The converter is not running.
 - `conversion`: the converter says that this reading is bad.
@@ -202,9 +203,9 @@ run();
 <!-- output: examples/adc_average.out -->
 ```text
 once 1299 mV, on average 1199 mV
-samples were lost, or the controller failed
+samples were lost, or the converter's controller failed
 the converter does not answer
-the converter says that a conversion failed
+the converter says that a measurement failed
 ```
 
 The mean is 1 mV below 1.2 V because the program drops the rest of the division: it is
@@ -285,5 +286,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   writes the loop that drives the converter. Wanted: `converter.run_until_idle()`.
 - `struct in_step {` breaks 4: a simulated device in the executor's loop needs an adapter,
   and a loop without it hangs. Wanted: `exec::run(time, task, world, converter)` works.
-- `const char* say(adc::error why) {` breaks 2: the errors have names in the source and no
-  text. Wanted: `describe(why)`.

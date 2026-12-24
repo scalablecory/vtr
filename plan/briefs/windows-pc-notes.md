@@ -31,6 +31,12 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **Errors say what happened:** `describe(error)`, `const char*`, beside the error
+  enumerations of 15 small libraries, `uefi` and `devicetree` (12m's shared item has the
+  form). `acpi::tables::init` returns `std::expected<void, error>` now. In the images:
+  hello_web +16 `.text` and +192 `.rodata` on kvm-x86_64, 0 and +376 on qemu-aarch64. The
+  README's and the showcase's sizes are left to you: `hello_web.efi` measured 1,695,744
+  bytes on this branch, less than before, by 6 KB in mDNS that this branch did not touch.
 - **`block::memory_device` is as unkind as a disk now:** a failed flush loses some of what it
   covered, a flush covers only completed writes, and a power cut can tear a write in flight.
   A test of yours that repeats a failed flush may fail for a good reason;

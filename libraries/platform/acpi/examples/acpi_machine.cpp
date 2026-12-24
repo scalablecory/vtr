@@ -35,8 +35,9 @@ int main(int argc, char** argv) {
   }
 
   acpi::tables pc;
-  if (memory.empty() || !pc.init(memory.front().address, look)) {
-    std::println("no ACPI tables here");
+  const auto found = pc.init(memory.empty() ? 0 : memory.front().address, look);
+  if (!found) {
+    std::println("{}", describe(found.error()));
     return 1;
   }
 

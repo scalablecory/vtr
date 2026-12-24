@@ -14,4 +14,4 @@ qemu_virt
   cpus     1 x arm,cortex-a76
   console  arm,pl011 at 0x9000000
 README.md
-  device tree: bad magic
+  this is not a device tree

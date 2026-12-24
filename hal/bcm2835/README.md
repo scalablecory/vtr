@@ -69,8 +69,21 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `detail/gpio_impl.hpp`, `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`,
   `detail/pwm_impl.hpp`, `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of
   those headers' functions.
-- `include/vtr/bcm2835/testing/sdhost_model.hpp`: the SDHOST register model with a simulated
-  card, for this library's tests and for a board's twin.
+- `include/vtr/bcm2835/testing/`: the register models, for this library's tests, for a
+  program's own and for a board's twin:
+  - `testing/models.hpp`: the interrupt controllers, system timer, mini UART, mailbox, RNG
+    and power manager (bodies in `testing/detail/models_impl.hpp`).
+  - `testing/firmware_model.hpp`: the VideoCore firmware behind the mailbox's model.
+  - `testing/clock_models.hpp`: the clock manager and the temperature sensor.
+  - `testing/gpio_model.hpp`, `testing/pwm_model.hpp`, `testing/pcm_model.hpp`,
+    `testing/bsc_model.hpp`, `testing/spi0_model.hpp`, `testing/aux_spi_model.hpp`: a block
+    each, with its wires.
+  - `testing/dma_model.hpp`, `testing/coherence_model.hpp`: the DMA engine, and memory
+    behind a cache that does not see it.
+  - `testing/sdhost_model.hpp`: SDHOST with a simulated card.
+  - `testing/routed_bus.hpp`: one bus type for a driver that spans two blocks.
+  - `testing/bus_drive.hpp`: runs a task over a driver and its model in virtual time; a
+    program that includes it links `coro`.
 - `error.hpp`: the codes the drivers throw, with their descriptions.
 - `intc.hpp`: the BCM2835 interrupt controller and the BCM2836 per-core local one.
 - `system_timer.hpp`: the 1 MHz system timer and its four compare channels.

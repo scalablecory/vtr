@@ -1,14 +1,14 @@
-// The 64-bit timer and the GPIO driver against their register models (tests/models.hpp).
-#include "gpio_bus.hpp"
-#include "models.hpp"
+// The 64-bit timer and the GPIO driver against their register models (testing/models.hpp).
 #include <vtr/rp2350/gpio.hpp>
 #include <vtr/rp2350/i2c.hpp>
+#include <vtr/rp2350/testing/gpio_bus.hpp>
+#include <vtr/rp2350/testing/models.hpp>
 #include <vtr/rp2350/timer.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
-using model::gpio_model;
-using model::timer_model;
+using testing::gpio_model;
+using testing::timer_model;
 
 namespace {
 using tbus = timer_model::sp::bus_type;
@@ -145,9 +145,9 @@ TEST_CASE("rp2350 timer: the tick generator refuses cycles outside 1 to 511") {
 // --- GPIO ----------------------------------------------------------------------------------
 
 namespace {
-using model::faults;
-using model::gbus;
-gpio<gbus> make(gpio_model& m) { return model::make_gpio(m); }
+using testing::faults;
+using testing::gbus;
+gpio<gbus> make(gpio_model& m) { return testing::make_gpio(m); }
 } // namespace
 
 TEST_CASE("rp2350 gpio: a pin at reset is isolated with its pull-down; configure releases it") {

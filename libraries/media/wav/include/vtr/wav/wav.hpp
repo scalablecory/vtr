@@ -22,29 +22,10 @@
 #include <span>
 #include <vtr/audio_sample/convert.hpp>
 #include <vtr/core/endian.hpp>
+#include <vtr/wav/error.hpp> // IWYU pragma: export
 
 namespace vtr::wav {
 using audio_sample::format;
-// `signature`: not RIFF....WAVE; `truncated`: the input ended inside the header, or
-// too little RIFF remains for a chunk header; `chunk_bounds`: a chunk (or the RIFF
-// size) beyond its container; `missing_format`: data before `fmt `;
-// `duplicate_format`: a second `fmt `; `unsupported`: a valid format this library does
-// not read; `malformed_format`: an inconsistent or out-of-range format;
-// `malformed_data`: data not whole frames, a second data chunk, or a call out of
-// order; `size_overflow`: a header the 32-bit RIFF sizes cannot express;
-// `short_output`: the header buffer is too small.
-enum class error {
-  signature,
-  truncated,
-  chunk_bounds,
-  missing_format,
-  duplicate_format,
-  unsupported,
-  malformed_format,
-  malformed_data,
-  size_overflow,
-  short_output
-};
 // A stream's sample format: encoding, channel count, frames per second and the
 // speaker mask (one bit per channel when given).
 struct description {

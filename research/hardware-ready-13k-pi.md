@@ -434,7 +434,7 @@ check for the shared lines (DMA 7+8, 9+10, EMMC+EMMC2: a handler polls both sour
   access the PCIe interface" (4.6).
 - **QEMU** models channels 11 to 14 with the legacy layout (`BCM2835_DMA_NCHANS 16`, one
   register decoder for all) and does not wire their interrupts to the GIC: a DMA4 driver
-  cannot run on `raspi4b`. Model only: extend 13f's `hal/bcm2835/tests/dma_model.hpp`
+  cannot run on `raspi4b`. Model only: extend 13f's `vtr/bcm2835/testing/dma_model.hpp`
   with a DMA4 channel (the CS, CB, DEBUG semantics above; 40-bit addresses; errors from
   injected bus faults; HALT and ABORT draining outstanding writes).
 - **To verify on hardware:** the SRCI high-bit width; the CB address shift (an address
@@ -623,7 +623,7 @@ training after PERST# release taking a set time (or never: the "no card" case); 
 downstream access with the link down faulting (the model records an abort, which the
 test asserts never happens); MSI writes from a simulated endpoint matched against
 MSI_BAR_CONFIG and DATA_CONFIG, setting STATUS and raising the line; both MSI layouts.
-The mailbox model (`hal/bcm2835/tests/firmware_model.hpp`) gains NOTIFY_XHCI_RESET:
+The mailbox model (`vtr/bcm2835/testing/firmware_model.hpp`) gains NOTIFY_XHCI_RESET:
 answered with the response bit, and a hook that makes the simulated xHCI behind the
 model's bridge come alive only after it. QEMU's property channel answers any unknown tag,
 this one included, with the response bit set and no data

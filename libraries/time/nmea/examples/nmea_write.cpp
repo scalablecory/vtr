@@ -30,6 +30,8 @@ int main() {
     w.field("545.4").field("M").field("46.9").field("M").field("").field("");
     if (const auto sent = w.finish())
       framer.feed_all(*sent, show); // show: what your program does with a sentence
+    else
+      std::puts(describe(sent.error()));
   }
   // guide: end
 }

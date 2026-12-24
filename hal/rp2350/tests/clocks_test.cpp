@@ -1,14 +1,14 @@
-// The clock driver against the clock-tree model (tests/clocks_model.hpp): the bring-up
+// The clock driver against the clock-tree model (testing/clocks_model.hpp): the bring-up
 // from the boot ROM's state, the XIN switch between the 12 MHz TCXO and the 10 MHz OCXO
 // in both directions, and each failure (no clock on XIN, a PLL that never locks, a mux
 // that never switches, a plan outside the limits). Every test checks that the model saw
 // no glitch and no register fault.
-#include "clocks_model.hpp"
 #include <vtr/rp2350/clocks.hpp>
+#include <vtr/rp2350/testing/clocks_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
-using model::clocks_model;
+using testing::clocks_model;
 
 namespace {
 using bus = clocks_model::sp::bus_type;

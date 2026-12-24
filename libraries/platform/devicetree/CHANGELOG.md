@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(error)` returns a `const char*`, as every library's does, in place of a
+  `string_view`; its texts are for the person who runs the program, and "device tree: " no
+  longer stands in front of them. `error` and `describe` are in `error.hpp`, which
+  `devicetree.hpp` includes.
 - `USAGE.md`, the usage guide, with four examples; they replace the one on a made-up tree.
   The README has the common sections, names the hazards "reserved memory is only listed",
   "a sound tree can hold wrong numbers" and "`dma_address` answers for one byte", and says

@@ -288,7 +288,7 @@ extern "C" std::uint64_t efi_main(void* image, vtr::uefi::system_table* st) {
   const auto parsed = vtr::devicetree::blob::parse({dtb, total <= (16u << 20) ? total : 0u});
   if (!parsed) {
     detail::firmware_say(st, "vtr: ");
-    detail::firmware_say(st, vtr::devicetree::describe(parsed.error()).data());
+    detail::firmware_say(st, vtr::devicetree::describe(parsed.error()));
     detail::firmware_say(st, "\r\n");
     return uefi::invalid_parameter;
   }
