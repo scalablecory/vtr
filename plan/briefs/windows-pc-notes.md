@@ -102,7 +102,11 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
-None waiting: you have filed those up to 12l's machinery and `tools` batch 11.
+- `showcases/hello-web.md` gives the image as 1,687,040 bytes, the root README as 1,682,944,
+  which is what `readme_image.py measure --check` found on 2026-12-24 on a branch from
+  21327dcd7. The page wants measuring again (`tools/readme_image.py measure --build`), best
+  after `coro-gheap` and `pool-release` are in `hyperv`: they add about 100 and 1,500 bytes
+  of code, and the second makes the file 2,048 bytes larger.
 
 ## Known gaps
 
