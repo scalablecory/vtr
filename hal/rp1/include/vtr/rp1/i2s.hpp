@@ -72,7 +72,8 @@ public:
   i2s_block& operator=(const i2s_block&) = delete;
 
   // invalid_argument for a block that is not I²S; unsupported while clk_i2s is unknown;
-  // then the controller's start (designware::i2s_controller::start).
+  // then the controller's start (designware::i2s_controller::start). A clock that became
+  // unknown touches nothing: an open port goes on, and open() is refused until it is known.
   [[nodiscard]] i2s::result<void> start() noexcept {
     if (!is_i2s(p_.id()))
       return std::unexpected(i2s::error::invalid_argument);

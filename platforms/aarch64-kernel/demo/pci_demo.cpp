@@ -137,7 +137,7 @@ constexpr std::uint32_t lsc = 1u << 2, other = 1u << 24;
 } // namespace nic_reg
 
 struct waiter {
-  exec::interrupt_source& irq;
+  platform::interrupt_source& irq;
   platform::clock clock{};
   platform::idle_source idle{};
   // Whether sink line `line` was raised within 2 s.
@@ -187,14 +187,14 @@ bool nic_interrupts(cfg& c, std::size_t i, waiter& w) {
   // INTx: INTA of 01:00.0 swizzled to its root port's slot, then the interrupt-map.
   const auto route = topo.intx(i);
   constexpr unsigned intx_line = 1, msi_line = 2, msix_line = 3;
-  const bool bound = route && platform::pci_bind_intx(*route, intx_line);
+  const bool bound = route && platform::pci_bind_intx(w.irq, *route, intx_line);
   reg(nic_reg::imc) = ~0u;
   clear_causes();
   reg(nic_reg::ims) = nic_reg::lsc;
   reg(nic_reg::ics) = nic_reg::lsc;
   const bool intx = bound && w.wait(intx_line);
-  clear_causes(); // deasserts INTA
-  platform::rearm_irq(intx_line);
+  clear_causes();                 // deasserts INTA
+  platform::rearm_irq(intx_line); // this waiter is no co_await, which would do it
   platform::print("pci irq: INTx pin %c at 00:%02x.0: %s\n", route ? 'A' + route->pin - 1 : '?',
                   route ? route->root.device : 0, intx ? "raised" : "not raised");
   ok &= intx;
@@ -330,7 +330,7 @@ int vtr::platform::app_main() noexcept {
 
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   waiter w{irq};

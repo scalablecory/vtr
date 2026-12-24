@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Breaking: `plic::setup` takes the program's `plic::interrupt_source`, new, whose `wait`
+  completes the claim of its line (decision 0237), and panics when that is not the
+  interrupt sink. A driver no longer calls `plic::enable_line` before it waits.
+  `set_interrupt_sink` takes any `exec::interrupt_sink`.
 - A usage guide (`USAGE.md`), whose example, a recursion that is too deep, is booted on
   QEMU, in place of the example that wrote to a simulated UART.
 - `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and

@@ -46,10 +46,12 @@ struct output_options {
   write_function write = nullptr;
 };
 
-// See the top of this file. One at a time per process: a panic knows only one.
+// See the top of this file. One at a time per process: a panic knows only one, and the end of
+// one takes the console's escape sequences from another. To replace one, end it first.
 class console_out {
 public:
-  // Throws: out_of_space or io_failure when Windows refuses the thread or its event;
+  // Throws: state_conflict (exists) while another lives; invalid_argument for a ring under
+  // 1 KiB; out_of_space or io_failure when Windows refuses the thread or its event;
   // std::bad_alloc for the ring.
   explicit console_out(const output_options& options = {});
   console_out(console_out&& other) noexcept : state_(std::exchange(other.state_, nullptr)) {}

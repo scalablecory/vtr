@@ -313,6 +313,12 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
+  # A level-sensitive SPI whose handler masks it, opened by each wait on aarch64's own source.
+  vtr_kernel_image(NAME kernel_level_spi_demo SOURCES demo/level_spi_demo.cpp
+    DEPS aarch64-kernel arm executor)
+  vtr_qemu_test(NAME kernel_level_spi_virt_qemu IMAGE kernel_level_spi_demo TIMEOUT 60
+    ARGS ${virt} EXPECT "level spi demo: 4 of 4 alarms, [0-9]+ interrupts")
+
   # The board code of the usage guides of devicetree, pci, regs, xhci, arm and aarch64, booted:
   # their example files themselves, on virt. The test types what arm's barcode scanner sends: a
   # code with a wrong digit, then two good ones, three times: once the till says through its open

@@ -2,7 +2,7 @@
 // interrupt and clock taken from the device tree:
 // - the system timer's channel 1 matches five times; each match is a GPU interrupt
 //   through the BCM2835 controller and the BCM2836 local controller's GPU line, handed to
-//   a waiting task on sink line 2 and rearmed after the driver acknowledged it;
+//   a waiting task on sink line 2, whose next wait opens it again;
 // - the generic timer wakes the idle wait through the local controller's CNTV line;
 // - the RNG is the platform entropy source (the A53 has no FEAT_RNG);
 // - VTR_DEMO_MINI_UART: writes through the mini UART (QEMU's second serial port);
@@ -21,7 +21,8 @@ using bus = regs::mmio_bus<>;
 constexpr unsigned timer_line = 2, timer_channel = 1;
 int matches = 0;
 
-task<void> system_timer_task(exec::interrupt_source& irq, bcm2835::system_timer<bus>& st, int n) {
+task<void> system_timer_task(platform::interrupt_source& irq, bcm2835::system_timer<bus>& st,
+                             int n) {
   using compare = bcm2835::system_timer<bus>::compare;
   for (int i = 0; i < n; ++i) {
     const compare c = st.arm_after(timer_channel, 20'000); // 20 ms
@@ -34,8 +35,7 @@ task<void> system_timer_task(exec::interrupt_source& irq, bcm2835::system_timer<
     auto r = co_await irq.wait(timer_line);
     if (r && st.matched(timer_channel))
       ++matches;
-    st.clear(timer_channel);         // the device first,
-    platform::rearm_irq(timer_line); // then the line (level-triggered)
+    st.clear(timer_channel); // before the next wait, which opens the line (level-triggered)
   }
   platform::print("system timer: %d of %d matches by interrupt\n", matches, n);
 }
@@ -45,7 +45,8 @@ task<void> sleeper(exec::executor& ex, int n) {
     co_await ex.sleep_for(time::milliseconds(30));
 }
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq, bcm2835::system_timer<bus>& st) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq,
+               bcm2835::system_timer<bus>& st) {
   exec::task_scope s(ex);
   s.spawn(system_timer_task(irq, st, 5));
   s.spawn(sleeper(ex, 4));
@@ -119,10 +120,10 @@ int vtr::platform::app_main() noexcept {
   bcm2835::system_timer<bus> st(bus(streg->address));
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, timer_line)) {
+  if (!platform::bind_irq(irq, *spec, timer_line)) {
     platform::print("system timer interrupt <%u %u> cannot be bound\n", spec->cells[0],
                     spec->cells[1]);
     return 1;

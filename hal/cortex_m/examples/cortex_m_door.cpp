@@ -2,7 +2,6 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/time/time.hpp>
 
@@ -10,7 +9,7 @@ namespace cm = vtr::cortex_m;
 
 constexpr unsigned door_line = 3; // the interrupt that the switch's pin raises
 
-vtr::task<void> alarm(vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> alarm(cm::interrupt_source& interrupts) {
   for (int opened = 1; opened <= 3; ++opened) {
     co_await interrupts.wait(door_line);
     cm::print("door: opened %d\n", opened);
@@ -25,7 +24,7 @@ vtr::task<void> people(vtr::exec::executor& executor) {
   }
 }
 
-vtr::task<void> house(vtr::exec::executor& executor, vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> house(vtr::exec::executor& executor, cm::interrupt_source& interrupts) {
   vtr::exec::task_scope tasks(executor);
   tasks.spawn(alarm(interrupts));
   tasks.spawn(people(executor));
@@ -35,7 +34,7 @@ vtr::task<void> house(vtr::exec::executor& executor, vtr::exec::interrupt_source
 void watch_door() {
   cm::timer_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  vtr::exec::interrupt_source interrupts(executor);
+  cm::interrupt_source interrupts(executor);
   cm::set_interrupt_sink(&interrupts);
   cm::idle_source idle; // WFI until the next interrupt or deadline
   vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);

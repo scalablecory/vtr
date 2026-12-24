@@ -4,7 +4,6 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/interrupt.hpp>
 #include <vtr/time/time.hpp>
 
 namespace cm = vtr::cortex_m;
@@ -25,14 +24,13 @@ bool has_litre() noexcept { return at(0x10) != 0; }
 void seen() noexcept { at(0x0c) = 1; } // now the meter lets go
 } // namespace meter
 
-vtr::task<void> count(vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> count(cm::interrupt_source& interrupts) {
   for (int litres = 0; litres < 3;) {
     co_await interrupts.wait(meter_line);
     if (meter::has_litre()) { // ask: an interrupt may come with nothing behind it
       cm::print("meter: %d\n", ++litres);
       meter::seen();
     }
-    cm::enable_line(meter_line); // the handler shut it
   }
   meter::stop();
 }
@@ -40,7 +38,7 @@ vtr::task<void> count(vtr::exec::interrupt_source& interrupts) {
 void read_meter() {
   cm::timer_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  vtr::exec::interrupt_source interrupts(executor);
+  cm::interrupt_source interrupts(executor);
   cm::set_interrupt_sink(&interrupts);
   meter::start();
   cm::idle_source idle;

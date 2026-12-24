@@ -80,15 +80,12 @@ std::optional<usb::msc::disk<host_t, exec::executor>> put_in;
 alignas(64) std::byte first_block[4096];
 #endif
 std::optional<ecm_t> nic;
-bool level = false; // INTx: rearm after each service
 bool done_ok = false;
 
-task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
+task<void> service(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(usb_line, stop);
     hc.poll();
-    if (level)
-      platform::rearm_irq(usb_line);
     if (!r)
       co_return;
   }
@@ -258,7 +255,7 @@ task<bool> hotplug(exec::executor& ex, usb::device& d) {
 #endif
 
 #ifdef VTR_XHCI_WATCH
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -269,7 +266,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
   co_await s.join();
 }
 #else
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -356,7 +353,7 @@ task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
 #endif
 
 // MSI-X (entry 0), then MSI, then INTx; the method's name, or nullptr.
-const char* bind_interrupt(cfg& c, std::size_t i) {
+const char* bind_interrupt(platform::interrupt_source& irq, cfg& c, std::size_t i) {
   const auto& n = topo[i];
   pci::device<cfg> d(c, n.addr);
   pci::msix_info x;
@@ -381,11 +378,7 @@ const char* bind_interrupt(cfg& c, std::size_t i) {
       return "MSI";
   }
   const auto route = topo.intx(i);
-  if (route && platform::pci_bind_intx(*route, usb_line)) {
-    level = true;
-    return "INTx";
-  }
-  return nullptr;
+  return route && platform::pci_bind_intx(irq, *route, usb_line) ? "INTx" : nullptr;
 }
 } // namespace
 
@@ -420,10 +413,10 @@ int vtr::platform::app_main() noexcept {
   }
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  const char* how = bind_interrupt(c, *found);
+  const char* how = bind_interrupt(irq, c, *found);
   if (auto r = hc.init(bus(phys->value), b0.size, *dma, time::clock_ref(clock)); !r) {
     print("xhci: init failed (%d)\n", static_cast<int>(r.error()));
     return 1;

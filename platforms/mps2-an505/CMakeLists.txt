@@ -42,6 +42,21 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     "two pulses on a shut line wait: ok, 4 taken" "and come as one: ok, 5 taken"
     "self_interrupt on a shut line: ok, 6 taken" "held line demo ok")
   set_property(TEST cm_held_line_qemu APPEND PROPERTY LABELS "build-target:cm_held_line_demo")
+  # What setup refuses. The image was set up at its start, so each call here is a second one;
+  # the board with too many lines is refused for those first.
+  foreach(refusal IN ITEMS "twice|8|setup is called once"
+      "lines|33|more interrupt lines than an interrupt_source has")
+    string(REPLACE "|" ";" refusal "${refusal}")
+    list(GET refusal 0 name)
+    list(GET refusal 1 lines)
+    list(GET refusal 2 says)
+    vtr_mcu_image(NAME cm_setup_${name}_demo SOURCES demo/setup_demo.cpp DEPS mps2-an505)
+    target_compile_definitions(cm_setup_${name}_demo PRIVATE VTR_DEMO_LINES=${lines})
+    vtr_qemu_test(NAME cm_setup_${name}_qemu IMAGE cm_setup_${name}_demo TIMEOUT 20
+      ARGS --expect-status 35 --forbid "setup taken" EXPECT "vtr panic: cortex-m: ${says}")
+    set_property(TEST cm_setup_${name}_qemu APPEND PROPERTY
+      LABELS "build-target:cm_setup_${name}_demo")
+  endforeach()
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME cm_overflow_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)
