@@ -65,9 +65,9 @@ over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_
 
 ## Put it on a board
 
-Only the bench changes. Here is one for an RP2350, the chip of a Raspberry Pi Pico 2. The
-first half starts the clocks and the blocks it needs; then come a delay, the pins and the
-I2C controller; the last lines are the bench's.
+What talks to the sensor stays as it is; what the bench made, the board now makes. Here it
+is for an RP2350, the chip of a Raspberry Pi Pico 2: a delay, the clocks and blocks to
+start, the pins and the I2C controller. The last lines are the first program's.
 
 <!-- example: examples/ti_board.cpp#board -->
 ```cpp
@@ -98,7 +98,7 @@ std::optional<double> board_celsius() {
           rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
     return std::nullopt;
 
-  rp::timer<registers> timer(registers(rp::base::timer0));
+  rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
   timer_delay delay{&timer};
 
@@ -124,8 +124,9 @@ The build compiles this for the chip. It has not run on one yet. For a chip that
 
 ## Read it without stopping the program
 
-`measure()` waits, 124 ms at the usual eight averages. A program with other things to do
-starts the conversion and looks in on it, for as long as it cares to.
+`measure()` waits, 124 ms at the default of eight averages (`averaging::x8`). A program
+with other things to do starts the conversion and looks in on it, for as long as it cares
+to.
 
 <!-- example: examples/ti_loop.cpp#loop -->
 ```cpp
@@ -165,17 +166,28 @@ the sensor does not start
 ```
 
 Averaging 32 conversions takes half a second and quiets the last digit, and the loop
-turned 496 times meanwhile. `tmp117` is short for `vtr::ti::tmp117`. For a reading every
-second without asking, configure `mode::continuous`.
+turned 496 times meanwhile. (On the bench, `work` moves the simulated clock on by a
+millisecond.) `tmp117` is short for `vtr::ti::tmp117`. With `mode::continuous` the sensor
+converts by itself, once a second unless `cycle` says otherwise: leave out
+`start_one_shot()` and look for `data_ready()` as here.
+
+Several sensors share one controller: give each its own `i2c_device`, with its address,
+and its own `sensor`.
 
 ## Set a voltage
 
-The DAC sits on SPI. Its header, `vtr/ti/dac8830.hpp`, knows the mode and the clock it
-takes (`dac8830` is `vtr::ti::dac8830`); `controller` is the board's, and `chip_select`
-the wire you put it on.
+The DAC sits on SPI, and its bench is made the same way: a simulated controller, and the
+model from `tests/dac8830_model.hpp`, whose `volts(reference)` is what a meter on the pin
+would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the clock it
+takes (`dac8830` is `vtr::ti::dac8830`).
 
 <!-- example: examples/ti_voltage.cpp#bus -->
 ```cpp
+vtr::serial_bus::sim::spi_controller<1> controller; // the bench: one chip select
+vtr::ti::model::dac8830_model part;
+controller.attach(0, part);
+
+// From here on, as on a board.
 vtr::serial_bus::spi_device bus(
     controller,
     {.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz});
@@ -235,8 +247,10 @@ const char* why(device_error e) {
 }
 ```
 
-`device_error` is `vtr::serial_bus::device_error`. After a refused address or a glitch,
-pause, then `probe()` and `configure()` again: a sensor that lost its power has lost its
+`device_error` is `vtr::serial_bus::device_error`. `not_ready` comes from `probe()` when
+the part does not finish starting, and from `measure()` when it does not finish a
+conversion. After either, a refused address or a glitch, wait as long as your program can
+afford, then `probe()` and `configure()` again: a sensor that lost its power has lost its
 settings too. After `wrong_id`, look at the schematic.
 
 ## Testing your program
@@ -268,6 +282,12 @@ report("bad setting:", bus, clock, {.cycle = 8});
 controller.inject(
     {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
 report("bus glitch:", bus, clock);
+
+// Settings written while the part still starts up, by a program that did not probe().
+part.power_on();
+vtr::ti::tmp117::sensor hasty(bus, clock);
+if (const auto set = hasty.configure({.cycle = 1}); !set)
+  std::printf("%-12s %s\n", "no probe():", why(set.error()));
 ```
 
 <!-- output: examples/ti_faults.out -->
@@ -282,9 +302,8 @@ bus glitch:  the bus failed: try again
 no probe():  the sensor did not keep the settings: configure it again
 ```
 
-`i2c_controller<3>` takes three parts, each at its address, all on one clock. For the DAC
-the bench is `serial_bus::sim::spi_controller` with a `vtr::ti::model::dac8830_model` from
-`tests/dac8830_model.hpp`, whose `volts(reference)` is what a meter on the pin would show.
+`report` is a few lines of the example: it probes, configures, measures and prints
+`why()`. An `i2c_controller<3>` takes three parts, each at its address, all on one clock.
 
 Time is simulated as well. A half-second conversion takes no time to test, and
 `clock.now_us()` says how long your program would have waited.
@@ -294,7 +313,7 @@ about pull-up resistors, noise or a sensor warmed by its neighbour.
 
 ## Where it stands
 
-Grade: **informed demo**.
+Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 The drivers are thorough about what a bus can do to them. They have run on models only,
 not yet on the chips, and the models are not yet yours to use.

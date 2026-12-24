@@ -90,6 +90,7 @@ const color<oklch> even{0.65f, 0.11f, hue}; // lightness, chroma, hue in degrees
 const color<oklch> strong{0.65f, 0.30f, hue};
 const unsigned even_hex = encode<b8g8r8x8>(gamut_map<srgb>(even));
 const unsigned strong_hex = encode<b8g8r8x8>(gamut_map<srgb>(strong));
+const bool fits = in_gamut(convert<srgb>(even));
 ```
 
 The lightness and chroma here are those of the hex that came out:
@@ -105,11 +106,13 @@ hue  even     light  chroma  strong   light  chroma
 330  #b576af   0.65    0.11  #e900e2   0.65    0.30
 ```
 
-At a chroma of 0.11 the six fit an sRGB screen, and none stands out. Asked for 0.30, each
-gives what the screen has: `gamut_map` holds lightness and hue nearly still and lowers the
-chroma, so the pink ends up more than twice as strong as the blue-green. `clip` cuts each
-channel off instead, which is quicker and can turn the hue. `in_gamut` tells you whether
-either is needed.
+At a chroma of 0.11 the six fit an sRGB screen. Asked for 0.30, each gives what the screen
+has: `gamut_map` holds lightness and hue nearly still and lowers the chroma, so the pink
+ends up more than twice as strong as the blue-green. `clip` cuts each channel off instead,
+which is quicker and can turn the hue.
+
+How strong a color can be depends on its lightness too. For a darker or a lighter set,
+lower the chroma until `fits` is true for each hue.
 
 A palette costs nothing you would notice, a photograph does: a conversion takes about a
 microsecond and a `gamut_map` up to twenty, on a 2.8 GHz Haswell processor
@@ -119,8 +122,9 @@ pixels of a scale for a panel with primaries of its own.
 
 ## Make a brand color readable as text
 
-WCAG asks for a contrast of 4.5 between text and its background. The ratio needs each
-color's luminance, which is the `Y` of its XYZ value.
+WCAG asks for a contrast of 4.5 between text and its background, and of 3 for large text
+and the parts of a chart. The ratio needs each color's luminance, which is the `Y` of its
+XYZ value.
 
 <!-- example: examples/color_text.cpp#contrast -->
 ```cpp
@@ -207,7 +211,7 @@ two Lab colors says whether a difference can be seen (below 1, hardly).
 
 ## Where it stands
 
-Grade: **informed demo**.
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The color science is ready to rely on: the spaces are checked against an independent
 reference. The ends of a program, where colors come in as hex and leave as hex, are not as

@@ -389,7 +389,8 @@ endfunction()
 # what the script prints is compared (a server and its client). STATUS <n>: the exit status
 # that OUTPUT's test expects, for a program that refuses its input. BOARD <processor>: a
 # board's code, compiled but never linked or run, on hosts and in the no-OS presets of that
-# CMAKE_SYSTEM_PROCESSOR; it takes no other option than SOURCES and DEPS. FOOTPRINT <component>:
+# CMAKE_SYSTEM_PROCESSOR (the test <name>_compiles makes a preset build it); it takes no
+# other option than SOURCES and DEPS. FOOTPRINT <component>:
 # registers <component>_footprint, the library's footprint gate (decision 0010, M1b item
 # 1): the example is its minimal consumer and must link nothing from libraries outside
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
@@ -422,6 +423,14 @@ function(vtr_example)
     foreach(s IN LISTS A_SOURCES)
       set_property(GLOBAL APPEND PROPERTY VTR_BOARD_EXAMPLES ${CMAKE_CURRENT_SOURCE_DIR}/${s})
     endforeach()
+    # The gate and most presets build only what a test names; this one fails when the
+    # object files are not there.
+    if(VTR_BUILD_TESTS)
+      add_test(NAME ${A_NAME}_compiles
+        COMMAND ${CMAKE_COMMAND} -E md5sum $<TARGET_OBJECTS:${A_NAME}> COMMAND_EXPAND_LISTS)
+      set_tests_properties(${A_NAME}_compiles PROPERTIES LABELS example TIMEOUT 60)
+      _vtr_build_target(${A_NAME}_compiles ${A_NAME})
+    endif()
     return()
   endif()
   if(VTR_FREESTANDING)

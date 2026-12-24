@@ -19,10 +19,11 @@ int main() {
     const color<oklch> strong{0.65f, 0.30f, hue};
     const unsigned even_hex = encode<b8g8r8x8>(gamut_map<srgb>(even));
     const unsigned strong_hex = encode<b8g8r8x8>(gamut_map<srgb>(strong));
+    const bool fits = in_gamut(convert<srgb>(even));
     // guide: end
     std::printf("%3.0f", double{hue});
     show(even_hex);
     show(strong_hex);
-    std::puts(in_gamut(convert<srgb>(even)) ? "" : "  even does not fit");
+    std::puts(fits ? "" : "  even does not fit");
   }
 }

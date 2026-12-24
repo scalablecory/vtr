@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
   const wav::description format = reader.info();
   // guide: end
   const auto frames = reader.data_bytes() / format.frame_bytes();
-  std::printf("%u channel(s), %u Hz, %zu bits, %.1f seconds\n", unsigned{format.channels},
+  std::printf("%u channel(s), %u Hz, %zu bits, %.2f seconds\n", unsigned{format.channels},
               unsigned{format.sample_rate}, 8 * audio::bytes_per_sample(format.encoding),
               double(frames) / format.sample_rate);
 

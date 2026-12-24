@@ -134,7 +134,7 @@ simulated backend, the model, the seeded source, with the line that swaps it in.
 
 ## Where it stands
 
-Grade: **<shippable | informed demo>**.
+Grade: **<shippable | informed demo>**, by [five points](<../..>/plan/phase-12l-usage.md#the-rubric).
 
 <Two or three sentences a user can act on: what it is ready for, what is missing.>
 

@@ -237,7 +237,10 @@ parts of the same area, each closed as a batch.
         what the revision added: a gap quoted from the README, the `Holds` lines, the
         short form and its list, a picture that a test compares. `vtr_example` takes an
         expected exit status (`STATUS`) and an example that is only compiled, for a
-        board's processor (`BOARD`).
+        board's processor (`BOARD`). After the corrections a fresh agent wrote one more
+        program from each guide (an eight-color palette for a dark page, a mono 8-bit
+        converter, two sensors steering the DAC with one failing): all three compiled and
+        ran right the first time, and what each had to guess is now in the guides.
   - [ ] The phase's other guides of something one looks at have no picture yet:
         `contour`, `text-grid`, and a waveform in `wav`'s.
   - [ ] The four other kinds' pilots (step 1, "More pilots") are not written.

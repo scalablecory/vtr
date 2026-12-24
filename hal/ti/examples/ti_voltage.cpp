@@ -19,11 +19,12 @@ bool set_volts(auto& dac, double volts) {
 // guide: end
 
 int main() {
-  vtr::serial_bus::sim::spi_controller<1> controller;
+  // guide: bus
+  vtr::serial_bus::sim::spi_controller<1> controller; // the bench: one chip select
   vtr::ti::model::dac8830_model part;
   controller.attach(0, part);
 
-  // guide: bus
+  // From here on, as on a board.
   vtr::serial_bus::spi_device bus(
       controller,
       {.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz});

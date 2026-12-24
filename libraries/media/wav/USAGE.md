@@ -104,9 +104,10 @@ if (std::fseek(file, 0, SEEK_SET) != 0 ||
 take.wav: 0.96 seconds, stereo, 24 bits
 ```
 
-`clipping::hard` limits a sample beyond 1 to 1; without it, `encode` refuses the block.
-`float32` and `float64` do neither, and keep a louder sample as it is. When the sound's
-bytes come to an odd number (8-bit, or 24-bit mono), add one zero byte at the end.
+`clipping::hard` limits a sample to the range from -1 to 1; without it, `encode` refuses a
+block that has a louder one. The encodings `float32` and `float64` need neither: they
+store a louder sample as it is. When the sound's bytes come to an odd number (8-bit, or
+24-bit mono), add one zero byte at the end.
 
 Until the last step the header says that the file holds no sound, and that is what a crash
 leaves behind: the samples are there, and players will not find them.
@@ -162,7 +163,7 @@ Run on the recording from above:
 
 <!-- output: examples/wav_meter.out -->
 ```text
-2 channel(s), 96000 Hz, 24 bits, 1.0 seconds
+2 channel(s), 96000 Hz, 24 bits, 0.96 seconds
 peak -6.0 dB
 ```
 
@@ -198,8 +199,13 @@ sound cut off:    1  cannot read it: the sound is cut short or damaged
 nothing in it:    0  silence
 ```
 
-`encode` and `decode` have errors of their own (`vtr::audio_sample::error`): a sample that
-is not a number, or one beyond 1 that you did not ask to have clipped.
+A file made through a pipe can state a length of 0xFFFFFFFF, meaning "unknown". The reader
+refuses it as damaged, although its sound may be whole.
+
+`encode` and `decode` have errors of their own (`vtr::audio_sample::error`). Both refuse a
+sample that is infinite or not a number (`nonfinite`), and an output that is too short.
+`decode` also refuses bytes that end inside a sample, and `encode` a sample beyond 1 or -1
+that you did not ask to have clipped (`out_of_range`).
 
 ## Testing your program
 
@@ -209,7 +215,7 @@ delivers pieces, feed it one byte at a time as well: the reader accepts any spli
 
 ## Where it stands
 
-Grade: **informed demo**.
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It writes the forms that the standard asks for, and refuses damaged files. The programs
 around it are longer than they should be: a user thinks of a sound and a file, and the

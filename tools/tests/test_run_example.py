@@ -139,6 +139,8 @@ class Registration(unittest.TestCase):
                 self.assertEqual(it.global_properties.get('VTR_BOARD_EXAMPLES'),
                                  d + '/a.cpp' if built else None)
                 self.assertNotIn('a_runs', it.tests)
+                self.assertEqual('a_compiles' in it.tests, built)
+        self.assertIn('$<TARGET_OBJECTS:a>', self.read(call)[0].words['a_compiles'])
         for extra in ('RUN', 'OUTPUT a.out', 'FOOTPRINT a'):
             with self.assertRaises(cmake_tests.Unsupported):
                 self.read(call[:-1] + ' ' + extra + ')')

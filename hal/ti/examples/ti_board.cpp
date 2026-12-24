@@ -39,7 +39,7 @@ std::optional<double> board_celsius() {
           rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
     return std::nullopt;
 
-  rp::timer<registers> timer(registers(rp::base::timer0));
+  rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
   timer_delay delay{&timer};
 

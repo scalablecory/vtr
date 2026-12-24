@@ -65,11 +65,11 @@ int main() {
   controller.inject(
       {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
   report("bus glitch:", bus, clock);
-  // guide: end
 
   // Settings written while the part still starts up, by a program that did not probe().
   part.power_on();
   vtr::ti::tmp117::sensor hasty(bus, clock);
   if (const auto set = hasty.configure({.cycle = 1}); !set)
     std::printf("%-12s %s\n", "no probe():", why(set.error()));
+  // guide: end
 }
