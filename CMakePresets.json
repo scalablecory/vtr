@@ -25,7 +25,7 @@
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "/usr/bin/g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g -fno-var-tracking",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g",
         "CMAKE_EXE_LINKER_FLAGS": "-B/usr/lib/llvm-20/bin/"
       }
     },

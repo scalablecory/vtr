@@ -109,7 +109,7 @@ class Interop(Fixture):
         self.units = [('case_1', 'f1'), ('case_2', 'f2')]
         self.statuses = {}  # test: junit status ('run', 'notrun')
         for name, value in (('stage_build', lambda *a, **k: None),
-                            ('test_units', lambda preset, select: self.units),
+                            ('test_units', lambda preset, select, only=None: self.units),
                             ('run_cmd', self.ctest_run)):
             p = patch.object(run, name, value)
             p.start()
@@ -147,6 +147,14 @@ class Interop(Fixture):
                                                    '(case_2)'))
         r = self.stage()
         self.assertEqual((r.state, r.note), ('clean', '2 tests unchanged; skipped: case_2'))
+
+    def test_a_changed_components_selection_keeps_the_whole_tree_s_evidence(self):
+        self.statuses = {'case_1': 'run', 'case_2': 'run'}
+        seen = []
+        with patch.object(run.scope, 'evidence', lambda base, preset, names: seen.append(preset)):
+            run.stage_preset('linux-gcc', [], run.Deadline(600), False, only={'case_1'})
+            run.stage_preset('linux-gcc', [], run.Deadline(600), False)
+        self.assertEqual(seen, ['linux-gcc-changed', 'linux-gcc'])
 
     def test_an_ordinary_preset_stage_still_passes_all_skipped(self):
         self.statuses = {'case_1': 'notrun', 'case_2': 'notrun'}
@@ -229,17 +237,147 @@ class TidyChanged(Fixture):
         self.assertEqual(run.stage_tidy_changed(run.Deadline(0), True), 0)
 
 
+class ChangeDirs(unittest.TestCase):
+    """change_dirs: which components' tests a change selects."""
+
+    COMPONENTS = ['libraries/core/core', 'libraries/net/http', 'libraries/net/http2',
+                  'hal/linux/uring']
+
+    def dirs(self, *changed, cmake=('examples/web-app', 'tests/integration')):
+        return run.change_dirs(list(changed), self.COMPONENTS, lambda d: d in cmake)
+
+    def test_a_header_in_core_selects_core_alone(self):
+        self.assertEqual(self.dirs('libraries/core/core/include/vtr/core/failure.hpp'),
+                         ['libraries/core/core'])
+
+    def test_the_deepest_component_owns_a_file(self):
+        self.assertEqual(self.dirs('libraries/net/http2/src/a.cpp',
+                                   'libraries/net/http/src/b.cpp'),
+                         ['libraries/net/http', 'libraries/net/http2'])
+        self.assertEqual(run.change_dirs(['tools/testing/x/a.cpp'],
+                                         ['tools', 'tools/testing', 'tools/testing/y'],
+                                         lambda d: False), ['tools/testing'])
+
+    def test_a_file_outside_the_components_goes_to_its_cmake_directory(self):
+        self.assertEqual(self.dirs('examples/web-app/sim/twin.cpp',
+                                   'tests/integration/x/y.cpp'),
+                         ['examples/web-app', 'tests/integration'])
+
+    def test_a_tree_wide_file_selects_everything(self):
+        for f in ('cmake/vtr.cmake', 'cmake/registry.json', 'CMakePresets.json',
+                  'CMakeLists.txt', 'tools/ci/run.py'):
+            self.assertIsNone(self.dirs('libraries/core/core/src/a.cpp', f), f)
+        # Only the root's CMakeLists.txt: a component's is its own.
+        self.assertEqual(self.dirs('libraries/net/http/CMakeLists.txt'), ['libraries/net/http'])
+
+    def test_documents_alone_select_nothing(self):
+        self.assertEqual(self.dirs('libraries/net/http2/README.md', 'plan/tools.md',
+                                   'design/decisions/0001-x.md', 'research/a.txt',
+                                   'tools/check.py', '.clang-format'), [])
+
+
+class Changed(Fixture):
+    """stage_changed: linux-gcc's tests of the changed components, and their targets."""
+
+    def setUp(self):
+        super().setUp()
+        self.gcc = os.path.join(self.root, 'build', 'linux-gcc')
+        os.makedirs(self.gcc)
+        Path(self.gcc, 'build.ninja').write_text('')
+        Path(self.gcc, 'vtr-manifest.json').write_text(json.dumps(
+            [{'dir': os.path.join(self.root, d)} for d in ('libraries/core/core',
+                                                           'libraries/net/http2')]))
+        files = [os.path.join(self.root, f) for f in (
+            'libraries/core/core/tests/CMakeLists.txt', 'cmake/vtr.cmake',
+            'libraries/net/http2/tests/CMakeLists.txt')]
+        # core_test is defined in core; h2_test in http2; both through cmake/vtr.cmake.
+        self.ctest = json.dumps({
+            'backtraceGraph': {'files': files, 'nodes': [
+                {'file': 0}, {'file': 1, 'parent': 0}, {'file': 2}, {'file': 1, 'parent': 2}]},
+            'tests': [
+                {'name': 'core_test', 'backtrace': 1, 'command': [self.gcc + '/core_test'],
+                 'properties': [{'name': 'LABELS', 'value': ['build-target:core_test']}]},
+                {'name': 'h2_test', 'backtrace': 3, 'command': [self.gcc + '/h2_test'],
+                 'properties': [{'name': 'LABELS', 'value': ['build-target:h2_test']}]}]})
+        self.changed = []
+        self.presets = []  # what stage_preset was given: only
+        self.bases = 0
+        for name, value in (
+                ('changed_since', lambda base: self.changed),
+                ('tidy_base', lambda ledger, key, what: ('abc', 'the fixture')),
+                ('record_tidy_base', self.recorded)):
+            p = patch.object(run, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def recorded(self, ledger, key):
+        self.assertEqual(key, run.CHANGED_BASES)
+        self.bases += 1
+
+    def stage(self, state='ok'):
+        def preset(p, select, dl, dry, only=None):
+            self.presets.append((p, only))
+            return run.Result(state, 'ran')
+        with patch.object(run, 'stage_preset', preset):
+            return run.as_result(run.stage_changed(run.Deadline(600), False))
+
+    def test_a_header_in_core_runs_core_s_tests_alone(self):
+        self.changed = ['libraries/core/core/include/vtr/core/failure.hpp']
+        r = self.stage()
+        self.assertEqual(self.presets, [('linux-gcc', {'core_test'})])
+        self.assertIn('1 tests of libraries/core/core', r.note)
+        self.assertEqual(self.bases, 1)
+
+    def test_only_the_selected_tests_targets_are_built(self):
+        self.changed = ['libraries/core/core/src/a.cpp']
+        r = run.stage_build('linux-gcc', run.Deadline(600), False, select=[],
+                            only={'core_test'})
+        self.assertIsNone(r)
+        self.assertEqual(self.cmds[-1], ['cmake', '--build', '--preset', 'linux-gcc',
+                                         '--target', 'core_test'])
+        # And the tests: only those selected are listed (and fingerprinted).
+        self.assertEqual([n for n, _ in run.test_units('linux-gcc', [], {'h2_test'})],
+                         ['h2_test'])
+
+    def test_a_selection_whose_tests_build_nothing_is_built(self):
+        # Without targets, `ninja -n` would ask about the whole tree.
+        self.assertIsNone(run.stage_build('linux-gcc', run.Deadline(0), True, select=[],
+                                          only={'no_such_test'}))
+
+    def test_a_cmake_change_runs_every_test(self):
+        self.changed = ['libraries/core/core/src/a.cpp', 'cmake/vtr.cmake']
+        r = self.stage()
+        self.assertEqual(self.presets, [('linux-gcc', None)])
+        self.assertIn('a tree-wide file, every test', r.note)
+
+    def test_documents_alone_build_nothing(self):
+        self.changed = ['libraries/net/http2/README.md', 'plan/tools.md']
+        r = self.stage()
+        self.assertEqual((r.state, self.presets, self.cmds), ('clean', [], []))
+        self.assertIn('no component changed', r.note)
+        self.assertEqual(self.bases, 1)
+        self.assertEqual(run.stage_changed(run.Deadline(0), True), 0)
+
+    def test_a_failed_run_leaves_the_base_where_it_was(self):
+        self.changed = ['libraries/net/http2/src/a.cpp']
+        r = self.stage('FAIL')
+        self.assertEqual((r.state, self.presets), ('FAIL', [('linux-gcc', {'h2_test'})]))
+        self.assertEqual(self.bases, 0)
+
+
 class Tiers(unittest.TestCase):
     """Outer runs one compiler; the last line runs every stage (the owner, 2026-12-23)."""
 
-    def test_outer_builds_and_tests_linux_gcc_alone(self):
+    def test_outer_tests_the_changed_components_on_linux_gcc_alone(self):
         presets = [s for s in run.OUTER if s in dict(run.PRESETS)]
-        self.assertEqual(presets, ['linux-gcc'])
+        self.assertEqual(presets, [])
+        self.assertIn('linux-gcc-changed', run.OUTER)
         self.assertIn('tidy-changed', run.OUTER)
         self.assertNotIn('tidy', run.OUTER)
 
     def test_the_last_line_holds_every_other_stage_and_the_full_tidy(self):
-        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {'tidy-changed'})
+        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {'tidy-changed',
+                                                               'linux-gcc-changed'})
         # The full tidy reads the image presets' trees: it comes after them.
         for p in ('linux-clang', 'kvm-x86_64', 'qemu-riscv32'):
             self.assertLess(run.LAST_LINE.index(p), run.LAST_LINE.index('tidy'))

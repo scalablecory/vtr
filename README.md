@@ -159,10 +159,7 @@ tools/run.py hello-web --host uefi-x86_64 --port 8080   # boot it; curl localhos
 ```
 
 Hosted presets (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
-`linux-coverage`, `linux-fma`, `linux-aarch64`) build Linux executables; `linux-gcc`
-compiles with `-Og -g -fno-var-tracking` (GCC's variable tracking cost a fifth of its
-compile time, and the outer tier builds this preset cold), so a debugger shows fewer
-locals there than in a `-O0` build. `windows-clang`
+`linux-coverage`, `linux-fma`, `linux-aarch64`) build Linux executables. `windows-clang`
 builds Windows ones from WSL2, for the components that support it. `kvm-x86_64`,
 `kvm-x86_64-1core` and `qemu-aarch64` build UEFI images and run them under QEMU.
 `qemu-aarch64-kernel` builds AArch64 kernel images for the board models. `qemu-cortex-m`
@@ -176,8 +173,10 @@ Toolchains:
 
 The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:
 - `inner`: one module, under 5 minutes;
-- `outer`: one compiler (linux-gcc) and its tests, under 20 minutes;
-- `last-line`: every compiler, the sanitizers, fuzzing and every preset, under 60 minutes.
+- `outer`: the changed components' own tests on one compiler (linux-gcc), under 20
+  minutes;
+- `last-line`: the whole tree, every compiler, the sanitizers, fuzzing and every preset,
+  under 60 minutes.
 
 ## License
 
