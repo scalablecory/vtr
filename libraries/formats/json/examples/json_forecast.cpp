@@ -37,9 +37,7 @@ std::optional<double> temperature_now(std::string_view text) {
   if (!find(in, "now") || !find(in, "temperature") || in.next() != json::token::number)
     return std::nullopt;
   const auto degrees = json::to_double(in.text());
-  if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5
-    return std::nullopt;
-  return *degrees;
+  return degrees ? std::optional(*degrees) : std::nullopt;
 }
 // guide: end
 
