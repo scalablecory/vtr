@@ -2,11 +2,15 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased
+## 0.1.0 (unreleased)
 
-- First version (decision 0213): an engine of registered memory and one completion queue on an
-  `iocp::port`, both growing with use under optional limits, TCP streams that keep their socket until the peer has closed too, and UDP
-  sockets with posted receives, batched requests and segmented sends.
+- A usage guide, `USAGE.md`, and its examples: a game server that takes its players' moves
+  and answers them all in one call, bursts against the receives that are posted, a map cut
+  into packets, and what a server takes from memory.
+- First version (decision 0213): an engine of registered memory and one completion queue on
+  an `iocp::port`, both growing with use under optional limits, TCP streams that keep their
+  socket until the peer has closed too, and UDP sockets with posted receives, batched
+  requests and segmented sends.
 - `stream_options::slot_bytes`: a stream waits for data in a small registered slot, so an
   idle connection holds no buffer.
 - Memory grows by at most 2 MiB at a time, not 64: the largest step held the loop for 4 ms.

@@ -524,6 +524,10 @@ parts of the same area, each closed as a batch.
         CHANGELOG entry for 0.1.0 (`rio`, `ioring`, `allocators-windows`), no benchmark
         (`iphelper`), and a footprint gate that is no registered test
         (`throw-trace-windows`).
+  - [ ] `rio`'s UDP rows, measured again in a quiet window: the README's are of 2026-12-22,
+        before the engine's memory grew with use. `rio_bench` with `--repeat 5` and the
+        filters `iocp: UDP`, `rio:  UDP` and `each burst one`, in turn, five rounds
+        (15 s). The guide's table takes them.
   - [ ] `rio`, `ioring`, `iphelper`, `allocators-windows`, `log-windows`,
         `random-windows`, `throw-trace-windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,

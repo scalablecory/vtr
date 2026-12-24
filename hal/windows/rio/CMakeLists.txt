@@ -9,7 +9,12 @@ foreach(name IN ITEMS batch contract datagram failure growth slot stream)
     SOURCES tests/rio_${name}_test.cpp ../iocp/tests/iocp_loopback_only.cpp)
 endforeach()
 vtr_example(NAME rio_echo SOURCES examples/rio_echo.cpp ../iocp/tests/iocp_loopback_only.cpp
-  DEPS rio coro RUN)
+  DEPS rio coro OUTPUT examples/rio_echo.out)
+foreach(name IN ITEMS first bursts segments cost)
+  vtr_example(NAME rio_${name} SOURCES examples/rio_${name}.cpp
+    ../iocp/tests/iocp_loopback_only.cpp
+    DEPS rio executor OUTPUT examples/rio_${name}.out)
+endforeach()
 foreach(name IN ITEMS rio_bench rio_growth_bench)
   vtr_benchmark(NAME ${name} SOURCES benchmarks/${name}.cpp ../iocp/tests/iocp_loopback_only.cpp
     DEPS rio coro)

@@ -8,7 +8,7 @@ TCP streams and UDP sockets on Windows' Registered I/O (decision 0213): sends an
 go through queues shared with Windows, from memory registered before. They are served by
 the loop of an `iocp::port`, beside its other sockets. It is an option, not the default:
 use it for a busy server with many small exchanges, or for UDP at a high rate
-("Benchmarks").
+("Benchmarks"). [USAGE.md](USAGE.md) shows it in use.
 
 - `engine`: the registered memory and the completion queue. Both grow with use.
 - `tcp_stream`, `tcp6_stream` (`io::stream`, `io::abortable`): made from a connected

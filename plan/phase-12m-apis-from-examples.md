@@ -1331,6 +1331,24 @@ Each batch of 12l appends its components' items under its own heading below.
         connections out among the ports of several threads.
       - Holds 2: a failure throws a kind that says what happened, and a cancel is a value.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rio` ([guide](../hal/windows/rio/USAGE.md)): a batch is one call, and the engine of
+      a UDP server takes no numbers.
+      Target example: examples/rio_target.cpp (new): the game server, its news to all
+      players in one `co_await`, and receives that grow with the bursts.
+      - `loop.spawn(tell(player, news));` breaks 1: wanted
+        `co_await socket.send_batch(packets);`, without a coroutine for each packet.
+        `io::datagram_socket` would gain it, for `sendmmsg` or io_uring on Linux too.
+      - `rio::engine engine(port, {.buffer_size = 0, .close_wait = vtr::time::seconds(1)});`
+        breaks 1: both numbers are for TCP. Wanted `rio::engine engine(port);`.
+      - "A datagram without a posted receive is lost, and nobody counts it" breaks 3:
+        wanted receives that grow when `dry` does, up to a limit.
+      - "Receiving several datagrams coalesced into one buffer" breaks 3: wanted a
+        measurement on a network card.
+      - Holds 2: a failure throws a kind that says what happened, and what is expected is
+        a value.
+      - Holds 4: `iocp`'s UDP socket and the simulated one take the same calls.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 14, CPUs and SoCs
 
 ### Batch 15, device drivers

@@ -18,7 +18,8 @@ its TLS and its DNS resolver run over these sockets.
 Microsoft's C++ library and the Windows SDK, and runs on Windows. Nobody has built it with
 Visual Studio's compiler or on Windows itself.
 
-**The others may suit you better.**
+**The others may suit you better.** For many UDP packets at once, look at
+[`rio`](../rio/USAGE.md), which shares this port and its loop.
 
 - **For a few connections, take blocking sockets,** with a thread for each. They need no
   library. A thread is stuck in `recv` until something comes, but a receive timeout ends
