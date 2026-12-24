@@ -1,5 +1,6 @@
 // A device takes a new program only from its maker, and never an older one than it has.
 #include "system_entropy.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <print>
@@ -14,19 +15,20 @@ namespace crypto = vtr::crypto;
 using byte_view = std::span<const std::byte>;
 
 // guide: update
+constexpr std::string_view product = "door lock"; // one of its own for each product
+
 struct update {
   std::uint32_t version;
   byte_view program;
   std::array<std::byte, crypto::ed25519::signature_size> signature;
 };
 
-// What is signed: which product this is for, the version, and the program's SHA-256.
-std::array<std::byte, 48> to_sign(std::uint32_t version, byte_view program) {
-  constexpr std::string_view product = "door-lock v1";
-  std::array<std::byte, 48> text{};
-  std::ranges::copy(std::as_bytes(std::span(product)), text.begin());
-  crypto::store_be32(&text[12], version);
-  std::ranges::copy(crypto::sha256::hash(program), &text[16]);
+// What is signed: the SHA-256 of the product's name, the version, the program's SHA-256.
+std::array<std::byte, 68> to_sign(std::uint32_t version, byte_view program) {
+  std::array<std::byte, 68> text{};
+  std::ranges::copy(crypto::sha256::hash(std::as_bytes(std::span(product))), &text[0]);
+  crypto::store_be32(&text[32], version);
+  std::ranges::copy(crypto::sha256::hash(program), &text[36]);
   return text;
 }
 
@@ -37,7 +39,8 @@ update sign(const crypto::ed25519::signer& maker, std::uint32_t version, byte_vi
 
 // On the device, which has the maker's public key in its own program. Before anything of the
 // new program is started.
-bool may_install(byte_view maker_public_key, std::uint32_t installed, const update& next) {
+[[nodiscard]] bool may_install(byte_view maker_public_key, std::uint32_t installed,
+                               const update& next) {
   return next.version > installed &&
          crypto::ed25519::verify(maker_public_key, to_sign(next.version, next.program),
                                  next.signature);

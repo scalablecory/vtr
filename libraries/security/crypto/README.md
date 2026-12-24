@@ -307,6 +307,11 @@ put it. The times are from before z and 1/z were wiped (Known hazards). By callg
 count that adds 1.2% to the instructions of a P-256 signature, 0.8% to X25519's and 0.7%
 to those of an Ed25519 signature; it was not timed.
 
+Against tools that use the processor's SHA instructions, on a busy machine: a file of 1 GB
+took `crypto_first` (linux-gcc) 3.2 to 4.2 s of processor time in three runs, `sha256sum`
+0.45 to 0.50 s and `openssl sha256` 0.45 to 0.54 s. 2026-12-24, the same Ryzen 9 5950X,
+1-minute load 8 to 12, so only the ratio of about seven is worth something.
+
 GHASH was 72% of a 16 KiB seal and is 54%. Ciphering eight blocks side by side instead of
 four was measured and left out: 3,147 ns for 16 KiB, but 88.4 and 88.3 in two runs for 64
 bytes against 86.3 (2.4%, so a loss there is likely and not shown), and 462 more bytes.

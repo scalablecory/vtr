@@ -3,12 +3,12 @@ for example.com
 for www.example.com
 for *.wild.example.com
 good from 2025-06-01 until 2029-06-01 00:00:00 UTC
-on 2026-12-24: still good
+on 2026-12-24 00:00:00: still good
 $ x509_first leaf.der 2030-01-01
 for example.com
 for www.example.com
 for *.wild.example.com
 good from 2025-06-01 until 2029-06-01 00:00:00 UTC
-on 2030-01-01: NOT GOOD
+on 2030-01-01 00:00:00: NOT GOOD
 $ x509_first leaf.pem
 leaf.pem: unexpected_tag

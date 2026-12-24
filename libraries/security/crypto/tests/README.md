@@ -144,7 +144,7 @@ PSS modulus with a nonzero top byte.
 - `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
   decoding, every verifier on random input (a forgery traps), sign-verify round trips.
 - `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
-  (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
+  (`crypto_tls_minimal_test.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 
 ## Mutations not in mutations.json
 

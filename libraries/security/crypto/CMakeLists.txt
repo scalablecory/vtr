@@ -148,7 +148,7 @@ vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp examples/syste
   DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no
 # P-384, Ed25519, RSA or AEAD code.
-vtr_test(NAME crypto_tls_minimal_test SOURCES tests/tls_minimal_test.cpp DEPS crypto random)
+vtr_test(NAME crypto_tls_minimal_test SOURCES tests/crypto_tls_minimal_test.cpp DEPS crypto random)
 if(TARGET crypto_tls_minimal_test)
   add_test(NAME crypto_footprint_tls_minimal COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_minimal_test>

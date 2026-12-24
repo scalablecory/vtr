@@ -48,13 +48,13 @@ vtr_benchmark(NAME x509_bench SOURCES benchmarks/x509_bench.cpp DEPS x509)
 vtr_example(NAME x509_first SOURCES examples/x509_first.cpp DEPS x509
   OUTPUT examples/x509_first.out DRIVER examples/x509_first.py FOOTPRINT x509)
 # These two take the project's verifier and signer, as the tests do.
-vtr_example(NAME x509_server SOURCES examples/x509_server.cpp DEPS x509 x509-crypto
-  OUTPUT examples/x509_server.out)
+vtr_example(NAME x509_server SOURCES examples/x509_server.cpp examples/chain.hpp
+  DEPS x509 x509-crypto OUTPUT examples/x509_server.out)
 set(x509_system_random random-linux)
 if(WIN32)
   set(x509_system_random random-windows)
 endif()
-vtr_example(NAME x509_device SOURCES examples/x509_device.cpp
+vtr_example(NAME x509_device SOURCES examples/x509_device.cpp examples/own_certificate.hpp
   DEPS x509 crypto random ${x509_system_random} OUTPUT examples/x509_device.out)
 if(TARGET x509_device)
   target_include_directories(x509_device PRIVATE

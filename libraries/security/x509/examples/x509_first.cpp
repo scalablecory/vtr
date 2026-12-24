@@ -12,8 +12,8 @@ namespace x509 = vtr::x509;
 using namespace std::chrono;
 
 int main(int argc, char** argv) {
-  sys_days day = floor<days>(system_clock::now());
-  if (argc < 2 || (argc > 2 && !(std::istringstream(argv[2]) >> parse("%F", day)))) {
+  sys_seconds when = floor<seconds>(system_clock::now());
+  if (argc < 2 || (argc > 2 && !(std::istringstream(argv[2]) >> parse("%F", when)))) {
     std::println(stderr, "usage: {} CERTIFICATE.der [YEAR-MONTH-DAY]", argv[0]);
     return 2;
   }
@@ -33,7 +33,7 @@ int main(int argc, char** argv) {
   });
   const sys_seconds from{seconds(cert->not_before)}, until{seconds(cert->not_after)};
   std::println("good from {:%F} until {:%F %T} UTC", from, until);
-  const bool good = from <= day && day + days(1) <= until; // the whole of that day
-  std::println("on {:%F}: {}", day, good ? "still good" : "NOT GOOD");
+  const bool good = from <= when && when <= until;
+  std::println("on {:%F %T}: {}", when, good ? "still good" : "NOT GOOD");
   return good ? 0 : 1;
 }
