@@ -20,11 +20,11 @@ Claude's reading, the protocol both leads follow:
    change to that component's work too, so name it and check its claim first.
 3. **No overlap.** A path or plan item in an open claim is the claimant's. To work there,
    ask under the claim (in this file, pushed); the claimant answers or releases it.
-4. **Shared files** (`PLAN.md`'s generated section, `plan/tools.md`, `plan/reviews/README.md`,
-   `libraries/USAGE.md`, the `.claude/` rules) are edited by both: keep each edit to its
-   own lines, and settle a conflict in a generated file with its tool (`tools/plan.py
-   resolve`, `tools/indexes.py write`, `tools/usage/usage.py index`,
-   `tools/boards.py write`), never by hand.
+4. **Shared files** (`PLAN.md`'s generated section, `plan/tools.md`,
+   `plan/reviews/README.md`, `libraries/USAGE.md`, the `.claude/` rules) are edited by
+   both: keep each edit to its own lines, and settle a conflict in a generated file with
+   its tool (`tools/plan.py resolve`, `tools/indexes.py write`,
+   `tools/usage/usage.py index`, `tools/boards.py write`), never by hand.
 5. **Each lead merges its own work into main** and resolves its own conflicts, after its
    checks pass (`.claude/skills/merge-worker/SKILL.md`), and removes its claim in the
    merge commit, or moves what is left to a narrower claim.
@@ -42,7 +42,7 @@ Claude's reading, the protocol both leads follow:
   `tools/tests/test_ci_*.py`, `tools/tests/test_deps_reach.py`, their mutation specs;
   `plan/tools.md` E25 to E28.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
-  `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/net/tls`,
+  `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
 - **Windows PC lead:** the items in `plan/briefs/windows-pc-notes.md`, "What the PC has
