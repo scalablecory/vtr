@@ -1376,6 +1376,52 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a disk that fails throws a kind that says what happened, and what is
         expected is a value.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): a generator that
+      cannot be used before it has its secret.
+      Target example: examples/bcrypt_target.cpp (new): the vouchers, with no key of zeros
+      and no `if`.
+      - `vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded`
+        breaks 2: wanted `auto codes = vtr::random::generator::from(windows);`, which throws
+        when Windows refuses. In `random`, so for every source.
+      - Holds 1: one type without options, and one line to link.
+      - Holds 3: a test takes another source in its place.
+      - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `allocators-windows` ([guide](../hal/windows/allocators-windows/USAGE.md)): a region
+      that gives itself back, and large pages.
+      Target example: examples/virtual_target.cpp (new): the megabyte, given back at the
+      end of its scope.
+      - `windows.deallocate(*got, 1 << 21);` breaks 1: wanted
+        `const vtr::alloc::region memory(1 << 20, 1 << 21);`. In `allocators`, over any
+        provider.
+      - "Huge pages and giving pages back inside a live run" breaks 4: wanted large pages,
+        where the account may have them.
+      - Holds 2: a refusal is a value that says why.
+      - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the console
+      in one line, and the last lines after a crash.
+      Target example: examples/stderr_log_target.cpp (new): the four lines, with a set-up of
+      one.
+      - `time::clock_ref(clock), log::sinks<console>(console(std::move(out), options)));`
+        breaks 1: wanted `log::logger lg(clock, log::windows_console::sink());`.
+      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a handler
+        for crashes that writes them.
+      - Holds 2: lost lines are counted, and the log says how many.
+      - Holds 3: the handle, the buffer's size and the way to write are options, and a
+        program without them takes none.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `throw-trace-windows` ([guide](../hal/windows/throw-trace-windows/USAGE.md)): a trace
+      printed by one call.
+      Target example: examples/throw_trace_windows_target.cpp (new): the bakery, without a
+      function that prints.
+      - `alignas(::SYMBOL_INFO) char room[sizeof(::SYMBOL_INFO) + 256] = {};` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - "The C++ runtime as a DLL (`/MD`)" breaks 3: that is Visual Studio's setting for a
+        new program. Wanted a capture for it, or a reason in the message why there is none.
+      - Holds 2: a build that cannot have it is refused, with the reason.
+      - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 14, CPUs and SoCs
 

@@ -236,14 +236,16 @@ at most 0.58, Windows' CPU use before each run at most 4.8%. The runs before had
 | bulk after 20 exchanges, per 64 KiB | 18,224 (17,305-18,614) | 17,681 (17,175-18,180) | 17,787 (17,177-18,463) |
 | bulk after a first transfer, per 64 KiB | 18,252 (17,528-21,455) | 17,306 (16,996-21,020) | 14,477 (14,281-18,925) |
 
-UDP, 2026-12-22, load at most 0.26, before the engine's memory grew with use:
+UDP, 2026-12-24, over loopback on one machine as all of these, WSL's load at most 0.65,
+Windows' CPU use at most 2%, no connection in TIME_WAIT at the start. A real network card,
+with its driver, its interrupts and perhaps segmentation of its own, was not measured:
 
 | | `iocp` | `rio` |
 |---|---|---|
-| datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
-| the same, each burst one segmented send | | 2,916 (2,684-3,160) |
+| datagram of 1,200 bytes, bursts of 32 | 10,127 (10,119-10,174) | 5,712 (5,668-5,894) |
+| the same, each burst one segmented send | | 2,660 (2,648-3,091) |
 
-So, with each send by itself, small TCP exchanges save 20% on one connection and 11% on 64,
+So, with each TCP send by itself, small exchanges save 20% on one connection and 11% on 64,
 and **bulk TCP saves next to nothing (3%)**; the two have not been compared since. The slot
 cost nothing in all rows but the last, where it cost 20%.
 There Windows is faster because a receive was posted before the bytes came. A stream that

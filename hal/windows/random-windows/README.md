@@ -9,8 +9,7 @@ The Windows implementation of the `random` entropy-source abstraction, the count
 `hal/linux/random-linux`: `random::bcrypt_source`, over `BCryptGenRandom` with the system's
 generator. Kept out of `random` so that portable library stays free of OS headers.
 
-API: `vtr/random/bcrypt.hpp` (`bcrypt_source`).
-Example: `examples/bcrypt_example.cpp`.
+API: `vtr/random/bcrypt.hpp` (`bcrypt_source`). [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)

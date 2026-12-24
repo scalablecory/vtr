@@ -11,7 +11,7 @@ foreach(name IN ITEMS block registered ring)
 endforeach()
 vtr_example(NAME ioring_copy SOURCES examples/ioring_copy.cpp tests/ioring_scratch_file.cpp
   DEPS ioring pools OUTPUT examples/ioring_copy.out)
-foreach(name IN ITEMS first save cost)
+foreach(name IN ITEMS first save batch cost)
   vtr_example(NAME ioring_${name} SOURCES examples/ioring_${name}.cpp
     DEPS ioring executor pools OUTPUT examples/ioring_${name}.out)
 endforeach()

@@ -1,0 +1,7 @@
+6.00 euros
+invalid stod argument
+...
+  price_of, throw_trace_windows_first.cpp:52
+  add_up, throw_trace_windows_first.cpp:57
+  main, throw_trace_windows_first.cpp:64
+...

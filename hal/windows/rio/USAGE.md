@@ -7,15 +7,19 @@ leaves empty buffers with Windows, which fills them as packets arrive, and puts 
 round of answers in a queue that one call hands over. In plain C++ that is a completion
 queue, registered memory, offsets and a rule for every step. Here it is a UDP socket.
 
-The gain, on a Ryzen 9 5950X, with both ends in one program and nothing on a real network.
-Each row is one packet of 1,200 bytes, sent and received, in bursts of 32, with a
-coroutine for each receive and each send:
+The gain, on a Ryzen 9 5950X, over loopback: both ends are in one program, and no packet
+leaves the machine. Each row is one packet of 1,200 bytes, sent and received, in bursts of
+32, with a coroutine for each receive and each send:
 
 | | |
 |---|---|
-| an ordinary socket on a completion port ([`iocp`](../iocp/USAGE.md)) | 9.5 µs |
+| an ordinary socket on a completion port ([`iocp`](../iocp/USAGE.md)) | 10.1 µs |
 | `rio` | 5.7 µs |
-| `rio`, each burst one send that Windows cuts | 2.9 µs |
+| `rio`, each burst one send that Windows cuts | 2.7 µs |
+
+We have not measured it over a real network card. There, every row also pays for the card's
+driver and its interrupts, so we expect a smaller gain in proportion. Some cards cut a
+large send themselves, which would help the last row.
 
 **Do you need it?**
 

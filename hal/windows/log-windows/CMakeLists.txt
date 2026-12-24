@@ -10,4 +10,5 @@ vtr_test(NAME log_windows_console_test SOURCES tests/log_windows_console_test.cp
 target_compile_definitions(log_windows_console_test
   PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
 vtr_benchmark(NAME log_windows_bench SOURCES benchmarks/log_windows_bench.cpp DEPS log-windows)
-vtr_example(NAME log_windows_example SOURCES examples/stderr_log.cpp DEPS log-windows RUN)
+vtr_example(NAME log_windows_example SOURCES examples/stderr_log.cpp DEPS log-windows
+  OUTPUT examples/stderr_log.out)

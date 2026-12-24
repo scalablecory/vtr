@@ -7,6 +7,10 @@ Windows 11 has a third, the I/O ring: a program lists its reads and writes in a 
 one call hands over the whole list. Here a read is a `co_await`, and the thread that waits
 for the disk waits for the sockets, too.
 
+For a file in Windows' cache this holds in part: a read that the cache cannot answer may
+still hold the thread for a while. Opened with `{.direct = true}`, a file goes past the
+cache, and its reads leave the thread free.
+
 **Do you need it?**
 
 - **Not for speed alone.** Against overlapped calls on a completion port, it saved 2% to 8%
@@ -69,8 +73,10 @@ struct checker {
       while (next < file.geometry().block_count) {
         const std::uint64_t number = next++;
         const auto got = co_await file.read_blocks(number, 1, buffers.try_acquire());
-        if (!got.status) // more reads at once than the ring has places
+        if (!got.status) { // more reads at once than the ring has places
+          std::printf("page %d was not read\n", static_cast<int>(number));
           co_return;
+        }
         look_at(number, got.buffer.bytes());
       }
     } catch (const vtr::failure& e) { // the disk, or no memory for a buffer
@@ -130,11 +136,12 @@ page 77 is damaged
 - **Positions and lengths are in blocks,** and `block_size` says how long one is. If the
   file ends within a block, that last part cannot be reached.
 - **What a program expects comes as a value,** in the `status`: `canceled`, or
-  `no_buffer_space` when more transfers are under way than the ring has places, 256 if you
-  do not say. A disk that fails throws a `vtr::failure`, and so does a read for which the
-  pool had no buffer.
-- **The file is opened through Windows' cache.** With `{.direct = true}` it is not, for a
-  program that has a cache of its own.
+  `no_buffer_space` when more transfers are under way than the ring has places: 256, or what
+  you say in `ring(port, {.entries = 1024})`. A disk that fails throws a `vtr::failure`.
+- **A pool without memory gives an empty buffer,** and a read into that throws `invalid
+  argument`. Look at the buffer first if the difference matters to you.
+- **A token may be the last argument,** as for `iocp`'s sockets, to give up a read. A disk
+  usually answers all the same.
 
 Link `vtr::ioring`, `vtr::executor` and `vtr::pools`.
 
@@ -166,18 +173,22 @@ struct save_file {
     co_return done.status.has_value();
   }
 
-  // The newest state that is whole.
+  // The newest state that is whole. A page that the disk cannot read counts as not whole.
   vtr::task<std::optional<saved>> load() {
     std::optional<saved> newest;
     for (std::uint64_t at = 0; at < 2; ++at) {
-      const auto got = co_await file.read_blocks(at, 1, buffers.try_acquire());
-      if (!got.status)
-        continue;
-      saved state;
-      std::memcpy(&state, got.buffer.bytes().data(), sizeof state);
-      const bool whole = state.sum == state.right_sum();
-      if (whole && (!newest || state.number > newest->number))
-        newest = state;
+      try {
+        const auto got = co_await file.read_blocks(at, 1, buffers.try_acquire());
+        if (!got.status)
+          continue;
+        saved state;
+        std::memcpy(&state, got.buffer.bytes().data(), sizeof state);
+        const bool whole = state.sum == state.right_sum();
+        if (whole && (!newest || state.number > newest->number))
+          newest = state;
+      } catch (const vtr::failure& e) {
+        std::printf("page %d: %s\n", static_cast<int>(at), e.what());
+      }
     }
     co_return newest;
   }
@@ -192,9 +203,8 @@ after half a save, we are at the dragon's cave
 ```
 
 - **`block_write::fua` waits until the disk has the bytes** for good. That takes
-  milliseconds, during which the thread serves others. For a file in Windows' cache it
-  flushes the whole file. For several writes, leave it out and call
-  `co_await file.flush()` once at the end.
+  milliseconds, during which the thread serves others. The `{}` before it is the place of a
+  token. For a file in Windows' cache it flushes the whole file.
 - **It does not make a write whole.** A power cut may still leave half a page. That is why
   the old state stays in the other page, and why each has a sum. The sum in this program is
   a simple one; take a CRC-32 for data that matters.
@@ -202,6 +212,49 @@ after half a save, we are at the dragon's cave
   Here the other page is still good.
 
 The program writes the half page itself. We have not cut the power on a real machine.
+
+For many pages, one flush at the end takes the place of a wait for each:
+
+<!-- example: examples/ioring_batch.cpp#batch -->
+```cpp
+struct batch {
+  ioring::block_file file;
+  vtr::paged_buffer_pool<> buffers{page_size};
+  std::uint64_t next = 0;
+  bool all_written = true;
+
+  // True once every page is on the disk.
+  vtr::task<bool> save() {
+    co_await vtr::when_all(write_pages(), write_pages(), write_pages(), write_pages());
+    if (!all_written)
+      co_return false;
+    const auto kept = co_await file.flush(); // for the writes that have ended, so after them
+    co_return kept.has_value();
+  }
+
+  vtr::task<void> write_pages() {
+    while (next < pages) {
+      const std::uint64_t number = next++;
+      vtr::lease page = buffers.try_acquire();
+      if (page)
+        std::memset(page.append(page_size).data(), static_cast<int>(number), page_size);
+      const auto done = co_await file.write_blocks(number, std::move(page));
+      if (!done.status)
+        all_written = false;
+    }
+  }
+};
+```
+
+<!-- output: examples/ioring_batch.out -->
+```text
+on the disk, with 1 flush(es)
+```
+
+**Wait for the writes before you flush.** `flush` answers for those that have ended when it
+is called, and for no other. `vtr::when_all` waits for all four, and throws when one of them
+threw. If `flush` itself throws, do not count on any write since the last one that
+succeeded.
 
 ## Know what it costs
 
@@ -231,10 +284,11 @@ a reader's frame: 336 bytes, once
 the file object:  56 bytes
 ```
 
-- **How many calls?** One for all that was asked since the last. This file was in Windows'
-  cache, so all reads came back together, and the next ones went out together. A disk hands
-  them back one by one, and then nearly each has a call of its own: 222 to 225 for the last
-  row, when we read the same file with `{.direct = true}`.
+- **How many calls?** Each call takes along what was asked since the call before. This is
+  the best case: the file was in Windows' cache, so all reads came back together, and the
+  next ones went out together. A disk hands them back one by one, and then nearly each has
+  a call of its own: 222 to 225 for the last row, when we read the same file with
+  `{.direct = true}`.
 - **Where does it allocate?** In the ring, a table for the transfers under way, which grows
   with them and shrinks again. A read or a write has no coroutine of its own.
 - **How large is the coroutine?** 336 bytes for this reader, once, and not for each page.
@@ -254,11 +308,14 @@ nothing but the port.
   buffer is empty or too small, or, with `direct`, the buffer does not start where a sector
   could. For a write, the bytes must fill whole blocks.
 - **Sockets wait after all, now and then.** Bytes to and from Windows' cache are copied on
-  your thread. And a write to a part of a file that was never written holds it, while
-  Windows writes zeros before that part. Fill a new file first.
-- **Reads with `direct` wait while the file is flushed,** about 2.5 ms on our machine.
-- **The program does not end.** A ring's destructor waits until the last transfer has ended.
-  Destroy the files first, then the ring, then the port, as they are here.
+  your thread, and a read that the cache cannot answer may hold it longer. So does a write
+  to a part of the file that was never written, for Windows first writes zeros up to there.
+  Fill a new file from its start to its end; setting its size is not enough.
+- **A `direct` read takes longer while the file is flushed,** about 2.5 ms on our machine.
+  Only that coroutine waits.
+- **The program does not end.** A ring's destructor waits until the last transfer has ended,
+  however long the disk takes. Let the tasks that use the file end first, with `drain`, and
+  then destroy the file, the ring and the port in that order, as here.
 
 ## Testing your program
 

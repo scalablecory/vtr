@@ -11,5 +11,5 @@ vtr_test(NAME allocators_windows_pages_test SOURCES tests/allocators_windows_pag
 vtr_test(NAME allocators_windows_test SOURCES tests/allocators_windows_test.cpp
   DEPS allocators-windows)
 vtr_example(NAME virtual_example SOURCES examples/virtual_example.cpp DEPS allocators-windows
-  RUN FOOTPRINT allocators-windows)
+  OUTPUT examples/virtual_example.out FOOTPRINT allocators-windows)
 vtr_benchmark(NAME virtual_bench SOURCES benchmarks/virtual_bench.cpp DEPS allocators-windows)

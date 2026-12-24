@@ -23,22 +23,20 @@ it: an application opts in through `vtr::throw-trace-capture`, never by linking 
   the runtime's frames between them.
 
 API: `vtr/throw_trace/windows.hpp` (`windows_runtime::records_in_use`). Lookup is
-throw-trace's `find`.
+throw-trace's `find`. [USAGE.md](USAGE.md) shows it in use.
 
 ```cmake
 target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
 ```
 
-A record holds addresses. To name them, subtract where the program was loaded, add the image
-base in its file, and give them to `llvm-symbolizer --obj=PROGRAM.exe`, which reads the PDB
-beside it. A return address is the instruction after the call: subtract one for the call's
-line.
-
-Example: `examples/throw_trace_windows_example.cpp` (a `vector::at` throw held, rethrown and
-caught, with its frames as those addresses).
+A record holds addresses. DbgHelp names them inside the program, from its PDB
+(`examples/throw_trace_windows_first.cpp`). To name them later, subtract where the program was
+loaded, add the image base in its file, and give them to `llvm-symbolizer --obj=PROGRAM.exe`
+(`examples/throw_trace_windows_example.cpp`). A return address is the instruction after the
+call: subtract one for the call's line.
 
 Untrusted input: none.
-Footprint gate: `throw-trace-windows_footprint`.
+Footprint gate: `throw_trace_windows_unselected`
 
 ## Files
 - `include/vtr/throw_trace/windows.hpp`: which functions are replaced and what each does,
@@ -93,6 +91,9 @@ All on windows-clang; case by case in `tests/README.md`.
 - throw-trace's `throw_trace_test`, `throw_trace_awaited_test` and `throw_trace_causes_test`
   run with this capture, as do `web_error_test`, `dns_connect_trace_test` and
   `windows_error_page_test`.
+- `throw_trace_windows_unselected`: a program that throws and is linked without the capture
+  has none of its functions, by the names in its PDB. `throw_trace_windows_selected` finds
+  them in the same program linked with it.
 - Mutations: `tests/mutations.json`; those that survive by design say why there.
 
 ## Benchmarks

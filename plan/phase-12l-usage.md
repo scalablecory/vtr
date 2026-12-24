@@ -125,7 +125,9 @@ Claude's reading, added once from what the pilots' reviews showed (2026-12-23):
 
 Short form (Claude's choice, by what a program does with them; a batch may add one here
 with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uefi`,
-`x86_64`, `aarch64`, `riscv`.
+`x86_64`, `aarch64`, `riscv`, and from batch 13b the Windows sides of components whose own
+guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
+`throw-trace-windows`.
 
 ## Who does it
 
@@ -520,13 +522,15 @@ parts of the same area, each closed as a batch.
   - [x] The gate's release step and `check_release.py --only` look at the components of
         `hal/windows`, and `usage.py refresh` runs the examples of the preset that
         registers them (`plan/tools.md`, C62).
-  - [ ] What the release check then found, each fixed with its component's guide:
+  - [x] What the release check then found, each fixed with its component's guide:
     - [x] `rio` has a CHANGELOG entry for 0.1.0.
     - [x] `iphelper` has a benchmark: how long each question holds its thread. The
           alternative was an exemption in the checker, which has none.
-    - [x] `ioring` has a CHANGELOG entry for 0.1.0.
-    - [ ] No CHANGELOG entry for 0.1.0 (`allocators-windows`), and a footprint gate that is
-          no registered test (`throw-trace-windows`).
+    - [x] `ioring` and `allocators-windows` have a CHANGELOG entry for 0.1.0.
+    - [x] `throw-trace-windows` has a footprint gate that runs,
+          `throw_trace_windows_unselected`. It reads the names in the program's PDB. Its name
+          is not `..._footprint`, since the top-level project turns such tests off on
+          Windows.
   - [x] `rio`: an informed demo. A fresh agent wrote a collector for sensors from the
         guide. It did not compile as written (`port` of an endpoint is a function; the
         guide showed no endpoint printed), and with that one line changed it ran, 120 of
@@ -539,13 +543,22 @@ parts of the same area, each closed as a batch.
         Windows itself for so small a tool. The guide now has a version with an event, says
         at the top of its section that a new name server alone brings no call, and says
         what the count of `name_servers` means.
-  - [x] `ioring`: an informed demo. No fresh reader has tried its guide yet.
-  - [ ] `iphelper_bench`, measured in a quiet window, for the README.
-  - [ ] `rio`'s UDP rows, measured again in a quiet window: the README's are of 2026-12-22,
-        before the engine's memory grew with use. `rio_bench` with `--repeat 5` and the
-        filters `iocp: UDP`, `rio:  UDP` and `each burst one`, in turn, five rounds
-        (15 s). The guide's table takes them.
-  - [ ] `allocators-windows`, `log-windows`, `random-windows`, `throw-trace-windows`.
+  - [x] `ioring`: an informed demo. A fresh agent wrote a store of 200 records from the
+        guide, with 24 writes at a time and one flush. It compiled as written and ran three
+        times of three. It found that `load` in the guide lost the good page when the other
+        could not be read, and that a cached read may hold the thread, against the guide's
+        opening; both are put right. The guide now shows several writes with one flush, and
+        says which writes a flush answers for.
+  - [x] `allocators-windows`, `log-windows`, `random-windows` and `throw-trace-windows`, in
+        the short form: informed demos. No fresh reader has tried these.
+  - [x] `iphelper_bench`, measured in a quiet window on 2026-12-24, for the README.
+  - [x] `rio`'s UDP rows, measured again in the same window, for the README and the guide:
+        `rio_bench --repeat 5` with the filters `iocp: UDP`, `rio:  UDP` and
+        `each burst one`, in turn, five rounds (20 s). `rio` is as it was (5,712 ns, before
+        5,728), and so is one segmented send, whose ranges overlap (2,660, before 2,916).
+    - [ ] The same row of `iocp` is 6% slower than on 2026-12-22 (10,127 ns, before 9,542;
+          the ranges do not meet). Whether the library or the machine changed is not known:
+          run the old and the new `rio_bench` in turn in one quiet window.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,

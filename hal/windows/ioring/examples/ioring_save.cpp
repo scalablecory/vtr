@@ -53,18 +53,22 @@ struct save_file {
     co_return done.status.has_value();
   }
 
-  // The newest state that is whole.
+  // The newest state that is whole. A page that the disk cannot read counts as not whole.
   vtr::task<std::optional<saved>> load() {
     std::optional<saved> newest;
     for (std::uint64_t at = 0; at < 2; ++at) {
-      const auto got = co_await file.read_blocks(at, 1, buffers.try_acquire());
-      if (!got.status)
-        continue;
-      saved state;
-      std::memcpy(&state, got.buffer.bytes().data(), sizeof state);
-      const bool whole = state.sum == state.right_sum();
-      if (whole && (!newest || state.number > newest->number))
-        newest = state;
+      try {
+        const auto got = co_await file.read_blocks(at, 1, buffers.try_acquire());
+        if (!got.status)
+          continue;
+        saved state;
+        std::memcpy(&state, got.buffer.bytes().data(), sizeof state);
+        const bool whole = state.sum == state.right_sum();
+        if (whole && (!newest || state.number > newest->number))
+          newest = state;
+      } catch (const vtr::failure& e) {
+        std::printf("page %d: %s\n", static_cast<int>(at), e.what());
+      }
     }
     co_return newest;
   }

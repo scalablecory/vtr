@@ -42,8 +42,10 @@ struct checker {
       while (next < file.geometry().block_count) {
         const std::uint64_t number = next++;
         const auto got = co_await file.read_blocks(number, 1, buffers.try_acquire());
-        if (!got.status) // more reads at once than the ring has places
+        if (!got.status) { // more reads at once than the ring has places
+          std::printf("page %d was not read\n", static_cast<int>(number));
           co_return;
+        }
         look_at(number, got.buffer.bytes());
       }
     } catch (const vtr::failure& e) { // the disk, or no memory for a buffer
