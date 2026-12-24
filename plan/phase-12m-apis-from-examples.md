@@ -486,6 +486,9 @@ Each batch of 12l appends its components' items under its own heading below.
     - [ ] Other callers of `start_detached` still ignore its answer, in
           `examples/storage-demo`, hello-web's `sim/` and examples of `hal/`: without
           memory they wait for a task that never began.
+    - [ ] `executor_refused_test` refuses each frame in turn with a pool of its own
+          (`rationed_pool`, which lends a counted number of blocks). Replace it by the
+          shared hook that refuses the n-th frame, once that is on main.
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
