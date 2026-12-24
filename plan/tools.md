@@ -134,17 +134,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   `tools/tests/mutate_mutations.json` narrowed at its next full rerun (about 9 minutes
   loaded to about 3); `--union` and `--append-to` keep the target spec's entry layout
   rather than one line per entry. (From the mutate split's self-review, 2026-12-14.)
-- [ ] **A21.** Builds refuse to start while the checkout's `mutate.py` lock is held:
-  `check.py build`, `footprint.py`'s head build and the image builds. (From the
-  caller-arenas self-review, 2026-12-13: a clang tree build was lost to a mutation run on
-  the same sources; also tools batch 5, 2026-12-15: an image build ran beside a mutation
-  run, and the first aarch64 diff reported `.rodata` +2,128 where a clean build gives
-  +32.)
-- [ ] **A22.** After a run, `mutate.py` checks that the files it mutated are restored and
-  no other tracked file changed, reporting a nested or foreign writer, and rebuilds the
-  restored targets or warns. (From the mutate-lock tools self-review, 2026-12-15; also 12g
-  Linux mDNS, 2026-12-16: the last mutant's binary stayed built and confused hand runs of
-  netns tests.)
 - [ ] **A23.** `mutate.py` builds an entry's test target before deciding it is a script
   test, and stops with "test binary not built" rather than building the tree and
   reporting INVALID. (From the workers' self-reviews, 2026-12-13.)
@@ -235,6 +224,25 @@ Done:
   pass. There is no progress line per entry under `--quiet`: the file is the progress.
   (2026-12-23; `tools/tests/test_mutate_verdicts.py`.) (From tools batch 5, 2026-12-15: a
   run piped through `tail` and stopped at its timeout lost every result.)
+- [x] **A21.** What builds refuses to start (exit 2) while the checkout's `mutate.py` lock
+  is held, or a killed run's original is left: `check.py build`, `test`, `gate` and
+  `precheck` (and through them `footprint.py`'s head build and `readme_image.py`), the
+  tiers, `run.py ctest` and the building stages of `ci.sh`, `campaign.py` and
+  `coverage.py`. A process below the run itself goes on, so its own oracles build
+  (`tools/mutate/held.py`). Not covered: a mutation run that starts while a build is
+  already running, `check.py lint --fix`, and `cmake` or `ninja` typed by hand.
+  (2026-12-23; `tools/tests/test_mutate_held.py`.) (From the caller-arenas self-review,
+  2026-12-13: a clang tree build was lost to a mutation run on the same sources; also tools
+  batch 5, 2026-12-15: an image build ran beside a mutation run, and the first aarch64 diff
+  reported `.rodata` +2,128 where a clean build gives +32.)
+- [x] **A22.** After its last oracle, also when a signal or the limit stopped it, a run
+  compares each file it mutated with what it was: a mutant left there is replaced, and
+  another program's text stays and fails the run. It names the other files that changed
+  meanwhile (documents and specs aside), and keeps a text that was written over a mutant.
+  It does not rebuild: a line says that `build/` still holds the last mutant's programs.
+  (2026-12-23; `tools/tests/test_mutate_held.py`.) (From the mutate-lock tools
+  self-review, 2026-12-15; also 12g Linux mDNS, 2026-12-16: the last mutant's binary stayed
+  built and confused hand runs of netns tests.)
 - [x] **A61.** An oracle that skips on this machine (exfatprogs is missing on the PC) no
   longer makes `mutate.py` refuse the selection: its entries are left out, `[SKIPS HERE]`
   gives the test's own reason, a line names the entries, the summary counts them, and a
@@ -1602,6 +1610,12 @@ Done:
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
   uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
+- [ ] **J60.** A hello-web test that is killed leaves its temporary directory: 70
+  `/tmp/vtr-hello-*` on the PC (504 MB), 60 of them the QEMU lab's. The lab's name now holds
+  its worktree (`vtr-hello-WORKTREE-*`), so its owner can delete them; nothing does yet, and
+  `hello_linux_test.py`, `hello_mdns_linux_test.py` and `hello_routed6_test.py` still
+  name none. One helper for all: a directory below `build/`, or the leftovers of dead runs
+  of this worktree deleted at the start. (From the Windows PC's tools batch 9, 2026-12-23.)
 
 Done:
 

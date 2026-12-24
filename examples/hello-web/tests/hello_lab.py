@@ -101,7 +101,8 @@ class Lab:
         if ipv6:
             # nodad: the address is usable at once (no other node on the link can hold it).
             netns.sh('ip', '-6', 'addr', 'add', HOST_ADDR6 + '/64', 'dev', 'tap0', 'nodad')
-        self.tmp = tempfile.mkdtemp(prefix='vtr-hello-')
+        # A killed test leaves it: the name says which checkout may delete it.
+        self.tmp = tempfile.mkdtemp(prefix='vtr-hello-%s-' % os.path.basename(ROOT)[:40])
         if ntp:
             ntp_peer.own_run_chrony()
             self.peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24',

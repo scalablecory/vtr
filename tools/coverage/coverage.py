@@ -16,18 +16,21 @@ are excluded). Header-only code counts where the tests instantiate it.
 import argparse
 import collections
 import concurrent.futures
-import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from mutate import held  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "linux-coverage"
 PROFILES = BUILD / "profiles"
 PROFDATA = BUILD / "coverage.profdata"
-IGNORE = r"(/tests/|/fuzz/|/benchmarks/|/examples/|^" + str(ROOT) + r"/(tools|build|platforms)/|/usr/)"
+IGNORE = (r"(/tests/|/fuzz/|/benchmarks/|/examples/|^" + str(ROOT)
+          + r"/(tools|build|platforms)/|/usr/)")
 
 
 def sh(cmd, **kw):
@@ -46,6 +49,7 @@ def binaries():
 
 
 def build_and_test(jobs):
+    held.stop_if_held(str(ROOT))
     if sh(["cmake", "--preset", "linux-coverage"], stdout=subprocess.DEVNULL).returncode:
         sys.exit("configure failed")
     if sh(["cmake", "--build", "--preset", "linux-coverage"], stdout=sys.stderr).returncode:
@@ -165,7 +169,8 @@ def uncovered(data, lib):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--no-build", dest="build", action="store_false")
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--html", help="write an annotated source tree to this directory")

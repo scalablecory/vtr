@@ -518,9 +518,11 @@ def run_main(doc, argv, root, held):
         """Called before each oracle: a run without --yes starts none past the limit."""
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
+    before = file_ids(tree)
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
                             skipped, proofs, in_time, book)
+        status = status if settled(a, tree, before) else 1
         book.end(status)
         proofs.save()
         if len(results) == sum(len(sel) for _, sel in groups):
@@ -530,6 +532,7 @@ def run_main(doc, argv, root, held):
     except Stopped as e:
         proofs.save()
         append_proved(a, tree.root)
+        settled(a, tree, before)
         book.end(130)
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
@@ -538,11 +541,38 @@ def run_main(doc, argv, root, held):
     except OutOfTime:
         proofs.save()
         append_proved(a, tree.root)
+        settled(a, tree, before)
         book.end(OUT_OF_TIME)
         oracle.summarize(results, None, left, skipped, a.here)
         print(out_of_time(argv, time.monotonic() - began, len(results),
                           sum(len(sel) for _, sel in groups) - a.here, proofs.kept()))
         return OUT_OF_TIME
+
+
+def file_ids(tree):
+    """{path: id of its content} of the repository's files that an oracle may read; {} when
+    git cannot say."""
+    try:
+        return {p: i for p, i in proven.Files(tree.root).ids.items()
+                if not p.endswith(('.md', 'mutations.json'))}
+    except proven.Unreadable:
+        return {}
+
+
+def settled(a, tree, before):
+    """After the last oracle: apply.check_restored, and a line that names the other files
+    that changed since `before` (file_ids)."""
+    whole = apply.check_restored(tree)
+    after = file_ids(tree)
+    skip = set(tree.mutated) | {os.path.relpath(os.path.abspath(a.append_to), tree.root)
+                                if a.append_to else None}
+    changed = sorted(p for p in set(before) | set(after)
+                     if before.get(p) != after.get(p) and p not in skip)
+    if changed:
+        print('[WARNING] %d other file(s) changed during the run, so a verdict may be of '
+              'other code: %s%s' % (len(changed), ', '.join(changed[:5]),
+                                    ', ...' if len(changed) > 5 else ''))
+    return whole
 
 
 # The exit status of a run that stopped at its limit, as tools/wait.py's for "not done yet".
@@ -644,6 +674,9 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     if refused and not results:
         return 1
     append_proved(a, tree.root, len(results) + skipped)
+    if any(oracle.builds(m) for _, sel, _ in ready for _, m in sel):
+        print('mutate: the programs in build/ are still those of the last mutant: build again '
+              'before you run one by hand (check.py test does)')
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
     return oracle.summarize(results, None, left, skipped, a.here) or (

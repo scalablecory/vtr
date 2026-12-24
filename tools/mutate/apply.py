@@ -3,18 +3,22 @@ import fcntl
 import glob
 import os
 import signal
+import time
 
 STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # what ends a run early
+LOCK_TRIES = 0.2  # seconds
 
 
 class Tree:
     """Where mutations apply: the checkout's `root`, and `save`, the directory keeping the
     original of each file being mutated until it is restored (build/mutate by default;
-    `--at` points both at another checkout)."""
+    `--at` points both at another checkout). `mutated` has, for each file this run wrote a
+    mutant of, its bytes before the first and before the last one, and the last one's."""
 
     def __init__(self, root, save=None):
         self.root = root
         self.save = save or os.path.join(root, 'build', 'mutate')
+        self.mutated = {}
 
 
 def saved_path(tree, rel):
@@ -37,6 +41,33 @@ def write_bytes(path, data):
     drop_bytecode(path)
 
 
+def read_bytes(path):
+    try:
+        with open(path, 'rb') as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def check_restored(tree):
+    """Compares each file the run mutated with what it was before the first mutant, and
+    prints a line for one that differs: a mutant is replaced by the original; anything else
+    is another program's text and stays. True when every file is as it was, or is now."""
+    whole = True
+    for rel, (first, original, mutant) in sorted(tree.mutated.items()):
+        path = os.path.join(tree.root, rel)
+        if read_bytes(path) == mutant != original:
+            write_bytes(path, original)
+            print('[WARNING] %s still held a mutant after the run: restored' % rel)
+        if read_bytes(path) != first:
+            print('[FAIL] %s is not what it was before the run, and holds no mutant: something '
+                  'else wrote it meanwhile, so verdicts may be of other code' % rel)
+            whole = False
+        elif os.path.exists(saved_path(tree, rel)):
+            os.remove(saved_path(tree, rel))
+    return whole
+
+
 def lock_path(tree):
     return os.path.join(tree.save, 'lock')
 
@@ -50,13 +81,19 @@ def take_lock(tree):
     and the other crashed (12g event-log self-review)."""
     os.makedirs(tree.save, exist_ok=True)
     f = open(lock_path(tree), 'a+')
-    try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        f.seek(0)
-        holder = f.read().strip() or '?'
-        f.close()
-        return None, holder
+    end = time.monotonic() + LOCK_TRIES
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() < end:  # held.py asks about the lock by a moment's shared one
+                time.sleep(0.02)
+                continue
+            f.seek(0)
+            holder = f.read().strip() or '?'
+            f.close()
+            return None, holder
     f.seek(0)
     f.truncate()
     f.write('%d\n' % os.getpid())
@@ -127,17 +164,27 @@ def with_mutant(m, tree, action):
     original, why = original_of(m, tree.root)
     if original is None:
         return None, why
-    text = original.decode()
+    mutant = original.decode().replace(m['from'], m['to']).encode()
     os.makedirs(tree.save, exist_ok=True)
     with open(saved_path(tree, rel), 'wb') as f:
         f.write(original)
+    tree.mutated[rel] = (tree.mutated.get(rel, (original,))[0], original, mutant)
     try:
-        write_bytes(path, text.replace(m['from'], m['to']).encode())
+        write_bytes(path, mutant)
         return action(path), None
     finally:
         # A signal that ends the run waits until the file is whole again.
         held = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
         try:
+            found = read_bytes(path)
+            if found not in (mutant, original, None):
+                # Someone edited it, or an oracle did: their text is not lost with the mutant.
+                other = saved_path(tree, rel)[:-len('orig')] + 'other'
+                with open(other, 'wb') as f:
+                    f.write(found)
+                print('[WARNING] %s was changed while it held a mutant: its verdict may be of '
+                      'other code; that text is now in %s'
+                      % (rel, os.path.relpath(other, tree.root)))
             write_bytes(path, original)
             os.remove(saved_path(tree, rel))
         finally:

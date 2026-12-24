@@ -1632,6 +1632,13 @@ def main():
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
     this = sys.modules[__name__]
+    if args.cmd in ('build', 'test', 'gate', 'precheck') and not (
+            getattr(args, 'plan', False) or getattr(args, 'at', None)):
+        from mutate import held
+        why = held.refusal(ROOT)
+        if why:
+            print(why)
+            return DID_NOT_RUN
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': gate.cmd_gate,
             'includers': lambda a: reach.cmd_includers(a, this),
             'affected-tests': lambda a: reach.cmd_affected_tests(a, this),

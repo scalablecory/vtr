@@ -202,7 +202,17 @@ The original of a file being mutated is kept in build/mutate/ until it is restor
 `--restore` puts back any left by a killed process. A run that writes files (a mutant, a
 restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
 same tree is refused, naming that PID, so it never restores a live run's mutant as a
-leftover. The kernel drops a dead run's lock, and the next run takes it over.
+leftover. The kernel drops a dead run's lock, and the next run takes it over. While it is
+held, or an original is left, what builds refuses to start (`[REFUSED]`, exit 2; the run's
+own oracles go on): `check.py build`, `test`, `gate` and `precheck` (so `footprint.py` and
+`readme_image.py` too), the tiers and building stages of `ci.sh`, the fuzz campaign and the
+coverage (tools/mutate/held.py).
+After its last oracle, also when it was stopped, a run compares each file it mutated with
+what it was before the first mutant: one that still holds a mutant is restored; one that
+holds something else was written by another program, stays, and fails the run. A
+`[WARNING]` names a file that was changed while it held a mutant (that text is kept in
+build/mutate/) and the other files of the repository that changed during the run
+(documents and specs aside), since a verdict may then be of other code.
 Nothing an oracle started outlives it: every process below it is ended when it ends, at
 its time limit, and when the run is stopped (SIGINT, SIGTERM, SIGHUP: the file is restored
 and the last line says how many entries have a verdict) or killed. A Docker container is
@@ -216,9 +226,10 @@ lock), `since` (what changed and what an oracle reads), `reasons` (why a change 
 baseline and the verdicts), `contain` (running a command so that nothing it started outlives it),
 `compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
 (what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
-`proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `rename` (`--rename-prefix`)
-and `cli` (this command line). `replay.py` there checks `--since`'s rules on the recorded changes of
-verdict. This file is the entry point every document and spec names.
+`proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `held` (whether anything may
+be built), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py` there checks
+`--since`'s rules on the recorded changes of verdict. This file is the entry point every document
+and spec names.
 """
 import os
 import sys

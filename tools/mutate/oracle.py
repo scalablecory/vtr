@@ -53,6 +53,11 @@ BUILDS = re.compile(r'(?:^|[\s/;&|(])(?:check\.py|ci\.sh|cmake|ctest|ninja|make|
 SCRIPT = ('.py', '.sh')
 
 
+def builds(m):
+    """Whether the entry's oracle builds programs from the mutated sources."""
+    return not m.get('cmd') or bool(BUILDS.search(m['cmd']))
+
+
 def limit(m, timeout, baseline_s):
     """The seconds a mutant's "cmd" oracle may run: the entry's "timeout", else an explicit
     --timeout (`timeout`), else the default, cut to SCALE times the oracle's baseline time
