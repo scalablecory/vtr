@@ -60,10 +60,6 @@ Claude's reading, the protocol both leads follow:
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
   `xhci-exchange` (a USB 3 device exchanged between two polls keeps the old one's slot) and
   the design of `usb::root_watcher`.
-- **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
-  and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
-  waits for ever without memory for its first task, a world that spins when nothing can
-  happen, timers held up by a task that yields.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-refusals`, where
   a coroutine frame refused inside a `rename` leaves two names for one file, and

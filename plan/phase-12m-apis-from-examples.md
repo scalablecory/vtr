@@ -470,36 +470,34 @@ Each batch of 12l appends its components' items under its own heading below.
         destroyed, in place of an assertion about `timers_`.
       - `} catch (...) { // no memory for one more` breaks 5: wanted a
         `task_scope` that stops its tasks and waits for them, however it is left.
-      - `co_await ex.yield(); // whoever is ready goes first` breaks 5: wanted a `yield`
-        that lets timers and sockets in with the usual budget, too.
-      - `world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends`
-        breaks 5: wanted a `run` that reports a world in which nothing can happen.
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation
         after a task's start, and no lock.
       - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
       - Held by the release check: `tests/timer_owner_test.cpp`.
-  - [ ] `exec::run` over `sim::world` spins for ever when every task waits for something
-        that cannot happen (found with this guide, 2026-12-24): `world::wait(until)` with
-        no event and `until == instant::max()` returns at once. Shown by a task that
-        awaits an awaiter nobody resumes; the program was stopped after 6 s. Likely fix:
-        `world::wait` panics there, "nothing can happen any more", as a real source would
-        sleep for good.
-  - [ ] `exec::run` with no memory for its starter's frame never runs the task and waits
-        for ever (found by this guide's reader, 2026-12-24): `run` ignores what
-        `start_detached` returns, so `hook.done` stays false. With a sleeper of the
-        program's own it ends in "every task waits for something that cannot happen"; over
-        a ring it would block. Likely fix: panic there, "no memory to start exec::run".
-  - [ ] The stall threshold does not see what a task does before its first wait, since
-        `run` and `spawn` start it outside a timed pass: a first step of 300 ms with a
-        threshold of 150 ms counts no stall (2026-12-24). Likely fix: time `spawn`'s
-        start, or say so in `set_stall_threshold`'s comment.
-  - [ ] A lone task that computes and yields holds up timers: with 5 ms between its
-        yields and the default `ready_budget` of 64, a 1 ms sleep woke 324 ms late (GCC 14,
-        -O2, 2026-12-24), and 9 ms late with a budget of 1. Likely fix: count a pass by the
-        length of the ready queue when it began, so that what is yielded in a pass runs in
-        the next; it costs a clock reading per pass (27 of 46 instructions), so measure.
+  - [x] `exec::run` over `sim::world` spun for ever when every task waited for something
+        that cannot happen. The loop now asks its blocking source (`stalled`), and the
+        world panics with the seed, the time, what waits for which device since when, and
+        what to look at. `world::wait` itself still returns at once: about 60 hand-written
+        test loops rely on that, which is why the panic is not there.
+    - [ ] The message cannot name tasks that wait for each other (an event, a queue, a
+          `when_all`): it counts those of `executor::spawn`. Naming them needs a list of
+          live tasks in the executor, which a program that did not ask would pay for.
+  - [x] `exec::run`, `world::run` and `sim_network::run` throw `out_of_space` when their
+        starter's frame is refused. `run` waited for ever.
+    - [ ] Other callers of `start_detached` still ignore its answer, in
+          `examples/storage-demo`, hello-web's `sim/` and examples of `hal/`: without
+          memory they wait for a task that never began.
+  - [x] The stall threshold does not see what a task does before its first wait. Its
+        comment, the README and the guide say so. Timing the first step would cost every
+        spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
+  - [x] A lone task that computes and yields held up timers. A yield now ends the pass once
+        those that were ready have run: 324 ms became 9 ms, with 5 ms between the yields.
+        A pass that resumes one task costs 1 % more under Clang and less under GCC.
+    - [ ] With 64 and more such tasks the 1 ms sleep is as late as before (639 ms at 64,
+          5.3 s at 1,000), since each ready task has its turn first. Letting a woken timer
+          go before the queue would change the order every test's trace depends on.
 - [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
       true and gets the seed that breaks it, with its story. Target example:
       examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and

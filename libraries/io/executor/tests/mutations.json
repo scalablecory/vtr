@@ -82,8 +82,8 @@
  },
  {
   "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
-  "from": "start_detached(std::move(t), &hook, \"exec::run\");",
-  "to": "start_detached(std::move(t), &hook);",
+  "from": "start_detached(std::move(t), &hook, \"exec::run\"))",
+  "to": "start_detached(std::move(t), &hook))",
   "test": "executor_exception_test",
   "why": "the panic for run's task names exec::run"
  },
@@ -125,16 +125,80 @@
   "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
   "from": "    --stats_.live_tasks;\n    return false;",
   "to": "    return false;",
-  "test": "executor_test",
-  "expect": "survives",
-  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
+  "test": "executor_refused_test",
+  "filter": "frame of a spawned task is refused",
+  "why": "a spawn without memory leaves no live task, for which drain would wait"
  },
  {
   "file": "libraries/io/executor/include/vtr/exec/scope.hpp",
   "from": "    child_done(&hook_);\n    return false;",
   "to": "    return false;",
+  "test": "executor_refused_test",
+  "filter": "a scope ends",
+  "why": "a scope's spawn without memory leaves no live child, for which join would wait"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "    raise<out_of_space>(errc::no_space);\n  event_loop(",
+  "to": "    (void)0;\n  event_loop(",
+  "test": "executor_refused_test",
+  "filter": "run without memory",
+  "why": "run throws when its starter's frame is refused"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "        ex->look_after_ = ex->stats_.resumed + ex->ready_count_;",
+  "to": "        (void)0;",
   "test": "executor_test",
-  "expect": "survives",
-  "why": "defensive: only the default pool refusing the starter's frame reaches it, which no hosted test can make happen"
+  "filter": "has the loop look",
+  "why": "a yield ends the pass, so a lone task that yields does not hold up timers and sources"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "        ex->look_after_ = ex->stats_.resumed + ex->ready_count_;",
+  "to": "        ex->look_after_ = ex->stats_.resumed;",
+  "test": "executor_test",
+  "filter": "share a pass",
+  "why": "the pass ends after those that were ready, not at the yield"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "      if (ex->look_after_ < ex->stats_.resumed) // no earlier yield is still to be served",
+  "to": "      if (true)",
+  "test": "executor_test",
+  "filter": "share a pass",
+  "why": "a later yield of the pass does not postpone its end"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/executor.hpp",
+  "from": "n < budget && stats_",
+  "to": "n < budget + 64 && stats_",
+  "test": "executor_test",
+  "filter": "ready budget",
+  "why": "a pass has at most its budget of turns"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "      if (deadline == time::instant::max())",
+  "to": "      if (deadline == time::instant::max() && false)",
+  "test": "simulation_stall_test",
+  "filter": "waits and since when",
+  "why": "the loop asks the source whether anything can still happen"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "                  (tells_deadline<Polled> && ...))",
+  "to": "                  (true || ... || tells_deadline<Polled>))",
+  "test": "simulation_stall_test",
+  "filter": "tells no deadline",
+  "why": "beside a source whose work the loop cannot foresee, nothing is concluded"
+ },
+ {
+  "file": "libraries/io/executor/include/vtr/exec/event_loop.hpp",
+  "from": "                  (tells_deadline<Polled> && ...))",
+  "to": "                  sizeof...(Polled) == 0)",
+  "test": "simulation_stall_test",
+  "filter": "wait for no device",
+  "why": "a stack without a deadline does not keep the loop from asking"
  }
 ]

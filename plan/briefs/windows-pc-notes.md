@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
+  start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
+  caller that is `noexcept` panics there.
+- **A simulated test in which nothing can happen any more panics** and lists what waits,
+  where it spun until the time limit. If one of yours does, it hung before.
+- **A task that yields lets timers and sockets in before its next turn.** A lone yield costs
+  more (64 to 146 instructions with Clang), an ordinary pass 1 % at most.
+- **In files you have claimed:** `simulation/src/devices.cpp`'s datagram endpoint gained its
+  line in that list and nothing else, and the image sizes in the root README and
+  `showcases/hello-web.md` are measured anew (`hello_web.efi`: 1,699,840 bytes).
 - **Guides for `uefi`, `virtio` and `hyperv`** (`usage-firmware`, 12l batch 13c), each with a
   table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
   `virtio_first` and others take its place.
