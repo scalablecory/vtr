@@ -2,9 +2,12 @@
 
 Status: experimental (0.1.0). Decision 0051.
 
+Names: target `vtr::exfat`, include `<vtr/exfat/...>`, namespace `vtr::exfat`.
+
 exFAT (Microsoft exFAT File System Specification, 2019), read and write, over any
 `io::block_device`: a whole disk, or a partition through `block::slice`. Portable and
-freestanding; no allocation.
+freestanding; it allocates only its coroutine frames. It is not FAT, which cards of up to
+32 GB usually have (`fat`). [USAGE.md](USAGE.md) shows it in use.
 
 - Files and directories by UTF-8 path: open (create, exclusive, truncate), read, write
   (extending, zero-filling a gap from the valid data length), truncate (growing moves
@@ -30,11 +33,8 @@ KiB). Entry sets this library writes never cross a sector boundary when they fit
 (names up to 210 units with 512-byte sectors), so updating a file's set is one sector
 write.
 
-Example: `examples/exfat_example.cpp` (format, a directory and a long-named file, read
-back, renamed, listed, checked).
-
-Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`
-Footprint gate: `exfat_footprint`
+Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`.
+Footprint gate: `exfat_footprint`.
 
 ## Files
 
@@ -71,7 +71,9 @@ Header-only.
 - `include/vtr/exfat/check.hpp`: `check` and `repair`: both boot regions' checksums,
   every directory and file's clusters, and the allocation bitmap against what was found.
 
-## Crash consistency
+## Ownership, cancellation, allocation
+
+### Crash consistency
 
 exFAT has no journal; what this library guarantees after a power loss, with a device
 that keeps the decision 0051 contract (flushed and FUA writes survive; unflushed ones may
@@ -186,26 +188,29 @@ lie in 62 bytes of one sector and must change together. Writing a new copy of th
 then deleting the old one, as a growing directory does, would avoid it for two more writes
 and two more flushes at each `sync()` of a file that grew.
 
-## Ownership, cancellation, allocation
+### Ownership and frames
 
 The volume owns its sector cache and up-case room (the caller's spans, which must outlive
 the volume) and lends one sector at a time to the device, awaiting each request. File data
 moves through the cache, except for two or more whole neighbouring sectors, which go
-between the device and the caller's lease in one request (Limits). Operations are not
-cancellable, must not run concurrently on one volume (there is no lock), and each must
-finish before the volume is destroyed. An `exfat::file` is a plain value (first cluster,
-cluster count, lengths, the positions of its entry set): two handles writing one file, a
-handle kept across `remove` or `rename` of its file, or a directory handle kept while that
-directory grows, are not supported (the volume cannot see them). `open` with
+between the device and the caller's lease in one request (Limits and frames). Operations
+are not cancellable, must not run concurrently on one volume (there is no lock), and each
+must finish before the volume is destroyed. An `exfat::file` is a plain value (first
+cluster, cluster count, lengths, the positions of its entry set): two handles writing one
+file, a handle kept across `remove` or `rename` of its file, or a directory handle kept
+while that directory grows, are not supported (the volume cannot see them). `open` with
 `write = false`, or of a file marked read-only, gives a handle whose writes and truncates
-fail with `read_only`. No allocation;
-coroutine frames come from the default pool (the deepest chain is a create in a growing
-directory: `open`, `create_entry`, `grow`, `extend`, `attach`, `fat_put`, `load`,
-`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 608-byte
-set, a 512-byte UTF-16 name and an entry of about 1 KiB).
+fail with `read_only`. Nothing else is allocated, but coroutine frames come from the
+default pool (the deepest chain is a create in a growing directory: `open`,
+`create_entry`, `grow`, `extend`, `attach`, `fat_put`, `load`, `sector`, `victim`, `sync`,
+`write_back`, the device's awaiter; `search` holds a 608-byte set, a 512-byte UTF-16 name
+and an entry of about 1 KiB).
 
-## Limits
+## Limits and frames
 
+- A repair takes 58 KB of coroutine frames at once in an optimized Clang 20 build, opening
+  a file 47 KB, and 12 and 21 KB with GCC 14 in a debug build (`examples/exfat_cost.cpp`):
+  a board with 64 KB of memory cannot repair a volume in the first.
 - Sector size: the device's block size, 512 to 4096 bytes; clusters up to 32 MiB.
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:
@@ -296,44 +301,20 @@ replacing an existing name, TRIM.
 
 ## Verification
 
-- `exfat_test`: names, the hash and the checksums, the up-case table, boot sectors and
-  the backup boot region, format, mount refusals and VolumeDirty, files and directories
-  with 512-byte and 4 KiB clusters (again with a four-sector cache), growth in place and
-  conversion to a chain, rename, no space, a failing device and a read-only mount.
-- `exfat_cache_test`: an entry set of two or three sectors updated from a cache full of
-  dirty data, usual and smallest.
-- `exfat_lookup_test`: a lookup against a listing over 300 damaged directories (wrong
-  checksums, types, hashes, one name twice), and the search for a free cluster against one
-  that tests a bit at a time: random bitmaps, and a volume filled over and over.
-- `exfat_run_test`: data in runs of sectors: requests with and without a chain, cached
-  sectors inside a run, failures in the middle, buffers and limits a run does not fit,
-  broken chains, the valid data length read and written past, and power cut at each write.
-- `exfat_check_test`: the checker finding each kind of damage and `repair()` leaving it
-  clean, a benign primary's secondaries kept as its set and other secondaries outside a
-  set removed as orphans, an unknown critical primary in the root refused at mount and a
-  critical primary in a subdirectory reported and removed, reads of a corrupt volume; and
-  whose a cluster is: a wrong length cut and the files it ran into kept, two claims that
-  cannot be told apart leaving the volume as it was.
-- `exfat_mend_test`: sets whose checksum alone is wrong: what a lookup says, the clusters
-  each comes back with, which are deleted, the notes; the read-only mark and the times.
-- `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case: no file
-  gets another's cluster, a growing file and a directory keep what was synced, sets behind
-  a directory's end stay unseen, and a cut `format` leaves nothing unclean that mounts.
-- Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways, and `fsck.exfat -n` calling
-  damaged volumes clean after `repair()` (skips without exfatprogs).
-- Crash consistency: a power cut at every write of a workload (every second with 4 KiB
-  clusters) with lost, torn and reordered writes, and a rename cut at every write; the
-  volume mounts dirty, holds the guarantees above, and `repair()` leaves it clean. Write
-  order on a write-through device.
-- Freestanding: `volume`, `format` and `check` compile freestanding with g++-14 and
-  clang++-20; the USB storage demos' images format, write and check a volume.
-- `exfat_fuzz`: random volumes mounted, checked, walked and written; every call ends, and
-  none reaches past the volume's last sector.
-- `exfat_repair_fuzz`: a volume with known files, damaged as the input says and repaired:
-  every file that the damage did not touch is there byte for byte. Which those are is
-  tested by `exfat_repair_check_test`.
-- Per-test evidence and a recorded crash sweep: `tests/README.md`; mutation specs:
-  `tests/mutations.json`.
+- `exfat_test`: every operation, the boot regions, interop with `mkfs.exfat` and
+  `fsck.exfat -n` (a skip without them), and a power cut at every write of a workload.
+  `exfat_cache_test`: a cache full of dirty sectors. `exfat_run_test`: data in runs of
+  sectors. `exfat_lookup_test`: lookups in damaged directories, and free clusters found.
+- `exfat_check_test`: each kind of damage found and repaired, and whose a cluster is.
+  `exfat_mend_test`: sets whose checksum alone is wrong; the read-only mark and the times.
+- `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case.
+  `fat_exfat_format_test`: a device that `fat` or `exfat` formats over the other's volume.
+- `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
+  `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
+  (which those are is tested by `exfat_repair_check_test`).
+- Images on USB storage format, write and check a volume.
+- The examples of [USAGE.md](USAGE.md), each compared with its expected output.
+- Per-test evidence: `tests/README.md`; mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

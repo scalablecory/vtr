@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, with a first program, a card as it comes, and a recorder that
+  keeps its records through power cuts. Its examples replace `exfat_example`.
 - Fixed: `mount()` took the backup boot region also when sector 0 was another file system's,
   a partition table or zeros, so a card that something else had formatted could mount as the
   old exFAT volume, for writing too. It fails with `not_exfat` unless sector 0 still has
