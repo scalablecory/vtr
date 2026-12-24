@@ -59,9 +59,8 @@ public:
 
 private:
   constexpr hex nearest(bool as_mark) noexcept {
-    return nearest_shade(start_, ends_.roomier_end(), [&](hex value) {
-      return is_seen(value, as_mark) && is_apart(value);
-    });
+    return nearest_shade(start_, ends_.roomier_end(),
+                         [&](hex value) { return is_seen(value, as_mark) && is_apart(value); });
   }
 
   // One color that is compared with every shade, worked out, and the rest of its set.

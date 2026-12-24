@@ -183,8 +183,7 @@ struct rule {
   // hue near theirs either, and keeps that distance to every vision when these are one color,
   // else to normal vision.
   [[nodiscard]] constexpr rule clear_of(few_roles others) const noexcept {
-    return how == kind::categories ? turned_from(others)
-                                   : apart_from(others, detail::kept_clear);
+    return how == kind::categories ? turned_from(others) : apart_from(others, detail::kept_clear);
   }
   // For `fixed`: turns the hue a little away from those of these colors when it is close to
   // one. It promises no distance: two reds stay two reds. Beside clear_of, for a color whose

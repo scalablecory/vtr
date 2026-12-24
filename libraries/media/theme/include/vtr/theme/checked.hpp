@@ -55,9 +55,9 @@ template <const recipe& Recipe, mode Mode, int Part = derivation::parts(Recipe) 
 inline constexpr palette derived = [] {
   palette out = derived<Recipe, Mode, Part - 1>;
   if constexpr (constexpr const addition* set = derivation::set_of(Recipe, Part); set != nullptr)
-    derivation(Recipe, out).take(
-        *set, placement<*set, derived<Recipe, mode::light, Part - 1>,
-                        derived<Recipe, mode::dark, Part - 1>>::both);
+    derivation(Recipe, out)
+        .take(*set, placement<*set, derived<Recipe, mode::light, Part - 1>,
+                              derived<Recipe, mode::dark, Part - 1>>::both);
   else
     derivation(Recipe, out).run(Part);
   return out;

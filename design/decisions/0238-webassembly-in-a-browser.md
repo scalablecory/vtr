@@ -54,7 +54,7 @@ the page may load. Nothing may be installed, and the runtime has no third-party 
 - **3. Exceptions**: on, by `-fwasm-exceptions`. `cxxabi` serves them with a small part
   for WebAssembly in place of `unwind`, whose work the engine does. A module in which
   nothing throws does not carry it.
-- **4. Host layer**: `hal/wasm`, kind `machine`. It has the entry points that a module
+- **4. Host layer**: hal/wasm, kind `machine`. It has the entry points that a module
   needs (`memcpy` and its like, as each board's runtime has them), the buffer that text
   crosses in, and one import: the function that gets a panic's message before the
   module stops. Time, storage and drawing stay with the page's JavaScript; the module gets

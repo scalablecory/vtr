@@ -105,8 +105,8 @@ public:
   }
   static constexpr both_sets place_sets(const addition& set, const palette& light,
                                         const palette& dark) noexcept {
-    const category_wheel wheel = category_wheel(set.who.count, look_of(set, light).view())
-                                     .with(look_of(set, dark).view());
+    const category_wheel wheel =
+        category_wheel(set.who.count, look_of(set, light).view()).with(look_of(set, dark).view());
     return sets_of(set, wheel, wheel.choose());
   }
   // Puts the colors of a set in the theme.
