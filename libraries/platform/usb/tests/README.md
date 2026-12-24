@@ -84,6 +84,8 @@ the way is refused once.
   device does not answer in the second's place. A hub that is started again forgets it.
 - The supervisor, 3 s without memory around a loss, on the root port and behind a hub: the
   function comes back.
+- A sink whose `disconnected()`, and a function whose `detach()`, throws `out_of_space`
+  once: each is called again.
 
 `usb_frames` and `usb_mass_storage_frames` hold the frames of `usb_test` and
 `usb_mass_storage_test` to `frames.json` and `mass_storage_frames.json`.
