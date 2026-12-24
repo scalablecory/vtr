@@ -18,7 +18,14 @@ vtr_test(NAME json_fuzz_check_test SOURCES tests/json_fuzz_check_test.cpp DEPS j
 vtr_fuzz(NAME json_read_fuzz SOURCES fuzz/read_fuzz.cpp DEPS json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/read_corpus)
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
-vtr_example(NAME json_example SOURCES examples/json_example.cpp DEPS json RUN FOOTPRINT json)
+vtr_example(NAME json_first SOURCES examples/json_first.cpp DEPS json arena
+  OUTPUT examples/json_first.out)
+vtr_example(NAME json_where SOURCES examples/json_where.cpp DEPS json arena
+  OUTPUT examples/json_where.out)
+vtr_example(NAME json_forecast SOURCES examples/json_forecast.cpp DEPS json arena
+  OUTPUT examples/json_forecast.out)
+vtr_example(NAME json_write SOURCES examples/json_write.cpp DEPS json
+  OUTPUT examples/json_write.out FOOTPRINT json)
 # A description with a name the writer cannot write as is, a name twice, or one member
 # under two names does not compile (decision 0110 item 2); cases 0 and 3 (no members) do.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)

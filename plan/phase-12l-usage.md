@@ -432,6 +432,19 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
+  - [x] `json`: an informed demo. Today: glaze, nlohmann/json, simdjson, from what they
+        document; none was installed, so no speeds were compared. Four readers. Two fresh
+        agents' programs (a backup tool's settings, a shop's export) compiled at once and
+        were right, places of the mistakes included. The third, a sceptic, found that the
+        guide's own code took `-3` from a text cut inside `-3.5` (12m; a hazard in the
+        README), and that the page hid glaze, which now stands at its top. Cut or corrected:
+        "a parser is happy with it, and your program finds out later" (two of the three
+        mistakes are caught), a list example that lost the reason, "keep the text" without
+        "and `room`", half a kilobyte of stack (up to 3.3 KB), and "50 ms", which was
+        reckoned and not measured. The fourth read the corrected guide; its gateway for
+        messages from strangers was right on ten good and broken messages, and it would take
+        the library for that and not for a desktop tool, as the page says. It found that the
+        list example gave a wrong reason for a list of texts.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
