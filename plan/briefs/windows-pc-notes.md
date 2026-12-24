@@ -87,6 +87,29 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - `commit_checks.py` also runs the tool tests that use a changed tool.
   - A killed hello-web test's directory goes when the next one starts. `dhcp_tap_test`, which
     uses one of the changed fixtures, was not run.
+- `usage`, **12l's batch 8, time,** on the branch `usage-time`: ten guides, ten 12m items,
+  all graded informed demo. No library's header, source or test changed.
+  - Newcomers, a fresh agent for each guide, asked for one program. Six compiled at once:
+    `nmea`, `stability`, `servo`, `oscillator`, `clocksim`, `gpsdo`. Four did not, each at
+    a name that the guide had not given: `timebase` (a header), `robust` (a header and a
+    member), `estimation` (a header), `hatproto` (an enumerator). The guides name them
+    now, and with only that corrected the four programs compile and the ones run are
+    right; no second newcomer tried. What stopped them most: a snippet does not show its
+    `#include`, and does not say what a value is measured in or what comes back.
+  - Claims corrected or cut after two second readers and tests of my own, the ones that
+    would have hurt a reader: two receivers are "often enough" (over a day the liar won in
+    nine tries of nine); a clock that is set must be measured as if it were not
+    (`output_offset`); a timer's steps need `bias_allowance`, without which the loop left
+    lock dozens of times a day; `efc_model::learn` may run for ever (it forgets the
+    slope); a record of a steered clock tells its holdover (48 times too good);
+    `exact_moments` for readings with a fraction; an outlier that stays for a quarter of
+    an hour is found; the defaults of `oscillator::model` learn too slowly (they do not);
+    a result from one lucky seed, in `oscillator` and `gpsdo`.
+  - Intent review: first "letter only", because the `gpsdo` guide stopped before the
+    oscillator and wished for a call that exists (`characterizer`). Both are in the guide
+    now, with tested examples, and the second verdict is "serves", no findings.
+  - `tools/lint/ratchet.json` lost the entries of two deleted examples. The PC's lead's
+    rule: a batch may remove lint entries of examples that it deleted, and adds none.
 
 For the last line, as you wrote: `interop_runner.py --sweep`, `gate quic`, the screenshots
 capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --write`.
@@ -100,8 +123,7 @@ Please leave these to it, or say here that they are yours:
     `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`, `time`. **`pools` and
     `arena` are left to the end of the batch,** as you are changing them (12h): say here
     when they are quiet;
-  - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
-    `stability`, `gpsdo`, `hatproto`, `nmea`;
+  - batch 8, time: written, see above;
   - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
     `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
     `contour`, `text-grid`; and `color`, `wav`, `hal/ti`, the first pilots, whose guides are

@@ -257,8 +257,17 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
-- [ ] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
+- [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
+  - [x] Ten guides, all informed demos, each with a 12m item; newcomers, corrected claims
+        and the intent review ("serves") are in `plan/briefs/windows-pc-notes.md`.
+        Claude's choices: the general libraries open with everyday things (an oil tank, a
+        freezer, a watch) and not with this project's clocks; `hatproto`'s guide says
+        first that it is of use only with the HAT.
+  - [ ] The READMEs of `gpsdo` and `stability` still have more than a hundred lines of
+        detail before their first section. The headings check does not see it.
+  - [ ] No fresh reader has tried the guides of `timebase`, `robust`, `estimation` and
+        `hatproto` again since the names that stopped the first ones were added.
 - [ ] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
       `topology`.
 - [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
