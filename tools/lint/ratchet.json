@@ -157,7 +157,6 @@
   "libraries/net/phy/CMakeLists.txt": ["comment: phase 13b"],
   "libraries/net/phy/tests/phy_test.cpp": ["comment: 2026-12-12", "comment: P13BG-12", "comment: P13BG-13", "comment: P13BG-14", "comment: P13BG-15", "comment: review 2026"],
   "libraries/net/quic/CMakeLists.txt": ["comment: phase 11"],
-  "libraries/net/quic/examples/hq.cpp": ["comment: P11T-12", "comment: P11T-12"],
   "libraries/net/quic/include/vtr/quic/adapter.hpp": ["comment: P11Q-40"],
   "libraries/net/quic/include/vtr/quic/endpoint.hpp": ["comment: P11Q-2"],
   "libraries/net/quic/include/vtr/quic/tls_adapter.hpp": ["comment: P11T-2", "comment: P11T-7"],

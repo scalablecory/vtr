@@ -17,9 +17,11 @@ Field sections go through `qpack`. It is not a client and does not push.
 - Request streams: HEADERS, DATA and trailers in order, decoded and checked (RFC 9114
   4.2, 4.3.1) into `http::request_head`, the body gathered in the stream's arena, or,
   offered at the head (`config::offer_heads`), read as it arrives with QUIC's credit
-  following the reads.
+  following the reads; the trailers checked as the head's fields (a pseudo-header field
+  in them refused, 4.3) and given as the head's `trailers()`.
 - Responses encoded through QPACK as HEADERS and one DATA frame, or in steps (a head,
-  then DATA pieces) with the queued output reported for back-pressure.
+  then DATA pieces, then optionally trailers as a last HEADERS frame) with the queued
+  output reported for back-pressure; a streaming handler's `add_trailer` sends them.
 - Every connection and stream error with its H3 or QPACK code; 413, 431 and 503 answered
   without the caller; GOAWAY.
 - A server over `quic::driver` that runs `http`'s handler kinds (buffered, awaited,
@@ -142,8 +144,8 @@ memory.
 ## Not supported
 
 - A client side, and server push (no MAX_PUSH_ID is acted on; push streams are refused).
-- Trailers in either direction: a request's trailers are decoded for QPACK's state and
-  dropped; no response trailers.
+- Trailers on a buffered or awaited response (`http::response` has no `add_trailer` in
+  any version); a streaming response carries them.
 - Extended CONNECT, WebTransport, datagrams, priorities (RFC 9218) and ORIGIN frames.
 - Prepared QPACK sections (decision 0028): prepared heads are re-encoded per response.
 
@@ -152,25 +154,29 @@ memory.
 - `http3_frame_test` (4 cases): frames found at every cut of the input, a cut header
   held, SETTINGS written and applied once each with HTTP/2's reserved identifiers
   refused, one-integer payloads.
-- `http3_connection_test` (28 cases, over quic's in-memory harness with a scripted
+- `http3_connection_test` (32 cases, over quic's in-memory harness with a scripted
   client): the streams and SETTINGS; GET, HEAD, 204 and POST bodies; Cookie crumbs; every
   4.2 and 4.3.1 refusal, an http(s) request without an authority among them, and Host
-  standing for :authority; frame order on request and control streams; stream types;
-  critical streams closed; QPACK both ways with a blocked section, its limit, bad
+  standing for :authority; request trailers kept, refused (4.2, 4.3), past the limit and
+  with the heap refusing each take; frame order on request and control streams; stream
+  types; critical streams closed; QPACK both ways with a blocked section, its limit, bad
   instructions, Insert Count Increment and Stream Cancellation; 413, 431, GOAWAY and
   abandon; the heap refusing each take in turn; ten requests over a lossy, reordering link
   at three seeds; `config::valid` and the constructor's panic.
-- `http3_steps_test` (9 cases): a response in steps, lowercased, its declared length and a
-  caller's never, HEAD, steps out of order, the heap refused, back-pressure, claimed
-  requests and release.
+- `http3_steps_test` (12 cases): a response in steps, lowercased, its declared length and
+  a caller's never, HEAD, steps out of order, the heap refused, back-pressure, claimed
+  requests and release; trailers after the DATA, none, after a response without content,
+  and refused by the heap.
 - `http3_pulled_test` (11 cases, the same harness): a request offered at its head, its
   body read in pieces with credit following the reads, a read past frame octets, the
   framing the head says, trailers (blocked on the encoder stream, past the limit), a
   Content-Length broken, the rest refused after an early answer, a reset, `gather`.
-- `http3_server_test` (25 cases, over the simulator's datagrams with QUIC's test
-  handshake): each handler kind, fields, a streaming handler given the QUIC connection's
-  peer (`http::peer_streaming_handler`), a throw before and after the head, 503 on no
-  response buffer (buffered and awaited) and on a refused task frame, a 431 counted in
+- `http3_server_test` (28 cases, over the simulator's datagrams with QUIC's test
+  handshake): each handler kind, fields, request trailers to a buffered and a streaming
+  handler, a streaming response's trailers (past the inline ones; dropped without
+  content), a streaming handler given the QUIC connection's peer
+  (`http::peer_streaming_handler`), a throw before and after the head, 503 on no response
+  buffer (buffered and awaited) and on a refused task frame, a 431 counted in
   `protocol_answers`, a pulled body past the stream's credit, a stalled reader holding the
   client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a mixed
   handler's gathered and pulled bodies and a gathered 413, back-pressure and its timeout,

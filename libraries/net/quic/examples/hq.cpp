@@ -130,7 +130,7 @@ std::optional<crypto::hmac_drbg> drbg(random::getrandom_source& src) {
 
 // One request stream: the request line as it arrives (at most max_line bytes), then the
 // response as it leaves. A `GET /N` response is generated as it is written, so a request
-// holds no more memory than its line and its greeting, whatever N (review P11T-12).
+// holds no more memory than its line and its greeting, whatever N.
 constexpr std::size_t max_line = 4096;
 constexpr std::size_t max_pattern = std::size_t{1} << 24;
 // The application error code for a stream refused because every request slot of its
@@ -249,7 +249,7 @@ struct server_app {
         auto free = std::find_if(p.streams.begin(), p.streams.end(),
                                  [](const request_state& s) { return !s.live; });
         if (free == p.streams.end()) {
-          // Every request slot is busy: refuse the stream explicitly (review P11T-12).
+          // Every request slot is busy: refuse the stream explicitly (the self-test's crowd).
           (void)c.stop_sending(e.stream, refused_code);
           (void)c.reset_stream(e.stream, refused_code);
           ++refused;
@@ -421,6 +421,73 @@ struct client_app {
   }
 };
 
+// The self-test's crowd: opens one request stream more than the server has request slots
+// (the server's stream limit raised past them, so the refusal is reachable), each request
+// line written without its end so every slot stays busy; once the extra stream is refused
+// (RESET_STREAM and STOP_SENDING, refused_code), the others are ended and their answers
+// read, then the connection closes.
+struct crowd_app {
+  static constexpr std::size_t count = streams_per_connection + 1;
+  std::array<stream_id, count> ids{};
+  std::array<bool, count> answered{};
+  std::size_t opened = 0, answers = 0;
+  bool reset_seen = false, stop_seen = false, ended = false, closed = false;
+  stream_id refused = 0;
+  std::uint64_t reset_code = 0, stop_code = 0;
+  void operator()(connection& c) {
+    event e;
+    while (c.poll_event(e)) {
+      if (e.kind == event_kind::stream_reset) {
+        reset_seen = true;
+        refused = e.stream;
+        reset_code = e.code;
+      } else if (e.kind == event_kind::stop_sending) {
+        stop_seen = true;
+        stop_code = e.code;
+      }
+    }
+    if (!c.handshake_confirmed() || closed)
+      return;
+    static constexpr std::string_view line = "GET /hello";
+    for (; opened < count; ++opened) {
+      auto r = c.open_stream(stream_kind::bidi);
+      if (!r)
+        return;
+      ids[opened] = *r;
+      (void)c.write(*r, std::as_bytes(std::span(line.data(), line.size())),
+                    io::write_option::flush);
+    }
+    if (!reset_seen || !stop_seen)
+      return;
+    if (!ended) {
+      ended = true;
+      for (const stream_id id : ids)
+        if (id != refused)
+          (void)c.write(id, {}, io::write_option::flush_and_shutdown_write);
+    }
+    std::array<std::byte, 4096> b{};
+    for (std::size_t i = 0; i < count; ++i) {
+      if (ids[i] == refused || answered[i])
+        continue;
+      for (;;) {
+        bool fin = false;
+        auto r = c.read(ids[i], b, fin);
+        if (!r || (*r == 0 && !fin))
+          break;
+        if (fin) {
+          answered[i] = true;
+          ++answers;
+          break;
+        }
+      }
+    }
+    if (answers == count - 1) {
+      closed = true;
+      c.close(0);
+    }
+  }
+};
+
 struct client_run {
   bool connected = false, ok = false, resumed = false, hello_retried = false;
   std::uint64_t close_code = 0;
@@ -467,6 +534,23 @@ task<void> fetch(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
   *body = std::move(app.body);
 }
 
+// The crowd_app's connection to `to`; `*app` holds what it saw.
+task<void> crowd(uring::ring& ring, exec::executor& ex, io::ipv4_endpoint to,
+                 const client_tls::config& tcfg, const quic::config& qcfg, crowd_app* app) {
+  auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
+  if (!sock)
+    co_return;
+  auto mem = std::make_unique<storage>();
+  connection c(mem->memory());
+  client_tls tls(tcfg);
+  driver_stats st;
+  driver_t d(*sock, ex, pool, st);
+  if (!c.connect(qcfg, tls, to_path(to), ex.now()))
+    co_return;
+  io::cancel_source stop;
+  co_await d.run(c, *app, stop.token());
+}
+
 // --- Modes ---------------------------------------------------------------------------------
 
 struct quic_secrets {
@@ -506,8 +590,12 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
                           .server_name = "server.test"};
   ccfg.alpn = alpn_list;
   const quic::config qcfg = qs.config();
+  // The server here lets a client open one stream more than its request slots, so the
+  // crowd below reaches server_app's refusal.
+  quic::config server_qcfg = qcfg;
+  server_qcfg.max_streams_bidi = streams_per_connection + 1;
   auto slots = std::make_unique<server_slots>(scfg, slot_count);
-  endpoint ep(endpoint_config{.connection = qcfg, .tls = {slots.get(), &server_slots::make}},
+  endpoint ep(endpoint_config{.connection = server_qcfg, .tls = {slots.get(), &server_slots::make}},
               slots->ptrs, slots->closed);
   auto sock = uring::legacy::bind(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!sock)
@@ -521,6 +609,13 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
   client_run ra, rb;
   exec::run(ex, fetch(ring, ex, sock->local_endpoint(), ccfg, qcfg, "/hello", &a, &ra), ring);
   exec::run(ex, fetch(ring, ex, sock->local_endpoint(), ccfg, qcfg, "/100000", &b, &rb), ring);
+  crowd_app many;
+  // The crowd's client reserves no stream slots for streams the server would open (it opens
+  // none), so its storage holds all of its own.
+  quic::config crowd_qcfg = qcfg;
+  crowd_qcfg.max_streams_bidi = 0;
+  crowd_qcfg.max_streams_uni = 0;
+  exec::run(ex, crowd(ring, ex, sock->local_endpoint(), ccfg, crowd_qcfg, &many), ring);
   stop.request_cancel();
   exec::drain(ex, ring);
   bool pattern = b.size() == 100000;
@@ -530,8 +625,18 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
               "served %llu\n",
               ra.connected, ra.alpn.c_str(), ra.ok, a.c_str(), rb.ok, b.size(), pattern,
               static_cast<unsigned long long>(app.served));
+  // The crowd: the stream past the slots refused with both frames and refused_code, the
+  // others answered.
+  const bool refusal = many.reset_seen && many.stop_seen && many.reset_code == refused_code &&
+                       many.stop_code == refused_code && app.refused == 1 &&
+                       many.answers == streams_per_connection;
+  std::printf("crowd: %zu streams, reset %d (code %llu) stop %d (code %llu), %zu answered, "
+              "refused %llu\n",
+              many.opened, many.reset_seen, static_cast<unsigned long long>(many.reset_code),
+              many.stop_seen, static_cast<unsigned long long>(many.stop_code), many.answers,
+              static_cast<unsigned long long>(app.refused));
   return ra.connected && ra.ok && rb.ok && ra.alpn == "hq-interop" &&
-                 a == "hello from vtr quic: /hello\n" && pattern && app.served == 2
+                 a == "hello from vtr quic: /hello\n" && pattern && app.served == 3 && refusal
              ? 0
              : 1;
 }

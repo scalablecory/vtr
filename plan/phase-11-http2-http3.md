@@ -79,10 +79,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     - [x] P11T-9: `h2_interop_test.py` checks... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-10: CRYPTO data past the end... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-11: the server wipes the... (done: plan/done/phase-11-http2-http3.md)
-    - [ ] P11T-12: `quic_hq` generates a `GET /N` answer as it writes it (a request holds
+    - [x] P11T-12: `quic_hq` generates a `GET /N` answer as it writes it (a request holds
       its line and greeting only), a stream past the eight request slots is refused with
-      STOP_SENDING and RESET_STREAM, and `max_streams_bidi` is the slot count. partial:
-      the refusal is a guard the peer's stream limit keeps unreachable; it has no test.
+      STOP_SENDING and RESET_STREAM, and `max_streams_bidi` is the slot count. The
+      refusal is tested by `quic_hq_runs`: its self-test's server raises its stream limit
+      one past the slots and a crowd client opens that many, each request left open; the
+      extra stream is reset and stopped with the refused code and the others answered (2
+      mutations killed, `libraries/net/quic/tests/mutations.json`).
     - [x] P11T-13: `quic_interop` adds... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-14: `rfc9001.md` rows 38 (4.4)... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-15: `provider.hpp`'s and `tls_adapter.hpp`'s comments match the code.
@@ -113,8 +116,18 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         harness with a scripted client (`http3_connection_test`).
     - [x] `http3_bench` first numbers in the README: 1437.9 ns for 64 DATA frames of
           1 KiB, 43590.9 ns for a GET over the in-memory QUIC link.
-    - [ ] Request trailers are decoded and dropped, not given to the handler; responses
-          carry none.
+    - [x] Trailers both ways in `http`'s shape (decision 0125 amendment 1, proposed): a
+          request's checked (RFC 9114 4.2, a pseudo-header field 4.3: H3_MESSAGE_ERROR;
+          431 past the section limit; 503 on memory refused) and given as the head's
+          `trailers()` (a pulled body's reader once it ended); `respond_trailers` and a
+          streaming handler's `add_trailer` send a response's as its last HEADERS frame.
+          `rfc9114.md` rows 41, 44 to 46; tests in `http3_connection_test`,
+          `http3_steps_test`, `http3_pulled_test`, `http3_server_test`; 15 mutations
+          killed (`libraries/net/http3/tests/mutations.json`).
+      - [ ] partial: no fuzz target reaches the server connection's trailer path (WR-T7
+            below; the frame fuzz reads frames only).
+      - [ ] Not offered: trailers on a buffered or awaited response (`http::response` has
+            no `add_trailer` in any version).
   - [x] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8) on every
         host (`web_host::h3_service`, `h3_side`; each host's `host_h3.hpp`),
         `http3::server` over `quic::driver` with `http`'s buffered, awaited, streaming,

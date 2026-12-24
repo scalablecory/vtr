@@ -115,7 +115,10 @@ zerortt, http3, v2 and connectionmigration are findings (the driver's `FINDINGS`
 `quic_packet_fuzz` (headers, frames, transport parameters, the endpoint, a client's
 Initial-level frame processing, raw datagrams), 22 seeds in `fuzz/corpus`. Examples:
 `quic_initial` (a first flight, no network), `quic_hq` (HTTP/0.9 over QUIC with real TLS
-on io_uring; `--self-test` runs in ctest).
+on io_uring; `--self-test` runs in ctest as `quic_hq_runs`: two fetches, then a crowd of
+one request stream more than the server's request slots, its server's stream limit raised
+for it, so the extra stream's refusal, STOP_SENDING and RESET_STREAM with the refused
+code, is seen and the others still answered).
 
 ## Equivalent mutants
 
