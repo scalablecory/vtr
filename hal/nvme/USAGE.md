@@ -5,10 +5,14 @@ a program there without an operating system and nobody reads it for you. The dri
 on the PCI bus for somebody to set up two rings of memory, one for orders and one for
 answers. This driver does that, and then `co_await` reads and writes the drive's blocks.
 
-**On a computer that runs Linux or Windows, use a file.** The system has this driver, one
-that also sleeps while the drive works and that has met thousands of drives. A UEFI
-program that has not left its firmware can ask the firmware for the disk. Take this one
-when the machine is all yours.
+The drive is then your program's alone: no system between you and it, no copy on the way,
+nothing allocated for a read, and up to 32 requests at once, or more if you say so. And
+you can try it all at your PC, on a model of a drive that fails, falls silent or
+disappears when you say so.
+
+That is for a machine that is all yours. Under Linux or Windows a file is the better way:
+their driver sleeps while the drive works, and has met thousands of drives. A UEFI program
+that has not left its firmware can ask that for the disk.
 
 Where it works today:
 
@@ -141,6 +145,10 @@ vtr::task<void> report(Disk& disk, vtr::lease block, Print print) {
 - **Blocks have the drive's size,** mostly 512 or 4096 bytes. `disk.geometry()` says
   which, and how many there are.
 - **A drive that fails throws** a `vtr::failure`, and the program says so.
+- **The driver allocates nothing, and has no coroutines of its own.** A read waits in the
+  frame of the task that awaits it. Your tasks have their frames on the heap. Here the
+  largest has 10,064 bytes with Clang 20 and 4,976 with GCC 14, because it holds the
+  partition table. The task that [keeps a score](#keep-something) has 536 and 368.
 
 The bench, [`nvme_bench.hpp`](examples/nvme_bench.hpp), is the model, a clock and a loop
 that asks the driver for answers. Link `vtr::nvme` and `vtr::executor`, and here
@@ -151,8 +159,9 @@ library.
 
 ## Keep something
 
-A game wants to know its best score after the machine was off. It has a block of the drive
-for that, and reads it before it writes:
+A game wants to know its best score after the machine was off. Somebody has given it a
+block of the drive, and written the game's mark there. The game looks for the mark before
+it writes:
 
 <!-- example: examples/nvme_keep.cpp#keep -->
 ```cpp
@@ -163,8 +172,9 @@ struct record {
   std::uint32_t best = 0;
 };
 
-// Ends a game: says the best score so far, and keeps this one if it is better. `block` has the size
-// of one block of the disk.
+// Ends a game: says the best score so far, and keeps this one if it is better. A block without the
+// mark is somebody else's, also when it looks empty: nothing is written. `block` has the size of
+// one block of the disk.
 template <class Disk>
 vtr::task<void> end_game(Disk& disk, std::span<std::byte> block, std::uint32_t points) {
   const auto got = co_await disk.read_blocks(place, 1, vtr::lease::borrow(block));
@@ -173,8 +183,10 @@ vtr::task<void> end_game(Disk& disk, std::span<std::byte> block, std::uint32_t p
 
   record kept;
   std::memcpy(&kept, block.data(), sizeof kept);
-  if (kept.mark != record{}.mark)
-    kept = record{}; // the first game on this drive
+  if (kept.mark != record{}.mark) {
+    std::puts("this drive is not prepared for the game, and stays as it is");
+    co_return;
+  }
   std::printf("the best was %u, now %u\n", kept.best, points);
   if (points <= kept.best)
     co_return;
@@ -186,10 +198,12 @@ vtr::task<void> end_game(Disk& disk, std::span<std::byte> block, std::uint32_t p
 }
 ```
 
-Played twice, with the drive's power off in between:
+Played on somebody else's drive first, then twice on its own, with the power off in
+between:
 
 <!-- output: examples/nvme_keep.out -->
 ```text
+this drive is not prepared for the game, and stays as it is
 the best was 0, now 4200
 a new best, and it is safe
 the best was 4200, now 1700
@@ -222,9 +236,11 @@ vtr::task<void> save(Disk& disk, std::uint64_t at, std::span<std::byte> bytes) {
 - **What is broken throws, what you can wait out is in `.status`:** a drive with no room
   for one more request, or a wait that you have canceled. The `{}` is where a program
   puts its way to cancel. `flush` answers the same way, so look at what it returns.
-- **There is no undo.** Block 0 of somebody's drive is where their partitions are written
-  down, and a program with a wrong number deletes them. Give your program a partition of
-  its own, and never the drive that the machine starts from.
+- **There is no undo, so the game writes only where its mark is.** A block of zeros can be
+  a part of somebody's file, so the game does not take that for free either. Write the
+  mark once from another program, for which a person names the drive and the block. Give
+  the game a partition of its own, and never the drive that the machine starts from.
+- `save` itself does not look. Whoever calls it knows whose block it is.
 
 ## Use the real drive
 
@@ -533,6 +549,7 @@ This program saves a block so, on seven drives:
 
 <!-- example: examples/nvme_faults.cpp#life -->
 ```cpp
+// It writes without a look at what is there, because these drives are the bench's own.
 vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
   try {
     co_await guarded(on.disk, on.loop, save(on.disk, 7, block));

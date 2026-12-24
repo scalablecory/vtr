@@ -49,6 +49,7 @@ struct direct_domain {
 
 template class vtr::sdhci::host<vtr::sdhci::sdio_slot<
     vtr::sdhci::adma2<driver_options::register_bus, driver_options::direct_domain>>>;
+template class vtr::sdhci::host<vtr::sdhci::bcm2835_emmc<driver_options::register_bus>>;
 template class vtr::dwc2::host<driver_options::register_bus, driver_options::direct_domain>;
 template class vtr::dwc2::host<vtr::dwc2::splits<driver_options::register_bus>,
                                driver_options::direct_domain>;

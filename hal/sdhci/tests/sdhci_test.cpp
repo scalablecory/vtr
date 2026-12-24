@@ -14,6 +14,14 @@ using namespace vtr::sdhci::testing;
 namespace {
 using fixture = basic_fixture<sd::card<driver, exec::executor>>;
 using high_speed_fixture = basic_fixture<sd::high_speed_card<driver, exec::executor>>;
+using emmc_driver = sdhci::host<sdhci::bcm2835_emmc<model_bus>>;
+using emmc_fixture = basic_fixture<sd::card<emmc_driver, exec::executor>, emmc_driver>;
+
+model::options emmc_model() {
+  model::options o;
+  o.loses_close_writes = true;
+  return o;
+}
 } // namespace
 
 // --- initialization ------------------------------------------------------------------------
@@ -61,15 +69,15 @@ TEST_CASE("sdhci: no base clock in the capabilities and none given fails init") 
   CHECK_EQ(g.dev.clock_divider(), 313u); // 250 MHz / 626: 399.4 kHz, not above 400
 }
 
-TEST_CASE("sdhci: a controller gets the time to take one write before the next to that register") {
+TEST_CASE("sdhci: the BCM2835 gets the time to take one write before the next to that register") {
   struct ticking { // 100 ns a reading, about what a register access takes
     mutable time::instant time{};
     time::instant now() const noexcept { return time += time::nanoseconds(100); }
   };
   sd::testing::sim_card card;
-  model dev{card};
+  model dev{card, emmc_model()};
   ticking clock;
-  driver host;
+  emmc_driver host;
   REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
   REQUIRE(host.set_high_speed(true).has_value());
   REQUIRE(host.set_clock(50'000'000).has_value());
@@ -80,6 +88,42 @@ TEST_CASE("sdhci: a controller gets the time to take one write before the next t
   CHECK(dev.s.reads() - before >= 400u); // four clocks are 40 us now
   host.shutdown();
   CHECK(dev.violations.empty());
+}
+
+TEST_CASE("sdhci: a controller that keeps every write is not waited for") {
+  sd::testing::sim_card card;
+  model dev{card};
+  sim::world world; // its clock stands still: a wait would be crossing_polls reads
+  sim::virtual_clock clock{world};
+  driver host;
+  REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
+  const auto before = dev.s.reads();
+  REQUIRE(host.set_bus_width(4).has_value());
+  CHECK_EQ(dev.s.reads() - before, 1u); // Host Control, to change it
+  CHECK(dev.s.reads() < 100u);
+  host.shutdown();
+}
+
+TEST_CASE("sdhci: on the BCM2835 a transfer that goes well has no wait, and a failed one has one") {
+  emmc_fixture f({}, emmc_model());
+  REQUIRE(f.up);
+  auto before = f.dev.s.reads();
+  REQUIRE(f.write(200, 2, 0x42).status.has_value());
+  REQUIRE(f.read(200, 2).status.has_value());
+  CHECK(f.dev.s.reads() - before < sdhci::crossing_polls); // the clock stands still in a wait
+  f.sc.data_crc_errors = 1;
+  before = f.dev.s.reads();
+  CHECK(!f.read(200, 1).status);
+  CHECK(f.dev.s.reads() - before >= sdhci::crossing_polls);
+  CHECK(f.read(200, 1).status.has_value());
+}
+
+TEST_CASE("sdhci: the BCM2835's wait goes through the wrappers for SDIO and for DMA") {
+  CHECK(!driver::writes_apart);
+  CHECK(!dma_driver::writes_apart);
+  CHECK(sdhci::host<sdhci::sdio_slot<sdhci::bcm2835_emmc<model_bus>>>::writes_apart);
+  CHECK(sdhci::host<sdhci::adma2<sdhci::bcm2835_emmc<model_bus>, bounce_dma>>::writes_apart);
+  CHECK_EQ(sizeof(emmc_driver), sizeof(driver));
 }
 
 TEST_CASE("sdhci: a version 2 controller divides by powers of two") {

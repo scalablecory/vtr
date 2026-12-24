@@ -50,11 +50,9 @@ namespace vtr::sdhci {
 
 inline constexpr std::uint32_t reset_polls = 100'000;
 inline constexpr time::duration inhibit_limit = time::milliseconds(750);
-// The BCM2835's controller can lose a write to a register that follows another one to the same
-// register within two SD clocks (Linux's drivers/mmc/host/sdhci-iproc.c, bcm2835 variant): 5 us
-// at the 400 kHz a card is met at. As Linux does, the driver waits for four SD clocks, and for
-// crossing_time at least, which also covers a clock that is off; or for crossing_polls reads, if
-// the clock that init() was given stands still.
+// How long a host<bcm2835_emmc<B>> waits after each write to Host Control or Clock Control: for
+// this many SD clocks, and for crossing_time at least, which also covers a clock that is off; or
+// for crossing_polls reads, if the clock that init() was given stands still.
 inline constexpr std::uint32_t crossing_clocks = 4;
 inline constexpr time::duration crossing_time = time::microseconds(10);
 inline constexpr std::uint32_t crossing_polls = 4000;
@@ -153,6 +151,21 @@ struct sdio_slot : B {
   constexpr sdio_slot(B registers) noexcept : B(registers) {}
 };
 
+// The registers of the BCM2835/6/7's controller (the "EMMC" block of the Raspberry Pi 1 to 3, Zero
+// and Zero 2 W), which can lose a write that follows another one to the same register within two SD
+// clocks (Linux's drivers/mmc/host/sdhci-iproc.c, bcm2835 variant): 5 us at the 400 kHz a card is
+// met at. host<bcm2835_emmc<B>> waits after each write to Host Control and Clock Control, for four
+// SD clocks as Linux does (crossing_time at least). It holds the core meanwhile: in init, the clock
+// and width calls, shutdown, and once for the line reset after a request that failed or was
+// canceled. A transfer that goes well has no such wait. A host<B> has none of it, and nothing can
+// tell a program that left the name out. Goes inside the other two: sdio_slot<bcm2835_emmc<B>>.
+template <regs::bus B>
+struct bcm2835_emmc : B {
+  using loses_close_writes = void; // what host looks for
+  constexpr bcm2835_emmc() noexcept = default;
+  constexpr bcm2835_emmc(B registers) noexcept : B(registers) {}
+};
+
 // What a host with no DMA keeps for it.
 struct no_dma {};
 // What a host<B> keeps for its DMA: no_dma, or
@@ -193,6 +206,7 @@ class host {
 public:
   static constexpr bool takes_sdio = requires { typename B::sdio_card; };
   static constexpr bool takes_dma = requires { typename B::dma_engine; };
+  static constexpr bool writes_apart = requires { typename B::loses_close_writes; };
 
   host() noexcept = default;
   host(const host&) = delete;
@@ -289,9 +303,16 @@ private:
   void line_reset(bool dat) noexcept;
   bool reset(std::uint32_t which) noexcept;
 
-  // Writes a register that may be written again at once, and waits (crossing_time).
+  // Writes a register that may be written again at once; a bcm2835_emmc then waits.
   template <class Reg>
-  void write_slowly(std::uint32_t value) noexcept;
+  void write_apart(std::uint32_t value) noexcept {
+    r_.template write<Reg>(value);
+    if constexpr (writes_apart)
+      wait_for_crossing();
+  }
+  // Never inlined: the wait has nothing to gain from its ten or so copies.
+  [[gnu::noinline]] void wait_for_crossing() noexcept
+    requires writes_apart;
 
   // Prepares the request's DMA: the Transfer Mode bit that starts it, or 0 for the data port.
   std::uint32_t start_dma(const sd::request& r) noexcept

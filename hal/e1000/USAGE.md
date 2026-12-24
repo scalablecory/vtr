@@ -8,11 +8,14 @@ Intel built into cards and servers for many years, the 82574L and the 82576. The
 send and receive frames, or put a [network stack](../../libraries/net/netstack/README.md)
 on top and have addresses and sockets.
 
-**On a computer that runs Linux or Windows, use a socket.** The system has drivers for
-these two and for hundreds of other cards, and on Linux a raw socket shows a program the
-bare frames too. In a virtual machine that you set up yourself, take
-[`virtio`](../virtio/USAGE.md), which is made for that. Take this one when the machine is
-all yours and has one of these cards.
+Your program then holds the very memory that the card wrote: no system in between, no
+copy, and nothing allocated for a frame. And you can run it at your PC first, on a model
+of the card whose cable you pull out.
+
+That is for a machine that is all yours and has one of these cards. Under Linux or Windows
+a socket is the better way: the system has drivers for these two and for hundreds of
+others, and on Linux a raw socket shows a program the bare frames too. For a virtual
+machine that you set up yourself, [`virtio`](../virtio/USAGE.md) is made.
 
 Where it works today:
 
@@ -191,6 +194,10 @@ vtr::task<socket_state> check_socket(Card& card, vtr::buffer_pool& buffers,
   background. When 255 are under way already it says `no_buffer_space`, and the frame is
   gone. Short frames are filled up to the 60 bytes that a cable wants. The largest has
   1514 bytes, or 1518 with a VLAN tag, and a larger one throws.
+- **To send or receive allocates nothing,** and the driver has no coroutines of its own: a
+  `receive` waits in the frame of the task that awaits it. The buffers come from your
+  pool. Your tasks have their frames on the heap: here the largest has 1,144 bytes with
+  Clang 20 and 448 with GCC 14.
 - **`when_any` runs two tasks until one ends,** and cancels the other through `stop`. So
   the test is over with the answer, or after the third question. It takes more than two as
   well, and is in `<vtr/exec/when_any.hpp>`.

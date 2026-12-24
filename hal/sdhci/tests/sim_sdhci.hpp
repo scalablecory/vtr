@@ -21,10 +21,11 @@
 // the SD clock is off; the buffer read or written when it is not ready, or past a block; a response
 // type, CRC check or index check that does not fit the command (R2: 136 bits, no index check; R3:
 // no CRC or index check; R1b: busy); a block size other than the memory card's (512, 64 for a
-// switch status); High Speed Enable changed while the SD clock runs; Host Control or Clock Control
-// written twice with fewer than `crossing_accesses` register accesses between, which stand for the
-// time that the BCM2835's core needs (it can lose the second write). A memory card is told the
-// clock and the timing it is run at, and checks them against its speed (sim_card).
+// switch status); High Speed Enable changed while the SD clock runs; and with `loses_close_writes`,
+// as the BCM2835's core does, Host Control or Clock Control written twice with fewer than
+// `crossing_accesses` register accesses between, which stand for the time that this core needs. A
+// memory card is told the clock and the timing it is run at, and checks them against its speed
+// (sim_card).
 //
 // With an SDIO card in the slot (sim_sdhci<sdio::testing::sim_io_card>): blocks of 1
 // to 512 bytes, whose last word is read with a value of its own in its spare bytes; a CMD53
@@ -71,7 +72,8 @@ struct sim_options {
   std::uint32_t base_clock_hz = 0;                       // where the capabilities do not say
   bool reset_sticks = false;
   bool clock_never_stable = false;
-  bool inhibit_sticks = false; // Command Inhibit (CMD) never clears
+  bool inhibit_sticks = false;     // Command Inhibit (CMD) never clears
+  bool loses_close_writes = false; // the BCM2835's core, for a host<bcm2835_emmc<...>>
 };
 
 // Register accesses in 10 us, at a tenth of a microsecond each.
@@ -360,7 +362,7 @@ private:
   // write before.
   void written_after(std::uint64_t& last) {
     const std::uint64_t now = s.reads() + s.writes();
-    if (last != 0 && now - last < crossing_accesses)
+    if (o_.loses_close_writes && last != 0 && now - last < crossing_accesses)
       violations.push_back("a register written again before the BCM2835 has the first write");
     last = now;
   }

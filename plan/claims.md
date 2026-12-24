@@ -77,9 +77,13 @@ Claude's reading, the protocol both leads follow:
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. All but `ti`'s have landed, with the driver fixes that were claimed
-  here; what stays is `ti`'s guide, later corrections, and one more change to `hal/sdhci`'s
-  host: only the BCM2835's block is to pay for the wait between two writes to a register.
+  `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
+  stays is later corrections.
+- **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb`, and new headers in
+  `hal/bcm2835` for a Pi's card slot, USB port and network socket: the calls that their
+  guides ask for (a card that starts in one call, a keyboard in any socket), decision 0246
+  first. Nothing in `platforms/web-host/` or in hello-web's image changes with it.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a

@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## 0.1.0 (unreleased)
 
 - [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
-  boots on two emulated drives (`guides_nvme_qemu`).
+  boots on two emulated drives (`guides_nvme_qemu`). Its game writes only to a block with
+  the game's mark, and the guide says what a read costs in frames.
 - Fixed: a program that `shutdown()` or `check_device()` woke and that called `init` at
   once had its new start undone by the rest of the stop. The driver's state is final before
   the first request is told.

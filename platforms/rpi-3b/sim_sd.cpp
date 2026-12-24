@@ -43,13 +43,14 @@ void print(const char* fmt, ...) noexcept {
 // tree's.
 struct arasan {
   using model = sdhci::testing::sim_sdhci<>;
-  using host = sdhci::host<model::space::bus_type>;
+  using host = sdhci::host<sdhci::bcm2835_emmc<model::space::bus_type>>;
   using card = sd::high_speed_card<host, exec::executor>;
   static constexpr const char* bus = "4-bit bus at 41666666 Hz";
   static model make(sd::testing::sim_card& sc) {
     model::options o;
     o.capabilities = 0; // as the BCM2835's
     o.base_clock_hz = 250'000'000;
+    o.loses_close_writes = true;
     return model(sc, o);
   }
   static void start(host& hc, model& dev, time::clock_ref clock, bool card_in) {
