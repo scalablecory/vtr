@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
@@ -68,7 +69,13 @@ public:
   }
 
 protected:
-  explicit address_waits(exec::executor& loop) noexcept : loop_(&loop), changed_(loop) {}
+  // The first thing of an object to be made, so a config that is not valid touches nothing.
+  // Throws: `invalid_argument` for one.
+  template <class Config>
+  address_waits(exec::executor& loop, const Config& config) : loop_(&loop), changed_(loop) {
+    if (!config.valid())
+      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+  }
   ~address_waits() = default;
 
   // Lives as long as a run() does, however it ends. Afterwards every wait ends.

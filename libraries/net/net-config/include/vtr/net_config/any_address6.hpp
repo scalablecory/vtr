@@ -40,6 +40,11 @@ struct any_address6_config {
   // tries at most when the server is silent.
   bool release_on_stop = true;
   time::duration release_limit = time::seconds(20);
+
+  // Refuses a negative limit.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return release_limit >= time::duration::zero();
+  }
 };
 
 namespace detail {
@@ -86,13 +91,13 @@ public:
   // without IPv6 (`unsupported`) and for a negative limit.
   basic_any_address6(stack& machine, exec::executor& loop, const any_address6_config& config,
                      Pages pages = {})
-      : waits(loop), machine_(&machine),
+      : waits(loop, config), machine_(&machine),
         buffers_(2048, detail::telling_pages<Pages, basic_any_address6>(pages, *this)),
         socket_(legacy::udp6_socket(machine.udp6_bind(dhcp6::client_port)), *this),
         host_(machine, *this), client_(socket_, loop, host_, machine.mac(), buffers_,
                                        {.seed = config.seed,
                                         .release_on_stop = config.release_on_stop,
-                                        .release_limit = checked(config.release_limit)}),
+                                        .release_limit = config.release_limit}),
         router_servers_(loop, this->changed()), flags_(machine, router_flags_), events_(*this) {}
 
   // Has an address until `stop`; then gives a server's back, which takes one round trip with a
@@ -202,11 +207,6 @@ private:
     ~forgetting() { self->forget_servers(); }
   };
 
-  static time::duration checked(time::duration limit) {
-    if (limit < time::duration::zero())
-      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-    return limit;
-  }
   void forget_servers() noexcept {
     host_.configure(dhcp6::other_config{});
     router_servers_.clear();

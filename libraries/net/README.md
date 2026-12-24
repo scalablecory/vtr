@@ -19,6 +19,7 @@ cites the decision records behind it.
 | [`linklocal`](linklocal/README.md) | IPv4 link-local addresses (RFC 3927) when DHCP gives none |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
+| [`net-config`](net-config/README.md) | The address of a machine on `netstack` as one object, from a server or its own, IPv4 and IPv6, with the reason when there is none |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |
@@ -37,6 +38,7 @@ cites the decision records behind it.
 ```text
 ip       <- udp, tcp, netstack
 ethernet, udp, tcp <- netstack
+netstack, dhcp, dhcp6, linklocal <- net-config
 dns      <- mdns
 http, field-coding <- http2
 field-coding <- qpack

@@ -85,6 +85,11 @@ struct browse_config {
   random::key seed;
   const char* type = nullptr; // "_ipp._tcp"; copied
   std::uint16_t most = 32;    // services known at once
+
+  // Refuses a type that is none, and no place at all.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return type != nullptr && valid_service_type(type) && most != 0;
+  }
 };
 
 // Counted since the table was made.

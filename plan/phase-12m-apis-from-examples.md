@@ -964,16 +964,12 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
 - [ ] `dhcp` ([guide](../libraries/net/dhcp/USAGE.md)): a client that a program can ask to
       wait for an address, and why there is none. Target example:
-      examples/dhcp_target.cpp (new): the coffee machine of today's test, with its test, in
-      forty lines: no class for the address, no counters compared, no server written.
-      - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: wanted
-        `co_await client.wait_for_address(vtr::time::seconds(15))`. First, because every
-        program needs it.
-      - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
-        breaks 4: wanted `dhcp::describe(client.last_trouble())`.
-      - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
-        breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
-        destructor clears the hook. The same for dhcp6's `report_router_flags`.
+      `libraries/net/net-config/examples/coffee_machine.cpp`: the coffee machine of today's
+      test, with its test, in sixty lines: no class for the address, no counters compared, no
+      server written.
+      - [x] On the native stack `net::leased_address` (decision 0244) waits, says why there is
+        no address, clears its hook, copies the host name and brings a server for tests
+        (2026-12-24; `net_config_test`). The client did not change.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
         wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
         the client converts to decision 0096 (phase 13j, E9).
@@ -981,9 +977,6 @@ and is not changed, so nothing that is new here is used by an image yet.
         name's 63 bytes.
       - `start("the server has lost its records:");` breaks 3: wanted
         `config::reboot_attempts`, apart from `request_attempts`.
-      - `struct small_server {` breaks 4: wanted `dhcp::testing::server`, as
-        `dns::testing::serve` is: its tests, the web app's twin and this guide each have
-        a server of their own.
       - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
@@ -991,18 +984,14 @@ and is not changed, so nothing that is new here is used by an image yet.
       address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
       (new): one coffee machine for both families, with its test, in fifty lines, no server
       or router written.
-      - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
-        breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
-        because `bind` misleads: it comes before duplicate address detection has ended.
-      - `class trouble_log {` breaks 4: wanted `dhcp6::describe(client.last_trouble())`. No
-        counter tells when a question was sent, and the pauses grow to an hour.
-      - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
-        breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
+      - [x] On the native stack `net::any_address6` (decision 0244) waits until the address may
+        be used, says why there is none, has the routers' name servers too, clears its hooks
+        and brings a server and a router for tests (2026-12-24; `net_config_test`,
+        `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
-      - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
-        beside it. The tests and `hello-web`'s twin each have their own.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
+      - Holds 2: what the client meets has a counter with a name, and `net-config` the words.
       - Holds 3: the socket, clock, host, buffers and frames are the program's to choose.
         Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
@@ -1027,24 +1016,23 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 5: no example reaches inside the library.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
-      or one's own, in one object. Target example: examples/linklocal_target.cpp (new):
-      today's hour with a router that comes and goes, in twenty lines, no class written.
-      - `class any_address {` breaks 4: wanted
-        `net::any_address address(machine, card, loop, secret);`, with `address.wait()`.
-        First: `platforms/web-host` has the same thing for its own use
-        (`native_link_local.hpp`, `link_local_dhcp_host`), and the guide wrote it again.
-      - `[[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }`
-        breaks 2: wanted that the client finds out itself that the stack has a link-local
-        address; without the function a server may answer to an address the machine does
-        not have.
+      or one's own, in one object. Target example:
+      `libraries/net/net-config/examples/router_comes_later.cpp`: today's hour with a router
+      that comes and goes, in twenty lines, no class written.
+      - [x] `net::any_address` (decision 0244), which also tells the server to answer to all
+        (2026-12-24; `net_config_test`). The guide's own class is gone.
+      - [ ] `platforms/web-host` still has its copy (`native_link_local.hpp`,
+        `link_local_dhcp_host`): the Linux lead's, with decision 0244's table "What waits
+        for the Linux lead".
       - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);`
         breaks 2: wanted that `net::link_local_host_adapter` does it, or that the agent
         tells of its absence.
-      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted
-        `vtr::net::address_loss_report lost(machine, own_address);`, the type that `dhcp`
-        wants.
+      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted that the host
+        adapter sets the hook and takes it back, as `net-config`'s
+        `vtr::net::address_loss_report` does.
       - Holds 1: the agent alone is an object, a hook and one `run`.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
+      - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 
 ### Batch 6, security

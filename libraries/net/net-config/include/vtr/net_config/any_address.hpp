@@ -10,7 +10,6 @@
 
 #include <cstdint>
 #include <vtr/allocators/pages.hpp>
-#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/when_all.hpp>
@@ -37,6 +36,11 @@ struct any_address_config {
   bool release_on_stop = true;
   // How long to wait for a server before the machine takes an address of its own. Not negative.
   time::duration patience = time::seconds(10);
+
+  // Refuses a host name that is not allowed, and a negative patience.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return detail::valid_host_name(hostname) && patience >= time::duration::zero();
+  }
 };
 
 namespace detail {
@@ -137,7 +141,7 @@ private:
 
   basic_any_address(stack& machine, exec::executor& loop, const any_address_config& config,
                     random::generator seeds, Pages pages)
-      : waits(loop), machine_(&machine), patience_(checked(config.patience)),
+      : waits(loop, config), machine_(&machine), patience_(config.patience),
         client_(machine, loop, this->changed(), next_key(seeds), config.hostname,
                 config.release_on_stop, pages),
         own_(machine, client_, this->changed()),
@@ -146,11 +150,6 @@ private:
   static random::key next_key(random::generator& seeds) noexcept {
     const std::uint64_t first = seeds.next();
     return {first, seeds.next()};
-  }
-  static time::duration checked(time::duration patience) {
-    if (patience < time::duration::zero())
-      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-    return patience;
   }
 
   // Another machine has taken the address: whose was it?

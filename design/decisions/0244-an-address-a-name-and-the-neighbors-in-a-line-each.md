@@ -3,8 +3,9 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12m (batch 5)
-- Governs: `libraries/net/dhcp/`, `libraries/net/dhcp6/`, `libraries/net/dns/`,
-  `libraries/net/linklocal/`, `libraries/net/mdns/`, `libraries/net/netstack/`
+- Governs: `libraries/io/async-io/`, `libraries/net/dhcp/`, `libraries/net/dhcp6/`,
+  `libraries/net/dns/`, `libraries/net/linklocal/`, `libraries/net/mdns/`,
+  `libraries/net/net-config/`, `libraries/net/netstack/`
 
 ## Context
 
@@ -16,9 +17,10 @@ are bad ones: a hook that stays set after its client is gone, and an IPv6 addres
 used before anybody has checked that it is free.
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
-owner has not asked for them. The target programs are written out in full, before the
-library: `dhcp_target.cpp`, `dhcp6_target.cpp`, `linklocal_target.cpp`, `mdns_target.cpp`
-and `dns_target.cpp`, in the components' `examples/`.
+owner has not asked for them. The target programs were written out in full before the
+library: `coffee_machine.cpp` and `router_comes_later.cpp`, now in `net-config`'s
+`examples/`, and `dhcp6_target.cpp`, `mdns_target.cpp` and `dns_target.cpp` in the
+`examples/` of `dhcp6`, `mdns` and `dns`.
 
 Bounds: `dhcp`'s source is the Linux lead's, and so are `netstack`, `platforms/web-host`
 and the log's lines in `dns` and `mdns`. `hello_web` uses the clients and the responder as
@@ -225,16 +227,18 @@ their size is part of its frame:
 
 | | bytes in the object, on 64 bits | elsewhere |
 |---|---|---|
-| `leased_address` | 0.8 KB: the client is 544 | a pool's first pages, when the first message goes |
-| `any_address` | 1.1 KB: and the agent, 184 | the same |
-| `any_address6` | 1.0 KB: the client is 760 | the same |
+| `leased_address` | 1,072 (928 on 32 bits): the client is 544 | a pool's first pages, when the first message goes |
+| `any_address` | 1,352 (1,136): and the agent, 184 | the same |
+| `any_address6` | 1,440 (1,264): the client is 760 | the same |
 | `machine_name` | 1.6 KB, 2.9 KB with a service: the responder is 1,328 or 2,560 | the same |
 | `service_browser` | 0.5 KB: the type's name, the questions' times | about 450 for each service found, from the frame pool |
 | `net::resolver` | 3.4 KB: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
 | `system_resolver` | 3.6 KB | the same, and the two files' text |
 
-The clients, the agent, the responder and `dns::resolver` were measured for the guides,
-with GCC. The sums are estimates.
+The three addresses are measured, on x86-64 and on `qemu-cortex-m`. They are a third larger
+than was estimated: the copy of the host name, the two copies of the counters that the
+trouble is judged by, and for IPv6 the routers' name servers. Of the others the clients, the
+responder and `dns::resolver` were measured for the guides, and the sums are estimates.
 
 ### Memory, and what a stranger can do
 
@@ -334,15 +338,19 @@ need.
 
 ## Evidence
 
-Nothing is built and nothing measured yet, but for the frames quoted from the guides. The
-numbers go here:
+Built and measured:
 
-- `hello_minimal` and `hello_web` on `kvm-x86_64` and `qemu-aarch64`, against main: +0 in
-  every symbol. `heard()`, the option of item 11 and the calls of item 9 are the ones that
-  could fail this, and are measured first;
-- the same address written with today's calls and with `any_address`, as an image on
-  `kvm-x86_64`: bytes of code, and bytes of memory;
-- the size of each object and frame, on 64 and 32 bits, with both compilers;
+- `heard()`: +0 in `hello_minimal` and `hello_web`, on `kvm-x86_64` and `qemu-aarch64`,
+  against main. The stack's hook: the numbers of its section above;
+- the same address written with today's calls (the class that `linklocal`'s guide told the
+  reader to copy) and with `any_address`, each a program's one object file, Clang 20,
+  optimized, x86-64: 63.2 and 67.3 KB of code. The 4 KB are the reasons, which the copied
+  class did not have. The objects' sizes are in the table above, and the frames in
+  `net-config`'s README.
+
+Still to be measured, each before its part is called done:
+
+- the option of item 11 and the calls of item 9: +0 in the same images;
 - the browser: a flood of 10,000 invented services, its time for each message and its
   questions for each second; and its fuzz target;
 - the browser and `find` against another implementation (avahi, in a network namespace

@@ -121,16 +121,16 @@
  },
  {
   "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
-  "from": "all.size() < sizeof text_;",
-  "to": "all.size() + 1 < sizeof text_;",
+  "from": "if (size == 63 ||",
+  "to": "if (size == 62 ||",
   "test": "net_config_test",
   "filter": "the host name is copied",
   "why": "63 characters are allowed"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
-  "from": "    if (!good)\n",
-  "to": "    if (!good && false)\n",
+  "file": "libraries/net/net-config/include/vtr/net_config/leased_address.hpp",
+  "from": "return detail::valid_host_name(hostname); }",
+  "to": "return detail::valid_host_name(hostname) || true; }",
   "test": "net_config_test",
   "filter": "the host name is copied",
   "why": "a name that is not allowed is refused"
@@ -210,11 +210,19 @@
  },
  {
   "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
-  "from": "      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);",
-  "to": "      patience = -patience;",
+  "from": "patience >= time::duration::zero();",
+  "to": "(patience >= time::duration::zero() || true);",
   "test": "net_config_test",
   "filter": "a negative one is refused",
   "why": "a negative patience is refused"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "    return release_limit >= time::duration::zero();",
+  "to": "    return release_limit >= time::duration::zero() || true;",
+  "test": "net_config_test",
+  "filter": "refuses a negative limit",
+  "why": "a negative limit is refused"
  },
  {
   "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",

@@ -280,8 +280,10 @@ TEST_CASE("net-config: the host name is copied, and one that is not allowed is r
   CHECK(net::detail::host_name_copy(nullptr).get() == nullptr);
   const std::string longest(63, 'a');
   CHECK_EQ(std::string(net::detail::host_name_copy(longest.c_str()).get()), longest);
+  leased_address holder(office.machine, office.loop, {.seed = secret, .hostname = name});
   for (const std::string& bad :
        {std::string(), std::string(64, 'a'), std::string("two words"), std::string("k\xc3\xbc")}) {
+    // Said before anything else, such as that the port is taken.
     bool refused = false;
     try {
       leased_address address(office.machine, office.loop,

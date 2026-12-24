@@ -11,6 +11,11 @@ starts. Take this library when the network stack is in your program: `vtr::net::
 an image that boots by itself or in a Linux process on a TAP device. It is the asking side
 only, not a server, and for IPv4 only: `dhcp6` is its sister for IPv6.
 
+**You probably want [`net-config`](../net-config/USAGE.md),** which has this client inside:
+one object that a program can ask to wait for the address, and why there is none. This page
+is about the client itself: for another network stack, for an address that has to live over
+a power cut, or to see what happens in there.
+
 It believes whoever answers. DHCP has no passwords, so anyone on the same cable can give
 your machine an address and a router of their choice. Let TLS tell you whom you talk to.
 
@@ -649,21 +654,13 @@ server answer real machines: it keeps no list of them.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The client itself is ready for work: it gets an address through each of the troubles above
-without help, and it does not flood a network whose server misbehaves. What is missing is
-between it and your program: it can be asked neither to wait for an address nor why there
-is none.
+without help, and it does not flood a network whose server misbehaves. By itself it can be
+asked neither to wait for an address nor why there is none. On the native stack
+[`net-config`](../net-config/USAGE.md) can, and has a hook that ends by itself, a copy of
+the host name, and a server for tests, so this list is of what remains.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: the first thing
-  that a program wants, to go on when there is an address, takes a class and two events.
-  Wanted: `co_await client.wait_for_address(vtr::time::seconds(15))`.
-- `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
-  breaks 4: the client knows best what it met last, and leaves you to compare counters.
-  Wanted: `dhcp::describe(client.last_trouble())`.
-- `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
-  breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
-  Wanted: `vtr::net::address_loss_report lost(machine, client);`, which ends by itself.
 - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1: the
   socket of a client that needs just this one, on just this port, from a namespace called
   `legacy`. Wanted:
@@ -674,8 +671,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `start("the server has lost its records:");` breaks 3: a machine that moves pays a
   minute for having kept its address. Wanted: `config::reboot_attempts`, apart from
   `request_attempts`.
-- `struct small_server {` breaks 4: a test needs a server, and has to write its messages
-  byte by byte. Wanted: `dhcp::testing::server`.
 - "Only the first name server of a lease" breaks 4: networks name two, for the day on
   which one is down. Wanted: `lease.dns_servers()`.
 - Held by the release check: `vtr/dhcp/dhcp.hpp config`.

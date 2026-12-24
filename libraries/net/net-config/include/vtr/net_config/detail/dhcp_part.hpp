@@ -2,12 +2,12 @@
 // any_address have in common.
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <string_view>
 #include <vtr/allocators/pages.hpp>
-#include <vtr/core/failure.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -51,21 +51,26 @@ namespace vtr::net::detail {
   return address_trouble::silence;
 }
 
-// A copy of the machine's name for the server. Throws: `invalid_argument` for more than 63
-// characters, none, or one that is no letter, digit, hyphen or dot (RFC 2132 3.14).
+// Can the machine be called that (RFC 2132 3.14)? Null, for no name, is fine.
+[[nodiscard]] constexpr bool valid_host_name(const char* name) noexcept {
+  if (name == nullptr)
+    return true;
+  std::size_t size = 0;
+  for (; name[size] != '\0'; ++size) {
+    const char c = name[size];
+    if (size == 63 || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '-' || c == '.'))
+      return false;
+  }
+  return size != 0;
+}
+
+// A copy of the machine's name for the server, which valid_host_name has found good.
 class host_name_copy {
 public:
-  explicit host_name_copy(const char* name) {
-    if (name == nullptr)
-      return;
-    const std::string_view all(name);
-    bool good = !all.empty() && all.size() < sizeof text_;
-    for (const char c : all)
-      good = good && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-                      c == '-' || c == '.');
-    if (!good)
-      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-    std::memcpy(text_, all.data(), all.size());
+  explicit host_name_copy(const char* name) noexcept {
+    if (name != nullptr)
+      std::memcpy(text_, name, std::min(std::strlen(name), sizeof text_ - 1));
   }
   // Null without a name.
   [[nodiscard]] const char* get() const noexcept { return text_[0] != '\0' ? text_ : nullptr; }
@@ -79,7 +84,7 @@ template <class Adapter, alloc::allocator Pages>
 class dhcp_part {
 public:
   // Throws: `state_conflict` (`address_in_use`) when the client's port is taken,
-  // `out_of_space` when the stack has no place for a socket, and what host_name_copy throws.
+  // `out_of_space` when the stack has no place for a socket.
   dhcp_part(stack& machine, exec::executor& loop, sync::event& changed, const random::key& seed,
             const char* hostname, bool release_on_stop, Pages pages)
       : machine_(&machine), changed_(&changed), hostname_(hostname),

@@ -32,6 +32,9 @@ struct leased_address_config {
   const char* hostname = nullptr;
   // Whether run() gives the address back to the server when it is stopped.
   bool release_on_stop = true;
+
+  // Refuses a host name that is not as above.
+  [[nodiscard]] constexpr bool valid() const noexcept { return detail::valid_host_name(hostname); }
 };
 
 // `Pages`: where the messages' buffers come from.
@@ -47,8 +50,8 @@ public:
   // `invalid_argument` for a host name that is not allowed.
   basic_leased_address(stack& machine, exec::executor& loop, const leased_address_config& config,
                        Pages pages = {})
-      : waits(loop), client_(machine, loop, this->changed(), config.seed, config.hostname,
-                             config.release_on_stop, pages),
+      : waits(loop, config), client_(machine, loop, this->changed(), config.seed, config.hostname,
+                                     config.release_on_stop, pages),
         loss_(machine, client_) {}
 
   // Gets an address and keeps it until `stop`; then gives it back, which takes up to 7 s when

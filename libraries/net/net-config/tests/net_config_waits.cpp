@@ -20,7 +20,10 @@ const auto second = io::ipv4_address::from_octets(10, 0, 0, 2);
 
 struct by_hand : net::detail::address_waits<by_hand, address_state> {
   using waits = net::detail::address_waits<by_hand, address_state>;
-  explicit by_hand(exec::executor& loop) : waits(loop) {}
+  struct config {
+    [[nodiscard]] bool valid() const { return true; }
+  };
+  explicit by_hand(exec::executor& loop) : waits(loop, config{}) {}
   void set(io::ipv4_address address) {
     state.address = address;
     net::detail::wake_all(changed());

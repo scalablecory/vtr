@@ -9,7 +9,18 @@ vtr_test(NAME net_config_test
   SOURCES tests/net_config_waits.cpp tests/net_config_leased.cpp tests/net_config_any.cpp
           tests/net_config_any6.cpp tests/net_config_judges.cpp
   DEPS net-config simulation TIMEOUT 60)
-foreach(example coffee_machine router_comes_later)
+foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp DEPS net-config simulation
               OUTPUT examples/${example}.out)
 endforeach()
+# Pay-for-use: a program with leased_address has nothing of the other protocols' clients.
+if(TARGET coffee_machine AND NOT WIN32)
+  add_test(NAME net_config_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:coffee_machine>
+    --forbid "vtr::linklocal::" --forbid "vtr::dhcp6::client" --forbid "basic_any_address"
+    --forbid "router_servers" --require "vtr::dhcp::client" --require "basic_leased_address")
+  set_tests_properties(net_config_footprint PROPERTIES
+    LABELS "footprint;build-target:coffee_machine" TIMEOUT 60)
+endif()
+vtr_benchmark(NAME net_config_bench SOURCES benchmarks/net_config_bench.cpp
+              DEPS net-config simulation)

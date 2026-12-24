@@ -38,10 +38,11 @@ constexpr bool reachable_address(io::ipv4_address a) noexcept {
 template <alloc::allocator Memory>
 browse_table<Memory>::browse_table(const browse_config& c, time::instant now, Memory memory)
     : most_(c.most), ask_type_(now), rng_(c.seed), memory_(memory) {
-  if (c.type == nullptr || !valid_service_type(c.type))
-    vtr::raise<vtr::invalid_argument>(text_error::service_type);
-  if (c.most == 0)
+  if (!c.valid()) {
+    if (c.most != 0)
+      vtr::raise<vtr::invalid_argument>(text_error::service_type);
     vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+  }
   char text[32]; // a valid type has 21 bytes at most
   const std::size_t n = std::strlen(c.type);
   std::memcpy(text, c.type, n);

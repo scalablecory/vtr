@@ -62,7 +62,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "gheap-linux": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "random-linux": "random", "random-windows": "random",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-stream": "tls", "web-json": "web"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
