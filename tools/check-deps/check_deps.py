@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the library dependency rules (design/dependency-rules.md).
 
-usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
+usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json, and
+           windows-clang's components from the CMake files)
        check_deps.py --self-test   (the OS and hardware spellings it must catch)
 
 Also (phase 13h B8; review AW-24): no file includes another component's `tests/`,
@@ -18,6 +19,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import cmake_tests  # noqa: E402  the Windows components, without a configure
 import registry  # noqa: E402
 
 LIBRARY_AREAS = registry.AREAS  # cmake/registry.json
@@ -183,8 +185,18 @@ def check_foreign_includes(root):
     return errors
 
 
+def libraries(build):
+    """{name: manifest entry} of the build directory's components and of those that only the
+    Windows preset's CMake files define (hal/windows/ is in no Linux build's manifest)."""
+    with open(os.path.join(build, 'vtr-manifest.json')) as f:
+        libs = {e['name']: e for e in json.load(f)}
+    for e in cmake_tests.manifest_of(cmake_tests.interpret('windows-clang')):
+        libs.setdefault(e['name'], e)
+    return libs
+
+
 def main(build):
-    libs = {e['name']: e for e in json.load(open(os.path.join(build, 'vtr-manifest.json')))}
+    libs = libraries(build)
     rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
     errors = []
 

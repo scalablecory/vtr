@@ -141,17 +141,18 @@ class Skip(Fixture):
 class Gate(unittest.TestCase):
     """cmd_gate and gate_component with every step a fake."""
 
-    def run_gate(self, **kw):
+    def run_gate(self, where='libraries/net/tcp', **kw):
         args = argparse.Namespace(component='tcp', presets=None, base=None, no_fix=True,
                                   only=None, standalone=False)
         vars(args).update(kw)
         out = io.StringIO()
-        with patch.object(check, 'component_dir', return_value='libraries/net/tcp'), \
+        with patch.object(check, 'component_dir', return_value=where), \
                 patch.object(check, 'cmd_lint', return_value=0) as lint, \
                 patch.object(gate, 'gate_script', return_value=True) as script, \
                 patch.object(gate, 'gate_component', return_value=True) as comp, \
                 patch.object(check, 'hosted_components', return_value=[]), \
                 patch.object(check, 'build', return_value=True) as build, \
+                patch.object(gate, 'testing_presets', side_effect=lambda cdir, usual: usual), \
                 contextlib.redirect_stdout(out):
             result = gate.cmd_gate(args)
         return result, out.getvalue(), lint, script, comp, build
@@ -181,6 +182,23 @@ class Gate(unittest.TestCase):
         script.assert_called_once()
         self.assertEqual(build.call_count, 5)
         self.assertIn('gate tcp: all steps passed', out)
+
+    def test_a_step_that_a_component_does_not_have_is_said(self):
+        for where, kinds in (('examples/tcp', ('release', 'standalone')),
+                             ('platforms/tcp', ('standalone',)), ('hal/tcp', ())):
+            result, out, *_ = self.run_gate(where=where)
+            self.assertEqual(result, 0, out)
+            for kind in ('release', 'standalone'):
+                self.assertEqual('[skip] %s tcp: a component in %s/ has no such step' % (
+                    kind, where.split('/')[0]) in out, kind in kinds, (where, kind))
+
+    def test_a_gate_whose_steps_none_applies_fails(self):
+        for only in ('release', 'standalone', 'probe', 'release,probe'):
+            result, out, _, _, comp, _ = self.run_gate(only=only, where='examples/tcp')
+            self.assertEqual(result, check.DID_NOT_RUN, out)
+            self.assertIn('[FAIL] gate tcp: no step that --only names applies to it', out)
+            self.assertNotIn('passed', out)
+            comp.assert_not_called()
 
     def test_an_unknown_step_fails_before_any_step(self):
         result, out, lint, script, comp, build = self.run_gate(only='tset')
@@ -267,6 +285,14 @@ class Script(unittest.TestCase):
                 contextlib.redirect_stdout(printed):
             self.assertTrue(gate.gate_script('deps', ['x']))
         self.assertEqual(printed.getvalue().splitlines(), ['[ok] deps (1.0 s)', skip])
+
+    def test_a_release_check_that_checked_nothing_says_why(self):
+        skip = '[skip] release bench: a component of kind tool has no release check'
+        printed = io.StringIO()
+        with patch.object(check, 'run', return_value=(0, '$ x\n%s\n' % skip, 1.0)), \
+                contextlib.redirect_stdout(printed):
+            self.assertTrue(gate.gate_script('release bench', ['x']))
+        self.assertIn(skip, printed.getvalue().splitlines())
 
 
 class HeaderSet(unittest.TestCase):
@@ -365,7 +391,8 @@ class Standalone(unittest.TestCase):
     def test_a_windows_component_s_targets_stay_the_library(self):
         _, out, ran = self.run_build(self.OWN, cdir='hal/windows/tcp')
         self.assertEqual(ran['standalone build tcp'][-2:], ['--target', 'vtr_tcp'])
-        self.assertEqual(out, '')
+        self.assertEqual(out, '[note] standalone tcp: only its library is built; its tests are '
+                              'windows-clang\'s\n')
 
     def test_a_windows_component_builds_its_own_library_with_the_windows_toolchain(self):
         steps = gate.standalone_steps('a-b', 'hal/windows/a-b', 'b')
@@ -385,6 +412,7 @@ class Standalone(unittest.TestCase):
     def test_the_standalone_tests_leave_out_the_interop_runner_and_the_lab(self):
         tests = dict(gate.standalone_steps('quic', 'libraries/net/quic', 'b'))['tests']
         self.assertEqual(tests[tests.index('-LE') + 1], '^(netns|qemu|interop-runner)$')
+        self.assertIn('--no-tests=error', tests)  # ctest passes a selection of none otherwise
 
     def test_steps_left_out_do_not_run(self):
         ok, out, script = self.run_component(None, steps=('release',))
@@ -596,7 +624,10 @@ class Precheck(unittest.TestCase):
     def test_the_probe_and_the_release_check_are_for_components_that_have_them(self):
         ran = self.precheck('uring')[2]
         self.assertEqual(ran[-1], 'precheck release')
-        self.assertNotIn('precheck release', self.precheck('app')[2])
+        self.assertNotIn('[skip] release', self.precheck('uring')[1])
+        _, out, ran = self.precheck('app')
+        self.assertNotIn('precheck release', ran)
+        self.assertIn('[skip] release app: a component in examples/ has no such step', out)
 
     def test_an_unknown_component_runs_nothing(self):
         status, _, ran = self.precheck('tcp,none')

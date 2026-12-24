@@ -52,6 +52,9 @@ README declarations (one line each, anywhere in the file):
       Only the backticked names are read; other text on the line is ignored. A component
       in hal/windows/ writes `none (why)`: its programs have no symbol table to check.
 A gate may be registered in another preset (the image gates are kvm-x86_64 tests).
+--only NAME also takes a component that another preset alone has (hal/windows/ is in no Linux
+preset's manifest); a NAME that no preset has fails. Without it the build directory's
+components are checked, and the others are named as unchecked.
 Prints one line per component with what fails, the remedy of each failing scan, and one
 line of counts; exit status 1 if anything fails.
 """
@@ -325,6 +328,29 @@ def components(manifest):
     return list(out.values())
 
 
+def chosen(manifest, everywhere, only):
+    """(the components to check, all that their matrices' scopes are read from, what to say of
+    those left out, the names of `only` that nothing has). `manifest` is the build
+    directory's; `everywhere`, {name: entry} of every preset, adds to it for `only` alone (a
+    Windows backend is in no Linux preset's manifest): a whole run checks the manifest's and
+    says which it did not."""
+    known = {c['name'] for c in manifest}
+    more = [c for n, c in sorted(everywhere.items()) if n not in known]
+    comps = components(manifest)
+    if not only:
+        names = {c['name'] for c in comps}
+        left = [c['name'] for c in components(manifest + more) if c['name'] not in names]
+        return comps, comps, ['[unchecked] in other presets alone (--only NAME checks one): ' +
+                              ', '.join(left)] if left else [], []
+    comps = components(manifest + more)
+    names = {c['name'] for c in comps}
+    kinds = {c['name']: c['kind'] for c in manifest + more}
+    notes = ['[skip] release %s: a component of kind %s has no release check' % (n, kinds[n])
+             for n in only if n in kinds and n not in names]
+    return ([c for c in comps if c['name'] in only], comps, notes,
+            [n for n in only if n not in names and n not in kinds])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -338,15 +364,16 @@ def main():
     presets = read_presets()
     tests, unread = presets.tests, presets.unread
     branch = usage_current.Branch(ROOT)
-    comps = components(manifest)
+    comps, scoped, notes, unknown = chosen(manifest, presets.components, a.only)
     tree = readme_checks.Tree(tests, cmake_tests_presets(), test_sources())
-    scopes = readme_checks.matrix_scopes(comps)
+    scopes = readme_checks.matrix_scopes(scoped)
     today = datetime.date.today()
     bad = held = unchecked = 0
     failed_checks = set()
+    for name in unknown:
+        bad += 1
+        print('[FAIL] %-18s no preset has a component of this name' % name)
     for comp in comps:
-        if a.only and comp['name'] not in a.only:
-            continue
         missing = check(comp, tests)
         if unread:  # a name only an unread preset could register is not known to be missing
             gone = [m for m in missing if 'not a registered test' in m or '_replay test' in m]
@@ -376,18 +403,25 @@ def main():
         print('[unchecked] usage: no main to compare the public headers with')
     if not presets.examples_whole:
         print('[unchecked] usage: which examples have their output checked')
-    print('check_release: %d failed, %d findings held by ratchet.json%s' % (
-        bad, held, ', %d test names unchecked' % unchecked if unread else ''))
+    for note in notes:
+        print(note)
+    print('check_release: %d checked, %d failed, %d findings held by '
+          'ratchet.json%s' % (len(comps), bad, held,
+                              ', %d test names unchecked' % unchecked if unread else ''))
     sys.exit(1 if bad else 0)
 
 
 def test_sources():
-    """{linux-gcc test: its executable's sources} for case-counts; {} (nothing checked)
-    when the CMake files cannot be read without a configure."""
-    try:
-        return {k: v for k, v in cmake_tests.test_sources('linux-gcc').items() if v}
-    except cmake_tests.Unsupported:
-        return {}
+    """{test: its executable's sources} for case-counts, of the two presets that together
+    register every test program; a preset whose CMake files cannot be read without a
+    configure has none (its counts are not checked)."""
+    out = {}
+    for preset in ('windows-clang', 'linux-gcc'):
+        try:
+            out.update((k, v) for k, v in cmake_tests.test_sources(preset).items() if v)
+        except cmake_tests.Unsupported:
+            pass
+    return out
 
 
 def cmake_tests_presets():

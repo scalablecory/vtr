@@ -33,11 +33,11 @@ Each is `ok`, `-` (nothing there yet) or `FAIL` (there, and wrong); with a --bat
 the reasons follow. `batch` is the item of phase 12l that lists the component, `none` for one
 that no item lists. `--batch 13` takes 13a and 13b too.
 
-`refresh` is what to run after an example changed: it formats the examples, builds and runs
-them on linux-gcc, writes the outputs (one that holds `...` is only compared) and syncs. Read
-the outputs it names: from then on they are the claim. `sync` rewrites the text of the
-blocks, never their markers or the prose around them, but for the sentence above the list of
-frictions. `check` fails when the index is stale, a guide's block is not its example's text,
+`refresh` is what to run after an example changed: it formats the examples, builds and runs them on
+linux-gcc (a Windows backend's on windows-clang), writes the outputs (one that holds `...` is only
+compared) and syncs. Read the outputs it names: from then on they are the claim. `sync` rewrites the
+text of the blocks, never their markers or the prose around them, but for the sentence above the
+list of frictions. `check` fails when the index is stale, a guide's block is not its example's text,
 that sentence is missing, or an open phase 12l lists what is no component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
@@ -47,6 +47,7 @@ Exit: 0 every step of every component shown is done (the others: nothing wrong),
 usage error."""
 import argparse
 import datetime
+import functools
 import json
 import pathlib
 import re
@@ -326,8 +327,8 @@ def cmd_sync(root, dirs, names, out=print):
     return status
 
 
-def cmd_refresh(root, dirs, names, it, out=print, step=usage_refresh.refresh):
-    """`it`: the CMake interpreter of usage_refresh.PRESET."""
+def cmd_refresh(root, dirs, names, read, out=print, step=usage_refresh.refresh):
+    """`read`: a function from a preset to its CMake interpreter."""
     unknown = [n for n in names if n not in dirs]
     if unknown:
         out('usage: no component under libraries/ or hal/: %s' % ', '.join(unknown))
@@ -335,7 +336,7 @@ def cmd_refresh(root, dirs, names, it, out=print, step=usage_refresh.refresh):
     status = 0
     for name in names:
         d = root / dirs[name]
-        if not step(root, d, usage_refresh.targets_of(it, d / 'examples'), out):
+        if not step(root, d, *usage_refresh.programs(read, d / 'examples'), out):
             status = 1
         elif (d / 'USAGE.md').is_file():
             status = cmd_sync(root, dirs, (name,), out) or status
@@ -408,7 +409,7 @@ def main(argv=None):
     if a.cmd == 'sync':
         return cmd_sync(ROOT, dirs, a.names)
     if a.cmd == 'refresh':
-        return cmd_refresh(ROOT, dirs, a.names, cmake_tests.interpret(usage_refresh.PRESET))
+        return cmd_refresh(ROOT, dirs, a.names, functools.lru_cache(cmake_tests.interpret))
     if a.cmd == 'numbers':
         return cmd_numbers(ROOT, dirs, a.names)
     if presets.unread or not presets.examples_whole:

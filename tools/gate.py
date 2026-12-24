@@ -146,8 +146,8 @@ def standalone_steps(name, cdir, build_dir, own=None):
                            'vtr_' + name.replace('-', '_')])]
     steps = [('configure', configure + ['-DCMAKE_CXX_COMPILER=/usr/bin/g++-14'])]
     build_all = ['cmake', '--build', build_dir]
-    tests = ['ctest', '--test-dir', build_dir, '--output-on-failure', '-j8', '-LE',
-             '^(netns|qemu|interop-runner)$']
+    tests = ['ctest', '--test-dir', build_dir, '--output-on-failure', '--no-tests=error', '-j8',
+             '-LE', '^(netns|qemu|interop-runner)$']
     if own is None or own.targets:
         steps.append(('build', build_all + (['--target'] + own.targets if own else [])))
     if own is None or own.tests:
@@ -168,7 +168,10 @@ def standalone_build(name, cdir, progress=None):
     if not gate_script(label % first, configure):
         progress.stop(failed)
         return False
-    if not cdir.startswith('hal/windows/'):
+    if cdir.startswith('hal/windows/'):
+        print('[note] standalone %s: only its library is built; its tests are windows-clang\'s'
+              % name)
+    else:
         own = gate_reach.own_work(os.path.join(ROOT, b))
         if own is None:
             print('[note] standalone %s: ninja does not tell its own targets apart; '
@@ -190,9 +193,9 @@ def gate_script(label, cmd, timeout=3600):
     lines = [l for l in out.splitlines()[1:] if l.strip()]
     check.report(st == 0, label, secs, check.keep_failed(log) if st else log,
                  [check.rel(l)[:300] for l in lines[-12:]])
-    if st == 0:  # what `ci.sh deps` left out is said here too
+    if st == 0:  # what `ci.sh deps` or the release check left out is said here too
         for line in lines:
-            if line.startswith('    [skip] deps: '):
+            if line.startswith(('    [skip] deps: ', '[skip] release ')):
                 print(line)
     return st == 0
 
@@ -302,12 +305,21 @@ def cmd_gate(args):
     probe_skip = '' if 'probe' not in steps else \
         '%s is not a portable or driver component' % name if not probe else \
         reach.probe_left_out(probe) if reach else None
+    own = {n: component_steps(n, dirs[n], args.presets, own_steps[n]) for n in names}
     progress = gate_progress.Progress(
         [s for s in ('lint', 'deps') if s in steps] +
-        [step_name(kind, preset, n) for n in names
-         for kind, preset in component_steps(n, dirs[n], args.presets, own_steps[n])] +
+        [step_name(kind, preset, n) for n in names for kind, preset in own[n]] +
         ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None],
         getattr(args, 'keep_going', False))
+    for n in names:
+        for kind in ('release', 'standalone'):
+            if kind in steps and kind not in {k for k, _ in own[n]}:
+                print('[skip] %s %s: a component in %s/ has no such step' % (
+                    kind, n, dirs[n].split('/')[0]))
+    if reach is None and not progress.total:  # `--only release` of an application
+        print('[FAIL] gate %s: no step that --only names applies to it, so nothing ran%s' % (
+            name, ' (link probe: %s)' % probe_skip if probe_skip else ''))
+        return check.DID_NOT_RUN
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
@@ -459,6 +471,8 @@ def step_name(kind, preset, name):
 
 
 def release_check(name, progress):
+    """check_release.py on one component. It finds one that linux-gcc does not have (a Windows
+    backend) in the preset that does, and fails a name that none has."""
     if not check.ensure_configured('linux-gcc'):
         progress.stop('its first failed build (linux-gcc %s)' % name)
         return False
@@ -642,6 +656,10 @@ def cmd_precheck(args):
                and f.startswith(check.TIDY_DIRS) and f.startswith(inside)]
     step('tidy coverage', tidy_coverage(changed))
     checked = [n for n in names if dirs[n].startswith(('libraries/', 'hal/', 'platforms/'))]
+    for n in names:
+        if n not in checked:
+            print('[skip] release %s: a component in %s/ has no such step' % (
+                n, dirs[n].split('/')[0]))
     if checked:
         step('release', check.ensure_configured('linux-gcc') and gate_script(
             'precheck release', [sys.executable, 'tools/check-release/check_release.py',

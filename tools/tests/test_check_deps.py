@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-deps'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -100,6 +101,23 @@ class Ratchet(unittest.TestCase):
         errors = self.run_ratchet([self.ENTRY], {})
         self.assertEqual(len(errors), 1)
         self.assertIn('no longer found; remove the entry', errors[0])
+
+
+class Libraries(unittest.TestCase):
+    def test_the_windows_components_are_checked_too(self):
+        # {name: kind}: the build directory's entry wins over the CMake files' reading.
+        def entries(kinds):
+            return [{'name': n, 'dir': '/r/' + n, 'kind': k, 'deps': []}
+                    for n, k in kinds.items()]
+        read = mock.Mock(side_effect=lambda preset: preset)
+        with tree({'b/vtr-manifest.json': json.dumps(entries({'core': 'portable'}))}) as root, \
+                mock.patch.object(check_deps.cmake_tests, 'interpret', read), \
+                mock.patch.object(check_deps.cmake_tests, 'manifest_of',
+                                  return_value=entries({'core': 'x', 'iocp': 'hosted'})):
+            libs = check_deps.libraries(os.path.join(root, 'b'))
+        self.assertEqual({n: e['kind'] for n, e in libs.items()},
+                         {'core': 'portable', 'iocp': 'hosted'})
+        read.assert_called_once_with('windows-clang')
 
 
 class Tree(unittest.TestCase):

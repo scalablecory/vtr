@@ -24,5 +24,11 @@
    "cmd": "python3 -m unittest -q tools/tests/test_check_deps.py -k ForeignIncludes -k Ratchet"},
   {"file": "tools/check-deps/check_deps.py", "why": "B8: a stale ratchet entry passes",
    "from": "for f in sorted(allowed - found):", "to": "for f in []:",
-   "cmd": "python3 -m unittest -q tools/tests/test_check_deps.py -k ForeignIncludes -k Ratchet"}
+   "cmd": "python3 -m unittest -q tools/tests/test_check_deps.py -k ForeignIncludes -k Ratchet"},
+  {"file": "tools/check-deps/check_deps.py", "why": "the Windows backends' dependencies are not checked",
+   "from": "        libs.setdefault(e['name'], e)", "to": "        pass",
+   "cmd": "python3 -m unittest -q tools/tests/test_check_deps.py -k Libraries"},
+  {"file": "tools/check-deps/check_deps.py", "why": "the reading of the CMake files replaces the configured manifest",
+   "from": "        libs.setdefault(e['name'], e)", "to": "        libs[e['name']] = e",
+   "cmd": "python3 -m unittest -q tools/tests/test_check_deps.py -k Libraries"}
 ]
