@@ -70,7 +70,7 @@
   100 lines. Most of that is the peer. A neighbour's cache and a lease server that keeps
   count are models that `sim` twins could use too. Not worth moving before a second user.
 - The `dns` world checks buffers, sockets, connections and frames; the others check less of
-  the host (not its timers). `executor::stats()` has no count of armed timers to look at.
+  the host. None looks at `executor::armed_timers()`, which would show a timer left behind.
 - Two reasons for a line left out are in my report and in no README (`mdns`'s off-link IPv6
   asker, `dhcp6`'s stranger).
 
@@ -110,5 +110,5 @@
   where a quiet window may come.
 - **Script:** `readme_image.py measure --check` names the part of a drift that the merge
   base has already.
-- **Code:** a count of armed timers in the executor's statistics, if it can be had without
-  cost, so that a sweep can see a timer left behind.
+- **Code:** the sweep compares `executor::armed_timers()` after a stop with the count before
+  the run, for every world, so that a timer left behind is seen.
