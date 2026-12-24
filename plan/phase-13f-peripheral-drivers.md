@@ -754,6 +754,11 @@ QEMU models the blocks of the first six items; the last has register models.
             two cards with one CID are not told apart (hazards in `sd`'s README).
       - [x] `usb::msc::disk` ends the use of a medium when a command failed and its sense
             cannot be read. It ended it on a reported change (28h, 2Ah/09h, 3Ah) before.
+      - [x] `usb::msc::disk` calls no writes saved that the stick may have forgotten: when a
+            reset (29h), a power loss (2Fh/01h) or a deferred error is reported, or the disk
+            is started again or detached, after a write that no good flush covered, the next
+            flush fails once (decision 0232, item 7; `usb_mass_storage_test`). It repeated
+            the flush and reported success before.
       - [ ] **`usb::msc::disk` can miss a changed medium** in a reader. The sequence: the
             medium is exchanged; the next command fails with the unit attention (28h); a bus
             error or a time limit loses that command's status; the reset recovery succeeds;
