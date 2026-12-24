@@ -8,3 +8,4 @@ enter({
 })
 run('www.example.com')
 run('nowhere.example.com', 'ipv6-only.example.com', 'www..com')
+run('192.0.2.53')

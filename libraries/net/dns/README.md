@@ -80,6 +80,8 @@ no locks for a second one.
 ### A lookup
 `resolve(host, type)` asks for A or AAAA records.
 
+- An address as the host ("192.0.2.1", "2001:db8::1") is its own answer for its type,
+  `max_ttl` long, and no data for the other (RFC 1123 2.1): no server is asked, or needed.
 - A cached answer is returned while its TTL runs (names compare without case).
 - Otherwise each server set by `set_servers` is asked in order, each with its own socket,
   so its own ephemeral port drawn at random by the socket source, and a random ID (RFC
@@ -93,13 +95,16 @@ no locks for a second one.
   server that does not recurse (RA clear: a lame server; RFC 2308 2.2, RFC 1034 5.3.3). An
   empty NOERROR without an SOA or NS records from a recursive server is no data (RFC 2308
   2.2, type 3), not cached.
-- CNAME chains in the answer are followed (up to eight links; a loop or a longer chain is
-  refused), and the TTL is the least of the chain and the addresses. TTLs with the top bit
-  set count as 0 (RFC 2181 8).
+- No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
+  further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
+- CNAME chains in the answer are followed (up to eight links; an answer with a loop or a
+  longer chain is ignored, so the attempt runs out), and the TTL is the least of the chain
+  and the addresses. TTLs with the top bit set count as 0 (RFC 2181 8).
 - Answers are cached for at most `max_ttl` (1 day); a TTL of 0 is used once and not kept.
   NXDOMAIN and no-data answers are cached for the least of the SOA's TTL and its MINIMUM
   (RFC 2308 5), at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full
-  cache gives up the entry that ends first.
+  cache gives up the entry that ends first. `set_servers` and `flush` empty it, and the
+  answer to a query sent before is given to its lookup and not kept.
 
 A truncated answer (TC set) is asked again over TCP when the resolver has a stream source
 (RFC 7766 5, RFC 1123 6.1.3.2), and is a failure of that server without one. The retry is
@@ -148,9 +153,12 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
 `name_not_found` (NXDOMAIN, no data, an answer with no address, or a name that is not
 valid), `resolver_timeout`, `resolver_failure` (SERVFAIL, REFUSED, a truncated answer
-without TCP, no servers, no socket), `connect_failed` (every address refused, unreachable
-or past its bound) or `canceled`. They are values because a server, or whoever answers for
-it, chooses how often they come.
+without TCP, no servers, no socket or buffer), `connect_failed` (every address refused,
+unreachable or past its bound) or `canceled`. They are values because a server, or whoever
+answers for it, chooses how often they come. `timed_out` means that no usable answer came
+in time: also where answers came and were ignored, or no query could leave (an interface
+that is down). `bad_name` is also the answer for a record type other than `type_a` and
+`type_aaaa`.
 
 Both throw only for a coroutine frame that the allocator refuses, and what the socket,
 timer or stream source throws beyond its `legacy` form. Over dual-stack streams the first
@@ -164,7 +172,8 @@ rethrow (`dns_connect_trace_test`).
 ## Limits and frames
 - Fixed limits: 3 servers (more are dropped), `Slots` cached answers (8 by default; 0
   keeps none), 4 addresses per answer, 8 CNAME links.
-- Buffers: one lease at a time, for the query and then for each datagram received.
+- Buffers: one lease at a time for each lookup: the query's, then each datagram's, then
+  the TCP retry's. A dual-stack connect's two lookups hold one each.
 - Frames: from the resolver's `Frames` allocator (a template parameter, the default pool
   by default), two for a lookup that asks a server and one for a cached answer, fewer with
   an optimizing Clang; `dns_cost` counts them and their bytes, and the resolver's. A
@@ -173,14 +182,21 @@ rethrow (`dns_connect_trace_test`).
   attempt started (at most 2 x `max_addresses`, 8), each freed when it ends;
   `dns_connect_dual_test` counts them, and `dns_frames` holds the lookup's and the
   attempt's frames to their size with no async frame header (`tests/frames.json`). The
-  IPv4 connect's frame is the default pool's.
+  IPv4 connect's frame is the default pool's, and so is any frame of the stream source's
+  own: `uring::tcp_stream_source` has one for each connection it makes.
 - Concurrency: a dual-stack connect has at most 2 lookups and as many attempts as
   addresses in flight; its decisions (`happy_eyeballs`) hold 8 addresses.
 
 ## Known hazards
 - **An answer is not proof.** Without DNSSEC, a name server, or someone who can read the
-  query on its way, can answer what they like. The random ID and port keep out only those
-  who have to guess. Authenticate the peer (TLS).
+  query on its way, can answer what they like. The random ID and port make it improbable
+  for those who have to guess: of 65,536 IDs times the ports the system draws from (28,232
+  by Linux's default range, 32768 to 60999), a forged datagram hits one in 1.85 billion
+  while a query is out. Authenticate the peer (TLS).
+- **Lookups of one name at once help a forger.** Each sends a query of its own, and a
+  forged answer need only match one of them: with 100 out, its chance is 100 times as
+  large (RFC 5452 5). Where others decide what is looked up, and how often, let one
+  coroutine ask and the others wait for it.
 - **Lookups must end before their resolver.** It does not count those under way. One that
   outlives it, a task spawned and not waited for, uses freed memory; the buffer pool's
   assertion at its end (`stats_.live_bytes == 0`) usually finds it first.
@@ -190,10 +206,8 @@ rethrow (`dns_connect_trace_test`).
   cannot resolve a name whose answer does not fit in 512 bytes; the servers' truncated
   answers count as failures. With one, an answer over TCP is bounded by the pool's lease
   (2048 bytes in a typical pool; a longer one fails, `too_long`).
-- **An empty pool is waited out.** Without a socket or a buffer, an attempt over UDP lasts
-  as long as one that nobody answers, so `no_resources` comes after every round. A TCP
-  retry that finds the pool empty ends its attempt at once (bounded by attempts times
-  servers, so not a spin).
+- **`no_resources` comes at once**, so a caller that repeats the lookup pauses first: a
+  loop that does not would spin until a buffer or a socket is free.
 - **A silent first server delays every lookup** that the cache does not answer: the
   servers are always asked in the order given.
 - **The cache is flushed by `set_servers`.**
@@ -215,11 +229,13 @@ First Address Family Count other than one.
 
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
-caching, failover, timeouts, forged answers, an empty pool, the TCP retry, the source
-contracts, the parser's limits and `named_pool`. `dns_connect_test` connects by name over
-IPv4, `dns_connect_dual_test` (23 cases) over dual-stack streams, with the races over
-timed lookups and simulated connections; `dns_happy_eyeballs_test` (15 cases) checks the
-decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
+caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
+contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
+the buffers and sockets away at each step of a lookup, and makes resolvers without naming
+their types. `dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (24
+cases) over dual-stack streams, with the races over timed lookups and simulated
+connections; `dns_happy_eyeballs_test` (15 cases) checks the decisions alone,
+`dns_connect_trace_test` (2 cases) what a child's exception records,
 `dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes the reader and
 `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser. The examples run against
 a small server over kernel sockets (`dns_first`, `dns_banner`, `dns_cost`) and on the

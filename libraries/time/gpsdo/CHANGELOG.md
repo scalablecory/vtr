@@ -12,8 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   receiver with independent errors is quarantined once in 190 simulated days, not five
   times a day. A 5 ns jump is found after 9 s, not 5, and a drift of 0.1 ns/s after 35 s,
   not 27; one of 2 ps/s, found before only by chance, is followed.
-- Hazards named in the README: "An error that lasts looks like a fault", "Two references
-  are not enough".
+- Hazards named in the README: "An error that lasts looks like a fault",
+  "A pulse error told too small refuses good pulses", "Two references are not enough".
 - `monitor_config::recover` outside `min_recover` to `max_recover` (3 to 128) is refused:
   `source_monitor::valid()` says so, `clock_ensemble::valid()` includes it, and the
   monitor's constructor panics on it. It was clamped to that range without a word.

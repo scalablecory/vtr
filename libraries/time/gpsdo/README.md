@@ -258,6 +258,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   Set `monitor_config::bias_allowance` to three times its standard deviation; a lasting
   fault about as small then goes unseen. `fault::step` alone therefore does not mean that
   the receiver moved: `discipline_output::phase` after the return is the size of the step.
+- **A pulse error told too small refuses good pulses.** With the standard deviation behind
+  `measurement_variance` 10% below the true one, `cusum_h`'s default quarantines a good
+  PPS once in 37 days, and 20% below, once in 1.7 days (300 simulated days: decision
+  0032). Round it up.
 - **Two references are not enough.** Only the local oscillator can tell which of two
   drifts, and only while the drift is faster than its own wandering. Of 60 simulated days
   (q1 1e-24, q2 1e-29) with one drifting at 0.001 ns/s, 58 ended more than 20 ns off; at

@@ -1,5 +1,5 @@
-// Connects to a server by name and prints the line with which it greets: dns_banner HOST PORT.
-// Mail, SSH and FTP servers speak first.
+// Connects to a server by name and prints the line with which it greets:
+// dns_banner HOST PORT [SECONDS]. Mail, SSH and FTP servers speak first.
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -18,15 +18,6 @@
 namespace dns = vtr::dns;
 namespace io = vtr::io;
 
-// guide: types
-// Sockets that reach IPv4 and IPv6 alike.
-using udp_sockets = vtr::uring::legacy::udp6_socket_source;
-using tcp_streams = vtr::uring::legacy::tcp6_stream_source;
-using resolver_type =
-    dns::resolver<udp_sockets, vtr::exec::executor, 8, vtr::alloc::default_pool, tcp_streams>;
-using connector_type = dns::connector<resolver_type, tcp_streams, vtr::exec::executor>;
-// guide: end
-
 namespace {
 
 const char* in_words(dns::connect_status status) {
@@ -34,21 +25,21 @@ const char* in_words(dns::connect_status status) {
   case dns::connect_status::name_not_found:
     return "there is no such name, or it has no address";
   case dns::connect_status::resolver_timeout:
-    return "no name server answered";
+    return "no name server gave a usable answer in time";
   case dns::connect_status::connect_failed:
     return "none of its addresses takes the connection";
   case dns::connect_status::canceled:
     return "it took too long";
   default:
-    return "the name servers could not say";
+    return "the name servers could not say, or this machine has no socket or memory left";
   }
 }
 
 // guide: banner
-vtr::task<void> show_banner(connector_type& connector, vtr::exec::executor& loop,
-                            vtr::buffer_pool& buffers, const char* host, std::uint16_t port) {
+vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buffer_pool& buffers,
+                            const char* host, std::uint16_t port, int seconds) {
   io::cancel_source stop;
-  vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(10));
+  vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));
 
   auto made = co_await connector.connect(host, port, stop.token());
   if (made.status != dns::connect_status::connected) {
@@ -62,24 +53,33 @@ vtr::task<void> show_banner(connector_type& connector, vtr::exec::executor& loop
   // The line may come in pieces: read until it ends, the server does, or the time is up.
   vtr::lease buffer = buffers.try_acquire();
   std::string_view text;
-  while (!text.contains('\n') && buffer.tailroom() > 0) {
+  const char* cut = buffer.empty() ? "no memory to read into" : nullptr; // why there is no line
+  while (!cut && !text.contains('\n')) {
     auto got = co_await made.stream->read(std::move(buffer), stop.token());
     buffer = std::move(got.buffer);
     text = {reinterpret_cast<const char*>(buffer.bytes().data()), buffer.size()};
-    if (!got.status || *got.status == 0)
-      break;
+    if (!got.status)
+      cut = stop.token().requested() ? "the time is up" : "the connection broke";
+    else if (*got.status == 0)
+      cut = "it hung up";
+    else if (buffer.tailroom() == 0)
+      cut = "it goes on without an end";
   }
   const std::string line(text.substr(0, text.find_first_of("\r\n")));
-  std::printf("it says: %s\n", line.empty() ? "nothing" : line.c_str());
+  if (!line.empty())
+    std::printf("it says: %s\n", line.c_str());
+  if (cut && !text.contains('\n'))
+    std::printf("no whole line: %s\n", cut);
 }
 // guide: end
 
 } // namespace
 
 int main(int argc, char** argv) {
-  const int port = argc == 3 ? std::atoi(argv[2]) : 0;
-  if (port < 1 || port > 65535) {
-    std::puts("usage: dns_banner HOST PORT");
+  const int port = argc == 3 || argc == 4 ? std::atoi(argv[2]) : 0;
+  const int seconds = argc == 4 ? std::atoi(argv[3]) : 10;
+  if (port < 1 || port > 65535 || seconds < 1) {
+    std::puts("usage: dns_banner HOST PORT [SECONDS]");
     return 2;
   }
   std::ifstream file("/etc/resolv.conf");
@@ -102,12 +102,15 @@ int main(int argc, char** argv) {
   vtr::paged_buffer_pool<> buffers{2048};
 
   // guide: make
-  udp_sockets sockets{vtr::uring::udp6_socket_source{&ring}};
-  tcp_streams streams{vtr::uring::tcp6_stream_source{&ring}};
-  resolver_type resolver(sockets, streams, loop, buffers, {.seed = secret});
+  // Sockets that reach IPv4 and IPv6 alike.
+  vtr::uring::legacy::udp6_socket_source sockets{vtr::uring::udp6_socket_source{&ring}};
+  vtr::uring::legacy::tcp6_stream_source streams{vtr::uring::tcp6_stream_source{&ring}};
+  dns::resolver resolver(sockets, streams, loop, buffers, {.seed = secret});
   resolver.set_servers(std::span(servers).first(count));
-  connector_type connector(resolver, streams, loop);
+  dns::connector connector(resolver, streams, loop);
   // guide: end
-  vtr::exec::run(
-      loop, show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port)), ring);
+  vtr::exec::run(loop,
+                 show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port),
+                             seconds),
+                 ring);
 }

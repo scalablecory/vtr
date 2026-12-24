@@ -27,7 +27,9 @@ const char* in_words(dns::status code) {
   case dns::status::no_servers:
     return "/etc/resolv.conf has no server with an IPv4 address";
   case dns::status::timed_out:
-    return "no server answered";
+    return "no server gave a usable answer in time";
+  case dns::status::no_resources:
+    return "this machine has no socket or memory left";
   default:
     return "the servers could not say";
   }
@@ -66,12 +68,10 @@ int main(int argc, char** argv) {
   }
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
-  using udp_sockets = vtr::uring::legacy::udp_socket_source;
-  udp_sockets sockets{vtr::uring::udp_socket_source{&ring}};
+  vtr::uring::legacy::udp_socket_source sockets{vtr::uring::udp_socket_source{&ring}};
   vtr::paged_buffer_pool<> buffers{2048};
 
-  dns::resolver<udp_sockets, vtr::exec::executor> resolver(sockets, loop, buffers,
-                                                           {.seed = secret});
+  dns::resolver resolver(sockets, loop, buffers, {.seed = secret});
   resolver.set_servers(std::span(servers).first(count));
   vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1)), ring);
 }
