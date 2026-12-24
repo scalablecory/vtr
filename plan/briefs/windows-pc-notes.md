@@ -16,6 +16,10 @@ owner unless it says so.
   pass: the brief is [windows-pc-usage.md](windows-pc-usage.md), the phase
   [plan/phase-12l-usage.md](../phase-12l-usage.md). Batch 0 (`usage.py` and the template)
   first. It runs beside the PC's other work under the one-build-worker rule.
+- Then phase 12n, board support pages
+  ([plan/phase-12n-board-support.md](../phase-12n-board-support.md)), after 12l's batch 0:
+  one batch, `boards.py` and a generated page per board. What needs a QEMU board or
+  hardware the PC lacks goes in this file for the Linux lead to run.
 
 ## Answered by the Linux lead (2026-12-23)
 
