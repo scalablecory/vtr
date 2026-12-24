@@ -1,6 +1,5 @@
-// Whom a responder sends to and from which address: askers that are not on its network, an
-// interface whose address went before the goodbye, and the largest message it can be asked
-// for. Over the native stack on a simulated segment.
+// Whom a responder sends to and from which address: askers that are not on its network, and an
+// interface whose address went before the goodbye. Over the native stack on a simulated segment.
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <algorithm>
@@ -199,59 +198,4 @@ TEST_CASE("mdns: an address that goes is no reason for a goodbye from 0.0.0.0, a
   REQUIRE(s.group.answers.size() == 3u);
   CHECK(s.group.answers[2].withdraws);
   CHECK(s.group.answers[2].from == addr(4));
-}
-
-TEST_CASE("mdns-sd: four services whose message_size() the buffers just hold get an answer that "
-          "holds every record; one letter more is refused") {
-  const char* const types[] = {"_http._tcp", "_ipp._tcp", "_ssh._tcp", "_mqtt._tcp"};
-  const auto offers = [&](const std::array<std::string, 4>& titles) {
-    std::vector<mdns::service> out;
-    for (std::size_t i = 0; i < 4; ++i)
-      out.push_back({titles[i].c_str(), types[i], 80, {}});
-    return out;
-  };
-  std::array<std::string, 4> titles{"a", "b", "c", "d"};
-  std::array<std::string, 4> longer = titles;
-  {
-    street probe; // its message_size() knows the hostname
-    while (probe.names->message_size(offers(longer)) <= 2048 && longer[0].size() < 63) {
-      titles = longer;
-      auto shortest = std::min_element(
-          longer.begin(), longer.end(),
-          [](const std::string& a, const std::string& b) { return a.size() < b.size(); });
-      *shortest += 'x';
-    }
-  }
-  CHECK(titles[3].size() >= 30u); // room for ordinary titles
-  CHECK(!street(offers(longer)).fits);
-
-  const auto services = offers(titles);
-  street s(services);
-  REQUIRE(s.fits);
-  s.serve();
-  // Everything in one answer: every record asked for by name, and each instance's NSEC.
-  std::vector<dns::reader::question> all{{named("box.local"), dns::type_any, dns::class_in}};
-  for (std::size_t i = 0; i < 4; ++i) {
-    const dns::name type = named((std::string(types[i]) + ".local").c_str());
-    dns::name instance;
-    instance.bytes[0] = static_cast<std::uint8_t>(titles[i].size());
-    std::memcpy(instance.bytes + 1, titles[i].data(), titles[i].size());
-    std::memcpy(instance.bytes + 1 + titles[i].size(), type.bytes, type.size);
-    instance.size = 1 + titles[i].size() + type.size;
-    all.push_back({type, dns::type_ptr, dns::class_in});
-    all.push_back({instance, dns::type_any, dns::class_in});
-    all.push_back({instance, dns::type_a, dns::class_in}); // which it lacks: an NSEC
-  }
-  all.push_back({named("_services._dns-sd._udp.local"), dns::type_ptr, dns::class_in});
-  ear asker{std::move(*net::legacy::udp_bind(s.neighbour, 0)), {}, {}};
-  s.neighbour.enable_reassembly(asker.pool);
-  s.network.ex.spawn(listen(asker, s.end.token()));
-  s.network.ex.spawn(send(asker.socket, all));
-  s.wait(milliseconds(500));
-  REQUIRE(asker.answers.size() == 1u);
-  CHECK_EQ(asker.answers[0].header.ancount, 1u + 4u * 4u + 4u);
-  CHECK(asker.answers[0].size > 1500u); // near the bound, but for what renames may add
-  CHECK_EQ(s.names->stats().send_failures, 0u);
-  s.end.request_cancel();
-  s.wait(milliseconds(10));
 }

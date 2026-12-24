@@ -41,6 +41,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/mdns/detail/split_writer.hpp>
 #include <vtr/mdns/names.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -67,6 +68,9 @@ struct config {
   unsigned probes = 3;
   time::duration announce_interval = time::seconds(1);
   unsigned announcements = 2;
+  // The link's MTU in bytes, IP header included. What services need beyond one packet of it
+  // goes out as several messages, never as fragments (RFC 6762 17).
+  std::uint16_t mtu = 1500;
   // Wait after a rename before probing the new name. At least 1 s keeps renames under
   // RFC 6762 8.1's limit (15 conflicts in 10 s) without separate throttling.
   time::duration conflict_wait = time::seconds(1);
@@ -225,14 +229,21 @@ public:
 
   // The service instances to advertise, before run(). False (and none kept) if there are
   // more than MaxServices, a field is missing, a name does not fit (an instance label over
-  // 63 bytes, a name over 255), message_size() is over the pool's buffer_size(), or run()
-  // runs.
+  // 63 bytes, a name over 255), message_size() is over message_room(), or run() runs.
   bool set_services(std::span<const service> list) noexcept
     requires(with_services);
-  // The buffer that the largest message with these services needs: an answer holding every
-  // record, the names at their longest after renames, every IPv6 address.
+  // The size of the largest message that cannot be divided: the probe for one name, which
+  // proposes all of its records (8.2), the name at its longest after renames. A long TXT is
+  // what makes one large. Everything else goes out as as many messages as it needs.
   [[nodiscard]] std::size_t message_size(std::span<const service> list) const noexcept
     requires(with_services);
+  // What one message may hold: a packet of config::mtu, or the pool's buffer if that is less.
+  [[nodiscard]] std::size_t message_room() const noexcept
+    requires(with_services)
+  {
+    constexpr std::size_t headers = (dual_stack ? 40 : 20) + 8; // IPv6's or IPv4's, and UDP's
+    return std::min<std::size_t>(pool_->buffer_size(), cfg_.mtu > headers ? cfg_.mtu - headers : 0);
+  }
   // Service `i`'s instance label now (after renames), or null.
   [[nodiscard]] const char* instance_name(std::size_t i) const noexcept
     requires(with_services)
@@ -268,7 +279,8 @@ public:
   // buffer is to be had (no_buffer).
   //
   // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
-  // the socket throws. No goodbye is said then; the responder may run again.
+  // the socket throws, or the code of an io::legacy one, which refuses the TTL of 255 at the
+  // start (11) included. No goodbye is said then; the responder may run again.
   vtr::task<void> run(io::cancel_token stop);
 
 private:
@@ -286,14 +298,24 @@ private:
     set_label(0);
     if constexpr (with_services)
       svc_.enumeration.assign("_services._dns-sd._udp.local");
-    // Everything we send, unicast replies included, leaves with IP TTL (hop limit) 255
-    // (RFC 6762 11), so a receiver can tell it came from the local link. A socket without
-    // per-socket TTL leaves it to its transport (multicast goes out with 255 on the native
-    // stack).
-    if constexpr (requires { s.set_ttl(std::uint8_t{255}); })
-      (void)s.set_ttl(std::uint8_t{255});
-    else if constexpr (requires { s.set_hop_limit(std::uint8_t{255}); })
-      s.set_hop_limit(std::uint8_t{255});
+  }
+
+  // What a message is written with: with services it may take more than one datagram.
+  using message_writer = std::conditional_t<with_services, detail::split_writer, dns::writer>;
+
+  // Everything we send, unicast replies included, leaves with IP TTL (hop limit) 255
+  // (RFC 6762 11), so a receiver can tell it came from the local link. A socket without
+  // per-socket TTL leaves it to its transport (multicast goes out with 255 on the native
+  // stack). Throws what the socket throws, and the code that one of io::legacy returns.
+  void set_hops() {
+    if constexpr (requires { sock_->set_ttl(std::uint8_t{255}); }) {
+      if constexpr (std::is_void_v<decltype(sock_->set_ttl(std::uint8_t{255}))>)
+        sock_->set_ttl(std::uint8_t{255});
+      else if (const auto set = sock_->set_ttl(std::uint8_t{255}); !set)
+        io::raise_failure(set.error());
+    } else if constexpr (requires { sock_->set_hop_limit(std::uint8_t{255}); }) {
+      sock_->set_hop_limit(std::uint8_t{255});
+    }
   }
 
   // The records of our name, as a mask: bit 0 the A record, bit 1 + i the AAAA record of
@@ -342,11 +364,24 @@ private:
     else
       return a == group;
   }
+  static constexpr std::size_t header_size = 12; // of a DNS message (RFC 1035 4.1.1)
+  static std::size_t count_v6(const address_set& s) noexcept {
+    if constexpr (dual_stack)
+      return s.n6;
+    else
+      return 0;
+  }
   static unsigned count(mask m) noexcept { return static_cast<unsigned>(std::popcount(m)); }
 
   // Every service record we have, and service `s`'s.
   svc_mask service_bits(std::size_t s) const noexcept;
   svc_mask all_services() const noexcept;
+  std::size_t service_count() const noexcept {
+    if constexpr (with_services)
+      return svc_.n;
+    else
+      return 0;
+  }
 
   address_set read_addresses() noexcept;
   // The announced records whose type has no record in `next`: those need a goodbye, the
@@ -400,7 +435,7 @@ private:
   time::instant act(time::instant now) noexcept;
 
   // Writes the records of `m` from `s` under name `n`, A first, then AAAA in address order.
-  static void write_records(dns::writer& w, const dns::name& n, const address_set& s, mask m,
+  static void write_records(message_writer& w, const dns::name& n, const address_set& s, mask m,
                             std::uint16_t cls, std::uint32_t ttl) noexcept;
   static std::span<const std::byte> as_rdata(const dns::name& n) noexcept {
     return {reinterpret_cast<const std::byte*>(n.bytes), n.size};
@@ -414,7 +449,7 @@ private:
   static std::size_t srv_rdata(std::byte* out, std::uint16_t p, const dns::name& host) noexcept;
   // Writes the service records of `m`. `old`: the announced names (for a goodbye). Unique
   // records (SRV, TXT) take the cache-flush bit when `flush`; `ttl_cap` limits every TTL.
-  void write_services(dns::writer& w, svc_mask m, bool flush, std::uint32_t ttl_cap,
+  void write_services(message_writer& w, svc_mask m, bool flush, std::uint32_t ttl_cap,
                       bool old) const noexcept;
 
   // NSEC (RFC 6762 6.1, RFC 4034 4.1): next name is our own, and the type bitmap holds the
@@ -453,7 +488,21 @@ private:
   // this the responder could claim its name having sent no probe (RFC 6762 8.1).
   vtr::task<void> send_pending(std::allocator_arg_t, step_frames&);
 
-  // True if the message went out.
+  // The names from `first` on whose probe fits in one message: one past the last. Name 0 is
+  // the host's, name 1 + s service s's.
+  std::size_t probe_until(std::size_t first) const noexcept
+    requires(with_services);
+  // The size of a probe for the host's name alone, less the header, with a name of `host`
+  // bytes, and what an instance's name adds.
+  static constexpr std::size_t host_probe_size(std::size_t host, bool a, std::size_t n6) noexcept {
+    return host + 4 + (a ? host + 14 : 0) + n6 * (host + 26);
+  }
+  static constexpr std::size_t service_probe_size(std::size_t instance, std::size_t host,
+                                                  std::size_t txt) noexcept {
+    return (instance + 4) + (instance + 16 + host) + (instance + 10 + txt); // question, SRV, TXT
+  }
+
+  // Sends the message that `fill` writes. True if all of it went out.
   template <class Fill>
   vtr::task<bool> emit(endpoint to, Fill&& fill) {
     return emit_to(to, 0, fill);
@@ -486,7 +535,7 @@ private:
   // additional: the host's NSEC (with host records), the other host records, the service
   // records' companions. `flush`: the cache-flush bit on unique records; `ttl_cap` limits
   // every TTL (10 for legacy unicast).
-  void write_answer(dns::writer& w, const plan& p, bool flush, std::uint32_t ttl_cap) noexcept;
+  void write_answer(message_writer& w, const plan& p, bool flush, std::uint32_t ttl_cap) noexcept;
 
   // A record a rival proposes in its probe's authority section (RFC 6762 8.2), A or AAAA.
   struct proposed {
