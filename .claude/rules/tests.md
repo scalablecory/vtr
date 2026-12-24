@@ -23,6 +23,8 @@ to 4). This file is how tests are written here.
 - A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`).
 - Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;
   dnsmasq there needs the `nosetgroups` preload shim that helper builds.
+- After a change to a peer's timing in a lab (dnsmasq's ping, a delay, a poll), run the
+  lab's test with the most protocols five times: a delay can hide a race in the product.
 - Image resource checks use the image's selected features independently of the probes
   a scenario requests. Convert every caller when adding a profile declaration, and
   test feature presence and absence across probe selections.
@@ -92,7 +94,7 @@ to 4). This file is how tests are written here.
 - A test client that reuses its read buffer clears it after each read (`in.clear()`):
   `read` appends to the lease, and how many reads carry a response is not promised.
 - A new ctest label that a stage owns is excluded from every other selection: each
-  preset in `tools/ci/run.py` and the gate's standalone step in `tools/check.py` (grep
+  preset in `tools/ci/run.py` and the gate's standalone step in `tools/gate.py` (grep
   `-LE` under `tools/`).
 - A test that replaces `operator new` is not registered under ThreadSanitizer, whose
   runtime defines it (`libraries/io/async-io/CMakeLists.txt`).
@@ -197,8 +199,13 @@ Verification names the file. Where a composition's spec holds a library's mutati
   retype it.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and
   its reason in `why`; `--spec` passes on it and fails once something kills it.
-- `--append-to SPEC --why TEXT` writes one killed mutation into a spec; `--union SPEC`
-  resolves a merge conflict in one by keeping both sides' entries.
+- `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
+  and `--why`, or a list, `--spec PROPOSED.json`, each entry with its own `why`, over one
+  baseline. `--union SPEC` resolves a merge conflict in one by keeping both sides'
+  entries.
+- `--check-spec` prints `[WARNING]` for a `to` that leaves a name unused and for a `from`
+  that moved to another function; it fails nothing. Read the warnings of the specs you
+  changed.
 - Before a closing selection, verify that each saved entry retains its required
   compiler or sanitizer preset. A successful one-off `-p` run does not establish that
   the stored entry selects the same oracle; check it after appending too.
@@ -229,14 +236,18 @@ Verification names the file. Where a composition's spec holds a library's mutati
   leave the path untaken and its mutants alive.
 - `--quiet` prints only what was not killed and the summary: use it for output an agent
   reads. `--estimate` says how long a selection takes; `--indices` prints it without
-  running; `--test NAME` selects by oracle; `--only 3-7` a range.
+  running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs
+  what did not pass in the last run; `--show-output` prints a survivor's output. Exit 4
+  is a pass but for entries whose oracle skips on this machine.
+- A run stops itself after 10 minutes (exit 3; `--yes` lifts it). Split a QEMU selection
+  by oracle (`--test NAME`) into runs that `--estimate` puts under 6 minutes.
 - Each run first compiles each mutant's file alone (`[INVALID]` in seconds;
   `--no-compile` skips it; `--spec F --check --compile` does only that), then runs each
   oracle on the unmodified tree and refuses to go on if one fails. A script mutant runs
   at most five times its oracle's baseline (at least 20 s; `--timeout S` or an entry's
   `timeout` changes it).
-- After a run, rebuild before running a test by hand: the last mutant's binary is still
-  built.
+- After a run, rebuild before running a test by hand (`check.py test` does): the last
+  mutant's binary is still built, as the run's last lines say.
 - One run at a time per tree: a second refuses and names the running one's PID.
 - A tool's own spec runs `mutate.py` inside `mutate.py`: clear in the test any variable
   the outer run sets (`PYTHONDONTWRITEBYTECODE`), and print verdict markers only inside a
