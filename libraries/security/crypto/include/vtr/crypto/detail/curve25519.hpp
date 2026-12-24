@@ -217,7 +217,7 @@ struct curve25519 {
 
   // RFC 8032 5.1.3, strictly: y >= p is refused, as is x = 0 with the sign bit set, and
   // a y with no x. Public input: branches.
-  static bool decode(point& P, const std::byte in[32]) noexcept {
+  [[nodiscard]] static bool decode(point& P, const std::byte in[32]) noexcept {
     std::byte b[32];
     for (int i = 0; i < 32; ++i)
       b[i] = in[i];
@@ -251,6 +251,15 @@ struct curve25519 {
       x = sub(fe{}, x);
     P = {x, y, p.one, mul(x, y)};
     return true;
+  }
+
+  // Whether P is one of the eight points whose order divides the cofactor. [8]P is in the
+  // subgroup of prime order, where only the identity has x = 0. Public input.
+  [[nodiscard]] static bool small_order(const point& P) noexcept {
+    point r = P;
+    for (int i = 0; i < 3; ++i)
+      dbl(r, r);
+    return mp::zero_mask(r.x.data(), N) != 0;
   }
 
   // ---- the scalar field modulo L ----

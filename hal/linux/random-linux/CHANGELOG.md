@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `getrandom_source::fill` is `[[nodiscard]]`: after a dropped `false` the buffer is not
+  random.
 - A usage guide (`USAGE.md`), and an example that makes passwords.
 
 ## 0.4.0 (2026-12-09, milestone M2)

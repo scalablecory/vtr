@@ -69,6 +69,6 @@ private:
 
 // Whether the leaf's subjectAltName carries the identity: ok, or host_mismatch (also when
 // there is no subjectAltName).
-result<void> match_host(const certificate& leaf, const reference_identity& id);
+[[nodiscard]] result<void> match_host(const certificate& leaf, const reference_identity& id);
 
 } // namespace vtr::x509

@@ -77,7 +77,8 @@ void assign_secret(T& to, T&& from) noexcept {
 
 // True when `a` and `b` hold the same bytes, in time that depends only on the length.
 // Different lengths compare unequal (the lengths are public).
-inline bool equal(std::span<const std::byte> a, std::span<const std::byte> b) noexcept {
+[[nodiscard]] inline bool equal(std::span<const std::byte> a,
+                                std::span<const std::byte> b) noexcept {
   if (a.size() != b.size())
     return false;
   std::uint32_t d = 0;

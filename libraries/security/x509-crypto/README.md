@@ -65,15 +65,19 @@ lengths or MGF hashes): x509 parses them as `unsupported`, and this verifier ref
 - `x509_crypto_test`, over x509's generated certificates (`tools/x509-certs/generate.py`):
   every algorithm of the profile verifies (14 issuer and subject pairs: ECDSA P-256 and
   P-384, each with the other curve's hash, RSA PKCS#1 v1.5 and PSS with each hash,
-  Ed25519, an RSA key under an ECDSA CA); another key, a changed byte at the start,
-  middle and end of the TBSCertificate or of the signature, a truncated or extended
-  signature, and every other signature algorithm against each pair are refused; a
-  P-256-only verifier accepts only the P-256 pairs. Every answer is cross-checked with
-  OpenSSL's libcrypto when it is found (OpenSSL in tests only, decision 0045).
+  Ed25519, an RSA key under an ECDSA CA); another key, a changed byte at the start, middle
+  and end of the TBSCertificate or of the signature, a truncated or extended signature,
+  and every other signature algorithm against each pair are refused; a P-256-only verifier
+  accepts only the P-256 pairs; no chain ends at an anchor whose Ed25519 key is zeros.
+  Every answer over the pairs is cross-checked with OpenSSL's libcrypto when it is found
+  (OpenSSL in tests only, decision 0045).
 - x509's own tests use this verifier for every real signature (`x509_path_test`,
   `x509_limbo_test`: the x509-limbo cases), each call cross-checked with OpenSSL.
 - `x509_crypto_verify_fuzz`: certificate pairs, every algorithm against the issuer's key;
   seeds are pairs of the generated certificates.
+- `x509_crypto_dropped_*`: a dropped answer of `verify`, or of x509's `verify_chain`,
+  `match_host` and `check_name_constraints`, draws a warning. Mutations:
+  `tests/mutations.json`.
 - `x509_crypto_footprint_p256`: the example, built for P-256 only, links no RSA, Ed25519
   or P-384 code.
 

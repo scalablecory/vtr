@@ -26,6 +26,20 @@ if(TARGET x509_crypto_test)
     target_link_libraries(x509_crypto_test PRIVATE ${VTR_X509_CRYPTO_LIBCRYPTO})
     target_compile_definitions(x509_crypto_test PRIVATE VTR_X509_HAVE_OPENSSL=1)
   endif()
+  # A dropped answer about a certificate draws a warning: tests/x509_crypto_dropped.cpp.
+  set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_crypto_dropped.rsp)
+  file(GENERATE OUTPUT ${dropped_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:x509_crypto_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2 3 4)
+    add_test(NAME x509_crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_dropped.cpp)
+    set_tests_properties(x509_crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(x509_crypto_dropped_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "nodiscard")
+    endif()
+  endforeach()
 endif()
 vtr_fuzz(NAME x509_crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS x509-crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

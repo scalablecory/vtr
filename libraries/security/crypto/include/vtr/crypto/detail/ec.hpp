@@ -37,7 +37,7 @@ auto scalar_ok_mask(const typename W::fe& k) noexcept {
 
 // True when the big-endian scalar d satisfies 0 < d < n; the answer is public.
 template <class W>
-bool scalar_in_range(const std::byte* d) noexcept {
+[[nodiscard]] bool scalar_in_range(const std::byte* d) noexcept {
   typename W::fe k;
   mp::from_be(k.data(), W::N, d, W::bytes);
   bool r = scalar_ok_mask<W>(k) != 0;
@@ -62,7 +62,7 @@ void public_from_private(std::byte* pub, const std::byte* d) noexcept {
 // A uniformly random scalar in [1, n-1] (FIPS 186-5 A.2.2, rejection sampling). Drbg is
 // hmac_drbg (a template so the tests can script the candidates).
 template <class W, class Drbg>
-std::expected<void, error> random_scalar(Drbg& drbg, std::byte* out) noexcept {
+[[nodiscard]] std::expected<void, error> random_scalar(Drbg& drbg, std::byte* out) noexcept {
   for (int i = 0; i < ec_max_retries; ++i) {
     if (!drbg.generate(std::span(out, W::bytes)))
       return std::unexpected(error::entropy_failure);
@@ -75,8 +75,8 @@ std::expected<void, error> random_scalar(Drbg& drbg, std::byte* out) noexcept {
 // The x-coordinate of d Q for a peer's encoded point (SP 800-56A 5.7.1.2, after the full
 // public-key validation of 5.6.2.3.3; the curves have cofactor 1). d must be in range.
 template <class W>
-std::expected<void, error> ecdh_x(std::byte* out, const std::byte* d,
-                                  std::span<const std::byte> peer) noexcept {
+[[nodiscard]] std::expected<void, error> ecdh_x(std::byte* out, const std::byte* d,
+                                                std::span<const std::byte> peer) noexcept {
   typename W::point Q;
   if (!W::decode(Q, peer))
     return std::unexpected(error::invalid_public_key);
@@ -113,9 +113,9 @@ typename W::fe digest_scalar(std::span<const std::byte> digest) noexcept {
 // 3.6 by `extra` (fresh DRBG output; empty gives RFC 6979's deterministic nonce, which
 // the tests check against the RFC's appendix A.2). d must be in range. Writes r || s.
 template <class W, class H>
-std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
-                                             std::span<const std::byte> digest,
-                                             std::span<const std::byte> extra) noexcept {
+[[nodiscard]] std::expected<void, error>
+ecdsa_sign_digest(std::byte* out, const std::byte* d, std::span<const std::byte> digest,
+                  std::span<const std::byte> extra) noexcept {
   constexpr std::size_t qb = W::bytes;
   using fe = typename W::fe;
   const fe e = digest_scalar<W>(digest);
@@ -198,8 +198,9 @@ std::expected<void, error> ecdsa_sign_digest(std::byte* out, const std::byte* d,
 // ECDSA verification over a digest (FIPS 186-5 6.5.2) of r || s given as big-endian
 // byte strings of the curve's size. Public input: may branch.
 template <class W>
-bool ecdsa_verify_digest(const typename W::point& Q, std::span<const std::byte> digest,
-                         const std::byte* rb, const std::byte* sb) noexcept {
+[[nodiscard]] bool ecdsa_verify_digest(const typename W::point& Q,
+                                       std::span<const std::byte> digest, const std::byte* rb,
+                                       const std::byte* sb) noexcept {
   using fe = typename W::fe;
   fe r, s;
   mp::from_be(r.data(), W::N, rb, W::bytes);
@@ -255,7 +256,7 @@ std::size_t der_encode(std::byte* out, const std::byte* raw) noexcept {
 // Strict DER (X.690 10): SEQUENCE { INTEGER r, INTEGER s } with definite short-form
 // lengths, minimal positive integers that fit the curve, nothing after. Writes r || s.
 template <class W>
-bool der_decode(std::byte* raw, std::span<const std::byte> der) noexcept {
+[[nodiscard]] bool der_decode(std::byte* raw, std::span<const std::byte> der) noexcept {
   if (der.size() < 2 || der[0] != std::byte{0x30})
     return false;
   const std::size_t seq = static_cast<std::size_t>(der[1]);

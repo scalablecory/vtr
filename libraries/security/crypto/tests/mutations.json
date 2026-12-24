@@ -94,5 +94,13 @@
   "test": "crypto_aes_gcm_test",
   "preset": "linux-aarch64",
   "why": "arm_ghash wipes every power of H"
- }
+ },
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/ed25519.hpp", "from": "  if (C::small_order(A))", "to": "  if (C::small_order(A) && false)", "test": "crypto_ed25519_test", "filter": "a public key of small order", "why": "anybody signs under a key of zeros"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/ed25519.hpp", "from": "  if (C::small_order(A))", "to": "  if (C::small_order(A) || C::small_order(R))", "test": "crypto_ed25519_test", "filter": "R of small order", "why": "a small-order R is refused, which the header says it is not"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/curve25519.hpp", "from": "    for (int i = 0; i < 3; ++i)\n      dbl(r, r);", "to": "    for (int i = 0; i < 2; ++i)\n      dbl(r, r);", "test": "crypto_ed25519_test", "filter": "a public key of small order", "why": "the four points of order 8 are missed"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/curve25519.hpp", "from": "    return mp::zero_mask(r.x.data(), N) != 0;\n  }\n\n  // ---- the scalar", "to": "    return mp::equal_mask(r.y.data(), r.z.data(), N) != 0 && mp::zero_mask(P.x.data(), N) != 0;\n  }\n\n  // ---- the scalar", "test": "crypto_ed25519_test", "filter": "a public key of small order", "why": "only the points with x = 0 are refused, not the key of zeros"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/weierstrass.hpp", "from": "    if (!on_curve(x, y))", "to": "    if (!on_curve(x, y) && false)", "test": "crypto_ecdsa_test_1", "filter": "point decoding refuses", "why": "(0, 0) and other points off the curve are keys"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/bytes.hpp", "from": "[[nodiscard]] inline bool equal(", "to": "inline bool equal(", "test": "crypto_dropped_1", "why": "a dropped comparison compiles without a word"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/ed25519.hpp", "from": "[[nodiscard]] static bool verify(", "to": "static bool verify(", "test": "crypto_dropped_2", "why": "the same for a signature"},
+ {"file": "libraries/security/crypto/include/vtr/crypto/aes_gcm.hpp", "from": "[[nodiscard]] bool gcm_open(", "to": "bool gcm_open(", "test": "crypto_dropped_3", "why": "the same for a box that does not open"}
 ]

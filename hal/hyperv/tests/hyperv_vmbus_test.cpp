@@ -1273,7 +1273,7 @@ TEST_CASE("a storm of plausible messages costs time, not safety") {
     std::function<void()> storm = [&] {
       for (int i = 0; i < 3; ++i) {
         std::uint32_t words[4];
-        random.fill(std::as_writable_bytes(std::span(words)));
+        CHECK(random.fill(std::as_writable_bytes(std::span(words))));
         f.host.say_numbers(static_cast<type>(words[0] % 19),
                            {words[1] % 4, words[2] % 6, words[3] % 2, 0});
       }

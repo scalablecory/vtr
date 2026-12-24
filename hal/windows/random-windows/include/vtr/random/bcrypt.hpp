@@ -11,7 +11,7 @@ namespace vtr::random {
 // The system's generator: what a program keys its root generator from.
 struct bcrypt_source {
   // Fills `out`, of any size. Any thread.
-  bool fill(std::span<std::byte> out) noexcept;
+  [[nodiscard]] bool fill(std::span<std::byte> out) noexcept;
 };
 static_assert(entropy_source<bcrypt_source>);
 
