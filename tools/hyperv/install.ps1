@@ -36,8 +36,11 @@ if ((Get-FileHash -LiteralPath "$root\runner.ps1" -Algorithm SHA256).Hash -ne $S
 }
 @{ inbox = $Inbox } | ConvertTo-Json | Set-Content -LiteralPath "$root\config.json" -Encoding UTF8
 
-$action = New-ScheduledTaskAction -Execute "$system\WindowsPowerShell\v1.0\powershell.exe" `
-  -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$root\runner.ps1`"" `
+# A console without a window: powershell.exe's own -WindowStyle Hidden hides one that is on the
+# screen already, a flicker at each run. conhost.exe ends with the script, but not its status.
+$powershell = "$system\WindowsPowerShell\v1.0\powershell.exe"
+$action = New-ScheduledTaskAction -Execute "$system\conhost.exe" `
+  -Argument "--headless `"$powershell`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\runner.ps1`"" `
   -WorkingDirectory $root
 $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -AllowStartIfOnBatteries `
