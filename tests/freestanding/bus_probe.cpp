@@ -13,6 +13,8 @@
 #include <vtr/i2c/sim.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/pwm/say.hpp>
+#include <vtr/pwm/sim.hpp>
 #include <vtr/spi/chip.hpp>
 #include <vtr/spi/sim.hpp>
 
@@ -71,4 +73,13 @@ extern "C" bool vtr_freestanding_gpio(vtr::exec::executor& time) {
   static vtr::gpio::sim::bank<8> pins;
   auto pin = pins.take_input<4>(vtr::gpio::pull::up);
   return pin && vtr::exec::run(time, pressed(time, *pin), pins);
+}
+
+// Rate and part as an application has them, at run time.
+extern "C" std::uint32_t vtr_freestanding_pwm(double hertz, double part) {
+  static vtr::pwm::sim::controller<1> timer;
+  auto output = timer.attach(0);
+  const auto wanted = output ? output->quantize(vtr::pwm::duty(hertz, part))
+                             : vtr::pwm::result<vtr::pwm::waveform>{};
+  return wanted ? wanted->duty_ns : 0;
 }

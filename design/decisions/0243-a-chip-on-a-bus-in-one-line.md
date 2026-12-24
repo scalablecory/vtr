@@ -30,9 +30,9 @@ The wishes are Claude's, from writing the guides, and the PC lead chose among th
 owner has not asked for them. The target programs were written out in full before the
 library, and are now the components' examples as each is built: `i2c_rooms.cpp`,
 `i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `spi_knob.cpp`, `spi_who.hpp`,
-`gpio_lamp.hpp`, `gpio_ready.cpp`, `skyworks_power.cpp` and `sciosense_faults.cpp`. Not
-built yet: `rp2350_target.cpp` (the same tasks on a Pico 2), `pwm_target.cpp` and
-`adc_target.cpp`.
+`gpio_lamp.hpp`, `gpio_ready.cpp`, `pwm_servo.cpp`, `pwm_fan.cpp`, `skyworks_power.cpp`
+and `sciosense_faults.cpp`. Not built yet: `rp2350_target.cpp` (the same tasks on a Pico
+2) and `adc_target.cpp`.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes

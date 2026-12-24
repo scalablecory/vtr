@@ -1881,17 +1881,13 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
-- [ ] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform said as people say it.
-      Target example: examples/pwm_target.cpp (new): the servo in degrees and milliseconds
-      and the fan in hertz and percent, with no nanosecond computed.
-      - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
-        breaks 1: wanted `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.
-      - `return {.period_ns = period, .duty_ns = period / 100 * std::min(percent, 100u), .enabled = true};`
-        breaks 1: wanted `pwm::duty(25_kHz, 0.30)`.
-      - `vtr::task<void> hold(pwm::channel auto& fan, pwm::waveform wanted,`
-        breaks 1: the shared item above.
-      - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
-        shared item above.
+- [x] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform is said as people
+      say it, `pwm::pulse(milliseconds(20), microseconds(1500))` and
+      `pwm::duty(25'000, 0.30)` (decision 0243; `vtr/pwm/say.hpp`). The guide's programs
+      are written with them and with `exec::run`.
+      - [ ] `speed.polarity = pwm::polarity::inverted; // the transistor turns it back`
+            breaks 1: how the wire is connected is said for every pulse. Wanted
+            `timer.attach(0, pwm::polarity::inverted)`.
       - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.

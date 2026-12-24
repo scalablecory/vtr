@@ -1,6 +1,6 @@
 # pwm
 
-Status: experimental (0.1.0). Decision 0088.
+Status: experimental (0.1.0). Decisions 0088, 0243.
 
 Names: target `vtr::pwm`, include `<vtr/pwm/...>`, namespace `vtr::pwm`.
 
@@ -10,7 +10,8 @@ that completes when the new waveform is in effect. The controllers are in `hal/`
 (`hal/bcm2835`, `hal/rp1`), built on this library's `update_slot`, and pass its contract
 suite on their register models. [USAGE.md](USAGE.md) shows it in use.
 
-- `waveform{period_ns, duty_ns, polarity, enabled}`.
+- `waveform{period_ns, duty_ns, polarity, enabled}`, and `pulse(period, width)` and
+  `duty(hertz, part)`, which make one.
 - `quantize(w, clock_hz, min_ticks, max_ticks, can_invert)`: the checks and rounding of a
   counter (nearest tick; the duty at most the period); `to_ticks`, `to_ns`.
 - `update_slot`, `apply_awaiter`: the requested, loaded and in-effect waveforms of one
@@ -27,6 +28,7 @@ Footprint gate: `pwm_footprint`.
 ## Files
 - `include/vtr/pwm/pwm.hpp`: errors, `waveform`, quantization, `update_slot`,
   `apply_awaiter`, the concepts; the semantics are at its top.
+- `include/vtr/pwm/say.hpp`: `pulse` and `duty`.
 - `include/vtr/pwm/sim.hpp`: the simulated controller.
 - `include/vtr/pwm/testing/contract.hpp`: the contract suite.
 
@@ -79,8 +81,10 @@ its awaiter in the caller's frame. No coroutine frames of its own.
   withdrawing a committed apply); what is due before a boundary, and a cancel due at once
   (`next_due()`); an abandoned apply taking effect; a slot destroyed under its waiter; a
   load error; a stopped counter timing out.
-- The mutation specs, each killed by `pwm_test`, are in `tests/mutations.json`; the one
-  its compile-time checks kill is in `tests/README.md`.
+- `pwm_say_test`: `pulse` and `duty` to the nanosecond, at the ends of their range, and
+  one step past each.
+- The mutation specs, killed by the two tests, are in `tests/mutations.json`, with one
+  that no test can kill; the one that compile-time checks kill is in `tests/README.md`.
 - The examples of the usage guide run as tests, but for `examples/pwm_pi.cpp`, which is
   only compiled.
 
