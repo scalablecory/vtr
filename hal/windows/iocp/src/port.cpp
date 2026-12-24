@@ -1,10 +1,12 @@
 #include "native.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/core/panic.hpp>
+#include <vtr/time/tick_scale.hpp>
 
 namespace vtr::iocp {
 
@@ -53,15 +55,27 @@ struct probe_socket {
 };
 } // namespace
 
+namespace {
+// The counter's scale (time::tick_scale::ns_mult). Windows fixes the frequency at boot, so
+// it is asked for once. Threads that ask at the same time store the same value; 0 is none.
+std::uint64_t counter_scale() noexcept {
+  static std::atomic<std::uint64_t> kept{0};
+  std::uint64_t scale = kept.load(std::memory_order_relaxed);
+  if (scale == 0) [[unlikely]] {
+    LARGE_INTEGER frequency;
+    ::QueryPerformanceFrequency(&frequency);
+    scale = time::tick_scale::from_hz(static_cast<std::uint64_t>(frequency.QuadPart)).ns_mult;
+    kept.store(scale, std::memory_order_relaxed);
+  }
+  return scale;
+}
+} // namespace
+
 time::instant monotonic_clock::now() const noexcept {
   LARGE_INTEGER count;
-  LARGE_INTEGER frequency;
   ::QueryPerformanceCounter(&count);
-  ::QueryPerformanceFrequency(&frequency);
-  // Whole seconds and the rest apart: count * 1e9 overflows after 15 minutes at 10 MHz.
-  const std::int64_t seconds = count.QuadPart / frequency.QuadPart;
-  const std::int64_t rest = count.QuadPart % frequency.QuadPart;
-  return time::instant{seconds * 1'000'000'000 + rest * 1'000'000'000 / frequency.QuadPart};
+  return time::instant{static_cast<std::int64_t>(
+      time::tick_scale::mul_shift32(static_cast<std::uint64_t>(count.QuadPart), counter_scale()))};
 }
 
 io::error from_win32(std::uint32_t code) noexcept {

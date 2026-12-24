@@ -54,6 +54,7 @@ struct stream_state final : socket_state {
   bool paused = false;         // the last receive left room in its buffer: a write ends the flow
   bool read_canceled = false;  // the outstanding read's cancel was asked for
   bool ended_by_peer = false;  // the peer's end arrived, after what is queued
+  bool sends_deferred = false; // whether commit() has sends to tell of
   bool shut = false;           // the end of the stream was sent
   bool shut_asked = false;     // a shutdown write was issued: later writes end closed
   bool output_broken = false;  // a write was canceled in part: later writes are aborted
@@ -74,6 +75,7 @@ struct stream_state final : socket_state {
   void close_when_answered() noexcept;
 
   piece* next_piece(io::lent_write& op) noexcept;
+  void commit() noexcept;
   bool send_piece(io::lent_write& op) noexcept;
   void send_more() noexcept;
   bool in_place(const io::lent_write& op) const noexcept;
@@ -115,6 +117,9 @@ void stream_state::close(bool reset) noexcept {
     cut();
     return;
   }
+  commit(); // pieces of canceled writes
+  if (!open)
+    return;
   if (unread || read_failure != io::error{} ||
       (!std::exchange(shut, true) && ::shutdown(socket.socket(), SD_SEND) != 0)) {
     close_socket();
@@ -268,7 +273,21 @@ piece* stream_state::next_piece(io::lent_write& op) noexcept {
   return &free;
 }
 
-// Hands Windows the next piece of `op`. False when it could not.
+// Tells Windows of the sends queued since the last time, all at once: run() does before the
+// port can sleep, and whatever sends the end of the stream does before that.
+void stream_state::commit() noexcept {
+  if (!std::exchange(sends_deferred, false) || !open)
+    return;
+  ++on->counts().commits;
+  if (functions().RIOSend(requests(), nullptr, 0, RIO_MSG_COMMIT_ONLY, nullptr) != FALSE)
+    return;
+  // Windows would never end them: only the end of the socket does.
+  if (write_failure == io::error{})
+    write_failure = last_error();
+  cut();
+}
+
+// Queues the next piece of `op`; commit() tells Windows. False when it could not.
 bool stream_state::send_piece(io::lent_write& op) noexcept {
   piece* next = next_piece(op);
   if (next == nullptr)
@@ -277,7 +296,8 @@ bool stream_state::send_piece(io::lent_write& op) noexcept {
       next->copy.empty() ? op.bytes().data() + op.taken : next->copy.bytes().data();
   RIO_BUF out = part(*on->regions().region_of({from, next->size}), from, next->size);
   const std::uint64_t id = first_send_id + static_cast<std::uint64_t>(next - pieces.data());
-  if (functions().RIOSend(requests(), &out, 1, 0, reinterpret_cast<void*>(id)) == FALSE) {
+  if (functions().RIOSend(requests(), &out, 1, RIO_MSG_DEFER, reinterpret_cast<void*>(id)) ==
+      FALSE) {
     write_failure = last_error();
     next->copy.reset();
     return false;
@@ -287,11 +307,13 @@ bool stream_state::send_piece(io::lent_write& op) noexcept {
   ++busy;
   op.taken += next->size;
   op.stream_word += one_piece;
+  sends_deferred = true;
   on->started(*this);
+  on->due(*this);
   return true;
 }
 
-// Hands Windows as much of the pending writes as it may hold, in their order.
+// Queues as much of the pending writes as Windows may hold, in their order.
 void stream_state::send_more() noexcept {
   if (closed || !open || output_broken || write_failure != io::error{})
     return;
@@ -353,6 +375,9 @@ std::optional<io::error> stream_state::end_of(io::lent_write& front) noexcept {
   }
   if (!shuts)
     return io::error{};
+  commit(); // pieces of canceled writes
+  if (!open)
+    return write_failure;
   shut = true;
   return ::shutdown(socket.socket(), SD_SEND) == 0 ? io::error{} : last_error();
 }
@@ -418,6 +443,7 @@ void stream_state::completed(std::uint64_t id, std::int32_t status, std::uint32_
 bool stream_state::run() noexcept {
   const bool read = resume(serve_reader());
   const bool wrote = move_writes();
+  commit(); // last: moving the writes on queues more
   return read || wrote;
 }
 

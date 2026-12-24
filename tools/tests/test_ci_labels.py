@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
 import run  # noqa: E402
@@ -89,12 +90,20 @@ Errors while running CTest
 """
 
 
+def built(case):
+    """No program is stale until `case` ends (test_ci_stale.py has those that are)."""
+    patcher = mock.patch.object(run.stale, 'stale_tests', return_value={})
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class LoadTimeouts(unittest.TestCase):
     """`run.py ctest` runs again alone each QEMU test that timed out, when every failure
     is one: passing alone, it is a load timeout and the run passes; failing alone, it
     fails the run. Any other failure stands, with nothing rerun."""
 
     def setUp(self):
+        built(self)
         self.saved = run.subprocess.run, run.ctest_streamed
         self.old_state = run.STATE
         self.state = tempfile.TemporaryDirectory()
@@ -166,6 +175,7 @@ class EmptySelections(unittest.TestCase):
     """A selection that lists no test fails, in `run.py ctest` and in a tier's stage."""
 
     def setUp(self):
+        built(self)
         self.saved = (run.subprocess.run, run.stage_build, run.test_units, run.LOGS,
                       run.ctest_streamed)
         self.logs = tempfile.TemporaryDirectory()

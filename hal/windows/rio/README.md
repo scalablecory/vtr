@@ -36,7 +36,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   engine knows of a socket.
 - `src/engine.cpp`: the queue, the port's hook and the closing connections.
 - `src/registered_pool.cpp`: registering memory, and the pool's growth.
-- `src/stream.cpp`, `src/datagram.cpp`: the sockets' operations.
+- `src/stream.cpp`, `src/datagram.cpp`: the sockets' operations. Each has a `commit()`, which
+  hands Windows the requests that it queued.
 
 ## Ownership, cancellation, allocation
 
@@ -184,6 +185,8 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
+- `rio_batch_test` (9 cases): a stream's sends go in batches and none is left behind; a
+  commit that Windows refuses (**by injection only**).
 - `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
   message longer than the slot, no buffer when data arrives, and the slots' memory.
 - `rio_growth_test` (10 cases): growth of the buffers and the queue, and what a refusal
@@ -200,9 +203,30 @@ On a Ryzen 9 5950X (32 threads) with Windows 11 build 26300 and the "High perfor
 plan. **Loopback only**, both ends in one program. WSL shares the CPU with Windows. Medians
 of 5 runs, range in brackets.
 
-`rio_bench` with TCP, nanoseconds each, 2026-12-23: WSL's load at most 0.58, Windows' CPU
-use before each run at most 4.8%. The runs before had left up to 7,345 connections in
-TIME_WAIT, more with each round:
+**Sends in batches.** `rio_bench` on `rio`, nanoseconds each, with every send handed to
+Windows by itself and with one commit a pass; up to four pieces under way in the first four
+rows, two in the others. 2026-12-23, five rounds of the two in turn, each figure the median
+of the five rounds: load at most 0.84, at most 922 connections in TIME_WAIT.
+
+| | each send by itself | one commit a pass | |
+|---|---|---|---|
+| 64 bytes, 1 write outstanding | 7,351 (7,236-7,383) | 7,397 (7,315-7,517) | not shown |
+| 64 bytes, 16 outstanding | 7,483 (7,362-7,500) | 6,949 (6,897-7,025) | -7% |
+| 64 KiB, 1 outstanding | 16,872 (16,748-17,284) | 14,074 (14,035-14,331) | -17% |
+| 64 KiB, 16 outstanding | 15,944 (15,690-16,083) | 15,769 (15,724-15,854) | not shown |
+| exchange of 64 bytes, 1 connection | 15,489 (15,440-15,646) | 14,857 (14,762-14,941) | -4% |
+| exchange of 64 bytes, 64 connections | 17,152 (17,015-17,264) | 16,228 (16,102-16,353) | -5% |
+| bulk, per 64 KiB | 16,940 (16,877-16,947) | 14,105 (13,964-14,192) | -17% |
+| bulk after 20 exchanges, per 64 KiB | 17,335 (17,011-17,381) | 14,138 (13,972-14,258) | -18% |
+| bulk after a first transfer, per 64 KiB | 16,987 (16,896-17,135) | 14,070 (13,856-14,164) | -17% |
+
+The 17% is probably not the saved calls alone: both ends share a loop here, and a send that
+waits for the pass's end may find the reader's receive posted, which is faster (below). A
+peer on another machine would not give that. Which it is was not measured.
+
+**Against `iocp`**, nanoseconds each, 2026-12-23, before sends went in batches: WSL's load
+at most 0.58, Windows' CPU use before each run at most 4.8%. The runs before had left up to
+7,345 connections in TIME_WAIT, more with each round:
 
 | | `iocp` | `rio` | `rio`, `slot_bytes` 0 |
 |---|---|---|---|
@@ -219,8 +243,9 @@ UDP, 2026-12-22, load at most 0.26, before the engine's memory grew with use:
 | datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
 | the same, each burst one segmented send | | 2,916 (2,684-3,160) |
 
-So small TCP exchanges save 20% on one connection and 11% on 64, and **bulk TCP saves next
-to nothing (3%)**. The slot costs nothing in all rows but the last, where it costs 20%.
+So, with each send by itself, small TCP exchanges save 20% on one connection and 11% on 64,
+and **bulk TCP saves next to nothing (3%)**; the two have not been compared since. The slot
+cost nothing in all rows but the last, where it cost 20%.
 There Windows is faster because a receive was posted before the bytes came. A stream that
 waits in its slot posts the buffer after them, and one without a slot is as slow when its
 bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against

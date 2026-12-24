@@ -246,7 +246,7 @@ class EveryTrackedSpec(Repo):
         super().setUp()
         Path(self.root, 'tools', 'mutate.py').write_text((TOOLS / 'mutate.py').read_text())
         Path(self.root, 'tools', 'size').mkdir()
-        for f in ('cmake_tests.py', 'size/size_check.py'):
+        for f in ('cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
             Path(self.root, 'tools', f).write_text((TOOLS / f).read_text())
         shutil.copytree(TOOLS / 'mutate', Path(self.root, 'tools', 'mutate'),
                         ignore=shutil.ignore_patterns('__pycache__'))

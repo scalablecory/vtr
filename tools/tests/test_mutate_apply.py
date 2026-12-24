@@ -8,13 +8,18 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mutate_tree  # noqa: E402
+
 TOOL = Path(__file__).resolve().parents[1] / 'mutate.py'
-ROOT = TOOL.parents[1]
 
 
 class Bytecode(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name, 'repository')
+        self.root.mkdir()
+        self.tool = mutate_tree.make(self.root)
         self.env = dict(os.environ, VTR_MUTATE_SAVE=os.path.join(self.dir.name, 'save'))
         # A mutation run of these tests sets it for them: the tool must set it itself.
         self.env.pop('PYTHONDONTWRITEBYTECODE', None)
@@ -23,7 +28,7 @@ class Bytecode(unittest.TestCase):
         self.dir.cleanup()
 
     def run_tool(self, *args):
-        return subprocess.run([sys.executable, str(TOOL)] + list(args), cwd=ROOT,
+        return subprocess.run([sys.executable, str(self.tool)] + list(args), cwd=self.root,
                               env=self.env, capture_output=True, text=True, timeout=60)
 
     def test_bytecode_is_neither_written_nor_left(self):

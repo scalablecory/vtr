@@ -22,8 +22,8 @@
   },
   {
     "file": "tools/perf/insn.py",
-    "from": "per_op = (full - base) / iterations",
-    "to": "per_op = full / iterations",
+    "from": "per_op, by = (full - base) / iterations, {}",
+    "to": "per_op, by = full / iterations, {}",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py",
     "why": "the zero-iteration run is subtracted: start-up is not counted per operation (the ten-times check)"
   },
@@ -61,5 +61,12 @@
     "to": "at[0] != 'build'",
     "cmd": "python3 -m unittest -q tools/tests/test_insn.py -k Parsing",
     "why": "--base-rev refuses a path that names no preset"
-  }
+  },
+ {"file": "tools/perf/insn.py", "why": "a benchmark whose name others hold counts theirs", "from": "            per_op -= more", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "the functions of a benchmark whose name others hold count theirs", "from": "by.get(k, 0) - theirs.get(k, 0)", "to": "by.get(k, 0)", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "--exact prints every benchmark that holds the name", "from": "        selected = [a.exact]\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "--exact takes a name that is only a part", "from": "        if a.exact not in selected:", "to": "        if not selected:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "--exact with an empty name lists every benchmark", "from": "if a.exact and selected else", "to": "if selected else", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "a benchmark that the base lacks ends the run", "from": "            if a.base and not old_cost:", "to": "            if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"},
+ {"file": "tools/perf/insn.py", "why": "two benchmarks of one name are said to be none", "from": "        if ran.count(name):", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_insn.py -k Parsing"}
 ]

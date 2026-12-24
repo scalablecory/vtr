@@ -159,6 +159,57 @@ class Size(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text()), held)
 
 
+class Requires(unittest.TestCase):
+    """A function with a requires-clause has a body like any other, and what follows it is
+    read: the body is no initializer that runs to the next `;`."""
+
+    def seen(self, before, after=''):
+        """The declarations of a class whose one member function is written `before` its
+        body, and functions()'s names and lines for it."""
+        text = ('class c {\npublic:\n%s\n  {\n    run(a);\n  }\nprivate:\n  int kept_;\n};\n%s'
+                % (before, after))
+        return ([(d.name, d.public, d.body) for d in cxx.Source(text).declarations()][1:],
+                size_check.functions(text))
+
+    def test_the_access_label_after_the_body_is_read(self):
+        for clause in ('void f(int a) requires X', 'void f(int a) const noexcept requires X<T>',
+                       'void f(int a) && requires (N > 1) && X<T, (N >= 2)>',
+                       'auto f(int a) -> int requires X || Y<T>',
+                       'template <class T>\n  void f(int a) requires std::same_as<T, char>',
+                       'void f(int a) requires requires(T t) { t.x(); }',
+                       'void f(int a) requires requires { typename T::x; g(1); }',
+                       'void f(int a) requires X && requires(T t) { t.x(); { t.y() } -> Z; }',
+                       'template <class T>\n    requires requires(T t) { t.x(); }\n  void f(int a)',
+                       'template <class T>\n    requires (X<T> || requires { T::x(); })\n'
+                       '  void f(int a)',
+                       'template <class T>\n    requires X<T>\n  void f(int a) requires Y<T>',
+                       'void f(int a) requires (X<T>)', 'void f(int a) && requires (X<T>)'):
+            decls, functions = self.seen('  ' + clause)
+            self.assertEqual(decls, [('f', True, True), ('kept_', False, False)], clause)
+            first = 4 + clause.count('\n')
+            self.assertEqual(functions, [('f', first, first + 2)], clause)
+
+    def test_a_constructor_keeps_its_initializers(self):
+        for clause in ('c(int a) requires X : kept_{a}', 'c(int a) requires X<n::T>\n : kept_(a)',
+                       'c(int a) requires requires(T t) { t.x(); } : kept_{a}'):
+            decls, functions = self.seen('  ' + clause)
+            self.assertEqual(decls, [('c', True, True), ('kept_', False, False)], clause)
+            self.assertEqual([n for n, _, _ in functions], ['c'], clause)
+
+    def test_a_concept_is_no_function(self):
+        text = ('template <class T>\nconcept a = requires(T t) { t.x(); t.y(); };\n'
+                'template <class T>\nconcept b = a<T> && requires(T t) {\n  t.z();\n};\n'
+                'int f() {\n  return 0;\n}\n')
+        self.assertEqual(size_check.functions(text), [('f', 7, 9)])
+        self.assertEqual([(d.kind, d.name) for d in cxx.Source(text).declarations()],
+                         [('concept', 'a'), ('concept', 'b'), ('function', 'f')])
+
+    def test_a_declaration_with_a_requires_body_has_none_of_its_own(self):
+        text = 'class c {\n  void f() requires requires(T t) { t.x(); };\n  int b_;\n};\n'
+        self.assertEqual([(d.name, d.body) for d in cxx.Source(text).declarations()][1:],
+                         [('f', False), ('b_', False)])
+
+
 class History(unittest.TestCase):
     """B4: no review id, phase or date in a comment or a test name."""
 

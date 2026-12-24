@@ -19,6 +19,8 @@
 // nothing of the stream is under way that would bring one back.
 // A completed write means that Windows is done with the bytes, not that the peer has them:
 // a reset still loses them.
+// Sends are handed to Windows in batches, once a pass of the port's loop and always before
+// the port sleeps: writes issued together pay one call for all that `sends` lets go at once.
 //
 // Canceling a write that has started: Windows cannot take a send back either. When all of
 // it was copied and handed over, it goes out whole and the write succeeds. When part of it

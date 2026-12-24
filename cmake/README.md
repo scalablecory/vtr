@@ -135,10 +135,14 @@ also matches `build-target:<target>` when the target's name holds the word
 (`build-target:core_example` under `-LE example`). `tools/tests/test_ci_labels.py`
 checks the tiers' selections.
 
-`ci.sh deps` runs `tools/tests/build_target_labels.py linux-gcc --check`: a test with
-neither label, whose command is no binary of the build tree, fails it unless
-`tools/check-deps/unlabelled-tests.json` holds it (the tests of 2026-12-15; the list
-only shrinks, and `tools/lint/backlog.py unlabelled-tests` counts it).
+`ci.sh deps` runs `tools/tests/build_target_labels.py --configured --check`, on linux-gcc
+and every no-OS preset configured there: a test with neither label, whose command is no
+binary of the build tree, fails it unless `tools/check-deps/unlabelled-tests.json` holds
+it (the tests of 2026-12-15; the list only shrinks, and `tools/lint/backlog.py
+unlabelled-tests` counts it). So does a test whose command names a file of the build tree
+that none of its labelled targets makes (an image without its device tree): it would pass
+where the file was built before, and fail in a fresh tree. A file that a script finds by
+itself, without it being in the command, is not seen.
 
 ## To add
 

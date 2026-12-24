@@ -11,13 +11,19 @@
 //   a new one replaces it, so a late reply to the old one is ignored.
 // - The reach register (RFC 5905 13) shifts at every request and records each reply.
 //   Three polls in a row without a reply shift an empty stage into the filter.
-// - Polling starts with a burst (`burst` requests `burst_interval` apart, chrony's and
-//   ntpd's iburst), then follows the system poll exponent between `min_poll` and
-//   `max_poll`. A source that stops answering backs off: after `unreach_polls` polls
-//   without a reply its exponent grows by one per further poll, up to `max_poll`. A RATE
-//   kiss raises the source's floor by one; DENY and RSTR end the association (RFC 5905
-//   7.4); another kiss is ignored. A server that says it is unsynchronized is unfit
-//   until it says otherwise.
+// - Polling starts with a burst (RFC 5905 13.2's IBURST): `burst` requests
+//   `burst_interval` apart, then, while there is no system peer, one more for each left
+//   unanswered, `burst_extra` at most: selection needs four samples, so a single loss
+//   would otherwise leave the clock unset until the next poll. With a system peer nothing
+//   is made up: samples seconds after a step tell the discipline little of the frequency
+//   and slow its settling. Polling then follows the system poll exponent between
+//   `min_poll` and `max_poll`. A source that stops answering backs off: after
+//   `unreach_polls` polls without a reply its exponent grows by one per further poll, up
+//   to `max_poll`. The first usable reply after the burst of a source with none in its
+//   reach register starts another burst, while there is no system peer and unless the
+//   server ever sent a RATE kiss. A RATE kiss ends the burst and raises the source's floor
+//   by one; DENY and RSTR end the association (RFC 5905 7.4); another kiss is ignored. A
+//   server that says it is unsynchronized is unfit until it says otherwise.
 // - Loop detection: a server whose reference ID is ours (`own_reference_id`, the
 //   composition's address) synchronizes to us and is unfit.
 //
@@ -49,9 +55,10 @@ struct engine_config {
   // default, so a composition that forgets it does not compile.
   random::key seed;
   discipline_config discipline{};
-  int min_poll = 6;  // log2 s: 64 s (RFC 5905 MINPOLL is 4)
-  int max_poll = 10; // log2 s: 1024 s (RFC 5905 MAXPOLL is 17)
-  unsigned burst = 4;
+  int min_poll = 6;            // log2 s: 64 s (RFC 5905 MINPOLL is 4)
+  int max_poll = 10;           // log2 s: 1024 s (RFC 5905 MAXPOLL is 17)
+  unsigned burst = 4;          // 0: no burst
+  unsigned burst_extra = 4;    // with `burst`, RFC 5905's BCOUNT (8) requests at most
   double burst_interval = 2.0; // s
   unsigned unreach_polls = 8;
   std::int8_t precision = -20;        // log2 s of the local clock's reading
@@ -91,6 +98,9 @@ struct engine_stats {
 struct reply_outcome {
   verdict::kind what = verdict::ignore;
   std::optional<adjustment> adjust; // apply it to the clock now
+  // The reply was the burst's last, started a burst or is a RATE kiss: the next request is
+  // due `interval` from now, not when it was after the last request.
+  bool reschedule = false;
 };
 
 // `Interleaved`: client-server interleaved mode (RFC 9769 2, chrony's xleave). After a
@@ -127,8 +137,9 @@ public:
   }
 
   // The request association i sends now, the local clock reading `t1`; a previous one
-  // still unanswered is a miss. nullopt: none (the association is unused or refused, or
-  // our clock has no UTC).
+  // still unanswered is a miss. nullopt: none (the association is unused or refused, our
+  // clock has no UTC, or it was to make up for a lost one of the burst and another source
+  // became the system peer first); `interval` says when to ask again.
   constexpr std::optional<packet> request(std::size_t i, instant t1,
                                           const leap_table& leaps) noexcept;
 
@@ -139,7 +150,8 @@ public:
       a_[i].t1 = when;
   }
 
-  // Seconds until association i's next request.
+  // Seconds from association i's request to its next, unless a reply reschedules it
+  // (reply_outcome::reschedule).
   [[nodiscard]] constexpr double interval(std::size_t i) const noexcept;
 
   // A reply from association i's server, received at local time t4.
@@ -208,7 +220,10 @@ private:
   struct association {
     bool used = false, refused = false, outstanding = false, synchronized = false;
     std::uint8_t reach = 0;
-    unsigned burst_left = 0, unreach = 0;
+    // Of the burst: its requests still to send, the lost ones to make up for after them,
+    // and how many more losses may be made up for. All 0: the burst has ended.
+    unsigned burst_left = 0, burst_lost = 0, burst_extra = 0;
+    unsigned unreach = 0;
     int poll = 6, floor = 6;
     timestamp nonce{};
     instant t1{};
@@ -222,6 +237,17 @@ private:
     association_stats stats{};
     [[no_unique_address]] std::conditional_t<Interleaved, xleave_state, no_xleave> x{};
   };
+
+  // The next request, if one is needed, is `burst_interval` after the last.
+  [[nodiscard]] static constexpr bool in_burst(const association& a) noexcept {
+    return a.burst_left > 0 || a.burst_lost > 0 || a.burst_extra > 0;
+  }
+  // Ends the burst once its own requests are sent and nothing is to be made up for: none
+  // was lost, or there is a system peer.
+  constexpr void end_burst(association& a) const noexcept {
+    if (a.burst_left == 0 && (have_peer_ || (a.burst_lost == 0 && !a.outstanding)))
+      a.burst_lost = a.burst_extra = 0;
+  }
 
   // Moves every stored offset to `now` with the clock's estimated frequency error.
   constexpr void advance(instant now) noexcept;

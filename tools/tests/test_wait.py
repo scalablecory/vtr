@@ -1,4 +1,5 @@
 """tools/wait.py: the per-call cap, the resume command, --match and the exit statuses."""
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -144,11 +145,20 @@ class Started:
         return self.proc.returncode, self.first + rest
 
 
+def sleeper_of(seconds):
+    """(a `sleep` command, the pattern of it alone): --match searches the machine's every
+    process, the sleeps of another run of these tests included, so its time ends in this
+    process's PID."""
+    time_of = '%d.%07d' % (seconds, os.getpid())
+    return ['sleep', time_of], '^sleep %s$' % time_of.replace('.', r'\.')
+
+
 class Match(unittest.TestCase):
     def test_waits_for_the_matching_process(self):
-        sleeper = subprocess.Popen(['sleep', '7.31415'])
+        sleep, pattern = sleeper_of(7)
+        sleeper = subprocess.Popen(sleep)
         try:
-            waiting = Started('--match', r'^sleep 7\.31415$', '--cap', '20', '--timeout', '4')
+            waiting = Started('--match', pattern, '--cap', '20', '--timeout', '4')
             self.assertIn('1 process(es) match', waiting.first)
             time.sleep(0.3)  # long enough for a wait.py that does not wait to have ended
             self.assertIsNone(waiting.proc.poll(), 'wait.py ended with the process alive')
@@ -161,10 +171,11 @@ class Match(unittest.TestCase):
             sleeper.wait()
 
     def test_waits_for_every_matching_process(self):
-        first = subprocess.Popen(['sleep', '7.16180'])
-        second = subprocess.Popen(['sleep', '7.16180'])
+        sleep, pattern = sleeper_of(8)
+        first = subprocess.Popen(sleep)
+        second = subprocess.Popen(sleep)
         try:
-            waiting = Started('--match', r'^sleep 7\.16180$', '--cap', '1.5', '--timeout', '4')
+            waiting = Started('--match', pattern, '--cap', '1.5', '--timeout', '4')
             self.assertIn('2 process(es) match', waiting.first)
             first.kill()
             status, out = waiting.finish()
@@ -175,9 +186,10 @@ class Match(unittest.TestCase):
                 proc.wait()
 
     def test_still_running_is_still_waiting(self):
-        sleeper = subprocess.Popen(['sleep', '7.27182'])
+        sleep, pattern = sleeper_of(9)
+        sleeper = subprocess.Popen(sleep)
         try:
-            status, out = run('--match', r'^sleep 7\.27182$', '--cap', '0.3', '--timeout', '3')
+            status, out = run('--match', pattern, '--cap', '0.3', '--timeout', '3')
             self.assertEqual(status, 3, out)
             self.assertIn('--match', resume_args(out))
         finally:

@@ -14,7 +14,7 @@ void copy_to_ring(std::byte* mem, std::uint32_t cap, std::uint64_t off,
   if (from.empty())
     return;
   const auto at = static_cast<std::size_t>(off % cap);
-  const std::size_t first = std::min(from.size(), cap - at);
+  const std::size_t first = std::min<std::size_t>(from.size(), cap - at);
   std::copy_n(from.data(), first, mem + at);
   std::copy_n(from.data() + first, from.size() - first, mem);
 }
@@ -23,7 +23,7 @@ void copy_from_ring(const std::byte* mem, std::uint32_t cap, std::uint64_t off,
   if (to.empty())
     return;
   const auto at = static_cast<std::size_t>(off % cap);
-  const std::size_t first = std::min(to.size(), cap - at);
+  const std::size_t first = std::min<std::size_t>(to.size(), cap - at);
   std::copy_n(mem + at, first, to.data());
   std::copy_n(mem, to.size() - first, to.data() + first);
 }
@@ -40,7 +40,7 @@ std::size_t send_buffer::write(std::span<const std::byte> d) noexcept {
 void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
   for (std::uint64_t at = base; at < end;) { // piece by piece of the new ring
     const auto to = static_cast<std::size_t>(at % c);
-    const std::size_t n = std::min(static_cast<std::size_t>(end - at), c - to);
+    const std::size_t n = std::min<std::size_t>(static_cast<std::size_t>(end - at), c - to);
     copy_out(at, std::span(m + to, n));
     at += n;
   }

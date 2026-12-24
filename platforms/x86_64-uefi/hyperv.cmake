@@ -40,6 +40,20 @@ vtr_qemu_test(NAME hyperv_no_frequencies_qemu IMAGE hyperv_demo TIMEOUT 60
   ARGS --cpu ${hv},kvm=off --device hyperv-testdev
   EXPECT "KVM leaves absent, TSC frequency not reported" ${hv_ok})
 
+# The idle source's timer: left armed for a later deadline, and what must not be slept past.
+vtr_uefi_image(NAME hyperv_timer_demo SOURCES demo/hyperv_timer_demo.cpp DEPS x86_64-uefi hyperv)
+foreach(boot IN ITEMS "hyperv_timer_direct_qemu|${hv_all}|vector"
+    "hyperv_timer_message_qemu|${hv}|message")
+  string(REPLACE "|" ";" boot "${boot}")
+  list(GET boot 0 name)
+  list(GET boot 1 cpu)
+  list(GET boot 2 timer)
+  vtr_qemu_test(NAME ${name} IMAGE hyperv_timer_demo TIMEOUT 60 ARGS --cpu ${cpu}
+    EXPECT "timer: by ${timer}" "timer: kept 1, nearer deadline met 1" "timer: early wake 1"
+           "timer: early shot 1" "a new idle source starts unarmed 1, deadline met 1"
+           "without a deadline it sleeps 1" "hyperv timer demo ok")
+endforeach()
+
 # Each missing part is refused by name.
 foreach(refusal IN ITEMS
     "hyperv_absent_qemu|host|not running on Hyper-V"

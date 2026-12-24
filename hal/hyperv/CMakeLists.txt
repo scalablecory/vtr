@@ -19,6 +19,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     SOURCES src/synic.cpp ${hyperv_vmbus})
   vtr_test(NAME hyperv_test SOURCES tests/hyperv_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_synic_test SOURCES tests/hyperv_synic_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_timer_test SOURCES tests/hyperv_timer_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_message_test SOURCES tests/hyperv_vmbus_message_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_ring_test SOURCES tests/hyperv_vmbus_ring_test.cpp DEPS hyperv)
   # The bus and its channels on the simulated host (testing/vmbus_host.hpp).

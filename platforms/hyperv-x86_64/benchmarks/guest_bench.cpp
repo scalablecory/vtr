@@ -57,7 +57,7 @@ bool bench() {
   hyperv::hypercall_page calls{offered, hypercall_code};
   hyperv::reference_clock clock{offered, reference_page};
   hyperv::synic synic{offered, message_page, event_page};
-  hyperv::idle_source idle{offered, synic};
+  hyperv::idle_source idle{offered, clock, synic};
   exec::executor ex{time::clock_ref(clock)};
 
   auto last = clock.now();

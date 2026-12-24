@@ -272,7 +272,7 @@ void guest() {
   const std::uint32_t vp = hyperv::vp_index(offered);
   hyperv::synic synic(offered, message_page, event_page);
   offered.require(hyperv::privilege::post_messages, hyperv::privilege::signal_events);
-  hyperv::idle_source idle(offered, synic);
+  hyperv::idle_source idle(offered, clock, synic);
   constexpr std::uint32_t ia32_apic_base = 0x1b, x2apic_enabled = 1u << 10;
   print("hyperv: timer by %s, local APIC by %s\n", idle.uses_messages() ? "message" : "vector",
         x86_64::cpu::rdmsr(ia32_apic_base) & x2apic_enabled ? "x2APIC" : "MMIO");
@@ -296,6 +296,10 @@ void guest() {
       idle.wait(until);
     while (clock.now() < until);
   }
+  // A wait that ends by the clock, just past its deadline, leaves its interrupt to come.
+  const time::instant bound = clock.now() + time::milliseconds(100);
+  while (x86_64::interrupts_taken().timer - taken < expiries && clock.now() < bound)
+    x86_64::cpu::pause();
   check(x86_64::interrupts_taken().timer - taken >= expiries, "a timer expired without interrupt");
   // A deadline already past expires as the timer is armed, so its interrupt comes before the
   // wait could sleep. Nothing else would wake the core: a wait that misses it hangs here.

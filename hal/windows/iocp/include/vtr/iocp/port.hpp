@@ -37,8 +37,11 @@
 
 namespace vtr::iocp {
 
-// QueryPerformanceCounter as a vtr::time::clock: monotonic, 100 ns steps. Port deadlines
-// are on this clock.
+// QueryPerformanceCounter as a vtr::time::clock: monotonic, in the counter's steps (100 ns
+// where it runs at 10 MHz, as on most machines). Port deadlines are on this clock. It
+// multiplies by a scale of 32 fractional bits, rounded down: exact where the frequency
+// divides 2^32 * 1e9, else behind the exact quotient by at most 1 ns, and 1 ns more for each
+// 2^32 ticks since boot (6e-12 of the time at 24 MHz). It lasts 292 years from boot.
 struct monotonic_clock {
   [[nodiscard]] time::instant now() const noexcept;
 };

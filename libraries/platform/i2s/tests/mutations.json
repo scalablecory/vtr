@@ -37,21 +37,21 @@
  {
   "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
   "from": "if (active_bytes == 0 || active_bytes % frame_bytes(c) != 0)",
-  "to": "if (active_bytes == 0)",
+  "to": "if (active_bytes == 0 || (active_bytes % frame_bytes(c) != 0 && false))",
   "test": "i2s_test",
   "why": "a write of a partial frame is refused"
  },
  {
   "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
   "from": "return static_cast<std::int32_t>((v ^ sign) - sign);",
-  "to": "return static_cast<std::int32_t>(v);",
+  "to": "return static_cast<std::int32_t>(v | (sign & 0));",
   "test": "i2s_test",
   "why": "a loaded sample is sign-extended from sample_bits"
  },
  {
   "file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp",
   "from": "(two_channel && c.channels != 2) ||",
-  "to": "",
+  "to": "(two_channel && c.channels != 2 && false) ||",
   "test": "i2s_test",
   "why": "an I2S, left- or right-justified frame of other than two channels is refused"
  }

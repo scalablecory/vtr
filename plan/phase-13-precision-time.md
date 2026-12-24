@@ -74,6 +74,41 @@ shows (M5) have landed.
       ours settled within 1 ppm in 20 to 40 s and passed every run.
       Log of the first failure (local, not committed):
       `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
+- [ ] The full client's clock after an early loss (the tools worker's QEMU labs,
+      2026-12-23): any one request of the first burst lost left the clock unset until the
+      next poll, at 70 s.
+  - [x] Lost requests of the burst are made up for while there is no system peer: at most
+        4 more, 2 s apart, 8 in all (RFC 5905's BCOUNT). Any one loss, one source or one
+        at each of four, IPv4 or IPv6 with duplicate address detection: 70 s to 8 s. A
+        source first heard after its burst starts another: network up at 60 s, 262 s to
+        84 s. In an hour a silent server draws 21 requests (17 before), one answering
+        RATE 7 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
+        in eight 375 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15.
+  - [x] After a RATE kiss the request already due waits for the longer poll (RFC 5905
+        7.4: "the client MUST immediately reduce its polling interval"); hello-web's twin
+        expects one request fewer. `ntp_burst_test`, its mutant; `rfc5905.md` row 5 met
+        (the PC's `ntp-rate-kiss.patch`, applied by the Linux lead, 2026-12-23).
+  - [ ] The repair costs hello_web on kvm-x86_64 912 bytes of .text and 16 of .rodata
+        (.data and .bss +0; `footprint.py` against 4ebc309fd). `full_client::handle` went
+        from 310 to 807 bytes, `clock_filter::miss` is a function of its own (356) and
+        `engine::request` lost 222. Why `handle` more than doubled is not looked into.
+  - [ ] A burst that ends with one to three answers still waits a poll: network up at
+        10 s after polling starts, the clock is set at 78 s (README, "Known hazards").
+  - [ ] `ntp::pool` waits `min_retry` (64 s, decision 0108) after a failed first lookup:
+        two lost DNS packets (2 s and 4 s waits) cost 70 s without a clock (from the
+        code, not run). A shorter wait while the pool has no source at all would do; the
+        64 s is also in hello-web's tests.
+  - [ ] The host adds the servers or the pool before it has a usable address. Starting
+        them from the host's address hooks (the lease; for IPv6 `native_ipv6.hpp`'s
+        `look()`, which sees an address when it becomes usable) would lose no request.
+  - [ ] `stack::ipv6_source_for` (`libraries/net/netstack/src/stack_ipv6.cpp`) gives the
+        link-local source for an on-link global destination while the global address is
+        tentative, and the server refuses it (read in the code; seen by the tools worker
+        in QEMU). No source, so a failed send, would be the answer.
+  - [ ] Router solicitation stops after three (RFC 4861, 4 s apart): with all three lost
+        the host has no IPv6 router until an unsolicited advertisement, up to 30 minutes
+        (MaxRtrAdvInterval's maximum). RFC 7559 has the host go on with a backoff to one
+        an hour. In netstack.
 - [ ] PTP (IEEE 1588-2019 and the gPTP profile, 802.1AS): an ordinary clock (slave
       first) over UDP and over Ethernet (ethertype 0x88F7), with software timestamps on
       QEMU and in the twin. Hardware timestamps behind the timestamp-source HAL are written

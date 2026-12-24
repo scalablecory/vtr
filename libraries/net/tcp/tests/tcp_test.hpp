@@ -31,7 +31,6 @@
 #include <cstring>
 #include <deque>
 #include <random>
-#include <sys/mman.h>
 #include <vector>
 
 using namespace vtr;
