@@ -1,4 +1,5 @@
 #include <cstring>
+#include <limits>
 #include <vtr/random/entropy.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/hardware.hpp>
@@ -198,6 +199,55 @@ TEST_CASE("random: generator bounds and uniformity") {
   }
   CHECK_EQ(g.below(0), 0u);
   CHECK_EQ(g.between(5, 5), 5);
+}
+
+TEST_CASE("random: between is even over ranges of 2^32 values and more") {
+  random::generator g(random::key{1, 2});
+  // Three quarters of 2^64, wider than an int64_t; a remainder gives its lowest third half
+  // of the draws. And 1.5 * 2^32 values, the same shape just past what below() takes.
+  for (const std::int64_t third : {std::int64_t{0x4000000000000000}, std::int64_t{0x80000000}}) {
+    const std::int64_t lo = -third - third / 2;
+    const std::int64_t hi = -(lo + 1);
+    unsigned counts[3]{};
+    for (int i = 0; i < 90000; ++i) {
+      const std::int64_t v = g.between(lo, hi);
+      REQUIRE(v >= lo && v <= hi);
+      ++counts[v < lo + third ? 0 : v < lo + third + third ? 1 : 2];
+    }
+    for (unsigned c : counts) // mean 30000, sd ~141
+      CHECK(c > 29300 && c < 30700);
+  }
+}
+
+TEST_CASE("random: between takes every range up to that of all int64_t") {
+  constexpr std::int64_t least = std::numeric_limits<std::int64_t>::min();
+  constexpr std::int64_t most = std::numeric_limits<std::int64_t>::max();
+  random::generator g(random::key{5, 6});
+  int negative = 0;
+  for (int i = 0; i < 10000; ++i)
+    negative += g.between(least, most) < 0;
+  CHECK(negative > 4700 && negative < 5300); // mean 5000, sd 50
+  int drawn = 0;
+  for (int i = 0; i < 1000; ++i) {
+    CHECK(g.between(most - 1, most) >= most - 1);
+    CHECK(g.between(least, least + 1) <= least + 1);
+    CHECK(g.between(least, -1) < 0);
+    CHECK(g.between(-1, most) >= -1);
+    // The last range that below() takes, and the first that it does not.
+    const std::int64_t last = g.between(7, 7 + 0xfffffffeLL),
+                       first = g.between(7, 7 + 0xffffffffLL);
+    CHECK(last >= 7 && last <= 7 + 0xfffffffeLL);
+    CHECK(first >= 7 && first <= 7 + 0xffffffffLL);
+    drawn += first != 7;
+  }
+  CHECK(drawn > 990);           // all 2^32 values, and not below(0)'s one
+  CHECK_EQ(g.between(6, 1), 6); // upside down: its first end
+}
+
+TEST_CASE("random: between draws the same small numbers as below") {
+  random::generator a(random::key{7, 8}), b(random::key{7, 8});
+  for (int i = 0; i < 1000; ++i)
+    CHECK_EQ(a.between(-3, 6), std::int64_t{b.below(10)} - 3);
 }
 
 TEST_CASE("random: generator rekeys and stays deterministic per key") {

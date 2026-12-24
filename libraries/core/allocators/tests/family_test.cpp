@@ -829,6 +829,43 @@ TEST_CASE("family: standard and pmr allocators as allocators of the family") {
   }
 }
 
+TEST_CASE("family: a pmr resource that throws is a refusal, and serves what still fits") {
+  alignas(16) std::byte room[64];
+  std::pmr::monotonic_buffer_resource small(room, sizeof room, std::pmr::null_memory_resource());
+  from_pmr m(&small);
+  CHECK(m.allocate(4096) == nullptr);
+  CHECK(m.allocate(SIZE_MAX - 100) == nullptr);
+  void* p = m.allocate(16, 16);
+  CHECK(p == room);
+  CHECK(m.allocate(4096, 256) == nullptr);
+}
+
+TEST_CASE("family: a standard allocator that throws is a refusal, at every alignment") {
+  alignas(16) std::byte room[64];
+  std::pmr::monotonic_buffer_resource small(room, sizeof room, std::pmr::null_memory_resource());
+  from_std<std::pmr::polymorphic_allocator<int>> s{std::pmr::polymorphic_allocator<int>(&small)};
+  CHECK(s.allocate(4096, 16) == nullptr);  // as it comes
+  CHECK(s.allocate(4096, 256) == nullptr); // over-allocated to align it
+  CHECK(s.allocate(16, 16) == room);
+}
+
+namespace {
+struct throws_a_number final : std::pmr::memory_resource {
+  void* do_allocate(std::size_t, std::size_t) override { throw 7; }
+  void do_deallocate(void*, std::size_t, std::size_t) noexcept override {}
+  [[nodiscard]] bool do_is_equal(const memory_resource& other) const noexcept override {
+    return this == &other;
+  }
+};
+} // namespace
+
+TEST_CASE("family: whatever a resource or allocator throws is a refusal") {
+  throws_a_number odd;
+  CHECK(from_pmr(&odd).allocate(16) == nullptr);
+  from_std<std::pmr::polymorphic_allocator<int>> s{std::pmr::polymorphic_allocator<int>(&odd)};
+  CHECK(s.allocate(16) == nullptr);
+}
+
 // CA-9: from_std<std::allocator> asks for the size and alignment, nothing over: a 100-byte
 // natural (64-aligned) block held 176 bytes when it was over-allocated by the alignment.
 TEST_CASE("family: from_std over std::allocator does not over-allocate") {

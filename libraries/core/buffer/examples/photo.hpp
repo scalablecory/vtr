@@ -29,13 +29,7 @@ inline vtr::lease packet(std::string_view bytes) {
 class incoming_photo {
 public:
   // Takes the packet out of your lease. When eight wait already, it leaves it with you.
-  bool add(vtr::lease& packet) {
-    if (packet.size() == 0) { // the chain would keep it for ever
-      packet.reset();
-      return true;
-    }
-    return !packets_.full() && packets_.push_back(std::move(packet));
-  }
+  bool add(vtr::lease& packet) { return !packets_.full() && packets_.push_back(std::move(packet)); }
   // The photo's size, once its four bytes are here.
   [[nodiscard]] std::optional<std::size_t> size() const {
     std::array<std::byte, 4> four{};

@@ -53,11 +53,9 @@ gave the same key to a generator and to the ticket codes further down, each tick
 tell its owner one of the generator's next numbers.
 
 `between(1, 6)` includes both ends, and `below(6)` gives 0 to 5. Each value is exactly as
-likely as the others, which `next() % 6` does not give you, as long as there are fewer
-than 2³² to choose from (4 billion). **Do not ask `between` for a wider range.** There it
-prefers some values, at worst three to two, and when `high - low` is larger than an
-`int64_t` can hold it is undefined. For such a number take the bits of `next()`. An empty
-range is not noticed: `between(6, 1)` gives 6, and `below(0)` gives 0.
+likely as the others, which `next() % 6` does not give you. `between` takes any two
+`int64_t`, and `below` a number of 32 bits. An empty range is not noticed: `between(6, 1)`
+gives 6, and `below(0)` gives 0.
 
 Link `vtr::random`, and for the source one of these:
 

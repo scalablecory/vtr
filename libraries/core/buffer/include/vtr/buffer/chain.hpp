@@ -9,19 +9,41 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/buffer/shared.hpp>
 
 namespace vtr {
 
+// Up to N pieces, none of them empty: `segment(0)` has bytes whenever `size()` is not 0. A
+// chain that was moved from is empty. Copyable when its slices are.
 template <class Slice, std::size_t N>
 class chain {
 public:
+  chain() noexcept = default;
+  chain(const chain&) = default;
+  chain& operator=(const chain&) = default;
+  chain(chain&& other) noexcept
+      : segs_(std::move(other.segs_)), count_(std::exchange(other.count_, 0)),
+        bytes_(std::exchange(other.bytes_, 0)) {}
+  // Each line leaves a chain moved onto itself as it was: so do the slices' own moves.
+  chain& operator=(chain&& other) noexcept {
+    segs_ = std::move(other.segs_);
+    count_ = std::exchange(other.count_, 0);
+    bytes_ = std::exchange(other.bytes_, 0);
+    return *this;
+  }
+  ~chain() = default;
+
   [[nodiscard]] std::size_t segments() const noexcept { return count_; }
   [[nodiscard]] std::size_t size() const noexcept { return bytes_; }
   [[nodiscard]] bool full() const noexcept { return count_ == N; }
   [[nodiscard]] const Slice& segment(std::size_t i) const noexcept { return segs_[i]; }
 
+  // False when the chain is full; `s` is then released. A piece of no bytes needs no place:
+  // it is released and the answer is true, full or not.
   [[nodiscard]] bool push_back(Slice s) noexcept {
+    if (s.size() == 0)
+      return true;
     if (count_ == N)
       return false;
     bytes_ += s.size();
@@ -44,10 +66,6 @@ public:
         s.trim_front(static_cast<std::uint32_t>(n));
         n = 0;
       }
-    }
-    while (drop < count_ && segs_[drop].empty()) {
-      segs_[drop].reset();
-      ++drop;
     }
     for (std::size_t i = drop; i < count_; ++i)
       segs_[i - drop] = std::move(segs_[i]);

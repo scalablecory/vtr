@@ -4,12 +4,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a primitive destroyed after it woke a task and before that task ran was used after
+  it was freed. It may now be destroyed as soon as nobody waits. A unit or value that was
+  handed to a task stays with it, and goes with it if the task never runs; a task handed a
+  mutex that is gone gets an empty guard. A `semaphore`, `mutex` and `channel` are two
+  pointers larger for it; an `event` and the waiters are not.
+- Changed behaviour: an event wait that was canceled says `canceled` also when the event
+  is set before the waiting task runs. It said success, for which it read the event, which
+  may be gone. `is_set()` answers for who wants to know.
+- Changed behaviour: destroying a `mutex` while a guard holds it panics. The guard wrote to
+  the freed mutex.
+- `channel::lost()` counts the values that were handed to a receiver which was destroyed
+  before it ran, and found the channel full. They vanished without a sign.
+- `mutex::guard` is `[[nodiscard]]`: Clang warns about `co_await m.lock();`.
+- `waiter::owner` is now `waiter::ex`, the executor.
 - A usage guide (`USAGE.md`) and six examples whose output is tested, on a simulated clock
   but for the one with threads. The old `sync_example` only exercised what `sync_test`
   covers.
-- Known hazards, now in the README; the code is as it was:
+- Known hazards, now in the README:
   "A lock without a name ends at once."
-  "A primitive must outlive the tasks it has woken."
+  "A semaphore must outlive the units taken from it."
   "`try_send` is `false` for a full channel and for a closed one"
 - The model checker moved from `tests/` to the test harness, `vtr/testing/model.hpp`, for
   every component's tests, in namespace `vtr::testing::model`. New: `spin_pause()` for a
