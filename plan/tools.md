@@ -1357,7 +1357,12 @@ Done:
           than its run leaves it not finished at every last line until the weights
           give it enough.
       - [ ] The weights are the proposal's, not fitted: the first cold last line's stage
-        times (`build/ci-logs/`) should set them.
+        times (`build/ci-logs/`) should set them. A `cost.py plan --tier last-line` that
+        prints each stage's share and predicted fit, and a per-preset longest-tests
+        report, would show it before a run. (From the tiers self-review, 2026-12-24.)
+      - [ ] `stage_shared` near-copies `stage_dependents`'s round loop, which made seven
+        mutation entries stale through duplicated lines: one shared loop, with `AHEAD`
+        folded into the deadline. (From the tiers self-review, 2026-12-24.)
       - [ ] Not run cold on the tree (the batch had no build slot): only the fixture
         tests show the shares; the first last line is its first real run.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
@@ -1682,6 +1687,11 @@ Done:
   ones included, so a worker editing a shared file cannot tell its own lines from others':
   a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
   only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
+- [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
+  the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
+  paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
+  a refill that splits a line inside a word pair it did not choose. (From the tiers
+  self-review, 2026-12-24.)
 
 ## H. Perf, bench and the lock
 

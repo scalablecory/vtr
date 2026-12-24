@@ -81,7 +81,9 @@ design choice in it skips this.
   forbids running them): it names the gates and tests, and the lead runs outer on main
   after the merge. A brief that cites a plan id another branch may be filing says "merge
   main before writing the plan entry". A brief with a budget says which of scope, checks
-  and speed are fixed and which are open, the owner's words on scope beside the goal. A
+  and speed are fixed and which are open, the owner's words on scope beside the goal, and
+  gives every tier the owner's budget words cover, not only the one at hand. A brief that
+  bars builds says which claims it expects to stay unproven. A
   brief that says "as X does" names the function or lines in X. A brief that runs the
   interop runner (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once,
   on linux-gcc. A pay-for-use brief names both programs to measure: one that uses the
