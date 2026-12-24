@@ -1,0 +1,7 @@
+nobody listens             connection refused after 0 s
+no answer at all           timed out after 183 s
+the other end gives up     connection reset after 0 s
+cut, with data under way   timed out after 342 s
+cut, with nothing to say   still open after a day
+the same, with keepalive   timed out after 149 s
+the other end never reads  still open after a day

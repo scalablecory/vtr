@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: `setup_local_apic_without_timer` in x2APIC mode after a call without it sent
+  interrupts through the memory-mapped registers, which no longer answered. Asked for those
+  registers in x2APIC mode, it panics.
+- `set_tsc_frequency` says that it is called once. It does not check.
+  Usage guide unchanged: a platform's start calls both, not the guide's reader.
 - A usage guide (`USAGE.md`), whose example, a strobe light, is booted on QEMU, in place of
   the example that seeded a generator on the host.
 - `idle_source::wait` leaves an earlier tick armed when the next deadline is later, instead

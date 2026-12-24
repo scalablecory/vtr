@@ -110,8 +110,9 @@ and booting on the RP2350 itself (phase 15).
   64 KiB of overhead.
 - `rv_plic_qemu`: the goldfish RTC's alarm (PLIC source 11, routed with
   `route_device_lines` to line 8) wakes a task three times, 30 ms after each arming; the
-  source stays masked while the device asserts and the driver has not run, and is
-  unmasked after; one device interrupt each, none spurious, a handful of idle waits.
+  source stays claimed while the device asserts and the driver has not waited again, and
+  its next wait completes it; one device interrupt each, none spurious, a handful of idle
+  waits.
 - `rv_overflow_qemu` (unbounded recursion faults in the guard, reported as a stack
   overflow) and `rv_frames_qemu` (an await for every 64 bytes of the system pages
   exhausts them): exit status 35. The mutations of the region's bounds:

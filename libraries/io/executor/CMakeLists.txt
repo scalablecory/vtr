@@ -16,6 +16,14 @@ vtr_test(NAME timer_owner_test SOURCES tests/timer_owner_test.cpp DEPS executor 
 if(TARGET timer_owner_test)
   target_compile_definitions(timer_owner_test PRIVATE VTR_DEBUG_CHECKS)
 endif()
+vtr_test(NAME executor_interrupt_gate_test SOURCES tests/executor_interrupt_gate_test.cpp
+  DEPS executor simulation)
+# The count of waits that serve nothing (VTR_DEBUG_CHECKS), which changes the source's size.
+vtr_test(NAME executor_interrupt_spin_test SOURCES tests/executor_interrupt_spin_test.cpp
+  DEPS executor simulation)
+if(TARGET executor_interrupt_spin_test)
+  target_compile_definitions(executor_interrupt_spin_test PRIVATE VTR_DEBUG_CHECKS)
+endif()
 vtr_test(NAME executor_refused_test SOURCES tests/executor_refused_test.cpp
   DEPS executor simulation allocators REFUSES_NTH)
 vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)

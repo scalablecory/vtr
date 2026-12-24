@@ -2,8 +2,11 @@
 
 Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0234.
 
+Names: target `vtr::tcp`, include `<vtr/tcp/...>`, namespace `vtr::tcp`.
+
 TCP as a sans-I/O state machine (`vtr/tcp/tcp.hpp`): the caller passes segments and
-time in and pulls segments out. Sockets and demultiplexing live in `netstack`.
+time in and pulls segments out. Sockets, listeners and demultiplexing live in `netstack`.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Wrapping sequence numbers, the segment codec (MSS and window scale options; a peer MSS
   below `config::min_mss` is raised to it, decision 0022), byte rings over caller storage.
@@ -16,20 +19,11 @@ time in and pulls segments out. Sockets and demultiplexing live in `netstack`.
   the mark reported (`urgent_offset`, `mark_urgent`); keep-alive; ICMP errors
   (`on_icmp_error`); orderly and abortive close, TIME-WAIT.
 
-Example: `examples/tcp_example.cpp` (two connections joined in memory: handshake, transfer, close).
+API: `vtr/tcp/tcp.hpp` (`connection`, `config`, `segment`, `parse`, `write`, `outgoing`,
+`state`, `connection_stats`), `vtr/tcp/challenge_limiter.hpp` (`challenge_limiter`).
 
-Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`) and `netstack_input_fuzz`
-
-Per-build features (decision 0042): `VTR_TCP_TIMESTAMPS`, `VTR_TCP_SACK`, `VTR_TCP_ECN`,
-`VTR_TCP_RACK` (following SACK), `VTR_TCP_CUBIC` and `VTR_TCP_PACING`, each 0 or 1. A
-build tree chooses them as CMake cache variables of those names (`-DVTR_TCP_SACK=0`;
-empty keeps the default), public definitions of `vtr::tcp`, so the netstack and every
-composition get the same values; the inline namespace (`ts1_sack1_ecn1_rack1_cubic0_pace0`
-by default) makes a mismatch a link error. A feature built out has none of its fields,
-counters or code: with every one off, `connection` is 848 bytes (1488 by default) on
-LP64; `tcp_test` "connection's size is the one recorded for this build" checks these and
-the other test builds' sizes (its mutation, a field added, is in `tests/mutations.json`).
-Footprint gate: `tcp_footprint`
+Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`) and `netstack_input_fuzz`.
+Footprint gate: `tcp_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.md`, `rfc3168.md`,
 `rfc5681.md`, `rfc5961.md`, `rfc6298.md`, `rfc6582.md`, `rfc7323.md`, `rfc8985.md`,
 `rfc9438.md`.
@@ -54,30 +48,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
   RACK-TLP.
 - `src/tcp_timers.cpp`: RTT and RTO, keepalive, and every timer's expiry (`on_timer`).
 
-## Defaults and options (`tcp::config`, per connection)
-A FIN queued before the last data goes out rides on the last data segment when the peer's
-window has room for it (otherwise it follows alone), and goes again with that data when a
-timeout resends it (a fast retransmission resends the data alone; the FIN follows). `push()` sends what Nagle holds, once (a flush, decision 0027).
-Nagle on (`nodelay` turns it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms,
-immediate for every second full segment and for anything out of order), window scaling
-offered, keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`,
-`set_quickack` and `set_keepalive` change them on a live connection.
-
-The effective send MSS is the smaller of the negotiated MSS, the path's
-(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
-(`set_link_mtu(mtu)`, `mtu - 40` with no floor: RFC 9293 3.7.1's MMS_S, which a forged
-ICMP message cannot set). Without the peer's MSS option it is 536 (RFC 9293 3.7.1), but
-never above `config::mss`: on an interface MTU under 576 (DHCP option 26 allows 68), the
-host's `config::mss` bounds every segment of a new connection, and `set_link_mtu` those of
-a live one (the MSS it advertised in its SYN cannot change). A decrease resends what is
-in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
-restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
-in a row with more than 536 bytes in flight, the connection drops to 536 on its own and
-reports it once through `take_mss_reduction()`, for the host to share with other
-connections to the same destination. `connection_stats::mss_decreases` and
-`black_holes` count both.
-
-## Ownership and allocation
+## Ownership, cancellation, allocation
 No allocation: each connection works in two caller-provided spans (receive and send
 rings), which are its independent memory budget. The receive ring bounds the advertised
 window and picks the window scale shift. A `challenge_limiter`, if given, is shared and
@@ -95,11 +66,63 @@ lent only when what waits unsent is less than a segment and part of the newest r
 (`lend_room`), so one writer holds one buffer unsent plus what the peer's window has in
 flight, whatever the reader's pace.
 
-Fixed limits: the two rings' sizes (the composition's), 4 out-of-order ranges, 8 send
-ranges, a window shift of at most 14. No coroutines, no frames: a connection is a state
-machine the stack drives.
+Nothing waits, so there is nothing to cancel; `abort()` ends a connection at once, with a
+reset if the peer knows of it.
 
-## Timestamps and PAWS
+### Errors
+Every function is `noexcept`. `parse` returns nothing for a segment it refuses, without a
+reason, because a peer chooses how often that happens. A connection that ended badly is
+`finished()` and `error()` holds an `io::error`: `connection_refused`, `connection_reset`,
+`timed_out`, `connection_aborted` (our own `abort`), or what `on_icmp_error` reported.
+`write` returns how many bytes it took, 0 on a connection that takes no more; `read` 0
+when nothing is there. `eof()` says that the peer has ended its side; data may still be
+unread. A connection that was never opened is `finished()` too, without an error.
+
+## Limits and frames
+The two rings' sizes (the composition's), 4 out-of-order ranges, 8 send ranges, a window
+shift of at most 14. No coroutines, no frames: a connection is a state machine the stack
+drives. `sizeof(connection)` is 1488 bytes by default on LP64, 848 with every per-build
+feature off.
+
+### Features chosen per build
+Decision 0042: `VTR_TCP_TIMESTAMPS`, `VTR_TCP_SACK`, `VTR_TCP_ECN`, `VTR_TCP_RACK`
+(following SACK), `VTR_TCP_CUBIC` and `VTR_TCP_PACING`, each 0 or 1. A build tree chooses
+them as CMake cache variables of those names (`-DVTR_TCP_SACK=0`; empty keeps the
+default), public definitions of `vtr::tcp`, so the netstack and every composition get the
+same values; the inline namespace (`ts1_sack1_ecn1_rack1_cubic0_pace0` by default) makes a
+mismatch a link error. A feature built out has none of its fields, counters or code;
+`tcp_test` "connection's size is the one recorded for this build" checks the two sizes
+above and the other test builds' (its mutation, a field added, is in
+`tests/mutations.json`).
+
+### Defaults and options (`tcp::config`, per connection)
+A FIN queued before the last data goes out rides on the last data segment when the peer's
+window has room for it (otherwise it follows alone), and goes again with that data when a
+timeout resends it (a fast retransmission resends the data alone; the FIN follows).
+`push()` sends what Nagle holds, once (a flush, decision 0027). Nagle on (`nodelay` turns
+it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms, immediate
+for every second full segment and for anything out of order), window scaling offered,
+keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`, `set_quickack`
+and `set_keepalive` change them on a live connection. Keep-alive asks whenever nothing is
+outstanding (RFC 9293 3.8.4), on a half-closed connection too; with data or a FIN
+outstanding, the retransmission or persist timer finds out instead. An orphan in
+FIN-WAIT-2 has its own limit, `orphan_fin_timeout`.
+
+The effective send MSS is the smaller of the negotiated MSS, the path's
+(`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
+(`set_link_mtu(mtu)`, `mtu - 40` with no floor: RFC 9293 3.7.1's MMS_S, which a forged
+ICMP message cannot set). Without the peer's MSS option it is 536 (RFC 9293 3.7.1), but
+never above `config::mss`: on an interface MTU under 576 (DHCP option 26 allows 68), the
+host's `config::mss` bounds every segment of a new connection, and `set_link_mtu` those of
+a live one (the MSS it advertised in its SYN cannot change). A decrease resends what is
+in flight at once and scales cwnd and ssthresh to the same number of segments; an increase
+restores up to the negotiated MSS. After `black_hole_timeouts` (2) retransmission timeouts
+in a row with more than 536 bytes in flight, the connection drops to 536 on its own and
+reports it once through `take_mss_reduction()`, for the host to share with other
+connections to the same destination. `connection_stats::mss_decreases` and
+`black_holes` count both.
+
+### Timestamps and PAWS
 RFC 7323 3 to 5, with `VTR_TCP_TIMESTAMPS` (the default; decision 0042), in four parts:
 - **Negotiation and cost.** Timestamps are offered on the SYN and used when both SYNs
   carry them (`config::timestamps`, `timestamps_on()`). Every segment then carries
@@ -117,7 +140,7 @@ namespace (`ts1_...`/`ts0_...`) makes a mismatch between the library and its use
 link error.
 `tcp_test_no_timestamps` runs the cases in that build.
 
-## Selective acknowledgment
+### Selective acknowledgment
 RFC 2018, with `VTR_TCP_SACK` (the default; decision 0042), and RFC 6675's loss rules:
 - **Negotiation.** SACK-permitted is offered on the SYN and SACK is used when both SYNs
   carry it (`config::sack`, `sack_on()`).
@@ -137,7 +160,7 @@ RFC 2018, with `VTR_TCP_SACK` (the default; decision 0042), and RFC 6675's loss 
   timeout the scoreboard is cleared (`sack_cleared`) and everything from SND.UNA goes
   again.
 
-## Explicit congestion notification
+### Explicit congestion notification
 RFC 3168, with `VTR_TCP_ECN` (the default; decision 0042):
 - **Negotiation.** `config::ecn` is `accept` by default: ECN is used when the peer's SYN
   asks for it, as Linux does. With `request`, our SYN asks too (ECE and CWR). An
@@ -151,7 +174,7 @@ RFC 3168, with `VTR_TCP_ECN` (the default; decision 0042):
   and not during loss recovery (`ecn_reductions`). An ACK with ECE grows nothing, and the
   next new data carries CWR.
 
-## RACK-TLP
+### RACK-TLP
 RFC 8985, with `VTR_TCP_RACK` (it follows `VTR_TCP_SACK`; decision 0042), on SACK
 connections with `config::rack` (on by default):
 - **Loss by time.** Each transmission is logged (16 records; when full, the two sent
@@ -180,7 +203,7 @@ connections with `config::rack` (on by default):
 `tcp_test_no_rack` those with SACK alone. The inline namespace names every choice
 (`ts1_sack1_ecn1_rack1_cubic0_pace0`, ..., `ts0_sack0_ecn0_rack0_cubic1_pace1`).
 
-## Congestion control
+### Congestion control
 Reno with NewReno recovery by default; built with `VTR_TCP_CUBIC=1`, CUBIC (RFC 9438:
 beta 0.7, C 0.4, fast convergence, the Reno-friendly region), in integer arithmetic (no
 FPU on the constrained targets) within 0.01% of a `long double` W_cubic. Slow start, the
@@ -188,7 +211,7 @@ recovery mechanics and the idle and MSS rules stay Reno's. `connection::cc_type`
 the choice and `congestion()` shows its state. `tcp_test_cubic` runs the cases in that
 build; the cases of Reno's own arithmetic drop out of it.
 
-## Pacing
+### Pacing
 With `VTR_TCP_PACING=1` (off by default; decision 0042: a build without it has none of
 its fields, counter or code), `config::pacing` (on in such a build; a connection may turn
 it off) spreads what the window allows over the RTT: a segment
@@ -199,7 +222,7 @@ retransmissions, ACKs and window probes are not held; go-back-N after a timeout 
 `stats().pacing_holds` counts the segments held. `tcp_test_pacing` runs the cases in that
 build.
 
-## Bursts for segmentation offload
+### Bursts for segmentation offload
 `next_output(now, burst)` with a burst above the segment size returns new data of up to
 that many bytes in one output whose `segment_size` says where a device cuts it (0: a
 single segment). A burst is whole segments, unless it carries all the data there is; it
@@ -216,19 +239,7 @@ records of that time. Tests: `tcp_test` "with a burst", "bursts are whole segmen
 "urgent data is never part of a burst", "the segment carrying CWR is never part of a
 burst", "a D-SACK is never part of a burst", "RACK sees a loss inside a burst".
 
-## Not supported
-Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's
-TSecr test of a retransmission's ACK, RFC 3168 6.1.2's rule for a congestion window of one
-segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
-retransmission, undoing a spurious recovery (a received D-SACK tells whether a probe
-repaired a loss and widens RACK's reordering window, and does not give the congestion
-window back), out-of-band urgent data. TCP Fast Open (RFC 7413) is out of scope, decided
-by the owner (2026-12-11): the RFC is experimental, middleboxes and browsers dropped it,
-and data in the SYN can be replayed (the reason TLS 0-RTT is excluded, decision 0045). A
-Fast Open option in a SYN is ignored, as RFC 7413 lets a server do, so the client falls
-back to the ordinary handshake.
-
-## SYN cookies
+### SYN cookies
 The host keys and checks a cookie (`netstack` does, RFC 4987 3.6); this library builds
 the stateless SYN-ACK (`cookie_syn_ack`: as `open_passive` would answer, but the TSval
 carries the client's window scale, SACK and ECN in its low 6 bits, the clock rounded down
@@ -244,8 +255,12 @@ Without timestamps the connection has none of those options.
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
   open indefinitely while the peer acknowledges them (RFC 1122 4.2.2.17), so a live peer
   that never reads holds the connection (and its slot) until the application times it
-  out; one that stops answering is reset after 12 unanswered probes (about six minutes;
-  before 2026-12-08 it was held forever, even orphaned).
+  out; one that stops answering is reset after 12 unanswered probes (7 to 13 minutes, by
+  how far the interval between them had grown).
+- **`orphan` can lose the end of an answer.** With data unread, or when data arrives after
+  it, it resets the connection (RFC 9293 3.6.1), and what was written and not yet
+  delivered is dropped. A server whose client may still be sending reads and discards
+  until `eof()` instead, with a time limit.
 - **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be
@@ -255,15 +270,34 @@ Without timestamps the connection has none of those options.
   only with PAWS. In a build without timestamps, it must not negotiate scaling with
   those peers at all.
 - **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
-  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK
-  it never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data
-  SACKed and would resend it only after its RTO), so the data that would need a fifth
-  range is forgotten instead, unSACKed, and the sender resends it as a hole. Either way
+  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK it
+  never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data SACKed
+  and would resend it only after its RTO), so the data that would need a fifth range is
+  forgotten instead, unSACKed, and the sender resends it as a hole. Either way
   `ranges_dropped` counts it and the data must be sent again. A peer without SACK (or a
   build without it) learns of each hole only through duplicate ACKs or its retransmission
   timer. On a heavily reordering path a large window then recovers slowly (seconds, not
   minutes). The sender's scoreboard likewise keeps four ranges: holes above the fourth
   wait for the scoreboard to move up.
+- **The caller makes the secrets.** `open_active` and `open_passive` take the initial
+  sequence number and the offset of the timestamps, and check neither. From a
+  counter or a clock, the first lets an outsider inject data into a connection, and the
+  second tells how long the machine has been up: both come from a keyed hash or an entropy
+  source, as the netstack's do.
+- **Segments leave `next_output` without ports.** `outgoing::seg` has zeros there; the
+  caller, who knows the addresses, fills them in before `write`.
+
+## Not supported
+Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's
+TSecr test of a retransmission's ACK, RFC 3168 6.1.2's rule for a congestion window of one
+segment (the retransmission timer then paces it), RFC 6675's pipe estimate and its rescue
+retransmission, undoing a spurious recovery (a received D-SACK tells whether a probe
+repaired a loss and widens RACK's reordering window, and does not give the congestion
+window back), out-of-band urgent data. TCP Fast Open (RFC 7413) is out of scope, decided
+by the owner (2026-12-11): the RFC is experimental, middleboxes and browsers dropped it,
+and data in the SYN can be replayed (the reason TLS 0-RTT is excluded, decision 0045). A
+Fast Open option in a SYN is ignored, as RFC 7413 lets a server do, so the client falls
+back to the ordinary handshake.
 
 ## Verification
 `tcp_orphan_test` (`tests/tcp_orphan_test.cpp`, 5 cases) uses the existing TCP wire

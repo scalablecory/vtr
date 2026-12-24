@@ -2,43 +2,79 @@
 
 Status: preview (0.4.0).
 
-Ethernet II framing and ARP for IPv4 (`vtr/ethernet/ethernet.hpp`): header and ARP codecs
-that reject runts, 802.3 length frames and non-IPv4 ARP, and a bounded LRU neighbor cache
-with expiry and a retry schedule. Header-only, portable, sans-I/O (time is passed in), no
-allocation. Example: `examples/ethernet_example.cpp`; the stack (`netstack`) is the user.
+Names: target `vtr::ethernet`, include `<vtr/ethernet/...>`, namespace `vtr::ethernet`.
 
-Untrusted input: frames from the network, fuzzed by `netstack_input_fuzz` (every received frame goes through `ethernet::parse`, ARP through `parse_arp`)
-Footprint gate: `ethernet_footprint`
+Ethernet II headers and ARP for IPv4 (RFC 826), and a bounded cache of the neighbours on a
+link. Portable, header-only and sans-I/O: the caller hands in bytes and the time, and
+sends what comes out. It is not a network stack: `netstack` is, and uses it.
+[USAGE.md](USAGE.md) shows it in use.
+
+- Header codec: refuses a runt and an 802.3 frame (a length instead of a type).
+- ARP codec: refuses what is cut off, not IPv4 over Ethernet, or neither a request nor a
+  reply.
+- `neighbor_cache<N>`: N addresses with an expiry, a retry schedule and a report of those
+  that never answered. An expired address stays in use while it is asked for again (as
+  RFC 4861 7.3.3 has it for IPv6). The least recently used one is evicted, but never one
+  that is being resolved, and those take at most half of the places.
+- Advice from a transport that a neighbour may be gone (`suspect`, RFC 1122 3.3.1.4).
+
+API: `vtr/ethernet/ethernet.hpp` (`parse`, `write`, `header`, `parse_arp`, `write_arp`,
+`arp_packet`, `neighbor_cache<N>`, `type_ipv4`, `type_arp`, `type_ipv6`).
+
+Untrusted input: frames from the network, fuzzed by `netstack_input_fuzz` (every received frame goes through `ethernet::parse`, ARP through `parse_arp`).
+Footprint gate: `ethernet_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc826.md`, `rfc1122.md`.
 
 ## Ownership, cancellation, allocation
+The codecs take spans of the caller's memory and return values. `neighbor_cache<N>` holds
+its entries by value and allocates nothing. The time is a parameter of each call, so it
+has no clock and nothing to cancel.
 
-Codecs take and return spans into caller buffers. `neighbor_cache<N>` holds N entries by
-value; when full it evicts the least recently used. It never allocates or blocks; time
-is a parameter of each call, so it needs no clock and nothing to cancel.
+### Errors
+The parsers return nothing for a frame they refuse, without a reason: a peer chooses how
+often that happens, so it is a value. The writers cannot fail (their precondition is under
+"Known hazards"). Every function is `noexcept`; so must be the two callbacks of `service`.
 
 ## Limits and frames
-`neighbor_cache<N>` holds N entries and evicts the least recently used. Frames are
-standard Ethernet II (14-byte header, no VLAN tags). No coroutines, no frames (in the
-coroutine sense), no allocation.
+- `neighbor_cache<N>`: N entries, of which `want_request` starts to resolve half at a
+  time. By default an entry is reachable for 60 s, and an unanswered request goes again
+  every second, 3 times (`config`); one retry interval after the last, `service` reports
+  the failure. An expired entry serves for those 4 s more, not longer.
+- The 14-byte header alone: no tag, no padding to the minimum frame, no frame check
+  sequence.
+- No coroutines, no frames.
 
 ## Known hazards
-- **ARP is unauthenticated.** A reply from any host on the link updates the cache, as
-  RFC 826 requires; a forged reply redirects traffic. Defence is the network's (port
+- **ARP is unauthenticated.** A packet from any host on the link updates the cache, as
+  RFC 826 requires, so a forged one redirects traffic. The defence is the network's (port
   security, static entries), not this library's.
+- **Without `service`, a resolution can stay open for good.** `want_request` answers no
+  after the last retry, and only `service` drops the entry so that it can start again.
+  Half of the entries stuck so refuse every new address.
+- **An address can be refused.** `want_request` answers no, and `known` is false after it,
+  while half of the entries are being resolved. Nothing reports that address later, so a
+  caller that keeps packets drops this one.
+- **Strangers can push out a neighbour.** Any host that asks for our address in many names
+  takes the place of those not used lately, a router too if it is idle.
+- **`lookup` alone ages an entry.** `want_request` answers no for a complete entry,
+  however old, until a `lookup` has found it expired, so a caller that polls whether a
+  host is there calls `lookup`.
+- **Buffers are not checked on output.** `write` needs 14 bytes and `write_arp` 28.
 
 ## Not supported
-
-- VLAN tags (802.1Q), jumbo frames beyond the device MTU, 802.3 length-field frames.
-- ARP for anything but IPv4 over Ethernet; RARP; proxy ARP.
-- Gratuitous ARP handling and address defense live in `netstack` (RFC 5227), not here.
+- VLAN tags (802.1Q): a tagged frame parses as type 0x8100, its real type unread. 802.3
+  frames with a length field are refused.
+- ARP for anything but IPv4 over Ethernet, RARP, proxy ARP. IPv6 neighbours are
+  `netstack`'s.
+- Address probes, announcements and defence (RFC 5227), which are in `netstack`.
 
 ## Verification
-
-- `tests/ethernet_test.cpp`: codec round trips and rejection of bad input; the cache
-  resolving, expiring, retrying and evicting.
-- `netstack_input_fuzz` (Ethernet and ARP through the stack), the netstack tests (ARP
-  answers, hostile frames).
+- `tests/ethernet_test.cpp` (13 cases): codec round trips, the refusal of bad input,
+  multicast mappings; the cache resolving, expiring, retrying, evicting and taking advice,
+  a constant sender past the expiry, and addresses that nobody has. The mutations it
+  kills are in `tests/mutations.json`.
+- `netstack_input_fuzz` (Ethernet and ARP through the stack), and the `netstack` tests
+  (ARP answers, hostile frames).
 
 ## Benchmarks
 

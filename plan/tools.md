@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
+  that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
+  run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
   to], ...]`). A mutant that restores an old order has to move a line; one that only copies
   it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
@@ -423,14 +426,22 @@ Done:
   each new child the old test failed 5 of 5 times with that message, and the new one
   passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
-- [ ] **A44.** The compile pass misses a header mutant that only a test's template
-  instantiation reaches: compiling the mutant's file alone passed, while the oracle's
-  build failed after 835 s. Compile the oracle's test sources for header entries, and have
-  the 10-minute refusal print the exact command to rerun with `--yes`.
+- [x] **A44.** The compile pass compiles a header mutant through every unit of the
+  entry's test that includes the header (ninja's recorded dependencies), four at a time,
+  besides the first unit as before, so a mutant only one test source's template
+  instantiation reaches is `[INVALID]` in seconds; the 10-minute refusal prints `mutate:
+  run it with: tools/mutate.py ... --yes`. Tests: `test_mutate_compile.py` ("a header is
+  compiled through every unit of the test that includes it"), `test_mutate_cli.py`'s
+  refusal case; spec `tools/tests/mutate_mutations.json`. (The Linux lead, 2026-12-24.)
+  - [ ] The units come from ninja's dependencies: before a test's first build there are
+    none, and only the first unit (a direct `#include`) is compiled.
 - [ ] **A45.** `mutate.py --oracles-only`: only the entries whose oracle scripts changed
   (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
   changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell
   a lost kill from one never made. (12g hwnet, 2026-12-24.)
+- [ ] **A46.** `mutate.py --since main` selects by the `TEST_CASE`s whose source changed,
+  not by any changed file of the test: one changed helper in dhcp's tests selected all 69
+  entries (15 to 37 min), when 4 reached the change. (12g udpsrc, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -597,6 +608,11 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
+  failure, so the summary alone lists every failure: a worker read the last lines of a
+  dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
+  2026-12-24.)
+
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a
   survivor and one that hung, and no selection showed that they had not run since they
@@ -615,6 +631,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
+  (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
+  2026-12-24.)
 - [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
@@ -1573,7 +1592,8 @@ Done:
   told apart from a real change. Keep `decisions.py check` as the coverage check. (From
   the 13j E1 self-review, 2026-12-13; also M5 contract verdict, 2026-12-20: adding 0119
   normalized 23 records, and the unrelated sorting had to be reverted; the Windows PC's
-  13g and 13i self-reviews, 2026-12-22.)
+  13g and 13i self-reviews, 2026-12-22; 12m setup-again, 2026-12-24: 40 records reverted
+  by hand. Until it is done, `--write` without a number refuses.)
 - [ ] **F3.** A decision record that retires a concept lists the retired phrases on a
   `Retires:` line, and `tools/decisions.py check` fails on a new hit outside history
   (`plan/history.md`, `plan/done/`, `plan/reviews/`, `plan/self-reviews/`, CHANGELOGs);
@@ -1691,6 +1711,12 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G68.** `usage.py examples NAME`: formats a component's examples, builds them on both
+  compilers and the board preset, writes their outputs, and prints a line for each and what
+  changed. (From the 12m setup-again self-review, 2026-12-24.)
+- [ ] **G67.** `usage.py status` names the passages of a guide about functions that the
+  branch changed since main, so that prose about a mended function is read again. (From the
+  12l net-low self-review, 2026-12-24.)
 - [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
   its 12m item too. The item keeps the link, the target example, what holds and the defects
   as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions
@@ -2344,6 +2370,8 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
+  it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
   The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
   outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF

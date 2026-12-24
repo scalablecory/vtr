@@ -20,7 +20,8 @@ endforeach()
 set(tcp_test_sources
   tests/tcp_test_basics.cpp tests/tcp_test_options.cpp tests/tcp_test_sack_rack.cpp
   tests/tcp_test_congestion.cpp tests/tcp_test_acks_timers.cpp tests/tcp_test_pacing.cpp
-  tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp tests/tcp_test_reordering.cpp)
+  tests/tcp_test_rfc9293.cpp tests/tcp_test_peers.cpp tests/tcp_test_reordering.cpp
+  tests/tcp_test_ending.cpp)
 vtr_test(NAME tcp_test SOURCES ${tcp_test_sources} DEPS tcp)
 vtr_test(NAME tcp_orphan_test SOURCES tests/tcp_orphan_test.cpp DEPS tcp)
 # The same cases against other builds: the library's source compiled into the test with
@@ -62,4 +63,10 @@ foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_EC
   endif()
 endforeach()
 vtr_benchmark(NAME tcp_bench SOURCES benchmarks/tcp_bench.cpp DEPS tcp)
-vtr_example(NAME tcp_example SOURCES examples/tcp_example.cpp DEPS tcp RUN FOOTPRINT tcp)
+# The usage guide's programs (USAGE.md), their output checked.
+vtr_example(NAME tcp_loss SOURCES examples/tcp_loss.cpp examples/tcp_line.hpp DEPS tcp
+  FOOTPRINT tcp OUTPUT examples/tcp_loss.out)
+vtr_example(NAME tcp_trouble SOURCES examples/tcp_trouble.cpp examples/tcp_line.hpp DEPS tcp
+  OUTPUT examples/tcp_trouble.out)
+vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp examples/tcp_page.hpp DEPS tcp ip
+  OUTPUT examples/tcp_page.out)

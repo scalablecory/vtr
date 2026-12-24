@@ -95,7 +95,9 @@ i2c::result<void> i2c_controller<B, Clock, Lines, Depth, Devices>::start() noexc
     return std::unexpected(i2c::error::invalid_argument);
   if (rd(comp_type) != comp_type_value)
     return std::unexpected(i2c::error::fault);
-  const i2c_fifo_depths d = decode_comp_param_1(rd(comp_param_1));
+  const std::uint32_t param = rd(comp_param_1);
+  const i2c_fifo_depths d =
+      param != 0 ? decode_comp_param_1(param) : i2c_fifo_depths{cfg_.fifo_depth, cfg_.fifo_depth};
   if (d.tx == 0)
     return std::unexpected(i2c::error::fault);
   wr(intr_mask, 0);

@@ -117,7 +117,7 @@ TEST_CASE("tcp: on an interface MTU under 576 no segment exceeds it (RFC 9293 3.
   syn.sequence = tcp::seq{100};
   syn.flags = tcp::flag::syn;
   syn.window = 65535; // no MSS option
-  c.open_passive(syn, tcp::seq{5000}, instant{});
+  c.open_passive(syn, tcp::seq{5000}, instant{}, 0);
   CHECK_EQ(c.peer_mss(), 260);
   c.set_path_mtu(300);
   CHECK_EQ(c.peer_mss(), 260);
@@ -561,7 +561,7 @@ TEST_CASE("tcp: lent send buffers are sent in order, retransmitted, released on 
 TEST_CASE("tcp: a segment the host did not send is produced again, not left to the RTO") {
   harness h;
   // SYN.
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   auto syn = h.c[0].next_output(h.now);
   REQUIRE(syn.has_value());
   h.c[0].not_sent(*syn);

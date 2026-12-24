@@ -42,6 +42,9 @@ are written); other mutation runs were not recorded.
   `kernel_uart_bulk_{raspi3b,raspi4b,virt}_qemu` (a 600-byte burst from the host fills
   the receive ring unread, then 2000 bytes go out by the transmit interrupt and the burst
   is read).
+- `kernel_level_spi_virt_qemu` (`demo/level_spi_demo.cpp`): four alarms of virt's PL031, a
+  level-sensitive SPI that the handler masks, each taken by a task that only waits on
+  `aarch64::interrupt_source`; `kernel_bcm_raspi3b_qemu` shows the same of the Pi's controller.
 - The Cadence GEM on xlnx-zcu102: `kernel_gem_zcu102_qemu` (`demo/gem_demo.cpp`: the
   packet contract with the PHY in loopback, frames by interrupt on GIC SPI 57, 67 frames
   around rings of 32, a frame over the MTU refused and a receive after `shutdown()`

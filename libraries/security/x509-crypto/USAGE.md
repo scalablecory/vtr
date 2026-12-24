@@ -1,4 +1,4 @@
-# x509-crypto: was this certificate really signed, and this bill?
+# x509-crypto: tell who signed a certificate, or a bill
 
 A certificate says "I am www.example.com". A signature under it says who believes that.
 [`x509`](../x509/USAGE.md) reads certificates and finds the way from a server to somebody

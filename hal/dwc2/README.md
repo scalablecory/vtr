@@ -134,6 +134,7 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
   packets a hub is told to drop.
 - `dwc2_next_port_test` (the same presets): an enumeration behind a hub that ends early in
   every way, then the next port's.
+- `dwc2_root_watch_test` (the same presets), 2 cases: `usb::root_watcher` on the root port.
 - `dwc2_storage_test` (the same presets), 8 cases: a USB stick (`usb::msc::disk`): the block
   contract, requests of more than one channel program, a stick pulled out, a lost status;
   and reads into shared and whole cache lines without coherence.

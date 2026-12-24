@@ -93,7 +93,7 @@
   "filter": "log-windows panic: a console that moves too long gets the message without the rest",
   "why": "the log goes on writing in place of the panic's message"},
  {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_panic_test",
-  "from": "  if (current.compare_exchange_strong(mine, nullptr) && panics.load() != 0)", "to": "  if (mine == nullptr && panics.load() != 0)",
+  "from": "  current.store(nullptr);", "to": "  (void)0;",
   "filter": "log-windows panic: after the output's end a panic prints as before",
   "why": "a panic asks an output that is gone"},
  {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_console_test",
@@ -115,5 +115,17 @@
  {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_panic_test",
   "from": "  if (output->make_way()) {", "to": "  if (output->make_way())\n    return true;\n  if (false) {",
   "filter": "log-windows panic: it needs no memory from the heap",
-  "why": "the C runtime's print waits for the heap's lock"}
+  "why": "the C runtime's print waits for the heap's lock"},
+ {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_test",
+  "from": "    if (taken.exchange(true))", "to": "    if (taken.exchange(true) && false)",
+  "filter": "log-windows: a second output is refused until the first has ended",
+  "why": "a second output is taken, and the first's end turns its colours into text"},
+ {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_test",
+  "from": "    if (!kept)\n", "to": "    if (!kept && false)\n",
+  "filter": "log-windows: a second output is refused until the first has ended",
+  "why": "after an output that could not be made, none can"},
+ {"file": "hal/windows/log-windows/src/windows.cpp", "preset": "windows-clang", "test": "log_windows_test",
+  "from": "  on->release();\n  taken.store(false);", "to": "  on->release();",
+  "filter": "log-windows: a second output is refused until the first has ended",
+  "why": "the end of an output does not make room for the next"}
 ]

@@ -40,7 +40,7 @@ TEST_CASE("tcp: ECN is on only for an ECN-setup SYN answered by an ECN-setup SYN
   }
   // A SYN-ACK with both ECE and CWR is no ECN-setup SYN-ACK.
   harness h(ecn_config(ecn_request), ecn_config(ecn_accept));
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   auto syn = h.c[0].next_output(h.now);
   REQUIRE(syn.has_value());
   tcp::segment synack;
@@ -58,7 +58,7 @@ TEST_CASE("tcp: ECN is on only for an ECN-setup SYN answered by an ECN-setup SYN
 TEST_CASE("tcp: an ECN-setup SYN that timed out goes again without ECE and CWR "
           "(RFC 3168 6.1.1.1)") {
   harness h(ecn_config(ecn_request), ecn_config(ecn_accept));
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   auto first = h.c[0].next_output(h.now);
   REQUIRE(first.has_value());
   CHECK_EQ(ecn_flags(first->seg), ece_cwr);
@@ -196,11 +196,11 @@ TEST_CASE("tcp: an ECE on the first ACK after the mark halves the congestion win
 
 TEST_CASE("tcp: a SYN with ECE but not CWR is no ECN-setup SYN (RFC 3168 6.1.1)") {
   harness h(ecn_config(ecn_request), ecn_config(ecn_accept));
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   auto syn = h.c[0].next_output(h.now);
   REQUIRE(syn.has_value());
   syn->seg.flags = static_cast<std::uint8_t>(syn->seg.flags & ~tcp::flag::cwr);
-  h.c[1].open_passive(syn->seg, {5000}, h.now);
+  h.c[1].open_passive(syn->seg, {5000}, h.now, 0);
   CHECK(!h.c[1].ecn_on());
   auto synack = h.c[1].next_output(h.now);
   REQUIRE(synack.has_value());
@@ -235,7 +235,7 @@ TEST_CASE("tcp: congestion window rules of RFC 5681") {
   }
   {
     harness h; // a lost SYN leaves an initial window of one segment (3.1)
-    h.c[0].open_active({1000}, h.now);
+    h.c[0].open_active({1000}, h.now, 0);
     h.flush(0);
     h.w.q.clear();
     h.now = h.c[0].next_deadline();
@@ -246,7 +246,7 @@ TEST_CASE("tcp: congestion window rules of RFC 5681") {
     h.now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     REQUIRE(syn.has_value());
-    h.c[1].open_passive(*syn, {5000}, h.now);
+    h.c[1].open_passive(*syn, {5000}, h.now, 0);
     REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
     CHECK_EQ(h.c[0].cwnd(), 1000u);
   }

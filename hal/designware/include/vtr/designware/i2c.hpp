@@ -79,11 +79,15 @@ struct i2c_config {
   time::duration enable_bound = time::milliseconds(1);   // IC_EN following IC_ENABLE
   time::duration slack = time::milliseconds(2);          // added to each transaction's bound
   bool interrupts = false; // IC_INTR_MASK set: the block's interrupt wakes poll()
-  // Refuses no clock, a rate of 0 or past fast-mode plus, and a bound that is not positive.
+  // The entries of each FIFO, for a block whose IC_COMP_PARAM_1 is not implemented and reads
+  // 0 (RP2040 and RP2350: 16). A block that tells its depths is believed instead.
+  std::uint32_t fifo_depth = 0;
+  // Refuses no clock, a rate of 0 or past fast-mode plus, a bound that is not positive, and a
+  // FIFO of one entry or more than 256 (0: the block has to tell).
   [[nodiscard]] constexpr bool valid() const noexcept {
     return clock_hz != 0 && max_hz != 0 && max_hz <= 1'000'000 &&
            stretch_bound > time::duration::zero() && enable_bound > time::duration::zero() &&
-           slack >= time::duration::zero();
+           slack >= time::duration::zero() && fifo_depth != 1 && fifo_depth <= 256;
   }
 };
 
@@ -236,15 +240,15 @@ public:
   i2c_controller(const i2c_controller&) = delete;
   i2c_controller& operator=(const i2c_controller&) = delete;
 
-  // Checks the block, masks its interrupts and disables it (the first transaction waits for
-  // IC_EN to clear): invalid_argument for a config valid() refuses; fault when IC_COMP_TYPE
-  // is not DW_apb_i2c's (all ones: the link is down) or IC_COMP_PARAM_1 gives no FIFO
-  // depths. attach() and transfers refuse (fault) until it succeeds. It may be called again:
-  // in_use, with nothing touched, while a transfer is queued or running; otherwise bound
-  // devices stay bound, and work again once it succeeds.
+  // Checks the block, masks its interrupts and disables it (the first transaction waits for IC_EN
+  // to clear): invalid_argument for a config valid() refuses; fault when IC_COMP_TYPE is not
+  // DW_apb_i2c's (all ones: the link is down), or IC_COMP_PARAM_1 gives no FIFO depths and, where
+  // it reads 0, `fifo_depth` gives none either. attach() and transfers refuse (fault) until it
+  // succeeds. It may be called again: in_use, with nothing touched, while a transfer is queued or
+  // running; otherwise bound devices stay bound, and work again once it succeeds.
   [[nodiscard]] i2c::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return tx_depth_ != 0; }
-  // The FIFO depths IC_COMP_PARAM_1 gave at start().
+  // The FIFO depths in use since start(): the block's, or the config's.
   [[nodiscard]] i2c_fifo_depths fifo_depths() const noexcept { return {tx_depth_, rx_depth_}; }
 
   // Binds an address: invalid_argument for a malformed one; unsupported for a 10-bit one or

@@ -24,29 +24,7 @@ namespace {
 
 constexpr auto no_error = static_cast<error>(0xff);
 
-// The recovery lines over the model: open drain, a pulse is SCL released after a pull.
-struct model_lines {
-  i2c_model* model = nullptr;
-  bool taken = false, scl_pulled = false, sda_pulled = false;
-  unsigned takes = 0;
-  void to_gpio() noexcept {
-    taken = true;
-    ++takes;
-  }
-  void to_i2c() noexcept { taken = false; }
-  void pull_scl(bool on) noexcept {
-    if (scl_pulled && !on)
-      model->scl_pulse();
-    scl_pulled = on;
-  }
-  void pull_sda(bool on) noexcept {
-    if (sda_pulled && !on && !scl_pulled)
-      model->external_stop();
-    sda_pulled = on;
-  }
-  [[nodiscard]] bool scl() noexcept { return !scl_pulled && !model->scl_low(); }
-  [[nodiscard]] bool sda() noexcept { return !sda_pulled && !model->sda_low(); }
-};
+using model_lines = i2c_model::lines;
 static_assert(designware::i2c_lines<model_lines>);
 
 using model_bus = i2c_model::bus;
@@ -257,6 +235,41 @@ TEST_CASE("designware i2c: start checks the block; attach waits for it") {
   CHECK_EQ(model.intr_mask, 0u);
   CHECK(!model.enabled());
   CHECK(clean(model));
+}
+
+TEST_CASE("designware i2c: a block that does not tell its FIFO depth runs with the config's") {
+  i2c_model silent(i2c_model::options{.depth = 16, .tells_depth = false});
+  counting_target memory;
+  silent.connect(0x50, memory);
+  ctl_t unknown(model_bus(silent), silent.clock, board, model_lines{&silent});
+  CHECK_EQ(unknown.start().error_or(no_error), error::fault);
+
+  designware::i2c_config told = board;
+  told.fifo_depth = 16;
+  ctl_t ctl(model_bus(silent), silent.clock, told, model_lines{&silent});
+  REQUIRE(ctl.start().has_value());
+  CHECK_EQ(ctl.fifo_depths().tx, 16u);
+  CHECK_EQ(ctl.fifo_depths().rx, 16u);
+  auto device = ctl.attach({address::seven(0x50), 400'000});
+  REQUIRE(device.has_value());
+  fixed_buffer_pool<128, 1> pool;
+  lease buf = pool.try_acquire();
+  (void)buf.append(101);
+  i2c::completion done;
+  REQUIRE(drive(ctl, silent, send(*device, std::move(buf), message::write_read(1, 100), done)));
+  CHECK(done.status.has_value());
+  CHECK_EQ(done.transferred, 101u);
+  CHECK_EQ(silent.max_tx_level, 16u); // a full FIFO, and none written past it
+  CHECK(clean(silent));
+
+  i2c_model telling; // 32 entries, and says so
+  ctl_t believes(model_bus(telling), telling.clock, told, model_lines{&telling});
+  REQUIRE(believes.start().has_value());
+  CHECK_EQ(believes.fifo_depths().tx, 32u);
+  told.fifo_depth = 1;
+  CHECK(!told.valid());
+  told.fifo_depth = 257;
+  CHECK(!told.valid());
 }
 
 TEST_CASE("designware i2c: start during a transfer is refused and the transfer completes") {

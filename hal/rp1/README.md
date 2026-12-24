@@ -476,9 +476,10 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   the GPIO model's wire); a GPIO select's pin; 3.6.1's counts and the slave refusals; a
   dropped link. Every case ends with nothing unmodelled reached.
 - `rp1_i2s_test`: decision 0088's I²S contract over designware's DW_apb_i2s model as I2S0,
-  polled and by MSI; clk_i2s unknown refused and a new rate taken at the next open; another
-  block refused; I2S1 in the target role without and with the far end's clock; Table 4's
-  pins; a dropped link. Every case ends with nothing unmodelled reached.
+  polled and by MSI; clk_i2s unknown refused, also at a restart, which leaves an open port
+  at work, and a new rate taken at the next open; another block refused; I2S1 in the
+  target role without and with the far end's clock; Table 4's pins; a dropped link. Every
+  case ends with nothing unmodelled reached.
 - `rp1_dma_test` (6 cases): designware's DW_axi_dmac model as the DMA block, reaching the
   SRAM and SPI0 by system address; a copy within the SRAM polled and by MSI; SPI0 over DMA
   carrying 200 bytes on a native select in one select, polled and by MSI; the DREQ table;

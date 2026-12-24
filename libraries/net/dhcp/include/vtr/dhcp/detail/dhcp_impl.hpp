@@ -463,7 +463,7 @@ vtr::task<bool> client<Socket, Timers, Host, Store, Frames>::send(const request_
     co_return false;
   }
   l.commit(static_cast<std::uint32_t>(n));
-  if constexpr (unspecified_source<Host, Socket>) {
+  if constexpr (unspecified_source<Socket>) {
     // One await of either send, so the frame holds one awaiter.
     const bool unspecified = f.ciaddr.is_any(); // not from the address the host holds
     auto r = co_await detail::send_operation(*sock_, l, to, unspecified);

@@ -20,6 +20,43 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
+  `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
+  opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for
+  programs that never wait. Code of yours for the kernel platform takes
+  `platform::interrupt_source&` where it took `exec::interrupt_source&`; `bind_irq`,
+  `pci_bind_intx`, `plic::setup` and `route_device_lines` take the source, and
+  `aarch64::bind_spi` lost its bool (`bind_level_spi`). x86-64, UEFI and Hyper-V code stays
+  as it is; `hello_web` and `hello_minimal` are +0 bytes.
+- **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
+  `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
+  linux-clang.
+- **`json`'s reader refuses a number that the end of the text may have cut,** inside an array
+  or object (`unexpected_end`). `hello_web` +54 bytes.
+- **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner
+  gave both to the PC's lead on 2026-12-24 (`plan/claims.md`). (j6), hello-web's own theme,
+  stays yours and is the library's first user: write under the claim what it needs that
+  (j6a) does not list.
+- **`net-low-defects`: `tcp`, `ethernet`, `ip` and `phy` mended** (12m batch 4). For
+  `netstack`, which is yours:
+  - `subnet_broadcast()` is 255.255.255.255 on a /31 and /32, so your four comparisons no
+    longer take the peer for it. No `netstack` test is on a /31 yet.
+  - `neighbor_cache` gives an expired MAC while it is asked again (4 s), never evicts an
+    entry that is being resolved, and starts at most half of its entries: a frame to an
+    address that it refuses is dropped at once. Your comments at `drop_orphaned_pending`
+    still speak of evicted resolutions.
+  - `tcp`'s keep-alive and window probes are counted only when they go out, `abort` sends
+    one reset and leaves no timer, and `ts_offset` has no default (you pass it already).
+  - Still yours to mend: the IPv4 reassembly frees the slot when pieces overlap, so a later
+    piece starts a new one, which the IPv6 half no longer does (RFC 5722).
+  - `examples/web-app/gem_link.hpp`: a PHY that lost its power keeps its last link while it
+    is `absent`, and is not started again when it is back (read, not run).
+- **Three suggestions for the rules, from two self-reviews of today.** `protocols.md` and
+  `drivers.md`: a statement about a specification or a chip is written with the document
+  open and names its section; what it does not say is marked as our reading. `protocols.md`: for
+  a bounded table that peers can fill, write down who is evicted when strangers fill it,
+  before the code, and test that. `tests.md`: to show that nothing survives an event, make
+  the event happen after every step of a scenario, not in chosen states.
 - **`http` and `web`: statuses without words of their own.** Found while writing
   `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
   of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and

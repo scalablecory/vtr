@@ -47,7 +47,8 @@ generic timer, PSCI) is already firmware-neutral.
   (decision 0025), tested against `regs::sim_space` register models on the host.
 - On the BCM2836 path the platform installs its own IRQ handler in
   `machine_description::irq`; a device line is masked when it fires and unmasked by
-  `rearm_irq` after its driver acknowledges the device (level-triggered lines).
+  `rearm_irq` after its driver acknowledges the device (level-triggered lines). Since
+  decision 0237 the driver's next wait on the line does that.
 - The entropy source is FEAT_RNG when the CPU has it, else the BCM2835 RNG through
   `random::hardware_source` (the A53 and A72 have no FEAT_RNG).
 - `finish` exits by semihosting, then PSCI SYSTEM_OFF, then the PM block's halt

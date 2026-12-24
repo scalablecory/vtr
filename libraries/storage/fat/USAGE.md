@@ -366,9 +366,8 @@ the volume: 520 bytes, and 4096 for its sectors
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
-- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here. An
-  optimizing Clang 20 makes one frame of a call and all that it calls, and
-  [needs](examples/fat_cost.clang.out) up to 38 KB, for a repair 43. Reading, writing and
+- **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here, and with
+  an optimizing Clang 20 [up to 15 KB](examples/fat_cost.clang.out). Reading, writing and
   syncing take much less. On a small controller, open your files at the start.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
