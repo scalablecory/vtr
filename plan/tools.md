@@ -607,6 +607,10 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
+  built, with their presets. `--only release,lint` passed for an example that no hosted
+  compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
+  2026-12-24.)
 - [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
   `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
   "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
