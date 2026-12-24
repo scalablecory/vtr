@@ -207,6 +207,9 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
   `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
   has none for a second `run`.
+- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+  once after every failure. At the limit of open files `accept` answers `no_descriptors`
+  each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
   - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
   - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
