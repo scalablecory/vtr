@@ -279,7 +279,7 @@ on, and the first connection wins. Each attempt gets 5 seconds, `connect_config`
 that.
 
 A peer can also accept and then disappoint, so `show_banner` says why there is no whole
-line. A read ends without a status when the time is up and when the connection breaks:
+line. `got.status` holds an error both when the time is up and when the connection breaks;
 `stop` tells the two apart.
 
 A resolver that was given `streams` also asks again over TCP when an answer does not fit

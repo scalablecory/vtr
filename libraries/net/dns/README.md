@@ -233,7 +233,7 @@ First Address Family Count other than one.
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (24
+their types. `dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (25
 cases) over dual-stack streams, with the races over timed lookups and simulated
 connections; `dns_happy_eyeballs_test` (15 cases) checks the decisions alone,
 `dns_connect_trace_test` (2 cases) what a child's exception records,
