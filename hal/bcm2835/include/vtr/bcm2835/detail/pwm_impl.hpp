@@ -90,6 +90,8 @@ time::instant pwm_block<B, Clock>::next_due() const noexcept {
   time::instant due = write_.active || !ctl_known_ ? next_write_ : time::instant::max();
   for (std::uint32_t index = 0; index < pwm_channels; ++index) {
     const channel_state& state = channels_[index];
+    if (state.slot.due())
+      return clock_->now();
     const time::instant at = state.waiting ? state.boundary : next_write_;
     if ((state.waiting || wants(index)) && at < due)
       due = at;

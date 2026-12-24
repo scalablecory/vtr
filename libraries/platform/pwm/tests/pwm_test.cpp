@@ -305,6 +305,72 @@ TEST_CASE("pwm: update slot: a boundary before the restore wins over the cancel"
   CHECK(slot.current() == khz10);
 }
 
+TEST_CASE("pwm: update slot: service() is due for what no boundary decides, and only then") {
+  pwm::update_slot slot{khz1};
+  pwm::result<waveform> first = khz1, second = khz1, third = khz1;
+  io::cancel_source stop_first, stop_third;
+  done_hook h1, h2, h3;
+  CHECK(!slot.due());
+  start_detached(apply_slot(slot, khz10, stop_first.token(), first), &h1);
+  CHECK(!slot.due()); // to be loaded: dirty() says so
+  slot.written();
+  CHECK(!slot.due()); // only the boundary decides it
+  start_detached(apply_slot(slot, khz1, {}, second), &h2);
+  CHECK(!slot.due());
+  start_detached(apply_slot(slot, khz10, stop_third.token(), third), &h3);
+  CHECK(slot.due()); // the second is replaced, and never was in the hardware
+  while (slot.service()) {
+  }
+  CHECK(h2.done && !h1.done && !h3.done);
+  CHECK_EQ(second.error(), error::superseded);
+  CHECK(!slot.due());
+  stop_third.request_cancel();
+  CHECK(slot.due()); // nor was the third
+  while (slot.service()) {
+  }
+  CHECK(h3.done && !h1.done);
+  CHECK_EQ(third.error(), error::canceled);
+  CHECK(!slot.due());
+  stop_first.request_cancel();
+  CHECK(!slot.due()); // held by the hardware, and the restore is asked for already
+  slot.boundary();
+  CHECK(slot.due());
+  CHECK(slot.service());
+  CHECK(h1.done && !slot.due());
+  // A cancel of the apply that is held and wanted: the restore is to be asked for, once.
+  io::cancel_source stop;
+  done_hook h4;
+  start_detached(apply_slot(slot, khz1, stop.token(), first), &h4);
+  slot.written();
+  stop.request_cancel();
+  CHECK(slot.due());
+  CHECK(!slot.service());
+  CHECK(slot.dirty() && !slot.due());
+  slot.fail(error::fault);
+  CHECK(slot.due());
+  CHECK(slot.service());
+  CHECK_EQ(first.error(), error::fault);
+}
+
+TEST_CASE("pwm: a cancel of a loaded apply is due at once, long before the boundary") {
+  fixture f;
+  auto ch = f.c.attach(0);
+  REQUIRE(ch.has_value());
+  pwm::result<waveform> got{std::unexpected(error::fault)};
+  done_hook h1, h2;
+  start(f, *ch, khz1, got, h1);
+  REQUIRE(h1.done);
+  io::cancel_source stop;
+  start(f, *ch, khz10, got, h2, stop.token());
+  CHECK(f.c.next_due() > f.c.now());
+  stop.request_cancel();
+  CHECK(f.c.next_due() <= f.c.now());
+  while (f.c.poll()) {
+  }
+  CHECK(h2.done); // the restore was loaded in the same poll
+  CHECK_EQ(got.error(), error::canceled);
+}
+
 TEST_CASE("pwm: a load error fails the apply and leaves the old waveform in effect") {
   fixture f;
   auto ch = f.c.attach(0);

@@ -131,7 +131,10 @@ bool sdhost<B>::poll() noexcept {
       return true;
   }
   if (cur_ == nullptr) {
-    const std::uint32_t events = read(sdhost_regs::hsts) & sdhost_regs::sts_events;
+    // Not DATA: it is a state of the FIFO, not an event (Linux's bcm2835-sdhost.c: "There is
+    // no true data interrupt status bit"), so it may stay set after the write.
+    const std::uint32_t events =
+        read(sdhost_regs::hsts) & sdhost_regs::sts_events & ~sdhost_regs::sts_data;
     if (events != 0) {
       write(sdhost_regs::hsts, events);
       ++stats_.stray_events;

@@ -67,6 +67,9 @@ public:
   std::vector<const char*> violations;
   // --- faults ------------------------------------------------------------------------------
   bool removed = false;
+  // With `removed`: a controller that reports no error for an empty slot, whose lines read
+  // low. Every response is 0, and so is every block read, with its CRC16 (0) right.
+  bool empty_reads_zero = false;
   bool never_powered_up = false;
   bool write_protected = false;
   std::set<std::uint8_t> no_answer; // commands that time out

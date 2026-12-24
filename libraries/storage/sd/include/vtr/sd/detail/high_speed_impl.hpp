@@ -157,7 +157,7 @@ task<io::result<bool>> high_speed_card<H, T>::raise(io::cancel_token stop) {
     q.block_size = block_bytes;
     const vtr::lease got = std::move(q.buffer);
     if (r)
-      r = card_.check_r1(q.response[0]);
+      r = card_.check_tran(q.response[0]);
     if (!r)
       co_return std::unexpected(r.error());
     if (got.size() != switch_status_bytes) { // a controller that lost data and said nothing

@@ -189,6 +189,36 @@ void nothing_in_the_slot(bool detected) {
   check_opened_anew(f);
 }
 
+// No card, and a controller that reports no error for that: every response and block is 0.
+template <class Fixture>
+void nothing_reported() {
+  enum class what : std::uint8_t { one_block, blocks, write, flush };
+  for (const what first : {what::one_block, what::blocks, what::write, what::flush}) {
+    Fixture f;
+    REQUIRE(f.up);
+    f.sc.removed = f.sc.empty_reads_zero = true;
+    io::result<void> r{};
+    if (first == what::flush)
+      r = flush(f);
+    else if (const auto c =
+                 first == what::write ? f.write(1, 1, 3) : f.read(1, first == what::blocks ? 4 : 1);
+             !c.status)
+      r = std::unexpected(c.status.error());
+    REQUIRE(!r);
+    // A written block needs a CRC status from the card: none came.
+    CHECK(r.error() == (first == what::write ? io::error::timed_out : io::error::io_failure));
+    CHECK(!f.card.exchanged()); // it may be back when it is looked for
+    const auto next = f.read(1);
+    REQUIRE(!next.status);
+    CHECK(next.status.error() == io::error::not_found);
+    check_ended(f);
+    CHECK(!f.init().has_value());
+    f.sc.removed = false;
+    f.sc.power_cycle();
+    check_opened_anew(f);
+  }
+}
+
 template <class Fixture>
 void canceled_while_identified_again() {
   Fixture f;
@@ -255,6 +285,22 @@ TEST_CASE("sd exchange: no card where it is looked for ends the use, also if it 
     nothing_in_the_slot<plain>(detected);
     nothing_in_the_slot<fast>(detected);
   }
+}
+
+TEST_CASE("sd exchange: an empty slot that answers with zeros and no error fails every request") {
+  nothing_reported<plain>();
+  nothing_reported<fast>();
+}
+
+TEST_CASE("sd exchange: a card taken out before the switch, with no error reported, fails init") {
+  fast f({}, false);
+  constexpr std::uint8_t bus_width_set = sd::cmd::set_bus_width + 100;
+  f.each_pass = [&] {
+    if (f.count(bus_width_set) == 1)
+      f.sc.removed = f.sc.empty_reads_zero = true;
+  };
+  CHECK(!f.init().has_value());
+  CHECK_EQ(f.count(sd::cmd::switch_func), 1u);
 }
 
 TEST_CASE("sd exchange: a request canceled while the card is identified leaves it to the next") {

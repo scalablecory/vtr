@@ -294,6 +294,10 @@ private:
   bool begin_read(time::instant now) noexcept;
   void drain_rx() noexcept;
   void take_words() noexcept;
+  // The whole frames a read holds, in bytes of the stream that is open now.
+  [[nodiscard]] std::uint32_t filled_bytes(const detail::pcm_payload& p) const noexcept {
+    return p.done / layout_.frame_words * i2s::frame_bytes(stream_);
+  }
   bool complete_rx(i2s::error why) noexcept;
 
   B bus_;

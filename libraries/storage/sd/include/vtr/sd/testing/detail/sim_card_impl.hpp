@@ -91,8 +91,10 @@ sim_card::command(const sd::command& c) { // sd::, as `command` names this funct
   reply r;
   const bool app = std::exchange(app_, false);
   log.push_back(static_cast<std::uint8_t>(app ? c.index + 100 : c.index));
-  if (removed || no_answer.contains(c.index))
+  if (removed || no_answer.contains(c.index)) {
+    r.answered = removed && empty_reads_zero;
     return r;
+  }
   if (c.index != cmd::go_idle_state) // which starts the bus over, at default speed
     check_bus();
   // A command that ends a data state (CMD12, CMD0) or that comes in one.
@@ -250,6 +252,10 @@ inline bool sim_card::spoils_block() noexcept {
 
 inline bool sim_card::read_block(std::span<std::byte> out, bool& crc) {
   crc = false;
+  if (removed && empty_reads_zero) {
+    std::ranges::fill(out, std::byte{});
+    return true;
+  }
   if (removed || state_ != card_state::data) {
     if (!removed)
       violations.push_back("a data block read with no read in progress");
