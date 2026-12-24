@@ -266,11 +266,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `loop.applied(now.request);` breaks 1: wanted
         `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
       - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock 22 to 53 times a simulated day; wanted
-        `gpsdo::discipline loop(about, times)`.
-      - "A healthy source is refused now and then" breaks 3: one to six times a simulated
-        day with the default `cusum_h` and a correct noise model; wanted once a month. Find
-        out whether the limit is too low or the model's innovations too wide.
+        steps, and without this the loop left lock up to three times a simulated day;
+        wanted `gpsdo::discipline loop(about, times)`.
+      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
+        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
+        to three times it; wanted a loop that estimates it from its innovations'
+        correlation, and reports it.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
         breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
       - "receiver time-jump detection from receiver messages" breaks 4: wanted

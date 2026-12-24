@@ -24,9 +24,9 @@
   "why": "the receiver's qErr correction is applied to the PPS"
  },
  {
-  "file": "platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/config.hpp",
-  "from": "d.monitor.cusum_h = 15.0;",
-  "to": "d.monitor.cusum_h = 4.0;",
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "double cusum_h = 15.0;",
+  "to": "double cusum_h = 4.0;",
   "test": "gpsdo_hat_twin_test",
   "filter": "locked, the phase",
   "why": "the step detector's CUSUM threshold is high enough not to false-alarm when locked"

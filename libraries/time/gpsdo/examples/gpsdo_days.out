@@ -1,11 +1,13 @@
 one good receiver            refused, times a day  worst error
-exact times, corrected             1 to   6      4.7 ns
-exact times, not corrected       237 to 280     41.9 ns
+exact times, corrected             0 to   0      0.4 ns
+exact times, not corrected         4 to  15     11.8 ns
 the same, allowing 4 ns            0 to   0      4.6 ns
-a 240 MHz timer                   22 to  53     12.9 ns
+a 240 MHz timer                    0 to   3      6.2 ns
 the same, allowing 2.1 ns          0 to   0      2.7 ns
+1 ns that comes and goes slowly   66 to  82     11.2 ns
+the same, allowing 3 ns            0 to   0      1.6 ns
 
 several receivers    a good one refused, a day  furthest off
-4, all good                    13 to  26      0.2 to 0.3 ns
-2, one off by 0.1 ns/s         14 to 556    108.1 to 5688.4 ns; named within a minute: 9 of 9, believed 60%
-4, one off by 0.1 ns/s         10 to  21      0.2 to 0.3 ns; named within a minute: 9 of 9, believed 40%
+4, all good                     0 to   0      0.1 to 0.2 ns
+2, one off by 0.1 ns/s          0 to   0      0.3 to 0.4 ns; named within a minute: 9 of 9, believed 46%
+4, one off by 0.1 ns/s          0 to   0      0.2 to 0.2 ns; named within a minute: 9 of 9, believed 46%

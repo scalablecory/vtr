@@ -47,8 +47,14 @@ here also serves phase 13's protocols.
         cannot see through (a `do_not_optimize` on its state) or drop them.
   - [ ] `servo_bench`'s EFC model learn + inverse reads 281.6 ns where the quiet run of
         2026-12-09 gave 127.2: find what changed.
-- [ ] gpsdo's default `cusum_h = 8` false-alarms about 9 times a day at 1 Hz; the
-      firmware uses 15. Change the library default.
+- [x] gpsdo's default `cusum_h` is 15, and the firmware and its simulated loop use it: a
+      good receiver is refused once in 190 simulated days, where 8 did it five times a day
+      (decision 0032's amendment has the measurements and the cost).
+  - [ ] A real receiver's errors are not independent, and then no threshold holds that
+        rate: 1 ns that lasts some 100 s gives 66 to 82 refusals a day unless
+        `bias_allowance` covers three times it. The firmware allows 50 ps, for the
+        converter only. Measure the receiver's correlated error on the bench (phase 15)
+        and set the allowance from it.
 - [ ] A `linux-fuzz` campaign for `hatproto`; only its seeds have run.
 - [x] The merged worktrees removed... (done: plan/done/phase-13e-gpsdo-hat.md)
 

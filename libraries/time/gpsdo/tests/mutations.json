@@ -161,6 +161,30 @@
  },
  {
   "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "double cusum_h = 15.0;",
+  "to": "double cusum_h = 12.0;",
+  "test": "gpsdo_test",
+  "filter": "at most once in 100 days",
+  "why": "the default threshold keeps a good source from being refused every few days"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "double cusum_h = 15.0;",
+  "to": "double cusum_h = 20.0;",
+  "test": "gpsdo_test",
+  "filter": "lasting shift of one standard deviation",
+  "why": "the default threshold still finds a small shift soon"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
+  "from": "const double b = c_.bias_allowance / fmath::sqrt(s);",
+  "to": "const double b = 0 * c_.bias_allowance / fmath::sqrt(s);",
+  "test": "gpsdo_test",
+  "filter": "allows three times it",
+  "why": "the allowance is taken from each innovation before the CUSUM"
+ },
+ {
+  "file": "libraries/time/gpsdo/include/vtr/gpsdo/monitor.hpp",
   "from": "config.recover <= max_recover;",
   "to": "config.recover <= max_recover + 1;",
   "test": "gpsdo_test",
