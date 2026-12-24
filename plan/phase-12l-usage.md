@@ -193,7 +193,12 @@ parts of the same area, each closed as a batch.
         `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
         with a 12m item. A fresh agent wrote a program from each guide: `color` and `ti`
         compiled and ran the first time; `wav` did not (the guide had not named the
-        encodings), and a second fresh agent's did after the guide was fixed.
+        encodings), and a second fresh agent's did after the guide was fixed. A driver's
+        guide, as `ti` has it (Claude's choice): the first program is a function over the
+        bus and the delay, as it runs on a board, beside a `main` that is a bench with the
+        register model on the simulated bus; the text says what replaces the bench. The
+        alternative, code for a board alone, shows no output that a test can check or a
+        reader without the board can see.
   - [ ] The pilots' intent review and fresh-session review (step 1), then the one revision
         of the template, the skill and the rubric's wording.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
