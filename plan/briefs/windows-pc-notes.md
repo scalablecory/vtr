@@ -227,6 +227,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside
     `check.py precheck`. (From `dns`.)
+  - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
+    `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
+    leaves out. (From `gate-windows`.)
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
     tool drops it; that joined words in CMake lines more than once.
   - The `measure` skill: before a comparison is reported, say what each side does to the
