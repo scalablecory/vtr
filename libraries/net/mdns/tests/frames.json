@@ -15,7 +15,7 @@
    "vtr::mdns::responder<>::goodbye": 576,
    "vtr::mdns::responder<>::handle": 1152,
    "vtr::mdns::responder<>::run": 1152,
-   "vtr::mdns::responder<>::send_deferred": 512,
+   "vtr::mdns::responder<>::send_deferred": 640,
    "vtr::mdns::responder<>::send_pending": 384
   }
  }

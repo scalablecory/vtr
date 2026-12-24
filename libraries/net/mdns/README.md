@@ -38,6 +38,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
   `responder_stats`, declared with their contracts.
 - `include/vtr/mdns/detail/responder_impl.hpp`: the bodies of `responder`'s setup,
   probing, announcing and record writing.
+- `include/vtr/mdns/detail/split_writer.hpp`: one message as several datagrams.
 - `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of
   a received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
 
@@ -121,9 +122,17 @@ addresses through `ipv6_options`: `net::interface_ipv6_addresses` and
 `MaxServices`, the fifth template parameter (0 by default, at most 8), makes room for that
 many instances, set with `set_services` before `run`. Zero compiles none of it.
 `set_services` returns false for too many, a missing field, control characters in a title,
-a malformed type (RFC 6335 5.1) or TXT data, and for a set whose largest message (every
-record, names at their longest) would not fit one buffer of the pool. `message_size` gives
-that message's size, so that a caller can tell this cause from the others.
+a malformed type (RFC 6335 5.1) or TXT data, and for a service whose own probe (its
+question and the records proposed for it, the name at its longest) would not fit into
+`message_room()`: one packet of `config::mtu` (1500 bytes) or one buffer of the pool, the
+smaller of the two. `message_size` gives the size of the largest such probe, so that a
+caller can tell this cause from the others.
+
+What a set needs beyond one packet goes out as several messages, never as fragments (RFC
+6762 17): probes name by name, announcements, answers and goodbyes record by record. An
+asker on another port than 5353 gets one message, with the TC bit when answers are missing
+from it (18.5). When one part cannot be sent, the whole probe or announcement is sent
+again.
 
 Each instance gets a shared PTR (TTL 4500), and unique SRV and TXT records (TTL 120 and
 4500), and each type one `_services._dns-sd._udp.local` PTR. The instance names are
@@ -141,7 +150,9 @@ No message, conflict or lost address ends `run`; `responder_stats` counts them. 
 has no buffer at its start (`no_buffer`); a message that did not go out is counted in
 `send_failures`, a failed receive in `receive_errors`, and each waits out its interval, so
 none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
-(`no_space`), without goodbyes. The constructor and `set_services` do not throw.
+(`no_space`), without goodbyes. So does a socket that refuses the TTL of 255, at the
+start, with what it throws, or with its code as an exception if it returns one. The
+constructor and `set_services` do not throw.
 
 ## Limits and frames
 
@@ -159,7 +170,7 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
   awaits takes turns in one block that lasts as long as `run` (decision 0040). At most 5
   frames are live at once (`mdns_test` "the responder's coroutine frames all come from its
   Frames allocator"). The largest in `examples/mdns_cost.cpp`, which counts the bytes, is
-  `handle`'s: 2368 with GCC 14 (debug), 1184 with Clang 20 (optimized).
+  `handle`'s: 2368 with GCC 14 (debug), 1232 with Clang 20 (optimized).
 
 ## Known hazards
 
@@ -168,9 +179,8 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
   answered at different unicast destinations, the merged answer goes by multicast.
 - **No goodbye without an address.** When the address is gone before `run` is stopped,
   others keep the name for up to its TTL (120 s). Stop the responder first.
-- **A full set of services can pass the MTU.** `message_size` bounds an answer by the
-  pool's buffer, not by the link: with 2048-byte buffers an answer of more than 1472 bytes
-  goes out in IP fragments, which RFC 6762 17 does not allow for several records.
+- **The MTU is the composition's word.** `config::mtu` is 1500 unless it is set. On a link
+  with a smaller one a larger message still goes out in IP fragments, or not at all.
 - **The group is the composition's.** The responder does not join 224.0.0.251 or ff02::fb.
   Without them it announces, and hears no query and no conflict.
 - **Whoever answers is believed.** mDNS has no authentication: a host on the link can
@@ -198,6 +208,8 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
   conflicts, tie-break, goodbyes and unicast sources.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
   renames of instances.
+- `mdns_split_test`: eight services that no packet holds, over both families, to a
+  neighbor that does not reassemble.
 - The examples run on the simulated network, each against its expected output.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
   and `dig` find the service and the name on the native stack and on io_uring sockets.

@@ -59,9 +59,6 @@ struct heard {
   std::vector<std::string> questions, answers, proposed, additional;
   std::vector<std::string> proposed_names;
   bool withdraws = false; // it holds a record with TTL 0
-  [[nodiscard]] std::size_t records() const {
-    return answers.size() + proposed.size() + additional.size();
-  }
 };
 
 task<void> listen(net::legacy::udp6_socket& socket, buffer_pool& pool, std::vector<heard>& out,
@@ -70,7 +67,9 @@ task<void> listen(net::legacy::udp6_socket& socket, buffer_pool& pool, std::vect
     auto got = co_await socket.receive_from(pool.try_acquire(), stop);
     if (!got.status)
       continue;
-    heard one{.size = got.buffer.size(), .v4 = got.status->source.address().is_v4_mapped()};
+    heard one;
+    one.size = got.buffer.size();
+    one.v4 = got.status->source.address().is_v4_mapped();
     dns::reader r(got.buffer.bytes());
     const auto h = r.read_header();
     REQUIRE(h.has_value());
@@ -100,21 +99,16 @@ task<void> listen(net::legacy::udp6_socket& socket, buffer_pool& pool, std::vect
   }
 }
 
-// The responder's socket: a legacy one whose sends fail while `failing` counts down.
+// The responder's socket: a legacy one of which one send fails, as it has nowhere to go.
 template <class Socket>
 struct faulty : Socket {
   int good = -1; // sends that go out before one fails; negative: none fails
   faulty() = default;
   explicit faulty(Socket&& s) : Socket(std::move(s)) {}
-  task<io::completion<std::size_t>> send_to(vtr::lease buffer, typename Socket::endpoint_type to,
-                                            io::cancel_token token = {}) {
-    if (good == 0) {
-      good = -1;
-      co_return {std::unexpected(io::error::io_failure), std::move(buffer)};
-    }
-    if (good > 0)
-      --good;
-    co_return co_await Socket::send_to(std::move(buffer), to, token);
+  auto send_to(vtr::lease buffer, typename Socket::endpoint_type to, io::cancel_token token = {}) {
+    if (good >= 0 && good-- == 0)
+      to = {};
+    return Socket::send_to(std::move(buffer), to, token);
   }
 };
 
@@ -127,13 +121,13 @@ struct crowd {
   // What a packet of 1500 bytes holds after the IP and UDP headers.
   static constexpr std::size_t payload = V6 ? 1500 - 40 - 8 : 1500 - 20 - 8;
 
-  explicit crowd(std::span<const mdns::service> list, std::size_t buffer = 2048,
+  explicit crowd(std::span<const mdns::service> list, std::uint32_t buffer = 2048,
                  std::uint16_t mtu = 1500)
       : buffers(buffer) {
-    for (stack_type* s : {&machine, &neighbour}) {
-      REQUIRE(s->join_group(mdns::group));
-      REQUIRE(s->join_group6(mdns::group6));
-    }
+    REQUIRE(machine.join_group(mdns::group));
+    REQUIRE(machine.join_group6(mdns::group6));
+    // The neighbour hears one family: its socket queues 8 datagrams, and both are told all.
+    REQUIRE(V6 ? neighbour.join_group6(mdns::group6) : neighbour.join_group(mdns::group));
     REQUIRE(net.run_until(
         [&] {
           return !machine.ipv6_link_local().is_any() && !neighbour.ipv6_link_local().is_any();
@@ -147,10 +141,11 @@ struct crowd {
       names.emplace(*socket, net.ex, buffers, &net::interface_address,
                     mdns::ipv6_options{.addresses = &net::interface_ipv6_addresses,
                                        .on_link = &net::interface_on_link6},
-                    &machine, how);
+                    static_cast<net::stack*>(&machine), how);
     } else {
       socket.emplace(std::move(*net::legacy::udp_bind(machine, mdns::port)));
-      names.emplace(*socket, net.ex, buffers, &net::interface_address, &machine, how);
+      names.emplace(*socket, net.ex, buffers, &net::interface_address,
+                    static_cast<net::stack*>(&machine), how);
     }
     fits = names->set_services(list);
     net.ex.spawn(listen(ear, ear_buffers, group, end.token()));
@@ -350,7 +345,7 @@ void check_conventional_asker() {
 
 // The longest TXT data that set_services() takes for one service.
 template <bool V6>
-std::size_t longest_remark(std::size_t buffer, std::uint16_t mtu) {
+std::size_t longest_remark(std::uint32_t buffer, std::uint16_t mtu) {
   std::size_t longest = 0;
   for (std::size_t strings = 1; strings <= 8; ++strings)
     for (std::size_t last = 1; last <= 256; ++last) {
@@ -361,7 +356,7 @@ std::size_t longest_remark(std::size_t buffer, std::uint16_t mtu) {
       const mdns::service one[] = {
           {"Long", "_http._tcp", 80, std::as_bytes(std::span(std::as_const(text)))}};
       static network net{1};
-      static stack_type& stack = net.add_host(1).net;
+      static net::stack& stack = net.add_host(1).net;
       typename crowd<V6>::socket_type socket;
       paged_buffer_pool<> buffers(buffer);
       const mdns::config how{.seed = random::key{1, 2}, .hostname = "box", .mtu = mtu};

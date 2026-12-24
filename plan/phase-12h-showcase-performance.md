@@ -1075,12 +1075,15 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     a goodbye goes only out of an address that the machine still has. A question from
     another port on the link stays unlimited: RFC 6762 6.7 wants an answer to each, and a
     neighbour can write to its victim without us.
-  - [ ] `mdns` sends a message larger than the MTU in IP fragments when a full set of
-    services needs it: `set_services` compares `message_size` with the pool's buffer (2048
-    in the guide) and not with 1472 bytes. RFC 6762 17 forbids that for more than one
-    record. To do: split an answer over several messages, or refuse the set.
-  - [ ] `mdns::responder`'s constructor is `noexcept` and calls the socket's `set_ttl`: a
-    socket whose `set_ttl` throws ends the program there.
+  - [x] `mdns` sends what passes one packet of `config::mtu` as several messages, and never
+    in IP fragments (RFC 6762 17): probes name by name, the rest record by record, over
+    both families (`mdns_split_test`). The other way, to refuse the set, would have kept a
+    machine from offering what a list of services can say in two packets. Refused is only
+    a service whose own probe passes a packet. Each part goes to everybody on the link.
+    - [ ] `config::mtu` is 1500 unless the composition says otherwise, and no web host
+      sets it. On a link with a smaller MTU a full message is still sent in fragments.
+  - [x] `mdns::responder` sets the TTL when `run` starts, and not in its `noexcept`
+    constructor. A socket that refuses it ends `run` by an exception (`mdns_rerun_test`).
   - [x] `mdns::responder::run` awaits its steps from the shared block of decision 0040
     under Clang too. Most frame bytes at once in `mdns_cost` (a name; a name and a
     service), and frames taken in 23 hours: Clang 20 optimized 3,752 and 4,568 to 2,440
