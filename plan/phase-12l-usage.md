@@ -755,14 +755,15 @@ parts of the same area, each closed as a batch.
         four sentences that were wrong or half true. All are put right. The loop was tried
         with an adapter that hangs, one taken away while it is asked, a host that keeps the
         memory, and a stop meanwhile.
-    - [ ] The guide's image has not written its diary on a real Hyper-V, nor has a VHDX file
-          that `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that
-          starts with `switched` at location 1. Without one it got past the host's time and
-          said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
-          `tools/hyperv/README.md`). The demo now asks the boot disk when there is no second
-          one, and `mkvhdx.py --first-bytes switched` marks that disk, so the runner's one
-          disk is enough for the diary. What remains is the boot, with a reset for the time
-          before, and a second disk made by `qemu-img`.
+    - [x] The guide's image writes its diary on a real Hyper-V. The demo asks the boot disk
+          when there is no second one, and `mkvhdx.py --first-bytes switched` marks that
+          disk. Its second start asked for the time again and waited 5 s in vain: Hyper-V
+          tells it once in 5 s, whoever asks (decision 0209, "Evidence"). The guide now keeps
+          the reading for the whole boot, and the simulated service is as sparing
+          (`hyperv_diary_test`). Ten boots of ten wrote it in 0.6 to 0.7 s, and two more told
+          the time before a reset (2026-12-24).
+    - [ ] A second disk at location 1, a VHDX file made by `qemu-img` as the guide says, has
+          not been tried on a real Hyper-V: the runner attaches one disk of ours.
     - [x] Found: the simulated host did not notice when a guest lends it memory that it
           still holds from an earlier device. It does (`hyperv_vmbus_host_test`), and the
           drivers' tests found nothing with it.

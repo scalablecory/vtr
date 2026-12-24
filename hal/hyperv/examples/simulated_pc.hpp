@@ -41,7 +41,8 @@ struct simulated_pc {
     std::array<hv::gpadl_slot, 4> shares;
     hv::vmbus bus(loop, host, interrupts, offers, shares);
     hv::storvsc disks(loop, bus, channels);
-    vm_devices vm{loop, bus, channels, disks, 0};
+    std::optional<hv::host_time> told;
+    vm_devices vm{loop, bus, channels, disks, 0, told};
     vtr::exec::run(loop, program(vm), clock, bus, channels, disks);
   }
 };
