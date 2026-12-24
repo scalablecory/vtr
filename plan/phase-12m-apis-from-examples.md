@@ -509,19 +509,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
         around.
 - [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
-      bookkeeping in it. Target example: examples/parse_target.cpp (new): the colors taken
-      out by a `run` that decides one thing and returns, fed from one buffer. `http`'s
-      request head is its only user and pays for each instruction: measure there first.
+      bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
+      a `run` that decides one thing and returns. `http`'s request head is its only user in
+      the tree and pays for each instruction: measure there first.
       - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
         decision, which `run_segments` calls again.
       - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
         says what is missing.
       - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
         compiler or the library keeps, so that only a wrong grammar is a wrong parser.
-      - `std::string left; // what cannot be decided yet: an ESC at the very end` breaks 4:
-        wanted `vtr::parse::feeder<uncolor>` with `feed(piece, print)`.
-      - Holds 3: one `run` serves a whole text, pieces and a stream. Holds 5: nothing is
-        worked around.
+      - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
+        breaks 2: wanted the kernel to say it, or the library to find it.
+      - Holds 3: one `run` serves a whole text, pieces and a stream.
+      - Holds 4: a list of buffers, a buffer that is used again, and a test of every cut.
+      - Holds 5: nothing is worked around.
 - [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
       built-in types. Target example: examples/wide_target.cpp (new): the factorial
       printed with `std::format`, and a number of 60 digits read from the command line.

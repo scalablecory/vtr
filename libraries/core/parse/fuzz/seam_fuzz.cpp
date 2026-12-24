@@ -3,7 +3,8 @@
 // number, a byte for the length of each buffer but the last (modulo 16, so short and empty
 // buffers are common), then the text, whose rest is the last buffer. Each buffer is a heap
 // copy of exactly its bytes. The text kept and the bytes left undecided must be those of the
-// rule over the whole text, with all buffers at once and with one more at each call.
+// rule over the whole text, with all buffers at once, with one more at each call, and through
+// a feeder that sees one buffer at a time.
 #include "code_kernel.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/parse/feeder.hpp>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   using namespace vtr::parse;
@@ -46,6 +48,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (run_segments(kernel, std::span(buffers).first(count), append, at) != status::need_more)
       __builtin_trap();
   if (kept != expected.text)
+    __builtin_trap();
+
+  std::string fed;
+  auto add = [&](std::span<const char> piece) { fed.append(piece.data(), piece.size()); };
+  feeder<testing::code_kernel, 4> one_at_a_time;
+  for (std::span<const char> piece : buffers)
+    if (one_at_a_time.feed(piece, add) != status::need_more)
+      __builtin_trap();
+  if (fed != expected.text || one_at_a_time.undecided() != expected.undecided)
     __builtin_trap();
   return 0;
 }

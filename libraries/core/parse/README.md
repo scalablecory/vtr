@@ -14,12 +14,14 @@ are their protocols' (`http`'s request head). [USAGE.md](USAGE.md) shows it in u
   `span_of`, and `find` over byte classes (SSE2 or NEON blocks over pointers).
 - The seam iterator, and `run_segments`, the wrapper that runs a kernel over a list of
   buffers: pointers in each, the seam iterator only for a decision across a seam.
+- `feeder`: a kernel fed one piece at a time, for a read buffer that is used again.
 - `testing::check_splits`: a kernel's result over every two-way (and three-way) split of
   an input, compared with the whole input's.
 - `testing::line_kernel`: a small kernel (CR LF lines) for tests, examples and benchmarks.
 
 API: `vtr/parse/kernel.hpp` (`status`, `find`), `vtr/parse/seam.hpp` (`seam_iterator`,
-`run_segments`), `vtr/parse/testing/check_splits.hpp`, `vtr/parse/testing/lines.hpp`.
+`run_segments`), `vtr/parse/feeder.hpp` (`feeder`), `vtr/parse/testing/check_splits.hpp`,
+`vtr/parse/testing/lines.hpp`.
 
 ```cpp
 const std::span<const char> buffers[] = {first, second}; // cut anywhere
@@ -29,8 +31,8 @@ vtr::parse::position at;
 const vtr::parse::status s = vtr::parse::run_segments(kernel, buffers, sink, at);
 ```
 
-Examples: `examples/uncolor.hpp`, a kernel that takes a terminal's color codes out of a
-text, run over three pieces (`examples/parse_first.cpp`), over reads into one buffer
+Examples: `examples/mail_text.hpp`, a kernel for the text of a mail as SMTP sends it, run
+over three pieces (`examples/parse_first.cpp`), over reads into one buffer
 (`examples/parse_stream.cpp`) and over every cut (`examples/parse_check.cpp`).
 
 Untrusted input: where a peer cuts its bytes, fuzzed by `parse_seam_fuzz`.
@@ -41,23 +43,28 @@ Footprint gate: `parse_footprint`.
   classes and `find`.
 - `include/vtr/parse/seam.hpp`: `seam_iterator`, its helpers, `position` and
   `run_segments`.
+- `include/vtr/parse/feeder.hpp`: `feeder`.
 - `include/vtr/parse/testing/check_splits.hpp`: `check_splits`.
 - `include/vtr/parse/testing/lines.hpp`: `line_kernel` and `line_counter`.
 
 ## Ownership, cancellation, allocation
 
 Nothing here holds a buffer or allocates (`check_splits`, a test helper, copies each part
-of its input to the heap). A kernel's sink gets views into the caller's buffers
+of its input to the heap). A `feeder` copies the undecided bytes, fewer than its
+`Lookahead`, into itself. A kernel's sink gets views into the caller's buffers
 (`span_of`), valid as long as those buffers are; a sink that keeps a token cut by a seam
-copies it (`http`'s request builder copies into the request's arena). Nothing suspends;
-there is nothing to cancel.
+copies it (`http`'s request builder copies into the request's arena). Through a `feeder` a
+view may lie in the feeder: valid until the sink returns. Nothing suspends; there is
+nothing to cancel.
 
 ### Errors
 
-Nothing throws (every call is `noexcept` but `run_segments`, which passes on what a
-kernel throws, and `check_splits`, which passes on `std::bad_alloc` and what its callable
-throws). A kernel that asks `span_of` for a span across a seam is broken, and panics. No
-lookahead leads there, however the input is cut, for a kernel that keeps the two rules of
+Nothing throws (every call is `noexcept` but `run_segments` and `feeder::feed`, which pass
+on what a kernel or its sink throws, and `check_splits`, which passes on `std::bad_alloc`
+and what its callable throws). After such a throw, as after a refusal, a `feeder` answers
+`failed` to every call. One whose kernel leaves its whole `Lookahead` undecided panics. A
+kernel that asks `span_of` for a span across a seam is broken, and panics. No lookahead
+leads there, however the input is cut, for a kernel that keeps the two rules of
 `kernel.hpp`: it checks `yield_now` before every decision, and hands over what a scan
 passed before it returns `need_more`. One that holds a token back until its end arrives
 breaks the second; `check_splits` finds it.
@@ -88,7 +95,11 @@ costs at most n - 1 short runs over the seam iterator at each seam. No coroutine
 - `parse_cuts_test` (6 cases): a kernel that looks four bytes ahead, at every two cuts,
   one byte in each buffer with empty ones between, buffers one at a time, and its seam
   runs.
-- `parse_seam_fuzz`: that kernel against its rule over the whole text, cut by the input.
+- `parse_feeder_test` (6 cases): messages in pieces of every size, one that ends inside
+  the bytes kept, every two cuts, refusals, a sink that throws, and the panic of a kernel
+  that leaves too much.
+- `parse_seam_fuzz`: that kernel against its rule over the whole text, cut by the input,
+  through `run_segments` and through a `feeder`.
 - `parse_first_runs`, `parse_stream_runs` and `parse_check_runs`: what the examples print.
 - The HTTP/1.1 request kernel's tests and fuzz target (`http_request_parser_fuzz`) are
   `http`'s.

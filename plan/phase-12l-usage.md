@@ -384,8 +384,12 @@ parts of the same area, each closed as a batch.
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
         agent's reader of `name=temperature` lines was right at once. Changed: what
         `to_double` accepts, and a limit for text from strangers.
-  - [x] `parse`: an informed demo. One parser over pieces, a reused read buffer and a test
-        of every cut; 60,000 colored lines through it equal the plain text. A fresh
+  - [x] `parse`: an informed demo. The text of a mail over pieces, from a reused read
+        buffer and in a test of every cut; 400,000 random mails in random pieces gave what
+        a plain parser over the whole text gives. A sceptical reader ran the class that it
+        first told people to copy: a second message in one read waited for the next, and
+        after a refusal it kept all that came. That class is now `feeder`, in the library.
+        A fresh
         agent's remover of C comments was right however it is cut, once it had
         `check_splits`' header, which the guide did not name. It would write a loop over
         the bytes instead, and the guide now says when that is better. Its doubts led to
