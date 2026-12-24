@@ -73,7 +73,8 @@ struct config {
   time::duration tiebreak_wait = time::seconds(1); // RFC 6762 8.2
   // Whether an address is on the local subnet, called with the address function's context.
   // Messages sent to us by unicast are processed only from on-link sources (RFC 6762 5.5,
-  // 11). Null where the composition cannot tell (kernel sockets): all are taken.
+  // 11), and only on-link sources are answered by unicast. Null where the composition cannot
+  // tell (kernel sockets): all sources count as on link.
   bool (*on_link)(void* ctx, io::ipv4_address a) noexcept = nullptr;
   // How often the address function is read while nothing else happens. Zero: never; the
   // composition then calls address_changed() whenever the address may have changed, and an
@@ -223,9 +224,14 @@ public:
       : responder(s, t, pool, addr, v6, ctx, c, obs, frames, 0) {}
 
   // The service instances to advertise, before run(). False (and none kept) if there are
-  // more than MaxServices, a field is missing, or a name does not fit (an instance label
-  // over 63 bytes, a name over 255).
+  // more than MaxServices, a field is missing, a name does not fit (an instance label over
+  // 63 bytes, a name over 255), message_size() is over the pool's buffer_size(), or run()
+  // runs.
   bool set_services(std::span<const service> list) noexcept
+    requires(with_services);
+  // The buffer that the largest message with these services needs: an answer holding every
+  // record, the names at their longest after renames, every IPv6 address.
+  [[nodiscard]] std::size_t message_size(std::span<const service> list) const noexcept
     requires(with_services);
   // Service `i`'s instance label now (after renames), or null.
   [[nodiscard]] const char* instance_name(std::size_t i) const noexcept
@@ -254,6 +260,15 @@ public:
       wake_->request_cancel();
   }
 
+  // Has the name until `stop`, then says goodbye for what it announced, if the host still has
+  // an address to say it from: end this run before the address goes. One run at a time.
+  // Run again after it has ended, it starts anew whatever the address: probes, announces and
+  // says goodbye; a name (and an instance name) taken after a conflict stays the one it
+  // tries. The counters go on. Returns at once for an invalid hostname and when no receive
+  // buffer is to be had (no_buffer).
+  //
+  // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
+  // the socket throws. No goodbye is said then; the responder may run again.
   vtr::task<void> run(io::cancel_token stop);
 
 private:
@@ -339,6 +354,9 @@ private:
   mask lost_types(const address_set& next) const noexcept;
   // Our own message: from port 5353 and one of our addresses.
   bool from_self(const endpoint& from) const noexcept;
+  // Whether an asker is on our network. Another gets no unicast answer: the group hears it,
+  // at the group's rate (11, last paragraph). A neighbour could otherwise name anybody as the
+  // asker and have us send them many times what it sends.
   bool on_link(const address_type& a) const noexcept;
   // The index of our IPv6 address with these 16 bytes, or -1.
   int find6(const void* rdata, std::size_t size) const noexcept;
@@ -352,6 +370,16 @@ private:
     if (changed)
       observer_.state_changed(s, label_);
   }
+  // Starts probing from the first probe; when to send it: `wait` from now.
+  time::instant probe_after(time::duration wait) noexcept {
+    set_state(state::probing);
+    step_ = 0;
+    return timers_->now() + wait;
+  }
+  // A random 0-250 ms, so hosts that start together do not probe in lockstep (8.1).
+  time::duration first_probe_delay() noexcept {
+    return time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+  }
   // An observer with `addresses_changed(change, hostname)` is told of each change of the
   // records' addresses, before the state change it causes.
   static constexpr bool observes_addresses = requires(Observer& o, const address_change& c) {
@@ -363,10 +391,6 @@ private:
   // invalid hostname both stay empty, and run() refuses to start.
   void set_label(unsigned n) noexcept;
 
-  // Whether the largest message we send (a probe or an announcement carrying every record,
-  // the names at their longest after renames, every IPv6 address) fits one of the pool's
-  // buffers: a message that does not fit is not sent at all.
-  bool services_fit(std::size_t n) const noexcept;
   // The instance name: the label as one label (dots and all), then the type name.
   static bool build_instance(detail::service_entry& e) noexcept;
   // `Name (2)`, `Name (3)`, ... (RFC 6763 13 style), the base cut to fit 63 bytes.
@@ -399,14 +423,35 @@ private:
   // An instance name's NSEC: TXT (byte 2, bit 0) and SRV (byte 4, bit 1).
   std::span<const std::byte> service_nsec_rdata(const dns::name& inst) noexcept;
 
+  // The one block for the frames of what run() awaits, which never overlap (decision 0040).
+  using step_frames = vtr::alloc::single_instance_over<Frames>;
+  // `step`, to be awaited: `co_await own_frame(handle(...))`. A task awaited at once would
+  // have its frame placed in run()'s by Clang, one beside the other for every call, and leave
+  // the shared block unused (coro's README, "Elision").
+  template <class T>
+  static vtr::task<T>&& own_frame(vtr::task<T>&& step) noexcept {
+    return static_cast<vtr::task<T>&&>(step);
+  }
+  // However run() ends, by an exception too: nothing waits, and set_services() is open.
+  struct run_end {
+    responder* self;
+    ~run_end() {
+      self->wake_ = nullptr;
+      if constexpr (with_services)
+        self->svc_.running = false;
+    }
+  };
+
   // TTL 0 for the announced records in `gone` and `services`, so caches drop them within a
-  // second (RFC 6762 10.1). No cache-flush bit: the goodbye is about our data only.
-  vtr::task<void> goodbye(mask gone, svc_mask services);
+  // second (RFC 6762 10.1). No cache-flush bit: the goodbye is about our data only. Nothing
+  // goes to a family in which we have no address any more: caches keep those records until
+  // their TTL ends.
+  vtr::task<void> goodbye(std::allocator_arg_t, step_frames&, mask gone, svc_mask services);
 
   // A probe or announcement that did not go out (no free buffer, a failing socket) is not
   // counted as sent: its step is taken back, so the next action sends it again. Without
   // this the responder could claim its name having sent no probe (RFC 6762 8.1).
-  vtr::task<void> send_pending();
+  vtr::task<void> send_pending(std::allocator_arg_t, step_frames&);
 
   // True if the message went out.
   template <class Fill>
@@ -478,11 +523,8 @@ private:
   bool any_service_rival_wins(std::span<const std::byte> msg, std::size_t at,
                               unsigned count) const noexcept;
 
-  using handle_frames = vtr::alloc::single_instance_over<Frames>;
-
-  // Processes one message and says what it means for our names. Its frame is run()'s
-  // reused block.
-  vtr::task<verdict> handle(std::allocator_arg_t, handle_frames&, std::span<const std::byte> msg,
+  // Processes one message and says what it means for our names.
+  vtr::task<verdict> handle(std::allocator_arg_t, step_frames&, std::span<const std::byte> msg,
                             endpoint from, address_type to);
 
   // Our service record a received known answer names (with at least half our TTL), or 0.
@@ -520,7 +562,7 @@ private:
   // `querier`: the host whose query planned the answer (none for a refresh).
   void defer(time::instant at, unsigned fam, std::optional<endpoint> unicast_to, const plan& p,
              std::optional<address_type> querier = std::nullopt) noexcept;
-  vtr::task<void> send_deferred(time::instant now);
+  vtr::task<void> send_deferred(std::allocator_arg_t, step_frames&, time::instant now);
   time::duration random_between(time::duration lo, time::duration hi) noexcept {
     return lo + time::microseconds(rng_.between(0, (hi - lo).count_us()));
   }

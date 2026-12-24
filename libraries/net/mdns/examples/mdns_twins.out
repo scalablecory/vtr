@@ -1,0 +1,16 @@
+the kitchen's first:
+  23.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
+  23.0 s: "Coffee machine (2)" on coffee-2.local, 10.0.0.3:80
+the office's first:
+  46.0 s: "Coffee machine (2)" on coffee-2.local, 10.0.0.2:80
+  46.0 s: "Coffee machine" on coffee.local, 10.0.0.3:80
+both at once, after a power cut:
+  69.0 s: "Coffee machine (2)" on coffee-2.local, 10.0.0.2:80
+  69.0 s: "Coffee machine" on coffee.local, 10.0.0.3:80
+names of their own:
+  92.0 s: "Coffee machine-000002" on coffee-000002.local, 10.0.0.2:80
+  92.0 s: "Coffee machine-000003" on coffee-000003.local, 10.0.0.3:80
+eight at once, of one name:
+    46 s: all 8 are listed
+eight at once, with names of their own:
+     3 s: all 8 are listed
