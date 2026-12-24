@@ -1,6 +1,6 @@
 // udp_socket::send_from: a UDP datagram from a given IPv4 source (stack.hpp), in a file of
 // its own so that send_to's code (stack_udp.cpp) does not change with it.
-#include "stack_udp_send.hpp"
+#include <vtr/net/detail/stack_udp_send.hpp>
 
 namespace vtr::net {
 

@@ -1,8 +1,7 @@
 // The stack's UDP sockets: send, receive and close (split from stack.cpp).
-#include "stack_udp_send.hpp"
-
 #include <cstring>
 #include <vtr/net/detail/stack_internal.hpp>
+#include <vtr/net/detail/stack_udp_send.hpp>
 #include <vtr/udp/udp.hpp>
 
 namespace vtr::net {

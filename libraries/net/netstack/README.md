@@ -283,6 +283,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   files.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
   `tcp6_connect` and `ping`, declared in `stack` and defined there.
+- `include/vtr/net/detail/stack_udp_send.hpp`: the body `send_to` and `send_from` share,
+  which `src/stack_udp.cpp` and `src/stack_udp_from.cpp` each instantiate once.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
   out and built, and destroyed.
 - `src/stack.cpp`: construction, device attachment, wakeups, polling, timers and the
@@ -306,8 +308,6 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_udp.cpp`: UDP send, receive and close.
 - `src/stack_udp_from.cpp`: `udp_socket::send_from`, linked only by a program that calls
   it (a DHCP client whose host may hold a link-local address).
-- `src/stack_udp_send.hpp`: the body `send_to` and `send_from` share, which each file
-  instantiates once.
 - `src/stack_echo.cpp`: `stack::ping` and its replies, linked only by a composition that
   pings.
 - `src/stack_ipv6.cpp`: the IPv6 interface, addresses and their duplicate address
