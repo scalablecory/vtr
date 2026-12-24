@@ -87,5 +87,6 @@ no longer makes it.
   `web_app_kernel` +0, `web_app_rpi_3b` +56 of `.rodata` (longer names in the image's name
   table). `cm_constrained_demo`'s coroutine that waits is 8 bytes larger.
 - `executor_interrupt_gate_test` and `executor_interrupt_spin_test` hold items 1, 4, 5 and
-  6 on the host; `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bus_irq_raspi3b_qemu` (the
-  Pi's controller) and `kernel_guides_virt_qemu` (a level SPI) boot the gates.
+  6 on the host; `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bcm_raspi3b_qemu` (the Pi's
+  controller) and `kernel_level_spi_virt_qemu` (a level SPI) boot the gates, and each fails
+  when its gate opens nothing.
