@@ -62,7 +62,8 @@ Each header opens with its contract; these lines say only what lives where.
   `memory_provider`, `span_provider`, `region_provider<N>`.
 - `include/vtr/allocators/paging.hpp`: `paging_provider` (decision 0205 item 11), a memory
   provider that also says its page sizes, takes a request for huge pages and decommits;
-  `page_size_set`; `mapped_provider<Inner, Map>`, which makes a no-OS provider one.
+  `may_take_pages<P>`, false for one that says it never decommits; `page_size_set`;
+  `mapped_provider<Inner, Map>`, which makes a no-OS provider one.
 - `include/vtr/allocators/heap.hpp`: independent heaps, `heap` and `free_list_heap`.
 - `include/vtr/allocators/allocator.hpp`: the family's concept (decision 0040),
   `allocator` and `allocation_source`, natural alignment, `create`/`destroy`,

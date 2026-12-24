@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
+  segments still in use stay up to as much as the heap has in use, or 8 MiB. A program that
+  frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
+  and empties a few times is 19 to 23% slower, still quicker than glibc. A provider that
+  never takes pages says `takes_pages = false`, and nothing of it is compiled: hello_web +0.
+  - `tools/tests/test_mutate_held.py` ("a killed run blocks builds") failed once in
+    `ci.sh deps` and passed before and after on the same tree.
 - **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
   ever at its first throw, and so could a signal handler that asks for a trace: the hosted
   table was under a spin lock. It has none now; an image's records are as before. hello_web

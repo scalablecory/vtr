@@ -28,10 +28,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `later` or `none`. A `false` could be given with segments not looked at and with memory
   still in the cache, so an idle loop that stopped at it kept both. It takes 4 bytes more
   per heap on 32-bit targets, 0 on 64-bit.
+- A heap keeps at most as many free pages in segments still in use as it uses, or
+  `store_options::heap_free_bytes` (8 MiB): with nine of ten large blocks freed, 129 MiB
+  resident and not 326. A load that swings raises its bound, after some rounds that cost page
+  faults. Nothing of it is compiled over a provider that never takes pages back.
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
   `gheap_example` (rewritten: a notebook with a bug), `gheap_cache`, `gheap_threads`,
   `gheap_system`, `gheap_misuse` (beside glibc's `malloc`) and `gheap_note_test`. The
   old example of one page alone is gone: `gheap_page_test` covers what it showed.
 - Known hazards (README): Not every misuse is found; Most blocks freed is not most memory
-  back; A free block's bytes give its page's key away; Remote frees wait for the owner; Not
-  safe from an interrupt handler; A memory target breaks huge pages.
+  back; The first swings of a load cost page faults; A free block's bytes give its page's key
+  away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory target
+  breaks huge pages.
