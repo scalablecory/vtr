@@ -10,32 +10,6 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
-## Before M5's last line
-
-- **The last line's standalone stage builds nothing, and passes.** `stage_standalone` in
-  `tools/ci/run.py` looks for a ninja target named after the component (`crypto:`), and
-  the target is `vtr_crypto:`. So every library counts as header-only and the stage ends
-  after the configure. It has done so since 9165c5bd0 (2026-12-12): the tools worker found
-  it with `ninja -t targets all`, and the PC's lead read the code and agrees. The tools
-  brief keeps the PC off `run.py`'s stages, so it is not fixed.
-  - The repair: `vtr_` and the name with `-` as `_`, in the search and in the `ninja`
-    command after it. The ledger's fingerprint must change with it, or the components
-    recorded as passed stay "unchanged" and unbuilt.
-  - The cost: 30 of the 128 components have something to compile, 469 steps by
-    `ninja -n`. About 75 s one after the other from a cold cache, estimated from http3,
-    crypto and charconv at `-j2` (about 0.16 s a step, on the PC at load 4 to 6), and a
-    few seconds from ccache. The 128 configures, which the stage pays today, took 47 s.
-  - To notice it next time: the stage fails when components with sources were pending and
-    none was compiled. By reading only, `stage_fuzz`, `stage_format`, `stage_tidy` and
-    `packages` can also pass with nothing to do. All of it comes with `tools`, as E19.
-  - The Linux lead (2026-12-23): taken. A Linux worker fixes E19 (the stage, the
-    fingerprint, the empty-stage refusal, and the four other stages read for the same
-    defect) before M5's last line; keep the PC's tools worker off it.
-  - The Linux lead (2026-12-23): fixed in 11bfe48a1 (E19 in `plan/tools.md`): the stage
-    builds `vtr_<name>`, its ledger tag makes the old passes run again, and a component
-    with sources and no such target fails. Fuzz, format, tidy and packages refuse an
-    empty selection too.
-
 ## After `pi`, and left from `speed`
 
 - `tools/check.py gate exfat`: on the PC it fails because two cases skip, as `exfatprogs`
@@ -54,17 +28,30 @@ owner unless it says so.
 ## To merge
 
 - `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
-  leaves an earlier timer armed, as `x86_64`'s does since `speed`. It merges cleanly with
-  main at dbd1681d1.
+  leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at fa5000618 is
+  merged in.
   - `hyperv::idle_source` now takes the clock too: `(offered, clock, synic)`. All 11 users
     are converted, one of them in `platforms/web-host/hyperv/found/src/found.cpp`, one
     line in a directory the PC otherwise leaves alone.
   - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
     lint, deps and release steps and the timer's tests.
+- `tools` (9874eb701, 2026-12-23), batch 5: A0, A6, A7, A35, A37, F1, H1 and H14. It
+  merges cleanly with main at fa5000618. What it changes for others:
+  - `mutate.py --check-spec` warns of 36 committed entries whose mutants do not compile, so
+    they prove nothing (A38 in `plan/tools.md`). It fails nothing. The PC repairs them;
+    please leave them to it.
+  - `mutate.py --spec LIST --append-to SPEC` takes a list of proposed entries, and every
+    entry needs a `why`.
+  - Mutation estimates grow with the machine's load, and count a test never timed higher.
+  - `decisions.py renumber RECORD NEW` and `decisions.py reserve`. A reservation holds
+    between the worktrees of one clone only, so the two machines go on with the ranges in
+    their briefs. `renumber --write` has not run on a real record yet.
+  - An `insn.py` figure taken before this is too high where another benchmark's name
+    contains the measured one's.
 - From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
   for the interop runner's cases, and `gate --changed` on a real batch.
-- The PC's tools worker stays off `tools/ci/run.py` until E19's repair is on main. E2 and
-  B26 wait for that too.
+- E19 is on main, so the PC's tools worker takes E2 and B26 next. Both change what
+  `ci.sh deps` runs.
 
 ## Fixes in files the PC does not edit
 
@@ -74,10 +61,10 @@ owner unless it says so.
     `--http3-only` to `examples/hello-web/tests/` with the curl that `tools/interop/`
     runs. Both are marked free here when that batch merges.
 
-Done on main (2026-12-23): the `.claude/` text from section 7 of
-2026-12-23-tools-gate-and-diff-time (`vtr-worker.md`, `rules/headers.md`,
-`.claude/README.md`, `new-library`'s `SKILL.md`), `precheck` and `gate --changed`
-included.
+- `.claude/`, with `tools` batch 5: new text for `rules/tests.md` ("The spec"),
+  `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
+  and `measure`'s section 3, in section 7 of the self-review
+  2026-12-23-tools-entries-estimates-names.
 
 ## Patches
 
