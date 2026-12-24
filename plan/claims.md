@@ -65,9 +65,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
   frames are to shrink (a repair takes 58 KB with Clang).
-- **PC lead, `cpu-defects`** (2026-12-24): source and tests of `hal/arm`, `hal/bcm2835`,
-  `hal/rp1` and `hal/cortex_m`'s interrupt handler, and later corrections to the guides of
-  12l batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
+- **PC lead, `drivers-again`** (2026-12-24): source and tests of `hal/e1000`, `hal/nvme`,
+  `hal/designware`, `hal/rp1`, `hal/bcm2835` and `hal/rp2350`: what 13f lists under "Drivers
+  called a second time". Also later corrections to the guides of 12l batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
   `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch

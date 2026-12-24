@@ -232,7 +232,7 @@ struct serial_interrupts {
 
 vtr::task<void> open_till(auto& scanner, auto& buffers, int wanted,
                           void (*sell)(std::string_view code), int& out_taken) {
-  constexpr std::string_view open = "scan now\r\n"; // `open` empties the port: not before it
+  constexpr std::string_view open = "scan now\r\n"; // what came before `port.open` may be lost
   auto text = buffers.try_acquire();
   std::ranges::copy(std::as_bytes(std::span(open)), text.append(open.size()).begin());
   co_await vtr::io::write_all(scanner, std::move(text));
@@ -289,8 +289,7 @@ int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
   interrupt will come: after a `read` was canceled, for example. Without it that `read`
   ends only when the next character comes.
 - **Tell the other side when you are ready,** through the open port, as `open_till` does.
-  `open` throws away what came before it, and in QEMU what comes just before it can hold
-  up everything after it.
+  What comes before `open` may be lost.
 - **If your console is on the same port,** print nothing while the stream is open: it
   would go out in the middle of what the program writes.
 
@@ -381,14 +380,14 @@ too.
 | What happens | What you see |
 |---|---|
 | a character arrives damaged | it is left out; `port.counters().errors` counts it |
-| the other end sends too fast, or nobody reads | 512 characters wait in the port's memory, and 32 more in the hardware (16 on a Raspberry Pi 3 and in QEMU). After that some are lost. If `counters().overruns` is not 0, that has happened; the number says no more |
-| the other end holds the line down for longer than a character (a "BREAK"). An unplugged one may do that, or be quiet: set [a limit](#stop-waiting-after-a-while) | `read` gives 0 bytes, now and from then on. To begin again: `scanner.close();`, then `scanner = port.connect();` |
+| the other end sends too fast, or nobody reads | 512 characters wait in the port's memory, and 32 more in the hardware (16 on a Raspberry Pi 3 and in QEMU). After that some are lost. `counters().overruns` counts how often that was found, not how many are lost |
+| the other end holds the line down for longer than a character (a "BREAK"). An unplugged one may do that, or be quiet: set [a limit](#stop-waiting-after-a-while) | `read` gives 0 bytes, now and from then on. To begin again: `scanner = port.connect();` |
 | `open` cannot make the speed from its clock, to 3% | it returns false |
 | you read or write after `close()` or `port.stop()` | an exception, `vtr::state_conflict` |
 | you read into a buffer without room, or an empty one from a pool that has none left | an exception, `vtr::invalid_argument` |
 
-**Close the old stream before you connect again.** `scanner = port.connect();` alone
-closes the old one after the new one has begun, and the new one is closed with it.
+**A port has one stream.** `connect` makes a new one and closes the last one's handle,
+wherever that is. A `read` that still waits on it ends with `vtr::state_conflict`.
 
 **A lost character is not reported by `read`.** The line has no way to ask for it again.
 So what you send over it needs a check of its own, as the last digit of a barcode is. If
@@ -432,8 +431,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   argument of the constructor.
 - `struct serial_interrupts {` breaks 1: every board writes this part, which serves the
   port and allows the next interrupt. Wanted: it comes with the port.
-- `auto scanner = port.connect();` breaks 2: the same line without `auto`, to connect
-  again, gives a stream that is closed. Wanted: it gives an open one.
 - `if (!got.status || *got.status == 0)` breaks 2: a damaged or lost character shows in a
   counter, not here. Wanted: `read` ends at the place and says so.
 - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: a fast sender cannot

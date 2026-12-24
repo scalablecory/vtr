@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`cpu-defects` changes four APIs;** every caller in the tree is converted. A `cortex_m`
+  program calls `enable_line` after it has served a device, since the handler now shuts the
+  line it takes, and `mps2-an505`'s eight lines are interrupts 5 to 12 instead of 80 to 87.
+  `bcm2835`'s `pm::watchdog_start` returns a `[[nodiscard]] bool`, false above 15,999 ms.
+  `rp1`'s edge and level waits end with `gpio::error::fault` when a poll finds the chip
+  gone. `arm`'s `port.connect()` over an open stream closes the old one.
+- **main did not build whole on the hosted presets from 56c7063df to a5532893d** (an example
+  with an Arm instruction in it); db8e540b7 mends it.
 - **`exfat` has a usage guide. Three things only you can try,** since this PC has no
   `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
   here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in

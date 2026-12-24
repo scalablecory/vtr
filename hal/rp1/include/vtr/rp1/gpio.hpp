@@ -39,7 +39,9 @@
 // acknowledge, so a level that stays does not interrupt again.
 //
 // A dropped link reads all ones. PCIE_INTS (bits 31:28 reserved) or a STATUS with a reserved
-// bit set is counted in gone() and delivers nothing; a pad or CTRL read so is a fault.
+// bit set is counted in gone(), delivers nothing, and ends the edge and level waits with
+// fault; a pad or CTRL read so is a fault. A lost chip raises no interrupt, so only a poll
+// that somebody makes finds it: present() asks at any time.
 //
 // Context: one core. The platform's interrupt handler only raises its line; every call here
 // runs on the core that owns the chip.
@@ -259,6 +261,22 @@ public:
   static constexpr std::uint32_t count = gpio_regs::pin_count;
   static constexpr bool edges = Edges;
   using level_awaiter = gpio::level_awaiter<gpio_bank>; // wait_level's (gpio/level.hpp)
+  // wait_edge's: gpio/edge.hpp's, whose latch knows a disarm only, with fault for a lost link.
+  class edge_awaiter : public gpio::edge_awaiter {
+  public:
+    edge_awaiter(gpio_bank& bank, std::uint32_t pin, io::cancel_token token) noexcept
+      requires Edges
+        : gpio::edge_awaiter(bank.e_.latches[pin], token), bank_(&bank) {}
+    gpio::result<gpio::edge_event> await_resume() noexcept {
+      gpio::result<gpio::edge_event> seen = gpio::edge_awaiter::await_resume();
+      if (!seen && seen.error() == gpio::error::disarmed && bank_->e_.lost)
+        return std::unexpected(gpio::error::fault);
+      return seen;
+    }
+
+  private:
+    gpio_bank* bank_;
+  };
 
   // Writes VOLTAGE_SELECT for `voltage`; nothing else changes until a pin is taken.
   gpio_bank(gpio_blocks<W>&& blocks, bank_voltage voltage) noexcept;
@@ -291,7 +309,13 @@ public:
     ~pin() { reset(); }
 
     // The pin's input (RIO_IN): 0 while its pad's input is disabled.
+    // A dropped link reads as true: level() tells the two apart.
     [[nodiscard]] bool read() noexcept { return io_.read(); }
+    // read(), or fault when RIO_IN reads all ones (one read too). An output's is the level
+    // on its pad.
+    [[nodiscard]] gpio::result<bool> level() noexcept {
+      return b_->level_now(io_.index().value()); // NOLINT(value-call): a pin_index's
+    }
     // RIO_OUT through the set or clear alias: the level the pin drives while RIO owns it.
     void write(bool level) noexcept { io_.write(level); }
     // RIO_OUT through the XOR alias: one store, no read.
@@ -310,13 +334,14 @@ public:
     {
       (void)b_->arm(io_.index().value(), gpio::edge::none);
     }
-    gpio::edge_awaiter wait_edge(io::cancel_token t = {}) noexcept
+    // Ends with fault when a poll finds the link down; the pin stays armed.
+    edge_awaiter wait_edge(io::cancel_token t = {}) noexcept
       requires Edges
     {
-      return gpio::edge_awaiter(b_->e_.latches[io_.index().value()], t);
+      return edge_awaiter(*b_, io_.index().value(), t);
     }
     // level_input (gpio/level.hpp), through the pin's level interrupt; edges may be armed
-    // too. fault when RIO_IN reads all ones.
+    // too. fault when RIO_IN reads all ones, or a poll finds the link down.
     level_awaiter wait_level(bool level, io::cancel_token t = {}) noexcept
       requires Edges
     {
@@ -366,6 +391,9 @@ public:
     return take_as(take_gpio(number), false, false, pull);
   }
   [[nodiscard]] bool taken(std::uint32_t number) const noexcept { return claims_.taken(number); }
+  // Whether the chip answers now: false when the link is down (one read, of RIO_IN). For a
+  // program whose bank has nothing armed, since poll() then reads nothing.
+  [[nodiscard]] bool present() noexcept { return level_now(0).has_value(); }
 
   // --- pin_mux --------------------------------------------------------------------------
   // Sets the pin's FUNCSEL, keeping the rest of CTRL (one read, one write).
@@ -422,15 +450,22 @@ private:
     gpio::level_waiters<gpio_bank> levels; // the suspended level waits
     std::uint32_t armed = 0;               // pins with edges armed
     bool ack_owed = false;                 // source 0 may be masked: the next poll acknowledges it
+    bool lost = false;                     // the last poll that read the chip found the link down
     std::uint64_t gone = 0, stray = 0;
   };
 
   template <class R>
   R take_as(R p, bool output, bool level, gpio::pull pull) noexcept;
   void give_back(std::uint32_t n) noexcept;
+  // Pin n's level, or fault: pin::level(), and what gpio/level.hpp's awaiter asks first.
+  gpio::result<bool> level_now(std::uint32_t n) noexcept;
   gpio::result<void> arm(std::uint32_t n, gpio::edge e) noexcept
     requires Edges;
   void handle_pin(std::uint32_t n) noexcept
+    requires Edges;
+  // The link is down: every wait without an edge to report ends with fault at the service
+  // that follows.
+  void end_waits() noexcept
     requires Edges;
   [[nodiscard]] gpio::edge last_before_reset(std::uint32_t n) noexcept
     requires Edges;
@@ -440,8 +475,6 @@ private:
   {
     return e_.levels;
   }
-  gpio::result<bool> level_now(std::uint32_t n) noexcept
-    requires Edges;
   void begin_level_wait(std::uint32_t n, bool level) noexcept
     requires Edges;
   void end_level_wait(std::uint32_t n) noexcept

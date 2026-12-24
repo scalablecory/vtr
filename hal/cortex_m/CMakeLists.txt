@@ -17,8 +17,5 @@ endif()
 if(NOT VTR_FREESTANDING OR CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   # The guide's programs; platforms/mps2-an505 boots them (cm_guides_qemu).
   vtr_example(NAME cortex_m_door SOURCES examples/cortex_m_door.cpp DEPS cortex_m BOARD arm)
-endif()
-if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
-  # interrupt_hook.hpp has an Arm instruction in it, which no other compiler takes.
   vtr_example(NAME cortex_m_meter SOURCES examples/cortex_m_meter.cpp DEPS cortex_m BOARD arm)
 endif()
