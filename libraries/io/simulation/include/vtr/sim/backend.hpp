@@ -4,7 +4,9 @@
 // like world.hpp.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 #include <vtr/allocators/pages.hpp>
@@ -19,9 +21,20 @@ namespace vtr::sim {
 struct op_payload {
   void* object = nullptr;   // the device endpoint a pending receive waits on (cancel finds it)
   io::ipv4_endpoint peer{}; // a received datagram's source
+  vtr::time::instant since; // when a pending receive began to wait
 };
 
 namespace detail {
+// A device's state that operations can wait on; io_backend::make keeps a list of them.
+struct endpoint {
+  // Appends a line for each operation that waits on it (append_wait).
+  virtual void list_waits(std::string& out) const = 0;
+
+protected:
+  endpoint() = default;
+  ~endpoint() = default;
+};
+
 // One object io_backend::make() created, deleted with its own type when this is destroyed.
 // Moves (the vector of them grows), never copies. Not std::unique_ptr: <memory> costs every
 // includer about 2 s of compile (it pulls <ostream> and <format>).
@@ -49,11 +62,14 @@ private:
 // The op table shared by every simulated device of one world (it grows from the system
 // pages as operations need slots, as uring's does: decision 0124), and the owner of their
 // state. Single-threaded, as the world.
-class io_backend {
+class io_backend final : wait_lister {
 public:
   using table_type = io::growing_op_table<op_payload>;
   // `owner` must outlive the backend.
-  explicit io_backend(world& owner) noexcept : w_(&owner), table_(pages()) {}
+  explicit io_backend(world& owner) noexcept : w_(&owner), table_(pages()) { owner.add(*this); }
+  io_backend(const io_backend&) = delete;
+  io_backend& operator=(const io_backend&) = delete;
+  ~io_backend() { w_->remove(*this); }
   world& w() noexcept { return *w_; }
   table_type& table() noexcept { return table_; }
 
@@ -67,6 +83,8 @@ public:
   T* make(A&&... args) {
     T* raw = new T(std::forward<A>(args)...);
     owned_.emplace_back(raw);
+    if constexpr (std::derived_from<T, detail::endpoint>)
+      endpoints_.push_back(raw);
     return raw;
   }
 
@@ -75,6 +93,10 @@ public:
   std::uint64_t next_tag() noexcept { return ++tags_; }
 
 private:
+  void list_waits(std::string& out) const override {
+    for (const detail::endpoint* e : endpoints_)
+      e->list_waits(out);
+  }
   static void* take(void*, std::size_t bytes) noexcept { return alloc::pages::allocate(bytes); }
   static void give(void*, void* memory, std::size_t bytes) noexcept {
     alloc::pages::deallocate(memory, bytes);
@@ -83,8 +105,9 @@ private:
 
   world* w_;
   table_type table_;
-  std::vector<detail::owned_object> owned_; // what make() created, freed with the backend
-  std::uint64_t tags_ = 0;                  // the last tag next_tag() handed out
+  std::vector<detail::owned_object> owned_;        // what make() created, freed with the backend
+  std::vector<const detail::endpoint*> endpoints_; // those of owned_ that are endpoints
+  std::uint64_t tags_ = 0;                         // the last tag next_tag() handed out
 };
 
 // Raw result encoding in slots: >= 0 success value, < 0 is -(io::error).

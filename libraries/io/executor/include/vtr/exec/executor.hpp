@@ -78,17 +78,18 @@ public:
   }
   [[nodiscard]] bool has_ready() const noexcept { return !ready_.empty(); }
 
-  // Resumes at most `budget` queued coroutines (FIFO). Returns how many ran.
+  // Resumes at most `budget` queued coroutines (FIFO), and stops before the second turn of
+  // one that yielded. Returns how many ran.
   std::size_t run_ready(std::size_t budget) noexcept {
+    if (ready_.empty() || budget == 0)
+      return 0;
     std::size_t n = 0;
-    while (n < budget) {
+    do {
       schedule_node* node = ready_.pop();
-      if (!node)
-        break;
       --ready_count_;
       ++n;
       resume(node->handle);
-    }
+    } while (!ready_.empty() && n < budget && stats_.resumed != look_after_);
     return n;
   }
 
@@ -118,7 +119,10 @@ public:
   }
 
   // --- awaitables ------------------------------------------------------------------
-  // Requeues the caller behind everything already ready.
+  // Requeues the caller behind everything already ready, and has the loop look at the clock
+  // and its sources before the caller's next turn: a task that computes in steps and yields
+  // between them delays a timer or a socket by two steps when it is alone, else by a turn
+  // of each ready task.
   struct yield_awaiter {
     executor* ex;
     schedule_node node{};
@@ -126,6 +130,8 @@ public:
     bool await_ready() const noexcept { return false; }
     void await_suspend(std::coroutine_handle<> h) noexcept {
       node.handle = h;
+      if (ex->look_after_ < ex->stats_.resumed) // no earlier yield is still to be served
+        ex->look_after_ = ex->stats_.resumed + ex->ready_count_;
       ex->post(node);
     }
     void await_resume() const noexcept {}
@@ -230,6 +236,9 @@ public:
   // --- diagnostics -----------------------------------------------------------------
   // A resumption that runs longer than `threshold` counts as a stall; if `hook` is set it is
   // called with the duration (stall detection for cooperative code that does not yield).
+  // What a task does before its first suspension is not a resumption and is not counted: it
+  // runs inside spawn, scope.spawn or run. A task that begins with `co_await ex.yield()` is
+  // timed from there on.
   void set_stall_threshold(time::duration threshold,
                            void (*hook)(time::duration) noexcept = nullptr) noexcept {
     stall_threshold_ = threshold;
@@ -269,6 +278,10 @@ private:
   intrusive_queue<schedule_node> ready_;
   std::size_t ready_count_ = 0;
   executor_stats stats_{};
+  // run_ready ends its pass after the turn that brings stats_.resumed here: the last of those
+  // that were ready when a task yielded. A yield sets it once it has been passed. (Behind
+  // stats_, whose offsets every timer's code holds in a byte.)
+  std::uint64_t look_after_ = 0;
   time::duration stall_threshold_ = time::duration::max();
   void (*stall_hook_)(time::duration) noexcept = nullptr;
   spawn_hook_t spawn_hook_{{&task_done}, this};

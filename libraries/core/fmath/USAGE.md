@@ -34,22 +34,22 @@ constexpr auto steps = make_steps(); // by the compiler: the program holds only 
 
 int main() {
   for (const unsigned knob : {0u, 32u, 64u, 96u, 128u, 160u, 192u, 224u, 255u})
-    std::printf("knob %3u: on for %4u of 4096 %.*s\n", knob, unsigned{steps[knob]},
+    std::printf("knob %3u: on for %4u of 4096 |%.*s\n", knob, unsigned{steps[knob]},
                 steps[knob] / 128, "################################");
 }
 ```
 
 <!-- output: examples/fmath_first.out -->
 ```text
-knob   0: on for    0 of 4096 
-knob  32: on for   43 of 4096 
-knob  64: on for  196 of 4096 #
-knob  96: on for  477 of 4096 ###
-knob 128: on for  899 of 4096 #######
-knob 160: on for 1469 of 4096 ###########
-knob 192: on for 2193 of 4096 #################
-knob 224: on for 3079 of 4096 ########################
-knob 255: on for 4095 of 4096 ###############################
+knob   0: on for    0 of 4096 |
+knob  32: on for   43 of 4096 |
+knob  64: on for  196 of 4096 |#
+knob  96: on for  477 of 4096 |###
+knob 128: on for  899 of 4096 |#######
+knob 160: on for 1469 of 4096 |###########
+knob 192: on for 2193 of 4096 |#################
+knob 224: on for 3079 of 4096 |########################
+knob 255: on for 4095 of 4096 |###############################
 ```
 
 `make_steps` is a plain function; the word `constexpr` before the table makes the compiler
