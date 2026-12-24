@@ -47,6 +47,30 @@
    "date": "2026-12-23",
    "result": "passed",
    "log_sha256": "8e249ad7cae1bf55557d0cb1333038497cf5bae2ccec17fb2c34056901c2a7c6"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "web_app_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "4559f85ebe744eb4e88ecdac6f5428a1bf4d3bb4d11e7eed5ba7e416e579970a"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "failed",
+   "log_sha256": "58dfd4aec8ecd4fef7ce0d6821aa02ad3d3e067959aca2f2e17c2871b6dda356"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "03cea2ff9b3529639b112f74556e19788071b54611513a996c128c62e58d3565"
   }
  ]
 }

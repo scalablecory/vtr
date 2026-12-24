@@ -1,0 +1,167 @@
+one connection: 3000 asked, 3000 greetings, 3000 answers of 200, 0.5 s
+a connection each: 1000 asked, 1000 greetings, 1000 answers of 200, 0.5 s
+12 at once: 1500 asked, 1500 greetings, 1500 answers of 200, 0.1 s
+results: {'kept': True, 'closed': True, 'parallel': True}
+--- the run
+
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 484 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 478 MiB
+boot: firmware 80.351 ms, platform 31184 us (TSC calibration 17742 us, exit from boot services 11070 us, setup 2371 us), total 111.535 ms
+vmbus: version 6.0
+network: NetVSC 6.1, <mac>, link up
+disk: unit 0, 20480 blocks of 512 bytes, the first 8 read, digest a1842ef3
+address <address> at 6005 ms since power-on
+ready: vtr.local serving HTTP at 8917 ms since power-on
+vtr.dump
+http.connections 1017
+http.active 0 gauge
+http.requests 5502
+http.bad_requests 0
+http.timeouts 0
+http.rejected 0
+http.pipelined 0
+http.streamed 0
+http.accept_errors 0
+http.oversized_heads 0
+http.no_buffer 0
+mdns.received 0
+mdns.queries 0
+mdns.answered_multicast 0
+mdns.answered_unicast 0
+mdns.legacy_unicast 0
+mdns.suppressed 0
+mdns.rate_limited 0
+mdns.probes 3
+mdns.announcements 2
+mdns.conflicts 0
+mdns.malformed 0
+mdns.send_failures 0
+frames.allocated 2150
+frames.large 0
+frames.in_use 60 gauge
+frames.largest 10240 peak
+net.rx_frames 9574
+net.tx_frames 7570
+net.rx_dropped 0
+net.tx_dropped 0
+net.no_buffer 0
+net.tcp_output_blocked 0
+net.device_errors 0
+net.tcp_segments_refused 0
+net.path_mtu_lowered 0
+net.path_mtu_black_holes 0
+net.path_mtu_clamped 0
+net.path_mtu_expired 0
+net.bad_ip 0
+net.bad_tcp 0
+net.bad_udp 0
+net.bad_options 0
+net.unknown_protocol 0
+net.udp_no_port 0
+net.udp_queue_drops 0
+net.fragments_dropped 0
+net.reassembled 0
+net.reassembly_timeouts 0
+net.arp_pending_dropped 0
+net.icmp_errors_sent 0
+net.icmp_errors_rate_limited 0
+net.address_conflicts 0
+tcp.connections 20 gauge
+tcp.segments_in 8554
+tcp.segments_out 7553
+tcp.tso_frames 0
+tcp.retransmissions 0
+tcp.rto_expiries 0
+tcp.fast_retransmits 0
+tcp.out_of_order 0
+tcp.ranges_dropped 0
+tcp.bad_segments 0
+tcp.closed 997
+tcp.timed_out 0
+tcp.reset_by_peer 0
+tcp.aborted 0
+tcp.resets_sent 0
+tcp.syn_dropped 0
+tcp.syn_evicted 0
+tcp.orphans_reset 0
+tcp.challenge_acks_suppressed 0
+dhcp.discovers 1
+dhcp.offers 1
+dhcp.requests 1
+dhcp.acks 1
+dhcp.naks 0
+dhcp.declines 0
+dhcp.renewals 0
+dhcp.rebinds 0
+dhcp.expirations 0
+dhcp.ignored 0
+dhcp.reboots 0
+netvsc.rx_frames 9574
+netvsc.tx_frames 7570
+netvsc.receive_dropped 0
+netvsc.receive_too_long 0
+netvsc.receive_malformed 0
+netvsc.send_full 0
+netvsc.send_failed 0
+netvsc.unexpected 0
+netvsc.called_invalid 0
+netvsc.keepalives 4
+netvsc.losses 0
+netvsc.recoveries 0
+netvsc.failed_starts 0
+netvsc.no_memory 0
+disk.present 1 gauge
+disk.blocks 20480 gauge
+disk.digest 2709794547 gauge
+disk.reads 1
+disk.failures 0
+disk.losses 0
+disk.unexpected 0
+vmbus.withheld_pages 0 gauge
+vmbus.unexpected 0
+vmbus.offers_dropped 0
+exec.live_tasks 3 gauge
+exec.armed_timers 3 gauge
+exec.timers_armed 12094
+exec.resumed 24
+exec.timers_fired 35
+exec.idle_waits 13766
+exec.ready_high_water 1 peak
+exec.stalls 0
+exec.longest_resume_us 0 peak
+pool.conn.available 1 gauge
+pool.conn.count 1 gauge
+pool.conn.high_water 12 peak
+pool.conn.acquire_failures 0
+pool.resp.available 4 gauge
+pool.resp.count 4 gauge
+pool.resp.high_water 1 peak
+pool.resp.acquire_failures 0
+pool.mdns.available 3 gauge
+pool.mdns.count 4 gauge
+pool.mdns.high_water 2 peak
+pool.mdns.acquire_failures 0
+pool.dhcp.available 4 gauge
+pool.dhcp.count 4 gauge
+pool.dhcp.high_water 1 peak
+pool.dhcp.acquire_failures 0
+pool.tx.available 4 gauge
+pool.tx.count 4 gauge
+pool.tx.high_water 9 peak
+pool.tx.acquire_failures 0
+pool.rx.available 3 gauge
+pool.rx.count 4 gauge
+pool.rx.high_water 2 peak
+pool.rx.acquire_failures 0
+pool.reasm.available 0 gauge
+pool.reasm.count 0 gauge
+pool.reasm.high_water 0 peak
+pool.reasm.acquire_failures 0
+vtr.uptime_ms 30183
+
+--- Hyper-V's log
+22:34:13 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:34:13 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+--- {"ok": true, "ended": "time was up", "error": "", "seconds": 45, "events": []}

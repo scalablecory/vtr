@@ -1,4 +1,4 @@
-hello_qemu: the served certificate is the one printed, 55:C5:57:7B:59:02:36:CE:79:E3:8C:D4:B7:C9:7F:76:26:76:6B:18:C0:3B:BE:BB:49:07:6C:56:7C:F0:BD:ED
+hello_qemu: the served certificate is the one printed, 86:7C:60:BA:CE:7B:DC:FF:72:75:54:15:8A:01:19:71:C3:D6:31:55:2E:8F:93:A2:31:08:2D:AB:55:DA:72:CF
 hello_qemu: GET / 200 (curl --http1.1, pinned)
 hello_qemu: GET /items/1 200 (curl --http1.1, pinned)
 hello_qemu: GET /items/9 404 (curl --http1.1, pinned)
@@ -18,36 +18,38 @@ HTTP/3 on <address>: 5 pages on one connection, the dashboard and /metrics among
 Alt-Svc 'h3=":443"; ma=86400, h2=":443"; ma=86400' on the plain port and 'h3=":443"; ma=86400' on TCP 443
 HTTP/2 on <address>: one ALTSVC frame on stream 0 for https://<address>
 a client followed Alt-Svc from HTTP/2 to HTTP/3 (GET / 200, the same body)
-[ok] HTTP/3 (1.0 s)
+[ok] HTTP/3 (0.9 s)
 hello_qemu: DNS-SD vtr._http._tcp.local. on port 80
 hello_qemu: DNS-SD vtr._https._tcp.local. on port 443
 [ok] DNS-SD (0.1 s)
 hello_qemu: GET /fail 500 (the page), then served on the same and a new connection
 hello_qemu: GET /fail/plain 500 (the page), then served on the same and a new connection
 [ok] failures (0.1 s)
-hv_hello: /now {"time":"2026-12-24T06:18:49.272Z","quality":"synchronized","stratum":3,"offset_s":-0.0010964565297142332,"since_sync_s":0.7726939}, /ntp 'pool pool.ntp.org: 4 of 4 sources\nsynchronized yes  stratum 3  leap 0  poll 64 s\noffset -0.001096 s  jitter 0.007534 s  frequency -10.207 ppm\nroot delay 0.230153 s  root dispersion 0.946482 s\nlast update 1 s ago  steps 1  updates 2\ntime 2026-12-24T06:18:49.344Z (NTP, stratum 3)\n\nsource              '
-[ok] clock (5.5 s)
-hello_qemu: GET / is the dashboard (3523 bytes); /stability {"tau0_s":64,"samples":1,"series":1,"points":[{"tau_s":64,"t; /metrics {"uptime_s":15.6629462,"http":{"connections":26,"active":1,"refused":0,"requests; /log ('info', '~06:18:42.52 \x1b[37mI\x1b[0m \x1b[37mhttp\x1b[0m <address> GET /items/4 HTTP/1.1 200 2.100 us')
+hv_hello: /now {"time":"2026-12-24T06:44:54.448Z","quality":"synchronized","stratum":4,"offset_s":0,"since_sync_s":0.0042139}, /ntp 'pool pool.ntp.org: 4 of 4 sources\nsynchronized yes  stratum 3  leap 0  poll 64 s\noffset +0.003075 s  jitter 0.006670 s  frequency +26.027 ppm\nroot delay 0.258641 s  root dispersion 0.947821 s\nlast update 0 s ago  steps 1  updates 2\ntime 2026-12-24T06:44:54.516Z (NTP, stratum 3)\n\nsource              '
+[ok] clock (7.6 s)
+read failed 104: Connection reset by peer
+hello_qemu: GET / is the dashboard (3523 bytes); /stability {"tau0_s":64,"samples":1,"series":1,"points":[{"tau_s":64,"t; /metrics {"uptime_s":16.2217947,"http":{"connections":28,"active":1,"refused":0,"requests; /log ('warning', '~06:44:47.00 \x1b[93mW\x1b[0m \x1b[36mdns\x1b[0m  \x1b[93mtime.local: no such name\x1b[0m')
 [ok] dashboard (0.1 s)
-hello_qemu: GET / is the dashboard (3523 bytes); /stability {"tau0_s":64,"samples":1,"series":1,"points":[{"tau_s":64,"t; /metrics {"uptime_s":15.921104,"http":{"connections":31,"active":1,"refused":0,"requests"; /log ('info', '~06:18:42.99 \x1b[37mI\x1b[0m \x1b[35mtls\x1b[0m  handshake, ALPN (none)')
-[ok] dashboard over TLS (0.3 s)
+read failed 104: Connection reset by peer
+hello_qemu: GET / is the dashboard (3523 bytes); /stability {"tau0_s":64,"samples":1,"series":1,"points":[{"tau_s":64,"t; /metrics {"uptime_s":16.4775561,"http":{"connections":33,"active":1,"refused":0,"requests; /log ('info', '~06:44:48.30 \x1b[37mI\x1b[0m \x1b[96mmdns\x1b[0m vtr.local serving')
+[ok] dashboard over TLS (0.4 s)
 hv_hello: Windows found http://vtr.local/ at <address> 1.1
 hv_hello: Windows found https://vtr.local/ at <address> 1.1
-[ok] by name (4.5 s)
+[ok] by name (4.2 s)
 hv_hello: curl.exe http://[<address>%2520]/items/1: <address> 1.1
 hv_hello: curl.exe https://[<address>%2520]/items/1: <address> 1.1
 hv_hello: HTTP/3 over link-local IPv6: {'/items/1': (200, 23, '87af9c1c6aa670e4dcc4623c98a3eb8e54bca97eb53f45627fed27cca74030b4')}
 [ok] link-local (0.5 s)
 [ok] load over HTTP/2 (0.1 s)
-hello_qemu: memory at idle: page heap 1536 pages of 4096 B taken, 1118 held, 415 free; default pool 1 chunks, 0 given back; arenas {'page_bytes': 4096, 'pages': 1, 'runs': 0, 'spare': False, 'refusals': 0, 'peak_used': 60326, 'peak_held': 64144}
+hello_qemu: memory at idle: page heap 2048 pages of 4096 B taken, 1154 held, 890 free; default pool 1 chunks, 0 given back; arenas {'page_bytes': 4096, 'pages': 1, 'runs': 0, 'spare': False, 'refusals': 0, 'peak_used': 60327, 'peak_held': 64144}
 hello_qemu: memory at idle: pool conn: 16384 B buffers, 1 held (16384 B), 1 leased, 0 refused
 hello_qemu: memory at idle: pool resp: 4096 B buffers, 4 held (16384 B), 1 leased, 0 refused
 hello_qemu: memory at idle: pool rx: 2048 B buffers, 4 held (8192 B), 1 leased, 0 refused
 hello_qemu: memory at idle: pool tx: 2048 B buffers, 4 held (8192 B), 0 leased, 0 refused
 hello_qemu: memory at idle: pool reasm: 9216 B buffers, 0 held (0 B), 0 leased, 0 refused
 hello_qemu: memory at idle: pool dhcp: 2048 B buffers, 4 held (8192 B), 0 leased, 0 refused
-hello_qemu: memory at idle: pool tcp rx: 131072 B buffers, 13 held (1703936 B), 13 leased, 0 refused
-hello_qemu: memory at idle: pool tcp tx: 16384 B buffers, 13 held (212992 B), 13 leased, 0 refused
+hello_qemu: memory at idle: pool tcp rx: 131072 B buffers, 14 held (1835008 B), 14 leased, 0 refused
+hello_qemu: memory at idle: pool tcp tx: 16384 B buffers, 14 held (229376 B), 14 leased, 0 refused
 hello_qemu: memory at idle: pool h3 datagrams: 2048 B buffers, 4 held (8192 B), 2 leased, 0 refused
 hello_qemu: memory at idle: pool ntp dns: 2048 B buffers, 4 held (8192 B), 0 leased, 0 refused
 hello_qemu: memory at idle: pool ntp: 128 B buffers, 32 held (4096 B), 1 leased, 0 refused
@@ -61,183 +63,189 @@ vtr: x86-64 UEFI platform
 vtr: warning: TSC not reported invariant
 vtr: tsc 3400027 kHz, 483 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
 vtr: memory: 8 regions, 476 MiB
-boot: firmware 94.613 ms, platform 28905 us (TSC calibration 25967 us, exit from boot services 493 us, setup 2444 us), total 123.519 ms
+boot: firmware 77.149 ms, platform 21384 us (TSC calibration 18624 us, exit from boot services 348 us, setup 2411 us), total 98.533 ms
 machine: Hyper-V's clock and timer
 vmbus: version 6.0
 network: NetVSC 6.1, <mac>, link up
 time: from the Hyper-V host's clock, in place of the RTC
 display: 1024x768, 128 columns, 48 rows, scale 1
-certificate: self-signed, sha256 fingerprint BD:CC:27:5B:04:AD:A9:60:C7:1A:03:92:28:E4:DF:EE:54:AC:9D:7B:57:B3:CE:CC:24:C5:D7:FC:D5:DB:2B:49
-certificate: key pin sha256//K41x7P0r1pNqdu/INoJiQqlR365FSHQm5Oze9UfTv0A=
+certificate: self-signed, sha256 fingerprint E5:36:85:0D:18:54:F1:E5:5D:E5:EE:5D:44:35:EB:1C:26:27:48:25:45:C4:75:66:A3:7D:2D:72:E2:7F:08:F0
+certificate: key pin sha256//Z9F7D+PGT7ZAuqlZ4OBg08ZQgxkqNPvkBnjB1OVRWgk=
 limits: 32 connections, request head 8192 bytes; at worst 19580 KiB (tables of 48 TCP connections 144 KiB, TCP buffers 6912 KiB, HTTP 896 KiB, bodies 8192 KiB, TLS 963 KiB, HTTP/3 2473 KiB) of 483 MiB of RAM
-~06:18:34.00 I ntp  time from the host: 2026-12-24T06:18:34Z, not synchronized
-IPv6 address <address> at 2141 ms since power-on
-certificate: self-signed, sha256 fingerprint 4E:D4:53:A6:79:78:5D:58:6F:9E:80:BD:F4:73:08:EC:8E:CC:78:5E:5B:99:7E:88:3C:06:C0:2E:AC:87:FF:C3
-certificate: key pin sha256//K41x7P0r1pNqdu/INoJiQqlR365FSHQm5Oze9UfTv0A=
-~06:18:36.00 I net  IPv6 address <address>
-~06:18:36.01 I mdns vtr.local advertises <address> (1 of 1, added)
-~06:18:36.01 I mdns vtr.local probing
-~06:18:36.96 I mdns vtr.local announcing
-address <address> at 4898 ms since power-on
-certificate: self-signed, sha256 fingerprint 55:C5:57:7B:59:02:36:CE:79:E3:8C:D4:B7:C9:7F:76:26:76:6B:18:C0:3B:BE:BB:49:07:6C:56:7C:F0:BD:ED
-certificate: key pin sha256//K41x7P0r1pNqdu/INoJiQqlR365FSHQm5Oze9UfTv0A=
-~06:18:38.77 I dhcp address <address>, DNS server <address>
-~06:18:38.77 I mdns vtr.local advertises <address> (1 of 2, added)
-~06:18:38.77 I mdns vtr.local advertises <address> (2 of 2)
-~06:18:38.77 I mdns vtr.local probing
-~06:18:39.62 I mdns vtr.local announcing
-~06:18:40.42 W dns  time.local: no such name
-ready: vtr.local serving HTTP and HTTPS at 7757 ms since power-on
-~06:18:41.62 I mdns vtr.local serving
-~06:18:41.88 I tls  handshake, ALPN (none)
-~06:18:41.94 I tls  handshake, ALPN http/1.1
-~06:18:41.94 I http <address> GET / HTTP/1.1 200 3.200 us
-~06:18:42.01 I tls  handshake, ALPN http/1.1
-~06:18:42.01 I http <address> GET /items/1 HTTP/1.1 200 2.300 us
-~06:18:42.06 W dns  time.local: no such name
-~06:18:42.07 I tls  handshake, ALPN http/1.1
-~06:18:42.07 N http <address> GET /items/9 HTTP/1.1 404 1.900 us
-~06:18:42.14 I tls  handshake, ALPN h2
-~06:18:42.14 I http <address> GET / HTTP/2 200 1.700 us
-~06:18:42.18 I http <address> GET /items/1 HTTP/2 200 1.600 us
-~06:18:42.18 N http <address> GET /items/9 HTTP/2 404 1.500 us
-~06:18:42.24 I tls  handshake, ALPN (none)
-~06:18:42.24 I http <address> GET /cert HTTP/1.1 200 1.500 us
-~06:18:42.27 I dns  pool.ntp.org: no records of the type
-~06:18:42.30 I tls  handshake, ALPN http/1.1
-~06:18:42.30 I http <address> POST /items HTTP/1.1 201 4.600 us
-~06:18:42.36 I http <address> GET /items/3 HTTP/1.1 200 1.800 us
-~06:18:42.42 I tls  handshake, ALPN h2
-~06:18:42.42 I http <address> POST /items HTTP/2 201 6.400 us
-~06:18:42.49 I dns  pool.ntp.org → <address>
-~06:18:42.49 I dns  pool.ntp.org → <address>
-~06:18:42.49 I dns  pool.ntp.org → <address>
-~06:18:42.49 I dns  pool.ntp.org → <address>
-~06:18:42.49 I ntp  <address> added from the pool
-~06:18:42.49 I ntp  <address> added from the pool
-~06:18:42.49 I ntp  <address> added from the pool
-~06:18:42.49 I ntp  <address> added from the pool
-~06:18:42.49 I ntp  <address> queried
-~06:18:42.49 I ntp  <address> queried
-~06:18:42.49 I ntp  <address> queried
-~06:18:42.49 I ntp  <address> queried
-~06:18:42.52 I http <address> GET /items/4 HTTP/1.1 200 2.100 us
-~06:18:42.58 I tls  handshake, ALPN http/1.1
-~06:18:42.59 I http <address> POST /items HTTP/1.1 201 251.800 us
-~06:18:42.65 I tls  handshake, ALPN h2
-~06:18:42.66 I http <address> POST /items HTTP/2 201 10.380 ms
-~06:18:42.75 I tls  handshake, ALPN h2
-~06:18:42.75 N http <address> POST /items HTTP/2 400 7.400 us
-~06:18:42.86 I tls  handshake, ALPN http/1.1
-~06:18:42.86 N http <address> POST /items HTTP/1.1 415 3.600 us
-~06:18:42.92 I http <address> GET / HTTP/1.1 200 2.100 us
-~06:18:42.99 I tls  handshake, ALPN (none)
-~06:18:42.99 I http <address> GET / HTTP/1.1 200 1.600 us
-~06:18:43.16 I http <address> GET / HTTP/3 200 1.300 us
-~06:18:43.17 I http <address> GET /items/1 HTTP/3 200 1.300 us
-~06:18:43.17 N http <address> GET /items/9 HTTP/3 404 500 ns
-~06:18:43.17 I http <address> GET /metrics HTTP/3 200 23.400 us
-~06:18:43.17 I http <address> GET / HTTP/3 200 1.500 us
-~06:18:43.39 I tls  handshake, ALPN h2
-~06:18:43.39 I http <address> GET / HTTP/2 200 1.200 us
-~06:18:43.42 I tls  handshake, ALPN h2
-~06:18:43.42 I http <address> GET / HTTP/2 200 2.200 us
-~06:18:43.60 I http <address> GET / HTTP/3 200 1.400 us
-~06:18:44.00 E http <address> GET /fail HTTP/1.1 threw: 500 59.200 us
-~06:18:44.00 I http <address> GET /items/0 HTTP/1.1 200 1.800 us
-~06:18:44.02 I http <address> GET / HTTP/1.1 200 1.500 us
-~06:18:44.05 E http <address> GET /fail/plain HTTP/1.1 threw: 500 41.200 us
-~06:18:44.05 I http <address> GET /items/0 HTTP/1.1 200 1.200 us
-~06:18:44.08 I http <address> GET / HTTP/1.1 200 1.900 us
-~06:18:44.11 I tls  handshake, ALPN (none)
-~06:18:44.15 I http <address> GET /now HTTP/1.1 200 4.800 us
-~06:18:44.49 I ntp  <address> queried
-~06:18:44.49 I ntp  <address> queried
-~06:18:44.49 I ntp  <address> queried
-~06:18:44.49 I ntp  <address> queried
-~06:18:45.18 I tls  handshake, ALPN (none)
-~06:18:45.22 I http <address> GET /now HTTP/1.1 200 4.400 us
-~06:18:46.26 I tls  handshake, ALPN (none)
-~06:18:46.30 I http <address> GET /now HTTP/1.1 200 4.700 us
-~06:18:46.49 I ntp  <address> queried
-~06:18:46.49 I ntp  <address> queried
-~06:18:46.49 I ntp  <address> queried
-~06:18:46.49 I ntp  <address> queried
-~06:18:47.32 I tls  handshake, ALPN (none)
-~06:18:47.37 I http <address> GET /now HTTP/1.1 200 4.500 us
-~06:18:48.40 I tls  handshake, ALPN (none)
-~06:18:48.44 I http <address> GET /now HTTP/1.1 200 4.400 us
-~06:18:48.49 I ntp  <address> queried
-~06:18:48.49 I ntp  <address> queried
-~06:18:48.49 I ntp  <address> queried
-~06:18:48.49 I ntp  <address> queried
-~06:18:48.72 I ntp  clock moved from the host's time to NTP's by -245.422 ms
-06:18:48.476 I ntp  <address> unfit → selected
-06:18:48.496 I ntp  ensemble acquired: 2 contributors, offset -852.002 us, frequency correction -10641 ppb
-06:18:48.496 I ntp  <address> unfit → combined
-06:18:48.499 I ntp  <address> selected → combined
-06:18:48.499 I ntp  <address> unfit → selected
-06:18:49.230 I tls  handshake, ALPN (none)
-06:18:49.272 I http <address> GET /now HTTP/1.1 200 6.200 us
-06:18:49.301 I tls  handshake, ALPN (none)
-06:18:49.344 I http <address> GET /ntp HTTP/1.1 200 14.700 us
-06:18:49.370 I http <address> GET / HTTP/1.1 200 3.200 us
-06:18:49.396 I http <address> GET /stability HTTP/1.1 200 8.000 us
-06:18:49.422 I http <address> GET /metrics HTTP/1.1 200 18.900 us
-06:18:49.448 I http <address> GET /log.js HTTP/1.1 200 1.900 us
-06:18:49.474 I http <address> GET /log HTTP/1.1 200 745.800 us
-06:18:49.500 I tls  handshake, ALPN (none)
-06:18:49.540 I http <address> GET / HTTP/1.1 200 3.500 us
-06:18:49.567 I tls  handshake, ALPN (none)
-06:18:49.608 I http <address> GET /stability HTTP/1.1 200 5.100 us
-06:18:49.639 I tls  handshake, ALPN (none)
-06:18:49.680 I http <address> GET /metrics HTTP/1.1 200 20.600 us
-06:18:49.707 I tls  handshake, ALPN (none)
-06:18:49.748 I http <address> GET /log.js HTTP/1.1 200 1.700 us
-06:18:49.778 I tls  handshake, ALPN (none)
-06:18:49.821 I http <address> GET /log HTTP/1.1 200 789.700 us
-06:18:52.002 I http <address> GET / HTTP/1.1 200 2.700 us
-06:18:54.071 W tls  handshake failed without an alert
-06:18:54.276 I tls  handshake, ALPN http/1.1
-06:18:54.278 I http <address> GET / HTTP/1.1 200 2.400 us
-06:18:54.336 I http <address> GET /items/1 HTTP/1.1 200 1.700 us
-06:18:54.372 I tls  handshake, ALPN http/1.1
-06:18:54.374 I http <address> GET /items/1 HTTP/1.1 200 1.900 us
-06:18:54.521 I http <address> GET /items/1 HTTP/3 200 1.800 us
-06:18:54.769 I tls  handshake, ALPN h2
-06:18:54.769 I http <address> GET / HTTP/2 200 2.200 us
-06:18:54.769 I http <address> GET / HTTP/2 200 300 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 200 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 200 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 200 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 800 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 400 ns
-06:18:54.769 I http <address> GET / HTTP/2 200 1.000 us
-06:18:54.841 I tls  handshake, ALPN h2
-06:18:54.841 N http <address> POST / HTTP/2 405 2.100 us
-06:18:54.884 N http <address> POST / HTTP/2 405 1.800 us
-06:18:54.884 N http <address> POST / HTTP/2 405 1.000 us
-06:18:57.908 I http <address> GET /metrics HTTP/1.1 200 15.900 us
-06:19:52.476 I ntp  <address> queried
-06:19:52.496 I ntp  <address> queried
-06:19:52.499 I ntp  <address> queried
-06:19:52.512 I ntp  <address> queried
-06:19:52.687 I ntp  ensemble refined: 3 contributors, offset -1.059 ms, frequency correction -13977 ppb
-06:19:52.687 I ntp  <address> combined → selected
-06:19:52.687 I ntp  <address> selected → combined
-06:19:52.739 I ntp  <address> selected → combined
-06:19:52.739 I ntp  <address> combined → selected
-06:20:56.475 I ntp  <address> queried
-06:20:56.495 I ntp  <address> queried
-06:20:56.499 I ntp  <address> queried
-06:20:56.511 I ntp  <address> queried
-06:20:56.693 I ntp  <address> combined → selected
-06:20:56.693 I ntp  <address> selected → combined
-06:20:56.731 I ntp  <address> selected → combined
-06:20:56.731 I ntp  <address> combined → selected
+~06:44:39.00 I ntp  time from the host: 2026-12-24T06:44:39Z, not synchronized
+IPv6 address <address> at 2114 ms since power-on
+certificate: self-signed, sha256 fingerprint EF:4D:30:8C:39:3E:A1:DF:97:93:8B:21:53:A3:AC:C5:66:CB:64:0E:74:0D:4B:83:D3:E3:D7:9E:19:6E:BB:FE
+certificate: key pin sha256//Z9F7D+PGT7ZAuqlZ4OBg08ZQgxkqNPvkBnjB1OVRWgk=
+~06:44:41.00 I net  IPv6 address <address>
+~06:44:41.01 I mdns vtr.local advertises <address> (1 of 1, added)
+~06:44:41.01 I mdns vtr.local probing
+~06:44:41.80 I mdns vtr.local announcing
+ready: vtr.local serving HTTP and HTTPS at 4912 ms since power-on
+~06:44:43.80 I mdns vtr.local serving
+address <address> at 6424 ms since power-on
+certificate: self-signed, sha256 fingerprint 86:7C:60:BA:CE:7B:DC:FF:72:75:54:15:8A:01:19:71:C3:D6:31:55:2E:8F:93:A2:31:08:2D:AB:55:DA:72:CF
+certificate: key pin sha256//Z9F7D+PGT7ZAuqlZ4OBg08ZQgxkqNPvkBnjB1OVRWgk=
+~06:44:45.32 I dhcp address <address>, DNS server <address>
+~06:44:45.32 I mdns vtr.local advertises <address> (1 of 2, added)
+~06:44:45.32 I mdns vtr.local advertises <address> (2 of 2)
+~06:44:45.32 I mdns vtr.local probing
+~06:44:45.51 I tls  handshake, ALPN (none)
+~06:44:45.56 I tls  handshake, ALPN http/1.1
+~06:44:45.56 I http <address> GET / HTTP/1.1 200 2.900 us
+~06:44:45.62 I tls  handshake, ALPN http/1.1
+~06:44:45.62 I http <address> GET /items/1 HTTP/1.1 200 2.000 us
+~06:44:45.68 I tls  handshake, ALPN http/1.1
+~06:44:45.68 N http <address> GET /items/9 HTTP/1.1 404 12.900 us
+~06:44:45.74 I tls  handshake, ALPN h2
+~06:44:45.74 I http <address> GET / HTTP/2 200 2.300 us
+~06:44:45.78 I http <address> GET /items/1 HTTP/2 200 1.500 us
+~06:44:45.78 N http <address> GET /items/9 HTTP/2 404 1.000 us
+~06:44:45.84 I tls  handshake, ALPN (none)
+~06:44:45.84 I http <address> GET /cert HTTP/1.1 200 1.800 us
+~06:44:45.90 I tls  handshake, ALPN http/1.1
+~06:44:45.90 I http <address> POST /items HTTP/1.1 201 5.400 us
+~06:44:45.95 I http <address> GET /items/3 HTTP/1.1 200 1.700 us
+~06:44:46.01 I tls  handshake, ALPN h2
+~06:44:46.01 I http <address> POST /items HTTP/2 201 6.200 us
+~06:44:46.10 I http <address> GET /items/4 HTTP/1.1 200 1.500 us
+~06:44:46.16 I tls  handshake, ALPN http/1.1
+~06:44:46.16 I http <address> POST /items HTTP/1.1 201 139.300 us
+~06:44:46.22 I tls  handshake, ALPN h2
+~06:44:46.23 I http <address> POST /items HTTP/2 201 14.998 ms
+~06:44:46.30 I mdns vtr.local announcing
+~06:44:46.32 I tls  handshake, ALPN h2
+~06:44:46.32 N http <address> POST /items HTTP/2 400 12.400 us
+~06:44:46.42 I tls  handshake, ALPN http/1.1
+~06:44:46.42 N http <address> POST /items HTTP/1.1 415 3.400 us
+~06:44:46.47 I http <address> GET / HTTP/1.1 200 1.500 us
+~06:44:46.52 I tls  handshake, ALPN (none)
+~06:44:46.52 I http <address> GET / HTTP/1.1 200 1.500 us
+~06:44:46.69 I http <address> GET / HTTP/3 200 1.200 us
+~06:44:46.69 I http <address> GET /items/1 HTTP/3 200 1.200 us
+~06:44:46.69 N http <address> GET /items/9 HTTP/3 404 600 ns
+~06:44:46.69 I http <address> GET /metrics HTTP/3 200 22.900 us
+~06:44:46.69 I http <address> GET / HTTP/3 200 1.100 us
+~06:44:46.92 I tls  handshake, ALPN h2
+~06:44:46.92 I http <address> GET / HTTP/2 200 1.200 us
+~06:44:46.95 I tls  handshake, ALPN h2
+~06:44:46.95 I http <address> GET / HTTP/2 200 2.000 us
+~06:44:47.00 W dns  time.local: no such name
+~06:44:47.08 I http <address> GET / HTTP/3 200 1.300 us
+~06:44:47.46 E http <address> GET /fail HTTP/1.1 threw: 500 47.900 us
+~06:44:47.46 I http <address> GET /items/0 HTTP/1.1 200 1.100 us
+~06:44:47.48 I http <address> GET / HTTP/1.1 200 2.000 us
+~06:44:47.51 E http <address> GET /fail/plain HTTP/1.1 threw: 500 34.300 us
+~06:44:47.51 I http <address> GET /items/0 HTTP/1.1 200 1.200 us
+~06:44:47.53 I http <address> GET / HTTP/1.1 200 1.500 us
+~06:44:47.56 I tls  handshake, ALPN (none)
+~06:44:47.60 I http <address> GET /now HTTP/1.1 200 4.400 us
+~06:44:48.30 I mdns vtr.local serving
+~06:44:48.63 I tls  handshake, ALPN (none)
+~06:44:48.66 W dns  time.local: no such name
+~06:44:48.67 I http <address> GET /now HTTP/1.1 200 4.400 us
+~06:44:48.68 I dns  pool.ntp.org: no records of the type
+~06:44:48.88 I dns  pool.ntp.org → <address>
+~06:44:48.88 I dns  pool.ntp.org → <address>
+~06:44:48.88 I dns  pool.ntp.org → <address>
+~06:44:48.88 I dns  pool.ntp.org → <address>
+~06:44:48.88 I ntp  <address> added from the pool
+~06:44:48.88 I ntp  <address> added from the pool
+~06:44:48.88 I ntp  <address> added from the pool
+~06:44:48.88 I ntp  <address> added from the pool
+~06:44:48.89 I ntp  <address> queried
+~06:44:48.89 I ntp  <address> queried
+~06:44:48.89 I ntp  <address> queried
+~06:44:48.89 I ntp  <address> queried
+~06:44:49.69 I tls  handshake, ALPN (none)
+~06:44:49.74 I http <address> GET /now HTTP/1.1 200 4.300 us
+~06:44:50.76 I tls  handshake, ALPN (none)
+~06:44:50.80 I http <address> GET /now HTTP/1.1 200 4.500 us
+~06:44:50.89 I ntp  <address> queried
+~06:44:50.89 I ntp  <address> queried
+~06:44:50.89 I ntp  <address> queried
+~06:44:50.89 I ntp  <address> queried
+~06:44:51.83 I tls  handshake, ALPN (none)
+~06:44:51.87 I http <address> GET /now HTTP/1.1 200 4.300 us
+~06:44:52.89 I ntp  <address> queried
+~06:44:52.89 I ntp  <address> queried
+~06:44:52.89 I ntp  <address> queried
+~06:44:52.89 I ntp  <address> queried
+~06:44:52.90 I tls  handshake, ALPN (none)
+~06:44:52.94 I http <address> GET /now HTTP/1.1 200 4.000 us
+~06:44:53.97 I tls  handshake, ALPN (none)
+~06:44:54.01 I http <address> GET /now HTTP/1.1 200 4.900 us
+~06:44:54.89 I ntp  <address> queried
+~06:44:54.89 I ntp  <address> queried
+~06:44:54.89 I ntp  <address> queried
+~06:44:54.89 I ntp  <address> queried
+~06:44:55.04 I tls  handshake, ALPN (none)
+~06:44:55.08 I ntp  clock moved from the host's time to NTP's by -637.559 ms
+06:44:54.443 I ntp  <address> unfit → selected
+06:44:54.448 I http <address> GET /now HTTP/1.1 200 4.300 us
+06:44:54.451 I ntp  ensemble acquired: 2 contributors, offset 4.087 ms, frequency correction 26392 ppb
+06:44:54.451 I ntp  <address> unfit → selected
+06:44:54.451 I ntp  <address> selected → combined
+06:44:54.473 I tls  handshake, ALPN (none)
+06:44:54.500 I ntp  <address> selected → combined
+06:44:54.500 I ntp  <address> unfit → selected
+06:44:54.516 I http <address> GET /ntp HTTP/1.1 200 13.100 us
+06:44:54.540 I http <address> GET / HTTP/1.1 200 3.100 us
+06:44:54.564 I http <address> GET /stability HTTP/1.1 200 4.100 us
+06:44:54.588 I http <address> GET /metrics HTTP/1.1 200 17.800 us
+06:44:54.615 I http <address> GET /log.js HTTP/1.1 200 1.500 us
+06:44:54.666 I tls  handshake, ALPN (none)
+06:44:54.671 I http <address> GET /log HTTP/1.1 200 31.380 ms
+06:44:54.708 I http <address> GET / HTTP/1.1 200 3.800 us
+06:44:54.733 I tls  handshake, ALPN (none)
+06:44:54.776 I http <address> GET /stability HTTP/1.1 200 4.900 us
+06:44:54.801 I tls  handshake, ALPN (none)
+06:44:54.844 I http <address> GET /metrics HTTP/1.1 200 19.800 us
+06:44:54.869 I tls  handshake, ALPN (none)
+06:44:54.912 I http <address> GET /log.js HTTP/1.1 200 2.000 us
+06:44:54.937 I tls  handshake, ALPN (none)
+06:44:57.149 I http <address> GET / HTTP/1.1 200 2.600 us
+06:44:57.158 I http <address> GET /log HTTP/1.1 200 2.178 s
+06:44:59.219 W tls  handshake failed without an alert
+06:44:59.263 I tls  handshake, ALPN http/1.1
+06:44:59.265 I http <address> GET / HTTP/1.1 200 2.200 us
+06:44:59.319 I http <address> GET /items/1 HTTP/1.1 200 1.500 us
+06:44:59.353 I tls  handshake, ALPN http/1.1
+06:44:59.355 I http <address> GET /items/1 HTTP/1.1 200 2.000 us
+06:44:59.503 I http <address> GET /items/1 HTTP/3 200 1.400 us
+06:44:59.754 I tls  handshake, ALPN h2
+06:44:59.754 I http <address> GET / HTTP/2 200 1.700 us
+06:44:59.754 I http <address> GET / HTTP/2 200 300 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 200 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 800 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 400 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 200 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 200 ns
+06:44:59.754 I http <address> GET / HTTP/2 200 200 ns
+06:44:59.825 I tls  handshake, ALPN h2
+06:44:59.826 N http <address> POST / HTTP/2 405 1.800 us
+06:44:59.868 N http <address> POST / HTTP/2 405 2.000 us
+06:44:59.869 N http <address> POST / HTTP/2 405 1.200 us
+06:45:02.893 I http <address> GET /metrics HTTP/1.1 200 19.400 us
+06:45:58.444 I ntp  <address> queried
+06:45:58.451 I ntp  <address> queried
+06:45:58.464 I ntp  <address> queried
+06:45:58.501 I ntp  <address> queried
+06:45:58.636 I ntp  ensemble refined: 3 contributors, offset -559.354 us, frequency correction -96727 ppb
+06:45:58.650 I ntp  <address> combined → selected
+06:45:58.650 I ntp  <address> selected → combined
+06:45:58.755 I ntp  <address> selected → combined
+06:45:58.755 I ntp  <address> combined → selected
+06:47:02.445 I ntp  <address> queried
+06:47:02.453 I ntp  <address> queried
+06:47:02.466 I ntp  <address> queried
+06:47:02.503 I ntp  <address> queried
+06:47:02.653 I ntp  <address> combined → selected
+06:47:02.653 I ntp  <address> selected → combined
+06:47:02.755 I ntp  <address> selected → combined
+06:47:02.755 I ntp  <address> combined → selected
 
 --- Hyper-V's log
-22:18:34 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
-22:18:34 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
---- screen-1.png (the length of all bytes, big-endian, before them)
---- {"ok": true, "ended": "time was up", "error": "", "seconds": 150, "events": [{"do": "screenshot", "at": 100.19, "said": "done"}]}
+22:44:39 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:44:39 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+--- screens/screen-1.png (the length of all bytes, big-endian, before them)
+--- {"ok": true, "ended": "time was up", "error": "", "seconds": 150, "events": [{"do": "screenshot", "at": 100.21, "said": "done"}]}

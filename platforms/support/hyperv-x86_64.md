@@ -3,9 +3,9 @@
 # Hyper-V virtual machine (x86-64): support
 
 **Hardware: 13 tested, 1 emulated, 4 unstarted.** Libraries: 26 tested, 4 emulated, 1 modeled, 22 host-tested.
-[Run on the board itself](#runs-on-the-board): 6 of its 6 tests, last on 2026-12-23; 6 passed.
+[Run on the board itself](#runs-on-the-board): 7 of its 7 tests, last on 2026-12-23; 7 passed.
 
-The web applications (the M1 application and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. The web application itself (`web_app_hyperv`) has no recorded run. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below. Emulator: QEMU on KVM with its Hyper-V interface. It has no Hyper-V network adapter, disk controller or time service; the web images use virtio-net there.
+The web applications (the M1 application and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below. Emulator: QEMU on KVM with its Hyper-V interface. It has no Hyper-V network adapter, disk controller or time service; the web images use virtio-net there.
 
 See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up on hardware](../../plan/phase-13g-virtual-machines.md), [what the levels mean](README.md#the-levels).
 
@@ -13,19 +13,19 @@ See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up
 
 | Function | Level | Component | Evidence | Left to do |
 |---|---|---|---|---|
-| Start from UEFI, memory map | **tested** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), [`uefi`](../../hal/uefi/README.md) | `hello_web_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): A Hyper-V host has booted the file |
+| Start from UEFI, memory map | **tested** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), [`uefi`](../../hal/uefi/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): A Hyper-V host has booted the file |
 | CPU and local APIC | **tested** | [`x86_64`](../../hal/x86_64/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
 | Clock and timer (reference time, synthetic timer) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_timer_demo`, 2026-12-23 | - |
 | Messages and events (SynIC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, 2026-12-23 | - |
 | Several cores | **tested** | [`hyperv`](../../hal/hyperv/README.md), [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
-| VMBus | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): Hosts that are late or silent |
-| Network adapter (NetVSC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hello_web_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): Tagged frames and a larger MTU |
+| VMBus | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, `web_app_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): Hosts that are late or silent |
+| Network adapter (NetVSC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): Tagged frames and a larger MTU |
 | Network adapter: segmentation and checksums by the host | **unstarted** | - | [Measured, and not built](../hyperv-x86_64/tests/README.md) | - |
-| Disk (StorVSC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, 2026-12-23. Reads, writes and flushes | [13g](../../plan/phase-13g-virtual-machines.md): StorVSC as a block_device |
+| Disk (StorVSC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, `web_app_hyperv`, 2026-12-23. Reads, writes and flushes | [13g](../../plan/phase-13g-virtual-machines.md): StorVSC as a block_device |
 | Date and time from the host | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hello_web_hyperv`, 2026-12-23 | - |
 | Shutdown, heartbeat, key-value and backup services of the host | **unstarted** | - | The host can only cut the power. In no plan item | - |
 | Screen (UEFI framebuffer) | **tested** | [`uefi`](../../hal/uefi/README.md), [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_display_demo`, 2026-12-23. Hyper-V's own picture of the screen was also looked at in that run, and was right | - |
-| Serial console | **tested** | [`x86_64`](../../hal/x86_64/README.md) | `hello_web_hyperv`, 2026-12-23 | - |
+| Serial console | **tested** | [`x86_64`](../../hal/x86_64/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23 | - |
 | Reset | **tested** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_reset_demo`, 2026-12-23 | - |
 | Power-off | **tested** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
 | Network (virtio-net, where the host has no adapter) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_hyperv_qemu`, `m1_hyperv`. For QEMU and KVM; Hyper-V offers none | - |
@@ -93,22 +93,38 @@ reset demo: resetting
 22:17:36 18514 'vtr-test' was reset by the guest operating system. (Virtual machine ID <id>)
 ```
 
-**`hello_web_hyperv`: passed**, 2026-12-23 at 1ba06fecf ([log](runs/hyperv-x86_64-hello_web_hyperv.txt)). hello-web on the host's own network, asked by curl, an HTTP/3 client and Windows itself, by `tools/hyperv/hv_hello.py IMAGE serve`.
+**`web_app_hyperv`: passed**, 2026-12-23 at dd95dec6d ([log](runs/hyperv-x86_64-web_app_hyperv.txt)). The M1 web application on the host's own network, its page asked 5,500 times by Windows' curl.exe, by `tools/hyperv/hv_traffic.py IMAGE pages`. It reads the start of its disk.
 
 ```text
-22:18:34 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:34:13 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+vtr: memory: 8 regions, 478 MiB
+vmbus: version 6.0
+network: NetVSC 6.1, <mac>, link up
+disk: unit 0, 20480 blocks of 512 bytes, the first 8 read, digest a1842ef3
+address <address> at 6005 ms since power-on
+one connection: 3000 asked, 3000 greetings, 3000 answers of 200, 0.5 s
+a connection each: 1000 asked, 1000 greetings, 1000 answers of 200, 0.5 s
+12 at once: 1500 asked, 1500 greetings, 1500 answers of 200, 0.1 s
+disk.failures 0
+netvsc.receive_malformed 0
+```
+
+**`hello_web_hyperv`: passed**, 2026-12-23 at dd95dec6d ([log](runs/hyperv-x86_64-hello_web_hyperv.txt)). hello-web on the host's own network, asked by curl, an HTTP/3 client and Windows itself, by `tools/hyperv/hv_hello.py IMAGE serve`. A run of the same image minutes earlier failed one step, "by name": it began seconds after another image of the same name was cut off, and [Windows still gave out dead addresses](../hyperv-x86_64/tests/README.md).
+
+```text
+22:44:39 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
 vtr: memory: 8 regions, 476 MiB
 network: NetVSC 6.1, <mac>, link up
 time: from the Hyper-V host's clock, in place of the RTC
-~06:18:38.77 I dhcp address <address>, DNS server <address>
+~06:44:45.32 I dhcp address <address>, DNS server <address>
 [ok] limits (0.0 s)
-[ok] HTTP/3 (1.0 s)
+[ok] HTTP/3 (0.9 s)
 [ok] DNS-SD (0.1 s)
 [ok] failures (0.1 s)
-[ok] clock (5.5 s)
+[ok] clock (7.6 s)
 [ok] dashboard (0.1 s)
-[ok] dashboard over TLS (0.3 s)
-[ok] by name (4.5 s)
+[ok] dashboard over TLS (0.4 s)
+[ok] by name (4.2 s)
 [ok] link-local (0.5 s)
 [ok] load over HTTP/2 (0.1 s)
 [ok] memory at rest (3.0 s)
@@ -121,8 +137,8 @@ What `web_app_hyperv` and `hello_web_hyperv` link, by the build files.
 
 | Level | Component | Evidence |
 |---|---|---|
-| **tested** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dhcp`](../../libraries/net/dhcp/README.md), [`dns`](../../libraries/net/dns/README.md), [`ethernet`](../../libraries/net/ethernet/README.md), [`http`](../../libraries/net/http/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`ip`](../../libraries/net/ip/README.md), [`json`](../../libraries/formats/json/README.md), [`linklocal`](../../libraries/net/linklocal/README.md), [`log`](../../libraries/core/log/README.md), [`mdns`](../../libraries/net/mdns/README.md), [`netstack`](../../libraries/net/netstack/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`tcp`](../../libraries/net/tcp/README.md), [`telemetry`](../../libraries/core/telemetry/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`udp`](../../libraries/net/udp/README.md), [`web`](../../libraries/net/web/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_hyperv`, 2026-12-23 |
-| **tested at 1ba06fecf, changed since** | [`ntp`](../../libraries/net/ntp/README.md) | `hello_web_hyperv`, 2026-12-23 |
+| **tested** | [`arena`](../../libraries/core/arena/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`dns`](../../libraries/net/dns/README.md), [`http2`](../../libraries/net/http2/README.md), [`http3`](../../libraries/net/http3/README.md), [`json`](../../libraries/formats/json/README.md), [`linklocal`](../../libraries/net/linklocal/README.md), [`log`](../../libraries/core/log/README.md), [`mdns`](../../libraries/net/mdns/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`pools`](../../libraries/core/pools/README.md), [`qpack`](../../libraries/net/qpack/README.md), [`quic`](../../libraries/net/quic/README.md), [`tls`](../../libraries/security/tls/README.md), [`tls-stream`](../../libraries/security/tls-stream/README.md), [`web-json`](../../libraries/net/web-json/README.md), [`x509`](../../libraries/security/x509/README.md) | `hello_web_hyperv`, 2026-12-23 |
+| **tested** | [`dhcp`](../../libraries/net/dhcp/README.md), [`ethernet`](../../libraries/net/ethernet/README.md), [`http`](../../libraries/net/http/README.md), [`ip`](../../libraries/net/ip/README.md), [`netstack`](../../libraries/net/netstack/README.md), [`tcp`](../../libraries/net/tcp/README.md), [`telemetry`](../../libraries/core/telemetry/README.md), [`udp`](../../libraries/net/udp/README.md), [`web`](../../libraries/net/web/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23 |
 | **emulated** | [`dhcp6`](../../libraries/net/dhcp6/README.md), [`throw-trace`](../../libraries/core/throw-trace/README.md) | `hello_web_hyperv_qemu` |
 | **emulated** | [`executor`](../../libraries/io/executor/README.md) | `hyperv_direct_qemu` |
 | **emulated** | [`text-grid`](../../libraries/media/text-grid/README.md) | `hello_web_hyperv_qemu`, `hyperv_display_qemu` |
