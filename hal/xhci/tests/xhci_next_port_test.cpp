@@ -215,6 +215,17 @@ TEST_CASE("xhci: what is sent to a device that was exchanged for another ends in
     }
 }
 
+TEST_CASE("xhci: a device whose port the controller turned off is gone, though still plugged in") {
+  pipes f;
+  f.dev.disable_port(f.port); // PEC without CSC, as after a port error
+  f.spin();
+  const auto written = f.transfer(f.out, f.data(100));
+  REQUIRE(!written.status);
+  CHECK_EQ(written.status.error(), io::error::not_connected);
+  f.connect();
+  f.still_works();
+}
+
 TEST_CASE("xhci: however an enumeration ends, the hub's next port gives its own device") {
   CHECK_EQ(holds<hub_ports>(), std::string());
 }
