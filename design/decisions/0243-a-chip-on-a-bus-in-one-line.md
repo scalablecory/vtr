@@ -131,8 +131,9 @@ only by the check in `drain`.
   `arbitration_lost` names the wire as well: "another controller took the bus, or a line
   is held low: look for a short or a missing pull-up".
 - **7. `spi`:** `chip_at(bus, buffers, config)` and `command<N>(chip, byte)`: the command,
-  and N bytes of answer under one chip select. `spi::silent(bytes)` is true for bytes that
-  are all ones or all zeros, which is what a missing chip gives.
+  and N bytes of answer under one chip select. `command(chip, byte, data)` sends data
+  instead, as `write_register` does. `spi::silent(bytes)` is true for bytes that are all
+  ones or all zeros, which is what a missing chip gives.
 - **8. `gpio::button`:** `button(pin, time)` and `co_await button.pressed(stop)`. A press
   counts when the pin has been at rest for 20 ms, and once however long it lasts. The pin
   is low when pressed, or high by an argument. A button that is down at the start counts

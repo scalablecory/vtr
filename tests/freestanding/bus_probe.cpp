@@ -11,10 +11,13 @@
 #include <vtr/i2c/sim.hpp>
 #include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/spi/chip.hpp>
+#include <vtr/spi/sim.hpp>
 
 namespace {
 
 namespace i2c = vtr::i2c;
+namespace spi = vtr::spi;
 
 // A count in a memory chip: read when it is ready, raised and written, with a limit.
 vtr::task<std::uint32_t> count_in(vtr::exec::executor& time, i2c::chip auto& memory) {
@@ -30,6 +33,15 @@ vtr::task<std::uint32_t> count_in(vtr::exec::executor& time, i2c::chip auto& mem
   co_return stored ? number : 0;
 }
 
+// Who a flash chip is, and its writing allowed.
+vtr::task<bool> there(spi::chip auto& flash) {
+  const auto id = co_await spi::command<3>(flash, 0x9f);
+  if (!id || spi::silent(*id))
+    co_return false;
+  const auto allowed = co_await spi::command(flash, 0x06);
+  co_return allowed.has_value();
+}
+
 } // namespace
 
 extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
@@ -37,4 +49,11 @@ extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
   static i2c::sim::controller<1> bus;
   auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
   return memory ? vtr::exec::run(time, count_in(time, *memory), bus) : 0;
+}
+
+extern "C" bool vtr_freestanding_spi() {
+  static vtr::fixed_buffer_pool<16, 2> buffers;
+  static spi::sim::controller<1> bus;
+  auto flash = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});
+  return flash && vtr::exec::run(there(*flash), bus);
 }

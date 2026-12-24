@@ -88,6 +88,31 @@ task<pair_of_answers> reads_both(i2c::chip auto& one, i2c::chip auto& two) {
   co_await when_all(keep(reads<1>(one, 0), got.first), keep(reads<1>(two, 0), got.second));
   co_return got;
 }
+// The same with a limit of 3 ms on each.
+task<read_answer<1>> reads_soon(exec::executor& time, i2c::chip auto& chip) {
+  co_return co_await io::within(time, milliseconds(3), [&](io::cancel_token stop) {
+    return i2c::read_register<1>(chip, 0, stop);
+  });
+}
+task<pair_of_answers> reads_both_soon(exec::executor& time, i2c::chip auto& one,
+                                      i2c::chip auto& two) {
+  pair_of_answers got;
+  co_await when_all(keep(reads_soon(time, one), got.first),
+                    keep(reads_soon(time, two), got.second));
+  co_return got;
+}
+task<write_answer> writes_twice(i2c::chip auto& chip) {
+  if (const auto first = co_await i2c::write_register(chip, 0, {}); !first)
+    co_return first;
+  co_return co_await i2c::write_register(chip, 1, {});
+}
+task<void> stops_after(exec::executor& time, time::duration after, io::cancel_source& stop) {
+  co_await time.sleep_for(after);
+  stop.request_cancel();
+}
+task<void> both(task<void> one, task<void> two) {
+  co_await when_all(std::move(one), std::move(two));
+}
 // The value of an answer that is to be an error.
 template <class T>
 std::optional<error> error_of(const i2c::result<T>& answer) {
@@ -192,22 +217,13 @@ TEST_CASE(
     "chip: a limit on a read that waits for its turn is timed_out, and one that has it ends") {
   bench b;
   auto one = b.chip(), two = b.chip(0x49);
-  const auto limited = [&](i2c::chip auto& of) -> task<read_answer<1>> {
-    co_return co_await io::within(b.time, milliseconds(3), [&](io::cancel_token stop) {
-      return i2c::read_register<1>(of, 0, stop);
-    });
-  };
-  pair_of_answers got;
-  const auto both = [&]() -> task<void> {
-    co_await when_all(keep(limited(one), got.first), keep(limited(two), got.second));
-  };
   b.bus.stall = true;
-  b.run(both());
+  const auto got = b.run(reads_both_soon(b.time, one, two));
   CHECK_EQ(error_of(*got.first), error::timeout); // on the bus already: the controller's bound
   CHECK_EQ(error_of(*got.second), error::timed_out);
   CHECK_EQ(b.bus.transactions(), 1u);
   b.bus.stall = false;
-  CHECK(b.run(limited(one)).has_value());
+  CHECK(b.run(reads_soon(b.time, one)).has_value());
   CHECK(b.settled());
 }
 
@@ -302,12 +318,8 @@ TEST_CASE("when_ready: takes a task that does more than one thing") {
   bench b;
   auto memory = b.chip(0x50);
   b.late.ready = time::instant{} + milliseconds(2);
-  const auto twice = [&]() -> task<write_answer> {
-    if (const auto first = co_await i2c::write_register(memory, 0, {}); !first)
-      co_return first;
-    co_return co_await i2c::write_register(memory, 1, {});
-  };
-  CHECK(b.run(i2c::when_ready(b.time, milliseconds(10), twice)).has_value());
+  const auto ask = [&] { return writes_twice(memory); };
+  CHECK(b.run(i2c::when_ready(b.time, milliseconds(10), ask)).has_value());
 }
 
 TEST_CASE("when_ready: a stop ends the pause between two tries") {
@@ -315,17 +327,11 @@ TEST_CASE("when_ready: a stop ends the pause between two tries") {
   auto memory = b.chip(0x50);
   b.late.ready = time::instant::max();
   io::cancel_source stop;
-  const auto both = [&]() -> task<std::optional<error>> {
-    const auto stops = [&]() -> task<void> {
-      co_await b.time.sleep_for(time::microseconds(2500));
-      stop.request_cancel();
-    };
-    const auto ask = [&] { return i2c::write_register(memory, 0, {}); };
-    std::optional<write_answer> answer;
-    co_await when_all(keep(i2c::when_ready(b.time, time::seconds(10), ask, stop.token()), answer),
-                      stops());
-    co_return error_of(*answer);
-  };
-  CHECK_EQ(b.run(both()), error::canceled);
+  const auto ask = [&] { return i2c::write_register(memory, 0, {}); };
+  std::optional<write_answer> answer;
+  b.run(both(keep(i2c::when_ready(b.time, time::seconds(10), ask, stop.token()), answer),
+             stops_after(b.time, time::microseconds(2500), stop)));
+  REQUIRE(answer.has_value());
+  CHECK_EQ(error_of(*answer), error::canceled);
   CHECK(b.world.now() < time::instant{} + milliseconds(3));
 }

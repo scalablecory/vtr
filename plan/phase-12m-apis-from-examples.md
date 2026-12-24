@@ -1839,21 +1839,20 @@ Each batch of 12l appends its components' items under its own heading below.
         forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
         that do not mind; QEMU needs it. A read that ended before any poll saw how it began
         is `late` too, since nothing shows whether a STOP came before it.
-- [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
-      line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
-      display's command with a picture behind it, with no buffer sized by hand.
-      - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer`
-        breaks 1: wanted `co_await chip.command<3>(0x9f)`.
-      - `std::array<std::byte, 3> storage; // outlives the bus that writes to it` breaks 5:
-        wanted a small buffer inside the operation, for a few bytes.
-      - `auto converter = bus.attach({.chip_select = 0, .max_hz = 1'000'000});` breaks 2:
-        wanted a compiler error for a missing `max_hz`.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_knob(converter, 0))`,
-        the shared item above.
-      - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
-        shared item above.
+- [x] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer are one
+      line, `co_await spi::command<3>(flash, 0x9f)`, and a command with its data another
+      (decision 0243; `vtr/spi/chip.hpp`). `chip_at` binds a chip to the bus and to a pool
+      that has its buffers, and `silent` tells an answer that no chip sent. The guide's
+      programs are written with them.
+      - [ ] A display's command with a picture behind it, larger than one buffer: "a chip
+            select held across transactions" breaks 4: wanted `chip.hold()`.
+      - [ ] `auto converter = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});`
+            breaks 2: wanted a compiler error for a missing `max_hz`.
+      - [ ] A command of several bytes, as a flash chip's reading wants: only `transfer`
+            sends one. Wanted `spi::command<64>(flash, std::array{...})`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5, as in `i2c` above.
       - [x] Its errors have a text each.
-      - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
 - [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
