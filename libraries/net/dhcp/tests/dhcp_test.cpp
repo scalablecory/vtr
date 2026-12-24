@@ -422,15 +422,20 @@ TEST_CASE("dhcp: a NAK to the SELECTING REQUEST sends the client back to DISCOVE
 }
 
 TEST_CASE("dhcp: unanswered SELECTING REQUESTs give up after request_attempts, then DISCOVER") {
-  setup s;
-  s.script.ignore_requests = 4; // config::request_attempts
-  bool ok = false;
-  REQUIRE(s.n.run(scenario(
-      s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
-      seconds(300), &ok)));
-  CHECK(ok);
-  CHECK_EQ(s.script.discovers, 2u); // the first offer's requests all went unanswered
-  CHECK_EQ(s.script.requests, 5u);  // four to the first offer, one to the second
+  // Four to the first offer (config::request_attempts), then one or all four to the second;
+  // as many when the first offer took three DISCOVERs.
+  for (const auto& [silent_discovers, silent_requests] : {std::pair{0u, 4u}, {2u, 7u}}) {
+    setup s;
+    s.script.ignore_discovers = silent_discovers;
+    s.script.ignore_requests = silent_requests;
+    bool ok = false;
+    REQUIRE(s.n.run(scenario(
+        s, [](setup&, setup::client_type& c) { return c.current() == dhcp::state::bound; },
+        seconds(300), &ok)));
+    CHECK(ok);
+    CHECK_EQ(s.script.discovers, silent_discovers + 2);
+    CHECK_EQ(s.script.requests, silent_requests + 1);
+  }
 }
 
 TEST_CASE("dhcp: an ACK of a broadcast, multicast or zero address is not taken") {
