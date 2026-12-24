@@ -486,9 +486,11 @@ Each batch of 12l appends its components' items under its own heading below.
           live tasks in the executor, which a program that did not ask would pay for.
   - [x] `exec::run`, `world::run` and `sim_network::run` throw `out_of_space` when their
         starter's frame is refused. `run` waited for ever.
-    - [ ] Other callers of `start_detached` still ignore its answer, in
-          `examples/storage-demo`, hello-web's `sim/` and examples of `hal/`: without
-          memory they wait for a task that never began.
+    - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
+          and `ioring` end when `start_detached` finds no memory. They waited for a task
+          that never began. No test refuses them a frame.
+    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
+          `uring`'s `udp_echo.cpp` still ignore its answer.
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.

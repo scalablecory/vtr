@@ -48,7 +48,8 @@ int main() {
   } hook;
   hook.done = &done;
   hook.on_done = [](detached_hook* h) noexcept { *static_cast<hook_t*>(h)->done = true; };
-  start_detached(demo(card, pool, ok), &hook);
+  if (!start_detached(demo(card, pool, ok), &hook)) // no memory for its frame
+    return 1;
   while (!done) {
     bool p = ex.fire_timers() > 0;
     p |= ex.run_ready(16) > 0;

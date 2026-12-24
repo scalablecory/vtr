@@ -53,7 +53,10 @@ int main() {
                .to = vtr::ioring::block_file::open(ring, target.path(), options)};
   for (int i = 0; i < 4; ++i) {
     ++s.running;
-    vtr::start_detached(copy_blocks(s));
+    if (!vtr::start_detached(copy_blocks(s))) { // no memory for its frame
+      --s.running;
+      s.failed = true;
+    }
   }
   while (s.running != 0)
     port.wait(vtr::time::instant::max());
