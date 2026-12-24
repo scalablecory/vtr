@@ -65,7 +65,7 @@ it in use.
   `io::pause_until`, which always waits (arming a timer cannot fail, decision 0093).
   A refused request is not a loss either: `hub_path::present()` takes a port-status
   request refused for want of a resource (no_buffer_space) or canceled as "present",
-  and asks again at the next check.
+  and asks again at the next check. A hub that is silent for `request_limit` is a loss.
 
 Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`).
 Footprint gate: `usb_footprint`.
@@ -244,8 +244,9 @@ the hubs and root ports on it, and has no `reset_port`.
 
 ## Limits and frames
 
-- Control requests time out after `request_limit` (5 s); every request, send and pause
-  has its timer (arming cannot fail, decision 0093).
+- A control request ends with `timed_out` after `request_limit` (5 s), and with `canceled`
+  only when its token was requested; every request, send and pause has its timer (arming
+  cannot fail, decision 0093).
 - `reset_root_port` waits up to `root_connect_limit` (2 s) for a device to connect
   (looked for every 10 ms), then the 100 ms attach debounce (TATTDB) it must stay
   connected through; then 50 ms in reset and 10 ms of recovery. Enumeration waits 2 ms

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a control request that ran into `request_limit` said `canceled`, as if its caller
+  had stopped it. It says `timed_out` now, and so do `enumerate`, `read_configuration`,
+  the hub's requests and the class drivers' `start`. What read `canceled` as a stop went
+  wrong: `hub_watcher::run` ended when its hub took longer than 5 s for one request, and
+  `cdc::hub_path` counted a function behind a silent hub as present for good. The watcher
+  goes on now, and the supervisor takes the silent hub for a loss.
 - `usb::root_watcher` (`vtr/usb/root_watch.hpp`): what is plugged into a controller's root
   ports and what is pulled out, told to a sink. It enumerates each device, in two tries,
   with addresses from a `shared_bus` of its own. One mute device no longer holds up the

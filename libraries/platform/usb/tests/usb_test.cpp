@@ -411,9 +411,27 @@ TEST_CASE("usb: a device that never answers is given up at the request limit") {
   io::result<void> r{};
   const auto t0 = b.w.now();
   REQUIRE(b.run(do_enumerate(b, 1, d, r)));
-  CHECK(!r && r.error() == io::error::canceled);
+  CHECK(!r && r.error() == io::error::timed_out); // nobody canceled it
   CHECK((b.w.now() - t0).ns >= request_limit.ns);
   CHECK_EQ(b.hc.running(), 0u);
+}
+
+task<void> ask_until(bench& b, io::cancel_token stop, io::result<void>& out) {
+  pipe p;
+  p.max_packet = 64;
+  const auto asked = co_await control(b.hc, b.ex, p, get_descriptor(descriptor::device, 0, 18),
+                                      b.pool.try_acquire(), stop);
+  out = asked.status ? io::result<void>{} : std::unexpected(asked.status.error());
+}
+
+TEST_CASE("usb: a request that its caller stops is canceled, and not timed out") {
+  bench b;
+  b.hc.hang = true;
+  io::cancel_source stop;
+  io::result<void> r{};
+  b.w.after(time::seconds(1), [&] { stop.request_cancel(); });
+  REQUIRE(b.run(ask_until(b, stop.token(), r)));
+  CHECK(!r && r.error() == io::error::canceled);
 }
 
 task<void> configs(bench& b, device& d, std::uint8_t index, lease& buf,

@@ -1666,8 +1666,8 @@ Each batch of 12l appends its components' items under its own heading below.
         that returns `not_connected`.
       - `while (const auto key = keys.next())` breaks 1: wanted
         `co_await keys.pressed(stop)`.
-      - `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
-        breaks 2: wanted `timed_out` from the library's own limit.
+      - [x] A request that outlives the library's own limit says `timed_out`, not
+        `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
         brings its own.
       - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
@@ -2485,6 +2485,25 @@ Each batch of 12l appends its components' items under its own heading below.
       - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
         the shared item on models.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
+- [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
+      lines.
+      Target example: examples/dwc2_target.cpp (new): the program that reads a keyboard
+      in any socket, without its sink, its addresses or its board code, on public headers.
+      - `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
+        breaks 1: wanted `const auto hub = co_await usb::start_hub(host, time);`, in `usb`.
+      - `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1`
+        breaks 1: wanted `hub.meet(socket)`, which takes a free address.
+      - `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {`
+        breaks 1: wanted `usb::keyboards keys(hub)`, for `xhci`'s ports too.
+      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: wanted
+        `pi::usb_port port(clock)`, in `bcm2835`.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
+        in `init`, as `virtio` has it.
+      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
+        transfers, as for `xhci`.
+      - Holds 3: the same `list_sockets` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of

@@ -20,7 +20,8 @@ receive loop that stops on `closed`, a link watcher every 250 ms) in virtual tim
 bound on the loop's turns, so a spin fails them: detach, a function unplugged
 mid-transfer, repeated flaps, a function that comes back with another MAC, one that lost
 its address, a loss with nothing in flight, a function behind a hub after port and hub
-losses, and the ECM reader's and the supervisor's periods.
+losses and behind one that falls silent, and the ECM reader's and the supervisor's
+periods.
 
 The hub watcher's cases run it beside a script over the simulated hub, in virtual time and
 with the same bound: devices that come and go on several ports, one exchanged for
@@ -28,7 +29,7 @@ another between two reports, a bouncing plug, a port the hub disabled, a device 
 refuses or cannot enumerate; the endpoint halted once, always stalling, always failing,
 missing, reporting nonsense, and filling its packet; a port's and the hub's over-current;
 port requests that fail; an empty pool before the start, during a reset and once the
-endpoint is known; a lost hub.
+endpoint is known; a hub silent for longer than a request's limit; a lost hub.
 
 The simulated host keeps each endpoint's data toggle on the device's side: a packet with
 the wrong one is lost and counted (`toggle_mismatches`), so a class driver that clears a

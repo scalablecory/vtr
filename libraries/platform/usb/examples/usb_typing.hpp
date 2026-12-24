@@ -32,7 +32,7 @@ vtr::task<vtr::io::error> typing(Host& host, vtr::exec::executor& time, keyboard
     co_return vtr::io::error::unsupported;
   auto& keys = on.keys.emplace(host, time);
   if (const auto ready = co_await keys.start(on.device, *found, std::move(scratch), stop); !ready)
-    co_return reason(ready.error(), stop);
+    co_return ready.error();
 
   vtr::io::cancel_source end;
   vtr::exec::task_scope reading(time);

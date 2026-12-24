@@ -85,11 +85,6 @@ constexpr io::error transport_error(io::error e) noexcept {
              : e;
 }
 
-// A control request's failure: canceled without the caller's token is its time limit.
-inline io::error request_error(io::error e, const io::cancel_token& stop) noexcept {
-  return e == io::error::canceled && !stop.requested() ? io::error::timed_out : e;
-}
-
 // `whole` with room for only `bytes` more, as a controller fills all the room it is given; and
 // uncut() after the transfer. The storage and its owner are the same, so a controller that keeps
 // the lease keeps the storage.
@@ -119,8 +114,7 @@ task<io::result<void>> disk<H, T>::clear(pipe& p, io::cancel_token stop) {
   const auto c =
       co_await control(*h_, *timers_, dev_->ep0, clear_halt(address), vtr::lease{}, stop);
   if (!c.status)
-    co_return std::unexpected(
-        detail::transport_error(detail::request_error(c.status.error(), stop)));
+    co_return std::unexpected(detail::transport_error(c.status.error()));
   p.toggle = false;
   co_return io::result<void>{};
 }
@@ -132,7 +126,7 @@ task<io::result<void>> disk<H, T>::recover(io::cancel_token stop) {
   const auto c = co_await control(*h_, *timers_, dev_->ep0, reset, vtr::lease{}, stop);
   io::result<void> r{};
   if (!c.status)
-    r = std::unexpected(detail::transport_error(detail::request_error(c.status.error(), stop)));
+    r = std::unexpected(detail::transport_error(c.status.error()));
   for (pipe* halted : {&in_, &out_})
     if (r)
       r = co_await clear(*halted, stop);
@@ -414,7 +408,7 @@ task<io::result<void>> disk<H, T>::bring_up(storage_function f, io::cancel_token
   auto c = co_await control(*h_, *timers_, dev_->ep0, set_configuration(f.configuration),
                             vtr::lease{}, stop);
   if (!c.status)
-    co_return std::unexpected(detail::request_error(c.status.error(), stop));
+    co_return std::unexpected(c.status.error());
   in_ = endpoint_pipe(dev_->address, f.in, dev_->speed);
   out_ = endpoint_pipe(dev_->address, f.out, dev_->speed);
   interface_ = f.interface;
@@ -422,7 +416,7 @@ task<io::result<void>> disk<H, T>::bring_up(storage_function f, io::cancel_token
                            request_max_unit, 0, interface_, 1};
   c = co_await control(*h_, *timers_, dev_->ep0, units, reply_.borrow(), stop);
   if (!c.status && c.status.error() != io::error::unsupported)
-    co_return std::unexpected(detail::request_error(c.status.error(), stop));
+    co_return std::unexpected(c.status.error());
   if (c.status && *c.status == 1) // the highest unit's number, at most 15
     if (const auto top = std::to_integer<std::uint8_t>(reply_.bytes[0]); top <= 15)
       info_.units = static_cast<std::uint8_t>(top + 1);
