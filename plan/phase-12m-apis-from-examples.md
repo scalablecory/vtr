@@ -98,13 +98,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `describe(port.chip.first_fault())`, as the shared item on errors asks.
       - "`modify` can set every field of the register" breaks 4: wanted `set` of a
         read-only field or a flag refused inside `modify` too.
-      - "indexed register arrays" breaks 4: wanted `dma.set<control::enable>(channel, true)`.
+      - "indexed register arrays" breaks 4: wanted
+        `dma.set<control::enable>(channel, true)`.
       - Holds 3: the bench, a trace, a fixed address and one found at run time are each
         another bus, and the driver does not change.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/asm_probe.cpp`.
-- [ ] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): the questions that
-      every image asks, answered in one call each. Target example:
+- [ ] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): the questions
+      that every image asks, answered in one call each. Target example:
       examples/devicetree_target.cpp (new): what `examples/devicetree_board.cpp` prints,
       and the free memory, from a boot loader's pointer, in ten lines.
       - `return property ? property->string().value_or("?") : "?";` breaks 1: wanted
@@ -119,7 +120,26 @@ Each batch of 12l appends its components' items under its own heading below.
         `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
       - "a caller leaves the reserved regions out itself" breaks 4: wanted
         `tree.usable_memory()`.
+      - "`interrupt` reads `interrupts` only" breaks 5: wanted both properties read.
       - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
+  - [ ] Defect: `blob::interrupt` answers nothing for a node with `interrupts-extended`,
+        which the specification puts before `interrupts` when a node has both. No tree of
+        the fuzz corpus has the property; a test needs one that does.
+- [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
+      and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
+      the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
+      and processors, in one loop each.
+      - `std::vector<piece> memory;` breaks 3: wanted a translation that captures.
+      - `constexpr char names[][5] = {"HPET", "SRAT", "TPM2"};` breaks 4: wanted
+        `for (auto table : pc) std::println("{}", table.name());`.
+      - `void each_entry(std::span<const std::byte> table, std::size_t at, auto f) {`
+        breaks 4: wanted `for (auto entry : acpi::entries(srat))`.
+      - `const auto node = acpi::load<std::uint32_t>(bank.data() + 2);` breaks 1: wanted
+        `pc.memory_nodes()`, which could fill a `topology::machine`.
+      - `for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it`
+        breaks 1: wanted `pc.search(mapped)`.
+      - `std::println("no ACPI tables here");` breaks 2: wanted
+        `acpi::describe(tables.error())`, as the shared item on errors asks.
       - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 10, platform, the buses

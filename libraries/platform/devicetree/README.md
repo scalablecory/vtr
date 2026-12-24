@@ -71,6 +71,8 @@ not a hot path. `each_node` recurses once per level, so its stack is bounded by
   does; the UEFI platform takes RAM from the UEFI memory map, which already excludes them.
 - A sound tree can hold wrong numbers. `parse` checks the form; whether an address exists
   or a bank is there is the caller's to doubt.
+- `interrupt` reads `interrupts` only: a node that names its controllers in
+  `interrupts-extended` gets no answer, as if it had no interrupt.
 - `map_interrupt` does one level: a map whose parent is itself a nexus is the caller's
   to follow (none on the machines here).
 

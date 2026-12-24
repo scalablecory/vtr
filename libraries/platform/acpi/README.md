@@ -2,16 +2,37 @@
 
 Status: preview (0.4.0).
 
-Read-only ACPI table discovery (`vtr/acpi/acpi.hpp`): RSDP and XSDT/RSDT validation, table
-lookup with checksums and bounds checks, and MADT processor/interrupt-controller summary.
-No AML. Header-only, portable, no allocation; physical memory is reached through a
-caller-supplied translation (`translate_fn`; the x86-64 platform identity-maps).
+Names: target `vtr::acpi`, include `<vtr/acpi/...>`, namespace `vtr::acpi`.
 
-Entry points: `acpi::tables::init(rsdp_phys, translate)`, `find("SIG", index)` (a table's
-bytes, empty if absent or corrupt), `madt()`. Example: `examples/acpi_example.cpp`.
+A reader of the ACPI tables that a machine's firmware leaves in memory, for a kernel that
+starts on it: which processors, which interrupt controllers, where PCI's configuration
+space is. Header-only, portable, without allocation. It has no AML interpreter.
+[USAGE.md](USAGE.md) shows it in use.
 
-Untrusted input: firmware tables (every pointer and length in them), fuzzed by `acpi_tables_fuzz`
-Footprint gate: `acpi_footprint`
+- The root pointer (RSDP) and the list of tables (XSDT or RSDT), checked.
+- Any table by its signature, its length bounded and its checksum checked.
+- The MADT's processors, local and I/O APIC, and the ids of the processors to start.
+- The MCFG's window of PCI configuration space.
+- Physical memory through a function of the caller's.
+
+API: `vtr/acpi/acpi.hpp`.
+
+- `tables::init(rsdp, translate)`: false for a damaged root pointer or list. `translate`
+  (`translate_fn`) maps a physical address and a length to readable memory, or answers
+  `nullptr`; `identity` is the default.
+- `tables`: `find("SIG", index)` (a table's bytes, empty when it is absent or damaged),
+  `madt()`, `for_each_processor(f)`, `processor_ids(out, first)`, `mcfg(segment)`,
+  `revision()`.
+- `load<T>(p)` reads a value at any alignment; `checksum_ok`, `table_header`.
+
+Examples: `examples/acpi_machine.cpp` (what a PC is made of),
+`examples/acpi_processors.cpp` (which processors to start, the memory near them, and a
+damaged table), `examples/acpi_image.cpp` (in an image, compiled only). They read
+`examples/q35-rsdp.bin` and `examples/q35-tables.bin`, the memory of a QEMU 11.1.4 `q35`
+(SeaBIOS, six of eight processors, two NUMA nodes) at 0xf5290 and 0xffe23b4.
+
+Untrusted input: firmware tables (every pointer and length in them), fuzzed by `acpi_tables_fuzz`.
+Footprint gate: `acpi_footprint`.
 
 ## Ownership, cancellation, allocation
 
@@ -21,12 +42,17 @@ translation's mapping). Every table is re-validated (length bounds, checksum) on
 lookup. Nothing allocates, blocks or is cancellable; it runs once at boot.
 
 ## Limits and frames
-A table is read within its own length field, re-validated on every lookup. No
-coroutines, no frames, no allocation.
+
+A table is read within its own length field, at most 16 MiB. No coroutines, no frames, no
+allocation.
 
 ## Known hazards
+
 - **Spans point into firmware memory.** They are valid while the translation's mapping
   is; a platform that remaps or reclaims ACPI memory after boot must copy what it keeps.
+- **`identity` reads any address that a table holds.** A pointer is followed before a
+  checksum can prove it wrong, so an image that does not have all of memory mapped gives a
+  translation that answers `nullptr` for the rest.
 
 ## Not supported
 
@@ -34,7 +60,9 @@ coroutines, no frames, no allocation.
   enumeration through ACPI namespace.
 - Tables other than the MADT and MCFG are returned as bytes, not decoded (FADT, HPET,
   SRAT).
-- MADT entries beyond local APIC, x2APIC and I/O APIC (overrides, NMI sources).
+- MADT entries beyond local APIC, x2APIC and I/O APIC (overrides, NMI sources, an Arm
+  machine's GIC).
+- Searching for the RSDP, and listing the tables that a machine has.
 
 ## Verification
 

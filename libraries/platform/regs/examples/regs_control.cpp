@@ -16,7 +16,7 @@ struct control : reg<0x10, std::uint32_t, access::rw> {
   using data_size = field<control, 2, 2, access::rw, size>;
   using write_error = field<control, 29, 1, access::w1c, bool>;
   using read_error = field<control, 30, 1, access::w1c, bool>;
-  using fields = field_list<write_error, read_error>; // the ones a write must not touch
+  using fields = field_list<write_error, read_error>; // the flags: written as 0 unless meant
 };
 // guide: end
 
@@ -51,8 +51,9 @@ int main() {
 
   std::println("three at once:");
   channel.modify<control>([](value<control>& c) {
-    c.set<control::enable>(false).set<control::high_priority>(false).set<control::data_size>(
-        size::word);
+    c.set<control::enable>(false);
+    c.set<control::high_priority>(false);
+    c.set<control::data_size>(size::word);
   });
   report();
 

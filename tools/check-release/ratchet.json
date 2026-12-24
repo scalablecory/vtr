@@ -123,7 +123,6 @@
     "aarch64": ["no Names: line"],
     "aarch64-kernel": ["no Names: line"],
     "aarch64-uefi": ["no Names: line"],
-    "acpi": ["no Names: line"],
     "allocators": ["no Names: line"],
     "arm": ["no Names: line"],
     "audio-dynamics": ["no Names: line"],

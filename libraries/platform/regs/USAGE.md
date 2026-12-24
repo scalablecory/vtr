@@ -3,7 +3,8 @@
 A data sheet says "bit 30, write 1 to clear", and a line of code three files away sets bit
 1 with `|=` and clears it. This library lets you write the data sheet down once, as types.
 From then on a write to a read-only register does not compile, changing one bit leaves the
-error flags beside it alone, and the driver runs on your PC before the board is there.
+error flags that you listed alone, and the driver runs on your PC before the board is
+there.
 
 ## A first program
 
@@ -67,11 +68,15 @@ only what each register allows: a `write<flags>` in this program is a compile er
 so is a `read<data>`. (`.template` is what C++ asks for when `uart` is of any type; `main`
 would write `uart.get<flags::fifo_full>()`.) Link `vtr::regs`.
 
+On the bench, `sim_space<2>` has room for two registers. `add` declares one: its value at
+the start, then what to call when the driver reads it and when it writes it.
+
 ## Change one bit, and lose nothing
 
 Many registers mix bits that you own with flags that the device raises, and a flag is
 cleared by writing 1 to it. Read the register, change your bit, write it back, and you
-have cleared every flag that was up. List such fields, and the block writes them as 0.
+have cleared every flag that was up. List the flags in `fields`, and `set` and `modify`
+write them as 0, which leaves them as they are.
 
 <!-- example: examples/regs_control.cpp#register -->
 ```cpp
@@ -83,7 +88,7 @@ struct control : reg<0x10, std::uint32_t, access::rw> {
   using data_size = field<control, 2, 2, access::rw, size>;
   using write_error = field<control, 29, 1, access::w1c, bool>;
   using read_error = field<control, 30, 1, access::w1c, bool>;
-  using fields = field_list<write_error, read_error>; // the ones a write must not touch
+  using fields = field_list<write_error, read_error>; // the flags: written as 0 unless meant
 };
 ```
 
@@ -101,7 +106,7 @@ block channel(bus);
 ```
 
 Now a read error comes up, and the channel gets a higher priority: once by hand, once with
-`set`. `report` prints whether the flag is still there.
+`set`. `report` looks at the flag with `chip.peek`, which is no access of the driver's.
 
 <!-- example: examples/regs_control.cpp#change -->
 ```cpp
@@ -117,8 +122,9 @@ report();
 
 std::println("three at once:");
 channel.modify<control>([](value<control>& c) {
-  c.set<control::enable>(false).set<control::high_priority>(false).set<control::data_size>(
-      size::word);
+  c.set<control::enable>(false);
+  c.set<control::high_priority>(false);
+  c.set<control::data_size>(size::word);
 });
 report();
 
@@ -147,15 +153,20 @@ clear, once it is dealt with:
   the read error is gone
 ```
 
-`set` changes one field, `modify` as many as you like, and each is one read and one write.
-Nothing holds off an interrupt between the two: if a handler writes the same register,
-that is yours to arrange. `clear` takes one flag down and leaves the others up; `trigger`
-is its twin for a bit that starts something (`access::w1s`, or `access::sc` when the
-device takes it down again).
+`set` changes one field, `modify` as many as you like, `clear` takes one flag down and
+leaves the others up. In a register like this one each of them is one read and one write,
+and nothing holds off an interrupt between the two: if a handler writes the same register,
+that is yours to arrange. `write<control>(x)` writes `x` as it is, flags included.
 
-A new register comes up as read-only (`ro`), write-only (`wo`), read-write (`rw`), or a
-whole register of flags (`w1c`); one that a read empties is `rc`, and then `get`, which
-would throw the rest away, does not compile.
+The access of a register or a field is what the data sheet's column says:
+
+| Data sheet | Here | You can |
+|---|---|---|
+| RO, WO, RW | `ro`, `wo`, `rw` | read, write, or both |
+| W1C | `w1c` | read it, and `clear` it |
+| W1S | `w1s` | read it, and `trigger` it: writing 1 sets it |
+| SC | `sc` | the same, and the device takes it down again |
+| RC | `rc` | read the whole register once, since the read clears it: no `get` of one field |
 
 ## Put it on the chip
 
@@ -183,13 +194,13 @@ load, the masks and a store. A test reads the machine code for that, from GCC 14
 
 The bus only loads and stores. The address has to be mapped as device memory, and when the
 device also reads your memory, a DMA engine for instance, the barrier between the two is
-yours; `mmio_bus` takes a type with one, or none, as its template argument.
+yours: write it before the register that starts the device.
 
 ## When it goes wrong
 
-What a register does not allow stops the compiler: "no matching member function for call
-to 'set'", and on the next lines the access that the field has and the one that `set`
-wants.
+What a register does not allow stops the compiler. Clang says "no matching member function
+for call to 'set'", and on the next lines the access that the field has and the one that
+`set` wants.
 
 What the compiler cannot know is whether you copied the data sheet right. Three slips stay
 quiet:
@@ -208,8 +219,9 @@ a bound, as in `send`.
 
 The simulated chip keeps values and follows the access rules. What the device does by
 itself is a function that you hang on a register: `on_read` gives the value a read sees,
-`on_write` is told what was written. Here they make a port that is slower than the
-program:
+`on_write` is told what was written. Both get the pointer that you gave to `add`, so one
+register's event can `raise` a flag in another. Here they make a port that is slower than
+the program:
 
 <!-- example: examples/regs_model.cpp#model -->
 ```cpp
@@ -280,8 +292,9 @@ in haste: 32 bytes arrived, 168 lost
 3 faults; the first at +1c: no register there, read as ffffffff
 ```
 
-End a driver's test with `faults() == 0`. From the test's side, `peek` and `poke` read and
-set a register as the device would, and `raise` puts flags up. The simulated chip learns
+End a driver's test with `faults() == 0`. From the test's side, `chip.peek(data::offset)`
+and `poke` read and set the value that the chip keeps (`on_read` does not change that
+one), and `raise` puts flags up. The simulated chip learns
 its registers from the same types as the driver, so a slip in the data sheet's copy is in
 both, and only a look at the data sheet or a real device finds it.
 

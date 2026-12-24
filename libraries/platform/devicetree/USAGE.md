@@ -2,10 +2,11 @@
 
 One image is to run on a Raspberry Pi 3, a Pi 4 and an emulator. Their serial ports sit at
 three addresses, on three kinds of interrupt controller, and a program that goes looking
-for them may well stop the machine. But the firmware knows, and hands over a device tree,
-a few kilobytes that describe the board. This library reads it: who is the console, how
-much memory is there, where are the registers of the device that my driver is for. It
-needs no heap and no operating system, so it can be the first thing that an image does.
+for them reads addresses where nothing answers, which may well stop the machine. But the
+firmware knows, and hands over a device tree, a few kilobytes that describe the board.
+This library reads it: who is the console, how much memory is there, where are the
+registers of the device that my driver is for. It needs no heap and no operating system,
+so it can be the first thing that an image does.
 
 ## A first program
 
@@ -101,10 +102,15 @@ Try your own: Linux on a Raspberry Pi keeps the tree that it booted with in
 `/sys/firmware/fdt`, for root to read. Link `vtr::devicetree`.
 
 `parse` checks the whole tree once and returns it, or says what is wrong with it. After
-that you hold nodes, small values that point into the bytes, so keep the bytes. `find`
-gives a property if the node has it, and the property is read as what you know it to be:
-`string()`, `cell(i)` for a number of 32 bits, `number(i, 2)` for one of 64, or
-`has_string(s)` for a list.
+that you hold nodes, small values that point into the bytes, so keep the bytes.
+
+- `node.name()` is the name with the address behind it, `serial@7e201000`, and `each_node`
+  goes through the nodes in the order of the tree.
+- `node.find("model")` gives a property if the node has it. You read it as what you know
+  it to be, and each of these is empty if it cannot be that: `string()`, the first text of
+  a list too; `cell(i)`, the 32-bit number at place `i`; `number(i, 2)`, the 64-bit one
+  that takes the two places from `i` on.
+- `property->has_string("arm,pl011")` looks through a list of texts.
 
 ## Find what your driver needs
 
@@ -142,7 +148,11 @@ std::optional<uart> find_uart(const dt::blob& tree) {
 `text` is the function from the first program. The numbers of an interrupt mean what its
 controller's binding says; for a GIC they are the kind, the line and the trigger. A device
 with several takes `interrupt(node, 1)` and so on, and `cpu_reg` and `clock_rate` count
-the same way.
+the same way; `cpu_reg` gives the size of the registers with their address.
+
+`interrupt` reads the `interrupts` property and finds the controller from there up the
+tree. It does not read `interrupts-extended`, in which a device names a controller for
+each line, and answers a PCI slot's `interrupt-map` in a call of its own, `map_interrupt`.
 
 <!-- example: examples/devicetree_driver.cpp#show -->
 ```cpp
@@ -199,8 +209,8 @@ Look at the addresses. A Pi's tree says `0x7e201000` for its serial port, but th
 the bus calls it; the processor finds it at `0x3f201000` or `0xfe201000`. `node.reg(i)`
 gives the bus's number, `cpu_reg(node, i)` the one that you can use. For a DMA engine it
 is the other way around, and there may be memory that it cannot reach at all:
-`dma_address` answers for the place in the tree of the node that you give it. (That the
-memory exists is a question for the memory nodes.)
+`dma_address(node, address)` gives what the device at `node` has to put on its bus. (That
+the memory exists is a question for the memory nodes.)
 
 ## Read it in an image, before there is a heap
 
@@ -244,9 +254,11 @@ answers, not the questions.
 
 ## When it goes wrong
 
-A question that the tree does not answer gives an empty `std::optional`: the property is
-not there, or too short, or a bus on the way does not lead to the CPU. A missing
-interrupt is not an error of the tree, so your driver decides whether it can do without.
+A question that the tree does not answer gives an empty `std::optional`, and does not say
+why: the property is not there, or too short, or a bus on the way does not lead to the
+CPU, as for a sensor on I2C, whose `reg` is no address that a processor can read. Where
+the difference matters, look for the property too: a node with `interrupts` and no answer
+from `interrupt` has a line that could not be traced.
 
 `parse` refuses a tree whose form is damaged, and `describe` says why. What it accepts can
 still hold nonsense, but you can ask it anything: the answers come from inside the tree's
@@ -342,3 +354,5 @@ and makes the easy ones long.
   takes the length out of the header by hand. Wanted: `dt::blob::at(address, limit)`.
 - "a caller leaves the reserved regions out itself" breaks 4: free memory is what an image
   asks for next, and it takes two lists and a subtraction. Wanted: `tree.usable_memory()`.
+- "`interrupt` reads `interrupts` only" breaks 5: on a board that uses the other property
+  the program has to decode it. Wanted: `tree.interrupt(node, 0)` that reads both.

@@ -1,0 +1,7 @@
+room for 64: 0 is up, start 1 2 3 4 5
+room for  4: 0 is up, start 1 2 3
+node 0:    640 KiB at       0x0, processors 0 1 2 3
+node 0: 130048 KiB at  0x100000, processors 0 1 2 3
+node 1: 131072 KiB at 0x8000000, processors 4 5
+one bit wrong: a table of 0 bytes, 0 processors in it
+room for 64: 0 is up, start
