@@ -13,7 +13,9 @@ sends what comes out. It is not a network stack: `netstack` is, and uses it.
 - ARP codec: refuses what is cut off, not IPv4 over Ethernet, or neither a request nor a
   reply.
 - `neighbor_cache<N>`: N addresses with an expiry, a retry schedule and a report of those
-  that never answered; the least recently used one is evicted.
+  that never answered. An expired address stays in use while it is asked for again (as
+  RFC 4861 7.3.3 has it for IPv6). The least recently used one is evicted, but never one
+  that is being resolved, and those take at most half of the places.
 - Advice from a transport that a neighbour may be gone (`suspect`, RFC 1122 3.3.1.4).
 
 API: `vtr/ethernet/ethernet.hpp` (`parse`, `write`, `header`, `parse_arp`, `write_arp`,
@@ -34,9 +36,10 @@ often that happens, so it is a value. The writers cannot fail (their preconditio
 "Known hazards"). Every function is `noexcept`; so must be the two callbacks of `service`.
 
 ## Limits and frames
-- `neighbor_cache<N>`: N entries. By default an entry is reachable for 60 s, and an
-  unanswered request goes again every second, 3 times (`config`); one retry interval
-  after the last, `service` reports the failure.
+- `neighbor_cache<N>`: N entries, of which `want_request` starts to resolve half at a
+  time. By default an entry is reachable for 60 s, and an unanswered request goes again
+  every second, 3 times (`config`); one retry interval after the last, `service` reports
+  the failure. An expired entry serves for those 4 s more, not longer.
 - The 14-byte header alone: no tag, no padding to the minimum frame, no frame check
   sequence.
 - No coroutines, no frames.
@@ -45,17 +48,17 @@ often that happens, so it is a value. The writers cannot fail (their preconditio
 - **ARP is unauthenticated.** A packet from any host on the link updates the cache, as
   RFC 826 requires, so a forged one redirects traffic. The defence is the network's (port
   security, static entries), not this library's.
-- **An expired neighbour is given out once.** The first `lookup` after the expiry still
-  returns the MAC address and starts a new resolution; until its answer has come, the
-  next ones return nothing. A caller that keeps no packet meanwhile loses those.
 - **Without `service`, a resolution can stay open for good.** `want_request` answers no
   after the last retry, and only `service` drops the entry so that it can start again.
-- **An evicted resolution is not reported.** When the cache is full, a new address takes
-  the place of the least recently used one, even while that one is being resolved, and
-  `service` then never calls `failed` for it. A caller that keeps packets asks `known`
-  too. Any host that asks for our address in many names can evict entries so.
+  Half of the entries stuck so refuse every new address.
+- **An address can be refused.** `want_request` answers no, and `known` is false after it,
+  while half of the entries are being resolved. Nothing reports that address later, so a
+  caller that keeps packets drops this one.
+- **Strangers can push out a neighbour.** Any host that asks for our address in many names
+  takes the place of those not used lately, a router too if it is idle.
 - **`lookup` alone ages an entry.** `want_request` answers no for a complete entry,
-  however old, so a caller that polls whether a host is there calls `lookup`.
+  however old, until a `lookup` has found it expired, so a caller that polls whether a
+  host is there calls `lookup`.
 - **Buffers are not checked on output.** `write` needs 14 bytes and `write_arp` 28.
 
 ## Not supported
@@ -66,8 +69,10 @@ often that happens, so it is a value. The writers cannot fail (their preconditio
 - Address probes, announcements and defence (RFC 5227), which are in `netstack`.
 
 ## Verification
-- `tests/ethernet_test.cpp`: codec round trips, the refusal of bad input, multicast
-  mappings; the cache resolving, expiring, retrying, evicting and taking advice.
+- `tests/ethernet_test.cpp` (13 cases): codec round trips, the refusal of bad input,
+  multicast mappings; the cache resolving, expiring, retrying, evicting and taking advice,
+  a constant sender past the expiry, and addresses that nobody has. The mutations it
+  kills are in `tests/mutations.json`.
 - `netstack_input_fuzz` (Ethernet and ARP through the stack), and the `netstack` tests
   (ARP answers, hostile frames).
 

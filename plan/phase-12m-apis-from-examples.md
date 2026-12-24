@@ -775,33 +775,31 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 4, the network stack, lower layers
 
 - [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame in one call, and a
-      resolver that a busy sender does not notice. Target example:
-      examples/ethernet_target.cpp (new): the class of `examples/ethernet_send.cpp` in half
-      its lines.
+      resolver. Target example: examples/ethernet_target.cpp (new): the class of
+      `examples/ethernet_send.cpp` in half its lines.
       - `ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});` breaks
         1: wanted `ethernet::write_arp_reply(frame, *asked, my_mac)`, which writes the
         whole frame and refuses a buffer that is too short.
-      - `if (!known && neighbors_.want_request(hop, now)) // true once a second, four times`
+      - `if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute`
         breaks 4: wanted a resolver that says "send to this machine", "ask this" or
         "wait"; `netstack` has the same steps (`stack_frames.cpp`) and would use it.
-      - `if (eth.send(packet, far_away, now) == outcome::wait)` breaks 4: a defect.
-        `lookup` gives an expired neighbour's MAC address once, and nothing after that
-        until the answer comes, although its comment says "keep using it but resolve
-        again" and `suspect`'s says that frames still go there. A sender that is never
-        silent stalls once a minute for a round trip. Wanted: the address until the
-        question has gone unanswered. First, because `netstack` pays it too.
-      - `ethernet::neighbor_cache<16> neighbors_; // 16 machines; the one unused longest gives way`
-        breaks 4: a defect. An entry evicted while it is being resolved is never reported
-        by `service`, so whoever keeps packets for it keeps them for good (`netstack` has
-        `drop_orphaned_pending` for this). Wanted: a call for each entry evicted so.
+      - [x] `lookup` gives an expired neighbour's MAC address for as long as it is asked
+        again, 4 s at most (RFC 4861 7.3.3's way, and Linux's), so a constant sender does
+        not stall once a minute (2026-12-24).
+      - [x] An entry that is being resolved is never evicted, so each one is answered or
+        reported by `service`. `want_request` starts at most half of the entries, so that
+        addresses that nobody has do not push out the neighbours in use (2026-12-24).
+      - [ ] `netstack`'s comments at `drop_orphaned_pending`'s calls (`stack_frames.cpp`,
+        `stack_input.cpp`) speak of evicted resolutions. There are none now: the call in
+        `stack_frames.cpp` drops the frame of an address that was refused, and the one in
+        `stack_input.cpp` finds nothing.
       - `std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);`
         breaks 1: wanted `io::format(mac, chars)`.
       - "VLAN tags (802.1Q)" breaks 4: wanted the tag in `header`.
       - Holds 2: the fields are named as people name them, and a refusal has one meaning.
       - Holds 3: the size and the times are a number and a `config`, and the caller has the
         clock and the device.
-      - Holds 5: no example reaches inside the library; the stall is shown, not worked
-        around.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/ethernet/ethernet.hpp config`.
 - [ ] `ip` ([guide](../libraries/net/ip/USAGE.md)): ICMP for IPv4 as far along as ICMPv6,
       and nothing left to know by offset. Target example: examples/ip_target.cpp (new): the
@@ -813,19 +811,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const auto got = ip::parse(packet, true); // true: check the header's sum` breaks
         2: wanted `ip::verify::yes`.
       - `bool is_a_machine(ipv4_address from, const ip::interface_config& net) {` breaks 4:
-        wanted `net.can_answer(from)`, with a link of two hosts right (RFC 3021:
-        `subnet_broadcast()` is one of the two there). `netstack` compares with
-        `subnet_broadcast()` in four places, so on a /31 it takes its peer for the
-        broadcast address.
-      - `if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {` breaks 5: a
-        defect. `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` read a message
-        of any type as theirs (`valid_nd` in `detail/icmp6_impl.hpp` never looks);
-        `netstack` compares first. Wanted: they compare it.
+        wanted `net.can_answer(from)`.
+      - [x] `subnet_broadcast()` is 255.255.255.255 on a /31 or /32, where a link has no
+        address of its own for that (RFC 3021 2.2), so none of `netstack`'s four
+        comparisons takes the peer for it (2026-12-24).
+      - [ ] `netstack` has no test on a /31: that the peer is answered, and its address
+        never sent to as a broadcast.
+      - [x] `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` refuse every type
+        but their own (2026-12-24).
       - `room.size() < v6::header_size + 32) // 32: the answer to the first question`
         breaks 2: wanted writers that refuse a buffer that is too small.
       - `slot& slot_for(const ip::header& h, instant now) {` breaks 4: wanted the collector
         of `examples/ip_pieces.cpp` in the library, for `netstack` too.
       - Holds 3: each parser takes any bytes, and each writer any buffer.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Found beside these: the comment at the head of `ipv4.hpp` says that reassembly is
         the netstack's, though `reassembly.hpp` is here; `error_info::transport` is said to
         be the transport header, which it is not when a later fragment is quoted.
@@ -854,25 +853,22 @@ Each batch of 12l appends its components' items under its own heading below.
       `examples/tcp_page.hpp` in thirty lines.
       - `#include "tcp_line.hpp"` breaks 1: wanted `tcp::testing::line`. The tests'
         `harness` in `tests/tcp_test.hpp` is one already, with more faults.
-      - `client.tcp.open_active(tcp::seq{1000}, now); // a fixed number: only for a simulation`
+      - `client.tcp.open_active(tcp::seq{1000}, now, 0); // fixed numbers: only for a simulation`
         breaks 5: wanted `open_active(secret, me, peer, now)`, which makes the first number
         and the offset of the timestamps from a keyed hash, as `netstack`'s `make_isn` and
-        `make_ts_offset` do; `ts_offset` has a default today, which a secret must not have
-        (`CLAUDE.md`, "Secrets and seeds come from entropy").
+        `make_ts_offset` do.
+      - [x] `ts_offset` has no default, so that forgetting it does not compile
+        (2026-12-24).
       - `segment.source_port = from.port;` breaks 4: wanted
         `tcp::write_packet(room, connection, out, from, to)`.
       - `no.acknowledgment = in.sequence + in.length();` breaks 4: wanted
         `tcp::refusal(segment)`; `netstack` has its own.
-      - `visitor_.abort(); // too slow, or gone: the next one, please` breaks 5: a defect.
-        `enter_closed` and `enter_time_wait` leave `rack_deadline_` and `tlp_deadline_`
-        set, so a closed connection's tail loss probe arms the retransmission timer and,
-        342 s after an `abort` with data in flight, a second reset goes out. Wanted: both
-        cleared in both, and a test that `next_deadline()` is `max()` once the reset is
-        taken. `netstack` may pay it too: look whether it frees the slot before that.
-      - `s.options.keepalive = true;` breaks 5: a defect. In FIN-WAIT-2 `on_timer` counts
-        keep-alive probes that `next_output` does not send (`sending_state` leaves that
-        state out), so a live peer is given up unasked: with 60 s and 10 s, after 150 s and
-        no probe. Wanted: the probes, with a test that the peer's answers keep it open.
+      - [x] A connection that ended has no timer left, whichever way it ended, and `abort`
+        sends one reset; a second `abort` no longer takes back a reset that was not taken
+        yet (2026-12-24).
+      - [x] Keep-alive asks a peer in every state that has one, FIN-WAIT-2 included, and
+        counts only what goes out. The same defect in the persist timer, unsent window
+        probes counted with nothing left to send, is fixed too (2026-12-24).
       - `if (visitor_.write_shut()) // answered: read what else comes, and forget it`
         breaks 4: wanted `close(now, limit)`, which reads and drops until the peer has
         ended its side. `orphan` is no such thing: it resets the connection when anything
@@ -888,14 +884,12 @@ Each batch of 12l appends its components' items under its own heading below.
       `examples/phy_follow.cpp` as three lines around a `phy::link_follower`.
       - `for (int tries = 0; tries < 50; ++tries) {` breaks 4: wanted
         `port.wait_for_link(clock, 5s)`, and one that a task can await.
-      - `if (const auto id = port_.identify(); !id)` breaks 5: a defect that the README
-        lists as a hazard: a PHY that is gone reads as the best of links. Wanted:
-        `status()`, `link_changed()`, `start_autoneg()`, `force()` and `set_loopback()`
-        return `absent` when a status register reads as all ones, for one more comparison
-        and no more reads.
+      - [x] A PHY that is gone is `absent` from every call of `c22_phy` and `c45_phy` but
+        the raw `read` and `write`, for no more reads while it is there (2026-12-24).
       - `port_ = phy::c22_phy(bus_, port_.address());` breaks 4: wanted the class in the
-        library, with the second `identify` and the new start;
-        `examples/web-app/gem_link.hpp` would use it. Look there for the same two cases.
+        library, with the new start; `examples/web-app/gem_link.hpp` would use it. There a
+        PHY that lost its power keeps its last link while it is `absent`, and is not
+        started again when it is back.
       - `if (const auto id = port.identify(); !id) {` breaks 5: for `c45_phy`,
         wanted `status()` asks by itself the first time.
       - `link.error() == phy::error::absent ? "no PHY on the bus" : "the PHY failed");`

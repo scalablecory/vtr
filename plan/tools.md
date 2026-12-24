@@ -615,6 +615,9 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
+  (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
+  2026-12-24.)
 - [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
@@ -1691,6 +1694,9 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G67.** `usage.py status` names the passages of a guide about functions that the
+  branch changed since main, so that prose about a mended function is read again. (From the
+  12l net-low self-review, 2026-12-24.)
 - [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
   its 12m item too. The item keeps the link, the target example, what holds and the defects
   as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions

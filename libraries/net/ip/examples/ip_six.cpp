@@ -44,9 +44,8 @@ std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::by
   const auto out = room.subspan(v6::header_size);
 
   // "Who has this address?" goes to a group that our address belongs to.
-  if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {
-    const auto asked = icmp6::nd::parse_ns(got->h, message);
-    if (!asked || asked->target != me || inside->fragment) // nobody sends this in pieces
+  if (const auto asked = icmp6::nd::parse_ns(got->h, message)) {
+    if (asked->target != me || inside->fragment) // nobody sends this in pieces
       return {};
     const bool nobody = from.is_any(); // asked by one who wants to take the address
     const auto size = icmp6::nd::write_na(out, me, !nobody, true, my_mac);

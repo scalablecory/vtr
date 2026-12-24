@@ -37,14 +37,24 @@ Since a596484f9:
   gave both to the PC's lead on 2026-12-24 (`plan/claims.md`). (j6), hello-web's own theme,
   stays yours and is the library's first user: write under the claim what it needs that
   (j6a) does not list.
-- **`netstack`, two defects in the IP layer that you hold** (found by the readers of `ip`'s
-  and `udp`'s guides, noted in 12l batch 4 under its open line): on a /31 it takes its peer
-  for the broadcast address, in four comparisons; and its IPv4 reassembly frees the slot
-  when pieces overlap, so a later piece starts a new one, which the IPv6 half no longer
-  does (RFC 5722). `subnet_broadcast()` itself is `ip`'s, and is mended here.
-- **`tcp`, two defects that every host has until `net-low-defects` lands:** keep-alive in
-  FIN-WAIT-2 counts probes that it never sends and ends a live connection, and `abort`
-  leaves the RACK and tail-probe timers set, so a second reset can go out minutes later.
+- **`net-low-defects`: `tcp`, `ethernet`, `ip` and `phy` mended** (12m batch 4). For
+  `netstack`, which is yours:
+  - `subnet_broadcast()` is 255.255.255.255 on a /31 and /32, so your four comparisons no
+    longer take the peer for it. No `netstack` test is on a /31 yet.
+  - `neighbor_cache` gives an expired MAC while it is asked again (4 s), never evicts an
+    entry that is being resolved, and starts at most half of its entries: a frame to an
+    address that it refuses is dropped at once. Your comments at `drop_orphaned_pending`
+    still speak of evicted resolutions.
+  - `tcp`'s keep-alive and window probes are counted only when they go out, `abort` sends
+    one reset and leaves no timer, and `ts_offset` has no default (you pass it already).
+  - Still yours to mend: the IPv4 reassembly frees the slot when pieces overlap, so a later
+    piece starts a new one, which the IPv6 half no longer does (RFC 5722).
+  - `examples/web-app/gem_link.hpp`: a PHY that lost its power keeps its last link while it
+    is `absent`, and is not started again when it is back (read, not run).
+- **Two suggestions for the rules, from the self-review of that batch.** `protocols.md`: for
+  a bounded table that peers can fill, write down who is evicted when strangers fill it,
+  before the code, and test that. `tests.md`: to show that nothing survives an event, make
+  the event happen after every step of a scenario, not in chosen states.
 - **`http` and `web`: statuses without words of their own.** Found while writing
   `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
   of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and

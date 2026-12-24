@@ -22,14 +22,14 @@ struct late_harness : harness {
       connect(iss);
       return;
     }
-    c[1].open_active({5000}, now);
+    c[1].open_active({5000}, now, 0);
     flush(1);
     const packet p = std::move(w.q.front());
     w.q.pop_front();
     now = p.at;
     const auto syn = tcp::parse(p.bytes, B, A, true);
     VTR_ASSERT(syn);
-    c[0].open_passive(*syn, {iss}, now);
+    c[0].open_passive(*syn, {iss}, now, 0);
     VTR_ASSERT(run_until([&] { return c[0].current() == tcp::state::established; }));
   }
 };

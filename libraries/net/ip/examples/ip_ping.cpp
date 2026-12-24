@@ -18,9 +18,8 @@ void finish_icmp(std::span<std::byte> message, std::uint8_t type) {
 // everybody, or to ourselves.
 bool is_a_machine(ipv4_address from, const ip::interface_config& net) {
   const auto first = from.octet(0);
-  if (first == 0 || first == 127 || first >= 224 || from == net.address)
-    return false;
-  return net.prefix_length >= 31 || from != net.subnet_broadcast();
+  return first != 0 && first != 127 && first < 224 && from != net.address &&
+         from != net.subnet_broadcast();
 }
 
 // Turns a ping of our address into the answer, in place. False: it is something else.

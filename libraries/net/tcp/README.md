@@ -103,7 +103,10 @@ timeout resends it (a fast retransmission resends the data alone; the FIN follow
 it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms, immediate
 for every second full segment and for anything out of order), window scaling offered,
 keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`, `set_quickack`
-and `set_keepalive` change them on a live connection.
+and `set_keepalive` change them on a live connection. Keep-alive asks whenever nothing is
+outstanding (RFC 9293 3.8.4), on a half-closed connection too; with data or a FIN
+outstanding, the retransmission or persist timer finds out instead. An orphan in
+FIN-WAIT-2 has its own limit, `orphan_fin_timeout`.
 
 The effective send MSS is the smaller of the negotiated MSS, the path's
 (`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
@@ -258,13 +261,6 @@ Without timestamps the connection has none of those options.
   it, it resets the connection (RFC 9293 3.6.1), and what was written and not yet
   delivered is dropped. A server whose client may still be sending reads and discards
   until `eof()` instead, with a time limit.
-- **Keep-alive aborts a half-closed connection unasked.** After `shutdown_write` and its
-  acknowledgment (FIN-WAIT-2), `on_timer` counts probes that `next_output` never sends,
-  so the connection ends as `timed_out` though the peer is alive. Turn it off before
-  `shutdown_write`.
-- **An ended connection can keep timers.** After `abort` with data in flight, on a
-  connection with RACK, `next_deadline()` still comes and a second reset goes out minutes
-  later. A `reset` for the next connection ends it.
 - **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be
@@ -274,17 +270,17 @@ Without timestamps the connection has none of those options.
   only with PAWS. In a build without timestamps, it must not negotiate scaling with
   those peers at all.
 - **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
-  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK
-  it never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data
-  SACKed and would resend it only after its RTO), so the data that would need a fifth
-  range is forgotten instead, unSACKed, and the sender resends it as a hole. Either way
+  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK it
+  never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data SACKed
+  and would resend it only after its RTO), so the data that would need a fifth range is
+  forgotten instead, unSACKed, and the sender resends it as a hole. Either way
   `ranges_dropped` counts it and the data must be sent again. A peer without SACK (or a
   build without it) learns of each hole only through duplicate ACKs or its retransmission
   timer. On a heavily reordering path a large window then recovers slowly (seconds, not
   minutes). The sender's scoreboard likewise keeps four ranges: holes above the fourth
   wait for the scoreboard to move up.
 - **The caller makes the secrets.** `open_active` and `open_passive` take the initial
-  sequence number, and a timestamp offset that is 0 unless given, and check neither. From a
+  sequence number and the offset of the timestamps, and check neither. From a
   counter or a clock, the first lets an outsider inject data into a connection, and the
   second tells how long the machine has been up: both come from a keyed hash or an entropy
   source, as the netstack's do.
