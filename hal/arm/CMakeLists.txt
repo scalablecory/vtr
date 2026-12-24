@@ -19,6 +19,8 @@ vtr_fuzz(NAME arm_pl011_fuzz SOURCES fuzz/pl011_fuzz.cpp DEPS arm regs pools cor
 vtr_benchmark(NAME arm_bench SOURCES benchmarks/arm_bench.cpp DEPS arm)
 vtr_example(NAME arm_scanner SOURCES examples/arm_scanner.cpp examples/arm_scanner.hpp
   DEPS arm regs pools coro async-io OUTPUT examples/arm_scanner.out FOOTPRINT arm)
+vtr_example(NAME arm_silence SOURCES examples/arm_silence.cpp
+  DEPS arm regs pools coro executor async-io OUTPUT examples/arm_silence.out)
 # Booted by kernel_guides_virt_qemu (platforms/aarch64-kernel).
 vtr_example(NAME arm_scanner_virt SOURCES examples/arm_scanner_virt.cpp
   DEPS arm aarch64 executor pools BOARD aarch64)

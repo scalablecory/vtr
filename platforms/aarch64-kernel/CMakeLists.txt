@@ -335,19 +335,21 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "second 1, timer interrupts: 1" "second 2, timer interrupts: 2"
     "second 3, timer interrupts: 3" "vtr: null pointer dereference"
     "vtr panic: unhandled exception")
-  # And of the bus libraries' guides, on raspi3b: an EEPROM on BSC1, a flash chip on
-  # SPI0, a keyboard on the USB port. The same three keys again and again: the first ones come
-  # before the keyboard is ready.
+  # And of the guides of bcm2835 and the bus libraries, on raspi3b: the board's health, an
+  # EEPROM on BSC1, a flash chip on SPI0, a keyboard on the USB port. The same three keys again
+  # and again: the first ones come before the keyboard is ready.
   vtr_kernel_image(NAME kernel_guides_pi_demo SOURCES demo/guides_pi_demo.cpp
     ${guides}/i2c/examples/i2c_pi.cpp ${guides}/spi/examples/spi_pi.cpp
     ${guides}/gpio/examples/gpio_pi.cpp ${guides}/usb/examples/usb_pi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../hal/bcm2835/examples/bcm2835_mast_pi.cpp
     DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor gpio i2c spi usb)
   string(REPEAT "sendkey v\\nsendkey t\\nsendkey r\\n" 20 guides_typed)
   vtr_qemu_test(NAME kernel_guides_raspi3b_qemu IMAGE kernel_guides_pi_demo TIMEOUT 60
     ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
     --device w25q80,bus=spi --device usb-kbd,port=1
     --monitor --input "\\x01c${guides_typed}\\x01c" --input-after "guides: usb: type now"
-    EXPECT "guides: i2c: start number 1" "guides: i2c: start number 2"
+    EXPECT "guides: bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C"
+    "guides: i2c: start number 1" "guides: i2c: start number 2"
     "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
     "guides: usb: vtr was typed" "guides pi demo ok")
 

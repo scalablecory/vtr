@@ -26,9 +26,9 @@ API: `vtr/arm/gicv2.hpp` (`gicv2`, `take_pending`, `decode_spi`, `msi_frame`),
 `stream`), `vtr/arm/pl031.hpp` (`read_seconds`: the PL031 RTC's count, read only, or why
 not: another part, a stopped counter); each header's comments are the contract.
 
-Examples: `examples/arm_scanner.cpp` (a barcode scanner on a PL011, over its model) and
+Examples: `examples/arm_scanner.cpp` (a barcode scanner on a PL011, over its model),
 `examples/arm_scanner_virt.cpp` (the same on QEMU's `virt`, by interrupt; booted by
-`kernel_guides_virt_qemu`).
+`kernel_guides_virt_qemu`) and `examples/arm_silence.cpp` (a `read` with a time limit).
 
 Untrusted input: bytes and line conditions at the PL011, fuzzed by `arm_pl011_fuzz`.
 Footprint gate: `arm_footprint`, `a64_footprint`, `kernel_footprint`.

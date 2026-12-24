@@ -1,6 +1,8 @@
-// The Raspberry Pi 3 code that the usage guides of the bus libraries show, booted on QEMU's
-// raspi3b: the example files themselves are linked into this image (CMakeLists.txt), and here
-// they get what start-up code would give them.
+// The Raspberry Pi 3 code that the usage guides of bcm2835 and the bus libraries show, booted
+// on QEMU's raspi3b: the example files themselves are linked into this image (CMakeLists.txt),
+// and here they get what start-up code would give them.
+// - hal/bcm2835's bcm2835_mast_pi.cpp asks QEMU's firmware for the board and its temperature.
+//   Its watchdog is not started: QEMU resets the board at once.
 // - libraries/platform/i2c's i2c_pi.cpp counts two starts in QEMU's at24c-eeprom at 0x50.
 // - libraries/platform/spi's spi_pi.cpp asks QEMU's w25q80 on chip select 0 who it is.
 // - libraries/platform/gpio's gpio_pi.cpp takes its pins, reads its output back and arms its
@@ -17,7 +19,10 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/spi/spi.hpp>
 
+#include "../../../hal/bcm2835/examples/bcm2835_mast.hpp"
+
 // The guides' functions.
+std::optional<mast::health> health_of_pi();
 vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease buffer);
 vtr::spi::result<std::array<std::uint8_t, 3>> who_is_on_pi(std::uint32_t core_hz,
                                                            vtr::lease buffer);
@@ -48,6 +53,16 @@ int vtr::platform::app_main() noexcept {
     core_hz = static_cast<std::uint32_t>(tree().clock_rate(node, 0).value_or(0));
     return false;
   });
+
+  const auto health = health_of_pi();
+  if (!health) {
+    print("guides: bcm2835: the firmware does not answer\n");
+    return 1;
+  }
+  std::array<char, 40> board{}; // print takes no string_view
+  health->board.copy(board.data(), board.size() - 1);
+  print("guides: bcm2835: %s, %u MB, %d C%s\n", board.data(), health->memory_mb, health->celsius,
+        health->weak_supply ? ", weak power supply" : "");
 
   static std::array<std::byte, 8> storage;
   for (int start = 0; start < 2; ++start) {

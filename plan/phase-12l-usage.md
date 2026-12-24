@@ -654,6 +654,14 @@ parts of the same area, each closed as a batch.
         sleeping processor makes a transfer late. The guide of `barrier` had no line for
         giving a buffer back after reading it, and did not say that its test misses either
         one of two barriers; it has both now.
+  - [x] `arm`: an informed demo. `today:` Linux's `/dev/ttyAMA0`; without Linux, Circle on
+        a Raspberry Pi. A fresh agent wrote a GPS receiver at 4800 baud that gives up after
+        two seconds without a character. It did not compile as written: the guide said only
+        "give `read` a cancel token", so the header, the type and the call were guesses.
+        With these three names corrected it compiled and ran, and gave the right lines. The
+        guide has a section on time limits now, with an example that runs, and says early
+        that there is no parity, that the PC program opens no real port, and which numbers
+        of the board example come from the device tree.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

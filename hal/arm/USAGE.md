@@ -3,10 +3,13 @@
 A barcode scanner sends thirteen digits, whenever somebody holds a bottle under it. On a
 board without an operating system you would write an interrupt handler that puts each
 character into a ring, and a state machine that takes them out. With this library a
-coroutine reads from the port as from a file, and the processor sleeps in between.
+coroutine waits for characters with `co_await`, and on a board the processor sleeps until
+they come. The same coroutine runs on a PC, over a model of the port that can damage a
+character or pull the plug, so you can try that before you have a board.
 
 The port has to be a PL011, Arm's own: Raspberry Pis have one, and so has QEMU's `virt`
-board. The library has two more of Arm's parts,
+board. A character has 8 bits, no parity and one stop bit; nothing else can be set. The
+library has two more of Arm's parts,
 [a clock and an interrupt controller](#the-date-and-the-interrupts).
 
 **It has run on QEMU and on a model of the port, and on no real board yet.** If your board
@@ -16,8 +19,8 @@ years.
 
 ## A first program
 
-The till of a shop, on a PC. The bench is a model of the port, with another one as the
-scanner at the far end of the line.
+The till of a shop, on a PC. It opens no port of the PC: the bench is a model of a PL011,
+with another one as the scanner at the far end of the line.
 
 <!-- example: examples/arm_scanner.cpp -->
 ```cpp
@@ -236,8 +239,11 @@ int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
 }
 ```
 
-- **For another board,** change the four numbers at the top. They are in its device tree,
-  which [`devicetree`](../../libraries/platform/devicetree/USAGE.md) reads for you.
+- **For another board,** change the address, the clock and the interrupt at the top. They
+  are in its device tree, which
+  [`devicetree`](../../libraries/platform/devicetree/USAGE.md) reads for you. The board's
+  firmware must have connected the port to its pins and started its clock: this library
+  does neither.
 - **`set_kick` is needed.** The port calls it when it wants to be polled though no
   interrupt will come: after a `read` was canceled, for example. Without it that `read`
   ends only when the next character comes.
@@ -257,13 +263,82 @@ guides: arm: sold 5901234123457
 How a program gets onto such a board is in
 [`aarch64`'s guide](../aarch64/USAGE.md#a-program-of-your-own).
 
+## Stop waiting after a while
+
+A GPS receiver sends a line every second. If it is quiet for two, something is wrong.
+`deadline` ends the `read` then, unless it is gone before, as it is at the end of each
+round of this loop:
+
+<!-- example: examples/arm_silence.cpp#limit -->
+```cpp
+vtr::task<void> listen(vtr::exec::executor& executor, vtr::io::byte_stream auto& receiver,
+                       auto& buffers) {
+  while (true) {
+    vtr::io::cancel_source silence;
+    vtr::exec::executor::deadline limit(executor, silence, executor.now() + vtr::time::seconds(2));
+    auto got = co_await receiver.read(buffers.try_acquire(), silence.token());
+    if (!got.status) { // canceled, by the limit
+      std::puts("nothing for 2 seconds");
+      co_return;
+    }
+    if (*got.status == 0)
+      co_return;
+    const auto text = got.buffer.bytes();
+    std::printf("%.*s", static_cast<int>(text.size()), reinterpret_cast<const char*>(text.data()));
+  }
+}
+```
+
+The executor keeps the time, so the program runs in `exec::run`, as on the board above. On
+a PC the bench stands in for the interrupt and the sleep:
+
+<!-- example: examples/arm_silence.cpp#loop -->
+```cpp
+// What a board's idle source and interrupt do: the loop polls the port, and goes on in time
+// when nobody has anything to do.
+struct bench_events {
+  bench& desk;
+  vtr::arm::pl011::port<vtr::arm::testing::pl011_model::space::bus_type, bench::clock>& port;
+  bool poll() noexcept {
+    port.poll();
+    return false;
+  }
+  void wait(vtr::time::instant) noexcept { desk.step(); }
+};
+
+int main() {
+  bench desk;
+  bench::clock clock{&desk};
+  vtr::arm::pl011::port port(desk.registers.bus(), clock);
+  if (!port.open(48'000'000, 4800))
+    return 1;
+  auto receiver = port.connect();
+
+  vtr::exec::executor executor{vtr::time::clock_ref(clock)};
+  vtr::fixed_buffer_pool<64, 1> buffers;
+  bench_events events{desk, port};
+  vtr::exec::run(executor, listen(executor, receiver, buffers), events);
+}
+```
+
+The receiver is unplugged in the middle of its second line:
+
+<!-- output: examples/arm_silence.out -->
+```text
+$GPGLL,4807.038,N,01131.000,E,122031,A
+$GPGLL,4807.040,N,nothing for 2 seconds
+```
+
+What came before the silence is not lost: an earlier `read` gave it. Link `vtr::executor`
+too.
+
 ## When it goes wrong
 
 | What happens | What you see |
 |---|---|
 | a character arrives damaged | it is left out; `port.counters().errors` counts it |
-| the other end sends too fast, or nobody reads | 544 characters wait: 512 in the port's memory, 32 in the hardware. After that some are lost, and `counters().overruns` counts how often |
-| the other end holds the line down for longer than a character (a "BREAK"), as an unplugged one can | `read` gives 0 bytes, now and from then on. To begin again: `scanner.close();`, then `scanner = port.connect();` |
+| the other end sends too fast, or nobody reads | 544 characters wait: 512 in the port's memory, 32 in the hardware. After that some are lost. `counters().overruns` counts how often, not how many |
+| the other end holds the line down for longer than a character (a "BREAK"). An unplugged one may do that, or be quiet: set [a limit](#stop-waiting-after-a-while) | `read` gives 0 bytes, now and from then on. To begin again: `scanner.close();`, then `scanner = port.connect();` |
 | `open` cannot make the speed from its clock, to 3% | it returns false |
 | you read or write after `close()` or `port.stop()` | an exception, `vtr::state_conflict` |
 | you read into a buffer without room, or an empty one from a pool that has none left | an exception, `vtr::invalid_argument` |
@@ -272,11 +347,8 @@ How a program gets onto such a board is in
 closes the old one after the new one has begun, and the new one is closed with it.
 
 **A lost character is not reported by `read`.** The line has no way to ask for it again. So
-what you send over it needs a check of its own, as the last digit of a barcode is.
-
-A plug that is pulled does not always look like a BREAK; on many boards the line stays
-quiet, and nothing says so. If that matters, give `read` a cancel token and end it after a
-time.
+what you send over it needs a check of its own, as the last digit of a barcode is. If the
+end of a line is lost, two lines become one.
 
 The end works the other way round, too: `scanner.close()`, or `shutdown_write()`, sends a
 BREAK when the last byte is out. Keep polling the port until then.
@@ -297,8 +369,9 @@ Take `bench` from the first program: it is the port's model,
 `vtr/arm/testing/pl011_model.hpp`, and another one as the scanner. The model has the
 registers, both FIFOs of 32 characters and the interrupts. It counts in `misuse` what the
 hardware's manual forbids. What a model sends goes to its `peer`, one character for each
-`step()`, and `receive` puts one in from outside, with an error if you like. For a scanner
-that sends too fast, call `receive` more than 32 times without a `poll()`.
+`step()`, whatever the speed that `open` got, and `receive` puts one in from outside:
+`receive(uart::dr_fe | '1')` is a damaged one. For a scanner that sends too fast, call
+`receive` more than 32 times without a `poll()`.
 
 ## Where it stands
 
