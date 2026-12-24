@@ -1003,6 +1003,10 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     under Clang too. Most frame bytes at once in `mdns_cost` (a name; a name and a
     service), and frames taken in 23 hours: Clang 20 optimized 3,752 and 4,568 to 2,440
     and 2,688, 24 to 26 taken; GCC 14 debug 4,064 and 4,200 to 3,648 and 3,776, 38 to 33.
+    - [ ] It costs code. The whole batch (`footprint.py diff --symbols` on kvm-x86_64)
+      added 2,816 bytes of text to `web_app_uefi` and 3,200 to `hello_web`. In
+      `web_app_uefi` 593 are the shared block's `replace`, and about 1,300 the functions
+      that begin and end the steps' frames, which Clang had left out.
     - [ ] With Clang two of the four calls of `goodbye` are still in `run`'s frame (488
       bytes, `tools/frames/frames.py list`). Making the task in a variable first does not
       change that; one call for all four would.
