@@ -1452,7 +1452,7 @@ line), each part's absence still proven by a footprint gate.
       (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
       `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
       the showcase rather than repeating it.
-  - [ ] (i) A live dashboard as the index page (the owner, 2026-12-17): `/` serves a
+  - [x] (i) A live dashboard as the index page (the owner, 2026-12-17): `/` serves a
     static HTML page (no server-side templating) whose script uses the showcase's own
     APIs, so hello-web shows a website built on the libraries, not only REST routes. A
     decision record first (an amendment to 0108 or its own): the page's asset, the new
@@ -1677,10 +1677,17 @@ line), each part's absence still proven by a footprint gate.
             its running streams until another connection turned the loop; a `/log` stream
             whose client went silently outlived it. The driver now runs the handler once
             more after its timer closes a connection (`quic_adapter_test`).
-          - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
-            the peer (two connection types, both behind the Alt-Svc wrapper), where
-            HTTP/2's grows 220; not looked into.
-            - [ ] partial: looked into, not shrunk. Measured by building `hello_web`
+          - [x] Closed without the change (the lead, 2026-12-24), the evidence below:
+            HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for the peer, a
+            feature `hello_web` uses (the logged line's address), and `hello_minimal` pays
+            +0. Of the forms measured the inline one is the smallest program: keeping
+            the handler calls out of the coroutine loses Clang's coroutine elision (+46
+            and a frame allocation per streamed request) or grows HTTP/2 too (+437). The
+            alternative, the peer kept per connection, trades a field in every HTTP/1.1
+            connection for about 1 KB of code, the wrong way for an embedded build. The
+            peer (two connection types, both behind the Alt-Svc wrapper), where HTTP/2's
+            grows 220.
+            - [x] Looked into, not shrunk. Measured by building `hello_web`
               (kvm-x86_64) with `call_stream`'s peer form disabled and diffing the two
               ELFs (`footprint.py diff --symbols A B --disasm stream_request`):
               `stream_request` (.resume) 7032 -> 7999 (+967), `run_streamed` +247,
@@ -1696,7 +1703,7 @@ line), each part's absence still proven by a footprint gate.
               connection (a field the connection fills at accept, passed by reference),
               so no address temporary lives in `stream_request`; not tried, as it adds a
               field to every HTTP/1.1 connection of a program with a peer handler.
-              - [ ] partial: the calls kept out of the coroutine, tried and reverted;
+              - [x] The calls kept out of the coroutine, tried and reverted;
                 nothing tried shrinks the program without a field.
                 `footprint.py diff --symbols hello_web -p kvm-x86_64` against 9642f9188
                 (this batch's registry and quic changes, +71, in every row): (a) a
