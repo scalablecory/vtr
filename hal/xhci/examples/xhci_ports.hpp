@@ -13,29 +13,32 @@
 #include <vtr/xhci/xhci.hpp>
 
 // guide: meet
-// Nobody cancels here: `canceled` is a device that did not answer within 5 seconds.
-inline std::unexpected<vtr::io::error> failed(vtr::io::error why) {
-  return std::unexpected(why == vtr::io::error::canceled ? vtr::io::error::timed_out : why);
+// `canceled` without a `stop` is a device that did not answer within 5 seconds.
+inline std::unexpected<vtr::io::error> failed(vtr::io::error why,
+                                              const vtr::io::cancel_token& stop) {
+  const bool silent = why == vtr::io::error::canceled && !stop.requested();
+  return std::unexpected(silent ? vtr::io::error::timed_out : why);
 }
 
 // Resets a port, gives the device in it an address and reads into `scratch` what it can do.
 // `not_connected`: the port is empty. A device that was in use there has to be started again.
 template <class Controller>
 vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executor& time,
-                                      unsigned port, vtr::usb::device& device,
-                                      vtr::lease& scratch) {
+                                      unsigned port, vtr::usb::device& device, vtr::lease& scratch,
+                                      vtr::io::cancel_token stop = {}) {
   auto root = controller.root_port(port);
-  const auto speed = co_await vtr::usb::reset_root_port(root, time, {}, vtr::time::duration{});
+  const auto speed = co_await vtr::usb::reset_root_port(root, time, stop, vtr::time::duration{});
   if (!speed)
-    co_return failed(speed.error());
+    co_return failed(speed.error(), stop);
   const auto address = static_cast<std::uint8_t>(port); // no two ports share one
   if (const auto known =
-          co_await vtr::usb::enumerate(controller, time, *speed, address, scratch, device, {});
+          co_await vtr::usb::enumerate(controller, time, *speed, address, scratch, device, stop);
       !known)
-    co_return failed(known.error());
-  const auto read = co_await vtr::usb::read_configuration(controller, time, device, 0, scratch, {});
+    co_return failed(known.error(), stop);
+  const auto read =
+      co_await vtr::usb::read_configuration(controller, time, device, 0, scratch, stop);
   if (!read)
-    co_return failed(read.error());
+    co_return failed(read.error(), stop);
   co_return vtr::io::result<void>{};
 }
 // guide: end
@@ -60,11 +63,12 @@ inline std::string_view kind_of(const vtr::usb::device& device,
 }
 
 // Tells `show` about each port with something in it. Afterwards `controller.ready()` says
-// whether the controller still runs.
+// whether the controller still runs. A device that a port notices only after the 200 ms here
+// is missing from the list, without a word.
 template <class Controller>
 vtr::task<void> show_ports(Controller& controller, vtr::exec::executor& time, vtr::lease& scratch,
                            void (*show)(const plugged_in&)) {
-  co_await time.sleep_for(vtr::time::milliseconds(200)); // until the ports notice their devices
+  co_await time.sleep_for(vtr::time::milliseconds(200));
   for (unsigned port = 1; port <= controller.ports(); ++port) {
     vtr::usb::device device;
     const auto met = co_await meet(controller, time, port, device, scratch);

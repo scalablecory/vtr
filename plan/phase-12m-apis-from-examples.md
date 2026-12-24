@@ -1867,8 +1867,16 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `describe(started.error())`.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
-      - `if (now == there[port])` breaks 4: wanted
-        `co_await controller.port_changed(stop);`.
+      - `if (!controller.port(port).connected) {` breaks 4: wanted
+        `const unsigned port = co_await controller.port_changed(stop);`. The driver clears
+        each port's change bits and keeps one count for all ports, which its own resets
+        raise too (`host_stats::port_changes`): a stick that took a keyboard's place while
+        another device hung was never reported.
+      - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: wanted
+        `usb::root_watcher`, `hub_watcher`'s twin for root ports: tries again after a
+        contact that broke, with a limit, and hands over one device at a time. With the
+        moment at which a device has its address it could meet the next port while one
+        hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
       - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
         that asks the driver for `next_due()`.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous

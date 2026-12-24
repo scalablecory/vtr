@@ -3,11 +3,26 @@
 The USB sockets of a PC, and of many boards, belong to one chip that speaks xHCI. Start a
 program there without an operating system, and that chip does nothing until somebody has
 reset it, given it rings of memory to read its orders from, and told it about each device.
-This driver does that, and then every port works with the keyboards, sticks and network
-adapters of [usb](../../libraries/platform/usb/USAGE.md). On a computer that runs Linux you
-have all of this already, and `lsusb` lists what is plugged in: use that. A UEFI program
-that has not left its firmware can ask the firmware for a keyboard or a disk. And U-Boot
-has an xHCI driver that real computers have tried, which this one has yet to be.
+This driver does that, and then the keyboards, sticks and network adapters of
+[usb](../../libraries/platform/usb/USAGE.md) work in its ports. On a computer that runs
+Linux you have all of this already, and `lsusb` lists what is plugged in: use that. A UEFI
+program that has not left its firmware can ask the firmware for a keyboard or a disk.
+
+Where it works today:
+
+| your machine | |
+| --- | --- |
+| QEMU's `virt`, 64-bit Arm | yes: a test boots it with a stick, a keyboard and a hub |
+| a PC | not tried, in QEMU or for real |
+| Raspberry Pi 4B and 5 | no: their USB chips do not see memory as the processor does |
+| anything behind a USB 3 hub, at USB 3 speed | no; what the hub runs at USB 2 speed, yes |
+
+**It has not met a real controller yet**, and has no workaround for the faults of any one
+chip. U-Boot has both, and for the Pi 4 also
+[the driver](https://github.com/u-boot/u-boot/blob/master/drivers/pci/pcie_brcmstb.c) for
+the bus that its USB chip is on. Only our own model of a controller has tried what some
+real ones need: memory of their own, 64-byte contexts, power switched port by port, firmware
+that has to let go first, and turning off the port of a device that failed.
 
 ## A first program
 
@@ -76,11 +91,12 @@ inline std::string_view kind_of(const vtr::usb::device& device,
 }
 
 // Tells `show` about each port with something in it. Afterwards `controller.ready()` says
-// whether the controller still runs.
+// whether the controller still runs. A device that a port notices only after the 200 ms here
+// is missing from the list, without a word.
 template <class Controller>
 vtr::task<void> show_ports(Controller& controller, vtr::exec::executor& time, vtr::lease& scratch,
                            void (*show)(const plugged_in&)) {
-  co_await time.sleep_for(vtr::time::milliseconds(200)); // until the ports notice their devices
+  co_await time.sleep_for(vtr::time::milliseconds(200));
   for (unsigned port = 1; port <= controller.ports(); ++port) {
     vtr::usb::device device;
     const auto met = co_await meet(controller, time, port, device, scratch);
@@ -93,7 +109,8 @@ vtr::task<void> show_ports(Controller& controller, vtr::exec::executor& time, vt
 ```
 
 Each blue socket on a computer is two ports, one for USB 3 and one for USB 2, and the
-device decides which of them it uses. Link `vtr::xhci` and `vtr::executor`, and for the
+device decides which of them it uses. For a device that is slow to appear, take
+[`watch`](#notice-what-comes-and-goes), which keeps looking. Link `vtr::xhci` and `vtr::executor`, and for the
 bench `vtr::simulation`.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
@@ -122,9 +139,14 @@ std::optional<pci::resource> find_usb(pci::ecam_access config, const pci::resour
 }
 ```
 
-Leave `assign` out where firmware has given the devices their addresses, as on a PC, and
-read them with `pci::device::read_bar`. Your start-up then maps those registers as device
-memory, gives the page heap its memory, and calls this:
+On a PC, firmware has given the devices their addresses, and this function is the wrong
+one: only `assign` fills `found`, so without it nothing is found. Go through the devices
+with `pci::enumerate` there, and read the address with `pci::device::read_bar`.
+
+What comes back is an address on the bus. Your start-up asks the board where the processor
+sees it (`pci_bridge().to_phys(...)`, as
+[the test's image](../../platforms/aarch64-kernel/demo/guides_demo.cpp) does), maps those
+registers as device memory, gives the page heap its memory, and calls this:
 
 <!-- example: examples/xhci_board.cpp#show -->
 ```cpp
@@ -161,14 +183,12 @@ guides: usb: port 6, USB 2: 0627:0001, a keyboard
 guides: usb: port 8, USB 2: 0409:55aa, a hub
 ```
 
-**The driver has not met a real controller yet**, only QEMU's and the bench's. Of the
-boards here, the Raspberry Pi 4B and 5 have such ports, and nothing in this repository
-brings their controllers up so far.
-
 The memory for the controller comes from the page heap: 8 KiB when it starts, more if the
 chip asks for some of its own, and 16 KiB for each device. The controller has to see
 memory as the processor does. `identity_dma` says that it does, so take it only for such
-a board; with a `dma` whose type says otherwise the program does not compile.
+a board; with `noncoherent_dma`, which is the true one for a Raspberry Pi 4B or 5, the
+program does not compile. On the Pi 5 the USB chip is no PCI device of its own either: it
+is a part of RP1, and `find_usb` does not find it.
 
 This loop never sleeps. One that does wakes for the controller's interrupt and at
 `controller.next_due()`, as [a demo](../../platforms/aarch64-kernel/demo/xhci_demo.cpp)
@@ -182,29 +202,34 @@ does.
 template <class Controller>
 vtr::task<void> watch(Controller& controller, vtr::exec::executor& time, vtr::lease& scratch,
                       vtr::io::cancel_token stop) {
-  std::array<bool, 256> there{}; // by port
+  constexpr int enough = 2;     // the first try often meets a plug that is still moving
+  std::array<int, 256> tries{}; // by port; 0: nothing is there
   while (controller.ready() && !stop.requested()) {
-    for (unsigned port = 1; port <= controller.ports(); ++port) {
-      const bool now = controller.port(port).connected;
-      if (now == there[port])
-        continue;
-      there[port] = now;
-      vtr::usb::device device;
-      if (!now)
-        std::println("port {}: gone", port);
-      else if (const auto met = co_await meet(controller, time, port, device, scratch); met)
-        std::println("port {}: {:04x}:{:04x}", port, device.descriptor.vendor,
-                     device.descriptor.product);
-      else
-        std::println("port {}: {}", port, to_string(met.error()));
+    for (unsigned port = 1; port <= controller.ports() && !stop.requested(); ++port) {
+      if (!controller.port(port).connected) {
+        if (tries[port] != 0)
+          std::println("port {}: gone", port);
+        tries[port] = 0;
+      } else if (tries[port] < enough) {
+        ++tries[port];
+        vtr::usb::device device;
+        const auto met = co_await meet(controller, time, port, device, scratch, stop);
+        if (met) {
+          std::println("port {}: {:04x}:{:04x}", port, device.descriptor.vendor,
+                       device.descriptor.product);
+          tries[port] = enough;
+        } else if (!stop.requested()) {
+          std::println("port {}: {}", port, to_string(met.error()));
+        }
+      }
     }
     co_await time.sleep_for(milliseconds(100), stop);
   }
 }
 ```
 
-Here a keyboard is there from the start, a stick comes, the keyboard goes, and somebody
-pulls the next one out again at once:
+Here a keyboard is there from the start, a stick comes, the keyboard goes, and the plug of
+the next one loses contact for 5 ms while it is being asked:
 
 <!-- example: examples/xhci_watch.cpp#bench -->
 ```cpp
@@ -213,7 +238,8 @@ on.chip.attach(5, &keyboard);
 on.world.after(milliseconds(1000), [&] { on.chip.attach(6, &stick); });
 on.world.after(milliseconds(2000), [&] { on.chip.detach(5); });
 on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
-on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // before it has said a word
+on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // the plug still moves
+on.world.after(milliseconds(3155), [&] { on.chip.attach(5, &loose); });
 on.world.after(milliseconds(4000), [&] { stop.request_cancel(); });
 
 vtr::lease scratch = vtr::lease::borrow(usb_memory);
@@ -225,45 +251,54 @@ on.run(watch(on.controller, on.executor, scratch, stop.token()));
 port 5: 0627:0001
 port 6: 46f4:0001
 port 5: gone
-port 5: not connected
-port 5: gone
+port 5: I/O failure
+port 5: 0627:0001
 ```
 
 `meet` is what every device goes through first:
 
 <!-- example: examples/xhci_ports.hpp#meet -->
 ```cpp
-// Nobody cancels here: `canceled` is a device that did not answer within 5 seconds.
-inline std::unexpected<vtr::io::error> failed(vtr::io::error why) {
-  return std::unexpected(why == vtr::io::error::canceled ? vtr::io::error::timed_out : why);
+// `canceled` without a `stop` is a device that did not answer within 5 seconds.
+inline std::unexpected<vtr::io::error> failed(vtr::io::error why,
+                                              const vtr::io::cancel_token& stop) {
+  const bool silent = why == vtr::io::error::canceled && !stop.requested();
+  return std::unexpected(silent ? vtr::io::error::timed_out : why);
 }
 
 // Resets a port, gives the device in it an address and reads into `scratch` what it can do.
 // `not_connected`: the port is empty. A device that was in use there has to be started again.
 template <class Controller>
 vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executor& time,
-                                      unsigned port, vtr::usb::device& device,
-                                      vtr::lease& scratch) {
+                                      unsigned port, vtr::usb::device& device, vtr::lease& scratch,
+                                      vtr::io::cancel_token stop = {}) {
   auto root = controller.root_port(port);
-  const auto speed = co_await vtr::usb::reset_root_port(root, time, {}, vtr::time::duration{});
+  const auto speed = co_await vtr::usb::reset_root_port(root, time, stop, vtr::time::duration{});
   if (!speed)
-    co_return failed(speed.error());
+    co_return failed(speed.error(), stop);
   const auto address = static_cast<std::uint8_t>(port); // no two ports share one
   if (const auto known =
-          co_await vtr::usb::enumerate(controller, time, *speed, address, scratch, device, {});
+          co_await vtr::usb::enumerate(controller, time, *speed, address, scratch, device, stop);
       !known)
-    co_return failed(known.error());
-  const auto read = co_await vtr::usb::read_configuration(controller, time, device, 0, scratch, {});
+    co_return failed(known.error(), stop);
+  const auto read =
+      co_await vtr::usb::read_configuration(controller, time, device, 0, scratch, stop);
   if (!read)
-    co_return failed(read.error());
+    co_return failed(read.error(), stop);
   co_return vtr::io::result<void>{};
 }
 ```
 
-A device that was exchanged for another within a tenth of a second goes unnoticed here. A
-request to the old one says `not connected`: call `meet` on that port again then. `stop`
-waits for a `meet` that is under way, which takes seconds when a device hangs. USB has 127
-addresses, so with more ports than that give them out by a count of your own.
+After two tries, `watch` leaves a device alone until somebody has pulled it out. `stop`
+ends it at once, also while a device is being asked.
+
+**A quick exchange goes unnoticed.** `watch` sees what is in a port when it looks, and the
+driver does not say that something else was there in between. It looks ten times a second,
+but not while it asks a device: that takes about a fifth of a second, and more than 5
+seconds for each try of one that hangs. A request to a device that is gone says `not connected`: call `meet` on
+that port again then.
+
+USB has 127 addresses, so with more ports than that give them out by a count of your own.
 
 ## Use what is plugged in
 
@@ -328,7 +363,9 @@ writing to a stick. Where a function there takes a `host` and asks for `host.por
 it a port of this controller: `auto port = controller.root_port(5);`. The `meet` of that
 guide gives every device address 1, which is right for one port. With several, each needs
 an address of its own, as here. What is plugged into a hub is reached with
-`usb::hub_device`.
+`usb::hub_device`, at USB 2 speed or less. A USB 3 hub is two hubs in one, and only its
+USB 2 half works here. Keyboards and mice are on that half. Whether a USB 3 stick then
+moves over to it, nobody has tried.
 
 **The controller writes into the program's memory by itself**, until it has been stopped.
 That is why the memory above is `static`. A request that has ended, well or not, has given
@@ -394,11 +431,11 @@ started
 port 5: a keyboard
 ```
 
-What `meet` returns: `not_connected`, the port is empty; `timed_out`, the device does not
-answer; `unsupported`, it refuses a request; `io_failure`, its answers arrive broken;
-`message_too_long`, it says more about itself than `scratch` holds; and `no_buffer_space`,
-there was no memory for one more device. A task that gets no memory for itself throws
-`vtr::out_of_space`, which is a `vtr::failure`.
+What `meet` returns: `not_connected`, the port is empty; `canceled`, its `stop` was used;
+`timed_out`, the device does not answer; `unsupported`, it refuses a request;
+`io_failure`, its answers arrive broken; `message_too_long`, it says more about itself
+than `scratch` holds; and `no_buffer_space`, there was no memory for one more device. A
+task that gets no memory for itself throws `vtr::out_of_space`, which is a `vtr::failure`.
 
 **A broken device costs time, and the next one works.** Two old sticks and a keyboard:
 
@@ -435,8 +472,7 @@ answers at the same address until it gets its own.
 **What you then read is the device in the port you asked for**, also when the one before
 it failed without an address. The driver takes no more answers from that one, and turns a
 USB 2 port off when the next port is reset. `connected` stays true meanwhile, and `meet` on
-that port turns it on again. A device that works keeps its port. `watch` tries a device
-once, and again when somebody has pulled it out and put it back.
+that port turns it on again. A device that works keeps its port.
 
 ## Testing your program
 
@@ -468,9 +504,9 @@ nothing about cables, power or the habits of a real chip.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-Everything that `usb` can drive works on every port, on the bench and on QEMU. Getting from
-a port to a device takes a page of code that each program writes again, and no real
-controller has been tried.
+What `usb` can drive works in every port, on the bench and on QEMU's `virt`. Getting from a
+port to a device, and noticing one, takes a page of code that each program writes again,
+and neither a PC nor a real controller has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -480,8 +516,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
   1: the program gives out the addresses, one of the steps that every program repeats.
   Wanted: `const auto device = co_await controller.meet(port);`.
-- `if (now == there[port])` breaks 4: the controller reports each change of a port, and the
-  program cannot wait for it. Wanted: `co_await controller.port_changed(stop);`.
+- `if (!controller.port(port).connected) {` breaks 4: the controller reports each change of
+  a port, and the driver keeps that to itself, so an exchange between two looks is lost.
+  Wanted: `const unsigned port = co_await controller.port_changed(stop);`.
+- `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: every program
+  that runs for longer needs this watcher, and `usb` has one for a hub's ports only.
+  Wanted: `usb::root_watcher`.
 - `struct no_sleep { // the loop asks again and again` breaks 3: a loop that sleeps has to
   be told by hand when the driver needs it. Wanted: `exec::run` that asks the driver.
 - `return "no xHCI controller at this address";` breaks 2: the errors have names and no

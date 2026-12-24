@@ -12,21 +12,26 @@ using vtr::time::milliseconds;
 template <class Controller>
 vtr::task<void> watch(Controller& controller, vtr::exec::executor& time, vtr::lease& scratch,
                       vtr::io::cancel_token stop) {
-  std::array<bool, 256> there{}; // by port
+  constexpr int enough = 2;     // the first try often meets a plug that is still moving
+  std::array<int, 256> tries{}; // by port; 0: nothing is there
   while (controller.ready() && !stop.requested()) {
-    for (unsigned port = 1; port <= controller.ports(); ++port) {
-      const bool now = controller.port(port).connected;
-      if (now == there[port])
-        continue;
-      there[port] = now;
-      vtr::usb::device device;
-      if (!now)
-        std::println("port {}: gone", port);
-      else if (const auto met = co_await meet(controller, time, port, device, scratch); met)
-        std::println("port {}: {:04x}:{:04x}", port, device.descriptor.vendor,
-                     device.descriptor.product);
-      else
-        std::println("port {}: {}", port, to_string(met.error()));
+    for (unsigned port = 1; port <= controller.ports() && !stop.requested(); ++port) {
+      if (!controller.port(port).connected) {
+        if (tries[port] != 0)
+          std::println("port {}: gone", port);
+        tries[port] = 0;
+      } else if (tries[port] < enough) {
+        ++tries[port];
+        vtr::usb::device device;
+        const auto met = co_await meet(controller, time, port, device, scratch, stop);
+        if (met) {
+          std::println("port {}: {:04x}:{:04x}", port, device.descriptor.vendor,
+                       device.descriptor.product);
+          tries[port] = enough;
+        } else if (!stop.requested()) {
+          std::println("port {}: {}", port, to_string(met.error()));
+        }
+      }
     }
     co_await time.sleep_for(milliseconds(100), stop);
   }
@@ -47,7 +52,8 @@ int main() {
   on.world.after(milliseconds(1000), [&] { on.chip.attach(6, &stick); });
   on.world.after(milliseconds(2000), [&] { on.chip.detach(5); });
   on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
-  on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // before it has said a word
+  on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // the plug still moves
+  on.world.after(milliseconds(3155), [&] { on.chip.attach(5, &loose); });
   on.world.after(milliseconds(4000), [&] { stop.request_cancel(); });
 
   vtr::lease scratch = vtr::lease::borrow(usb_memory);

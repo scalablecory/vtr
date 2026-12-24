@@ -685,7 +685,7 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
-  - [ ] The pilot, `xhci`: an informed demo, waiting for its reader. `today:` Linux, whose
+  - [x] The pilot, `xhci`: an informed demo, read and corrected. `today:` Linux, whose
         `lsusb` lists what is plugged in; the firmware in a UEFI program; U-Boot's driver;
         not measured: nobody takes this driver for speed. A fresh agent wrote a program
         that waits for sticks, with one that hangs. It did not compile: the guide did not
@@ -697,6 +697,10 @@ parts of the same area, each closed as a batch.
         it has its address, and that a board whose memory is not coherent is always
         refused (only when its `dma` type says so). Run beside the examples: `usb`'s
         `typing` over `root_port(5)`, which works, with its fixed address 1 now named.
+        The reader found three faults in `xhci_watch`: a contact that broke for 5 ms cost
+        the device, `stop` waited for devices that hang, and an exchange meanwhile went
+        unseen. The first two are fixed, the third is the driver's (12m) and the guide
+        says for how long. The first page now says where the driver works today.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.
