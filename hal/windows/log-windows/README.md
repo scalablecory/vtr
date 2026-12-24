@@ -59,16 +59,17 @@ loop's `iocp::doorbell` and lets `main` return.
 
 ### Errors
 
-The constructor throws `invalid_argument` for a ring under 1 KiB, `out_of_space` or
-`io_failure` when Windows refuses the event or the thread, and `std::bad_alloc`. Nothing
-else throws. A write that fails is not tried again: it loses what it was given, at most
+The constructor throws `state_conflict` (`exists`) while another output lives,
+`invalid_argument` for a ring under 1 KiB, `out_of_space` or `io_failure` when Windows
+refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A write that fails is not tried again: it loses what it was given, at most
 1 KiB, and counts in `failures()`; each line it cut counts in `dropped_lines()`.
 
 ## Limits and frames
 
 - The ring holds 64 KiB unless `ring_bytes` says otherwise. A longer line is always dropped.
 - The thread reserves 256 KiB of address space for its stack.
-- One output per process is known to a panic: the first made, until it ends.
+- One output at a time per process: a second is refused until the first has ended. To
+  replace one, end it, then make the next.
 - No coroutines, no frames.
 
 ## Known hazards
@@ -86,6 +87,8 @@ else throws. A write that fails is not tried again: it loses what it was given, 
 - **A panic that comes while the output is stuck but the log goes elsewhere prints blind.**
   When the log writes to another output than standard error, nothing says whether standard
   error takes a print. The panic prints and may need the 5 s.
+- **A thread left behind gives the console's mode back when its write ends.** An output
+  made after it then has its escape sequences shown as text.
 
 ## Not supported
 
@@ -97,9 +100,9 @@ else throws. A write that fails is not tried again: it loses what it was given, 
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutations:
 `tests/mutations.json`.
 
-- `log_windows_test` (13 cases): order across the ring's end, a pipe nobody reads, the
+- `log_windows_test` (14 cases): order across the ring's end, a pipe nobody reads, the
   notice's place, failed and partial writes, UTF-8, the end with a stuck output and with a
-  thread that cannot be ended.
+  thread that cannot be ended, and a second output refused.
 - `log_windows_panic_test` (11 cases): each panic above in a child process, one with another
   thread holding the heap's lock.
 - `log_windows_console_test` (5 cases): on a pseudoconsole, colours, UTF-8 and the mode

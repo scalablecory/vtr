@@ -115,7 +115,7 @@ consteval site make_site() noexcept {
   const char* why = nullptr;
   if (!parse_template(S.view(), s, &why))
     malformed_message_template(why);
-  // An operation's record keeps its link in the last field slot (decision 0237 item 2).
+  // An operation's record keeps its link in the last field slot (decision 0238 item 2).
   if (of_operation(K) && s.field_count > record::link_slot)
     malformed_message_template("an operation's message has at most log::max_fields - 1 fields");
   return s;

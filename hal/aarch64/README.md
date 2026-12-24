@@ -124,10 +124,11 @@ line's bit into the target's doorbell word, then raises SGI 0 at it (or calls
 into its interrupt sink (`a64_smp_doorbell_qemu`, `kernel_doorbell_*_qemu`). One SGI
 carries every line, so any line below 64 can be raised and the other 15 SGIs stay free.
 
-Wired interrupts (a board's peripherals on GIC SPIs): `bind_spi(id, line, edge)` routes
-SPI `id` to the calling core and enables it, and the handler raises `line`; a level SPI
-is masked when it fires and `rearm_spi(line)` unmasks it once the driver has serviced
-the device. Up to `max_wired` (32) SPIs.
+Wired interrupts (a board's peripherals on GIC SPIs): `bind_spi(id, line)` routes the
+edge-triggered SPI `id` to the calling core and enables it, and the handler raises `line`.
+`bind_level_spi(source, id, line)` does so for a level SPI, which is masked when it fires;
+the next wait on `source`, an `aarch64::interrupt_source`, unmasks it (decision 0237), or
+`rearm_spi(line)` in a program that does not wait. Up to `max_wired` (32) SPIs.
 
 ## Known hazards
 

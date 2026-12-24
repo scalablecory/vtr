@@ -178,7 +178,8 @@ record needs only its file; the record holds the full status.
 | [0234](0234-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | auto-accepted |
 | [0235](0235-pool-give-back-paid-by-the-burst.md) | The frees of a burst pay for giving its memory back, a bounded part each | auto-accepted |
 | [0236](0236-dns-failures-are-remembered.md) | The DNS resolver remembers a failed lookup in its cache, longer each time | auto-accepted |
-| [0237](0237-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
+| [0237](0237-a-wait-opens-its-interrupt-line.md) | A wait that goes to sleep opens its interrupt line | auto-accepted |
+| [0238](0238-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
 
-Proposed, waiting on the owner (2): [0082](0082-connectable-streaming-filters.md), [0237](0237-the-asynchronous-log.md).
+Proposed, waiting on the owner (2): [0082](0082-connectable-streaming-filters.md), [0238](0238-the-asynchronous-log.md).
 <!-- end generated -->

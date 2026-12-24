@@ -21,6 +21,7 @@ using cortex_m::enable_line;
 using cortex_m::format;
 using cortex_m::idle_source;
 using cortex_m::interrupt_counts;
+using cortex_m::interrupt_source;
 using cortex_m::interrupts_taken;
 using cortex_m::print;
 using cortex_m::self_interrupt;

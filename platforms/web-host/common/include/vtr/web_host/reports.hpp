@@ -3,7 +3,7 @@
 // mDNS responder each hold a `Reports` value, set by their host after its parts are built
 // (`report_to`), and call it for each event:
 //
-//   op = lookup_started(name, type)             a lookup begins (decision 0237: an
+//   op = lookup_started(name, type)             a lookup begins (decision 0238: an
 //                                               operation; `op`, the token it returns, is
 //                                               kept until its end, the next line)
 //   answered(op, name, type, answer)            a lookup's answer (dns::result)
@@ -62,7 +62,7 @@ struct result; // <vtr/dns/resolver.hpp>
 
 namespace vtr::web_host {
 
-// The operation a part keeps while it has no event log (decision 0237): nothing.
+// The operation a part keeps while it has no event log (decision 0238): nothing.
 struct no_operation {
   [[nodiscard]] static constexpr bool open() noexcept { return false; }
   [[nodiscard]] static constexpr log::op_parts release() noexcept { return {}; }
@@ -127,7 +127,7 @@ template <class Events>
 struct events_reports {
   Events* events = nullptr; // set by report_to before the host serves
 
-  // An operation's start (decision 0237): the token it returns goes back with its end.
+  // An operation's start (decision 0238): the token it returns goes back with its end.
   template <class... Args>
   [[nodiscard]] auto handshake_started(const Args&... args) const noexcept {
     return events->handshake_started(args...);
@@ -237,7 +237,7 @@ struct events_reports {
 // The fetcher's report to `events` (a host_events, which must outlive every get): `Hook` is
 // web::fetch_hook (<vtr/web/fetch.hpp>, which the hosts that fetch include), a template
 // argument so this header does not include it. Each get is an operation under its cause
-// (decision 0237 item 12).
+// (decision 0238 item 12).
 template <class Hook, class Events>
 [[nodiscard]] Hook fetch_hook_to(Events& events) noexcept {
   using trace_type = decltype(Hook{}.started(nullptr, {}, nullptr, 0, {}));

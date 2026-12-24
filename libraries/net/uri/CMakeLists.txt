@@ -8,4 +8,11 @@ vtr_test(NAME uri_test SOURCES tests/uri_test.cpp DEPS uri)
 vtr_test(NAME uri_resolve_test SOURCES tests/uri_resolve_test.cpp DEPS uri)
 vtr_fuzz(NAME uri_fuzz SOURCES fuzz/uri_fuzz.cpp DEPS uri CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME uri_bench SOURCES benchmarks/uri_bench.cpp DEPS uri)
-vtr_example(NAME uri_example SOURCES examples/uri_example.cpp DEPS uri RUN FOOTPRINT uri)
+vtr_example(NAME uri_first SOURCES examples/uri_first.cpp DEPS uri
+  OUTPUT examples/uri_first.out FOOTPRINT uri)
+vtr_example(NAME uri_links SOURCES examples/uri_links.cpp examples/site.hpp DEPS uri arena
+  OUTPUT examples/uri_links.out)
+vtr_example(NAME uri_login SOURCES examples/uri_login.cpp examples/site.hpp DEPS uri arena
+  OUTPUT examples/uri_login.out)
+vtr_example(NAME uri_files SOURCES examples/uri_files.cpp DEPS uri arena
+  OUTPUT examples/uri_files.out)

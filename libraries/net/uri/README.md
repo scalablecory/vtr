@@ -8,7 +8,7 @@ URI references as RFC 3986 defines them: parsing, percent-decoding, normalizatio
 resolution, for HTTP's request targets and for any other scheme. It is freestanding and
 allocates nothing of its own: what it parses borrows from the text, and what it writes
 goes into the caller's arena. It is not the WHATWG URL standard (no IDNA, no lenient
-browser parsing) and does no I/O.
+browser parsing) and does no I/O. [USAGE.md](USAGE.md) shows it in use.
 
 - Parsing of a URI-reference against RFC 3986's whole grammar, escapes included, into
   scheme, authority, path, query and fragment, telling absent from empty.
@@ -23,9 +23,9 @@ browser parsing) and does no I/O.
   (case, percent-encoding, dot segments; http's and https's empty path and default port).
 
 API: `vtr/uri/uri.hpp` (`parse`, `parse_authority`, `parse_target`, `reference`,
-`split_absolute_target`, `origin_parts`),
-`vtr/uri/percent.hpp` (`decode`, `decodes_to`, `escapes`, `path_segments`, `query_params`),
-`vtr/uri/normalize.hpp` (`remove_dot_segments`, `resolve`, `normalize`).
+`split_absolute_target`, `origin_parts`), `vtr/uri/percent.hpp` (`decode`, `decodes_to`,
+`escapes`, `path_segments`, `query_params`), `vtr/uri/normalize.hpp`
+(`remove_dot_segments`, `resolve`, `normalize`).
 
 ```cpp
 const auto t = uri::parse_target(rq.target(), rq.method()); // nullopt: answer 400
@@ -37,7 +37,9 @@ for (std::string_view raw : uri::path_segments(t->ref.path)) {
 const auto page = uri::query_params(t->ref.query).find("page");
 ```
 
-Example: `examples/uri_example.cpp` (a target split, decoded, queried and normalized).
+Examples: `examples/uri_first.cpp` (where a link goes), `examples/uri_links.cpp` (the
+pages of its own site that a page links to), `examples/uri_login.cpp` (a form read, and a
+redirect kept on the site), `examples/uri_files.cpp` (a request's path to a file).
 
 Standards: RFC 3986 (STD 66, January 2005); RFC 9112 3.2 (request-target); the WHATWG URL
 standard's application/x-www-form-urlencoded parsing for query parameters.
@@ -95,6 +97,13 @@ No fixed limit: the sizes are the input's. No coroutines.
 - `normalize` decodes `%2E` before removing dot segments (RFC 3986 6.2.2's order), so
   "/a/%2E%2E/b" normalizes to "/b". A router that matches the raw path instead sees the
   segment "%2E%2E".
+- A browser finds a host where RFC 3986 has none: `parse` takes "https:/a.example" and
+  "https:a.example" as a path (`parse_target` refuses both), and a browser goes to
+  a.example.
+- `host` is only checked for its characters and comes as written: "127.1" and "2130706433"
+  are names here and 127.0.0.1 to a browser, "ex%61mple.com" is not decoded, and an IPv6
+  address keeps its brackets. `normalize` takes a whole reference: given a host alone, it
+  reads a path and returns it with its capitals.
 
 ## Not supported
 
@@ -103,28 +112,21 @@ No fixed limit: the sizes are the input's. No coroutines.
 - Internationalized names (IRIs, RFC 3987; IDNA): non-ASCII bytes are refused unless
   percent-encoded.
 - Scheme-based normalization (6.2.3) beyond http and https; protocol-based (6.2.4).
-- Encoding (the reverse of decoding): no caller needs it yet.
+- Encoding (the reverse of decoding): `reference::write` joins parts that are already
+  escaped, and checks none of them.
 
 ## Verification
 
-- `uri_test`: the grammar's classes at their edges and refusals, every host kind and IPv6
-  alternative, the request-target forms (CONNECT's and http's empty hosts and ports
-  refused, every form recomposed), `split_absolute_target` against `parse_target` on what
-  both take and refuse, IP literals included, decoding (borrowed, exact allocation, invalid escape,
-  no room, in place, `escapes::unreserved`), segments and query parameters.
-- `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
-  entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
-  dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
-- `uri_fuzz`: properties over every entry point, `query_params`, `find` and
-  `port_number` included (recomposition of a reference and of each target form is the
-  input; an http target has a host; `split_absolute_target` takes exactly what
-  `parse_target` takes; `is_ipv6` agrees with a second implementation of the grammar
-  written side by side of the "::"; both `decodes_to` modes agree with `decode`; the
-  parameters rebuild the query; normalize is idempotent and its result parses; a
-  resolution parses; no dot segment survives; every allocation is a heap run of exactly
-  its size, so a write past it is out of bounds, and normalize's and resolve's results
-  stay within their documented bounds). Seeds reach every target form, 5.2.4's
-  rootless rules, malformed IP literals and an out-of-range port.
+What each test covers is in [tests/README.md](tests/README.md).
+
+- The grammar at its edges, every host kind and request-target form: `uri_test`.
+- Every example of RFC 3986 5.4.1, 5.4.2 and 5.2.4, and Go's `net/url` table of 53 more
+  resolutions, with no deviation: `uri_resolve_test`.
+- Properties over every entry point (what is recomposed is the input, normalizing twice is
+  normalizing once, two readings of IPv6 agree), each allocation of exactly its size:
+  `uri_fuzz`.
+- The guide's examples: `uri_first_runs`, `uri_links_runs`, `uri_login_runs`,
+  `uri_files_runs`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
@@ -144,18 +146,9 @@ uri_bench`, fastest median of five:
 | normalize a 69-byte absolute URI | 343.4 |
 | resolve `../../g` against RFC 3986's base | 159.4 |
 
-Over `alloc::arena&` (decision 0114) in place of allocators' erased arena reference, by
-instruction count (`tools/perf/insn.py uri_bench --filter CASE --base`, linux-clang,
-10,000 iterations, 2026-12-17): decoding 3 segments, 2 escaped, 1,092.1 (from 1,055.1),
-normalize 3,409.2 (from 3,312.3), resolve 1,515.2 (from 1,453.2). The allocation is now
-inline in `decode` (746 instructions with it, against 745 plus 54 through the reference's
-erased call); each case also made and released an `alloc::arena` over its room per
-operation (its constructor 32, `release` 60), where the span arena's was three stores. The
-cases now make one arena over the room and rewind it after each operation (`rewind`, 53),
-as a router rewinds a rejected route (2026-12-17, against 98ffd4cf, the per-operation
-arena): decoding 5 segments 544.1 (from 583.1), 3 segments, 2 escaped, 1,053.1 (from
-1,092.1; 1,055.1 through the reference), normalize 3,342.2 (from 3,409.2; 3,312.3),
-resolve 1,464.2 (from 1,515.2; 1,453.2). An arena made and released per operation costs
-about 57 with `release()`'s short path for a room held alone (constructor 28, release
-about 29, from `http_bench`'s pipelined case), against 53 for the rewind. The ns/op above
-were taken over a span arena (allocators', since removed).
+These were taken over a span arena, since removed. Over one `alloc::arena` that each
+operation rewinds, by instruction count (`tools/perf/insn.py uri_bench --filter CASE`,
+linux-clang, 10,000 iterations, 2026-12-17): decoding 5 segments 544.1, 3 segments, 2
+escaped, 1,053.1, normalize 3,342.2, resolve 1,464.2 (the last three within 1% of the span
+arena's). The rewind is 53 of these; an arena made and released for each operation is
+about 57.

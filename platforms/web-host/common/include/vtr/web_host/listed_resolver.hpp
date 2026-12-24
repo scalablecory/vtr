@@ -67,7 +67,7 @@ public:
         to[i] = {now[i], dns::server_port};
       resolver_->set_servers(std::span<const io::ipv6_endpoint>(to.data(), count));
     }
-    // The lookup is an operation in the event log (decision 0237): its start before, its
+    // The lookup is an operation in the event log (decision 0238): its start before, its
     // answer after.
     auto op = reports_.lookup_started(name, type);
     dns::result answer;

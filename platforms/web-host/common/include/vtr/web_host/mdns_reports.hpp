@@ -80,7 +80,7 @@ constexpr std::string_view describe(vtr::mdns::state now) noexcept {
 // `Inner` (an mDNS observer) with each state change also reported to `*reports`: whether
 // the hostname is the one asked for (`wanted`) says whether a conflict renamed it. Each
 // change of the responder's addresses is reported too, as its cause. The claim of a name is
-// an operation (decision 0237): from probing, through each probe and announcing, to serving
+// an operation (decision 0238): from probing, through each probe and announcing, to serving
 // (done) or to probing again or waiting for an address (failed).
 template <class Inner, class Reports>
 struct reported_states {

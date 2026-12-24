@@ -147,6 +147,23 @@ namespace {
 // the pointer is read, so close() can clear the pointer and then wait for them.
 constinit std::atomic<console_out::state*> current{nullptr};
 constinit std::atomic<int> panics{0};
+
+// Whether an output lives: from before it changes the console's mode until its thread has put
+// the mode back, or was given up.
+constinit std::atomic<bool> taken{false};
+struct claim {
+  claim() {
+    if (taken.exchange(true))
+      raise<state_conflict>(errc::exists);
+  }
+  claim(const claim&) = delete;
+  claim& operator=(const claim&) = delete;
+  ~claim() {
+    if (!kept)
+      taken.store(false);
+  }
+  bool kept = false; // the output was made: its end gives the claim back
+};
 } // namespace
 
 // --- the producer ---------------------------------------------------------------------------
@@ -367,6 +384,7 @@ console_out::state::state(const output_options& options)
 }
 
 console_out::console_out(const output_options& options) : state_(nullptr) {
+  claim only;
   auto made = std::make_unique<state>(options);
   made->thread = ::CreateThread(nullptr, 256 * 1024, &state::run, made.get(),
                                 STACK_SIZE_PARAM_IS_A_RESERVATION, &made->thread_id);
@@ -378,9 +396,9 @@ console_out::console_out(const output_options& options) : state_(nullptr) {
     refused();
   }
   state_ = made.release();
-  state* none = nullptr;
-  if (current.compare_exchange_strong(none, state_))
-    __atomic_store_n(&panic_hook, &state::on_panic, __ATOMIC_RELEASE);
+  only.kept = true;
+  current.store(state_);
+  __atomic_store_n(&panic_hook, &state::on_panic, __ATOMIC_RELEASE);
 }
 
 void console_out::write(std::string_view piece) noexcept { state_->write(piece); }
@@ -403,8 +421,8 @@ void console_out::close() noexcept {
   state* const on = std::exchange(state_, nullptr);
   if (on == nullptr)
     return;
-  state* mine = on;
-  if (current.compare_exchange_strong(mine, nullptr) && panics.load() != 0)
+  current.store(nullptr);
+  if (panics.load() != 0)
     return; // the process is ending, and the panic needs the thread
   if (on->unreported != 0 && !on->in_line) {
     on->filled = on->published.load(std::memory_order_relaxed);
@@ -425,6 +443,7 @@ void console_out::close() noexcept {
   }
   ::CloseHandle(on->thread);
   on->release();
+  taken.store(false);
 }
 
 } // namespace vtr::log::windows_console

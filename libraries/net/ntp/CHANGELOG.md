@@ -6,7 +6,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: the full client's event form reports each reply it takes (`association_event`'s
   kind `replied`, with the association's filtered offset and delay after it), so a log
-  shows a query from its send to its reply (decision 0237). The other forms are unchanged.
+  shows a query from its send to its reply (decision 0238). The other forms are unchanged.
 - On a loaded host the full client finds the server's rate sooner: one sample taken late no
   longer makes the discipline ignore the seven after it (`clock_filter::sample_variance`).
   Known hazard: "A host that reads its clock late finds the server's rate slowly."

@@ -40,7 +40,7 @@ time::tick_scale scale{};
 // Passes through zero of the time base, counted by its interrupt. 32 bits: at 25 MHz a
 // pass takes 172 s, so this wraps after 23,000 years.
 std::atomic<std::uint32_t> wraps{0};
-exec::interrupt_source* sink = nullptr;
+interrupt_source* sink = nullptr;
 interrupt_counts counts{};
 
 // Called only once the UART is there: until then nothing is put on the line.
@@ -78,11 +78,16 @@ void begin_text() noexcept {
 } // namespace
 
 void setup(const board& b) noexcept {
-  the_board = b;
-  if (b.uart) {
+  // The console first, so that a refusal is read. A second call leaves it as it is.
+  if (b.uart && time_base == nullptr) {
     uart = new (uart_storage) uart_type(regs::mmio_bus<>(b.uart));
     uart->init(b.uart_divider);
   }
+  if (b.line_count > exec::interrupt_source::max_lines)
+    panic("cortex-m: more interrupt lines than an interrupt_source has");
+  if (time_base != nullptr)
+    panic("cortex-m: setup is called once");
+  the_board = b;
   if (!b.time_base || !b.deadline || b.timer_hz < 1000)
     panic("cortex-m: the board has no timers");
   scale = time::tick_scale::from_hz(b.timer_hz);
@@ -164,7 +169,7 @@ time::instant timer_clock::now() const noexcept {
 }
 
 // --- interrupts -----------------------------------------------------------------------------
-void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
+void set_interrupt_sink(interrupt_source* s) noexcept { sink = s; }
 unsigned nvic_lines::lines() const noexcept { return the_board.line_count; }
 void enable_line(unsigned line) noexcept {
   if (line >= the_board.line_count)

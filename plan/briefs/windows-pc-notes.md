@@ -20,6 +20,36 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
+  `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
+  opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for
+  programs that never wait. Code of yours for the kernel platform takes
+  `platform::interrupt_source&` where it took `exec::interrupt_source&`; `bind_irq`,
+  `pci_bind_intx`, `plic::setup` and `route_device_lines` take the source, and
+  `aarch64::bind_spi` lost its bool (`bind_level_spi`). x86-64, UEFI and Hyper-V code stays
+  as it is; `hello_web` and `hello_minimal` are +0 bytes.
+- **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
+  `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
+  linux-clang.
+- **`json`'s reader refuses a number that the end of the text may have cut,** inside an array
+  or object (`unexpected_end`). `hello_web` +54 bytes.
+- **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner
+  gave both to the PC's lead on 2026-12-24 (`plan/claims.md`). (j6), hello-web's own theme,
+  stays yours and is the library's first user: write under the claim what it needs that
+  (j6a) does not list.
+- **`netstack`, two defects in the IP layer that you hold** (found by the readers of `ip`'s
+  and `udp`'s guides, noted in 12l batch 4 under its open line): on a /31 it takes its peer
+  for the broadcast address, in four comparisons; and its IPv4 reassembly frees the slot
+  when pieces overlap, so a later piece starts a new one, which the IPv6 half no longer
+  does (RFC 5722). `subnet_broadcast()` itself is `ip`'s, and is mended here.
+- **`tcp`, two defects that every host has until `net-low-defects` lands:** keep-alive in
+  FIN-WAIT-2 counts probes that it never sends and ends a live connection, and `abort`
+  leaves the RACK and tail-probe timers set, so a second reset can go out minutes later.
+- **`http` and `web`: statuses without words of their own.** Found while writing
+  `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
+  of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and
+  "Server Error" (`web/detail/respond.hpp`). Both files are yours. `web_json_first.out`,
+  `web_json_check` and `web-json`'s guide show the two bodies: change them with it.
 - **`mdns` sends a large set of services as several messages, never as IP fragments.**
   `hello_web`'s `.text` is 6,272 bytes smaller on kvm-x86_64 and 6,144 on qemu-aarch64 (the
   send coroutine is compiled once, not seven times), so the README's and the showcase's

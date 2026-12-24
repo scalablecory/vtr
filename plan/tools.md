@@ -423,10 +423,15 @@ Done:
   each new child the old test failed 5 of 5 times with that message, and the new one
   passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
-- [ ] **A44.** The compile pass misses a header mutant that only a test's template
-  instantiation reaches: compiling the mutant's file alone passed, while the oracle's
-  build failed after 835 s. Compile the oracle's test sources for header entries, and have
-  the 10-minute refusal print the exact command to rerun with `--yes`.
+- [x] **A44.** The compile pass compiles a header mutant through every unit of the
+  entry's test that includes the header (ninja's recorded dependencies), four at a time,
+  besides the first unit as before, so a mutant only one test source's template
+  instantiation reaches is `[INVALID]` in seconds; the 10-minute refusal prints `mutate:
+  run it with: tools/mutate.py ... --yes`. Tests: `test_mutate_compile.py` ("a header is
+  compiled through every unit of the test that includes it"), `test_mutate_cli.py`'s
+  refusal case; spec `tools/tests/mutate_mutations.json`. (The Linux lead, 2026-12-24.)
+  - [ ] The units come from ninja's dependencies: before a test's first build there are
+    none, and only the first unit (a direct `#include`) is compiled.
 - [ ] **A45.** `mutate.py --oracles-only`: only the entries whose oracle scripts changed
   (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
   changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell

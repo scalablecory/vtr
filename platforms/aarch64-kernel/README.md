@@ -27,7 +27,8 @@ device tree's address in x0. One image runs on QEMU `raspi3b`, `raspi4b`, `virt`
 - `src/board.cpp`: the console on the PL011, the mini UART or the Cadence UART; the
   interrupt dispatch: `bind_irq` takes the tree's specifier, a GIC SPI's three cells
   (raspi4b, virt, xlnx-zcu102) or a BCM2835 line's two (raspi3b); a level line is masked
-  when it fires and `rearm_irq` unmasks it. The BCM2836 per-core controller (each
+  when it fires, and the next wait on a `platform::interrupt_source` (or `rearm_irq`)
+  unmasks it (decision 0237). The BCM2836 per-core controller (each
   core's timer and mailbox 0, the doorbell); the entropy source (FEAT_RNG, else the
   BCM2835 RNG, else the firmware's `/chosen/rng-seed`: at least 32 bytes, not one byte
   repeated, folded into a SipHash key, wiped from the tree, expanded in counter mode;

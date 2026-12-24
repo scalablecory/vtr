@@ -7,7 +7,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: a host may follow the exchange (`state_host`: an optional
   `state_changed(from, to, address)`, told of each change of the client's state after its
   bind or unbind, with the address the new state is about), so a log shows a lease's
-  exchange as one operation (decision 0237). A host without it costs nothing. Usage guide
+  exchange as one operation (decision 0238). A host without it costs nothing. Usage guide
   unchanged: its hosts need no exchange to work, and the guide is another session's.
 - Fixed: a stop between a REQUEST and its ACK left the address given to the client for the
   whole lease. `run` now waits for the answer, 4 s at most, and gives the address back;
@@ -18,10 +18,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   was bound, against RFC 2131 4.1, and a server whose host drops datagrams from a source
   it has no route to (Linux's reverse-path filter) never saw the REQUEST: no lease came
   while the link-local address was held. With a socket that names its source
-  (`unspecified_source`: the native stack's `send_from`) they leave from 0.0.0.0; a
-  renewal still leaves from the lease. A host without the concept sends as before.
-  Usage guide unchanged: no call changes, and no host the guide shows is a
-  `broadcast_host`.
+  (`unspecified_source`: the native stack's `send_from`) they leave from 0.0.0.0, on
+  every host: INIT-REBOOT's REQUEST after the link returns also left from the lease it
+  confirms on a host that is not a `broadcast_host`. A renewal still leaves from the
+  lease. `unspecified_source` is now a concept of the socket alone
+  (`unspecified_source<Socket>`). The usage guide's cost example now takes at most 1696
+  bytes of frames at once with Clang (1616 before: the send's awaiter of either source),
+  2328 with GCC as before; no call it shows changes.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
   the address kept over a power cut, what can go wrong with it, a program's test on a

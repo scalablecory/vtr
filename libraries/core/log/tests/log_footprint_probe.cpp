@@ -53,7 +53,7 @@ void probe_operation_enabled(some_sink& lg, vtr::io::ipv4_address a, std::uint32
 [[gnu::noinline]] void probe_enabled(some_sink& lg, vtr::io::ipv4_address a, std::uint32_t s) {
   lg.error<vtr::log::cat::dhcp, "lease {addr} for {lease_s}s">(a, s);
 }
-// An operation whose start's level is compiled out (decision 0237 item 7): its token is
+// An operation whose start's level is compiled out (decision 0238 item 7): its token is
 // empty, so the start, a progress and both ends are no code at all.
 [[gnu::noinline]] void probe_operation_compiled_out(some_sink& lg, vtr::io::ipv4_address a,
                                                     std::uint32_t s) {

@@ -203,6 +203,28 @@ TEST_CASE("rp1 i2s: a block that is not I2S is refused") {
   CHECK_EQ(fx.rp1.unmodelled, 0u);
 }
 
+TEST_CASE("rp1 i2s: a restart refused for its unknown clock leaves the open port at work") {
+  rig r(false);
+  REQUIRE(r.ready());
+  {
+    auto p = r.blk.open(stereo());
+    REQUIRE(p.has_value());
+    CHECK_EQ(r.blk.start().error_or(no_i2s_error), i2s::error::in_use);
+    r.ch.set_clock_hz(rp1::clock_id::i2s, 0);
+    CHECK_EQ(r.blk.start().error_or(no_i2s_error), i2s::error::unsupported);
+    r.far.next = 7;
+    i2s::completion wrote, read;
+    REQUIRE(r.run(play_and_capture(*p, frames16(r, 2), r.buffer(), wrote, read)));
+    CHECK_EQ(err(wrote), no_i2s_error);
+    CHECK_EQ(err(read), no_i2s_error);
+    CHECK(r.far.heard({1, 2, 3, 4}));
+  }
+  CHECK_EQ(r.blk.open(stereo()).error(), i2s::error::unsupported);
+  r.ch.set_clock_hz(rp1::clock_id::i2s, clk_i2s_hz);
+  CHECK(r.blk.open(stereo()).has_value()); // no start needed: the block was not touched
+  CHECK(r.clean());
+}
+
 TEST_CASE("rp1 i2s: I2S1 takes the far end's clock in the target role, by MSI") {
   rig r(true, rp1::block_id::i2s1);
   REQUIRE(r.ready());

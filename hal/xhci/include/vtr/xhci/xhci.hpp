@@ -280,6 +280,11 @@ public:
   [[nodiscard]] unsigned port_major(unsigned n) const noexcept {
     return n >= 1 && n <= ports_ ? port_info_[n - 1].major : 0;
   }
+  // Whether the device that was enumerated at `address` is still there. A USB 3 port that got
+  // another device meanwhile looks as before; this does not.
+  [[nodiscard]] bool has(std::uint8_t address) const noexcept {
+    return address < addr_.size() && addr_[address] != 0;
+  }
   // The controller slot of USB address `a` (0: none), for diagnostics and tests.
   [[nodiscard]] std::uint8_t slot_of(std::uint8_t a) const noexcept {
     return a < addr_.size() && addr_[a] != 0 ? slots_[addr_[a] - 1]->id : 0;

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With an optimizing Clang an operation takes at most 15 KB of coroutine frames at once,
+  not 43: seven coroutines are no longer part of their callers' frames. A sector that is not
+  cached takes two frames from the pool for it.
 - Fixed: a `mount()` whose coroutine frame was refused could not be called again
   (`invalid_argument`). It marks the volume dirty as its last step, so one that fails before
   leaves it clean. Hazard, not new: a failed operation can leave clusters that no file has.

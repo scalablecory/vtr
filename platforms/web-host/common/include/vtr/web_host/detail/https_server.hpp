@@ -218,7 +218,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     buffer_pool& cp, buffer_pool& rp, Handler& h, const http::server_config& cfg,
     http::server_stats& st, io::cancel_token stop) {
   {
-    // Whether the handshake completed, and its operation in the event log (decision 0237): an
+    // Whether the handshake completed, and its operation in the event log (decision 0238): an
     // empty token without one, which then takes no byte beside the flag in this frame.
     struct handshake_outcome {
       bool ok = false;

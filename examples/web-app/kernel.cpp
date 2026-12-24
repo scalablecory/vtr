@@ -159,18 +159,16 @@ task<void> dump_counters(exec::executor& ex, web_app::app<env>& a, io::cancel_to
 }
 
 // The GEM's line (level): read and clear its causes (acknowledge clears them the way the
-// GEM was built to: by the read, or by writing them back), then unmask the line. The
-// receive and transmit work (transmitted leases reclaimed on the transmit-complete
+// GEM was built to: by the read, or by writing them back), before the next wait opens the
+// line. The receive and transmit work (transmitted leases reclaimed on the transmit-complete
 // interrupt) happens in the driver's poll(), which the loop runs after every wake.
-task<void> service_nic(exec::interrupt_source& irq, nic_type& nic, io::cancel_token stop) {
-  while (co_await irq.wait(nic_line, stop)) {
+task<void> service_nic(platform::interrupt_source& irq, nic_type& nic, io::cancel_token stop) {
+  while (co_await irq.wait(nic_line, stop))
     (void)nic.acknowledge();
-    platform::rearm_irq(nic_line);
-  }
 }
 
-task<void> main_task(exec::executor& ex, exec::interrupt_source& irq, net::stack& st, nic_type& nic,
-                     web_app::app<env>& a, io::cancel_source& stop) {
+task<void> main_task(exec::executor& ex, platform::interrupt_source& irq, net::stack& st,
+                     nic_type& nic, web_app::app<env>& a, io::cancel_source& stop) {
   ex.spawn(net::receive_loop(st, nic, rx_pool, stop.token()));
   ex.spawn(service_nic(irq, nic, stop.token()));
   ex.spawn(dump_counters(ex, a, stop.token()));
@@ -188,7 +186,7 @@ int vtr::platform::app_main() noexcept {
   platform::print("entropy: %s\n", platform::entropy_name());
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
 
@@ -202,7 +200,7 @@ int vtr::platform::app_main() noexcept {
     platform::print("gem: its phy-handle or pclk in the tree is unusable\n");
     return 1;
   }
-  if (!platform::bind_irq(*g.irq, nic_line)) {
+  if (!platform::bind_irq(irq, *g.irq, nic_line)) {
     platform::print("gem: interrupt <%u %u> cannot be bound\n", g.irq->cells[0], g.irq->cells[1]);
     return 1;
   }

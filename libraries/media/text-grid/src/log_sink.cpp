@@ -43,7 +43,7 @@ void draw(grid& screen, const log::record& rec, const Stamp& stamp) noexcept {
     out.write(" ");
   out.write(" ");
   // An operation's mark, id and elapsed time, as log::console_sink writes them (decision
-  // 0237 item 10): mirrored in libraries/core/log/include/vtr/log/console.hpp, change both.
+  // 0238 item 10): mirrored in libraries/core/log/include/vtr/log/console.hpp, change both.
   const log::kind k = rec.kind();
   if (log::of_operation(k)) {
     out.use(foreground(log::kind_color(k)));

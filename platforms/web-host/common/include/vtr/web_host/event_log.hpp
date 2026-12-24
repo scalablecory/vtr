@@ -2,7 +2,7 @@
 // 24 and 25): the option `web::event_log` (or `web::event_log_at<level>` for another
 // minimum level), and `host_events`, the logger every host builds over its own sinks with
 // one function per event its seams report. Work that takes time is an operation (decision
-// 0237: a start, its progress, one end, tied by an id), made by a `..._started` call whose
+// 0238: a start, its progress, one end, tied by an id), made by a `..._started` call whose
 // token (or its parts, log::op_parts, across an erased seam) the caller keeps until the end:
 //
 //   dhcp  dhcp_state(lease, from, to, addr)      the UEFI client's exchange (an operation)
@@ -117,7 +117,7 @@ struct start_levels<0> {};
 
 // The option (a host_option, decision 0104): the host logs its events at `Min` and above.
 // With `Slots` above 0 (event_log_levels), each category's threshold is also a run-time
-// level (decision 0237 item 6): it starts where with() set it, else at info (`Min` when that
+// level (decision 0238 item 6): it starts where with() set it, else at info (`Min` when that
 // is higher), so `Min` below info compiles in lines a run may turn on; and the host's
 // logger changes it while it runs (host_events::logger().set_level). Categories with an id
 // of `Slots` or more cannot be logged then (a compile error).
@@ -259,7 +259,7 @@ public:
   }
   void address_lost() noexcept { lg_.template warning<log::cat::dhcp, "address given up">(); }
 
-  // A lease's exchange is an operation (decision 0237), which the UEFI host's event-log part
+  // A lease's exchange is an operation (decision 0238), which the UEFI host's event-log part
   // holds as its parts (`lease`, id 0 while none is open) from the DHCP client's state changes
   // (`State`: dhcp::state, a template so this header does not include dhcp): "lease" from
   // selecting, "renew {addr}" from renewing, "confirm {addr}" from rebooting; a progress at
@@ -347,7 +347,7 @@ public:
       lg_.template warning<log::cat::net, "link down">();
   }
 
-  // A lookup is an operation (decision 0237): its start names the type and the name, its
+  // A lookup is an operation (decision 0238): its start names the type and the name, its
   // end the first address found ("{name} → {addr}"; each further one is a line of its own
   // after it), or why there is none: done for no data (an IPv6-only name's A, an IPv4-only
   // name's AAAA: no fault), failed for anything else.
@@ -446,7 +446,7 @@ public:
     return type == dns::type_a ? "A" : (type == dns::type_aaaa ? "AAAA" : "?");
   }
 
-  // A request is an operation (decision 0237): its start names the peer (a mapped IPv4
+  // A request is an operation (decision 0238): its start names the peer (a mapped IPv4
   // address as IPv4), the method, the target and the version, and its end repeats them
   // with the status, so the end alone is the whole request line; both fitted to the console
   // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
@@ -490,7 +490,7 @@ public:
                    });
   }
 
-  // A handshake is an operation (decision 0237), from the client's first byte (the peer, a
+  // A handshake is an operation (decision 0238), from the client's first byte (the peer, a
   // mapped IPv4 address as IPv4) to its end: done with its ALPN, failed with the alert.
   // `server_name` is tls::server's: the configured name the client asked for, always empty
   // on the hosts, whose servers configure none (they serve any name), so it is not shown;
@@ -561,7 +561,7 @@ public:
         time::duration{static_cast<std::int64_t>(offset_s * 1e9)},
         static_cast<std::int64_t>(frequency * 1e9));
   }
-  // A query is an operation (decision 0237), from its send ("query {server}") to the reply
+  // A query is an operation (decision 0238), from its send ("query {server}") to the reply
   // (done with the server's filtered offset and delay), a kiss (failed with its code), or
   // the association's next query with none between (failed: no reply). The NTP service
   // holds each association's open query (ntp_service.hpp).
@@ -672,7 +672,7 @@ public:
       at_server<log::level::info, "{server} added from the pool">(server);
   }
 
-  // The claim of an mDNS name, an operation (decision 0237) the mDNS part's observer holds
+  // The claim of an mDNS name, an operation (decision 0238) the mDNS part's observer holds
   // as its parts (mdns_reports.hpp): "claim {name}.local" when probing begins, a progress
   // per probe sent and at announcing, done at serving ("{name}.local serving", a warning
   // when a conflict renamed it), failed when it probes again or loses its address.

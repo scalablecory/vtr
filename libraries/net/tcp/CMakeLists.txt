@@ -62,4 +62,10 @@ foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_EC
   endif()
 endforeach()
 vtr_benchmark(NAME tcp_bench SOURCES benchmarks/tcp_bench.cpp DEPS tcp)
-vtr_example(NAME tcp_example SOURCES examples/tcp_example.cpp DEPS tcp RUN FOOTPRINT tcp)
+# The usage guide's programs (USAGE.md), their output checked.
+vtr_example(NAME tcp_loss SOURCES examples/tcp_loss.cpp examples/tcp_line.hpp DEPS tcp
+  FOOTPRINT tcp OUTPUT examples/tcp_loss.out)
+vtr_example(NAME tcp_trouble SOURCES examples/tcp_trouble.cpp examples/tcp_line.hpp DEPS tcp
+  OUTPUT examples/tcp_trouble.out)
+vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp examples/tcp_page.hpp DEPS tcp ip
+  OUTPUT examples/tcp_page.out)

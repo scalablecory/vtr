@@ -15,9 +15,9 @@ exFAT. What this one adds is the repair after a power cut, and calls that let ot
 go on while the card is busy.
 
 **That repair decides how much memory you need:** for a card of 128 GB about 250 KB for a
-map of the card, or 1 MB if it was formatted with clusters of 32 KB, and up to 58 KB for
-the coroutines ([What it costs](#what-it-costs)). A program that only reads does without
-the map.
+map of the card, or 1 MB if it was formatted with clusters of 32 KB. The coroutines of any
+operation take up to 22 KB ([What it costs](#what-it-costs)). A program that only reads
+does without the map.
 
 ## A first program
 
@@ -516,11 +516,10 @@ the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
   them for the next call. You cannot name another place for them. The first line of the
   table is what the measurement itself takes.
-- **How large are the frames?** Large. An optimizing Clang 20 makes one frame of a call and
-  all that it calls: [there](examples/exfat_cost.clang.out) `open` takes 48 KB, and a
-  repair 58 KB. With the 12 KB for `sectors` and `letters`, **a board with 64 KB of memory
-  cannot repair a card in such a build,** and so cannot write to one after a power cut.
-  Reading and writing an open file take much less.
+- **How large are the frames?** Up to 22 KB, when a file gets a name. An optimizing Clang
+  20 needs [as much](examples/exfat_cost.clang.out). With the 12 KB for `sectors` and
+  `letters`, that is about 34 KB, and the map for a repair comes on top: on a board with
+  64 KB, look at that one first. Reading and writing an open file take 1 to 5 KB.
 - **What does a record cost the card?** Two or three writes and as many flushes, when it is
   synced. A card wears with each write, so sync many small records together, and accept
   that the last ones can be lost.
@@ -653,5 +652,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `co_await volume.replace("/settings", bytes);`.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
-- "A repair takes 58 KB of coroutine frames" breaks 4: a controller with 64 KB of memory
-  cannot use a card after a power cut. Wanted: 8 KB at most.
+- "An operation takes up to 22 KB of coroutine frames" breaks 4: a controller with 32 KB of
+  memory cannot open a file. Wanted: 8 KB at most.

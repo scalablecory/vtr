@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, with four programs that a test runs: `uri_first`,
+  `uri_links`, `uri_login` and `uri_files`, which replace `uri_example`. Known hazards
+  (README): "A browser finds a host where RFC 3986 has none", "`host` is only checked for
+  its characters and comes as written".
 - `uri_bench` makes one arena per case and rewinds it after each operation, so a case
   counts the decoding, not an arena made and released. The tests' rooms are
   `alloc::testing::room_for` (`vtr/arena/testing/room.hpp`).

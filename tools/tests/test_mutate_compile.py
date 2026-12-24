@@ -92,6 +92,37 @@ class Compile(unittest.TestCase):
         self.assertIn('a.cpp', why)
         self.assertFalse(list(Path(self.d).glob('*.o')))
 
+    def test_a_header_is_compiled_through_every_unit_of_the_test_that_includes_it(self):
+        # t's template body is instantiated in t's second source only: a mutant that breaks
+        # it compiles in the first.
+        h = os.path.join(self.d, 'h.hpp')
+        Path(h).write_text('template <class T> int t(T x) { return x + 1; }\n')
+        Path(self.d, 'a.cpp').write_text('#include "h.hpp"\nint f() { return 1; }\n')
+        Path(self.d, 'b.cpp').write_text('#include "h.hpp"\nint k() { return t(1); }\n')
+        units = json.loads(Path(self.d, 'compile_commands.json').read_text())
+        b = dict(units[1], file=os.path.join(self.d, 'b.cpp'), output='CMakeFiles/t.dir/b.cpp.o',
+                 command=units[1]['command'].replace('a.cpp', 'b.cpp'))
+        c = dict(b, file=os.path.join(self.d, 'other.cpp'), output='CMakeFiles/t.dir/c.cpp.o')
+        units[1]['output'] = 'CMakeFiles/t.dir/a.cpp.o'
+        Path(self.d, 'compile_commands.json').write_text(json.dumps(units + [b, c]))
+        db = build.CompileDb(self.d)
+        db._deps = {os.path.join(self.d, 'CMakeFiles/t.dir', f + '.o'): {h}
+                    for f in ('a.cpp', 'b.cpp')}
+        self.assertEqual([os.path.basename(u['file']) for u in db.units_for(h, 't')],
+                         ['a.cpp', 'b.cpp'])
+        # Another test's, or no test: the first unit alone, as before.
+        self.assertEqual([os.path.basename(u['file']) for u in db.units_for(h, 'u')], ['a.cpp'])
+        self.assertEqual(len(db.units_for(h)), 1)
+        self.assertEqual(db.units_for(os.path.join(self.d, 'nobody.hpp'), 't'), [])
+        if not os.path.exists('/usr/bin/g++-14'):
+            self.skipTest('needs g++-14')
+        self.assertEqual(build.compile_check(h, db, 't')[0], 'built')
+        Path(h).write_text('template <class T> int t(T x) { return x.size(); }\n')
+        self.assertEqual(build.compile_check(h, db, 'u')[0], 'built')  # a.cpp alone
+        verdict, why = build.compile_check(h, db, 't')
+        self.assertEqual(verdict, 'invalid')
+        self.assertIn('(b.cpp)', why)
+
     def test_unplaceable_files_are_unchecked(self):
         Path(self.d, 'x.txt').write_text('')
         self.assertEqual(build.compile_check(os.path.join(self.d, 'x.txt'), self.db)[0],

@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with three tested examples (`ethernet_who_has`,
+  `ethernet_send`, `ethernet_watch`) in place of `ethernet_example`. The README has the
+  common shape.
+- Known hazards (README), all of them older than their entry:
+  - An expired neighbour is given out once.
+  - Without `service`, a resolution can stay open for good.
+  - An evicted resolution is not reported.
+  - `lookup` alone ages an entry.
+  - Buffers are not checked on output.
 - `type_ipv6` (0x86dd).
 
 ## 0.4.0 (2026-12-09, milestone M2)

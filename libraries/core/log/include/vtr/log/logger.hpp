@@ -24,13 +24,13 @@
 //   remote_poll      multicore: how often an idle drain looks at the other cores' rings
 //                    (only core 0's records wake it)
 //   failure_pause    how long the drain waits after a sending sink's send throws
-//   level_slots      run-time levels (decision 0237 item 6): a table of this many minimum
+//   level_slots      run-time levels (decision 0238 item 6): a table of this many minimum
 //                    levels, one per category id below it, which set_level changes while
 //                    the program runs; a kept call then makes one compare against its
 //                    category's. 0 (the default): no table, no compare. With slots, a call
 //                    in a category whose id is not below level_slots does not compile.
 //
-// Operations (vtr/log/operation.hpp, decision 0237): start() returns a token whose
+// Operations (vtr/log/operation.hpp, decision 0238): start() returns a token whose
 // progress and end records are tied to the start by an id, a parent and the start's instant.
 //
 // Threads: each core logs only from task context on that core (interrupt handlers do not
@@ -240,7 +240,7 @@ public:
     }
   }
 
-  // Run-time levels (Config::level_slots above 0; decision 0237 item 6). From now on records
+  // Run-time levels (Config::level_slots above 0; decision 0238 item 6). From now on records
   // of category `c` below `min` are not made (those in the rings stay); set_off makes none
   // of `c`, set_all sets every slot. Each returns false, changing nothing, when `c`'s id
   // has no slot. On one core at a time (with several, the bytes are relaxed atomics: a call
@@ -352,7 +352,7 @@ private:
     levels_.set(c.id, min);
     return true;
   }
-  // The next operation id on the calling core (decision 0237 item 3): never 0.
+  // The next operation id on the calling core (decision 0238 item 3): never 0.
   std::uint32_t next_id() noexcept;
   // Puts a record of `where` in the calling core's ring: an event (`no_stamp`) or an
   // operation's record (`op_stamp`).

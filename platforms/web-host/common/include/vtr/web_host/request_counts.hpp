@@ -47,7 +47,7 @@ class request_counter {
 public:
   explicit request_counter(Events* inner) noexcept : inner_(inner) {}
 
-  // The event log's operation for the request (decision 0237), which this passes back.
+  // The event log's operation for the request (decision 0238), which this passes back.
   using op_type = decltype(std::declval<Events&>().request_started(
       std::declval<const http::request_head&>(), std::declval<const io::ipv6_address&>()));
   [[nodiscard]] op_type request_started(const http::request_head& head,

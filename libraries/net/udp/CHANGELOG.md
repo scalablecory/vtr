@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with three tested examples (`udp_report`, `udp_answer`,
+  `udp_in_place`) in place of `udp_example`. The README has the common shape.
+- Known hazards (README), both older than their entry:
+  - Lengths are not checked on output.
+  - A zero checksum passes unnoticed.
 - `write_header`: the header and checksum for a payload kept apart from it (a datagram
   sent in fragments).
 

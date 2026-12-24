@@ -38,17 +38,16 @@ host_t hc;
 alignas(8) std::array<std::byte, sdhci::adma2_table_bytes(request_bytes)> table;
 int exit_status = 1;
 
-task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
+task<void> service(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(sd_line, stop);
     hc.poll();
-    platform::rearm_irq(sd_line);
     if (!r)
       co_return;
   }
 }
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq, time::clock_ref clock) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq, time::clock_ref clock) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -101,11 +100,11 @@ int vtr::platform::app_main() noexcept {
         n.device_id, n.addr.bus, n.addr.device, n.addr.function, hc.spec_version() + 1,
         hc.base_clock());
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   const auto route = topo.intx(*found);
-  if (!route || !platform::pci_bind_intx(*route, sd_line)) {
+  if (!route || !platform::pci_bind_intx(irq, *route, sd_line)) {
     print("sd: INTx cannot be bound\n");
     return 1;
   }

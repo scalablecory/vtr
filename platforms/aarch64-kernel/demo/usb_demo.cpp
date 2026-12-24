@@ -66,12 +66,11 @@ host_t hc;
 bool arp_ok = false; // the exchange succeeded (with VTR_USB_DEMO_KBD, the keys arrived)
 
 // The controller's interrupt: wakes this task, which lets the driver service the core
-// before the (level-triggered) line is unmasked again.
-task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
+// before the next wait opens the (level-triggered) line again.
+task<void> service(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(usb_line, stop);
     hc.poll();
-    platform::rearm_irq(usb_line);
     if (!r)
       co_return;
   }
@@ -220,7 +219,7 @@ task<bool> exercise(exec::executor& ex, usb::device& root, lease scratch) {
 }
 #endif
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -310,7 +309,7 @@ task<void> bench(ecm_t& e, exec::executor& ex) {
 }
 #endif
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -417,10 +416,10 @@ int vtr::platform::app_main() noexcept {
                   static_cast<unsigned long long>(*bus_zero));
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, usb_line)) {
+  if (!platform::bind_irq(irq, *spec, usb_line)) {
     platform::print("usb: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }

@@ -193,9 +193,9 @@ struct checker {
   // 80h would make it the end mark, which hides the rest of the directory: it becomes 01h.
   task<result<void>> erase(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t n);
   // Repairing: rewrites a set's lengths (a first cluster of 0 for an empty file) and its
-  // NameHash, from `units`, and the checksum.
-  task<result<void>> rewrite(const entry_info& e, const name16& units, std::uint64_t size,
-                             std::uint64_t valid);
+  // NameHash, from `units`, and the checksum. (`noinline`: see volume::sector().)
+  [[gnu::noinline]] task<result<void>> rewrite(const entry_info& e, const name16& units,
+                                               std::uint64_t size, std::uint64_t valid);
 
   struct frame {
     std::uint32_t first = 0;
@@ -249,7 +249,7 @@ struct checker {
   // Whether the broken set in `state` is one: decoded into state.e and state.units if so.
   bool torn(typename V::scan_state& state) const noexcept;
   // What a pass that writes does with the broken entries in `state`.
-  task<result<void>> settle_broken(typename V::scan_state& state);
+  [[gnu::noinline]] task<result<void>> settle_broken(typename V::scan_state& state);
   static std::uint64_t length_found(const entry_info& set) noexcept {
     return set.valid > set.size ? set.valid : set.size;
   }
@@ -280,7 +280,7 @@ struct checker {
   task<result<void>> remove_set(const entry_info& set);
 
   // One pass: the system files, then the tree from the root.
-  task<result<void>> walk();
+  [[gnu::noinline]] task<result<void>> walk();
 
   // Repairing: everything is decided before the first change is made.
   task<result<void>> decide_and_act();

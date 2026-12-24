@@ -8,5 +8,7 @@ vtr_test(NAME field_coding_test SOURCES tests/field_coding_test.cpp DEPS field-c
 vtr_fuzz(NAME field_coding_huffman_fuzz SOURCES fuzz/huffman_fuzz.cpp DEPS field-coding
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME field_coding_bench SOURCES benchmarks/field_coding_bench.cpp DEPS field-coding)
-vtr_example(NAME field_coding_example SOURCES examples/field_coding_example.cpp DEPS field-coding
-  RUN FOOTPRINT field-coding)
+vtr_example(NAME field_coding_first SOURCES examples/field_coding_first.cpp DEPS field-coding
+  OUTPUT examples/field_coding_first.out FOOTPRINT field-coding)
+vtr_example(NAME field_coding_write SOURCES examples/field_coding_write.cpp DEPS field-coding
+  OUTPUT examples/field_coding_write.out)
