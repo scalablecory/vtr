@@ -79,8 +79,8 @@
   document of the tree is named in `DOCUMENT_TESTS` (`tools/ci/deps_reach.py`); the full
   run fails until it is."
 - `.claude/agents/vtr-worker.md` says of a documents-only item that it "builds nothing"
-  and runs `docs_check.py`: `tools/ci.sh deps` now fits it too, about 30 s by the sum of
-  its steps.
+  and runs `docs_check.py`: `tools/ci.sh deps` now fits it too: 26 s in a clone whose
+  only change was a document, with no configure, where the whole stage took 148 s.
 - The brief's "never add" to a ratchet had no word for a check that begins to see old
   code. `record_files`' docstring and `tools/README.md` now have one.
 
