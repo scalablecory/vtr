@@ -78,6 +78,31 @@ None that we had, and not the new one alone either.
   over `libraries`, `hal` and `platforms`, and only the three were left after reading the
   hits. As a check with a named exception it would also stop the next one.
 
+## What would have made me run windows-clang
+
+The first fix was wrong, and the section above has the same mistake: the plain build is
+not a world without the defect. The refusals hung on `std::integral`, which does not hold
+for `__int128` with `-std=c++23`, nor ever with Microsoft's library. There `json` rounded
+the value to a `double`, `nmea` made it a character, and `wide` did not convert it. The
+lead's run on Windows found it and held the push; `math-defects-2` (4ebf2917a) is the
+cure, which deletes the overload that such a value would fall into and asks no trait.
+
+I had windows-clang under "not run" and thought no more of it. What would have helped:
+
+- **A rule tied to the change, not to the platform.** The fix turned on a trait of the
+  standard library, and Windows is the one preset here with another standard library. "A
+  public header whose overloads or concepts depend on a standard library trait is tested
+  on windows-clang at its first build" is a line that I would have followed.
+- **A gate that says what it left out.** `check.py gate` tests on linux-gcc, linux-clang
+  and linux-asan, and ends with "all steps passed". For a component that the registry
+  lists for Windows it could end with "windows-clang: not run" (`plan/tools.md`, C66).
+- **The same case in the plain test.** I tested only the `_gnu` build, where I knew the
+  defect to be. In the plain test the case is red on linux-gcc, in seconds: `json` and
+  `nmea` needed no Windows at all to show it.
+
+The last is the cheapest and the most general: a defect that depends on a flag is tested
+on both sides of the flag, for the answer and not for the defect.
+
 ## Process
 
 - The order was right: `wide` first, as `stability` stands on it.
