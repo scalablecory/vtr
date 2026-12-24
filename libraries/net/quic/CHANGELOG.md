@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `config::max_udp_payload_size`: the receive limit advertised as max_udp_payload_size,
+  apart from the send size (`max_datagram_size`, still the default). `quic_hq` advertises
+  its 2048-octet buffers, so ngtcp2's client probes the path MTU, and the interop
+  runner's rebind-port and rebind-addr succeed against ngtcp2 (its tshark could not read
+  the client's capture before).
+- `quic_connection_fuzz`: 1-RTT packets with any frames, sealed with the handshake
+  double's keys, into an established client or server, key updates included.
+  `seal_packet` moves from the tests to `vtr/quic/testing/packets.hpp`, and
+  `basic_harness::settle` steps the link through a bounded time without jumping to an
+  idle timeout.
 - `driver::serve` runs the handler once more for a connection its timer closed (the idle
   timeout), so the handler sees the closed event: before, a closed slot was skipped, and
   a server whose client went silently kept that connection's state (http3's running

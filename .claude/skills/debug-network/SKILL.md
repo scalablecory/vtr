@@ -47,6 +47,9 @@ It prints one line per step and keeps artifacts in `build/lab/<time>/`:
   milestones (`address`, `ready`) on serial.
 
 ## 3. Traps already paid for
+- An interop-runner finding where the peer's log shows the right answer: run the case
+  between two peers first (the peer's client against its own or another server). If it
+  fails there too, the runner (its tshark) is the cause, not vtr.
 - A failure only CI sees: compare the runner's kernel (`uname -r` in its log) with this
   machine's before writing probes. io_uring timing differs by kernel (6.14 resolves a
   linked operation's descriptor late, 7.0 early). Reproduce on the runner's kernel with

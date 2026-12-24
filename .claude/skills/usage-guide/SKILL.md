@@ -49,10 +49,18 @@ the one that a real caller has over the one that shows a feature.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
   corrected was a claim true of the example and false of a reader's program. Check each
   sentence that says what the library does against the header or a test, each loop against
-  a fault that would keep it going, each number against what prints it. Try the inputs
-  beside the ones shown (every hue, a dark background, a file cut short). List the claims
+  a fault that would keep it going, each number against what prints it. List the claims
   that you cut or corrected in the batch's notes; an empty list means the pass was
   skipped.
+- Write a program for each piece of advice ("do this instead", "limit that, not this"),
+  which does it as a reader would, under ASan, or TSan for threads. A guide's own
+  recommendations are its most dangerous statements: three of `time`'s and `arena`'s
+  caused the harm that they warned of.
+- Run the code that people will copy on other input than yours: the same bytes cut
+  elsewhere, another order, empty, 0, a negative, a fraction, swapped ends; a count or
+  length that a stranger chose, which needs a limit of its own; a resource that runs out,
+  and each lender destroyed first; one object used for two things; a parameter left at its
+  default. List what you ran.
 
 ## 3. Grade it
 

@@ -180,3 +180,25 @@ Dynamic tables:
   `qpack` was generated from RFC 9204's XML source (table 4), not typed.
 - `quic::connection`'s stream API and events (`libraries/net/quic/include/vtr/quic/connection.hpp`).
 - The qifs repository's README and LICENSE.md, read 2026-12-22.
+
+## Amendment 1 (2026-12-23): trailers both ways
+
+Status: proposed. Items 7 and 11 change: trailers are no longer dropped or deferred, and
+they take `http`'s shape, the one HTTP/1.1 and HTTP/2 serve, with no new `web::` API.
+- A request's trailer section is checked as a head's regular fields are (RFC 9114 4.2; a
+  pseudo-header field in it is malformed, 4.3: H3_MESSAGE_ERROR), held to our
+  SETTINGS_MAX_FIELD_SECTION_SIZE (431 before the request is offered, a claimed request's
+  stream reset with H3_EXCESSIVE_LOAD), and copied into the stream's arena as the
+  `http::request_head`'s trailers: `http::request::trailers()` for the gathered kinds, a
+  pulled body's reader's `trailers()` once the body ended.
+- A response's trailers: `server_connection::respond_trailers` ends a response in steps
+  with a HEADERS frame of them (no :status; pseudo-header, connection-specific and
+  framing fields dropped); the streaming kind's `add_trailer` (as `http`'s response
+  stream: four inline, then the response's `http::response_more`) sends them at finish.
+  A response without content drops them, as HTTP/1.1 does for a body that is not chunked.
+- Not offered: trailers on a buffered or awaited response, which `http::response` has in
+  no version.
+
+Alternative: a trailer API on `http::response` for every version (it would grow every
+buffered response's object and every server's reply path for a feature the streaming kind
+already carries).

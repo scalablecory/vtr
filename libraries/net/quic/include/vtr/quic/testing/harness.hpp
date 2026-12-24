@@ -199,6 +199,28 @@ public:
     return false;
   }
 
+  // Steps through every event due within `limit` of virtual time, calling `each` (it may
+  // drive the application) before each step, and never moves the clock past it, where
+  // run_until would: an idle connection's next event is its idle timeout. False when a
+  // side flooded, or events stayed due for `max_steps` steps (a spin).
+  bool settle(duration limit, const std::function<void()>& each = {},
+              std::size_t max_steps = 100'000) {
+    const instant end = now + limit;
+    for (std::size_t i = 0; i < max_steps; ++i) {
+      if (each)
+        each();
+      (void)flush();
+      if (flooded)
+        return false;
+      instant next = std::min(client.next_timeout(), server.next_timeout());
+      for (const in_flight& p : wire)
+        next = std::min(next, p.at);
+      if (next > end || !step())
+        return !flooded;
+    }
+    return false;
+  }
+
   bool handshake(duration limit = time::seconds(30)) {
     if (!start())
       return false;

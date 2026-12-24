@@ -107,8 +107,8 @@
  {
   "file": "tools/ci/run.py",
   "why": "the dependents are started before the changed components' own tests passed",
-  "from": "    if any(not ledger.done(n, fps.get(n)) for n in own):",
-  "to": "    if False and any(not ledger.done(n, fps.get(n)) for n in own):",
+  "from": "    if unpassed:",
+  "to": "    if False:",
   "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
  },
  {
@@ -226,5 +226,14 @@
  {"file": "tools/ci/run.py", "why": "only PRESET:GROUP entries are listed per preset", "from": "        if ':' in u:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
  {"file": "tools/ci/run.py", "why": "a dry run counts the scope's pending tests, without the shares' rounds", "from": "        if dry:\n            return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),", "to": "        if False:\n            return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_run_select.py"},
  {"file": "tools/ci/run.py", "why": "a share runs the preset's own scope", "from": "        return stage_shared(p, listed, scoped(listed, LAST_SCOPE[p]), dl)", "to": "        return stage_shared(p, listed, scoped(listed, 'qemu'), dl)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_run_select.py"},
- {"file": "tools/ci/run.py", "why": "after a round the tests' fingerprints are read again, at their new binaries", "from": "        fps.update(dict(test_units(preset, select, set(names)) or []))", "to": "        fps.update({})", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"}
+ {"file": "tools/ci/run.py", "why": "after a round the tests' fingerprints are read again, at their new binaries", "from": "        fps.update(dict(test_units(preset, select, set(names)) or []))", "to": "        fps.update({})", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "linux-gcc-dependents takes linux-gcc-changed's change too: a tree-wide change it deferred is tested here", "from": "    ch = Change(dl, dry, DEPENDENTS_BASES, 'linux-gcc-dependents', also=CHANGED_BASES)", "to": "    ch = Change(dl, dry, DEPENDENTS_BASES, 'linux-gcc-dependents')", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the change since linux-gcc-changed's base is added to this stage's", "from": "            self.changed = sorted(set(self.changed) | set(more))", "to": "            self.changed = sorted(set(self.changed))", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "only a counting run's base is taken from linux-gcc-changed", "from": "                      if 'from' in b and self.stages.counts(b)), None) if also else None", "to": "                      if 'from' in b), None) if also else None", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a base git cannot diff against fails the stage, not a smaller change", "from": "            if more is None:\n                self.early", "to": "            if False:\n                self.early", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "linux-gcc-changed records the base it took its change from", "from": "        bases.append(dict({'commit': head, 'run': RUN},\n                          **({'from': tested_from} if tested_from else {})))", "to": "        bases.append(dict({'commit': head, 'run': RUN}))", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a tree-wide deferral records its base", "from": "            record_tidy_base(stages, CHANGED_BASES, ch.base)\n        return 0 if dry else Result('clean', head + ': a tree-wide file", "to": "            record_tidy_base(stages, CHANGED_BASES)\n        return 0 if dry else Result('clean', head + ': a tree-wide file", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "dependents not started for want of the change's own tests is not a pass", "from": "        return Result('FAIL', ch.head + \": not started: the changed components' own tests \"", "to": "        return Result('ok', ch.head + \": not started: the changed components' own tests \"", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a tree-wide change none of whose tests ran is not a pass", "from": "    if tree_wide and not rounds and left:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a tree-wide change whose dependents ran passes", "from": "    if tree_wide and not rounds and left:", "to": "    if tree_wide and left:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"}
 ]
