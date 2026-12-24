@@ -181,6 +181,7 @@ const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& 
 
 - **`bank_voltage::v3_3` is right for a Pi 5.** The other value, on pins that have 3.3 V,
   may damage the chip.
+- **More than 3.3 V on a pin can destroy it.** A device with 5 V needs a level converter.
 - **`identify` says what is wrong:** `not_rp1` for another device, and
   `firmware_not_running` when you ask too early.
 

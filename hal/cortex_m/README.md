@@ -85,6 +85,11 @@ simulated registers.
   masked for longer than one wrap, a pass is lost and the clock falls behind by a whole
   period. Nothing in the profile masks for that long; the fault and panic paths do not
   return.
+- **A device that holds its interrupt stops the program.** The line's handler counts and
+  raises; it neither shuts the line nor tells the device, so a device whose line stays up
+  re-enters it for ever, and no coroutine runs to serve it. Clear the device in a
+  `VTR_CORTEX_M_INTERRUPT_HOOK` (one per image; `examples/cortex_m_meter.cpp`). `riscv`'s
+  PLIC and `arm`'s GIC hold the line back until it was served.
 - **A console that takes nothing loses text.** `print` and `write` wait once for the UART,
   100 ms, and then drop text at one look at it each, until it takes some again; a line
   then says how many characters were lost. A fault's report and a panic wait once more

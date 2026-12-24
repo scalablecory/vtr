@@ -44,28 +44,28 @@ vtr::task<void> open_till(auto& scanner, auto& buffers, int wanted,
   out_taken = co_await till::take_codes(scanner, buffers, wanted, sell);
 }
 
+// Once, when the program starts: an interrupt is bound for as long as the program runs.
+bool bind_scanner() { return a64::bind_spi(interrupt, line, /*edge=*/false); }
+
 // Sells `wanted` products. Returns how many were sold, or -1 if the port cannot be used.
 int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
   a64::counter_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
   vtr::exec::interrupt_source raised(executor);
   a64::set_interrupt_sink(&raised);
-  if (!a64::bind_spi(interrupt, line, /*edge=*/false))
-    return -1;
 
   serial_port port(vtr::regs::mmio_bus<>(registers), clock);
   port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);
-  if (!port.open(feeding_clock, 9600))
-    return -1;
-  auto scanner = port.connect();
-
-  vtr::paged_buffer_pool<> buffers{64};
-  serial_interrupts serial{raised, port};
-  a64::idle_source idle; // stops the processor until an interrupt
-  int taken = 0;
-  vtr::exec::run(executor, open_till(scanner, buffers, wanted, sell, taken), idle, serial);
-  port.stop();
-  a64::set_interrupt_sink(nullptr);
+  int taken = -1;
+  if (port.open(feeding_clock, 9600)) {
+    auto scanner = port.connect();
+    vtr::paged_buffer_pool<> buffers{64};
+    serial_interrupts serial{raised, port};
+    a64::idle_source idle; // stops the processor until an interrupt
+    vtr::exec::run(executor, open_till(scanner, buffers, wanted, sell, taken), idle, serial);
+    port.stop();
+  }
+  a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here
   return taken;
 }
 // guide: end

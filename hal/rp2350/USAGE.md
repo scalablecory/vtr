@@ -226,7 +226,8 @@ board with this chip, has one in `src/startup.cpp` and `link.ld`. That has not r
   Pico 2, `.clkdiv_int = 15` divides it, and the pause counts it. With another plan the
   pulses have another length.
 - **The strip wants 5 V,** and nearly 3.5 V on its data wire for a 1. The chip gives 3.3
-  V. Many strips take it. A level shifter is the sure way.
+  V. Many strips take it. A level shifter is the sure way. The other way round, before you
+  connect a device that sends 5 V, look up in the chip's data sheet what its inputs bear.
 
 ## Write a signal of your own
 

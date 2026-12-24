@@ -830,6 +830,17 @@ parts of the same area, each closed as a batch.
   - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
         fail, that the firmware slows the processor above `max_temperature`, and that an
         output of a lost RP1 stays for as long as the chip has power.
+  - [x] A second reader checked the other five after the merge, and each had an error that
+        costs something on a real board; 15 findings, all corrected. `cortex_m` told the
+        reader to clear a device from the coroutine, which never runs while the device holds
+        its interrupt (its guide has a water meter now that does it right); `barrier` sent a
+        ring to `noncoherent_dma`, which maps buffers only; `arm` had no word on the 32
+        missing from the tree's interrupt number, the Pi's clock, 3.3 V, or Bluetooth on the
+        port; `riscv` and `cortex_m` did not say that nothing restarts the chip after a
+        report. Two examples were wrong as well: `arm`'s till left the interrupt sink on a
+        dead frame, and `barrier`'s `send` wrote over a packet on its way. The first five
+        guides were read again for the same faults: `x86_64` and `aarch64` say what follows
+        a report, `bcm2835`, `rp1` and `rp2350` what the pins bear.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
