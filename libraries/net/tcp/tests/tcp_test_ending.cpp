@@ -281,6 +281,23 @@ TEST_CASE("tcp: abort sends one reset and leaves no timer, whatever was set") {
   }
 }
 
+TEST_CASE("tcp: abort leaves no timer at any moment of a transfer that lost a segment") {
+  // Among them the moments at which the reordering timer runs.
+  bool ended = false;
+  for (int steps = 0; !ended; ++steps) {
+    REQUIRE(steps < 200);
+    harness h(full_config(), full_config());
+    h.connect();
+    h.w.drop_nth = h.w.sent_data + 2;
+    h.c[0].write(pattern(6000, 2));
+    for (int i = 0; i < steps; ++i)
+      REQUIRE(h.step());
+    ended = h.c[0].unsent_or_unacked() == 0;
+    h.c[0].abort();
+    CHECK_EQ(resets_left(h), 1u);
+  }
+}
+
 TEST_CASE("tcp: a second abort neither adds a reset nor takes back the first") {
   harness h(full_config(), full_config());
   prepare(h, 0);

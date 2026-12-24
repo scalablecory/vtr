@@ -391,6 +391,11 @@ auto negotiated_c22(sim_mdio& b) {
   REQUIRE((*p.link_changed())->up);
   return p;
 }
+auto without_gigabit(sim_mdio& b) { // status() reads the partner's abilities last
+  auto p = negotiated_c22(b);
+  b.c22p[qemu_addr].regs[phy::c22::bmsr] &= static_cast<std::uint16_t>(~phy::c22::bmsr_estatus);
+  return p;
+}
 auto linked_c45(sim_mdio& b) {
   b.add_c45(2);
   phy::c45_phy p(b, 2);
@@ -407,6 +412,7 @@ TEST_CASE("a clause 22 PHY that leaves, at any access of any call, is absent") {
   leaves_during(true, negotiated_c22, [](auto& p) { return p.force(100, true); });
   leaves_during(true, negotiated_c22, [](auto& p) { return p.set_loopback(true); });
   leaves_during(false, negotiated_c22, [](auto& p) { return p.status(); });
+  leaves_during(false, without_gigabit, [](auto& p) { return p.status(); });
   leaves_during(false, negotiated_c22, [](auto& p) { return p.link_changed(); });
 }
 
@@ -433,7 +439,7 @@ TEST_CASE("a reset where no PHY answers is absent after two reads, not after the
 TEST_CASE("a register of all ones from a PHY that is there keeps its meaning") {
   // The link partner fills ANLPAR: nothing says that it leaves a bit clear.
   sim_mdio b;
-  auto p = negotiated_c22(b);
+  auto p = without_gigabit(b);
   b.c22p[qemu_addr].regs[phy::c22::anlpar] = 0xffff;
   const auto s = p.status();
   REQUIRE(s.has_value());
