@@ -39,10 +39,10 @@ Claude's reading, the protocol both leads follow:
   uring UDP, the netstack's IP layer, the simulator's datagram), `tools/interop/`,
   `examples/hello-web/qns`, decision 0125; phase 11's ECN and handshake-loss items and its
   other open QUIC and HTTP/3 items.
-- **Linux lead, closing 12g's dashboard item (i)** (2026-12-24, under M5's path):
-  `libraries/net/netstack`'s TCP send path and its config (lending, a user timeout),
-  `quic::driver`'s advertised receive size, `tools/screenshots/`, the event-log GIF; the
-  (i) sub-items on `owned_room`, the non-acknowledging peer and `stream_request`.
+- **Linux lead, hello-web's network leftovers** (2026-12-24, under M5's path): 12g (b)'s
+  HTTPS fetch, (e)'s DHCP OFFER around the link-local bind and the UEFI IPv6 fetch, the
+  Linux host's untested paths; the source and tests of `libraries/net/dhcp` (its README,
+  guide and examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
