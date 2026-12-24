@@ -29,10 +29,18 @@
 // the next attempt: the device stays down until the original function is back. Nothing
 // here spins: each failure waits out retry_period, each wait has a timer (io::pause_until;
 // arming one cannot fail, decision 0093).
+//
+// Coroutine frames: run() holds its own while it runs. An attempt, the path's attach() in it and
+// the device's start() after that each take a frame when they are called and free it when they
+// end, the largest of a bring-up. A refused frame (vtr::out_of_space) ends no watch: the check,
+// the detach or the attempt is made again after its wait (`no_memory`). attempt(), called
+// alone, throws it.
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
@@ -83,7 +91,8 @@ public:
   root_path(const root_path&) = delete;
   root_path& operator=(const root_path&) = delete;
 
-  task<io::result<ecm_function>> attach(vtr::lease& scratch, io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<ecm_function>> attach(vtr::lease& scratch,
+                                                          io::cancel_token stop) {
     auto spd = co_await reset_root_port(*h_, *timers_, stop);
     if (!spd)
       co_return std::unexpected(spd.error());
@@ -109,6 +118,7 @@ struct supervisor_stats {
   std::uint64_t failed_attempts = 0; // attach or start failed (then retry_period)
   std::uint64_t detach_timeouts = 0; // transfers still in flight at detach's limit
   std::uint64_t no_scratch = 0;      // attempts without a scratch lease (pool empty)
+  std::uint64_t no_memory = 0;       // checks, detaches and attempts refused a coroutine frame
 };
 
 inline constexpr time::duration supervisor_check_period = time::milliseconds(250);
@@ -129,18 +139,22 @@ public:
   supervisor& operator=(const supervisor&) = delete;
 
   // One bring-up: the path attached and the device started on what it found.
-  task<io::result<void>> attempt(io::cancel_token stop) {
+  [[gnu::noinline]] task<io::result<void>> attempt(io::cancel_token stop) {
     vtr::lease scratch = pool_->try_acquire();
     if (scratch.empty()) {
       ++stats_.no_scratch;
       co_return std::unexpected(io::error::no_buffer_space);
     }
-    auto f = co_await path_->attach(scratch, stop);
+    // The two steps in frames of their own, one after the other: Clang may make tasks that are
+    // awaited where they are called a part of this one.
+    auto attached = path_->attach(scratch, stop);
+    auto f = co_await std::move(attached);
     if (!f) {
       last_error_ = f.error();
       co_return std::unexpected(f.error());
     }
-    auto r = co_await nic_->start(path_->function(), *f, std::move(scratch), stop);
+    auto started = nic_->start(path_->function(), *f, std::move(scratch), stop);
+    auto r = co_await std::move(started);
     if (!r)
       last_error_ = r.error();
     co_return r;
@@ -153,23 +167,43 @@ public:
       co_await pause(check_period, stop);
       if (stop.requested())
         break;
-      if (nic_->ready() && !nic_->gone() && co_await path_->present(stop))
+      bool there = nic_->ready() && !nic_->gone();
+      try {
+        if (there)
+          there = co_await path_->present(stop);
+      } catch (const vtr::out_of_space&) { // not known: asked again at the next check
+        refused_frame();
+      }
+      if (there)
         continue;
       if (stop.requested())
         break;
       ++stats_.losses;
       // Teardown: nothing of the lost function is reused before it has completed.
       for (;;) {
-        if (co_await nic_->detach(stop))
-          break;
+        try {
+          if (co_await nic_->detach(stop))
+            break;
+          ++stats_.detach_timeouts;
+        } catch (const vtr::out_of_space&) { // it did nothing
+          refused_frame();
+        }
         if (stop.requested())
           co_return;
-        ++stats_.detach_timeouts;
         co_await pause(retry_period, stop);
       }
       // Reconnect: from the root port's reset, until the function is up again.
       while (!stop.requested()) {
-        if (co_await attempt(stop)) {
+        bool up = false;
+        try {
+          // Not in this frame, which is there all the time.
+          task<io::result<void>> work = attempt(stop);
+          const io::result<void> r = co_await std::move(work);
+          up = r.has_value();
+        } catch (const vtr::out_of_space&) {
+          refused_frame();
+        }
+        if (up) {
           ++stats_.recoveries;
           break;
         }
@@ -182,10 +216,15 @@ public:
   time::duration check_period = supervisor_check_period;
   time::duration retry_period = supervisor_retry_period;
   [[nodiscard]] const supervisor_stats& stats() const noexcept { return stats_; }
-  // The error of the last failed attempt (attach or start).
+  // The error of the last failed attempt (attach or start); no_buffer_space after a coroutine
+  // frame was refused.
   [[nodiscard]] io::error last_error() const noexcept { return last_error_; }
 
 private:
+  void refused_frame() noexcept {
+    ++stats_.no_memory;
+    last_error_ = io::error::no_buffer_space;
+  }
   // The wait after a check or a failure (io::pause_until: ends at `d` or on `stop`).
   auto pause(time::duration d, io::cancel_token stop) noexcept {
     return io::pause_until(*timers_, timers_->now() + d, stop);

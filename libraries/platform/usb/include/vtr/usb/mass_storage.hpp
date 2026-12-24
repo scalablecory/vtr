@@ -50,7 +50,12 @@
 // is until detach().
 //
 // Coroutine frames: each operation is a task, with one for the command and one for its stages
-// under it.
+// under it. What a transfer seldom needs has a frame of its own only while it runs, also where
+// the compiler puts awaited frames in their caller's (Clang): the reset recovery, the clear of a
+// halt, and each step of start() and find_medium(). A frame that is refused throws out_of_space
+// from any operation, start() and find_medium() too. The disk can be used after it: a command it
+// broke off is recovered by the next request, and find_medium() comes first where ready() says
+// so.
 //
 // The bodies are in detail/mass_storage_impl.hpp.
 #pragma once
@@ -204,6 +209,18 @@ private:
     std::uint32_t moved = 0;
   };
 
+  // `busy_` while a request runs, however it ends (a frame that is refused throws).
+  class running {
+  public:
+    explicit running(disk& d) noexcept : disk_(&d) { d.busy_ = true; }
+    running(const running&) = delete;
+    running& operator=(const running&) = delete;
+    ~running() { disk_->busy_ = false; }
+
+  private:
+    disk* disk_;
+  };
+
   // The command again while the unit has attentions; the bytes moved. Failures by their sense:
   // not_connected (no medium, or another one), read_only, unsupported (an illegal request),
   // io_failure.
@@ -215,8 +232,10 @@ private:
   task<io::result<std::uint32_t>> data_in(const request& q, io::cancel_token stop);
   task<io::result<std::uint32_t>> data_out(const request& q, io::cancel_token stop);
   task<io::result<command_status>> status(io::cancel_token stop);
-  task<io::result<void>> clear(pipe& p, io::cancel_token stop);
-  task<io::result<void>> recover(io::cancel_token stop);
+  // `noinline`, here and below, keeps Clang from putting the frame of one that is made into a
+  // variable in its caller's (a call that is inlined it may put there).
+  [[gnu::noinline]] task<io::result<void>> clear(pipe& p, io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> recover(io::cancel_token stop);
   // The medium is gone, another one, or not known to be the same: find_medium() comes first.
   void lose_medium() noexcept {
     stats_.media_lost += ready_;
@@ -224,9 +243,11 @@ private:
   }
   // The code of a failed command whose sense is `sense_`; nothing if it goes again.
   std::optional<io::error> judge() noexcept;
+  // find_medium()'s steps: ready, its capacity, its write protection.
   task<io::result<void>> become_ready(io::cancel_token stop);
   task<io::result<void>> measure(io::cancel_token stop);
-  task<io::result<void>> bring_up(storage_function f, io::cancel_token stop);
+  task<io::result<void>> read_protection(io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> bring_up(storage_function f, io::cancel_token stop);
   task<io::result<void>> sync(io::cancel_token stop);
   // Why no request can start, if none can.
   std::optional<io::error> refusal() noexcept;

@@ -57,8 +57,6 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
   `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
   of stops as a testing header.
-- **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
-  `libraries/storage/sd`: their headers, source and tests.
 - **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
   `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
 - **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.

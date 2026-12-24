@@ -63,6 +63,15 @@ Since a596484f9:
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
     system writes to it. The PC goes on with the same questions for `exfat`.
+- **`usb` and `sd`: much smaller frames with Clang, and what a refused frame left behind**
+  (`usb-frames`). A stick's `start()` peaks at 2,952 bytes, not 49,200, the hub watcher waits
+  in 1,200, not 14,680; no transfer allocates more, a start and a recovery do. A refused
+  frame no longer leaves a disk or card busy for good, nor ends `hub_watcher::run` or
+  `cdc::supervisor::run`: they count it in `no_memory` and try again. Yours, if you want it
+  shown: that counter in `examples/web-app/rpi_usb.hpp`'s statistics. The Pi images' `.text`
+  grows by 2 to 8 KB (open in 12h). N61 in `plan/tools.md` proposes a check in the outer
+  tier that no coroutine frame of the tree passes 16 KB: `http2::detail::serve_counted`
+  (60 KB) and `http::serve_connection` (45 KB) are in its list, and are yours.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -234,6 +243,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     `check.py precheck`. (From `dns`.)
   - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
     `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
+    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`, its task a
+    variable, and `co_await std::move(step)`. That step can then be refused a frame on Clang
+    too: test what is left. (From `dhcp-frames` and `usb-frames`.)
   - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
     sends an interim one, marked so. (From `fat-create`.)
   - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
