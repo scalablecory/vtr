@@ -589,7 +589,7 @@
  "header-bodies": {
   "hal/skyworks/include/vtr/skyworks/si534x.hpp": 469,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 987,
-  "libraries/core/wide/include/vtr/wide/wide.hpp": 552,
+  "libraries/core/wide/include/vtr/wide/wide.hpp": 551,
   "libraries/io/async-io/include/vtr/io/testing/block_contract.hpp": 427,
   "libraries/io/async-io/include/vtr/io/testing/stream_contract.hpp": 635,
   "libraries/net/http/include/vtr/http/client.hpp": 547,

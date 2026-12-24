@@ -66,10 +66,15 @@ Since a596484f9:
 - **Silent wrong answers in `wide` and `linalg` are fixed** (`math-defects`):
   - A signed `add_overflow(total, x, total)` never reported an overflow; `stability`'s
     `gcodev` sums that way, and could be wrong with a 64 or 128 bit sum, not by default.
-  - `wide`, `json`, `log` and `nmea` cut an `__int128` to 64 bits in a program compiled as
-    gnu++23, which is CMake's default and not ours. `wide` converts it whole, the other
-    three no longer compile. `consumer_every_library` now compiles all public headers with
-    extensions on and off, so **a new public header has to compile both ways.**
+  - An `__int128` was cut to 64 bits by `wide`, `json`, `log` and `nmea` in a program
+    compiled as gnu++23, CMake's default and not ours; without extensions `json` rounded it
+    to a `double` and `nmea` took it for a character. `wide` converts it whole now and the
+    others refuse it, under every flag and with Microsoft's library.
+  - **No longer compile:** `nmea`'s `field` with a `double`, `bool` or enumeration, which it
+    wrote as one character, and `json`'s `value` with an unscoped 64-bit enumeration.
+  - `consumer_every_library` compiles all public headers with extensions on and off, so **a
+    new public header has to compile both ways.** `std::integral<__int128>` turns on the
+    flag and on the library: a guard against it deletes the fallback overload instead.
   - `nnls` said "not converged" for one exact problem in ten, and `lstsq` refused a trend
     over seconds since 1970; both have `finite`, false for a NaN or an infinity.
   - **The image's documented size:** `hello_web.efi` is 1,695,232 bytes, 1,258,026 of them
@@ -294,6 +299,9 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     - Before a library is held to the list, look up which later RFCs update the ones it
       implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
     - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `agents/vtr-worker.md`: a public header whose overloads or concepts turn on a standard
+    library trait is tested on windows-clang at its first build, the one preset here with
+    another library; the gate runs none of it and does not say so. (From `math-defects`.)
   - `rules/tests.md`, power cuts: a sweep checks the volume before the repair and after it,
     since a check after it alone hides what the repair mends; and before a recovery rule
     gives a field up as untrusted, a sweep measures how wrong it is. (From `exfat-defects`.)

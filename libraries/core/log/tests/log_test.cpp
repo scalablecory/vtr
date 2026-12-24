@@ -1,7 +1,9 @@
 // The logger on one core: records and their fields, compile-time filtering, the ring's
 // bounds and drop reports, fan-out to several sinks, the recording sink and the console
 // sink's lines.
+#define LOG_SUITE "log"
 #include "log_fixture.hpp"
+#include "log_other_types.hpp"
 
 #include <cstdint>
 #include <string>
