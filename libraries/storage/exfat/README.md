@@ -282,14 +282,26 @@ TRIM.
 ## Benchmarks
 
 `exfat_bench`: `stat` of the 64th long name in a directory, a 64 KiB overwrite and read
-through a 16-sector cache, create and remove. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
+through a 16-sector cache, create and remove, `stat` in a directory of 1000 files, and one
+free cluster found in a volume of 40,000. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
 threads, WSL2, not pinned), linux-clang (clang 20, optimized), under the measurement lock
-(1-minute load 0.95 to 1.11), `tools/bench/collect.py --runs 5 --ab`, fastest median of
-five, beside the version that moved every sector through the cache:
+(1-minute load 0.78 to 0.97), `tools/bench/collect.py --runs 5 --ab`, fastest median of
+five, beside the version that decoded every entry set it passed and tested the bitmap a bit
+at a time:
 
-| Benchmark | µs/op | one sector a request |
+| Benchmark | µs/op | before |
 |---|---|---|
-| `stat` of the 64th long name in a directory | 23.6 | 24.5 |
-| 64 KiB overwrite of a file (16-sector cache) | 1.24 | 20.8 |
-| 64 KiB read of a file (16-sector cache) | 1.03 | 16.3 |
-| create and remove a file (a sync each) | 1.51 | 1.48 |
+| `stat` of the 64th long name in a directory | 6.76 | 24.4 |
+| `stat` of the last of 1000 names of one length | 122 | 444 |
+| `stat` of a missing name among 1000 of its length | 123 | 438 |
+| `stat` of the last of 1000 names of mixed length | 88.9 | 338 |
+| `stat` of a missing name among 1000 of mixed length | 89.4 | 335 |
+| take and give back the one free cluster of 40,000 | 1.17 | 348 |
+| create and remove a file (a sync each) | 1.07 | 1.49 |
+| 64 KiB overwrite of a file (16-sector cache) | 1.23 | 1.23 |
+| 64 KiB read of a file (16-sector cache) | 1.01 | 1.01 |
+
+Rejecting by the stored NameHash too would make the names of one length 21 to 23% faster
+(95 µs) and those of mixed length no faster; it would lose a file whose stored hash alone
+is wrong, which is found today. One sector a request, the overwrite and the read took 20.8
+and 16.3 µs (same machine and day, load 0.95 to 1.11).

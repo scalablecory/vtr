@@ -651,18 +651,18 @@ QEMU models the blocks of the first six items; the last has register models.
             medium. Ending the use at every broken command would close it, and would end a
             volume at each bus error, since a medium has no identity to compare.
 - From the whole-repository review (placed by the lead, 2026-12-23):
-  - [ ] exFAT's lookup does its dearest work for every entry it passes (WR-A9, S):
-        `finish_set` (`libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp`) sums
-        the set, up-cases the name for the hash and makes UTF-8 before any comparison,
-        and reads the stored name length without using it to reject. Compare the length
-        first; the review's reading, that this alone removes most of the work, fits the
-        code.
-  - [ ] exFAT and FAT look for free clusters a bit at a time (WR-A2, S; the shared,
-        ordered sector cache M): `bit_peek`
-        (`libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp`) maps
-        one cluster to its sector and tests one bit for each call. Scan a word at a time
-        inside a bitmap sector, with WR-A9. The sector cache the two keep twice is shared
-        and ordered only if a write benchmark asks for it.
+  - [x] exFAT's lookup leaves an entry set at the first entry that shows another name, by
+        its length and then its characters, before the sum and the UTF-8 (WR-A9): `stat`
+        among 1000 names takes 89 to 123 µs, from 335 to 444. The stored NameHash is not
+        used: it would save another 21 to 23% among names of one length, and lose a file
+        whose stored hash alone is wrong, which is found today. `exfat_lookup_test`
+        compares lookups with a listing over damaged directories.
+  - [x] exFAT looks for a free cluster 64 bits of the bitmap at a time (WR-A2): the one
+        free cluster of 40,000 in 1.17 µs, from 348. FAT's search stays an entry at a
+        time: 1.9 µs a FAT sector, where reading one takes over 60 µs on QEMU's NVMe
+        (`libraries/storage/fat/README.md`, "Benchmarks").
+        - [ ] The sector cache that exFAT and FAT keep twice, shared and ordered (M): only
+              if a write benchmark asks for it.
 
 ## Precision-time hardware
 

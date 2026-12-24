@@ -235,6 +235,11 @@ every sector through the cache:
 | 512-byte append to a 4 to 8 MiB file (16-sector cache) | 0.39 | 0.33 |
 | create and remove a file (two syncs each) | 1.26 | 1.29 |
 
+Taking and giving back the one free cluster of 40,000 (FAT16), the longest search, takes
+298 µs with the FAT in memory (same machine and day, load 0.99 to 1.00): 1.9 µs for each
+of the FAT's 157 sectors. A request for one sector takes over 60 µs on the NVMe below
+(8.1 ms for 128 of them), so the search is left an entry at a time.
+
 On QEMU's NVMe (kvm-x86_64, `storage_demo_uefi`, three runs, a load of 2) 64 KiB of a file
 take 112 to 138 µs to write and 83 to 97 µs to read; one request of that size takes 104 to
 109 µs. One sector a request, they took 8.1 to 9.0 ms.
