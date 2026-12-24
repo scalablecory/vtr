@@ -62,8 +62,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   # virtio disk too, does not) and on a network card on QEMU's user network.
   set(virtio_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/virtio/examples)
   vtr_uefi_image(NAME guides_virtio_demo SOURCES demo/guides_virtio_demo.cpp
-    ${virtio_guide}/virtio_disk.cpp ${virtio_guide}/virtio_network.cpp
-    DEPS x86_64-uefi virtio dhcp netstack)
+    ${virtio_guide}/virtio_disk.cpp ${virtio_guide}/virtio_image.cpp
+    ${virtio_guide}/virtio_network.cpp DEPS x86_64-uefi virtio dhcp netstack)
   vtr_qemu_test(NAME guides_virtio_qemu IMAGE guides_virtio_demo TIMEOUT 60
     ARGS --netdev user,id=n0 --blank-disk 1 --disk-text "0=starts: "
     --drive "if=none,id=d0,format=raw,file={tmp}/disk.img" --device virtio-blk-pci,drive=d0

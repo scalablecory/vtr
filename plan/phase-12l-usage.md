@@ -678,8 +678,9 @@ parts of the same area, each closed as a batch.
   - [x] The findings of a sceptical reader on the seven guides that had none: worked in,
         with a server in `rio`'s guide that forged addresses cannot fill, and blocking calls
         in its comparison.
-- [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
-      `hal/hyperv`.
+- [x] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
+      `hal/hyperv`. An intent review said `serves`, and its second reading of the grades
+      agreed with all three; `hyperv`'s guide says what allocates since then.
   - [x] The pilot, `virtio`, in the full form, since a program calls the driver itself: an
         informed demo. `today:` under Linux the kernel's drivers, `pread` and a socket;
         without an operating system the firmware's disk service until it is sent away. A

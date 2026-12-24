@@ -22,7 +22,8 @@ if(TARGET virtio_bench)
   target_include_directories(virtio_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 endif()
 # The usage guide's programs: three on the simulated devices, two for a virtual machine without
-# an operating system, which platforms/x86_64-uefi boots (guides_virtio_qemu).
+# an operating system, which platforms/x86_64-uefi boots through virtio_image.cpp
+# (guides_virtio_qemu).
 vtr_example(NAME virtio_frames SOURCES examples/virtio_frames.cpp
   DEPS virtio coro executor netstack OUTPUT examples/virtio_frames.out)
 vtr_example(NAME virtio_first SOURCES examples/virtio_first.cpp examples/start_counter.hpp
@@ -34,6 +35,8 @@ vtr_example(NAME virtio_disk
   DEPS virtio coro executor x86_64 BOARD x86_64)
 vtr_example(NAME virtio_network SOURCES examples/virtio_network.cpp
   DEPS virtio dhcp executor netstack x86_64 BOARD x86_64)
+vtr_example(NAME virtio_image SOURCES examples/virtio_image.cpp
+  DEPS virtio async-io random x86_64 BOARD x86_64)
 
 # virtio-blk (blk.hpp): its simulated device, tests, fuzz target and benchmark. The tests
 # take host_dma from sim_device.hpp, which needs netstack.

@@ -310,6 +310,21 @@ no diary: the host offers no time
 A real Hyper-V has run the drivers for the disk, the network and the time, in other
 programs: [its support page](../../platforms/support/hyperv-x86_64.md) has the logs.
 
+### What it allocates
+
+- **To read, write, flush, receive or send, nothing.** `co_await disk.read_blocks(...)`
+  waits in the frame of the coroutine that calls it, and has none of its own.
+- **To start or stop something, coroutine frames.** `connect`, `start`, `stop`, `open` and
+  the like are coroutines of the library. In the image above, made with Clang 20, each
+  takes 230 to 1,310 bytes, and gives them back when it is done. `read_host_time` has the
+  largest. `find_disks`, which lists a controller's disks, has 2,384 with GCC 14.
+- **The rest is yours.** Rings, buffers and the bus's tables are the arrays that you pass
+  in.
+
+The frames come from the heap. You can keep those of your own coroutines elsewhere, as
+[`coro`'s guide](../../libraries/core/coro/USAGE.md#keep-the-frames-in-memory-of-your-own)
+shows, but not yet those of this library.
+
 ## Get on the network
 
 The network adapter starts as the disk controller does, with more memory: the frames that

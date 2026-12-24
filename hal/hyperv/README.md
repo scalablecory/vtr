@@ -121,12 +121,12 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   tests kill.
 
 ## Ownership, cancellation, allocation
-Nothing is allocated but the coroutine frames of `vmbus`'s operations. Each object that
-shares a page with the hypervisor takes it from the caller: identity mapped, 4 KiB aligned
-(`page` is), outliving the object, and touched by nothing else meanwhile. Every destructor
-turns off what its constructor turned on, except a hypercall page the firmware locked. No
-object is copied or moved. `idle_source` keeps pointers to its `reference_clock` and
-its `synic`.
+Nothing is allocated but coroutine frames: those of `vmbus`'s operations, and of the
+drivers' that start and stop a device ("Limits and frames"). Each object that shares a
+page with the hypervisor takes it from the caller: identity mapped, 4 KiB aligned (`page`
+is), outliving the object, and touched by nothing else meanwhile. Every destructor turns
+off what its constructor turned on, except a hypercall page the firmware locked. No object
+is copied or moved. `idle_source` keeps pointers to its `reference_clock` and its `synic`.
 
 `hypercall_page` and `reference_clock` are one per partition, made on the boot core before
 other cores start (making a page executable changes a present mapping) and used from any.
