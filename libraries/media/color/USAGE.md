@@ -1,9 +1,12 @@
 # color: colors that blend, match and read well
 
 Blend blue into yellow channel by channel and the middle is grey. Do it in Oklch, a space
-built around how people see, and the middle is a clean turquoise. This library makes the
-second as easy to write as the first: every color carries its space in its type, and one
-word converts between them.
+built around how people see, and the middle is a clean turquoise:
+
+![Blue to yellow: sRGB through grey, Oklch through turquoise](examples/color_picture.svg)
+
+This library makes the second as easy to write as the first: a color carries its space in
+its type, and one word converts between them.
 
 ## A first program
 
@@ -40,11 +43,13 @@ sRGB      Oklch
 #ffff00   #ffff00
 ```
 
-The left column goes through `#808080`; the right one goes round the color wheel and
-stays bright. The only difference is the space the two ends were in when `mix` met them.
-`gamut_map` brings a color the screen cannot show back to the nearest one it can, and
+The only difference is the space the two ends were in when `mix` met them. In Oklch it
+takes the shorter way round the color wheel; `hue_arc::longer`, as a last argument, sends
+it the other way. `gamut_map` fits a color the screen cannot show, and
 `encode<b8g8r8x8>` gives the number that prints as hex. That header is the whole library;
 link `vtr::color`.
+
+(`examples/color_picture.cpp` draws the picture above, with the same calls.)
 
 ## Make the tints of a brand color
 
@@ -73,34 +78,44 @@ Three brand colors, five tints each:
 An Oklch color is lightness (0 to 1), chroma (how strong, 0 for a grey) and hue in
 degrees, at `[0]`, `[1]` and `[2]`.
 
-## Give a chart six colors that look equally strong
+## Pick chart colors of one strength
 
-In Oklch you choose lightness, strength and hue separately, so six colors of one weight
-are six hues. Some will be stronger than the screen can show, and what you do about those
-matters.
+In Oklch you choose lightness, strength and hue separately, so a set of colors is one
+lightness, one chroma and a list of hues. Screens reach further in some hues than in
+others, so ask what you get.
 
-<!-- example: examples/color_chart.cpp#fit -->
+<!-- example: examples/color_chart.cpp#pick -->
 ```cpp
-const color<oklch> wanted{0.65f, 0.3f, hue}; // lightness, chroma, hue in degrees
-const auto cut = clip(convert<srgb>(wanted));
-const auto dulled = gamut_map<srgb>(wanted);
+const color<oklch> even{0.65f, 0.11f, hue}; // lightness, chroma, hue in degrees
+const color<oklch> strong{0.65f, 0.30f, hue};
+const unsigned even_hex = encode<b8g8r8x8>(gamut_map<srgb>(even));
+const unsigned strong_hex = encode<b8g8r8x8>(gamut_map<srgb>(strong));
 ```
+
+The lightness and chroma here are those of the hex that came out:
 
 <!-- output: examples/color_chart.out -->
 ```text
-wanted        cut off               dulled
-0.65 hue  30  #ff0000 0.63 hue  29  #ff1300 0.63 hue  30
-0.65 hue  90  #d57700 0.66 hue  60  #b38900 0.65 hue  87
-0.65 hue 150  #00ba00 0.68 hue 142  #00b03f 0.66 hue 147
-0.65 hue 210  #00b3f2 0.72 hue 233  #00a4bb 0.66 hue 213
-0.65 hue 270  #526bff 0.59 hue 271  #6080ff 0.64 hue 270
-0.65 hue 330  #e900e2 0.65 hue 330  #e900e2 0.65 hue 330
+hue  even     light  chroma  strong   light  chroma
+ 30  #c97466   0.65    0.11  #ff1300   0.63    0.25
+ 90  #a98c35   0.65    0.11  #b38900   0.65    0.13
+150  #5aa26b   0.65    0.11  #00b03f   0.66    0.20
+210  #11a1b4   0.65    0.11  #00a4bb   0.66    0.12
+270  #758bd3   0.65    0.11  #6080ff   0.64    0.19
+330  #b576af   0.65    0.11  #e900e2   0.65    0.30
 ```
 
-Look at hue 90. Cutting the channels off turns the yellow into an orange, 30 degrees
-away; `gamut_map` keeps it a yellow and gives up strength instead. The two are different
-functions with different names, and neither ever happens behind your back: `convert` keeps
-the values it gets, outside 0 to 1 too, and `in_gamut` tells you when they are.
+At a chroma of 0.11 the six fit an sRGB screen, and none stands out. Asked for 0.30, each
+gives what the screen has: `gamut_map` holds lightness and hue nearly still and lowers the
+chroma, so the pink ends up more than twice as strong as the blue-green. `clip` cuts each
+channel off instead, which is quicker and can turn the hue. `in_gamut` tells you whether
+either is needed.
+
+A palette costs nothing you would notice, a photograph does: a conversion takes about a
+microsecond and a `gamut_map` up to twenty, on a 2.8 GHz Haswell processor
+([the numbers](README.md#benchmarks)). For colors known when you build, the compiler can
+do it: the operations are `constexpr`, and `examples/color_panel.cpp` has it finish the
+pixels of a scale for a panel with primaries of its own.
 
 ## Make a brand color readable as text
 
@@ -109,23 +124,28 @@ color's luminance, which is the `Y` of its XYZ value.
 
 <!-- example: examples/color_text.cpp#contrast -->
 ```cpp
-// WCAG 2's contrast ratio, from 1 (no difference) to 21 (black on white).
-double contrast(color<srgb> a, color<srgb> b) {
-  const double ya = convert<xyz<d65>>(a)[1], yb = convert<xyz<d65>>(b)[1];
+// WCAG 2's contrast ratio of two hex colors, from 1 (no difference) to 21 (black on white).
+double contrast(unsigned a, unsigned b) {
+  const double ya = convert<xyz<d65>>(decode<b8g8r8x8, srgb>(a))[1];
+  const double yb = convert<xyz<d65>>(decode<b8g8r8x8, srgb>(b))[1];
   return (std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05);
 }
 ```
 
-When a color fails, darken it and leave its hue alone.
+When a color fails, move its lightness and leave its hue alone. The test is on the hex,
+because rounding to it can cost a few hundredths.
 
 <!-- example: examples/color_text.cpp#readable -->
 ```cpp
-// The same hue, darkened until it reaches `wanted` on `background`.
-color<srgb> readable(color<srgb> text, color<srgb> background, double wanted) {
-  auto shade = convert<oklch>(text);
-  while (contrast(text, background) < wanted && shade[0] > 0) {
-    shade[0] -= 0.005f; // lightness
-    text = gamut_map<srgb>(shade);
+// The same hue, darker on a light background and lighter on a dark one, until its hex has
+// the contrast. When no shade has it, the result is black or white.
+unsigned readable(unsigned text, unsigned background, double wanted) {
+  const bool dark = contrast(0xffffff, background) > contrast(0x000000, background);
+  const float step = dark ? 0.005f : -0.005f;
+  auto shade = convert<oklch>(decode<b8g8r8x8, srgb>(text));
+  while (contrast(text, background) < wanted && (dark ? shade[0] < 1 : shade[0] > 0)) {
+    shade[0] += step; // lightness
+    text = encode<b8g8r8x8>(gamut_map<srgb>(shade));
   }
   return text;
 }
@@ -133,63 +153,33 @@ color<srgb> readable(color<srgb> text, color<srgb> background, double wanted) {
 
 <!-- output: examples/color_text.out -->
 ```text
-brand    on white   text      on white
-#767676   4.54      #767676    4.54
-#ffb300   1.79      #a26a00    4.57
-#00bcd4   2.30      #008297    4.53
-#ff5722   3.16      #de3500    4.55
+on #ffffff
+  #767676  4.54   #767676  4.54
+  #ffb300  1.79   #a26a00  4.57
+  #1e88e5  3.68   #0078d4  4.53
+  #c2185b  5.87   #c2185b  5.87
+on #202020
+  #767676  3.59   #888888  4.60
+  #ffb300  9.08   #ffb300  9.08
+  #1e88e5  4.43   #208ae7  4.54
+  #c2185b  2.77   #ed4a7e  4.56
+648 more: 0 below 4.5
 ```
 
-`#767676` is the lightest grey that passes on white, and it comes back unchanged. The
-amber becomes a brown that is recognizably the same color.
-
-## Drive your own panel, with no color math at run time
-
-A display with primaries of its own is a struct with the numbers from its data sheet, and
-from then on a space like any other.
-
-<!-- example: examples/color_panel.cpp#panel -->
-```cpp
-// From the panel's data sheet.
-struct panel_definition {
-  static constexpr chromaticity red{0.62, 0.34}, green{0.32, 0.58}, blue{0.155, 0.07};
-  using white = d65;
-  using transfer = gamma_transfer<2.2>;
-};
-using panel = rgb<panel_definition>;
-```
-
-Everything here is `constexpr`, so a fixed scale can be finished pixels in the image: no
-heap, no math library, no floating point on the device. `r5g6b5` is one of the pixel
-formats that come with the library; a format of your own is a line too.
-
-<!-- example: examples/color_panel.cpp#scale -->
-```cpp
-constexpr auto heat = [] {
-  const color<oklab> cold = convert<oklab>(color<srgb>{0.1f, 0.2f, 0.6f});
-  const color<oklab> hot = convert<oklab>(color<srgb>{1, 0.8f, 0.3f});
-  std::array<std::uint16_t, 8> pixels{};
-  for (unsigned i = 0; i < pixels.size(); ++i)
-    pixels[i] = encode<r5g6b5>(gamut_map<panel>(mix(cold, hot, i / 7.0)));
-  return pixels;
-}();
-```
-
-<!-- output: examples/color_panel.out -->
-```text
- 11b3 3292 5332 73d1 9490 b50f ddad fe49
-```
-
-For colors that change at run time, count on about a microsecond a conversion and twenty
-for a `gamut_map`: fine for a palette, slow for a photograph. The library computes, it has
-no lookup tables ([README](README.md#benchmarks)).
+On white the amber becomes a brown, and on the dark page it stays as it was. The last line
+tries 648 more pairs of a color and a background.
 
 ## When it goes wrong
 
-Nothing here throws or returns an error. A mistake with spaces does not compile, and says
-what to write. The one you are likely to meet is Lab: print software measures it under
-paper's white (D50), screens use another (D65), and going from one to the other is an
-estimate that you name.
+Converting, mixing and fitting a color cannot fail. (Encoding a row of pixels can: it
+returns false when the output is too short.) A mistake with spaces does not compile. For
+`convert` the message says what to write; for `mix`, `encode` and the others it is a "no
+matching function", and means that the two colors are in different spaces, or that this
+one is not RGB: `convert` first.
+
+The mistake you are likely to meet is in Lab. Print software measures it under paper's
+white (D50), screens use another (D65), and going from one to the other is an estimate
+that you name.
 
 <!-- example: examples/color_lab.cpp#adapt -->
 ```cpp
@@ -203,34 +193,39 @@ D65  L 53.2  a 80.1  b 67.2
 D50  L 54.3  a 80.8  b 69.9
 ```
 
-What stays yours to check is range. `encode` cuts off what does not fit the pixel, so call
-`gamut_map` (or `clip`) first when a color may be outside.
+What stays yours to check is range. `convert` keeps the values it gets, outside 0 to 1
+too, and `encode` cuts off what does not fit the pixel, which can turn a hue. Call
+`gamut_map` first when a color may be outside.
 
 ## Testing your program
 
-There is nothing to simulate: a conversion gives the same digits on every machine, so
-compare with the values you expect. Convert `color<srgb, double>` rather than the default
-`float` when the last digits matter, and use `delta_e_2000` on two Lab colors to ask
-whether a difference can be seen (below 1, hardly).
+There is nothing to simulate: compare with the hex you expect. The last digits of a
+`color<srgb, double>` can depend on the machine when the compiler joins multiplications
+and additions, as GCC does by default where the processor can. Compile with
+`-ffp-contract=off`, as vtr's own tests do, or compare with a tolerance. `delta_e_2000` on
+two Lab colors says whether a difference can be seen (below 1, hardly).
 
 ## Where it stands
 
 Grade: **informed demo**.
 
-The color science is ready to rely on: every space and formula is checked against an
-independent reference. The ends of a program, where colors come in as hex and leave as
-hex, are not as good as the middle.
+The color science is ready to rely on: the spaces are checked against an independent
+reference. The ends of a program, where colors come in as hex and leave as hex, are not as
+good as the middle, and it is slow for photographs.
 
 - `encode<b8g8r8x8>(flat)` breaks 2: `#rrggbb` is what comes out, yet the line names a
   framebuffer layout that starts with blue. Wanted: `to_hex(flat)`, and `0x1f78b5_srgb`
   on the way in.
 - `white[2] = std::numeric_limits<float>::quiet_NaN();` breaks 5: rounding leaves white
-  and every grey with a trace of color and a hue of 90, so a blend with one takes a
+  and the greys with a trace of color and a hue of 90, so a blend with one takes a
   detour. Wanted: nothing; the line should not be needed.
 - `mix(convert<oklch>(blue), convert<oklch>(yellow), t)` breaks 1: the blend that people
   want takes three calls, the one they regret takes one. Wanted:
   `mix<oklch>(blue, yellow, t)`.
 - `(std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05)` breaks 4: the first question
   about two colors on a page has to be written out by hand. Wanted: `contrast(a, b)`.
-- `shade[0] -= 0.005f; // lightness` breaks 2: a coordinate has a number, not a name.
-  Wanted: `shade.lightness -= 0.005f`.
+- `shade[0] += step; // lightness` breaks 2: a coordinate has a number, not a name.
+  Wanted: `shade.lightness += step`.
+- "wants lookup tables for 8- and 10-bit inputs, which the library does not build yet"
+  breaks 4: a megapixel through `gamut_map` takes some twenty seconds. Wanted: a table
+  that the library builds for a pixel format.

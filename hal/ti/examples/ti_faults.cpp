@@ -14,17 +14,24 @@ const char* why(device_error e) {
   case device_error::wrong_id:
     return "another part answers at this address";
   case device_error::not_ready:
-    return "the sensor answers but never finishes a conversion";
+    return "the sensor answers but does not get ready";
+  case device_error::bad_value:
+    return "a temperature that no TMP117 measures: check the wiring";
+  case device_error::verify_failed:
+    return "the sensor did not keep the settings: configure it again";
+  case device_error::out_of_range:
+    return "the program asked for a setting that the part does not have";
   default:
     return "the bus failed: try again";
   }
 }
 // guide: end
 
-void report(const char* fault, auto& bus, auto& delay) {
+void report(const char* fault, auto& bus, auto& delay, vtr::ti::tmp117::config settings = {}) {
   vtr::ti::tmp117::sensor sensor(bus, delay);
   const auto found = sensor.probe();
-  const auto reading = found ? sensor.measure() : std::unexpected(found.error());
+  const auto set = found ? sensor.configure(settings) : std::unexpected(found.error());
+  const auto reading = set ? sensor.measure() : std::unexpected(set.error());
   std::printf("%-12s %s\n", fault, reading ? "a temperature" : why(reading.error()));
 }
 
@@ -49,8 +56,20 @@ int main() {
   report("stuck:", bus, clock);
   part.never_converts = false;
 
+  part.celsius = 200;
+  report("nonsense:", bus, clock);
+  part.celsius = 25;
+
+  report("bad setting:", bus, clock, {.cycle = 8});
+
   controller.inject(
       {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
   report("bus glitch:", bus, clock);
   // guide: end
+
+  // Settings written while the part still starts up, by a program that did not probe().
+  part.power_on();
+  vtr::ti::tmp117::sensor hasty(bus, clock);
+  if (const auto set = hasty.configure({.cycle = 1}); !set)
+    std::printf("%-12s %s\n", "no probe():", why(set.error()));
 }

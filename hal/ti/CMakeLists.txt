@@ -12,6 +12,7 @@ vtr_fuzz(NAME ti_tmp117_fuzz SOURCES fuzz/tmp117_fuzz.cpp DEPS ti serial-bus
 vtr_benchmark(NAME ti_bench SOURCES benchmarks/ti_bench.cpp DEPS ti serial-bus)
 vtr_example(NAME ti_thermometer SOURCES examples/ti_thermometer.cpp DEPS ti serial-bus
   OUTPUT examples/ti_thermometer.out FOOTPRINT ti)
+vtr_example(NAME ti_board SOURCES examples/ti_board.cpp DEPS ti rp2350 regs BOARD arm)
 vtr_example(NAME ti_loop SOURCES examples/ti_loop.cpp DEPS ti serial-bus
   OUTPUT examples/ti_loop.out)
 vtr_example(NAME ti_voltage SOURCES examples/ti_voltage.cpp DEPS ti serial-bus

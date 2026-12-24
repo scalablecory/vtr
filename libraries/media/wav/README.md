@@ -25,7 +25,9 @@ API: `vtr/wav/wav.hpp` (`description`, `validate`, `header_bytes`, `write_header
 
 - Reading: `reader::window` and `feed` until `ready`; `info` and `data_bytes`; the caller
   reads exactly that payload; then, to check the rest of the file, `resume_after_data`
-  and `feed` until `complete`, and `finish` at the end of the input.
+  and `feed` until `complete`, and `finish` at the end of the input. `feed` is what
+  completes a reader, so call it once even when `window` is 0, as it is after the sound of
+  a file that ends there.
 - Writing: `write_header` takes the number of frames; the caller writes the payload, and
   one pad byte when its size is odd.
 
@@ -71,6 +73,10 @@ sticky: each later `feed` and `finish` returns it, except that `resume_after_dat
 
 Compressed formats, RIFX, RF64 and BW64, `wavl`, fewer valid bits than the container
 holds, more than one `data` chunk, keeping or writing metadata, sample-rate conversion.
+
+Two kinds of file that other programs accept are refused with `chunk_bounds`: one with
+a length of 0xFFFFFFFF, which programs that write to a pipe leave, and one whose last
+chunk is odd and whose RIFF length leaves out its pad byte.
 
 ## Verification
 

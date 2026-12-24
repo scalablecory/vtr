@@ -8,9 +8,13 @@ A code block of a guide is a copy of an example. The line above its fence names 
                                                   `// guide: end` in it (`# guide:` in a
                                                   script), their common indentation removed
     <!-- output: examples/first.out -->           an expected output, always whole
+    <!-- expected: ../../x/CMakeLists.txt#boot_qemu -->   lines that the test boot_qemu of
+                                                  that CMake file expects of its image
 
-The `guide:` lines themselves are never shown. Every function takes the component's
-directory or the guide's text; none reads anything else."""
+The `guide:` lines themselves are never shown. A picture, `![what it shows](examples/x.svg)`,
+is an example's expected output too. A component that a program only links has the short
+form: the sections of SHORT. Every function takes the component's directory or the guide's
+text, and reads only what the guide names and the README beside it."""
 import pathlib
 import re
 import sys
@@ -23,16 +27,22 @@ WRONG = 'When it goes wrong'
 TESTING = 'Testing your program'
 STANDS = 'Where it stands'
 FIXED = (FIRST, WRONG, TESTING, STANDS)
+GET, WORKS = 'What you get', 'What then works'
+SHORT = (GET, WORKS, STANDS)
 GRADES = ('shippable', 'informed demo')
 POINTS = 5  # the rubric's points (plan/phase-12l-usage.md)
 
 TITLE = re.compile(r'^# ([\w-]+): (\S.*)$', re.M)
 GRADE = re.compile(r'^Grade: \*\*([\w ]+)\*\*', re.M)
-MARKER = re.compile(r'^<!-- (example|output): ([^\s#]+)(?:#([\w-]+))? -->$')
+MARKER = re.compile(r'^<!-- (example|output|expected): ([^\s#]+)(?:#([\w-]+))? -->$')
+IMAGE = re.compile(r'!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)')
 FENCE = re.compile(r'^(\s*)(`{3,}|~{3,})\s*(\w*)')
 GUIDE_LINE = re.compile(r'^\s*(?://|#) guide: ([\w-]+)\s*$')
 FRICTION = re.compile(r'^`([^`]+)` breaks (\d+)\b')
-OUTPUT_SUFFIX = '.out'  # an example's expected output
+GAP = re.compile(r'^"([^"]+)" breaks (\d+)\b')
+GAP_WORDS = 3  # a shorter quotation says nothing of what the README states
+OUTPUT_SUFFIX = '.out'  # an example's expected output, shown as text
+PICTURE_SUFFIX = '.svg'  # and one shown as a picture
 
 
 class Block:
@@ -144,12 +154,68 @@ def source_of(d, b):
     return dedent(found[b.region])
 
 
-def block_problems(d, text):
-    """A line for each code block that is not the text of the example it names."""
+def call_of(text, test):
+    """The CMake call in text that has `NAME test`, up to its closing parenthesis, or None."""
+    m = re.search(r'\bNAME\s+%s(?![\w-])' % re.escape(test), text)
+    start = text.rfind('(', 0, m.start()) if m else -1
+    if start < 0:
+        return None
+    depth, quoted = 0, False
+    for i in range(start, len(text)):
+        if text[i] == '"' and text[i - 1] != '\\':
+            quoted = not quoted
+        elif not quoted:
+            depth += {'(': 1, ')': -1}.get(text[i], 0)
+            if depth == 0:
+                return text[start:i]
+    return None
+
+
+def expected_problem(d, b):
+    """Why an `expected:` block is not what the test it names expects, or None."""
+    f = pathlib.Path(d) / b.path
+    if f.name != 'CMakeLists.txt' and f.suffix != '.cmake' or not b.region:
+        return 'an `expected:` marker names a CMake file and a test: path/CMakeLists.txt#test'
+    if not f.is_file():
+        return '%s does not exist' % b.path
+    call = call_of(f.read_text(encoding='utf-8'), b.region)
+    if call is None:
+        return '%s has no test named %s' % (b.path, b.region)
+    says = [''.join(q.split('\\')) for q in re.findall(r'"((?:[^"\\]|\\.)*)"', call)]
+    lines = [x.strip() for x in b.body.split('\n') if x.strip()]
+    missing = [x for x in lines if not any(x in q for q in says)]
+    if missing or not lines:
+        return 'the test %s does not expect "%s"' % (b.region, missing[0] if missing else '')
+    return None
+
+
+def picture_problems(d, text):
+    """What is wrong with the guide's pictures; that a test compares each is
+    example_problems' to say."""
     out = []
+    for alt, path in IMAGE.findall(prose(text)):
+        parts = pathlib.PurePosixPath(path).parts
+        if parts[0] != 'examples' or '..' in parts or not path.endswith(PICTURE_SUFFIX):
+            out.append('%s: a picture is an example\'s output, examples/x%s'
+                       % (path, PICTURE_SUFFIX))
+        elif not (pathlib.Path(d) / path).is_file():
+            out.append('%s does not exist' % path)
+        if not alt.strip():
+            out.append('%s: say in the brackets what the picture shows' % path)
+    return out
+
+
+def block_problems(d, text):
+    """A line for each code block that is not the text of the example it names, and for each
+    picture that is no example's."""
+    out = picture_problems(d, text)
     for b in blocks(text):
         if b.indent:
             out.append('line %d: indent no code block' % b.line)
+            continue
+        if b.kind == 'expected':
+            why = expected_problem(d, b)
+            out += ['line %d: %s' % (b.line, why)] if why else []
             continue
         try:
             want = source_of(d, b)
@@ -182,7 +248,7 @@ def synced(d, text):
     """The guide with each block's text taken from its example; ValueError on a block whose
     marker names nothing."""
     lines = text.split('\n')
-    for b in reversed(blocks(text)):
+    for b in reversed([b for b in blocks(text) if b.kind != 'expected']):
         try:
             lines[b.start:b.end] = source_of(d, b).split('\n')
         except ValueError as e:
@@ -190,13 +256,27 @@ def synced(d, text):
     return '\n'.join(lines)
 
 
+def is_short(text):
+    """Whether the guide has the short form, for a component that a program only links."""
+    return any(t in (GET, WORKS) for t, _ in sections(text))
+
+
 def shape_problems(name, text):
     """What the guide lacks of the template's shape."""
     out, m = [], TITLE.match(text)
     if not m or m.group(1) != name:
         out.append('its first line is not `# %s: <what it is for, in a few words>`' % name)
+    opening = prose(text).split('\n## ', 1)[0].split('\n', 1)
+    if len(opening) < 2 or not opening[1].strip():
+        out.append('no opening paragraph: the problem it solves')
     found = sections(text)
     titles = [t for t, _ in found]
+    if is_short(text):
+        if titles != list(SHORT):
+            out.append('the short form has the sections %s, and no other' % ', '.join(SHORT))
+        elif not blocks(dict(found)[WORKS]):
+            out.append('"%s" shows nothing that a test holds' % WORKS)
+        return out
     count = [(t, titles.count(t)) for t in FIXED if titles.count(t) != 1]
     if count:
         return out + ['%s section "%s"' % ('more than one' if n else 'no', t)
@@ -205,9 +285,6 @@ def shape_problems(name, text):
             titles[-1] != STANDS:
         return out + ['its sections are not in the order: %s, the tasks, %s' %
                       (FIRST, ', '.join(FIXED[1:]))]
-    opening = prose(text).split('\n## ', 1)[0].split('\n', 1)
-    if len(opening) < 2 or not opening[1].strip():
-        out.append('no opening paragraph: the problem it solves')
     first = blocks(dict(found)[FIRST])
     if not first or first[0].kind != 'example' or first[0].region or \
             not (first[0].path or '').endswith('.cpp'):
@@ -248,10 +325,16 @@ def items(body):
     return [x for x in out if x]
 
 
-def frictions(text):
+def frictions(text, form=FRICTION):
     """[(the example's code, the rubric point it breaks)] of "Where it stands"."""
-    found = (FRICTION.match(x) for x in items(dict(sections(text)).get(STANDS, '')))
+    found = (form.match(x) for x in items(dict(sections(text)).get(STANDS, '')))
     return [(m.group(1), int(m.group(2))) for m in found if m]
+
+
+def gaps(text):
+    """[(what the README says is missing or costs too much, the point it breaks)]: a friction
+    that no line of an example can show."""
+    return frictions(text, GAP)
 
 
 def squeeze(text):
@@ -263,24 +346,33 @@ def grade_problems(d, text):
     grade = grade_of(text)
     if grade is None:
         return ['"%s" has no line `Grade: **%s**.`' % (STANDS, '** or **'.join(GRADES))]
-    found = frictions(text)
+    found, missing = frictions(text), gaps(text)
     if grade == 'shippable':
-        return ['shippable, and yet `%s` breaks point %d' % f for f in found]
-    if not found:
+        return ['shippable, and yet `%s` breaks point %d' % f for f in found + missing]
+    if not found + missing:
         return ['an informed demo names no friction: "- `<example line>` breaks <point>: why"']
+    readme = pathlib.Path(d) / 'README.md'
+    says = squeeze(readme.read_text(encoding='utf-8')) if readme.is_file() else ''
     shown = [squeeze(f.read_text(encoding='utf-8', errors='replace'))
              for f in sorted((pathlib.Path(d) / 'examples').rglob('*')) if f.is_file()]
     out = ['`%s`: no example has this line' % code for code, _ in found
            if not any(squeeze(code) in s for s in shown)]
+    out += ['"%s": README.md does not say this' % gap for gap, _ in missing
+            if squeeze(gap) not in says]
+    out += ['"%s": quote enough of README.md to say what is missing' % gap
+            for gap, _ in missing if len(gap.split()) < GAP_WORDS]
     return out + ['`%s`: the rubric has points 1 to %d' % (code, POINTS)
-                  for code, point in found if not 1 <= point <= POINTS]
+                  for code, point in found + missing if not 1 <= point <= POINTS]
 
 
 def tested_examples(it):
     """[{'test', 'expected', 'files'}] for each ctest test of a CMake interpreter that ran
     (tools/cmake_tests.py) that compares an example's output: the expected output's path, and
-    the paths of what it covers, the program's sources and its driver."""
-    out = []
+    the paths of what it covers, the program's sources and its driver. Then one entry with
+    neither test nor output, for the sources of every `vtr_example(... BOARD p)`: a build
+    holds them."""
+    board = it.global_properties.get('VTR_BOARD_EXAMPLES', '')
+    out = [{'test': None, 'expected': None, 'files': board.split(';')}] if board else []
     for name in it.tests:
         words = it.words[name]
         at = next((i for i, w in enumerate(words)
@@ -303,7 +395,12 @@ def example_problems(d, tested, text=''):
     files = [f for f in sorted(own.rglob('*')) if f.is_file()] if own.is_dir() else []
     shown = {d / b.path for b in blocks(text) if b.kind == 'example'}
     covered, outputs, out = set(), set(), []
+    if not files and any(b.kind == 'expected' for b in blocks(text)):
+        return []  # a short guide whose evidence is an image's test
     for t in tested:
+        if t['test'] is None:
+            covered.update(pathlib.Path(f) for f in t['files'])
+            continue
         expected = pathlib.Path(t['expected'])
         if own not in expected.parents:
             continue
@@ -314,7 +411,7 @@ def example_problems(d, tested, text=''):
                 'vtr_example']
     for f in files:
         rel = f.relative_to(d)
-        if f.suffix == OUTPUT_SUFFIX:
+        if f.suffix in (OUTPUT_SUFFIX, PICTURE_SUFFIX):
             if f not in outputs:
                 out.append('%s: no test compares it' % rel)
         elif (f in shown or f.suffix in ('.cpp', '.hpp', '.h', '.py')) and f not in covered:

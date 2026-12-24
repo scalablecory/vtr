@@ -386,17 +386,45 @@ endfunction()
 # A standalone example. RUN: also a test (exit status 0, with ARGS). OUTPUT <file>: that
 # test also compares what the program prints with the file (tools/usage/run_example.py);
 # DRIVER <script.py>: the script starts the program, whose command is its arguments, and
-# what the script prints is compared (a server and its client). FOOTPRINT <component>:
+# what the script prints is compared (a server and its client). STATUS <n>: the exit status
+# that OUTPUT's test expects, for a program that refuses its input. BOARD <processor>: a
+# board's code, compiled but never linked or run, on hosts and in the no-OS presets of that
+# CMAKE_SYSTEM_PROCESSOR; it takes no other option than SOURCES and DEPS. FOOTPRINT <component>:
 # registers <component>_footprint, the library's footprint gate (decision 0010, M1b item
 # 1): the example is its minimal consumer and must link nothing from libraries outside
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
-  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT;OUTPUT;DRIVER" "SOURCES;DEPS;ARGS" ${ARGN})
-  if(A_DRIVER AND NOT A_OUTPUT)
-    message(FATAL_ERROR "vtr_example(${A_NAME}): a DRIVER needs an OUTPUT to compare with")
+  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT;OUTPUT;DRIVER;STATUS;BOARD"
+    "SOURCES;DEPS;ARGS" ${ARGN})
+  if((A_DRIVER OR DEFINED A_STATUS) AND NOT A_OUTPUT)
+    message(FATAL_ERROR
+      "vtr_example(${A_NAME}): a DRIVER or a STATUS needs an OUTPUT to compare with")
+  endif()
+  if(A_BOARD AND (A_RUN OR A_OUTPUT OR A_FOOTPRINT))
+    message(FATAL_ERROR "vtr_example(${A_NAME}): a BOARD's code does not run here")
   endif()
   _vtr_unavailable(unavailable ${A_DEPS})
-  if(VTR_FREESTANDING OR NOT VTR_BUILD_EXAMPLES OR unavailable)
+  if(NOT VTR_BUILD_EXAMPLES OR unavailable)
+    return()
+  endif()
+  if(A_BOARD)
+    if(VTR_FREESTANDING AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL A_BOARD)
+      return()
+    endif()
+    add_library(${A_NAME} OBJECT ${A_SOURCES})
+    foreach(d IN LISTS A_DEPS)
+      vtr_require(${d})
+      vtr_target_name(${d} dt)
+      target_link_libraries(${A_NAME} PRIVATE ${dt})
+    endforeach()
+    target_link_libraries(${A_NAME} PRIVATE vtr_warnings vtr_profile)
+    # tools/usage/usage_guide.py counts these files as held by a build.
+    foreach(s IN LISTS A_SOURCES)
+      set_property(GLOBAL APPEND PROPERTY VTR_BOARD_EXAMPLES ${CMAKE_CURRENT_SOURCE_DIR}/${s})
+    endforeach()
+    return()
+  endif()
+  if(VTR_FREESTANDING)
     return()
   endif()
   set(deps "")
@@ -418,8 +446,12 @@ function(vtr_example)
       if(A_DRIVER)
         set(driver ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${A_DRIVER})
       endif()
+      set(status "")
+      if(DEFINED A_STATUS)
+        set(status --status ${A_STATUS})
+      endif()
       # ctest puts the emulator only before a command that is itself a target.
-      set(command ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/usage/run_example.py
+      set(command ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/usage/run_example.py ${status}
         ${CMAKE_CURRENT_SOURCE_DIR}/${A_OUTPUT} -- ${driver}
         ${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:${A_NAME}>)
     endif()

@@ -13,9 +13,11 @@ void show_temperature(auto& bus, auto& delay) {
   }
   if (const auto reading = sensor.measure())
     std::printf("%.2f C\n", reading->celsius());
+  else
+    std::puts("the TMP117 gives no reading");
 }
 
-// The bench: a room, a finger on the sensor, a loose wire.
+// The bench: a room, a finger on the sensor, a broken sensor, a loose wire.
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
@@ -26,6 +28,8 @@ int main() {
   part.celsius = 21.5;
   show_temperature(bus, clock);
   part.celsius = 31.25;
+  show_temperature(bus, clock);
+  part.never_converts = true;
   show_temperature(bus, clock);
   part.nak = true;
   show_temperature(bus, clock);

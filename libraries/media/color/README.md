@@ -53,8 +53,10 @@ spaces reach D65 spaces only through an adaptation (which is then the identity u
 rounding). Use `d65` itself to share D65.
 
 Examples: `examples/color_first.cpp` (a blend in sRGB and in Oklch),
-`examples/color_tints.cpp` (a brand color's tints), `examples/color_chart.cpp` (gamut
-mapping against clipping), `examples/color_text.cpp` (readable text),
+`examples/color_picture.cpp` (the two blends as an SVG picture),
+`examples/color_tints.cpp` (a brand color's tints), `examples/color_chart.cpp` (chart
+colors of one strength, and what gamut mapping does), `examples/color_text.cpp`
+(readable text),
 `examples/color_panel.cpp` (a custom RGB space, a table of pixels at compile time),
 `examples/color_lab.cpp` (chromatic adaptation).
 
@@ -112,6 +114,10 @@ overlap (in-place conversion included): convert into a separate buffer.
   hue 0; to Oklch it leaves greys and white a chroma of a few 1e-8 and hue 89.88. `mix`
   treats only NaN as a missing hue, so set the hue of an achromatic endpoint to NaN to
   interpolate as CSS does.
+- **The last digits depend on the compiler's flags.** The library is headers, compiled
+  with the caller's flags. Built with `-ffp-contract=off`, as vtr's targets are, results
+  are the same with and without FMA instructions; a caller's target does not inherit that
+  flag, and with GCC's default a `double` result changes in its last digits.
 - **BT.601's luma coefficients do not match its own primaries.** 0.299 and 0.114 come
   from the 1953 NTSC primaries and illuminant C; SMPTE C and EBU material has Kr near
   0.212. Interoperable signals use the printed values (`bt601_luma`), so Y' is not the

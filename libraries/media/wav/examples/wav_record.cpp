@@ -40,14 +40,17 @@ int main() {
   std::array<float, 1024> samples;
   std::array<std::byte, samples.size() * 3> bytes; // three bytes a sample
   for (int block = 0; record(block, samples); ++block) {
+    // Refused when the file would pass 4 GiB: the header keeps the length written so far.
+    if (!wav::write_header(format, frames + samples.size() / format.channels, header))
+      break;
     const auto size = audio::encode(format.encoding, samples, bytes, audio::clipping::hard);
     if (!size || std::fwrite(bytes.data(), 1, *size, file) != *size)
       return 1;
     frames += samples.size() / format.channels;
   }
 
-  // The header again, now that the length is known.
-  if (!wav::write_header(format, frames, header) || std::fseek(file, 0, SEEK_SET) != 0 ||
+  // The header again, now with the length.
+  if (std::fseek(file, 0, SEEK_SET) != 0 ||
       std::fwrite(header.data(), 1, *header_size, file) != *header_size)
     return 1;
   // guide: end

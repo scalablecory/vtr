@@ -1,21 +1,28 @@
-// Picks six chart colors of one lightness by hue alone, and fits them to an sRGB screen
-// two ways: each channel cut off, or the color dulled until it fits.
+// Picks six chart colors by hue alone, once at a strength that every hue has on an sRGB
+// screen and once as strong as each hue goes.
 #include <cstdio>
 #include <vtr/color/color.hpp>
 
 using namespace vtr::color;
 
+// Prints a color as hex, and the lightness and chroma that the hex has.
+void show(unsigned hex) {
+  const auto c = convert<oklch>(decode<b8g8r8x8, srgb>(hex));
+  std::printf("  #%06x   %.2f    %.2f", hex, double{c[0]}, double{c[1]});
+}
+
 int main() {
-  std::puts("wanted        cut off               dulled");
+  std::puts("hue  even     light  chroma  strong   light  chroma");
   for (float hue = 30; hue < 360; hue += 60) {
-    // guide: fit
-    const color<oklch> wanted{0.65f, 0.3f, hue}; // lightness, chroma, hue in degrees
-    const auto cut = clip(convert<srgb>(wanted));
-    const auto dulled = gamut_map<srgb>(wanted);
+    // guide: pick
+    const color<oklch> even{0.65f, 0.11f, hue}; // lightness, chroma, hue in degrees
+    const color<oklch> strong{0.65f, 0.30f, hue};
+    const unsigned even_hex = encode<b8g8r8x8>(gamut_map<srgb>(even));
+    const unsigned strong_hex = encode<b8g8r8x8>(gamut_map<srgb>(strong));
     // guide: end
-    const auto a = convert<oklch>(cut), b = convert<oklch>(dulled);
-    std::printf("0.65 hue %3.0f  #%06x %.2f hue %3.0f  #%06x %.2f hue %3.0f\n", double{hue},
-                encode<b8g8r8x8>(cut), double{a[0]}, double{a[2]}, encode<b8g8r8x8>(dulled),
-                double{b[0]}, double{b[2]});
+    std::printf("%3.0f", double{hue});
+    show(even_hex);
+    show(strong_hex);
+    std::puts(in_gamut(convert<srgb>(even)) ? "" : "  even does not fit");
   }
 }

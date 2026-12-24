@@ -11,8 +11,8 @@ vtr_example(NAME wav_record SOURCES examples/wav_record.cpp DEPS wav
 # The meter reads what the recorder wrote, in the directory both tests run in.
 vtr_example(NAME wav_meter SOURCES examples/wav_meter.cpp DEPS wav
   OUTPUT examples/wav_meter.out ARGS take.wav)
-vtr_example(NAME wav_refused SOURCES examples/wav_meter.cpp DEPS wav
-  OUTPUT examples/wav_refused.out DRIVER examples/wav_refused.py)
+vtr_example(NAME wav_odd_files SOURCES examples/wav_meter.cpp DEPS wav
+  OUTPUT examples/wav_odd_files.out DRIVER examples/wav_odd_files.py)
 if(TEST wav_meter_runs)
   set_tests_properties(wav_record_runs PROPERTIES FIXTURES_SETUP wav_take)
   set_tests_properties(wav_meter_runs PROPERTIES FIXTURES_REQUIRED wav_take)

@@ -67,6 +67,14 @@ class Program(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn('exit status 3', out)
 
+    def test_a_refusal_has_the_exit_status_it_says(self):
+        self.assertEqual(self.run_it('print("no"); raise SystemExit(3)', '--status', '3',
+                                     '--write')[0], 0)
+        self.assertEqual(self.run_it('print("no"); raise SystemExit(3)', '--status', '3')[0], 0)
+        status, out = self.run_it('print("no")', '--status', '3')
+        self.assertEqual(status, 1)
+        self.assertIn('exit status 0, not 3', out)
+
     def test_a_missing_or_empty_expected_output_is_refused(self):
         status, out = self.run_it('print("hello")')
         self.assertEqual(status, 2)
@@ -95,6 +103,12 @@ class Registration(unittest.TestCase):
     """cmake/vtr.cmake's vtr_example, read by tools/cmake_tests.py in a project of its own."""
 
     def commands(self, call, **variables):
+        """The command of the test a_runs that `call` registers."""
+        it, d = self.read(call, **variables)
+        return [w.replace(d + '/', '') for w in it.words['a_runs']]
+
+    def read(self, call, **variables):
+        """(the interpreter that ran `call` in a project, the project's directory)"""
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'CMakeLists.txt').write_text(
                 'project(x VERSION 0.1.0 LANGUAGES CXX)\ninclude(%s/cmake/vtr.cmake)\n%s\n'
@@ -104,7 +118,30 @@ class Registration(unittest.TestCase):
                 'CMAKE_BINARY_DIR': d + '/b', 'CMAKE_HOST_SYSTEM_NAME': 'Linux',
                 'CMAKE_SYSTEM_NAME': 'Linux', **variables}, d)
             it.run_file(d + '/CMakeLists.txt', new_scope=True)
-            return [w.replace(d + '/', '') for w in it.words['a_runs']]
+            return it, d
+
+    def test_a_status_reaches_the_comparison(self):
+        words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out STATUS 1)')
+        self.assertEqual(words[2:], ['--status', '1', 'a.out', '--', '$<TARGET_FILE:a>'])
+        with self.assertRaises(cmake_tests.Unsupported):
+            self.commands('vtr_example(NAME a SOURCES a.cpp STATUS 0)')
+
+    def test_a_boards_code_is_built_where_it_compiles_and_never_run(self):
+        call = 'vtr_example(NAME a SOURCES a.cpp BOARD arm)'
+        for variables, built in (({}, True),
+                                 ({'VTR_FREESTANDING': 'ON', 'CMAKE_SYSTEM_PROCESSOR': 'arm'},
+                                  True),
+                                 ({'VTR_FREESTANDING': 'ON', 'CMAKE_SYSTEM_PROCESSOR': 'x'},
+                                  False)):
+            with self.subTest(variables):
+                it, d = self.read(call, **variables)
+                self.assertEqual(it.targets.get('a'), 'OBJECT_LIBRARY' if built else None)
+                self.assertEqual(it.global_properties.get('VTR_BOARD_EXAMPLES'),
+                                 d + '/a.cpp' if built else None)
+                self.assertNotIn('a_runs', it.tests)
+        for extra in ('RUN', 'OUTPUT a.out', 'FOOTPRINT a'):
+            with self.assertRaises(cmake_tests.Unsupported):
+                self.read(call[:-1] + ' ' + extra + ')')
 
     def test_output_runs_the_comparison(self):
         words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out ARGS 1)')

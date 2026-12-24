@@ -221,6 +221,100 @@ class Blocks(Tree):
             ug.synced(self.d, GUIDE.replace('examples/first.cpp', 'examples/no.cpp'))
 
 
+    def test_a_picture_is_an_examples_output_and_says_what_it_shows(self):
+        self.write('examples/a.svg', '<svg/>')
+        self.assertEqual(self.problems(GUIDE + '\n![Two bars](examples/a.svg)\n'), [])
+        self.one('say in the brackets', GUIDE + '\n![ ](examples/a.svg)\n')
+        self.one('examples/b.svg does not exist', GUIDE + '\n![b](examples/b.svg)\n')
+        for path in ('a.svg', 'examples/../a.svg', 'examples/first.out',
+                     'https://x.org/examples/a.svg'):
+            with self.subTest(path):
+                self.one('is an example\'s output', GUIDE + '\n![b](%s "t")\n' % path)
+
+
+CMAKE = '''vtr_qemu_test(NAME boot_other IMAGE a EXPECT "other (line)")
+if(X)
+  vtr_qemu_test(NAME boot IMAGE a
+    EXPECT "hello \\\\(from\\\\) x" "bye" ARGS --m "a)b" TIMEOUT 60)
+endif()
+vtr_qemu_test(NAME boot_last IMAGE a EXPECT "last")
+'''
+SHORT = '''# x: catches what is thrown
+
+Reach for it when your program throws and has no operating system.
+
+## What you get
+
+A line in the link.
+
+## What then works
+
+<!-- expected: ../plat/CMakeLists.txt#boot -->
+```text
+hello (from) x
+bye
+```
+
+## Where it stands
+
+Grade: **shippable**.
+'''
+
+
+class Short(Tree):
+    def setUp(self):
+        super().setUp()
+        plat = self.d.parent / (self.d.name + '_plat')
+        plat.mkdir()
+        self.addCleanup(plat.rmdir)
+        self.cmake = plat / 'CMakeLists.txt'
+        self.cmake.write_text(CMAKE)
+        self.addCleanup(self.cmake.unlink)
+        self.guide = SHORT.replace('../plat', '../' + plat.name)
+
+    def test_the_short_form_has_its_three_sections_and_evidence(self):
+        self.assertTrue(ug.is_short(self.guide))
+        self.assertFalse(ug.is_short(GUIDE))
+        self.assertEqual(ug.shape_problems('x', self.guide), [])
+        for old, new, why in (('## What you get', '### x', 'the short form has'),
+                              ('## Where', '## More\n\n## Where', 'the short form has'),
+                              ('Reach for it when your program throws and has no operating '
+                               'system.', '', 'opening paragraph')):
+            with self.subTest(new):
+                got = ug.shape_problems('x', self.guide.replace(old, new))
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(why, got[0])
+        bare = self.guide.split('<!--')[0] + '## Where it stands\n\nGrade: **shippable**.\n'
+        self.assertIn('nothing that a test holds', ug.shape_problems('x', bare)[0])
+
+    def test_its_evidence_is_what_the_named_test_expects(self):
+        self.assertEqual(ug.block_problems(self.d, self.guide), [])
+        for old, new, why in (
+                ('bye', 'good bye', 'the test boot does not expect "good bye"'),
+                ('bye', 'last', 'does not expect "last"'),
+                ('bye', 'other (line)', 'does not expect "other'),
+                ('bye\n', 'IMAGE a\n', 'does not expect "IMAGE'),
+                ('hello (from) x\nbye\n', '', 'does not expect ""'),
+                ('#boot', '#boo', 'has no test named boo'),
+                ('#boot', '', 'names a CMake file and a test'),
+                ('CMakeLists.txt', 'README.md', 'names a CMake file and a test'),
+                ('CMakeLists.txt', 'x.cmake', 'does not exist')):
+            with self.subTest(new or old):
+                got = ug.block_problems(self.d, self.guide.replace(old, new))
+                self.assertEqual(len(got), 1, got)
+                self.assertIn(why, got[0])
+
+    def test_sync_leaves_it_alone(self):
+        self.assertEqual(ug.synced(self.d, self.guide), self.guide)
+
+    def test_it_needs_no_example_but_tests_those_it_has(self):
+        self.assertTrue(ug.example_problems(self.d, [], self.guide))
+        for f in (self.d / 'examples').iterdir():
+            f.unlink()
+        self.assertEqual(ug.example_problems(self.d, [], self.guide), [])
+        self.assertTrue(ug.example_problems(self.d, [], GUIDE))
+
+
 class Examples(Tree):
     def problems(self, tested, text=GUIDE):
         return ug.example_problems(self.d, tested, text)
@@ -265,10 +359,28 @@ class Examples(Tree):
                    'c': ['python3', '/r/other.py', '/r/a.out', '--', '$<TARGET_FILE:a>'],
                    'd': ['python3', runner]},
             wrapped={'a_runs': ['a'], 'b_runs': [], 'c': ['a'], 'd': []},
-            sources={'a': ['/r/a.cpp', '/r/a.hpp']})
+            sources={'a': ['/r/a.cpp', '/r/a.hpp']}, global_properties={})
+        runs = {'test': 'a_runs', 'expected': '/r/a.out',
+                'files': ['/r/a.cpp', '/r/a.hpp', '/r/drive.py']}
+        self.assertEqual(ug.tested_examples(it), [runs])
+        it.global_properties['VTR_BOARD_EXAMPLES'] = '/r/b.cpp;/r/c.cpp'
         self.assertEqual(ug.tested_examples(it), [
-            {'test': 'a_runs', 'expected': '/r/a.out',
-             'files': ['/r/a.cpp', '/r/a.hpp', '/r/drive.py']}])
+            {'test': None, 'expected': None, 'files': ['/r/b.cpp', '/r/c.cpp']}, runs])
+
+    def test_a_boards_code_is_held_by_its_build_alone(self):
+        self.write('examples/board.cpp', '')
+        tested = self.compared('first', 'task')
+        self.assertIn('examples/board.cpp: no test', self.problems(tested)[0])
+        board = {'test': None, 'expected': None, 'files': [str(self.d / 'examples/board.cpp')]}
+        self.assertEqual(self.problems(tested + [board]), [])
+        self.assertEqual(len(self.problems([board])), 1)
+
+    def test_a_picture_is_compared_as_any_output_is(self):
+        self.write('examples/task.svg', '<svg>a</svg>\n')
+        tested = self.compared('first', 'task')
+        self.assertEqual(self.problems(tested), ['examples/task.svg: no test compares it'])
+        tested.append({'test': 'p', 'expected': str(self.d / 'examples/task.svg'), 'files': []})
+        self.assertEqual(self.problems(tested), [])
 
 
 class Grades(Tree):
@@ -297,6 +409,20 @@ class Grades(Tree):
         self.assertEqual(len(self.problems('informed demo', 'shippable')), 2)
         clean = GUIDE.split('- `count')[0].replace('informed demo', 'shippable')
         self.assertEqual(ug.grade_problems(self.d, clean), [])
+
+    def test_a_gap_quotes_the_readme(self):
+        demo = GUIDE.split('- `count')[0]
+        guide = demo + '- "does no lookup\n  tables yet" breaks 4: slow.\n'
+        self.assertIn('README.md does not say this', ug.grade_problems(self.d, guide)[0])
+        self.write('README.md', '# x\nIt does no\nlookup tables yet.\n')
+        self.assertEqual(ug.grade_problems(self.d, guide), [])
+        self.assertEqual(ug.gaps(guide), [('does no lookup tables yet', 4)])
+        self.assertIn('points 1 to 5', ug.grade_problems(
+            self.d, guide.replace('breaks 4', 'breaks 7'))[0])
+        self.assertIn('shippable, and yet', ug.grade_problems(
+            self.d, guide.replace('informed demo', 'shippable'))[0])
+        self.assertIn('quote enough', ug.grade_problems(
+            self.d, demo + '- "lookup tables" breaks 4: slow.\n')[0])
 
     def test_a_demo_names_a_friction(self):
         got = ug.grade_problems(self.d, GUIDE.split('- `count')[0])

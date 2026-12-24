@@ -2,10 +2,10 @@
 """Runs an example and compares what it prints with a file: the test `vtr_example(... OUTPUT
 examples/first.out)` registers (cmake/vtr.cmake).
 
-    run_example.py EXPECTED -- COMMAND [ARG...]            the test
-    run_example.py --write EXPECTED -- COMMAND [ARG...]    writes EXPECTED from a run
+    run_example.py [--status N] EXPECTED -- COMMAND [ARG...]            the test
+    run_example.py [--status N] --write EXPECTED -- COMMAND [ARG...]    writes EXPECTED
 
-Standard output must equal EXPECTED line for line and the exit status must be 0. In
+Standard output must equal EXPECTED line for line and the exit status must be 0, or N. In
 EXPECTED, `...` stands for any text within its line (a time, an address), and a line that is
 only `...` for any lines, none included. Standard error passes through, uncompared.
 
@@ -77,6 +77,8 @@ def main(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split('\n\n', 1)[1])
     ap.add_argument('--write', action='store_true', help='write EXPECTED from this run')
+    ap.add_argument('--status', type=int, default=0, metavar='N',
+                    help='the exit status it must have (0)')
     ap.add_argument('expected', metavar='EXPECTED')
     ap.add_argument('command', nargs='+', metavar='COMMAND')
     a = ap.parse_args(argv)
@@ -92,9 +94,9 @@ def main(argv=None):
         return 2
     p = subprocess.run(a.command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     printed = p.stdout.decode('utf-8', 'replace')
-    if p.returncode != 0:
+    if p.returncode != a.status:
         print(printed, end='')
-        print('run_example: exit status %d' % p.returncode)
+        print('run_example: exit status %d, not %d' % (p.returncode, a.status))
         return 1
     if a.write:
         with open(a.expected, 'w', encoding='utf-8') as f:

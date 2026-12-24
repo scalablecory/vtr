@@ -11,7 +11,9 @@ the program, not by whether the steps say `ok`.
 
 Read first: `plan/phase-12l-usage.md` ("What each component gets", "The rubric"),
 `.claude/skills/new-library/usage-template.md`, `.claude/rules/readme.md`, and one
-finished guide of the same kind (`libraries/USAGE.md` lists them).
+finished guide of the same kind (`libraries/USAGE.md` lists them). Take its shape, not its
+sentences: the voice is yours. A component in the phase's "Short form" list takes the
+template's short form.
 `tools/usage/usage.py status NAME` says what is left, with reasons, at any point.
 
 ## 1. Find the tasks
@@ -25,8 +27,8 @@ uses this for, from evidence, before you write any code:
 - the first page of the documentation of two or three comparable libraries: which tasks
   do they lead with? Take the tasks, never the text or code.
 
-Choose the first program and two to five tasks. Prefer the one that a real caller has
-over the one that shows a feature.
+Choose the first program and one to three tasks, more only for a large component. Prefer
+the one that a real caller has over the one that shows a feature.
 
 ## 2. Write the examples, then the guide
 
@@ -40,6 +42,11 @@ over the one that shows a feature.
   one left.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
+- Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
+  corrected was a claim true of the example and false of a reader's program. For each
+  sentence that says what the library does, name the header line or the test; for each
+  loop, the fault that would keep it going; for each number, what prints it. Try the
+  inputs beside the ones shown (every hue, a dark background, a file cut short).
 
 ## 3. Grade it
 
@@ -55,7 +62,15 @@ A friction is the example's line and the point it breaks, never an opinion alone
 ```
 
 - Give each friction its own item, in the guide's "Where it stands".
-- Something missing altogether (point 4) is shown by the line that stands in for it.
+- Something missing altogether (point 4) is shown by the line that stands in for it. When
+  no line does, quote the README's words for it (at least three):
+  `- "wants lookup tables for 8- and 10-bit inputs" breaks 4: ...`. The README has to say
+  it first.
+- For a coroutine, protocol or allocator library, answer the owner's three questions (the
+  rubric, "Cost counts"); a bad answer is a friction or a gap.
+- A friction that several components share (errors without text, models under `tests/`) is
+  one "Shared" item of 12m, which links each of their guides and holds the line; the
+  component's item points to it.
 - Fix no API here, public header, source or test of the library. A defect found is an open
   item in the component's phase.
 
@@ -68,6 +83,8 @@ component of either grade that has a `config-valid` or `test-files` entry in
       most, in a sentence>.
       Target example: examples/<name>_target.cpp (new): <what it does that today's cannot>.
       - `<friction code, as in the guide>` breaks <point>: wanted `<line>`.
+      - "<gap, as in the guide>" breaks <point>: wanted <what>.
+      - Holds <each point that nothing above breaks>: <why, in a line>.
       - Held by the release check: `<item in ratchet.json>`.
 ```
 
@@ -85,6 +102,8 @@ does not exist yet.
   add one.
 - Link the guide in the opening: `[USAGE.md](USAGE.md) shows it in use.`
 - Verification is at most fifteen lines; the rest goes to `tests/README.md`.
+- End the `Untrusted input:` and `Footprint gate:` lines with a full stop: `rewrap.py`
+  joins lines without one into a paragraph, and the check reads one line.
 - Add a line to the CHANGELOG for the guide and the examples.
 
 ## 5. The newcomer check
@@ -117,6 +136,9 @@ intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's wor
 second reader for every shippable grade and a sample of the others,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
+
+A batch that holds the first guide of a new kind, or the first one graded shippable, stops
+after that guide until its two reviews are in (the phase file, "More pilots").
 
 ## When the library changes later
 

@@ -1,4 +1,4 @@
-// Tells what a WAV file holds, how long it plays and how loud it gets, in 8 KiB of memory
+// Tells what a WAV file holds, how long it plays and how loud it gets, in buffers of 20 KiB
 // however long the file is.
 #include <algorithm>
 #include <array>
@@ -68,6 +68,9 @@ int main(int argc, char** argv) {
     left -= got;
   }
   // guide: end
-  std::printf("peak %.1f dB\n", 20 * std::log10(double{peak}));
+  if (peak > 0)
+    std::printf("peak %.1f dB\n", 20 * std::log10(double{peak}));
+  else
+    std::puts("silence");
   std::fclose(file);
 }

@@ -1,5 +1,8 @@
 healthy:     a temperature
 unplugged:   nothing at this address: check the wiring and the address pin
 other part:  another part answers at this address
-stuck:       the sensor answers but never finishes a conversion
+stuck:       the sensor answers but does not get ready
+nonsense:    a temperature that no TMP117 measures: check the wiring
+bad setting: the program asked for a setting that the part does not have
 bus glitch:  the bus failed: try again
+no probe():  the sensor did not keep the settings: configure it again

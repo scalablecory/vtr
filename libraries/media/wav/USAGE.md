@@ -1,6 +1,6 @@
 # wav: sound files, written and read
 
-You have a sound in memory and want a file that any player opens. Or you have a file and
+You have a sound in memory and want a file that a player opens. Or you have a file and
 want its samples, without trusting that it is well formed or that it fits in memory. This
 library writes and checks the WAV container; opening the file and moving its bytes is
 your program's part, so it also runs where there are no files.
@@ -68,7 +68,8 @@ A recording is written while it happens, and a WAV header states the length. So 
 header twice: once to hold its place, and again at the end.
 
 This one is stereo at 24 bits, which takes two more words in `description`; samples then
-go left, right, left, right. `record` fills a block of 1024 and says when to stop.
+go left, right, left, right. `record` fills a block of 1024 and says when to stop. `audio`
+and `wav` are short for `vtr::audio_sample` and `vtr::wav`.
 
 <!-- example: examples/wav_record.cpp#record -->
 ```cpp
@@ -83,14 +84,17 @@ std::uint64_t frames = 0;
 std::array<float, 1024> samples;
 std::array<std::byte, samples.size() * 3> bytes; // three bytes a sample
 for (int block = 0; record(block, samples); ++block) {
+  // Refused when the file would pass 4 GiB: the header keeps the length written so far.
+  if (!wav::write_header(format, frames + samples.size() / format.channels, header))
+    break;
   const auto size = audio::encode(format.encoding, samples, bytes, audio::clipping::hard);
   if (!size || std::fwrite(bytes.data(), 1, *size, file) != *size)
     return 1;
   frames += samples.size() / format.channels;
 }
 
-// The header again, now that the length is known.
-if (!wav::write_header(format, frames, header) || std::fseek(file, 0, SEEK_SET) != 0 ||
+// The header again, now with the length.
+if (std::fseek(file, 0, SEEK_SET) != 0 ||
     std::fwrite(header.data(), 1, *header_size, file) != *header_size)
   return 1;
 ```
@@ -101,20 +105,20 @@ take.wav: 0.96 seconds, stereo, 24 bits
 ```
 
 `clipping::hard` limits a sample beyond 1 to 1; without it, `encode` refuses the block.
-Neither happens to `float32` and `float64`, which keep a louder sample as it is. When the
-sound's bytes come to an odd number (8-bit, or 24-bit mono), add one zero byte at the end.
-A file can hold 4 GiB, two hours of this format; `write_header` refuses more.
+`float32` and `float64` do neither, and keep a louder sample as it is. When the sound's
+bytes come to an odd number (8-bit, or 24-bit mono), add one zero byte at the end.
+
+Until the last step the header says that the file holds no sound, and that is what a crash
+leaves behind: the samples are there, and players will not find them.
 
 ## Read a file you have
 
-A meter: what the file holds, how long it plays, how loud it gets. It uses the same few
-kilobytes for a jingle and for a concert.
+A meter: what the file holds, how long it plays, how loud it gets. Its buffers are 20 KiB
+for a jingle and for a concert.
 
-First the header. `window()` says how many bytes the reader wants next, never more than
-4096, and `feed` takes them, until `ready()`; the file then stands at the first sample.
-`audio` and `wav` are short for
-`vtr::audio_sample` and `vtr::wav`, whose headers the first program includes. Anything
-else in front of the sound, such as a title or a cover picture, is skipped on the way.
+First the header. `window()` says how many bytes the reader wants next, at most 4096, and
+`feed` takes them, until `ready()`; the file then stands at the first sample. What else is
+in front of the sound, such as a title or a cover picture, is skipped on the way.
 
 <!-- example: examples/wav_meter.cpp#header -->
 ```cpp
@@ -131,9 +135,9 @@ while (!reader.ready()) {
 const wav::description format = reader.info();
 ```
 
-Then the sound: exactly `data_bytes()` of it, which is always whole frames of
-`format.frame_bytes()` each. Read it in blocks that end between
-two samples; `decode` gives `float` whatever the file holds.
+Then the sound: exactly `data_bytes()` of it, which is whole frames of
+`format.frame_bytes()` each. Read it in blocks that end between two samples; `decode`
+gives `float` from each of the six encodings.
 
 <!-- example: examples/wav_meter.cpp#samples -->
 ```cpp
@@ -162,13 +166,10 @@ Run on the recording from above:
 peak -6.0 dB
 ```
 
-It reads PCM of 8, 16, 24 and 32 bits, and floating point. To check what follows the
-sound as well, call `resume_after_data()` and feed the rest until `complete()`.
-
 ## When it goes wrong
 
-Any file may arrive, so every length in it is checked before it is used. A refusal is a
-`wav::error`; most programs care about three of them.
+A file comes from anywhere, so the reader checks each length in it before use. A refusal
+is a `wav::error`; most programs care about three of them.
 
 <!-- example: examples/wav_meter.cpp#why -->
 ```cpp
@@ -186,12 +187,15 @@ const char* why(wav::error e) {
 }
 ```
 
-The meter on an MP3 with the wrong name, and on a file cut off in its header:
+The meter on five odd files, with its exit status:
 
-<!-- output: examples/wav_refused.out -->
+<!-- output: examples/wav_odd_files.out -->
 ```text
-cannot read it: not a WAV file   (exit status 1)
-cannot read it: the file ends too early   (exit status 1)
+an MP3, misnamed: 1  cannot read it: not a WAV file
+compressed:       1  cannot read it: a WAV this program cannot play (compressed, perhaps)
+header cut off:   1  cannot read it: the file ends too early
+sound cut off:    1  cannot read it: the sound is cut short or damaged
+nothing in it:    0  silence
 ```
 
 `encode` and `decode` have errors of their own (`vtr::audio_sample::error`): a sample that
@@ -200,28 +204,34 @@ is not a number, or one beyond 1 that you did not ask to have clipped.
 ## Testing your program
 
 The library never opens a file, so a test needs none: write a header and samples into a
-`std::vector`, as the first program does, and feed the reader from there. Feed it one byte
-at a time as well, if your source delivers pieces: the reader accepts any split.
+`std::vector`, as the first program does, and feed the reader from there. If your source
+delivers pieces, feed it one byte at a time as well: the reader accepts any split.
 
 ## Where it stands
 
 Grade: **informed demo**.
 
-What it writes, other programs open, and what it reads, it has checked. Every program
-around it is longer than it should be: a user thinks of a sound and a file, and the
+It writes the forms that the standard asks for, and refuses damaged files. The programs
+around it are longer than they should be: a user thinks of a sound and a file, and the
 library offers a header and bytes.
 
 - `vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header))`
   breaks 1: a second library and an offset, to put samples after the header. Wanted:
   `wav::write(file, format, sound)`.
+- `std::array<std::byte, 80> header; // the longest there is` breaks 1: a number that the
+  library knows. Wanted: no header in the program.
 - `const auto used = reader.feed(std::span(bytes).first(got));` breaks 1: the loop around
-  this line is the same in every program that reads a file. Wanted:
+  this line is the same in each program that reads a file. Wanted:
   `wav::reader reader(source);`.
 - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: rounding that
   exists only so that a block never ends inside a sample. Wanted:
   `for (auto block : reader.samples())`.
-- `return "a damaged WAV file";` breaks 2: ten kinds of refusal and no text for any.
+- `return "a damaged WAV file";` breaks 2: eight kinds of refusal and no text for any.
   Wanted: `describe(used.error())`.
-- `wav::write_header(format, frames, header)` breaks 4: a recorder rewrites the header by
-  hand, and must know to. Wanted: a writer that does it in `finish()`.
+- `wav::write_header(format, frames + samples.size() / format.channels, header)` breaks 4:
+  a recorder keeps the header right by hand. Wanted: a writer that does it in `finish()`.
+- "An odd payload needs a pad byte" breaks 4: one more thing that a writer would do, and a
+  program forgets until its first 8-bit file.
+- "a length of 0xFFFFFFFF, which programs that write to a pipe leave" breaks 4: the reader
+  refuses such a file though its sound is whole. Wanted: read to the end of the file.
 - Held by the release check: `tests/test.cpp`.

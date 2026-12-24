@@ -2,8 +2,9 @@
 
 A TMP117 reads a temperature in steps of 0.008 degrees, and a DAC8830 holds a voltage in
 one of 65536 steps. Each hangs on a few wires and a data sheet. This library has read the
-data sheets: you write `measure()` and `write(code)`, and you can write and test the whole
-program before the board exists.
+data sheets: you write `measure()` and `write(code)`, and try the whole program on models
+of the chips before the board exists. (The models come with this repository's tests, so
+for now that program has to live here too: [Where it stands](#where-it-stands).)
 
 ## A first program
 
@@ -27,9 +28,11 @@ void show_temperature(auto& bus, auto& delay) {
   }
   if (const auto reading = sensor.measure())
     std::printf("%.2f C\n", reading->celsius());
+  else
+    std::puts("the TMP117 gives no reading");
 }
 
-// The bench: a room, a finger on the sensor, a loose wire.
+// The bench: a room, a finger on the sensor, a broken sensor, a loose wire.
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
@@ -41,6 +44,8 @@ int main() {
   show_temperature(bus, clock);
   part.celsius = 31.25;
   show_temperature(bus, clock);
+  part.never_converts = true;
+  show_temperature(bus, clock);
   part.nak = true;
   show_temperature(bus, clock);
 }
@@ -50,52 +55,118 @@ int main() {
 ```text
 21.50 C
 31.25 C
+the TMP117 gives no reading
 no TMP117 answers
 ```
 
-A room, a finger on the sensor, a loose wire. The driver believes it is talking to a real
-part: it checks the identity, waits for the start-up, starts a conversion and polls for
-the result, and the model takes as long over each as the data sheet says.
+The driver believes that it is talking to a real part: it checks the identity, waits for
+the start-up, starts a conversion and polls for the result, and the model takes as long
+over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_bus`.
 
-On a board, only the bench goes. `bus` becomes a `serial_bus::i2c_device` on that board's
-I2C controller, as the bench has it on the simulated one, and `delay` anything with
-`wait_us(n)`. `hal/rp2350` has both for the RP2350; for another chip, a controller is a
-class with one function, `write_read(address, write, read)`. Link `vtr::ti`.
+## Put it on a board
+
+Only the bench changes. Here is one for an RP2350, the chip of a Raspberry Pi Pico 2. The
+first half starts the clocks and the blocks it needs; then come a delay, the pins and the
+I2C controller; the last lines are the bench's.
+
+<!-- example: examples/ti_board.cpp#board -->
+```cpp
+namespace rp = vtr::rp2350;
+using registers = vtr::regs::mmio_bus<>;
+
+constexpr std::uint32_t clock_hz = 150'000'000;
+
+// The delay a driver asks for: a timer that counts the 150 MHz clock.
+struct timer_delay {
+  rp::timer<registers>* timer;
+  void wait_us(std::uint32_t us) noexcept {
+    const auto end = timer->count() + std::uint64_t{us} * (clock_hz / 1'000'000);
+    while (timer->count() < end) {
+    }
+  }
+};
+
+// The temperature, from a TMP117 at address 0x48 with SDA on GPIO 2 and SCL on GPIO 3.
+std::optional<double> board_celsius() {
+  const registers resets(rp::base::resets);
+  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
+                                registers(rp::base::pll_sys), registers(rp::base::pll_usb),
+                                resets});
+  if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
+      !rp::resets<registers>(resets).release(
+          rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |
+          rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
+    return std::nullopt;
+
+  rp::timer<registers> timer(registers(rp::base::timer0));
+  timer.set_source(rp::timer<registers>::source::clk_sys);
+  timer_delay delay{&timer};
+
+  rp::gpio<registers> pins(
+      {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
+  rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
+                            rp::gpio_i2c_lines(pins, 2, 3), delay, clock_hz, 400'000);
+  if (!controller.open())
+    return std::nullopt;
+
+  vtr::serial_bus::i2c_device bus(controller, 0x48);
+  vtr::ti::tmp117::sensor sensor(bus, delay); // from here on, as on the bench
+  if (!sensor.probe())
+    return std::nullopt;
+  const auto reading = sensor.measure();
+  return reading ? std::optional(reading->celsius()) : std::nullopt;
+}
+```
+
+The build compiles this for the chip. It has not run on one yet. For a chip that
+`hal/` does not know, `controller` is a class with
+`write_read(address, write, read) noexcept`, and `delay` one with `wait_us(n) noexcept`.
 
 ## Read it without stopping the program
 
 `measure()` waits, 124 ms at the usual eight averages. A program with other things to do
-starts the conversion and looks in on it.
+starts the conversion and looks in on it, for as long as it cares to.
 
 <!-- example: examples/ti_loop.cpp#loop -->
 ```cpp
-if (!sensor.probe() ||
-    !sensor.configure(
-        {.conversion_mode = tmp117::mode::shutdown, .average = tmp117::averaging::x32}) ||
-    !sensor.start_one_shot())
-  return 1;
-for (int turn = 1;; ++turn) {
-  clock.advance(1000); // the rest of the program: a millisecond of it each turn
-  const auto ready = sensor.data_ready();
-  if (!ready)
-    return 1; // the bus failed
-  if (*ready) {
-    if (const auto reading = sensor.read())
-      std::printf("%.3f C, after %d turns of the loop\n", reading->celsius(), turn);
-    break;
+// The program's loop, a millisecond of other work a turn; `work` is that work.
+void read_meanwhile(auto& sensor, auto work) {
+  if (!sensor.probe() ||
+      !sensor.configure(
+          {.conversion_mode = tmp117::mode::shutdown, .average = tmp117::averaging::x32}) ||
+      !sensor.start_one_shot()) {
+    std::puts("the sensor does not start");
+    return;
   }
+  for (int turn = 1; turn <= 1000; ++turn) { // a second, twice what the conversion takes
+    work(turn);
+    const auto ready = sensor.data_ready();
+    if (ready && !*ready)
+      continue;
+    if (const auto reading = ready ? sensor.read() : std::unexpected(ready.error()))
+      std::printf("%.3f C, after %d turns of the loop\n", reading->celsius(), turn);
+    else
+      std::printf("reading failed in turn %d\n", turn);
+    return;
+  }
+  std::puts("no reading within a second");
 }
 ```
+
+Run on a healthy sensor, on one whose wire comes off, on one that never finishes, and with
+the wire still off:
 
 <!-- output: examples/ti_loop.out -->
 ```text
 -4.125 C, after 496 turns of the loop
+reading failed in turn 100
+no reading within a second
+the sensor does not start
 ```
 
 Averaging 32 conversions takes half a second and quiets the last digit, and the loop
-turned 496 times meanwhile. `tmp117` is short for `vtr::ti::tmp117`; `sensor`, `bus` and
-`clock` are made as in the first program.
-For a reading every second without asking, configure `mode::continuous`.
+turned 496 times meanwhile. `tmp117` is short for `vtr::ti::tmp117`. For a reading every
+second without asking, configure `mode::continuous`.
 
 ## Set a voltage
 
@@ -138,8 +209,9 @@ write succeeds.
 
 ## When it goes wrong
 
-Every call returns the reading or a `serial_bus::device_error`, and every wait ends: a
-dead sensor costs a bounded time, never a hung program.
+A call returns its result or a `serial_bus::device_error`. The driver's own waits all end:
+a sensor that never finishes costs `measure()` 142 ms at eight averages. A loop of
+yours needs a bound of its own, like the 1000 turns above.
 
 <!-- example: examples/ti_faults.cpp#why -->
 ```cpp
@@ -150,7 +222,13 @@ const char* why(device_error e) {
   case device_error::wrong_id:
     return "another part answers at this address";
   case device_error::not_ready:
-    return "the sensor answers but never finishes a conversion";
+    return "the sensor answers but does not get ready";
+  case device_error::bad_value:
+    return "a temperature that no TMP117 measures: check the wiring";
+  case device_error::verify_failed:
+    return "the sensor did not keep the settings: configure it again";
+  case device_error::out_of_range:
+    return "the program asked for a setting that the part does not have";
   default:
     return "the bus failed: try again";
   }
@@ -181,6 +259,12 @@ part.never_converts = true;
 report("stuck:", bus, clock);
 part.never_converts = false;
 
+part.celsius = 200;
+report("nonsense:", bus, clock);
+part.celsius = 25;
+
+report("bad setting:", bus, clock, {.cycle = 8});
+
 controller.inject(
     {.transaction = controller.transactions(), .error = vtr::serial_bus::bus_error::arbitration});
 report("bus glitch:", bus, clock);
@@ -191,8 +275,11 @@ report("bus glitch:", bus, clock);
 healthy:     a temperature
 unplugged:   nothing at this address: check the wiring and the address pin
 other part:  another part answers at this address
-stuck:       the sensor answers but never finishes a conversion
+stuck:       the sensor answers but does not get ready
+nonsense:    a temperature that no TMP117 measures: check the wiring
+bad setting: the program asked for a setting that the part does not have
 bus glitch:  the bus failed: try again
+no probe():  the sensor did not keep the settings: configure it again
 ```
 
 `i2c_controller<3>` takes three parts, each at its address, all on one clock. For the DAC
@@ -200,7 +287,7 @@ the bench is `serial_bus::sim::spi_controller` with a `vtr::ti::model::dac8830_m
 `tests/dac8830_model.hpp`, whose `volts(reference)` is what a meter on the pin would show.
 
 Time is simulated as well. A half-second conversion takes no time to test, and
-`clock.now_us()` says how long your program really waited.
+`clock.now_us()` says how long your program would have waited.
 
 What the model shows is that your program is right about the data sheet. It says nothing
 about pull-up resistors, noise or a sensor warmed by its neighbour.
