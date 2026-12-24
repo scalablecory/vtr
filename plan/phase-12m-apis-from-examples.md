@@ -1031,25 +1031,25 @@ Each batch of 12l appends its components' items under its own heading below.
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
-      of chance are nobody's choice. Target example: examples/crypto_target.cpp (new):
-      today's backup and webhook, each a call.
-      - `if (!chance.fill(nonce)) // a new one for each box: never the same twice with one key`
-        breaks 5: wanted `crypto::box(key).lock(name, content)`. First, because the mistake
-        it prevents gives away the key.
-      - `return crypto::equal(right, *sent); // not ==, see below` breaks 5: wanted
-        `hmac<sha256>::verify(secret, body, signature)`.
+      of chance are nobody's choice. The target is met: examples/crypto_backup.cpp and
+      examples/crypto_webhook.cpp are the programs that it asked for.
+      - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
+            draws it (0242 item 2), and a key cannot be empty (item 1).
+      - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
+            `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
       - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
         the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
         missing end; a construction of its own, so with a decision record.
-      - `digits += std::format("{:02x}", std::to_integer<int>(b));` breaks 1: wanted
-        `crypto::hex(hash.finish())` and its opposite.
-      - `byte_view bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
-        breaks 1: wanted functions that take text as it is.
-      - `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` breaks 3:
-        wanted `generate` from the system's source, and `seed()`.
-      - `using system_entropy = vtr::random::getrandom_source;` breaks 3: wanted one name
-        for the source of the system that the program is built for, in `random`.
+      - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
+            `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
+      - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it
+            is (0242 item 5).
+      - [x] `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` broke 3:
+            `ed25519::key::generate(chance)` and `view()`, of which a signer is made (0242
+            item 1).
+      - [x] `using system_entropy = vtr::random::getrandom_source;` broke 3:
+            `random::system_source`, by `vtr::random-system` (0242 item 8).
       - "Not independently reviewed" breaks 4: wanted a review by people outside the
         project. It is not work for a session: the owner decides when to ask for one.
       - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.

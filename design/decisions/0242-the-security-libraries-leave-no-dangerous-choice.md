@@ -21,10 +21,10 @@ of the guides found four defects:
   signature in the place of an error gets a certificate that nobody can verify.
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
-owner has not asked for them. The target programs are written out in full, before the
-library: `crypto_target.cpp`, `crypto_update_target.cpp`, `x509_target.cpp`,
+owner has not asked for them. The target programs were written out in full, before the
+library. Those of `crypto` are its examples now. `x509_target.cpp`,
 `x509_crypto_target.cpp`, `x509_crypto_server_target.cpp` and
-`x509_crypto_device_target.cpp`, in the components' `examples/`.
+`x509_crypto_device_target.cpp` are in the components' `examples/`.
 
 Bounds: the calls of `tls`, `quic` and `web` stay as they are. `hello_web` grows only by
 what items 3 and 12 cost, whose defects lose content or make a useless certificate. The
@@ -243,6 +243,13 @@ the Retry tag have buffers of their own.
 Item 12 costs `hello_web` 19 bytes on kvm-x86_64 and 12 on qemu-aarch64, all in
 `wrap_certificate`. Its host panicked already when it could not sign.
 
-Still to come here: `hello_web` for item 5, a TLS client for items 9 and 13, and
-the constant-time check for the box, `hmac::verify`, the keys and hexadecimal. That
+Items 1, 2, 4, 5 and 6 cost a program that does not use them nothing: `hello_web`'s symbols
+change by +2 bytes on kvm-x86_64 and by -32 on qemu-aarch64 (against ada343c9d), from
+signing with the DRBG, which shares its code with signing from a source. `crypto_ct_test`
+finds no branch and no index that depends on a secret in the box, `hmac::verify`, the keys
+and hexadecimal, at the preset's level, `-O2`, `-O3`, `-Os` and with 32-bit limbs, with GCC
+14 and Clang 20. A comparison that stops early and a digit that decides a branch, put in
+for the test, are both found.
+
+Still to come here: a TLS client for items 9 and 13. That
 `hello_web` links no path validation is from `nm` on an image of kvm-x86_64 (2026-12-24).
