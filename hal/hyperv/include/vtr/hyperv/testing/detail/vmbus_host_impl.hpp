@@ -153,6 +153,8 @@ inline void vmbus_host::let_go(host_channel& channel) {
     if (each.second.relid != channel.relid || !each.second.complete())
       return false; // the rest of one the guest is still naming the pages of may come
     dropped_gpadls_.insert(each.first);
+    if (each.second.torn_down)
+      give_back(each.second.loan);
     return true;
   });
 }
@@ -240,8 +242,10 @@ inline void vmbus_host::contact(std::uint32_t connection, std::span<const std::b
     reply.push_back(0); // features
   if (supported && contact_state == 0)
     version = proposed;
-  answer(channel_message_type::initiate_contact,
-         [this, reply] { say(std::as_bytes(std::span(reply))); });
+  answer(channel_message_type::initiate_contact, [this, reply, loans = loans_] {
+    give_back_to(loans);
+    say(std::as_bytes(std::span(reply)));
+  });
 }
 
 inline void vmbus_host::forget() {
@@ -269,7 +273,10 @@ inline void vmbus_host::take(channel_message_type kind, std::span<const std::byt
     break;
   case channel_message_type::unload:
     forget();
-    answer(kind, [this] { say_numbers(channel_message_type::unload_response, {}); });
+    answer(kind, [this, loans = loans_] {
+      give_back_to(loans);
+      say_numbers(channel_message_type::unload_response, {});
+    });
     break;
   case channel_message_type::gpadl_header:
     gpadl_header(payload);
@@ -306,29 +313,40 @@ inline void vmbus_host::take(channel_message_type kind, std::span<const std::byt
   }
 }
 
+inline void vmbus_host::lend(host_gpadl& gpadl, std::byte* page) {
+  const auto [had, fresh] = lent_.try_emplace(page, lent_page{gpadl.id, gpadl.loan});
+  if (!fresh && had->second.loan != gpadl.loan && !std::exchange(gpadl.lent_twice, true))
+    violations.emplace_back("lent memory the host has");
+}
+
 inline void vmbus_host::add_pages(host_gpadl& gpadl, std::span<const std::byte> numbers) {
   for (std::size_t at = 0; at + 8 <= numbers.size() && !gpadl.complete(); at += 8) {
     std::uint64_t number = 0;
     std::memcpy(&number, numbers.data() + at, 8);
-    gpadl.pages.push_back(reinterpret_cast<std::byte*>(number * 4096));
+    auto* const page = reinterpret_cast<std::byte*>(number * 4096);
+    lend(gpadl, page);
+    gpadl.pages.push_back(page);
   }
   if (!gpadl.complete())
     return;
   const std::uint32_t relid = gpadl.relid, id = gpadl.id;
+  const std::uint64_t loan = gpadl.loan;
   const bool refused = refuse_gpadls > 0;
   if (refused) {
     --refuse_gpadls;
     gpadls_.erase(id);
   }
-  answer(channel_message_type::gpadl_header, [this, relid, id, refused] {
+  answer(channel_message_type::gpadl_header, [this, relid, id, loan, refused] {
     if (silent(relid))
       return;
+    if (refused)
+      give_back(loan);
     say_numbers(channel_message_type::gpadl_created, {relid, id, refused ? 0xc0000001 : 0});
   });
 }
 
 inline void vmbus_host::gpadl_header(std::span<const std::byte> payload) {
-  host_gpadl gpadl{.relid = word(payload, 8), .id = word(payload, 12)};
+  host_gpadl gpadl{.relid = word(payload, 8), .id = word(payload, 12), .loan = ++loans_};
   const host_channel* const channel = known(gpadl.relid, "a GPADL");
   if (channel == nullptr)
     return;
@@ -371,12 +389,20 @@ inline void vmbus_host::teardown(std::uint32_t relid, std::uint32_t id) {
     violations.emplace_back("a teardown of an open channel's rings");
   // The host uses the memory up to the moment it answers, and of a withdrawn channel until its
   // device lets go, which the answer does not wait for.
-  answer(channel_message_type::gpadl_teardown, [this, relid, id] {
+  std::uint64_t loan = 0; // the id's last
+  for (const auto& [page, lent] : lent_)
+    if (lent.gpadl == id)
+      loan = std::max(loan, lent.loan);
+  answer(channel_message_type::gpadl_teardown, [this, relid, id, loan] {
     if (silent(relid))
       return;
     const auto withdrawn = channels_.find(relid);
     const bool writing =
         withdrawn != channels_.end() && withdrawn->second.revoked && !withdrawn->second.gone;
+    if (const auto used = gpadls_.find(id); writing && used != gpadls_.end())
+      used->second.torn_down = true;
+    else
+      give_back(loan);
     if (!writing && gpadls_.erase(id) != 0)
       for (auto& [other, each] : channels_)
         if (other == relid && each.gpadl == id)

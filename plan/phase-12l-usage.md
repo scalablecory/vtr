@@ -691,9 +691,10 @@ parts of the same area, each closed as a batch.
         ran the examples on other input and found that the guard switched off a healthy
         disk after 30 s, that a buffer read into twice shows the old block, and that the
         image left its card running. All three are put right, and tried.
-    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
-          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
-          README; wanted: `probe` starts from nothing, with a test of two functions.
+    - [x] Found: `pci_transport::probe` on an object that has probed another device was true
+          and kept the first one's registers. `probe` starts from nothing, and panics while a
+          queue is set up; `init` on a running driver shuts it down first. The siblings in
+          `hal/` that do the like are in 13f ("Drivers called a second time").
   - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
         not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
         calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
@@ -718,9 +719,9 @@ parts of the same area, each closed as a batch.
     - [ ] The guide's image has not booted on a real Hyper-V, nor has a VHDX file that
           `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that starts
           with `switched` at location 1, and without one.
-    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
-          still holds from an earlier device. Wanted: a line in `host.violations`, with a
-          test.
+    - [x] Found: the simulated host did not notice when a guest lends it memory that it
+          still holds from an earlier device. It does (`hyperv_vmbus_host_test`), and the
+          drivers' tests found nothing with it.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,

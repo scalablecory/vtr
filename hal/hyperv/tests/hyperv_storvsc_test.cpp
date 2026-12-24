@@ -161,6 +161,18 @@ TEST_CASE("a controller in use is not started again") {
   CHECK_EQ(f.start(), said(error::channel_in_use));
   CHECK(f.controller->running());
 }
+TEST_CASE("a start refused while another opens the channel leaves that one its configuration") {
+  fixture f;
+  f.port.mute = {10}; // so the start ends at its own bound
+  std::string first, second;
+  f.begin_start(first, vtr::time::seconds(3));
+  f.begin_start(second, vtr::time::seconds(1));
+  CHECK_EQ(second, said(error::channel_in_use));
+  f.pass(vtr::time::milliseconds(2'900));
+  CHECK_EQ(first, std::string());
+  f.pass(vtr::time::milliseconds(200));
+  CHECK_EQ(first, said(error::host_timeout));
+}
 TEST_CASE("a stop lets what is in flight end first") {
   fixture f;
   CHECK_EQ(f.ready(), ok);

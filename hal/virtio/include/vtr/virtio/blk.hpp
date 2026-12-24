@@ -169,7 +169,8 @@ public:
   ~blk_device() { shutdown(); }
 
   // Initializes the device (VIRTIO 1.2 3.1.1, 5.2.5). `mem`: DMA memory of at least
-  // memory_needed(cfg.queue_size) bytes, 64-byte aligned.
+  // memory_needed(cfg.queue_size) bytes, 64-byte aligned. A device that an earlier init
+  // started is shut down first, as shutdown() does it.
   std::expected<void, blk_init_error> init(T& t, Dma& dma, std::span<std::byte> mem,
                                            const blk_config& cfg) noexcept;
 

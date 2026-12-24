@@ -17,13 +17,13 @@
   had to guess names. The newcomers of `uefi` and `hyperv` had to guess others: for each
   thing that a guide hands to its reader, the page needs the names of what is in it.
 - I wrote the sentences about faults from the driver's happy path. "After a failed write,
-  read the block before you count on it" stood in two guides and is wrong for a disk with a
-  cache. The sceptic found it by asking what each sentence promises after a power cut. I
+  read the block before you count on it" stood in two guides and is wrong for a disk with
+  a cache. The sceptic found it by asking what each sentence promises after a power cut. I
   should have asked that of every sentence under "When it goes wrong" myself.
-- I dropped the result of `card.stop()` with `(void)` in an example whose comment said that
-  the memory is safe after it. A dropped result is the first thing to look at in an example,
-  since a reader copies it. The run of the example was clean, because the simulated host
-  does not notice memory lent twice.
+- I dropped the result of `card.stop()` with `(void)` in an example whose comment said
+  that the memory is safe after it. A dropped result is the first thing to look at in an
+  example, since a reader copies it. The run of the example was clean, because the
+  simulated host does not notice memory lent twice.
 - `dhcp6-release` went header, client and RFC sections first, then the change, then its
   tests, from 07:31 to 07:57. The sections on the Release and the Decline (18.2.7, 18.2.8)
   side by side showed that a stop cut the Decline short as well.
@@ -76,8 +76,8 @@
   has both forms, and I had not opened it. `dhcp6-release` still wrote its entries with
   some 18 edits of the JSON file. The rule could begin with the form for several.
 - `check.py gate` could run the checks of a second (`boards.py check`, `check_deps`,
-  `usage.py check`) before `deps`' unit tests and stop there, also with `-k`: the first two
-  gates would have ended in seconds.
+  `usage.py check`) before `deps`' unit tests and stop there, also with `-k`: the first
+  two gates would have ended in seconds.
 - `check.py precheck` or the gate could say "origin/main is N commits ahead of this
   branch". I found it by accident.
 - To see a coroutine's cost I ran `frames.py list` on an image and on a GCC test and typed
