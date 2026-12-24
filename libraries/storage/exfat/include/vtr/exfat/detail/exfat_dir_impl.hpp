@@ -105,6 +105,7 @@ file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
   f.size = e.size;
   f.valid = e.valid;
   f.attributes = e.attributes;
+  f.writable = (e.attributes & attr::read_only) == 0;
   f.contiguous = e.contiguous;
   f.create_time = e.create_time;
   const std::uint64_t n = e.first_cluster == 0 ? 0 : clusters_for(e.size);
@@ -231,7 +232,7 @@ task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const 
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
     if (st != step::miss)
-      co_return std::unexpected(error::not_found);
+      co_return std::unexpected(s.wanted_broken ? error::corrupt : error::not_found);
     if (auto r = co_await load(m, mk); !r)
       co_return std::unexpected(r.error());
   }
@@ -254,7 +255,7 @@ task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
   if (e)
     co_return false;
   if (e.error() == error::not_found)
-    co_return true;
+    co_return c.damaged == 0; // a repair may bring those back
   co_return std::unexpected(e.error());
 }
 
@@ -302,12 +303,13 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
                                                      std::array<slot_pos, max_set_entries>& slots,
                                                      bool may_grow) {
   const bool one_sector = std::uint32_t{total} * 32 <= ss_;
-  dir_cursor c = list(dir);
+  dir_cursor place = list(dir);
   std::uint8_t run = 0;
+  bool ended = false; // the end mark was met: what follows it is no entry
   for (;;) {
     slot_pos p;
     std::uint64_t m = 0;
-    const step st = dir_step(c, p, m);
+    const step st = dir_step(place, p, m);
     if (st == step::miss) {
       if (auto r = co_await load(m, kind::alloc); !r)
         co_return std::unexpected(r.error());
@@ -316,26 +318,44 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
     if (st == step::eoc) { // grow the directory by a zeroed cluster
+      if (run == total)
+        co_return true;
       if (!may_grow)
         co_return false;
-      if (c.dir.size + l_.cluster_bytes > max_dir_bytes)
+      if (place.dir.size + l_.cluster_bytes > max_dir_bytes)
         co_return std::unexpected(error::no_space);
-      if (auto r = co_await grow(c.dir, c.dir.clusters + 1, true); !r)
+      if (auto r = co_await grow(place.dir, place.dir.clusters + 1, true); !r)
         co_return std::unexpected(r.error());
-      c.dir.size += l_.cluster_bytes;
-      c.dir.valid = c.dir.size;
-      if (c.dir.root) {
-        root_.first_cluster = c.dir.first_cluster;
-        root_.clusters = c.dir.clusters;
-        root_.size = root_.valid = c.dir.size;
-      } else if (auto r = co_await move_set(c.dir, up); !r) {
+      place.dir.size += l_.cluster_bytes;
+      place.dir.valid = place.dir.size;
+      if (place.dir.root) {
+        root_.first_cluster = place.dir.first_cluster;
+        root_.clusters = place.dir.clusters;
+        root_.size = root_.valid = place.dir.size;
+      } else if (auto r = co_await move_set(place.dir, up); !r) {
         co_return std::unexpected(r.error());
       }
-      dir = c.dir;
+      dir = place.dir;
       continue;
     }
     if (st != step::ok)
       co_return std::unexpected(error::corrupt);
+    const std::byte* s = fast(p.lba, kind::dir, access::read);
+    if (s == nullptr) {
+      auto r = co_await sector(p.lba, kind::dir, access::read);
+      if (!r)
+        co_return std::unexpected(r.error());
+      s = *r;
+    }
+    auto type = std::to_integer<std::uint8_t>(s[p.offset]);
+    if (ended && type != entry_type::end) { // left there by a cut: no part of the directory
+      if (auto r = co_await end_at(p); !r)
+        co_return std::unexpected(r.error());
+      type = entry_type::end;
+    }
+    if (run == total) // `p` is the new end
+      co_return true;
+    ended = ended || type == entry_type::end;
     if (one_sector && p.offset == 0 && run != 0) {
       // The set does not fit in the rest of the sector: start it in the next one. Free
       // entries left behind that are end markers (type 0) become unused entries (a
@@ -355,21 +375,23 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
       }
       run = 0;
     }
-    const std::byte* s = fast(p.lba, kind::dir, access::read);
-    if (s == nullptr) {
-      auto r = co_await sector(p.lba, kind::dir, access::read);
-      if (!r)
-        co_return std::unexpected(r.error());
-      s = *r;
-    }
-    if (!(std::to_integer<std::uint8_t>(s[p.offset]) & entry_type::in_use)) {
+    if (!(type & entry_type::in_use)) {
       slots[run++] = p;
-      if (run == total)
+      if (run == total && !ended)
         co_return true;
     } else {
       run = 0;
     }
   }
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::end_at(slot_pos p) {
+  auto s = co_await sector(p.lba, kind::dir, access::write);
+  if (!s)
+    co_return std::unexpected(s.error());
+  (*s)[p.offset] = std::byte{entry_type::end};
+  co_return co_await sync();
 }
 
 template <io::block_device D, std::size_t CacheSectors>

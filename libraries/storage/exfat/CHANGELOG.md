@@ -4,6 +4,23 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `repair()` brings back a file or directory whose entry set a torn sector left with a
+  wrong checksum, with every synced byte and an end that is not sure; it deleted the set
+  and freed its clusters. `repair_report::recovered` and `notes` count such sets, and a
+  `repair_note` names each. Hazards: a torn directory sector hides the file being changed
+  in it until a repair; a file that a repair brought back can hold another file's bytes at
+  its end, a deleted one's too.
+- Looking up a name whose entry set is there and damaged fails with `corrupt`, not
+  `not_found`, `dir_cursor::damaged` counts such sets in a listing, and a directory that
+  holds one is not removed as empty.
+- Fixed: entry sets that a power cut left behind a directory's end came back when new files
+  moved the end, and named clusters that other files had by then.
+- Fixed: `format` cut short over an exFAT volume left the old boot region over new contents,
+  a volume that mounted and was damaged. The old boot sectors lose their signature first,
+  and a format makes three flushes instead of one.
+- Fixed: a file marked read-only could be written and truncated.
+- `set_time()` holds over a mount (`mount_options::time` is 0 by default), and takes a
+  `calendar_time`, which it refuses when exFAT cannot write it.
 - A lookup leaves an entry set at the first entry that shows another name, before it sums
   the set or makes its name UTF-8. What it finds is unchanged.
 - The search for a free cluster tests 64 bits of the bitmap at a time.
