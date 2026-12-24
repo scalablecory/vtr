@@ -34,7 +34,11 @@ Each has main at 7cf9a4810 merged in.
   - hello_web.efi is 1,682,944 bytes. The root README says so; for
     `showcases/hello-web.md` run `tools/readme_image.py measure --build`.
   - Not run: any QEMU boot of hello-web with it, and the outer tier.
-- `pi` (dd39a23ba, 2026-12-23), two batches since your merge.
+- `pi` (2116aba0f, 2026-12-23), three batches since your merge.
+  - Your mailbox item: a firmware request now waits 1 s in all, not up to 3, by the clock.
+    None of its five callers runs beside live work (all are start-up or have no executor),
+    so no waiting form was built; 13f has an open item for the first live caller, with the
+    ownership rules it needs. `examples/web-app/rpi.cpp` changed in one type.
   - **WR-T8: FAT's and exFAT's repairs could lose undamaged files.** Over the same 443 fuzz
     inputs FAT's old repair lost one in 29, the new one in none. When it cannot tell whose
     a cluster is, a repair now changes nothing.
@@ -71,7 +75,7 @@ Each has main at 7cf9a4810 merged in.
   - Also not run here: the screenshots capture (no headless Chromium), and the mutants whose
     oracle is `hello_web_qemu` or one of its two Hyper-V forms (no curl with HTTP/3).
   - hello-lab-options.patch comes with it, not urgent: its entry in the patches README says
-    what to run. That README conflicts with `hyperv`'s: keep the entry.
+    what to run.
 - `hyperv` (this branch): these notes, and `speed`. Nothing else is new.
 - Not yet seen, from earlier `tools` batches: a passing `gate quic` (the PC has no Docker),
   and `decisions.py renumber --write` on a real record.
@@ -81,10 +85,11 @@ Each has main at 7cf9a4810 merged in.
 Please leave these to it, or say here that they are yours:
 
 - `usage` (new, not pushed yet): **phase 12l, batch 0,** started on 2026-12-23. No component
-  is claimed yet; the pilots will be, before they start. Phase 12n follows batch 0.
+  is claimed yet; the pilots will be, before they start. **Phase 12n** has started beside
+  it, and comes on the same branch.
 - `tools`, batch 10: what a gate and `check.py` say and when (B7, B8, B13, B15, C4, C6), and
   D3. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
-- `pi`: the mailbox's wait that spins the single core (13f, under BSF-08).
+- `pi`: nothing at the moment; its worker builds 12n.
 - `speed`: the full NTP client that misses the server's rate under load (phase 13).
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
