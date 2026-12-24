@@ -296,8 +296,9 @@ vtr::task<bool> client<Socket, Timers, Host, Frames>::send(const request_fields&
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
 vtr::task<std::optional<message>>
-client<Socket, Timers, Host, Frames>::receive(std::uint32_t xid, message_type want,
+client<Socket, Timers, Host, Frames>::receive(const request_fields& f, message_type want,
                                               time::instant until, io::cancel_token stop) {
+  const bool renewing = f.type == message_type::renew || f.type == message_type::rebind;
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);
@@ -316,9 +317,13 @@ client<Socket, Timers, Host, Frames>::receive(std::uint32_t xid, message_type wa
       co_return std::nullopt;
     }
     // RFC 8415 16.3, 16.10: the transaction ID, a Server Identifier, and our Client
-    // Identifier, or the message is discarded.
+    // Identifier, or the message is discarded. So is a Reply to a Renew or Rebind without our
+    // IA (18.2.10.1): "the client MUST rate-limit its transmissions (see Section 14.1) and
+    // MAY just wait for the normal retransmission time (as if the Reply message had not been
+    // received)". It waits.
     auto m = parse(c.buffer.bytes(), cfg_.iaid);
-    if (m && m->type == want && m->xid == xid && !m->server_id.empty() && m->client_id == duid_)
+    if (m && m->type == want && m->xid == f.xid && !m->server_id.empty() && m->client_id == duid_ &&
+        (m->has_ia || !renewing))
       co_return m;
     ++stats_.ignored;
   }
@@ -341,7 +346,7 @@ client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type wa
     co_await send(f);
     const time::instant until = std::min(r.end, now + rt);
     while (!stop.requested()) {
-      auto m = co_await receive(f.xid, want, until, stop);
+      auto m = co_await receive(f, want, until, stop);
       if (!m)
         break;
       if (want == message_type::advertise) {
@@ -361,13 +366,6 @@ client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type wa
           co_return m;
         if (!best || m->preference > best->preference)
           best = m;
-        continue;
-      }
-      // RFC 8415 18.2.10.1, of a Reply to a Renew or Rebind without our IA: "the client MUST
-      // rate-limit its transmissions (see Section 14.1) and MAY just wait for the normal
-      // retransmission time (as if the Reply message had not been received)". It waits.
-      if (!m->has_ia && (f.type == message_type::renew || f.type == message_type::rebind)) {
-        ++stats_.ignored;
         continue;
       }
       co_return m;

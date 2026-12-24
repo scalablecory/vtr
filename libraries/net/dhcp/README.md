@@ -56,7 +56,7 @@ drops a lease another host took and starts over. Requirement-level status:
 
 - **Initial delay:** `config::initial_delay_max` (default zero) waits a random time up to
   that long before the first DISCOVER (RFC 2131 4.4.1 asks for 1 to 10 s). Zero keeps the
-  boot-to-ready target; set it where many machines boot together.
+  boot-to-ready target; set it where many machines boot together. A returning link ends it.
 - **Lease storage:** a `Store` (`load`, `save`, `clear`) makes the client start with
   INIT-REBOOT for the stored address. The default `no_lease_store` compiles that path out.
   The TAP composition keeps the lease in a file (`--lease-file`); the bootable image has no

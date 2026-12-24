@@ -340,8 +340,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
     }
   }
   if (state_ == state::init && cfg_.initial_delay_max > time::duration::zero())
-    co_await wait_out(
-        timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max), stop);
+    restart_at_ = timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max);
   // One block for every state's frame (decision 0040): it grows to the largest state's
   // frame once, then serves each state the client enters for as long as it runs.
   state_frames frames(frames_.get());
@@ -508,6 +507,13 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::allocator_arg_t,
                                                                      state_frames&,
                                                                      io::cancel_token stop) {
+  // Once: what ends the wait (a returning link, another MAC) starts discovery at once.
+  const time::instant start = std::exchange(restart_at_, {});
+  if (start > timers_->now()) {
+    co_await wait_out(start, stop);
+    if (stop.requested())
+      co_return;
+  }
   state_ = state::selecting;
   const std::uint32_t xid = next_xid();
   const time::instant started = timers_->now();
@@ -562,7 +568,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
         // have taken the offer in between. A server that goes on refusing is asked on the
         // retransmission's backoff, or the two would exchange messages without a pause.
         if (refusals_++ > 0)
-          co_await wait_out(timers_->now() + backoff(refusals_ - 2), stop);
+          restart_at_ = timers_->now() + backoff(refusals_ - 2);
         co_return;
       }
     }
@@ -609,7 +615,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
     state_ = state::init;
     const time::duration pause =
         conflicts_ >= cfg_.max_conflicts ? cfg_.rate_limit_interval : cfg_.decline_wait;
-    co_await wait_out(timers_->now() + pause, stop);
+    restart_at_ = timers_->now() + pause;
     co_return;
   }
   conflicts_ = 0; // MAX_CONFLICTS counts conflicts since the last address that held

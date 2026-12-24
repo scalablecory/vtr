@@ -1,6 +1,150 @@
 [
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "std::exchange(restart_at_, {});",
+  "to": "restart_at_;",
+  "test": "dhcp_test",
+  "filter": "a returning link ends the wait after a NAK",
+  "why": "a wait that is cut short is not begun again"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    restart_at_ = timers_->now() + pause;",
+  "to": "    (void)pause;",
+  "test": "dhcp_test",
+  "filter": "a DECLINE names address and server; DISCOVER waits 10 s",
+  "why": "discovery waits after a conflict (RFC 2131 3.1.5)"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "        if (refusals_++ > 0)",
+  "to": "        if (refusals_++ > 0 && false)",
+  "test": "dhcp_test",
+  "filter": "after the second it waits",
+  "why": "a server that goes on refusing is not asked again at once"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "        if (refusals_++ > 0)",
+  "to": "        if (refusals_++ + 1 > 0)",
+  "test": "dhcp_test",
+  "filter": "after the second it waits",
+  "why": "the first refusal starts over at once"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "backoff(refusals_ - 2);",
+  "to": "backoff(0);",
+  "test": "dhcp_test",
+  "filter": "is asked on the backoff, not in a loop",
+  "why": "the wait after a refusal doubles, to 64 s"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "    refusals_ = 0;\n",
+  "to": "",
+  "test": "dhcp_test",
+  "filter": "a bound address makes the next NAK a first one again",
+  "why": "a bound address ends the count of refusals"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "        ++refusals_;\n        lose_lease();\n        co_return;\n      }\n    }\n  }\n  if (stop.requested())",
+  "to": "        lose_lease();\n        co_return;\n      }\n    }\n  }\n  if (stop.requested())",
+  "test": "dhcp_test",
+  "filter": "a NAK to a stored lease counts as the first",
+  "why": "a refused INIT-REBOOT is a refusal"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "        ++refusals_;\n        lose_lease();\n        co_return;\n      }\n    }\n  }\n}",
+  "to": "        lose_lease();\n        co_return;\n      }\n    }\n  }\n}",
+  "test": "dhcp_test",
+  "filter": "a bound address makes the next NAK a first one again",
+  "why": "a refused renewal is a refusal"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "message_type::offer && detail::host_address(*m) &&",
+  "to": "message_type::offer &&",
+  "test": "dhcp_test",
+  "filter": "another's offer wins",
+  "why": "an offer of an address no host may have is not taken"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": " || !detail::host_address(m))",
+  "to": ")",
+  "test": "dhcp_test",
+  "filter": "an ACK that changes the offer",
+  "why": "nor is an ACK that changes the address to one"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  if ((given.value >> 24) == 0 ||",
+  "to": "  if (",
+  "test": "dhcp_test",
+  "filter": "an offer of an address that no host may have",
+  "why": "0/8 is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": " given.is_loopback() ||",
+  "to": "",
+  "test": "dhcp_test",
+  "filter": "an offer of an address that no host may have",
+  "why": "127/8 is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": " given.is_multicast() ||",
+  "to": "",
+  "test": "dhcp_test",
+  "filter": "an offer of an address that no host may have",
+  "why": "a multicast address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "      given.is_broadcast())",
+  "to": "      false)",
+  "test": "dhcp_test",
+  "filter": "an offer of an address that no host may have",
+  "why": "255.255.255.255 is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  if (prefix >= 31)",
+  "to": "  if (prefix >= 32)",
+  "test": "dhcp_test",
+  "filter": "on a /31 and a /32",
+  "why": "both addresses of a /31 are a host's (RFC 3021)"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  return host != 0 && host != all_ones;",
+  "to": "  return host != all_ones;",
+  "test": "dhcp_test",
+  "filter": "the network's own address or its broadcast address",
+  "why": "the network's own address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  return host != 0 && host != all_ones;",
+  "to": "  return host != 0;",
+  "test": "dhcp_test",
+  "filter": "the network's own address or its broadcast address",
+  "why": "the network's broadcast address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "prefix_from_mask(*m.subnet_mask) : 24;",
+  "to": "prefix_from_mask(*m.subnet_mask) : 32;",
+  "test": "dhcp_test",
+  "filter": "an offer without a mask is judged by the /24",
+  "why": "without a mask the address is judged by the prefix the lease gets"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
   "from": "  if (out.size() < max_request_size)\n    return 0;",
   "to": "",
   "test": "dhcp_test",

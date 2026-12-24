@@ -352,7 +352,9 @@ private:
   io::cancel_source* wake_ = nullptr; // the running phase's source, canceled on link return
   bool address_lost_ = false;
   unsigned conflicts_ = 0; // address conflicts so far (RFC 5227 MAX_CONFLICTS)
-  unsigned refusals_ = 0;  // DHCPNAKs since an address was last bound; do_init's wait
+  unsigned refusals_ = 0;  // DHCPNAKs since an address was last bound
+  // do_init's earliest start: the initial delay, or the wait after a conflict or a refusal.
+  time::instant restart_at_{};
   bool running_ = false, bound_ = false, link_returned_ = false;
   state state_ = state::init;
   lease_info lease_{};

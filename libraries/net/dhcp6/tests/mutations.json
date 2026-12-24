@@ -1,6 +1,70 @@
 [
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (!host_address(a))",
+  "to": "    if (!host_address(a) && false)",
+  "test": "dhcp6_test",
+  "filter": "is ignored; another server's wins",
+  "why": "an Advertise of an address no host may have is not taken"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  return !a.is_any() && !a.is_loopback()",
+  "to": "  return !a.is_loopback()",
+  "test": "dhcp6_test",
+  "filter": "is passed over for a good one",
+  "why": "the unspecified address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  return !a.is_any() && !a.is_loopback()",
+  "to": "  return !a.is_any()",
+  "test": "dhcp6_test",
+  "filter": "is passed over for a good one",
+  "why": "the loopback address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": " && !a.is_v4_mapped()",
+  "to": "",
+  "test": "dhcp6_test",
+  "filter": "is passed over for a good one",
+  "why": "an IPv4-mapped address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": " && !a.is_multicast()",
+  "to": "",
+  "test": "dhcp6_test",
+  "filter": "is passed over for a good one",
+  "why": "a multicast address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "         !a.is_link_local();",
+  "to": "         true;",
+  "test": "dhcp6_test",
+  "filter": "is passed over for a good one",
+  "why": "a link-local address is refused"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "renewing = f.type == message_type::renew || f.type == message_type::rebind;",
+  "to": "renewing = f.type == message_type::rebind;",
+  "test": "dhcp6_test",
+  "filter": "the next Renew's answer renews the lease",
+  "why": "a Reply to a Renew without our IA is waited out (RFC 8415 18.2.10.1)"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "renewing = f.type == message_type::renew || f.type == message_type::rebind;",
+  "to": "renewing = f.type == message_type::renew;",
+  "test": "dhcp6_test",
+  "filter": "is waited out as if none had come",
+  "why": "and so is one to a Rebind"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
   "from": "    if (pref > valid) // RFC 8415 21.6: MUST discard",
   "to": "    if (pref > valid && false) // RFC 8415 21.6: MUST discard",
   "test": "dhcp6_test",
@@ -43,8 +107,8 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "    if (m && m->type == want && m->xid == xid && !m->server_id.empty() && m->client_id == duid_)",
-  "to": "    if (m && m->type == want && m->xid == xid && !m->server_id.empty())",
+  "from": " && m->client_id == duid_ &&",
+  "to": " &&",
   "test": "dhcp6_test",
   "why": "a reply without our Client Identifier is discarded (RFC 8415 16.10)"
  },

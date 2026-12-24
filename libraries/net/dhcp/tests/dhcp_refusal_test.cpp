@@ -101,8 +101,9 @@ struct slot_store {
 // The server at 10.0.0.1 and a running client on a host without an address, with `stored`
 // as the lease it remembers.
 struct refusal_world {
-  explicit refusal_world(refusing_server script = {}, std::optional<dhcp::stored_lease> stored = {})
-      : server(std::move(script)), slot(stored) {
+  explicit refusal_world(refusing_server script = {}, std::optional<dhcp::stored_lease> stored = {},
+                         duration initial_delay_max = {})
+      : server(std::move(script)), slot(stored), initial_delay(initial_delay_max) {
     network.ex.spawn(serve(server_host.net, server, server_stop.token()));
     network.ex.spawn(client.run(stop.token()));
   }
@@ -135,6 +136,7 @@ struct refusal_world {
   net::testing::sim_host& client_host = network.add_host(2, false);
   refusing_server server;
   std::optional<dhcp::stored_lease> slot;
+  duration initial_delay;
   fixed_buffer_pool<2048, 8> pool;
   net::legacy::udp_socket socket = *net::legacy::udp_bind(client_host.net, dhcp::client_port);
   net::dhcp_host_adapter host{client_host.net};
@@ -145,7 +147,7 @@ struct refusal_world {
       host,
       client_host.net.mac(),
       pool,
-      {.seed = random::key{0x6e61, 0x6b}},
+      {.seed = random::key{0x6e61, 0x6b}, .initial_delay_max = initial_delay},
       slot_store{&slot}};
 };
 
@@ -205,6 +207,17 @@ TEST_CASE("dhcp: a returning link ends the wait after a NAK, and the next NAK go
   CHECK_EQ(world.server.discovers.size(), before + 1);
   world.run(seconds(14)); // refused again: 16 s now
   CHECK_EQ(world.server.discovers.size(), before + 1);
+}
+
+TEST_CASE("dhcp: a returning link ends the initial delay, and one DISCOVER goes at once") {
+  refusal_world world({}, {}, seconds(3600));
+  world.run(seconds(5));
+  REQUIRE(world.server.discovers.empty());
+  world.client.link_changed(true);
+  world.run(milliseconds(10));
+  CHECK_EQ(world.server.discovers.size(), 1u);
+  CHECK(world.binds(seconds(20)));
+  CHECK_EQ(world.server.discovers.size(), 1u);
 }
 
 TEST_CASE("dhcp: a stop ends the wait after a NAK") {

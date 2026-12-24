@@ -14,6 +14,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the /24 assumed without one). Such an offer or ACK, and one of 0/8, is now ignored. On a
   /31 and a /32 every address is taken.
 
+- Changed: `link_changed(true)` during the initial delay starts discovery at once, as it
+  does at any other time without a lease. It was kept until the delay's end, and the client
+  then began twice.
+
 - Added: `client::set_mac`, for a device that was replaced: the lease, which is the old
   hardware address's, is given up at once and discovery starts again.
 
