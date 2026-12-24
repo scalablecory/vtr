@@ -12,15 +12,18 @@ firmware numbers, window alignment to the largest BAR, 64-bit prefetchable above
 and its fallback behind a 32-bit window, 8 GiB BARs, I/O windows and their absence,
 BARs and windows that do not fit, empty bridges, functions reading all ones, capacity
 and bus-number overflow, device 0 only below root ports, multifunction, the INTx
-swizzle, restore after reset, host windows to resources.
+swizzle, host windows to resources. Restore after reset: without waiting, and a level at a
+time behind a switch with slow devices, a late link, a device and a port that never
+answer, and a conventional bridge, each with its bound.
 
 ## pcie_test.cpp
 
 `tests/pcie_test.cpp`: extended capability walks (loops, bad pointers, no extended
 space), BAR masks with holes, MSI and its refusals, MSI-X, write-1-to-clear neighbours,
 link state, error reporting and clearing (an error arriving between read and clear is
-kept), root port AER, and the reset stepper's every outcome (done, timed out, no device,
-link down, no link reporting, conventional bus, blocking form), each with its bound.
+kept), root ports with and without AER, and the reset stepper's every outcome (done, timed
+out, a vendor ID of 0, no device, link down, no link reporting, conventional bus, blocking
+form), each with its bound.
 
 ## pci_test.cpp
 
@@ -29,6 +32,7 @@ function or not ready, a bus two bridges name), BAR sizing, host bridge windows.
 
 ## Mutations
 
-`mutations.json` holds the read-only scan's vendor ID checks and the MSI mask register's
-offset, all killed. The runs from when enumeration, the capability walks and the reset
-stepper were written were not recorded.
+`mutations.json` holds the vendor ID checks of the read-only scan and of the reset, the
+MSI mask register's offset, a bridge whose own BAR got no address, error reporting without
+AER and the restore by levels, all killed. The runs from when enumeration, the capability
+walks and the rest of the reset stepper were written were not recorded.

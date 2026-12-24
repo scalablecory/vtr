@@ -7,6 +7,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `USAGE.md`, the usage guide, with four examples in the place of the old one, and the
   common sections in the README, which names a hazard more:
   "A reset's `done` speaks for device 0 of the secondary bus".
+- `subtree_restore` (a stepper) and `restore_subtree` (blocking): after a secondary bus
+  reset they program everything below the bridge a level at a time and wait for each
+  level, so that a slow device behind a switch gets its addresses; what never answers is
+  counted.
+- Breaking: `topology_view::restore` returns how many functions did not answer, and does
+  not write to those. Before, a device behind a switch that was not ready lost its
+  addresses with no sign.
+- Fixed: `secondary_reset` was `done` with a device whose vendor ID reads 0, which the
+  scans take for absent; it now waits, and times out.
+- `enable_error_reporting` is false for a root port or event collector without AER, which
+  cannot raise an interrupt for an error; what else it turns on is on.
 - Fixed: `assign` turned on memory (or I/O) decoding in a bridge whose own BAR of that
   kind had no address, which then answered at the BAR's old value. Its windows of that
   kind now stay closed, and what is below is counted as unassigned. Hazard: the README's

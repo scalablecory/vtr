@@ -1,7 +1,7 @@
 a card that needs 250 ms:
   after 252 ms: it answers
   its address is 0x0
-  restored: 0xc0000000
+  restored: 0xc0000000, 0 missing
 a card that is broken:
   after 1102 ms: it never got ready
 a card that was pulled out:

@@ -168,6 +168,81 @@ TEST_CASE("topology-linux: a cpu without core_id is not taken for another's sibl
   CHECK_EQ(m.find(1)->core, 2u);
 }
 
+TEST_CASE("topology-linux: core ids that start again in each cluster do not pair processors") {
+  // Two clusters of four cores in package 0, as Linux numbers them on Arm (parse_cluster in
+  // drivers/base/arch_topology.c): core_id 0 to 3 in both, and no two threads on a core.
+  fake_sysfs t;
+  t.file("cpu/online", "0-7\n");
+  for (unsigned id = 0; id < 8; ++id) {
+    const std::string dir = "cpu/cpu" + std::to_string(id) + "/topology/";
+    t.cpu(id, id % 4, 0);
+    t.file(dir + "cluster_id", std::to_string(id / 4) + "\n");
+    t.file(dir + "core_cpus_list", std::to_string(id) + "\n");
+  }
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(st.cores_renumbered, 4u);
+  CHECK(m.one_per_core(0) == ids({0, 1, 2, 3, 4, 5, 6, 7}));
+  for (unsigned id = 0; id < 8; ++id)
+    CHECK(m.smt_siblings(id) == ids({id}));
+  CHECK_EQ(m.find(3)->core, 3u); // the first cluster keeps its ids
+  CHECK_EQ(m.find(4)->core, 4u);
+}
+
+TEST_CASE("topology-linux: threads stay paired in a cluster whose core ids are repeated") {
+  // Two clusters of two cores with two threads each, 0-3 and 4-7; a kernel older than 5.10
+  // calls the list of a core's threads thread_siblings_list.
+  fake_sysfs t;
+  t.file("cpu/online", "0-7\n");
+  for (unsigned id = 0; id < 8; ++id) {
+    t.cpu(id, id / 2 % 2, 0);
+    const unsigned first = id & ~1u;
+    t.file("cpu/cpu" + std::to_string(id) + "/topology/thread_siblings_list",
+           std::to_string(first) + "-" + std::to_string(first + 1) + "\n");
+  }
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(st.cores_renumbered, 4u);
+  CHECK(m.one_per_core(0) == ids({0, 2, 4, 6}));
+  CHECK(m.smt_siblings(5) == ids({4, 5}));
+  CHECK(m.smt_siblings(6) == ids({6, 7}));
+}
+
+TEST_CASE("topology-linux: a list of a core's threads without the processor itself is ignored") {
+  fake_sysfs t;
+  t.file("cpu/online", "0-1\n");
+  for (unsigned id : {0u, 1u}) {
+    t.cpu(id, 0, 0); // two threads of core 0
+    t.file("cpu/cpu" + std::to_string(id) + "/topology/core_cpus_list", id ? "5\n" : "0-1\n");
+  }
+  machine m;
+  const auto st = linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(st.cores_renumbered, 0u);
+  CHECK(m.smt_siblings(0) == ids({0, 1}));
+}
+
+TEST_CASE("topology-linux: every cache of 256 processors is known, each core with its own three") {
+  // Two EPYC 9754 with a thread to a core: 256 cores, each with two level 1 caches and a
+  // level 2, and a level 3 for each eight of them.
+  fake_sysfs t;
+  t.file("cpu/online", "0-255\n");
+  for (unsigned id = 0; id < 256; ++id) {
+    t.cpu(id, id % 128, id / 128);
+    const std::string own = std::to_string(id);
+    const std::string group = std::to_string(id & ~7u) + "-" + std::to_string(id | 7u);
+    t.cache(id, 0, 1, "Data", "32K", own.c_str());
+    t.cache(id, 1, 1, "Instruction", "32K", own.c_str());
+    t.cache(id, 2, 2, "Unified", "1024K", own.c_str());
+    t.cache(id, 3, 3, "Unified", "16384K", group.c_str());
+  }
+  machine m;
+  linux_sysfs::discover(m, 1, t.str());
+  CHECK_EQ(m.caches_ignored, 0u);
+  CHECK_EQ(m.cache_count, 3u * 256 + 32);
+  REQUIRE(m.cache_of(255, 3) != nullptr);
+  CHECK_EQ(m.cache_of(255, 3)->shared.count(), 8u);
+}
+
 TEST_CASE("topology-linux: node ids of 64 and above are read; ids past cpu::node counted") {
   fake_sysfs t;
   t.file("cpu/online", "0-3\n");

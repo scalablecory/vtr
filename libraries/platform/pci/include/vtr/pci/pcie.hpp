@@ -182,7 +182,11 @@ void clear_errors(device<C>& d, const error_report& r) noexcept {
 // on a root port, the AER Root Error Command's three enables too, so a message received
 // raises the port's interrupt (its MSI or INTx). On a bridge or port, Bridge Control's
 // SERR# Enable too, without which it does not forward the error messages of the functions
-// below it (7.5.1.3.13; QEMU drops them). False without a PCIe capability.
+// below it (7.5.1.3.13; QEMU drops them). False when it did not get what it asked for: a
+// function without a PCIe capability records nothing, and a root port or event collector
+// without AER has no interrupt for the messages it receives (the rest is on, and
+// read_errors shows what each function recorded). An endpoint or switch port without AER
+// sends its messages all the same (6.2.1), so that is true.
 template <config_access C>
 bool enable_error_reporting(device<C>& d) noexcept {
   const auto p = read_pcie(d);
@@ -194,9 +198,12 @@ bool enable_error_reporting(device<C>& d) noexcept {
   if (d.header_type() == 1)
     d.write16(reg::bridge_control,
               static_cast<std::uint16_t>(d.read16(reg::bridge_control) | bridge_ctl::serr));
-  if (p->type == port_type::root_port || p->type == port_type::rc_event_collector)
-    if (const auto a = d.find_ext_capability(ext_cap::aer))
-      d.write32(a + aer_reg::root_command, d.read32(a + aer_reg::root_command) | 7);
+  if (p->type == port_type::root_port || p->type == port_type::rc_event_collector) {
+    const auto a = d.find_ext_capability(ext_cap::aer);
+    if (!a)
+      return false;
+    d.write32(a + aer_reg::root_command, d.read32(a + aer_reg::root_command) | 7);
+  }
   return true;
 }
 
@@ -224,10 +231,38 @@ enum class reset_state : std::uint8_t {
   link,      // waiting for the link to come back
   settling,  // the wait before the first configuration request
   ready,     // polling device 0 of the secondary bus until it answers
-  done,      // the device answers (a conventional bus: the settle time has passed)
+  done,      // device 0 answers (a conventional bus: the settle time has passed)
   no_device, // the port reported no link before the reset, and none after the settle
   link_down, // the link was up before the reset and did not come back within link_us
-  timed_out, // device 0 still answered with a retry, or not at all, after ready_us
+  timed_out, // device 0 was still absent() after ready_us: no answer, a retry, or vendor 0
+};
+
+// The CRS Software Visibility of the root port `port`, where it offers it: on, a function
+// that is not ready after a reset reads as vendor 0001 rather than stalling the read. On
+// from the construction until put_back(), which restores Root Control.
+template <config_access C>
+class retry_visibility {
+public:
+  explicit retry_visibility(device<C> port) noexcept : port_(port) {
+    if (const auto p = read_pcie(port_);
+        p && p->type == port_type::root_port &&
+        (port_.read16(p->cap_offset + pcie_reg::root_capabilities) & 1)) {
+      cap_ = p->cap_offset;
+      root_control_ = port_.read16(cap_ + pcie_reg::root_control);
+      port_.write16(cap_ + pcie_reg::root_control,
+                    static_cast<std::uint16_t>(root_control_ | (1u << 4)));
+    }
+  }
+  void put_back() noexcept {
+    if (cap_)
+      port_.write16(cap_ + pcie_reg::root_control, root_control_);
+    cap_ = 0;
+  }
+
+private:
+  device<C> port_;
+  std::uint16_t root_control_ = 0; // as found
+  std::uint8_t cap_ = 0;           // its PCI Express capability; 0: nothing to put back
 };
 
 // Resets everything below a bridge (its secondary bus and every bus under it): sets the
@@ -239,24 +274,20 @@ enum class reset_state : std::uint8_t {
 // waiting it enables the root port's CRS Software Visibility where the port offers it (a
 // function not ready then reads 0001 rather than stalling the read), and restores Root
 // Control when finished. Configuration below the bridge is lost (bus numbers of bridges
-// under it, BARs, enables): topology_view::restore programs it again. Times are
-// microseconds of any monotonic clock.
+// under it, BARs, enables). `done` says that the next level is there, not what is behind
+// a switch on it, which cannot be reached before the switch has its bus numbers again:
+// subtree_restore (topology.hpp) programs everything again and waits for each level.
+// Times are microseconds of any monotonic clock.
 template <config_access C>
 class secondary_reset {
 public:
   secondary_reset(device<C> bridge, std::uint64_t now_us, reset_timing t = {}) noexcept
-      : d_(bridge), t_(t) {
+      : d_(bridge), t_(t), retries_(bridge) {
     if (const auto p = read_pcie(d_); p && p->downstream()) {
-      pcie_ = p->cap_offset;
+      pcie_ = true;
       if (const auto l = read_link(d_)) {
         reporting_ = l->active_reporting;
         had_link_ = l->active;
-      }
-      if (p->type == port_type::root_port && (d_.read16(pcie_ + pcie_reg::root_capabilities) & 1)) {
-        root_control_ = d_.read16(pcie_ + pcie_reg::root_control);
-        crs_ = true;
-        d_.write16(pcie_ + pcie_reg::root_control,
-                   static_cast<std::uint16_t>(root_control_ | (1u << 4)));
       }
     }
     control_ = d_.read16(reg::bridge_control);
@@ -301,8 +332,7 @@ public:
       [[fallthrough]];
     case reset_state::ready: {
       const std::uint8_t sec = d_.read8(reg::secondary_bus);
-      const std::uint16_t v = device<C>(d_.config(), {sec, 0, 0}).vendor();
-      if (v != 0xffff && v != 0x0001)
+      if (!absent(device<C>(d_.config(), {sec, 0, 0}).vendor()))
         return finish(reset_state::done);
       if (now_us - start_ >= t_.ready_us)
         return finish(reset_state::timed_out);
@@ -323,18 +353,18 @@ private:
   }
   std::optional<std::uint64_t> finish(reset_state s) noexcept {
     state_ = s;
-    if (crs_)
-      d_.write16(pcie_ + pcie_reg::root_control, root_control_);
+    retries_.put_back();
     return std::nullopt;
   }
 
   device<C> d_;
   reset_timing t_;
+  retry_visibility<C> retries_;
   reset_state state_ = reset_state::asserting;
   std::uint64_t at_ = 0, start_ = 0;
-  std::uint16_t control_ = 0, root_control_ = 0;
-  std::uint8_t pcie_ = 0;
-  bool reporting_ = false, had_link_ = false, crs_ = false;
+  std::uint16_t control_ = 0;
+  bool pcie_ = false; // the bridge is a downstream port
+  bool reporting_ = false, had_link_ = false;
 };
 
 // The blocking form, for boot: `now()` returns microseconds of a monotonic clock and

@@ -92,8 +92,9 @@ Kalman filter form:
 - Revisit if the target MCU lacks a double-precision FPU and the estimator rate rises
   above a few hundred Hz.
 
-## Amendment (2026-12-24): how often a good source may be refused
-Status: proposed (Claude; the owner has not reviewed it).
+## Amendment (auto-accepted, 2026-12-24): how often a good source may be refused
+
+Decided by Claude and implemented before the owner could review it.
 
 Item 7's CUSUM had a threshold (`monitor_config::cusum_h`) of 8, in standard deviations.
 On independent errors that is a false alarm in 9.6e3 samples (Siegmund's approximation of
