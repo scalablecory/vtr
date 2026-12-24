@@ -4,8 +4,9 @@
 
 2026-12-24. Task: `alloc::default_pool` freed many small blocks in quadratic time. Plan item:
 12h's free-list item (ticked) and the page heap's item filed beside it. Branch `pool-release`,
-not merged when this was written: one failed boot of `hello_web_qemu` is unexplained and the
-lead decides whether it holds the merge.
+not merged when this was written. One failed boot of `hello_web_qemu` stays unexplained: with
+captures, 0 of 142 boots of the branch and 0 of 71 of the base failed, so by the lead's rule
+it does not hold the merge, and it is filed open in `plan/upkeep.md`.
 
 ## 2. Process
 
@@ -24,6 +25,9 @@ lead decides whether it holds the merge.
 - Five more boots with a held `fsync` in dnsmasq went past the ten minutes the lead allowed
   for boots. I had not asked. The first two were wasted: the shim wrote to stderr, which
   dnsmasq closes, and the hold took the first `fsync`, at startup, not the lease's.
+- The lead's design, five boots at once with a capture each, gave 213 boots in 15 minutes.
+  Mine, one after another without a capture, gave 28 in 9, and a failure among them would
+  have shown no more than the first did.
 
 ## 4. Rework
 
@@ -36,6 +40,9 @@ lead decides whether it holds the merge.
 - I told the lead the failed boot's cause was settled (a stalled dnsmasq), then withdrew it.
   The held `fsync` later gave the same test failure on the base, but dnsmasq's log differs:
   after a hold it logs the guest's repeated DHCPREQUEST, and the failed boot's log has none.
+  I took that as evidence against a stall without reading dnsmasq's loop. The lead knew it:
+  the signal pipe is read before the DHCP socket, so the failed log fits a stall after all.
+  It is still not shown.
 
 ## 5. The work product
 
@@ -64,7 +71,9 @@ lead decides whether it holds the merge.
 
 ## 8. Recommendations
 
-- script: the capture and the whole dnsmasq log for a failed `hello_web_qemu`.
+- script: the capture and the whole dnsmasq log for a failed `hello_web_qemu`. A `dnsmasq`
+  wrapper early in PATH, which starts `tcpdump` and the sampler and then becomes dnsmasq, did
+  it without a change to the test.
 - script: `rewrap.py` and hazard titles.
 - rule (`tests.md`): copy a failed run's logs out of the build directory before any rerun.
 - rule (`measure`): thresholds of an allocator are chosen from a sweep of all size classes and
