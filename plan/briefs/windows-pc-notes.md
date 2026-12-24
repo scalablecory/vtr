@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A test can refuse exactly the n-th coroutine frame of an operation**
+  (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An
+  emptied pool reaches only the first frame after it. It found that `exfat`'s `rename` can
+  leave two names for one file; a fix is on its way. Worth a sweep in `http`, `tls` and
+  `quic`: whatever changes something in several steps. Programs without it: +0 bytes.
 - **Guides for ten of the core and I/O libraries** (`usage-core-3`, 12l batch 2), `executor`
   and `simulation` among them. `async-io` has none yet, while its datagram socket is yours.
   - **For your datagram socket:** a `receive_from` given an empty lease waits, and the next

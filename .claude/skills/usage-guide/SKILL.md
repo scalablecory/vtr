@@ -49,6 +49,13 @@ the one that a real caller has over the one that shows a feature.
   second: `rio` won against `iocp`, and a blocking `recvfrom` had not been tried). Lead
   with what the library wins, and put a line in the batch's notes for each component:
   `today: <what they use>, <the numbers, or "not measured: why">`.
+- For a driver, a processor or firmware, the first page answers "does it work on my
+  machine?" with a short table, "Where it works today": each machine that a reader is
+  likely to have, and tried, not tried, or no and why. Beside it, in one sentence, what
+  only a model has shown. `xhci`'s reader had a PC and a Raspberry Pi, and learnt on the
+  last page that neither works yet.
+- A watcher or a loop over several devices is tried with one that hangs, one whose contact
+  breaks while it is being asked, and a stop meanwhile.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
   corrected was a claim true of the example and false of a reader's program. Check each
   sentence that says what the library does against the header or a test, each loop against
