@@ -49,6 +49,10 @@ struct streaming_h {
   std::vector<std::string> done;
   int failures = 0;
   int trailers_added = 0, trailers_refused = 0; // the last /trailers* request's add_trailer calls
+  int fields_added = 0;                         // the last /many-fields request's add_field calls
+  // /many-fields's names: more than http::response_fields::inline_fields.
+  static constexpr const char* many_names[] = {"x-f0", "x-f1", "x-f2", "x-f3", "x-f4",  "x-f5",
+                                               "x-f6", "x-f7", "x-f8", "x-f9", "x-f10", "x-f11"};
 
   vtr::task<void> stream(const http::request_head& head, auto& body, auto& out) {
     seen& mine = seen_.emplace_back();
@@ -99,6 +103,17 @@ struct streaming_h {
       }
       out.content_type = "text/plain";
       (void)co_await out.write(std::string_view("abc"));
+      (void)co_await out.finish();
+      done.push_back(mine.path);
+      co_return;
+    }
+    if (path == "/many-fields") { // more fields than inline_fields, then a trailer
+      out.content_type = "text/plain";
+      fields_added = 0;
+      for (const char* name : many_names)
+        fields_added += out.add_field(name, "v") ? 1 : 0;
+      (void)co_await out.write(std::string_view("ok"));
+      (void)out.add_trailer("x-after", "t");
       (void)co_await out.finish();
       done.push_back(mine.path);
       co_return;
@@ -1049,4 +1064,231 @@ TEST_CASE("h2 mixed: a streamed request's stop is requested when the peer closes
   REQUIRE(f.until([&] { return f.h.ended; }));
   CHECK(f.h.stopped);
   CHECK(f.w.now() - closed_at < seconds(1));
+}
+
+TEST_CASE("h2 streaming: a streamed response takes more added fields than inline_fields") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/many-fields", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK(std::size(streaming_h::many_names) > http::response_fields::inline_fields);
+  CHECK_EQ(f.h.fields_added, static_cast<int>(std::size(streaming_h::many_names)));
+  CHECK_EQ(s.status, 200);
+  CHECK_EQ(s.got, "ok");
+  std::string want = "content-type: text/plain\nserver: vtr\n";
+  for (const char* name : streaming_h::many_names)
+    want += std::string(name) + ": v\n";
+  CHECK_EQ(s.fields, want);
+  CHECK_EQ(s.trailers, "x-after: t\n");
+  CHECK_EQ(f.sstats.oversized_heads, 0u);
+}
+
+// --- the whole-request deadline (server_config::request_timeout) -----------------------
+
+namespace {
+
+// A buffered handler: answers "got N" with the body's size.
+struct buffered_h {
+  exec::executor* ex = nullptr;
+  void operator()(const http::request& rq, http::response& rs) {
+    rs.write("got ");
+    rs.write_number(rq.body.size());
+  }
+};
+
+// Lets `s`'s body out `step` bytes at a time, one every `every`, at most `rounds` times or
+// until it ends: a client that sends a frame before each read_timeout and never finishes.
+task<void> trickle(exec::executor& ex, pump_state& st, peer_stream& s, std::uint64_t step,
+                   duration every, int rounds) {
+  s.stop_at = 0;
+  for (int i = 0; i < rounds && !s.ended; ++i) {
+    (void)co_await ex.sleep_for(every);
+    s.stop_at += step;
+    st.wake();
+  }
+}
+
+// Sets `passed` after `wait`: virtual time moves on with no other event due.
+task<void> after(exec::executor& ex, duration wait, bool& passed) {
+  (void)co_await ex.sleep_for(wait);
+  passed = true;
+}
+
+// A request trickled in before each read_timeout under a request_timeout, beside a request
+// answered in full before it and one opened after: the trickled one is answered 408 at its
+// deadline, the others as usual (`other_text`: a GET of `path`), the connection not timed out.
+template <class H>
+void trickled_past_deadline(std::string_view path, std::string_view other_text) {
+  stream_fixture<H> f;
+  f.scfg.read_timeout = milliseconds(500);
+  f.scfg.request_timeout = seconds(2);
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& slow = open(st, "POST", path, 100000);
+  const instant opened = f.w.now();
+  f.ex.spawn(trickle(f.ex, st, slow, 100, milliseconds(200), 100));
+  peer_stream& quick = open(st, "POST", path, 1000);
+  REQUIRE(f.until([&] { return quick.ended; }));
+  CHECK_EQ(quick.status, 200);
+  REQUIRE(f.until([&] { return slow.ended; }));
+  const duration took = f.w.now() - opened;
+  CHECK_EQ(slow.status, 408);
+  CHECK(took >= seconds(2));
+  CHECK(took < seconds(2) + milliseconds(300));
+  CHECK(slow.sent > 0u);
+  CHECK(slow.sent < slow.size);
+  CHECK_EQ(f.sstats.request_timeouts, 1u);
+  CHECK_EQ(f.sstats.timeouts, 0u);
+  peer_stream& after = open(st, "GET", path, 0); // the connection goes on
+  REQUIRE(f.until([&] { return after.ended; }));
+  CHECK_EQ(after.status, 200);
+  CHECK_EQ(text(after), other_text);
+  CHECK_EQ(f.sstats.request_timeouts, 1u);
+}
+
+} // namespace
+
+TEST_CASE("h2 deadline: a buffered body trickled in before each read_timeout is answered 408 at "
+          "request_timeout, and the connection goes on") {
+  trickled_past_deadline<buffered_h>("/count", "got 0");
+}
+
+TEST_CASE("h2 deadline: a streamed body trickled in before each read_timeout fails its reader "
+          "at request_timeout, answered 408") {
+  trickled_past_deadline<streaming_h>("/count", "read 0");
+}
+
+TEST_CASE("h2 deadline: a mixed handler's buffered request trickled in is answered 408 at "
+          "request_timeout") {
+  trickled_past_deadline<mixed_h>("/a", "awaited /a 0");
+}
+
+TEST_CASE("h2 deadline: with no request_timeout a request trickled in for longer still "
+          "completes") {
+  stream_fixture<buffered_h> f;
+  f.scfg.read_timeout = milliseconds(500);
+  CHECK(f.scfg.request_timeout == duration{}); // none by default
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& slow = open(st, "POST", "/count", 3000);
+  const instant opened = f.w.now();
+  f.ex.spawn(trickle(f.ex, st, slow, 100, milliseconds(200), 100));
+  REQUIRE(f.until([&] { return slow.ended; }, seconds(30)));
+  CHECK(f.w.now() - opened >= seconds(6)); // 30 steps of 200 ms
+  CHECK_EQ(slow.status, 200);
+  CHECK_EQ(text(slow), "got 3000");
+  CHECK_EQ(f.sstats.request_timeouts, 0u);
+}
+
+TEST_CASE("h2 deadline: a request ended before request_timeout is answered as usual, and the "
+          "deadline does not end the connection after") {
+  stream_fixture<buffered_h> f;
+  f.scfg.read_timeout = seconds(5);
+  f.scfg.request_timeout = seconds(1);
+  f.start();
+  pump_state& st = f.st;
+  peer_stream& post = open(st, "POST", "/count", 500);
+  REQUIRE(f.until([&] { return post.ended; }));
+  CHECK_EQ(text(post), "got 500");
+  // The stale deadline passes while the connection is idle: it goes on.
+  REQUIRE(!f.until([&] { return st.closed; }, seconds(3)));
+  peer_stream& next = open(st, "GET", "/count", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "got 0");
+  CHECK_EQ(f.sstats.request_timeouts, 0u);
+}
+
+TEST_CASE("h2 deadline: a streamed body that stops arriving is answered 408 at request_timeout, "
+          "before read_timeout") {
+  // The handler runs (no read deadline of the connection's own) and its reader waits up to
+  // read_timeout: the request's deadline comes first.
+  stream_fixture<streaming_h> f;
+  f.scfg.read_timeout = seconds(10);
+  f.scfg.request_timeout = seconds(1);
+  f.start();
+  peer_stream& post = open(f.st, "POST", "/count", 100000);
+  post.stop_at = 1000;
+  const instant opened = f.w.now();
+  REQUIRE(f.until([&] { return post.ended; }, seconds(30)));
+  CHECK_EQ(post.status, 408);
+  CHECK(f.w.now() - opened < seconds(1) + milliseconds(100));
+  REQUIRE(f.h.seen_.size() == 1u);
+  CHECK(f.h.seen_[0].error == io::error::timed_out);
+  CHECK_EQ(f.sstats.request_timeouts, 1u);
+}
+
+TEST_CASE("h2 deadline: a buffered body that stops arriving is answered 408 at request_timeout, "
+          "before read_timeout, and the connection goes on") {
+  stream_fixture<buffered_h> f;
+  f.scfg.read_timeout = seconds(10);
+  f.scfg.request_timeout = seconds(1);
+  f.start();
+  peer_stream& post = open(f.st, "POST", "/count", 100000);
+  post.stop_at = 1000;
+  const instant opened = f.w.now();
+  REQUIRE(f.until([&] { return post.ended; }, seconds(30)));
+  CHECK_EQ(post.status, 408);
+  CHECK(f.w.now() - opened < seconds(1) + milliseconds(100));
+  peer_stream& next = open(f.st, "GET", "/count", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "got 0");
+  CHECK_EQ(f.sstats.timeouts, 0u);
+}
+
+TEST_CASE("h2 deadline: requests opened at different times are each answered at their own "
+          "deadline") {
+  stream_fixture<buffered_h> f;
+  f.scfg.read_timeout = seconds(10);
+  f.scfg.request_timeout = seconds(2);
+  f.start();
+  pump_state& st = f.st;
+  // A request that ends at once leaves the earliest deadline behind it; the two after it
+  // are still arriving when it passes.
+  peer_stream& quick = open(st, "POST", "/count", 100);
+  REQUIRE(f.until([&] { return quick.ended; }));
+  const instant start = f.w.now();
+  bool passed = false;
+  f.ex.spawn(after(f.ex, milliseconds(500), passed));
+  REQUIRE(f.until([&] { return passed; }));
+  peer_stream& first = open(st, "POST", "/count", 100000);
+  first.stop_at = 1000;
+  const instant first_opened = f.w.now();
+  passed = false;
+  f.ex.spawn(after(f.ex, milliseconds(500), passed));
+  REQUIRE(f.until([&] { return passed; }));
+  peer_stream& second = open(st, "POST", "/count", 100000);
+  second.stop_at = 1000;
+  const instant second_opened = f.w.now();
+  CHECK(second_opened - start >= seconds(1));
+  REQUIRE(f.until([&] { return first.ended; }, seconds(30)));
+  CHECK(f.w.now() - first_opened < seconds(2) + milliseconds(100));
+  REQUIRE(f.until([&] { return second.ended; }, seconds(30)));
+  CHECK(f.w.now() - second_opened < seconds(2) + milliseconds(100));
+  CHECK_EQ(first.status, 408);
+  CHECK_EQ(second.status, 408);
+  CHECK_EQ(f.sstats.request_timeouts, 2u);
+}
+
+TEST_CASE("h2 deadline: a request whose body ended in time is not cut off while its handler "
+          "runs past request_timeout") {
+  stream_fixture<streaming_h> f;
+  f.scfg.request_timeout = seconds(1);
+  f.start();
+  peer_stream& hold = open(f.st, "POST", "/hold", 1000);
+  REQUIRE(f.until([&] { return hold.end_sent; }));
+  REQUIRE(!f.until([&] { return hold.ended; }, seconds(3))); // held past the deadline
+  f.h.released = true;
+  REQUIRE(f.until([&] { return hold.ended; }));
+  CHECK_EQ(hold.status, 200);
+  CHECK_EQ(text(hold), "read 1000");
+  CHECK_EQ(f.sstats.request_timeouts, 0u);
+}
+
+TEST_CASE("h2 deadline: server_config refuses a negative request_timeout") {
+  http2::server_config cfg;
+  CHECK(cfg.valid());
+  cfg.request_timeout = milliseconds(1);
+  CHECK(cfg.valid());
+  cfg.request_timeout = duration{} - milliseconds(1);
+  CHECK(!cfg.valid());
 }

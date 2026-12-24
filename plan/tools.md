@@ -419,6 +419,11 @@ Done:
   each new child the old test failed 5 of 5 times with that message, and the new one
   passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
+- [ ] **A44.** The compile pass misses a header mutant that only a test's template
+  instantiation reaches: compiling the mutant's file alone passed, while the oracle's
+  build failed after 835 s. Compile the oracle's test sources for header entries, and have
+  the 10-minute refusal print the exact command to rerun with `--yes`.
+
 ## B. check.py test, build and list
 
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -762,6 +767,10 @@ Done:
 - [x] `check.py lint --changed` checks changed Python files (`tools/lint/py_lint.py`,
   2026-12-15).
 
+- [ ] **C20.** `check.py precheck NAME` runs `tools/boards.py check` when NAME is on a
+  board's support page, since a change to such a component leaves the generated page stale
+  until the gate's deps step.
+
 ## D. footprint.py and image sizes
 
 - [ ] **D31.** `footprint.py diff --symbols` truncates names and folds a coroutine's
@@ -939,6 +948,9 @@ Done:
 - [x] `footprint.py` counts RISC-V's `amo*`, `lr` and `sc` as atomics, and
   `gheap_page_footprint` is registered on every preset without a sanitizer, qemu-riscv32
   included (dd995f653; asked by the Windows PC's 13g and 13i self-reviews, 2026-12-22).
+
+- [ ] **D32.** `footprint.py diff --symbols --group NAME=RE`: one total per symbol group,
+  such as the hot and the cold paths, instead of summing the matched symbols by hand.
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -2524,3 +2536,7 @@ Code:
 - [ ] The twin's DHCP metrics case copies `dhcp::client_stats`'s member names in a local
   struct: a test that fails off the UEFI build when a name changes. (12g DHCP and mDNS
   metrics, 2026-12-17.)
+- [ ] Split HTTP/2's deadline cases (about 240 lines) out of `http2_streaming_test.cpp`,
+  which has 42 cases, into `http2_deadline_test.cpp`. The http2 README's Verification
+  names the interop tests (`http2_interop`, `http2_stream_interop`) next to the gate. (11
+  HTTP/2 deadline, 2026-12-24.)
