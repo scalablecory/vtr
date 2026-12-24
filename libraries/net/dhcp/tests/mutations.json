@@ -1,6 +1,14 @@
 [
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    restart_at_ = timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max);",
+  "to": "    restart_at_ = timers_->now();",
+  "test": "dhcp_test",
+  "filter": "initial_delay_max delays the first DISCOVER",
+  "why": "the first DISCOVER waits for the initial delay (RFC 2131 4.4.1)"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
   "from": "std::exchange(restart_at_, {});",
   "to": "restart_at_;",
   "test": "dhcp_test",
