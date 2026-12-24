@@ -60,6 +60,10 @@ REMEDY = {
                    'NAME` lists them), or drop the count; example: libraries/net/web/README.md',
 }
 
+# The checks whose findings end with a change of the code or its tests; an edit of the README
+# ends any other's (plan/phase-12l-usage.md, "What each component gets").
+CODE_ONLY = ('test-files', 'config-valid')
+
 # C++ words that look like identifiers and are not the project's to define.
 KEYWORDS = frozenset(('co_await', 'co_yield', 'co_return', 'static_assert', 'static_cast',
                       'reinterpret_cast', 'const_cast', 'dynamic_cast', 'thread_local',

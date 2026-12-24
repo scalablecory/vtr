@@ -44,18 +44,14 @@ engine<N, Interleaved>::clock_select(instant now, std::size_t from, const observ
   // distance) is the part no client can see and stays in. The slow average also
   // keeps out the combined offset's wobble as the weights move with each source's
   // dispersion (a lost reply ages one source's weight against the others'). The variance of a
-  // sample: a delay exceeding the filter's least by e puts its offset within e / 2 (the
-  // queueing went one way or the other), taken as uniform (e^2 / 12), plus a quarter
-  // of the source's jitter squared for the error of the least-delay sample itself. A
-  // large combined offset is acted on as one (a step).
+  // sample is made of its delay and its source's (clock_filter::sample_variance). A large
+  // combined offset is acted on as one (a step).
   association& src = a_[from];
   if (!took || (src.verdict != candidate::verdict::survivor &&
                 src.verdict != candidate::verdict::system_peer))
     return std::nullopt;
   const double prec = exp2_seconds(cfg_.precision);
-  const double excess = o.delay > src.filter.delay() ? o.delay - src.filter.delay() : 0.0;
-  double variance =
-      excess * excess / 12 + src.filter.jitter() * src.filter.jitter() / 4 + prec * prec;
+  double variance = src.filter.sample_variance(o.delay) + prec * prec;
   // While the source's filter holds fewer than four samples its least delay means
   // little: at least the bound every exchange obeys (RFC 4330 5: within half the delay).
   if (src.filter.valid_samples() < 4) {

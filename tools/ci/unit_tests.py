@@ -13,6 +13,9 @@ discover -s tools/tests -p FILE` does, in a process of its own, several at a tim
                                       program whose reads are not seen, failed, or has no
                                       record; every file when git cannot tell what changed,
                                       in a CI run, or when tools/ci/ itself changed
+  tools/ci/unit_tests.py --of FILE... only the test files that are, import or name one of
+                                      these: before a commit (tools/commit_checks.py). A
+                                      test that reaches one through another tool is left out
 
 As many run at once as this process may use cores, at most 8. They share nothing but the
 cores: every file, lock and port of a test is its own (a new one uses `tempfile` and port
@@ -168,6 +171,29 @@ def select(names, record, changed, env):
                                        len(changed))
 
 
+def uses(text, path):
+    """Whether the test file `text` imports the file `path`, starts it or reads it, as far as
+    its name says: `check` is every tool's module of that name, `run.py` each of the three."""
+    base = os.path.basename(path)
+    stem, ext = os.path.splitext(base)
+    if ext != '.py':
+        return base in text
+    return re.search(r'''\bimport\b[^\n]*\b%s\b|\bfrom (\w+\.)*%s\b|\b%s\.py\b|['"]%s['"]'''
+                     .replace('%s', re.escape(stem)), text) is not None
+
+
+def tests_of(directory, names, files):
+    """Those of the test files `names` that are among `files` or use one of them."""
+    changed = {os.path.basename(f) for f in files if f.startswith('tools/tests/')}
+    found = []
+    for name in names:
+        with open(os.path.join(directory, name)) as f:
+            text = f.read()
+        if name in changed or any(uses(text, f) for f in files):
+            found.append(name)
+    return found
+
+
 def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=None,
          env=os.environ):
     directory = os.path.join(root, 'tools', 'tests')
@@ -188,6 +214,11 @@ def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=N
             print('[skip] deps: ' + why)
         if not names:
             print('Ran no test file: none is reached by the change')
+            return 0
+    elif argv[:1] == ['--of'] and argv[1:]:
+        names = tests_of(directory, names, argv[1:])
+        if not names:
+            print('no tool test imports or names a changed file')
             return 0
     elif argv:
         print(__doc__)

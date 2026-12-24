@@ -45,7 +45,6 @@ import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -55,6 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 
 TYPE_A, TYPE_AAAA = 1, 28
 LOCAL, POOL = 'time.local', 'pool.ntp.org'  # hello.cpp's web::ntp names: change both
@@ -320,7 +320,7 @@ def main():
     option_problem = check_timeout_option(binary)
     if option_problem:
         sys.exit('now_linux FAILED: ' + option_problem)
-    tmp = tempfile.mkdtemp(prefix='vtr-now-linux-')
+    tmp = run_dir.make('now-linux')
     servers = [DnsServer(run[1], run[2]) for run in RUNS]
     procs = []
     problems = [None] * len(RUNS)

@@ -1,6 +1,7 @@
 # rpi-zero-2w
 
-Status: experimental (0.1.0). Decision 0070.
+Status: experimental (0.1.0). Decision 0070. How far each function of the board has come:
+[its support page](../support/rpi-zero-2w.md).
 
 Names: images `web_app_rpi_zero_2w`, `web_app_rpi_zero_2w_test`, `rpi_zero_2w_bench`.
 

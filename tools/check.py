@@ -8,19 +8,21 @@
   tools/check.py test  [-p PRESET[,PRESET]] [--timeout S] TEST[,TEST...] [FILTER]
   tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--skip-missing]
                        [TEST,...]                    build what the tests need, run them
-  tools/check.py test  --repeat N [--load K] [--before DIR] TEST[,TEST...]   flaky or not
+  tools/check.py test  --show REGEX TEST[,TEST...]   its matching output lines, passing or not
+  tools/check.py test  --repeat N[--load K] [--before DIR] TEST[,TEST...]   flaky or not
   tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
   tools/check.py lint  [--fix] [--all] [--changed [REV]] [FILE ...]
                                                      clang-format + clang-tidy on changed files,
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
-                       COMPONENT[,COMPONENT...]      all new-library gates for each component
+                       [-k] COMPONENT[,COMPONENT...] all new-library gates for each component
                                                      (lint, deps and the link probe once)
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
+  tools/check.py list  --tests NAME|DIR|REGEX [-p PRESET]      test names for `test`
   tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
   tools/check.py affected-tests HEADER[,..] [-p ..] [--names]  without a build
   tools/check.py build --includers HEADER[,..] -k    compile only the units that include it
@@ -55,6 +57,12 @@ A whole tree is built only when asked for: `build` without a target needs `--all
 `test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
 per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
 preset does not register; a TEST that none registers fails.
+`test --show REGEX` prints the matching lines of each test's output after its status line. A
+test that a signal ended says which one, and whether the kernel killed for memory meanwhile;
+every test's log ends with its peak resident size (`--show 'peak resident'`), which is never
+under ctest's own, about 16 MB. A TEST that only other presets register fails and names them.
+The logs of failed tests, configures and builds are kept, the last five of each test and
+preset (build/logs/*.failed-TIME*.log).
 `test --repeat N` prints one line per test: how many of N runs passed, their least, median
 and greatest time, and the load; `--load K` keeps K processors busy meanwhile. Every failed
 run's log is kept. `--before DIR` runs the test's command in turn with the files in DIR and
@@ -72,7 +80,11 @@ header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
 formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
-editing it. It then runs `ci.sh deps` and stops there if that fails, before any build. Its
+editing it. It then runs `ci.sh deps`, before any build. A `[run]` line says when each step
+starts. The gate stops when lint or deps fails and at the first configure or build that
+fails, and its last lines then name the steps that did NOT RUN; `-k` (`--keep-going`) runs
+every step whatever fails. A failed test or release check stops nothing. It ends with the
+build and test time of each preset and its slowest steps. Its
 standalone step builds and tests the component alone, and is skipped when no file of the component,
 no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
 since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
@@ -114,7 +126,8 @@ NOISE_RX = re.compile(r'(required from|In instantiation of|In file included from
                       r'^\s*/usr/bin/)')
 CTEST_NOISE_RX = re.compile(r'(^\d+% tests passed|^Total Test time|^The following tests|'
                             r'^\s+\d+ - \S+ \(|^Errors while running CTest|^Test project|'
-                            r'^\s*Start\s+\d+:|^\s*\d+/\d+ Test\s+#)')
+                            r'^\s*Start\s+\d+:|^\s*\d+/\d+ Test\s+#|'
+                            r'^check\.py: peak resident size)')
 
 
 def rel(line):
@@ -126,27 +139,30 @@ def log_path(name):
     return os.path.join(LOGS, re.sub(r'[^A-Za-z0-9_.-]+', '_', name) + '.log')
 
 
-# Failed runs' logs keep_failed keeps per test: a mutation run fails its oracle once per
-# killed mutant, so the oldest copies beyond these go.
+# Failed runs' logs keep_failed keeps per test, and per preset for its configures and its
+# builds: a mutation run fails its oracle once per killed mutant, so the oldest copies
+# beyond these go.
 KEEP_FAILED = 5
 
 
-def keep_failed(log, now=None, most=KEEP_FAILED):
-    """A copy of a failed test's `log` beside it, named for when it ran
-    (NAME.failed-YYYYMMDD-HHMMSS.log, a counter added when that exists), so the next run of
-    the test, which rewrites `log`, cannot lose a failure that does not repeat (a flaky
-    test's); the oldest copies beyond `most` are removed. The copy's path."""
+def keep_failed(log, now=None, most=KEEP_FAILED, target=''):
+    """A copy of a failed run's `log` beside it, named for when it ran
+    (NAME.failed-YYYYMMDD-HHMMSS.log, a counter added when that exists, then a build's
+    `target`), so the next run, which rewrites `log`, cannot lose a failure that does not
+    repeat (a flaky test's, a build that the next edit changes); the oldest copies beyond
+    `most` are removed. The copy's path."""
     stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(now))
     base = log[:-len('.log')] if log.endswith('.log') else log
-    kept = '%s.failed-%s.log' % (base, stamp)
+    end = ('.' + re.sub(r'[^A-Za-z0-9_+-]+', '_', target) if target else '') + '.log'
+    kept = '%s.failed-%s%s' % (base, stamp, end)
     n = 1
     while os.path.exists(kept):
         n += 1
-        kept = '%s.failed-%s-%02d.log' % (base, stamp, n)
+        kept = '%s.failed-%s-%02d%s' % (base, stamp, n, end)
     shutil.copyfile(log, kept)
     copies = []
     for path in glob.glob(glob.escape(base) + '.failed-*.log'):
-        m = re.search(r'\.failed-(\d{8}-\d{6})(?:-(\d+))?\.log$', path)
+        m = re.search(r'\.failed-(\d{8}-\d{6})(?:-(\d+))?(?:\.[\w+-]+)?\.log$', path)
         if m:
             copies.append(((m.group(1), int(m.group(2) or 1)), path))
     for _, old in sorted(copies)[:-most]:
@@ -154,12 +170,15 @@ def keep_failed(log, now=None, most=KEEP_FAILED):
     return kept
 
 
-def run(cmd, log, timeout=None, env=None, cwd=None, contained=False):
+def run(cmd, log, timeout=None, env=None, cwd=None, contained=False, memory=False):
     """Runs cmd (in ROOT unless `cwd`) with output to `log`; returns (status, output,
     seconds). A run with a time limit (every run of tests has one), or `contained`, leaves
     no process of its own behind on Linux: past the limit subprocess.run ends only the
-    ctest it started, and the test ran on."""
+    ctest it started, and the test ran on. With `memory` the output ends with
+    memory_use.lines: such a run's peak resident size, and kills for memory during it."""
     start = time.monotonic()
+    kills = memory_use.oom_kills() if memory else None
+    p = None
     contained = (contained or timeout is not None) and sys.platform == 'linux'
     start_and_wait = contain.run if contained else subprocess.run
     with open(log, 'w') as f:
@@ -172,6 +191,10 @@ def run(cmd, log, timeout=None, env=None, cwd=None, contained=False):
         except subprocess.TimeoutExpired:
             f.write('\ncheck.py: timed out after %s s\n' % timeout)
             status = 124
+        if memory:
+            f.seek(0, os.SEEK_END)  # after what the command wrote through its own copy
+            f.write(''.join('%s\n' % line for line in memory_use.lines(
+                getattr(p, 'peak', None), kills, memory_use.oom_kills())))
     with open(log, errors='replace') as f:
         out = f.read()
     return status, out, time.monotonic() - start
@@ -254,9 +277,16 @@ def ensure_configured(preset):
     cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
     if os.path.exists(cache):
         os.remove(cache)  # another checkout's cache: cmake refuses to reuse it
+    return configure(preset)
+
+
+def configure(preset):
+    """Runs CMake for the preset and reports it; a failure's log is kept. True when it
+    passed."""
     log = log_path(preset + '-configure')
     st, out, secs = run(['cmake', '--preset', preset], log)
-    report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+    report(st == 0, 'configure ' + preset, secs, keep_failed(log) if st else log,
+           compiler_errors(out))
     return st == 0
 
 
@@ -308,7 +338,8 @@ def build(preset, targets, keep_going=False):
         ['%d objects' % len(objects)] if objects else [])
     what = 'build %s%s' % (preset, (' ' + ' '.join(named)) if named else '')
     if st != 0:
-        report(False, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
+        report(False, what, secs, keep_failed(log, target='+'.join(named)[:60]),
+               compiler_errors(out, limit=40 if keep_going else 6))
         return False
     what += ' (%s)' % ran_steps(out)
     # A fast [ok] is believable only if nothing it names is left out of date: ccache hits
@@ -443,27 +474,54 @@ def test_names(preset):
     return [t['name'] for t in json.loads(p.stdout).get('tests', [])]
 
 
+def without_number(line):
+    """A line of a test's output without the test's number, which `ctest -V` puts first."""
+    return re.sub(r'^\d+: ', '', line)
+
+
+# `test --show`: what each line it prints begins with, and how many it prints of one test.
+SHOWN = '    | '
+SHOW_MOST = 40
+
+
+def show_lines(rx, out, log):
+    """Prints the lines of a run's output (without its first, the command) that match `rx`,
+    after its status line."""
+    hits = [l for l in map(without_number, out.splitlines()[1:]) if rx.search(l)]
+    for line in hits[:SHOW_MOST]:
+        print(SHOWN + line[:300])
+    if len(hits) > SHOW_MOST or not hits:
+        print(SHOWN + '(%s; log: %s)' % (
+            '%d more lines match' % (len(hits) - SHOW_MOST) if hits else
+            'no line matches %r' % rx.pattern, os.path.relpath(log, ROOT)))
+
+
 def test_excerpt(out):
     """Failed checks (with their values), failed cases, sanitizer reports with a few stack
     frames, test-script failures; otherwise the tail of the output."""
     lines = [l for l in out.splitlines() if not CTEST_NOISE_RX.search(l)]
+    bare = [without_number(l) for l in lines]
     keep = []
     i = 0
     while i < len(lines) and len(keep) < 30:
         l = lines[i]
         if 'check failed' in l:
             keep.append(l)
-            if i + 1 < len(lines) and lines[i + 1].lstrip().startswith('values:'):
+            if i + 1 < len(lines) and bare[i + 1].lstrip().startswith('values:'):
                 keep.append(lines[i + 1])
                 i += 1
         elif ('ERROR: AddressSanitizer' in l or 'WARNING: ThreadSanitizer' in l
               or 'ERROR: LeakSanitizer' in l):
             keep.append(l)
-            keep += [s for s in lines[i + 1:i + 12] if re.match(r'\s+#\d', s)][:6]
-        elif (l.startswith('FAILED:') or 'panic' in l or 'runtime error:' in l
-              or l.startswith('M1 FAILED') or 'qemu_run:' in l or 'Timeout' in l):
+            keep += [lines[j] for j in range(i + 1, min(i + 12, len(lines)))
+                     if re.match(r'\s+#\d', bare[j])][:6]
+        elif (bare[i].startswith(('FAILED:', 'M1 FAILED')) or 'panic' in l
+              or 'runtime error:' in l or 'qemu_run:' in l or 'Timeout' in l):
             keep.append(l)
         i += 1
+    more = sum('check failed' in l for l in lines[i:])
+    if more:
+        keep.append('(%d more failed checks; see the log)' % more)
     summary = summary_line(out)
     if keep:
         return [rel(l)[:300] for l in keep + ([summary] if summary else [])]
@@ -476,7 +534,7 @@ def summary_line(out):
     for rx in (r'\d+ test\(s\), \d+ failed', r'replayed \d+|M1 \S+ ok', r'tests passed'):
         for line in reversed(lines):
             if re.search(rx, line):
-                return re.sub(r'^\d+: ', '', line.strip())  # ctest -V's test-number prefix
+                return without_number(line.strip())
     return ''
 
 
@@ -549,10 +607,7 @@ def find_test(preset, name):
     the last configure); prints similar names and returns None when it does not exist."""
     info = ctest_info(preset, name)
     if info is None:
-        log = log_path(preset + '-configure')
-        st, out, secs = run(['cmake', '--preset', preset], log)
-        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
-        info = ctest_info(preset, name) if st == 0 else None
+        info = ctest_info(preset, name) if configure(preset) else None
     if info is None:
         names = test_names(preset)
         close = difflib.get_close_matches(name, names, n=5, cutoff=0.5) or \
@@ -560,7 +615,40 @@ def find_test(preset, name):
         print('[FAIL] no ctest test named %r in %s%s' % (
             name, preset, ('; similar: ' + ', '.join(close)) if close else
             ' (find names with: tools/check.py list SUBSTR)'))
+        elsewhere = preset_names() if name not in preset_names() else []
+        elsewhere = [p for p in elsewhere if p != preset and name in listed_tests(p)]
+        if elsewhere:
+            print('    %s is a test of %s: tools/check.py test -p %s %s' % (
+                name, ', '.join(elsewhere), elsewhere[0], name))
+        elif name in preset_names():
+            print('    %s is a preset: several go after -p with commas, -p %s,%s' % (
+                name, preset, name))
     return info
+
+
+def preset_names():
+    """The names of the configure presets a build can use."""
+    with open(os.path.join(ROOT, 'CMakePresets.json'), encoding='utf-8') as f:
+        return [p['name'] for p in json.load(f)['configurePresets']
+                if not p.get('hidden') and p['name'] != 'base']
+
+
+def listed_tests(preset):
+    """The preset's ctest names as its CMake files read, configured or not (0.3 s); none
+    when they cannot be read."""
+    try:
+        return cmake_tests.test_names(preset, ROOT)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+        return []
+
+
+def filter_mistake(preset, name, text):
+    """What FILTER `text` of the test `name` was meant to be, when it is itself a test: a
+    line, or None."""
+    if text not in test_names(preset):
+        return None
+    return '%s is a test, not a part of a case name: several tests go with commas, %s,%s' % (
+        text, name, text)
 
 
 BUILD_NOTHING = 'build-nothing'  # cmake/README.md, "Test labels"
@@ -661,9 +749,7 @@ def skip_missing(preset, names):
     known = set(test_names(preset))
     if all(n in known for n in names):
         return names
-    log = log_path(preset + '-configure')
-    st, out, secs = run(['cmake', '--preset', preset], log)
-    report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
+    configure(preset)
     known = set(test_names(preset))
     missing = [n for n in names if n not in known]
     if missing:
@@ -736,6 +822,15 @@ def cmd_test(args):
         if getattr(args, option, None) and not getattr(args, 'repeat', None):
             print('[FAIL] --%s goes with --repeat N' % option)
             return DID_NOT_RUN
+    if getattr(args, 'show', None) is not None:
+        if getattr(args, 'repeat', None):
+            print('[FAIL] --show prints one run\'s lines: it does not go with --repeat')
+            return DID_NOT_RUN
+        try:
+            args.show = re.compile(args.show)
+        except re.error as e:
+            print('[FAIL] --show %r is no regular expression: %s' % (args.show, e))
+            return DID_NOT_RUN
     if len(presets) == 1:
         return test_preset(args, presets[0])
     if not presets:
@@ -762,7 +857,8 @@ def test_presets(args, presets):
             status = test_preset(args, preset, ran)
         found.update(ran)
         lines = text.getvalue().splitlines()
-        if status == 0 and not getattr(args, 'plan', False):
+        # With --show a passing test's own line stays too: it says whose lines follow it.
+        if status == 0 and not getattr(args, 'plan', False) and not getattr(args, 'show', None):
             lines = [l for l in lines if l.startswith(('[skip]', '[note]', '[ok] repeat'))]
         for line in lines:
             print(line)
@@ -883,6 +979,9 @@ def test_command(args, preset, build_dir, name, command, props):
         return ['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name), '-V'], None, timeout
     if not is_binary:
         print('[FAIL] %s is not a test binary; FILTER only applies to harness tests' % name)
+        meant = filter_mistake(preset, name, args.filter)
+        if meant:
+            print('    ' + meant)
         return None
     return [exe, args.filter], test_environment(props), timeout
 
@@ -923,6 +1022,28 @@ def ended_by(st, out):
     return {137: 'SIGKILL', -9: 'SIGKILL', 143: 'SIGTERM', -15: 'SIGTERM'}.get(st)
 
 
+# The signals a program's own fault ends it with, by the status of a run without ctest (in
+# Linux's numbers: not every system's Python has these names).
+OWN_FAULT = {128 + 4: 'SIGILL', 128 + 5: 'SIGTRAP', 128 + 6: 'SIGABRT', 128 + 7: 'SIGBUS',
+             128 + 8: 'SIGFPE', 128 + 11: 'SIGSEGV'}
+
+
+def ended_notes(st, out, direct):
+    """What a failed test's report says first: the signal that ended it, if one did, a kill
+    for memory during the run, and then its peak resident size. `direct`: it ran without
+    ctest, so its status is the program's own."""
+    outside = ended_by(st, out)
+    # tools/mutate/oracle.py reads the first line, and takes the test for no verdict; the
+    # second is a failure of the test's own.
+    said = ['check.py: the test was ended by %s, not by a failed check' % outside] \
+        if outside else []
+    if not outside:
+        crash = OWN_FAULT.get(st) if direct else next(filter(None, (
+            ctest_out.signal_of(why) for _, why in ctest_out.failed_tests(out))), None)
+        said = ['check.py: the test crashed: %s' % crash] if crash else []
+    return said + memory_use.notes(out, bool(said))
+
+
 # A script's `SKIP: why`, the harness's `skipped: why` and `SKIPPED: case`, ctest's lines.
 SKIP_RX = re.compile(r'\bskip(?:ped)?\b', re.I)
 
@@ -933,25 +1054,31 @@ def run_one_test(args, preset, build_dir, name, command, props):
         return 1
     cmd, env, timeout = planned
     log = log_path('%s-test-%s' % (preset, name))
-    st, out, secs = run(cmd, log, timeout=timeout, env=env)
+    st, out, secs = run(cmd, log, timeout=timeout, env=env, memory=True)
     what = 'test %s %s%s' % (preset, name,
                              (' "%s"' % args.filter) if args.filter is not None else '')
     got = outcome(st, out, args.filter is not None)
+    report_test(args, preset, name, what, got, st, out, secs, log)
+    if getattr(args, 'show', None):
+        show_lines(args.show, out, log)
+    return int(got != 'ok')
+
+
+def report_test(args, preset, name, what, got, st, out, secs, log):
+    """run_one_test's status line, with why the test did not pass (`got`: outcome's word)."""
     if got == 'ok':
         s = summary_line(out)
         report(True, what + (': ' + s if s else ''), secs, log)
-        return 0
-    if got == 'fail':
-        signal = ended_by(st, out)
-        # tools/mutate/oracle.py reads this line.
-        note = ['check.py: the test was ended by %s, not by a failed check' % signal]
-        report(False, what, secs, keep_failed(log), note * bool(signal) + test_excerpt(out))
+    elif got == 'fail':
+        notes = ended_notes(st, out, args.filter is not None)
+        if args.filter is not None and 'no test case ran' in out:
+            notes += filter(None, [filter_mistake(preset, name, args.filter)])
+        report(False, what, secs, keep_failed(log), notes + test_excerpt(out))
     elif st == 0:
         report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
                [l.strip() for l in out.splitlines() if SKIP_RX.search(l)][:5])
     else:
         report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
-    return 1
 
 
 def repeat_one_test(args, preset, build_dir, name, command, props):
@@ -981,8 +1108,9 @@ def repeat_one_test(args, preset, build_dir, name, command, props):
         log = log_path('%s-test-%s%s' % (preset, name, '-' + label if label else ''))
 
         def once():
-            st, out, secs = run(cmd, log, timeout=timeout, env=env, cwd=cwd)
-            return outcome(st, out, direct, skip_status), secs, log, test_excerpt(out)
+            st, out, secs = run(cmd, log, timeout=timeout, env=env, cwd=cwd, memory=True)
+            return outcome(st, out, direct, skip_status), secs, log, \
+                ended_notes(st, out, direct) + test_excerpt(out)
         return label, once
     status = 0
     for label, ok, text, failed in repeat_test.repeat(
@@ -1267,6 +1395,8 @@ if __name__ == '__main__':  # gate.py imports `check`: that is this module, not 
     sys.modules['check'] = sys.modules['__main__']
 import gate  # noqa: E402  `gate` and `precheck`
 import reach  # noqa: E402  what a header change reaches
+import ctest_out  # noqa: E402  the tests that ctest lists as failed, and why
+import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
@@ -1350,10 +1480,7 @@ def component_tests(preset, name, build_first=True, without=None, left_out=None)
         return found, True
     if not found and not unbuilt:
         # A component added since this tree was configured: configure, then look again.
-        log = log_path(preset + '-configure')
-        st, out, secs = run(['cmake', '--preset', preset], log)
-        report(st == 0, 'configure ' + preset, secs, log, compiler_errors(out))
-        if st != 0:
+        if not configure(preset):
             return found, False
         unbuilt = True
     if unbuilt:
@@ -1451,12 +1578,14 @@ def exact_match(kind, name, text):
     """--exact: whether `text` (a component, test, header path or case name) is `name`'s
     own, not one that merely contains it (`sd` is not gpsdo's or mdns_sd's):
       comp    the component's name is `name`
-      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay)
+      test    the test is `name` or starts with `name_` (sd_test, sd_fuzz_replay), a `-` of
+              `name` being a `_` there (async_io_stream_test)
       header  a directory of its path is `name` (include/vtr/sd/...) or its stem is
       case    the case name starts with `name:` (the `sd: ...` convention)"""
     if kind == 'comp':
         return text == name
     if kind == 'test':
+        name, text = name.replace('-', '_'), text.replace('-', '_')
         return text == name or text.startswith(name + '_')
     if kind == 'header':
         parts = text.split('/')
@@ -1464,23 +1593,88 @@ def exact_match(kind, name, text):
     return text.startswith(name + ':')
 
 
+def dirs_of_tests(preset):
+    """cmake_tests.test_dirs, or {} when it cannot read the CMake files."""
+    try:
+        return cmake_tests.test_dirs(preset, ROOT)
+    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+        return {}
+
+
+def below(path, cdir):
+    return path == cdir or path.startswith(cdir + '/')
+
+
+def presets_with(found):
+    """`; on PRESET: A, B` for each preset with a test name for which `found(name, the
+    directory that adds it)` holds, as the CMake files say. One hosted preset stands for
+    the others, which have the same tests or fewer (3 s in all)."""
+    out = []
+    for p in ('linux-gcc', *gate.OTHER_PRESETS):
+        names = [n for n, d in dirs_of_tests(p).items() if found(n, d)]
+        if names:
+            out.append('; on %s: %s' % (p, ', '.join(names[:3]) +
+                                        (', ...' if len(names) > 3 else '')))
+    return ''.join(out)
+
+
+def cmd_list_tests(what, preset):
+    """`list --tests`: on one line, separated by commas, the preset's tests of the component
+    `what`, or added in the directory `what` or below it, or whose name the regular
+    expression `what` finds. What else there is to say goes to stderr."""
+    path = os.path.relpath(os.path.abspath(what), ROOT)
+    cdir = component_dir(what) or (path if os.path.isdir(os.path.join(ROOT, path)) else None)
+    if cdir:
+        def found(name, directory):
+            return below(directory, cdir)
+    else:
+        try:
+            rx = re.compile(what)
+        except re.error as e:
+            print('list: --tests %r is no component, directory or regular expression: %s'
+                  % (what, e), file=sys.stderr)
+            return 2
+
+        def found(name, directory):
+            return rx.search(name)
+    names, note = list_test_names(preset)
+    if note:
+        print('(%s)' % note, file=sys.stderr)
+    dirs = dirs_of_tests(preset) if cdir else {}
+    names = [n for n in names if found(n, dirs.get(n, ''))]
+    if not names:
+        print('no test of %s matches %r%s' % (preset, what, presets_with(found)),
+              file=sys.stderr)
+        return 1
+    print(','.join(names))
+    return 0
+
+
 def cmd_list(args):
     """Names, so nobody guesses them: components (directory, include path, namespace),
     ctest tests, test cases and headers containing SUBSTR (with --exact, SUBSTR's own:
-    exact_match). Never configures."""
+    exact_match, and the tests the component SUBSTR adds). Never configures."""
+    if getattr(args, 'tests', None):
+        return cmd_list_tests(args.tests, args.preset)
     sub = (args.substr or '').lower()
     exact = getattr(args, 'exact', False) and sub
     shown = 0
+    hidden = {}
+    its_dir = component_dir(sub) if exact else None
+    dirs = dirs_of_tests(args.preset) if its_dir else {}
 
     def hit(kind, *texts):
         if exact:
-            return exact_match(kind, sub, texts[0].lower())
+            return exact_match(kind, sub, texts[0].lower()) or \
+                kind == 'test' and texts[0] in dirs and below(dirs[texts[0]], its_dir)
         return any(sub in t.lower() for t in texts)
 
     def out(kind, text):
         nonlocal shown
         if shown < args.limit:
             print('%-6s %s' % (kind, text))
+        else:
+            hidden[kind] = hidden.get(kind, 0) + 1
         shown += 1
 
     for name, cdir, incs, ns in components():
@@ -1505,11 +1699,13 @@ def cmd_list(args):
                 if hit('case', name):
                     out('case', '%s:%d "%s"' % (f, i, name))
     if shown > args.limit:
-        print('(%d more; narrow SUBSTR or raise --limit)' % (shown - args.limit))
+        print('(%d more: %s; narrow SUBSTR or raise --limit)' % (
+            shown - args.limit, ', '.join('%d %s' % (n, kind) for kind, n in hidden.items())))
     if note:
         print('(%s)' % note)
     if shown == 0:
-        print('nothing matches %r' % args.substr)
+        print('nothing matches %r%s' % (
+            args.substr, presets_with(lambda name, _: hit('test', name))))
     return 0 if shown else 1
 
 
@@ -1559,6 +1755,9 @@ def main():
     t.add_argument('--before', metavar='DIR',
                    help='with --repeat: also run it with the files `build --at REV --out '
                    "DIR` left in DIR, in turn with this tree's")
+    t.add_argument('--show', metavar='REGEX',
+                   help="print each test's output lines that match, also when it passes "
+                   '(at most %d a test); --show "peak resident" shows its memory' % SHOW_MOST)
     t.add_argument('--timeout', type=float, default=None,
                    help='stop after this many seconds (default: twice the test\'s ctest '
                    'TIMEOUT); it shortens a run, it cannot raise the ctest TIMEOUT')
@@ -1595,11 +1794,15 @@ def main():
                    help="for a batch that is still open: the components this branch changed "
                         "since main's merge base, without the steps their changed files "
                         'cannot reach, each named; a finished item needs `gate NAME`')
+    g.add_argument('-k', '--keep-going', action='store_true',
+                   help='run every step whatever fails: without it the gate stops when lint '
+                        'or deps fails and at its first failed build, and names the steps '
+                        'that did not run')
     g.add_argument('--slowest', type=positive, metavar='N',
                    help='name the N slowest tests of each preset')
     g.add_argument('--presets', default=None,
-                   help='default linux-gcc,linux-clang,linux-asan; kvm-x86_64 or qemu-aarch64 '
-                        'for a platform')
+                   help='default linux-gcc,linux-clang,linux-asan, or a platform\'s own; when '
+                        'the component has no test there, the others that have one')
     g.add_argument('--base', help='lint files changed since this commit')
     g.add_argument('--no-fix', action='store_true',
                    help='check formatting without rewriting files (CI)')
@@ -1626,8 +1829,12 @@ def main():
     ls.add_argument('-p', '--preset', default='linux-gcc')
     ls.add_argument('--limit', type=int, default=40)
     ls.add_argument('--exact', action='store_true',
-                    help='only NAME\'s own: the component NAME, tests NAME and NAME_*, '
-                         'headers under a NAME/ directory or named NAME, cases "NAME: ..."')
+                    help='only NAME\'s own: the component NAME, its tests, tests NAME and '
+                         'NAME_*, headers under a NAME/ directory or named NAME, cases '
+                         '"NAME: ..."')
+    ls.add_argument('--tests', metavar='NAME|DIR|REGEX',
+                    help='only the names of tests, separated by commas for `check.py test`: '
+                         'of the component NAME, added below DIR, or that REGEX finds')
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')

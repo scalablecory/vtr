@@ -55,6 +55,48 @@ class GlobalProperties(unittest.TestCase):
         self.assertEqual(it.tests, ['once'])
 
 
+class LinksAndWords(unittest.TestCase):
+    def test_links_gather_every_call_without_the_scope_words(self):
+        it = run('add_library(a STATIC a.cpp)\ntarget_link_libraries(a PUBLIC b PRIVATE c)\n'
+                 'target_link_libraries(a INTERFACE d)\ntarget_link_libraries(e f)\n')
+        self.assertEqual(it.links, {'a': ['b', 'c', 'd'], 'e': ['f']})
+
+    def test_words_are_the_tests_whole_command(self):
+        it = run('set(m --machine virt)\nadd_test(NAME t COMMAND python3 r.py ${m} "a b")\n')
+        self.assertEqual(it.words, {'t': ['python3', 'r.py', '--machine', 'virt', 'a b']})
+
+    def test_a_disabled_test_is_known(self):
+        it = run('add_test(NAME a COMMAND x)\nadd_test(NAME b COMMAND x)\n'
+                 'add_test(NAME c COMMAND x)\n'
+                 'set_tests_properties(a b PROPERTIES TIMEOUT 9 DISABLED TRUE)\n'
+                 'set_tests_properties(c PROPERTIES DISABLED OFF LABELS "x;y")\n')
+        self.assertEqual(it.disabled, {'a', 'b'})
+
+
+class Includes(unittest.TestCase):
+    """A file that two directories include, as the web app's cmake/common.cmake is."""
+
+    def read(self, common):
+        with tempfile.TemporaryDirectory() as root:
+            for d in ('a', 'b'):
+                Path(root, d).mkdir()
+                Path(root, d, 'CMakeLists.txt').write_text(
+                    'include("${CMAKE_SOURCE_DIR}/common.cmake")\n'
+                    'add_test(NAME %s COMMAND x ${deps})\n' % d)
+            Path(root, 'common.cmake').write_text(common)
+            Path(root, 'CMakeLists.txt').write_text('add_subdirectory(a)\nadd_subdirectory(b)\n')
+            Path(root, 'CMakePresets.json').write_text(
+                json.dumps({'configurePresets': [{'name': 'p'}]}))
+            return ct.interpret('p', root).words
+
+    def test_each_directory_gets_the_variables_of_a_file_without_a_guard(self):
+        self.assertEqual(self.read('set(deps web)\n'), {'a': ['x', 'web'], 'b': ['x', 'web']})
+
+    def test_a_guarded_file_runs_once(self):
+        self.assertEqual(self.read('include_guard(GLOBAL)\nset(deps web)\n'),
+                         {'a': ['x', 'web'], 'b': ['x']})
+
+
 class EmptyListItems(unittest.TestCase):
     def test_list_length_counts_empty_items(self):
         it = run('set(L "" a "" b)\nlist(LENGTH L n)\n')

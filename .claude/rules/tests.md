@@ -23,6 +23,9 @@ to 4). This file is how tests are written here.
 - A component's test file is `tests/<component>_<topic>.cpp` (`uring_ipv6_test.cpp`).
 - Network tests re-exec themselves under `unshare -Urn` through `tools/netns/netns.py`;
   dnsmasq there needs the `nosetgroups` preload shim that helper builds.
+- A script test's temporary directory comes from `run_dir.make(NAME)`
+  (`tools/netns/run_dir.py`), not `mkdtemp`: it goes when the process ends, and the next
+  run deletes one that a killed run left.
 - After a change to a peer's timing in a lab (dnsmasq's ping, a delay, a poll), run the
   lab's test with the most protocols five times: a delay can hide a race in the product.
 - Image resource checks use the image's selected features independently of the probes
@@ -63,7 +66,9 @@ to 4). This file is how tests are written here.
 - Subprocess lifecycle oracles retain the parent-acquired process object and check
   terminal state before a test-side poll or wait can perform the missing cleanup.
   They also own independent bounded cleanup for broken mutants. Confirm an adverse
-  peer behavior, such as ignoring a signal, was installed before claiming that path.
+  peer behavior, such as ignoring a signal, was installed before claiming that path. A
+  stand-in that waits for a signal blocks it from its start and takes it with `sigwait`:
+  a handler with `pause()` can lose it.
 - Callback contexts stay alive until fixture cleanup has drained pending events,
   including timeout and assertion unwind paths. Own them in the fixture or an owner
   whose lifetime includes that cleanup.

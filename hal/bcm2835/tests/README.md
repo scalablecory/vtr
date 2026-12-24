@@ -11,7 +11,9 @@ of range, misaligned buffers, a firmware that never answers or answers on anothe
 channel, tags past the buffer, an RNG that never fills, writes without the password),
 with the model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the
 counter already passed reported; the buffer of a call that timed out left untouched
-until its late answer is taken; the mini UART's FIFOs cleared by `init`. The models
+until its late answer is taken; a request's 1 s on a clock the test moves, with no answer,
+a late one that uses part or all of it, a mailbox that stays full, and an answer that came
+while an interrupt handler ran; the mini UART's FIFOs cleared by `init`. The models
 check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO flags).
 
 ## bcm2835_gpio_test and bcm2835_gpio_asm_check

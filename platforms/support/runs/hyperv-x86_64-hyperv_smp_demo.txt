@@ -1,0 +1,20 @@
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 4 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+hyperv smp: 4 of 4 cores started
+hyperv smp: core 0 is vp 0, 20 of 20 sleeps, 20 of 20 bells
+hyperv smp: core 1 is vp 1, 20 of 20 sleeps, 20 of 20 bells
+hyperv smp: core 2 is vp 2, 20 of 20 sleeps, 20 of 20 bells
+hyperv smp: core 3 is vp 3, 20 of 20 sleeps, 20 of 20 bells
+hyperv smp ok
+
+--- Hyper-V's log
+22:15:53 18609 'vtr-test' properties were successfully initialized. (Virtual machine ID <id>)
+22:15:54 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:15:54 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:15:54 18508 'vtr-test' was shut down by the guest operating system. (Virtual machine ID <id>)
+22:15:52 18304 The virtual machine 'vtr-test' was realized. (VMID <id>).
+22:15:53 18018 Checkpoints have been disabled for 'vtr-test'. (Virtual machine ID <id>).
+22:15:53 18012 Checkpoint operation for 'vtr-test' failed. (Virtual machine ID <id>)
+--- {"ok": true, "ended": "console said: hyperv smp ok", "error": "", "seconds": 0.2, "events": []}

@@ -160,7 +160,8 @@ constexpr auto built_for = bcm2835::board_type::pi3_b;
 constexpr auto built_for = bcm2835::board_type::zero_2_w;
 #endif
 alignas(64) std::uint32_t property_words[16];
-bool board_matches(bcm2835::firmware<bus, aarch64::noncoherent_memory>& fw) {
+using firmware_t = bcm2835::firmware<bus, aarch64::noncoherent_memory, platform::clock>;
+bool board_matches(firmware_t& fw) {
   const auto code = fw.board_revision();
   if (!code) {
     platform::print("board: the firmware does not report the revision; not checked\n");
@@ -190,8 +191,7 @@ bool power_usb() {
     platform::print("usb: the firmware mailbox cannot be mapped\n");
     return false;
   }
-  bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(b.mailbox), property_words,
-                                                         b.mailbox_dma_offset);
+  firmware_t fw(bus(b.mailbox), property_words, b.mailbox_dma_offset);
   if (!board_matches(fw))
     return false;
   const auto r = fw.set_power_domain(bcm2835::power_device::usb_hcd, true);

@@ -1,6 +1,6 @@
 """Runs a command so that nothing it started outlives it.
 
-`run` starts this file as a small supervisor (`contain.py PARENT COMMAND...`), which starts
+`run` starts this file as a small supervisor (`contain.py PARENT FD COMMAND...`), which starts
 the command and adopts whatever the command leaves behind (Linux's PR_SET_CHILD_SUBREAPER:
 an orphan's new parent is the supervisor, also when it moved to a session of its own, as a
 browser or a network lab's helper does). The supervisor ends every such process when the
@@ -29,12 +29,26 @@ def run(cmd, timeout=None, **kwargs):
     which /bin/sh runs: its CompletedProcess (a command that a signal ended has the status
     128 + the signal). subprocess.TimeoutExpired past `timeout` seconds. However it ends,
     every process the command started has ended too. `stdout` and `stderr` may name a file
-    to write instead."""
+    to write instead. The result's `peak` is the resident size, in bytes, of the command's
+    process that had the most (None when it is not known)."""
     if isinstance(cmd, str):
         cmd = ['/bin/sh', '-c', cmd]
     kwargs = {'stdout': subprocess.PIPE, 'stderr': subprocess.PIPE, **kwargs}
-    p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), str(os.getpid())]
-                         + cmd, text=True, errors='replace', start_new_session=True, **kwargs)
+    from_supervisor, to_us = os.pipe()
+    with open(from_supervisor, encoding='ascii') as peak:
+        try:
+            p = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__),
+                                  str(os.getpid()), str(to_us)] + cmd, text=True,
+                                 errors='replace', start_new_session=True, pass_fds=(to_us,),
+                                 **kwargs)
+        finally:
+            os.close(to_us)
+        result = wait(p, cmd, timeout)
+        result.peak = int(peak.read() or 0) or None
+    return result
+
+
+def wait(p, cmd, timeout):
     try:
         out, err = p.communicate(timeout=timeout)
     except BaseException:
@@ -102,7 +116,11 @@ def end_descendants():
         time.sleep(0.01)
 
 
-def supervise(parent, cmd):
+def supervise(parent, peak, cmd):
+    """Runs cmd as `run` says; writes its processes' largest resident size, in bytes, to the
+    descriptor `peak` at the end."""
+    import resource  # not at the top: check.py imports this file where there is none
+    os.set_inheritable(peak, False)
     signal.signal(signal.SIGTERM, stop)
     status = 128 + signal.SIGTERM
     try:
@@ -118,8 +136,12 @@ def supervise(parent, cmd):
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         end_descendants()
+    try:  # of every process below this one that was waited for, whoever waited
+        os.write(peak, b'%d' % (resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024))
+    except OSError:
+        pass  # the caller is gone
     return status if status >= 0 else 128 - status
 
 
 if __name__ == '__main__':
-    sys.exit(supervise(int(sys.argv[1]), sys.argv[2:]))
+    sys.exit(supervise(int(sys.argv[1]), int(sys.argv[2]), sys.argv[3:]))

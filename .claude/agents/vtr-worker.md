@@ -17,9 +17,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   removed in a commit before you report.
 - Read `plan/rules.md` ("Standing quality bar", "Library obligations", "What implemented
   means") and the full text of your plan item in its phase file; for an item from a
-  self-review, that self-review's section too. When the brief says another worker is
-  moving plan files, merge main before you read the plan, and again before you cite an
-  item. An item the brief cites that you cannot find: merge main and look again.
+  self-review, that self-review's section too. Merge main before you read the plan (a
+  worktree can start behind the lead's checkout), and again before you cite an item. An
+  item the brief cites that you cannot find: merge main and look again.
 - Bound the rest of your reading: the README and main header of the component you
   change, and one existing component of the same kind, whose build and tests you match.
   For a library you only call, its README and its public header's comments, not its
@@ -88,7 +88,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   files, READMEs, `USAGE.md` guides and their examples, which the same commit keeps the
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
-  goes stale), before the first gate and again after each merge of main.
+  goes stale), before the first gate and again after each merge of main. After changing a
+  guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from
+  it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
   counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
@@ -103,7 +105,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   a host header every image of an application includes runs
   `tools/footprint/footprint.py diff --symbols` right after the first edit of each such
   unit builds (one kvm-x86_64 hello_web diff, about 4 minutes; not once at the end of a
-  batch), and compares the largest changed symbols' callees, before tests or mutation
+  batch), and compares the largest changed symbols' callees (`--disasm REGEX` shows what
+  changed inside the functions it matches), before tests or mutation
   entries: on a program that does not opt in (strict pay-for-use means zero there; a
   design that cannot reach zero is the wrong design) and on one that does. The program
   that does not opt in links the changed code (for a host change, a program on that host
@@ -186,12 +189,13 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
   backend gauges are reported as unavailable, never zero. A panic test returns right after
   the call that must panic. Before the first gate, run every test
-  `tools/check.py list --exact <component>` names on both (a hyphenated component's tests
-  use underscores and are not found: read its `CMakeLists.txt`).
+  `tools/check.py list --tests <component>` names on both, its `*_footprint*` tests left
+  to the gate.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
   file at its first build, before you write mutation entries. After a component's first
-  code commit, run `tools/check.py gate NAME --only lint`: a gate's tests run before its
-  lint, so a lint failure found at the end costs the whole gate again.
+  code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
+  first and stops at a failure there, or at its first failed build (`-k` runs every
+  step); `--only lint` is the same lint without the deps step.
 - A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
   runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
   defects (an object outliving the ring it closes through) that pass elsewhere.
@@ -211,7 +215,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
   `tools/lint/rewrap.py --check` on each file before the first edit, and rewrap old
-  overlong paragraphs in a commit of their own, so the work's diff holds only its words.
+  overlong paragraphs in a commit of their own, so the work's diff holds only its words;
+  not `plan/briefs/windows-pc-notes.md`, which both leads write (wrap only what you add).
   Before writing a rule or claim, grep for the text it replaces or contradicts; run
   `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
   documents alone it skips the configure and the tool tests that read no document. A file
@@ -369,17 +374,19 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `readme_image.py sources` and `decisions.py check` (the quoted code blocks and Governs
   lines `ci.sh deps` checks). `check.py test NAME "TEXT"` filters by a plain substring,
   not a glob or a list.
-- After each library's first commit, and before the first gate: `tools/ci.sh deps` once
-  (every gate runs it), then `gate NAME --only release,lint` (README fields, `valid()`,
-  the CHANGELOG's hazard names, clang-tidy; a minute at most). After a gate fails, fix and
-  rerun only the failed steps (`--only tests,release`), then the whole gate once before
-  you report. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE`
-  as the intermediate failed-file check instead of repeating component-wide C++ tidy;
-  the final complete gate is still required. The standalone step runs when a file of the
-  component, a CMake file it reads or a tool its build runs changed since main
-  (`--standalone` forces it); when it is skipped although a required library changed,
-  the output names the cheaper check. Before the first gate, `check.py precheck NAME`;
-  while a batch is open, `check.py gate --changed`; a finished item is gated by name.
+- After each library's first commit, and before the first gate: `tools/ci.sh deps` once (a
+  gate runs it, unless it passed on the same files: a commit alone does not undo the
+  pass), then `gate NAME --only release,lint` (README fields, `valid()`, the CHANGELOG's
+  hazard names, clang-tidy; a minute at most). After a gate fails, fix and rerun only the
+  failed steps and those its last lines name as NOT RUN (`--only tests,release`), then the
+  whole gate once before you report. For an isolated Python lint repair, use
+  `tools/lint/py_lint.py FILE` as the intermediate failed-file check instead of repeating
+  component-wide C++ tidy; the final complete gate is still required. The standalone step
+  runs when a file of the component, a CMake file it reads or a tool its build runs
+  changed since main (`--standalone` forces it); when it is skipped although a required
+  library changed, the output names the cheaper check. Before the first gate,
+  `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
+  item is gated by name.
 
 ## Before you report
 

@@ -7,5 +7,8 @@
  {"file": "tools/hyperv/hv_traffic.py", "from": "        if not self.alive():\n            sys.exit(", "to": "        if not self.alive():\n            print(", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the address is asked when another machine may have it"},
  {"file": "tools/hyperv/hv_traffic.py", "from": "bool(body) and body == pattern(len(body))", "to": "bool(body)", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "bytes that are wrong pass"},
  {"file": "tools/hyperv/hv_traffic.py", "from": "counted > 0 and sent == str(counted)", "to": "counted > 0", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "bytes that were lost pass"},
- {"file": "tools/hyperv/hv_traffic.py", "from": "    return good == codes == count", "to": "    return good == count", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "an answer that is no 200 passes"}
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    return good == codes == count", "to": "    return good == count", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "an answer that is no 200 passes"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    modes = {'pages': pages,", "to": "    modes = {'pages': load,", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the shipped image is asked for services it lacks"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "% (results, said))", "to": "% (results, ''))", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "the console of the run is lost"},
+ {"file": "tools/hyperv/hv_traffic.py", "from": "    return 0 if results and all(results.values()) else 1", "to": "    return 0 if results else 1", "cmd": "python3 tools/tests/test_hv_traffic.py", "why": "a wrong answer leaves the status good"}
 ]

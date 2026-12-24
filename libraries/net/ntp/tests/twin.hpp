@@ -21,6 +21,9 @@ struct path {
   double forward = 0.010, back = 0.010; // fixed one-way delays, s
   double queue = 0.0002;                // mean exponential queueing per direction, s
   double loss = 0.0;                    // per direction
+  // A loaded client reads its clock late after this share of the replies: by a mean of
+  // `late` (exponential), s.
+  double late_share = 0.0, late = 0.0;
 };
 
 struct server_model {
@@ -161,7 +164,8 @@ private:
       return;
     const double t2 = t_ + m.p.forward + exponential(m.p.queue);
     const double t3 = t2 + 20e-6;
-    const double t4 = t3 + m.p.back + exponential(m.p.queue);
+    const double arrived = t3 + m.p.back + exponential(m.p.queue);
+    const double t4 = arrived + (lost(m.p.late_share) ? exponential(m.p.late) : 0.0);
     const double bias = m.bias + (m.step_at >= 0 && t2 >= m.step_at ? m.step_by : 0.0);
     ntp::packet r;
     r.version = 4;

@@ -27,6 +27,12 @@ component the new-library skill names as an exemplar (.claude/skills/new-library
 exemplars.md) has no entry in ratchet.json (exemplars). A file is named in "## Files" by its path
 from the component (`src/x.cpp`) or from include/ (`vtr/x/y.hpp`), in backticks.
 
+A component that has a usage guide also keeps it current (usage): USAGE.md has the
+template's shape, each of its code blocks is the text of its example, a test compares every
+example's output (tools/usage/usage_guide.py), and a branch that changes a public header
+changes the guide or an example too, or says why not in the CHANGELOG
+(tools/usage/usage_current.py). Nothing of it goes into ratchet.json.
+
 The scans' backlog is held by tools/check-release/ratchet.json: a finding listed there
 is reported as held, not failed; a listed finding that is gone fails until its entry is
 removed (the ratchet only shrinks); a check with an "until" date fails its listed
@@ -60,9 +66,12 @@ from concurrent.futures import ProcessPoolExecutor
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools' / 'check-release'))
+sys.path.insert(0, str(ROOT / 'tools' / 'usage'))
 import cmake_tests  # noqa: E402
 import readme_checks  # noqa: E402
 import registry  # noqa: E402  cmake/registry.json's header sets
+import usage_current  # noqa: E402
+import usage_guide  # noqa: E402
 
 KINDS = ('portable', 'driver', 'hosted', 'machine', 'platform')
 # The presets whose tests a README or a footprint gate may name; together they register
@@ -74,24 +83,63 @@ RATCHET = ROOT / 'tools' / 'check-release' / 'ratchet.json'
 EXEMPLARS = ROOT / '.claude' / 'skills' / 'new-library' / 'exemplars.md'
 
 
+class Presets:
+    """What the presets' CMake files say, all presets together: `tests`, every test name;
+    `unread`, {preset: why its names could not be read}; `examples`, the tests that compare
+    an example's output (usage_guide.tested_examples), and `examples_whole`, whether every
+    preset's are in it; `components`, {name: manifest entry}."""
+
+    def __init__(self):
+        self.tests, self.unread, self.examples, self.components = set(), {}, [], {}
+        self.examples_whole = True
+
+
 def _preset_tests(preset):
+    """(preset, its test names or None, why there are none, its tested examples or None,
+    its components)."""
     try:
-        return preset, cmake_tests.test_names(preset), None
+        it = cmake_tests.interpret(preset)
+        return (preset, it.tests, None, usage_guide.tested_examples(it),
+                cmake_tests.manifest_of(it))
     except cmake_tests.Unsupported as e:
         names = cmake_tests.ctest_names(preset)
-        return preset, names, None if names is not None else str(e)
+        return preset, names, None if names is not None else str(e), None, []
 
 
-def registered_tests(presets=PRESETS):
-    """(every test name the presets register, {preset: why it could not be read})."""
-    names, unread = set(), {}
+def read_presets(presets=PRESETS):
+    """Presets of the presets named."""
+    out = Presets()
     with ProcessPoolExecutor(max_workers=min(len(presets), 4)) as pool:
-        for preset, got, why in pool.map(_preset_tests, presets):
+        for preset, got, why, examples, comps in pool.map(_preset_tests, presets):
             if got is None:
-                unread[preset] = why
+                out.unread[preset] = why
             else:
-                names.update(got)
-    return names, unread
+                out.tests.update(got)
+            if examples is None:
+                out.examples_whole = False
+            else:
+                out.examples += examples
+            for c in comps:
+                out.components.setdefault(c['name'], c)
+    return out
+
+
+def usage_findings(comp, presets, branch):
+    """What is not current in a component's usage guide (USAGE.md; none, no finding): its
+    shape, each code block that is not its example, each example no test holds to its output,
+    a grade resting on code no example has, and a public header the branch (usage_current.py)
+    changed without a look at the guide."""
+    d = pathlib.Path(comp['dir'])
+    out = branch.problems(str(d.resolve().relative_to(branch.root.resolve()))) \
+        if branch.base else []
+    if (d / 'USAGE.md').is_file():
+        text = (d / 'USAGE.md').read_text(encoding='utf-8')
+        out += usage_guide.shape_problems(comp['name'], text)
+        out += usage_guide.block_problems(d, text)
+        if presets.examples_whole:
+            out += usage_guide.example_problems(d, presets.examples, text)
+        out += usage_guide.grade_problems(d, text)
+    return ['usage: ' + f for f in out]
 
 
 def hold(name, found, ratchet, today, skip=()):
@@ -286,7 +334,9 @@ def main():
     a = ap.parse_args()
     manifest = json.loads((pathlib.Path(a.build) / 'vtr-manifest.json').read_text())
     ratchet = json.loads(RATCHET.read_text())
-    tests, unread = registered_tests()
+    presets = read_presets()
+    tests, unread = presets.tests, presets.unread
+    branch = usage_current.Branch(ROOT)
     comps = components(manifest)
     tree = readme_checks.Tree(tests, cmake_tests_presets(), test_sources())
     scopes = readme_checks.matrix_scopes(comps)
@@ -307,7 +357,7 @@ def main():
         fails, n = hold(comp['name'], found, ratchet, today, skip)
         held += n
         failed_checks.update(f.split(':')[0] for f in fails)
-        missing += fails
+        missing += fails + usage_findings(comp, presets, branch)
         if missing:
             bad += 1
             print('[FAIL] %-18s %s' % (comp['name'], '; '.join(missing)))
@@ -321,6 +371,10 @@ def main():
         print('  fix %s: %s' % (check_name, readme_checks.REMEDY[check_name]))
     for preset, why in sorted(unread.items()):
         print('[unchecked] %s: its tests could not be read (%s); configure it' % (preset, why))
+    if branch.base is None:
+        print('[unchecked] usage: no main to compare the public headers with')
+    if not presets.examples_whole:
+        print('[unchecked] usage: which examples have their output checked')
     print('check_release: %d failed, %d findings held by ratchet.json%s' % (
         bad, held, ', %d test names unchecked' % unchecked if unread else ''))
     sys.exit(1 if bad else 0)

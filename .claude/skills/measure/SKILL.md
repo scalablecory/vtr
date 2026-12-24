@@ -127,7 +127,8 @@ Put the diff table in the commit message or the README. For a micro-benchmark, r
 
 Footprint: `tools/footprint/footprint.py report IMAGE` for section sizes, and `diff A B`
 for the symbols one binary has and the other lacks (pay-for-use: an unselected feature
-adds none). Size does not need the lock.
+adds none); `diff A B --symbols --disasm REGEX` shows what changed inside a function. Size
+does not need the lock.
 
 ## 4. Soaks and long jobs
 
