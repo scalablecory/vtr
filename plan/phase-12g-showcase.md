@@ -535,15 +535,6 @@ line), each part's absence still proven by a footprint gate.
           pool's peak). hello_web on kvm-x86_64 against main: .bss -262,144, .text
           +7,968 (the pieces and the waits, with the event log's version change beside
           them), .rodata +112.
-        - [ ] The input buffer is held for the connection's life, not returned between
-          frames: a lease per read (taken when bytes are ready, returned once the frames
-          in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
-          - [ ] Not built: a read owns its lease until it completes, and
-            `source_bound_stream` went with decision 0124. What it needs is a
-            readiness wait as an optional refinement of `io::byte_stream` on uring, the
-            netstack's TCP socket and the simulated stream, with a contract suite, then
-            http2 opting in; an idle connection would then hold no pool buffer (it holds
-            one now).
         - [x] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`,
           and a body is no longer bounded by a buffer's size: since 11b's L4 a buffered
           or awaited body that outgrows the stream's buffer is gathered into the stream's
@@ -635,24 +626,6 @@ line), each part's absence still proven by a footprint gate.
             are both killed (`examples/hello-web/tests/mutations.json`). No server-side
             mutant serializes the streams while keeping every response: the host's
             stream limit at 1 refuses the GETs instead.
-        - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
-          block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
-          connection's coroutine frame from the default pool, not an `object_pool` sized
-          by the connection budget: a static pool of `max_https_connections` would add
-          about 1.4 MB of .bss until the field block and decoded list move to leases or
-          the request arena.
-        - [ ] A request's body in its request arena rather than a connection buffer (its
-          head and trailers already are). Partly done by 11b's L4: a body past the buffer
-          is gathered into the stream's arena (`gather`). Still open: a buffered or
-          awaited body that fits takes a connection buffer of its own for the request
-          (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
-          stream ends ("the lease stays, as the stream's body buffer").
-        - [ ] Growth with load: the pools have no ceiling of their own; where the
-          composition has a growing allocator (the general heap, phase 13i) they grow
-          from it until the system is out of memory and give memory back when idle. What
-          bounds memory is the protocol layer's limits, not the pools: concurrent
-          connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
-          the flow-control windows, the body limit (the owner, 2026-12-15).
         - [x] examples/https keeps its own `h2_request_buffers` and a pool sized by it
           (`examples/https/https_h2.hpp`): move it onto the shared connection pool as
           web-host did, or say in its README why it stays. Moved: `h2_request_buffers`,
