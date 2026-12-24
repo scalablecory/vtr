@@ -203,6 +203,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
+  to], ...]`). A mutant that restores an old order has to move a line; one that only copies
+  it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
+  probe-again self-review, 2026-12-24.)
 - [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
   a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
   gates. (From the protocol-list self-review, 2026-12-24.)

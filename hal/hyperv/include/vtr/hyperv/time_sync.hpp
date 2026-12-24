@@ -66,6 +66,10 @@ inline constexpr std::size_t time_sync_ring_bytes = 4 * std::size_t{shared_page_
 // `executor` runs on reference_clock, and its loop polls `bus` and `interrupts`. `rings` is
 // time_sync_ring_bytes long; it is released when the host has let go of it, which may be after
 // this has returned. `vp` is this core's vp_index(). Empty if canceled.
+// Ask once a boot and keep the reading, whose unix_ns_at() counts on. After it Hyper-V says
+// nothing for 5 s, on a new channel or a new connection of the bus too; a deadline before that
+// fails. Only a reset of the machine ends it sooner. And a reading given up after the versions
+// were agreed can cost the service: Hyper-V may withdraw it.
 // Throws: `io_failure` (`host_timeout`) if no reading came until `deadline`,
 // (`no_common_version`); what vmbus::open and vmbus_channel's calls throw.
 task<std::optional<host_time>> read_host_time(exec::executor& executor, vmbus& bus,

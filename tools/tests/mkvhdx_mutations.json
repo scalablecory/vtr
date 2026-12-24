@@ -23,5 +23,9 @@
  {"file": "tools/image-builder/mkvhdx.py", "from": "hashlib.sha256(role.encode() + data_hash)", "to": "hashlib.sha256(data_hash)", "cmd": "python3 -m unittest -q -f tools/tests/test_mkvhdx.py", "why": "and a disk is not its partition"},
  {"file": "tools/test-runner/qemu_run.py", "from": "        if done.returncode != 0:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "a file that qemu-img refuses is not booted"},
  {"file": "tools/test-runner/qemu_run.py", "from": "    if image.endswith('.vhdx'):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "a VHDX read as a raw disk does not boot"},
- {"file": "tools/test-runner/qemu_run.py", "from": "    if args.vhdx and args.arch != 'x86_64':", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "another architecture would ignore the option"}
+ {"file": "tools/test-runner/qemu_run.py", "from": "    if args.vhdx and args.arch != 'x86_64':", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_qemu_command.py", "why": "another architecture would ignore the option"},
+ {"file": "tools/image-builder/mkvhdx.py", "from": "    if len(first_bytes) > BOOT_CODE_BYTES:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_mkvhdx.py", "why": "first bytes that reach the partition record are refused"},
+ {"file": "tools/image-builder/mkvhdx.py", "from": "BOOT_CODE_BYTES = 440 ", "to": "BOOT_CODE_BYTES = 439 ", "cmd": "python3 -m unittest -q -f tools/tests/test_mkvhdx.py", "why": "and all of the boot code's room may be used"},
+ {"file": "tools/image-builder/mkvhdx.py", "from": "    disk[:len(first_bytes)] = first_bytes\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mkvhdx.py", "why": "the disk starts with them"},
+ {"file": "tools/image-builder/mkvhdx.py", "from": "gpt_disk(esp, args.first_bytes.encode())", "to": "gpt_disk(esp)", "cmd": "python3 -m unittest -q -f tools/tests/test_mkvhdx.py", "why": "the option reaches the disk"}
 ]
