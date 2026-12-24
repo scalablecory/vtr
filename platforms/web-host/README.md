@@ -489,7 +489,8 @@ an image on this host for a file that calls `run_services` itself.
   that count answers by HTTP version and status class for `web::metrics`, and
   `fill_requests`.
 - `common/include/vtr/web_host/memory_gauges.hpp`: `pool_gauge`, `pool_registry` (the
-  host's buffer pools, listed once with `web::metrics`) and its `fill_memory`, /metrics'
+  host's buffer pools, listed once with `web::metrics`; `basic_pool_registry` over the
+  heap's pages, or a test's page source that refuses) and its `fill_memory`, /metrics'
   memory object (decision 0116 amendment A3).
 - `{linux,sim,uefi}/include/vtr/web_host/host_metrics.hpp`: each host's part for
   `web::metrics` (none on Linux; an empty part on the twin and UEFI).
