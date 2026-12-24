@@ -147,9 +147,21 @@ class LastLine(Runs):
         self.assertRegex(line, r'^ci: the tier FAILED: over its 1200 s budget with 2 stages '
                                r'not finished: one, two; ')
 
-    def test_a_budget_over_the_tiers_is_the_tiers(self):
+    def test_a_run_longer_than_the_tier_under_a_larger_budget_does_not_count(self):
         self.main('outer', '--budget', '99999')
-        self.assertEqual(self.budgets[0], 1200)
+        self.assertEqual(self.budgets[0], 99999)  # the GitHub jobs' cold runners need it
+        run.RUN = 'long-run'
+        self.assertEqual(run.record_run('outer', ['one'], 1300, 1200, [], []), 1300)
+        runs = run.load_runs()
+        self.assertNotIn('long-run', runs['completed'])
+        self.assertEqual(runs['last']['outer']['state'], 'over budget')
+        self.assertEqual(run.verdict([], [], None, 1200, 1300),
+                         "every stage has passed at this tree; over the tier's 1200 s budget "
+                         "(1300 s since the last completed run): a later run redoes this "
+                         "one's work")
+        run.RUN = 'quick-run'
+        self.assertIsNone(run.record_run('outer', ['one'], 1199, 1200, [], []))
+        self.assertIn('quick-run', run.load_runs()['completed'])
 
     def test_a_passing_tier_says_so_and_each_stage_names_its_log(self):
         self.results = {'one': run.Result('ok', '3 passed', '/logs/ci-one.log'),

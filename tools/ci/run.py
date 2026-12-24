@@ -46,8 +46,9 @@ unit is never recorded, so it runs again. A skipped test is recorded as skipped 
 listed), not as passed; the interop-runner stage fails when none of its cases ran.
 
 usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
-       run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s; a
-                               --budget over the tier's is the tier's)
+       run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s; a run
+                               longer than the tier's own budget, under a larger
+                               --budget, finishes but never counts for a later run)
        run.py status [outer|last-line] [--only STAGE,...]    what is left at this tree,
                                and the tier's last run: its time against the budget
        run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
@@ -1420,7 +1421,7 @@ def main():
         return 0 if not pending else 3
     RUN = '%s-%d-%s' % (time.strftime('%Y%m%d-%H%M%S'), os.getpid(), os.urandom(3).hex())
     start = time.monotonic()
-    dl = Deadline(min(budget, limit))
+    dl = Deadline(budget)
     failed, left = [], []
     for name, fn in stages:
         if dl.left() < MIN_START:
@@ -1454,20 +1455,23 @@ def main():
 
 def record_run(tier, names, secs, limit, failed, left):
     """Writes the run into runs.json: completed (its entries count for later runs) only
-    when no stage was left at the deadline. Returns the seconds of every run of the tier
-    since its last completed one, this one included, when this one was over budget."""
+    when no stage was left at the deadline and it took no longer than the tier's LIMIT (a
+    --budget above it, as the GitHub jobs give on a cold runner, lets a run finish, not
+    count). Returns the seconds of every run of the tier since its last completed one,
+    this one included, when this one was over budget."""
     data = load_runs()
     last = data.setdefault('last', {})
     prev = last.get(tier) or {}
     over = None
-    if left:
+    if left or secs > limit:
         over = secs + (prev.get('over_since', 0) if prev.get('state') == 'over budget' else 0)
     else:
         done = data.setdefault('completed', [])
         done.append(RUN)
         del done[:-KEEP_RUNS]
     last[tier] = {'run': RUN, 'seconds': round(secs), 'budget': limit,
-                  'state': 'over budget' if left else 'failed' if failed else 'passed',
+                  'state': 'over budget' if over is not None else 'failed' if failed
+                           else 'passed',
                   'stages': names, 'failed': failed, 'left': left,
                   'over_since': round(over) if over is not None else 0}
     os.makedirs(os.path.dirname(runs_path()), exist_ok=True)
@@ -1506,11 +1510,16 @@ def verdict(failed, left, selected=None, limit=None, over=None):
                         '%d s' % limit if limit else '', len(left), ', '.join(left)))
         if over is not None and limit and over > limit + 1:
             said[-1] += ' (%d s in over-budget runs since the last completed one)' % over
-    if said:
+    elif over is not None:
+        # Finished under a --budget above the tier's, and past the tier's own.
+        said.append('over the tier\'s %d s budget (%d s since the last completed run): a '
+                    'later run redoes this one\'s work' % (limit, over))
+    if failed or left:
         return '; '.join(said)
     if selected is not None:
-        return 'every stage selected has passed at this tree: ' + ', '.join(selected)
-    return 'every stage has passed at this tree'
+        return '; '.join(['every stage selected has passed at this tree: ' +
+                          ', '.join(selected)] + said)
+    return '; '.join(['every stage has passed at this tree'] + said)
 
 
 if __name__ == '__main__':

@@ -898,10 +898,12 @@ Done:
   - [x] A run that stops at the budget fails ("the tier FAILED: over its 1200 s budget",
     exit 3); each ledger entry names its run, and an entry counts only for that run or
     once it completed inside the budget (`build/ci-state/runs.json`), so a later run
-    redoes the stopped run's work; `--budget` above the tier's is the tier's; `status`
-    prints the last run against the budget and the over-budget runs' total since the last
-    completed one (`OverBudget` in `tools/tests/test_ci_run.py`). Entries written before
-    this record count as not done: the first runs after the merge redo everything.
+    redoes the stopped run's work; a run past the tier's own budget under a larger
+    `--budget` (the GitHub jobs', which now name `last-line` for the stages outer no
+    longer holds) finishes and is recorded as over budget; `status` prints the last run
+    against the budget and the over-budget runs' total since the last completed one
+    (`OverBudget` in `tools/tests/test_ci_run.py`). Entries written before this record
+    count as not done: the first runs after the merge redo everything.
   - [x] Every preset stage and `regenerate` configure from the preset each run (seconds),
     so a flag a preset gains reaches an existing tree.
   - [ ] **A cold outer run does not fit.** Measured in a worktree (load 0.94 when the lock
