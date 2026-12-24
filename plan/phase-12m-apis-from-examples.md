@@ -654,11 +654,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] A cut during `format` leaves nothing that mounts and is not clean.
       - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to ask
             for.
-      - [ ] `mixed` still happens: 70 and 142 of 5000 cuts at the worst write. The plain
-            `repair()` refused 26 of the 70, and of two equal claims it empties the entry
-            found second, which can be the older, synced file. Suggestion: write a new
-            file's first cluster in a sync of its own while the size is still 0, so that a
-            mixed cluster is never a sound claim; it costs each new file a write and a flush.
+      - [x] `mixed` no longer happens under this library: a cluster's number reaches the
+            device while its entry claims nothing (size 0, or deleted), for a write and a
+            flush more at the first bytes of a file, a new directory and a truncation to 0,
+            none for an append. 0 of 5000 cuts cross-linked or refused in each of ten
+            sweeps, which gave up to 68 before.
+      - [x] Entries behind a directory's end mark, left there by a cut that lost the sector
+            before them, do not come back when new files move the end.
+      - [ ] A repair of an entry damaged by something else than a power cut writes a new
+            cluster and size in one write, so a second cut, during that repair, can still
+            mix the number. Not seen in a sweep: found by reading `check_settle.hpp`.
       - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
             at all: the synced bytes past it are hidden and no report counts them.
       - [ ] A repair that copies counts only the clusters that are free before it: on a

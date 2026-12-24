@@ -198,6 +198,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   counts it without saying which. `unit_for` (`tools/mutate/compile.py`) could ask
   `tools/reach.py`'s include graph, which needs no build, and the summary could name
   what to build. (From the Windows PC's tools batch 6, 2026-12-23.)
+- [ ] **A63.** `mutate.py --headers-from REV TEST` builds a test against the headers of
+  another commit, to show that it fails on the old code: done by hand with a copy of the
+  tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
+  self-review, 2026-12-24.)
 - [ ] **A60.** Rerun the 85 entries of `tools/tests/mutate_mutations.json` that batch 7
   did not run after it moved their oracles (`test_mutate_cli.py`, `test_mutate_proven.py`
   and `test_mutate_contain.py`) off the checkout; one recorded mutant had survived then.

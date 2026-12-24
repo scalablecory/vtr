@@ -57,7 +57,12 @@ Since a596484f9:
     smallest; code that relied on one-sector clusters must ask for them. A file marked
     read-only refuses writes. `set_time()` holds over a mount.
   - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
-    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
+    not link `fat`.
+  - **A safer create** (`fat-create`): no cut mixes two files' clusters any more, where up
+    to 68 of 5,000 did. A new file's first bytes, `mkdir` and a truncation to 0 cost one
+    more write and flush at their sync; an append costs nothing. A volume object is 104
+    bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
+    system writes to it. The PC goes on with the same questions for `exfat`.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -229,6 +234,8 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     `check.py precheck`. (From `dns`.)
   - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
     `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
+    sends an interim one, marked so. (From `fat-create`.)
   - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
     leaves out. (From `gate-windows`.)
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
