@@ -201,7 +201,8 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A63.** `mutate.py --headers-from REV TEST` builds a test against the headers of
   another commit, to show that it fails on the old code: done by hand with a copy of the
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
-  self-review, 2026-12-24.)
+  self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
+  such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
 - [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
   a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
   gates. (From the protocol-list self-review, 2026-12-24.)
@@ -598,6 +599,9 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
+- [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
+  that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
+  fails. (From the exfat-defects self-review, 2026-12-24.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and

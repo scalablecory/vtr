@@ -31,10 +31,10 @@
 //          cluster (write 5) before the size (write 6). An entry of size 0 claims nothing,
 //          whatever it names. tests/fat_torn_test.cpp has the harder sweeps.
 //
-// `exfat` (from its README, not run here): its entry sets carry a 16-bit checksum, so a torn
-// set is dropped whole and never read as another file's clusters: `blocked` and `mixed` do
-// not carry over. `lost` does, worse and documented ("A torn directory sector loses the
-// entry set being changed in it"): the file is not listed afterwards.
+// `exfat` has a test of its own (tests/exfat_torn_test.cpp there): its entry sets carry a
+// 16-bit checksum, so a torn set is never read as another file's clusters, and `blocked` and
+// `mixed` do not carry over (0 of 5000 draws). `lost` did, worse: 184 (any) and 552
+// (new_prefix) of 5000 draws lost the whole file until repair() brought torn sets back.
 #include <cstdint>
 #include <cstdio>
 #include <expected>

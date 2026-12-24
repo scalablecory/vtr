@@ -175,7 +175,7 @@ struct file {
   bool contiguous = false;
   bool root = false;    // the root directory (no entry set; size from its chain)
   bool system = false;  // the bitmap or the up-case table (no entry set)
-  bool writable = true; // open_mode::write
+  bool writable = true; // open_mode::write, and the entry has no attr::read_only
   std::uint32_t create_time = 0;
   std::array<slot_pos, max_set_entries> slots{};
   std::uint8_t slot_count = 0;
@@ -188,6 +188,9 @@ struct dir_cursor {
   file dir;
   std::uint64_t index = 0; // the next entry's index in the directory
   bool done = false;
+  // The damaged entry sets that next() has passed over: at the end, more than 0 says that the
+  // directory holds something it cannot list, which repair() (check.hpp) may bring back.
+  std::uint32_t damaged = 0;
 };
 
 struct open_mode {
@@ -198,7 +201,7 @@ struct open_mode {
 };
 
 // A timestamp (7.4.8): year - 1980 << 25 | month << 21 | day << 16 | hour << 11 |
-// minute << 5 | second / 2.
+// minute << 5 | second / 2. It checks nothing: volume::set_time() of a calendar_time does.
 constexpr std::uint32_t timestamp(unsigned year, unsigned month, unsigned day, unsigned hour = 0,
                                   unsigned minute = 0, unsigned second = 0) noexcept {
   return ((year - 1980) << 25) | (month << 21) | (day << 16) | (hour << 11) | (minute << 5) |
@@ -207,9 +210,15 @@ constexpr std::uint32_t timestamp(unsigned year, unsigned month, unsigned day, u
 
 struct mount_options {
   bool read_only = false;
-  // Written into entries (create and modify); the composition sets it from its clock with
-  // set_time(). The default is 1980-01-01 00:00.
-  std::uint32_t time = timestamp(1980, 1, 1);
+  // Written into entries (create and modify). 0: what set_time() last set, or 1980-01-01 00:00.
+  std::uint32_t time = 0;
+};
+
+// A date and time for set_time(). exFAT counts from 1980 to 2107, in steps of two seconds.
+struct calendar_time {
+  int year = 1980;
+  unsigned month = 1, day = 1; // 1 to 12, 1 to 31
+  unsigned hour = 0, minute = 0, second = 0;
 };
 
 struct volume_stats {
@@ -268,7 +277,18 @@ public:
   [[nodiscard]] const upcase_map& upcase() const noexcept { return up_; }
   // The volume label (UTF-8), empty if none.
   [[nodiscard]] std::string_view label() const noexcept { return {label_.data(), label_size_}; }
+  // The time written into entries from now on, also over a mount (mount_options::time).
   void set_time(std::uint32_t t) noexcept { time_ = t; }
+  // False, and nothing changes, for a time that exFAT cannot write: a year before 1980, as
+  // from a clock that was never set, or after 2107, or a field out of its range.
+  bool set_time(const calendar_time& now) noexcept {
+    if (now.year < 1980 || now.year > 2107 || now.month - 1 > 11 || now.day - 1 > 30 ||
+        now.hour > 23 || now.minute > 59 || now.second > 59)
+      return false;
+    set_time(timestamp(static_cast<unsigned>(now.year), now.month, now.day, now.hour, now.minute,
+                       now.second));
+    return true;
+  }
   D& device() const noexcept { return *dev_; }
 
   // --- mount and unmount -------------------------------------------------------------------
@@ -292,8 +312,15 @@ public:
 
   // The entry at `path` ("/a/b/c"; empty components skipped; "." and ".." fail with
   // invalid_name).
+  //
+  // This and every operation that looks a name up fails with corrupt, not not_found, when the
+  // name's entry set is there and damaged, as a torn sector leaves it: repair() (check.hpp)
+  // may bring the file back.
   task<result<entry_info>> stat(std::string_view path);
 
+  // Opens a file or a directory. A file marked read-only opens in any mode, but a write or
+  // truncate through the handle, and open_mode::truncate, fail with read_only; remove() does
+  // not look at the mark.
   task<result<file>> open(std::string_view path, open_mode m = {});
 
   task<result<file>> mkdir(std::string_view path);
@@ -310,7 +337,7 @@ public:
   task<result<void>> rename(std::string_view from, std::string_view to);
 
   // --- directories -----------------------------------------------------------------------------
-  // A handle for an entry next() listed (read-write unless the volume is not).
+  // A handle for an entry next() listed (read-write unless the volume or the file is not).
   [[nodiscard]] file handle(const entry_info& e) const noexcept { return to_file(e); }
   [[nodiscard]] dir_cursor list(const file& dir) const noexcept {
     dir_cursor c;
@@ -318,8 +345,9 @@ public:
     c.dir.cached_index = c.dir.cached_cluster = 0;
     return c;
   }
-  // The next file or directory (entry sets whose checksum or structure is wrong, and the
-  // root's bitmap, up-case and label entries, skipped), or not_found at the end.
+  // The next file or directory (the root's bitmap, up-case and label entries skipped, and
+  // entry sets whose checksum or structure is wrong, which dir_cursor::damaged counts), or
+  // not_found at the end.
   task<result<entry_info>> next(dir_cursor& c);
 
   // --- files -------------------------------------------------------------------------------------
@@ -519,6 +547,8 @@ private:
     // For a lookup: only a set of this name (up-cased) is returned. The others are dropped at
     // the first entry that differs, unchecked, so what is counted below is not complete.
     const name16* wanted = nullptr;
+    // For a lookup: a whole set of the wanted name was met that finish_set() refused.
+    bool wanted_broken = false;
     std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
     // 8.2: a directory but the root holds no critical primary entry other than a file. The
@@ -564,9 +594,14 @@ private:
   // A run of `total` free entries in `dir`, not crossing a sector boundary when the set
   // fits in one sector: true with `slots` set. When the directory has none, it grows by a
   // zeroed cluster if `may_grow` (its own set moved within `up`, its parent, by
-  // move_set()), else false. `dir` is updated as it grows.
+  // move_set()), else false. `dir` is updated as it grows. A run that takes the end mark
+  // leaves one behind itself: a cut can have left sets there, which a moved end would show.
   task<result<bool>> free_run(file& dir, const file* up, std::uint8_t total,
                               std::array<slot_pos, max_set_entries>& slots, bool may_grow);
+
+  // Makes the entry at `p`, past the directory's end, an end mark, durable (a sync) before
+  // anything is written before it.
+  task<result<void>> end_at(slot_pos p);
 
   // A directory grew: its set takes the new length. Updated in place, a torn sector would
   // invalidate the set and with it the directory and everything below; so the set is
