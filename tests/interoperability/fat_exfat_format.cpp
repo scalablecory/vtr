@@ -31,6 +31,15 @@ using block::tear_shape;
 
 namespace {
 
+// Of each write that is cut.
+#if defined(__SANITIZE_ADDRESS__)
+constexpr unsigned draws = 10;
+#elif defined(__has_feature)
+constexpr unsigned draws = __has_feature(address_sanitizer) ? 10 : 40;
+#else
+constexpr unsigned draws = 40;
+#endif
+
 using image = std::vector<std::byte>;
 using device = block::legacy::memory_device<8, 64>;
 
@@ -243,7 +252,7 @@ void sweep(bool cut) {
         verdict seen;
         if (cut) {
           block::testing::cut_each_write<disk>(
-              old, shape, 40, [&](disk& d) { (void)format(L{}, d, how); },
+              old, shape, draws, [&](disk& d) { (void)format(L{}, d, how); },
               [&](disk& d) { seen.add(d); });
         } else {
           disk d(old);
