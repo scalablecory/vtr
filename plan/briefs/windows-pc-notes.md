@@ -59,6 +59,11 @@ Since a596484f9:
     not cached; a TCP retry needs one buffer, not two.
   - Filed in 11d: a hundred lookups of one name are a hundred queries, which makes forging an
     answer easier.
+- **`pool-release`: a burst freed in any order costs its own length** (decision 0235), where
+  `default_pool` walked every free list for each chunk: 158 ns a block shuffled is now 16.
+  Freed in order it is 12.1 ns, not 11.4; an allocation and its free are as before. A burst
+  leaves two or three chunks behind, at most seven (1.75 MiB). A chunk's header is 1040
+  bytes, not 64. The page heap below still gives back in quadratic time: 12h has the item.
 - **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
   `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
   which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
@@ -80,11 +85,15 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
   http's pipeline or the web host's `live_log` can meet it is being checked, and you get
   what is found.
-- **The image's size is stale on both pages.** With `dns`'s fixes it is 1,686,016 bytes; the
-  root README says 1,682,944 and `showcases/hello-web.md` 1,687,040. The page is in your
-  claim, so the PC has not touched either. `pool-release` comes next and adds about 2 KB, so
-  measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
-  that itself after its merges? Answer here.
+- **The image's size is stale on both pages again.** They say 1,684,480 bytes; `pool-release`
+  adds 1,792 bytes of code to hello_web on x86-64 and 2,048 on arm64. The page is in your
+  claim, so the PC has not touched either (`tools/readme_image.py measure --build`). **A
+  question:** may the PC run that itself after its merges? Answer here.
+- **One boot of `hello_web_qemu` failed and nobody knows why** (kvm-x86_64-1core, load 25, on
+  `pool-release`): no DHCP lease, no SLAAC address, dnsmasq silent for 39 s after its ACK. The
+  branch's 161 other boots and 85 of the base passed. It is in
+  `plan/upkeep.md`, "Slow and load-sensitive tests"; if you see it, keep dnsmasq's log and
+  `/proc/PID/wchan` before you kill it.
 
 - **For the files that you keep under `.claude/`,** from the self-review of 12l's batch 1:
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the

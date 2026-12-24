@@ -74,8 +74,9 @@ bool free_chunk(const std::vector<void*>& blocks, const void* in) {
 constexpr std::size_t own_size = 1792;
 constexpr std::size_t remote_size = 1536;
 constexpr std::size_t traded_size = 1280;
+constexpr std::size_t merged_size = 2560;
 constexpr std::size_t tail_size = 3072;
-constexpr std::size_t move_on_size = 2560;
+constexpr std::size_t move_on_size = 3584;
 constexpr std::size_t spare_size = 2048;
 
 // How many blocks of `bytes` fill `chunks` of the default pool's chunks.
@@ -248,6 +249,27 @@ TEST_CASE("giveback: a chunk freed on another thread goes back only after its ow
     CHECK_EQ(merged.given_back - peak.given_back, peak.held - merged.held);
     for (auto it = blocks.end() - kept; it != blocks.end(); ++it)
       default_pool::deallocate(*it, remote_size);
+  }).join();
+}
+
+TEST_CASE("giveback: a block taken from a merged inbox counts out again") {
+  std::thread([] {
+    void* blocks[3];
+    for (void*& p : blocks)
+      p = default_pool::allocate(merged_size);
+    const auto out = [&] {
+      return detail::cpu_carver::live_blocks<VTR_ALLOC_CPU_CHUNK_BYTES>(blocks[0]);
+    };
+    const std::size_t before = out();
+    std::thread([&blocks] {
+      for (void* p : blocks)
+        default_pool::deallocate(p, merged_size);
+    }).join();
+    CHECK_EQ(out(), before);
+    void* again = default_pool::allocate(merged_size); // merges the three, and takes one
+    CHECK_EQ(out(), before - 2);
+    default_pool::deallocate(again, merged_size);
+    CHECK_EQ(out(), before - 3);
   }).join();
 }
 

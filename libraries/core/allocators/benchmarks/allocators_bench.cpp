@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <random>
 #include <thread>
 #include <vector>
 
@@ -81,6 +82,41 @@ BENCHMARK("allocators: default_pool free on another thread, merged and reused, p
     vtr::bench::do_not_optimize(vtr::alloc::default_pool::collect());
     done += k;
   }
+}
+
+namespace {
+// n blocks of 64 bytes in bursts of up to 100,000 (25 of the pool's chunks), each burst
+// taken and then freed whole: in the order taken, or in a shuffled one, where a free is a
+// cache miss and the chunks all empty at the end. Per block, both sides, with the chunks
+// taken from the pages and given back.
+void run_bursts(std::uint64_t n, bool shuffled) {
+  constexpr std::size_t batch = 100'000;
+  static std::vector<void*> blocks(batch);
+  std::vector<std::uint32_t> order(batch);
+  for (std::uint64_t done = 0; done < n;) {
+    const auto k = static_cast<std::size_t>(std::min<std::uint64_t>(batch, n - done));
+    if (done == 0 || k < batch) { // the last burst is smaller
+      for (std::size_t i = 0; i < k; ++i)
+        order[i] = static_cast<std::uint32_t>(i);
+      if (shuffled)
+        std::shuffle(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(k),
+                     std::minstd_rand(1));
+    }
+    for (std::size_t i = 0; i < k; ++i)
+      blocks[i] = vtr::alloc::default_pool::allocate(64);
+    for (std::size_t i = 0; i < k; ++i)
+      vtr::alloc::default_pool::deallocate(blocks[order[i]], 64);
+    done += k;
+  }
+}
+} // namespace
+
+BENCHMARK("allocators: default_pool burst of 100,000 x 64 B freed in order, per block", n) {
+  run_bursts(n, false);
+}
+
+BENCHMARK("allocators: default_pool burst of 100,000 x 64 B freed shuffled, per block", n) {
+  run_bursts(n, true);
 }
 
 // The default pool's chunk carver (detail/chunk_carver.hpp), measured directly.

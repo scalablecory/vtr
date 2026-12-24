@@ -61,8 +61,6 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
   `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
   `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
-- **PC lead, `pool-release`** (2026-12-24): `libraries/core/allocators` (`pool.hpp`,
-  `detail/`), decisions 0113 and 0235.
-- **PC lead, tools batch 12** (2026-12-24, after `pool-release`): `tools/check.py`'s `list`,
+- **PC lead, tools batch 12** (2026-12-24): `tools/check.py`'s `list`,
   `tools/usage/`, `tools/boards.py`; `plan/tools.md` A41 and J61.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
