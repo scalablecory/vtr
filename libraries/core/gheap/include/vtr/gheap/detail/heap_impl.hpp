@@ -65,7 +65,7 @@ auto heap<Store>::add_segment() noexcept -> segment_type* {
   auto* const added = ::new (static_cast<void*>(memory)) segment_type(heap_id<sync>::of(this));
   if (ring_ == nullptr) {
     added->ring_next = added->ring_previous = added;
-    ring_ = added;
+    ring_ = trim_ = added;
   } else { // just before ring_: the last the sweep comes to
     added->ring_next = ring_;
     added->ring_previous = ring_->ring_previous;
@@ -80,17 +80,28 @@ auto heap<Store>::add_segment() noexcept -> segment_type* {
 template <class Store>
 void heap<Store>::remove_segment(segment_type& one) noexcept {
   if (--segments_ == 0) {
-    ring_ = nullptr;
+    ring_ = trim_ = nullptr;
   } else {
     one.ring_previous->ring_next = one.ring_next;
     one.ring_next->ring_previous = one.ring_previous;
     if (ring_ == &one)
       ring_ = one.ring_next;
+    if (trim_ == &one)
+      trim_ = one.ring_next;
   }
-  if (one.returned != 0)
-    store_->reuse_pages(static_cast<std::size_t>(std::popcount(one.returned)) *
-                        policy::shape.page_bytes);
+  reuse(one, one.returned);
   store_->give_segment(reinterpret_cast<std::byte*>(&one));
+}
+
+template <class Store>
+void heap<Store>::reuse(segment_type& one, std::uint32_t pages) noexcept {
+  const std::uint32_t back = one.returned & pages;
+  if (back == 0)
+    return;
+  const auto count = static_cast<std::uint32_t>(std::popcount(back));
+  one.returned &= ~pages;
+  returned_ -= count;
+  store_->reuse_pages(std::size_t{count} * policy::shape.page_bytes);
 }
 
 template <class Store>
@@ -110,10 +121,12 @@ auto heap<Store>::take_run(std::size_t cls) noexcept -> slot* {
   const std::size_t first = from->find_free(pages);
   const std::uint32_t taken = segment_type::mask_of(first, pages);
   from->free_pages &= ~taken;
+  used_ += static_cast<std::uint32_t>(pages);
   if ((from->returned & taken) != 0) {
-    store_->reuse_pages(static_cast<std::size_t>(std::popcount(from->returned & taken)) *
-                        policy::shape.page_bytes);
-    from->returned &= ~taken;
+    // Wanted again before purge_delay_ms has passed: better kept.
+    if (store_->waits_since(trimmed_))
+      missed_ += static_cast<std::uint32_t>(std::popcount(from->returned & taken));
+    reuse(*from, taken);
   }
   file(*from);
   for (std::size_t i = first; i < first + pages; ++i)
@@ -134,6 +147,7 @@ bool heap<Store>::retire(slot& run) noexcept {
   in.free_pages |= segment_type::mask_of(first, run.run);
   for (std::size_t i = first; i < first + run.run; ++i)
     in.first_page[i] = 0;
+  used_ -= run.run;
   if (in.free_pages == segment_type::every_page) {
     remove_segment(in);
     return true;
@@ -320,8 +334,8 @@ void heap<Store>::after_free(slot& run) noexcept {
   if (run.page.used() != 0)
     return;
   run.idle = false;
-  if (run.previous != nullptr || run.next != nullptr)
-    retire(run);
+  if ((run.previous != nullptr || run.next != nullptr) && !retire(run))
+    trim();
 }
 
 template <class Store>
@@ -386,7 +400,38 @@ bool heap<Store>::sweep(bool keep_none, bool return_pages) noexcept {
   }
   if (return_pages || store_->over_target())
     return_free_pages(one);
+  else
+    found = trim() || found;
   return found;
+}
+
+template <class Store>
+bool heap<Store>::trim() noexcept {
+  const std::size_t kept = free_kept();
+  const std::size_t least = store_->heap_free_bytes() / policy::shape.page_bytes;
+  const std::size_t plain = used_ > least ? used_ : least;
+  if (kept <= plain || refused_) [[likely]]
+    return false;
+  if (missed_ != 0 && !store_->waits_since(trimmed_)) {
+    missed_ /= 2; // so that what a busy time taught is forgotten after it
+    trimmed_ = store_->now();
+  }
+  if (kept <= plain + missed_)
+    return false;
+  // Segments with less than the average wait, so that the system is called for many pages at a
+  // time: one with the average there always is. Going on until well below the bound, to be
+  // called less often, takes more calls: the pages are wanted again.
+  for (std::size_t looked = 0; looked < trim_looks; ++looked) {
+    segment_type& one = *trim_;
+    trim_ = one.ring_next;
+    const auto pages = static_cast<std::size_t>(std::popcount(one.free_pages & ~one.returned));
+    if (pages * segments_ >= kept) {
+      trimmed_ = store_->now();
+      return_free_pages(one);
+      return !refused_;
+    }
+  }
+  return false;
 }
 
 template <class Store>
@@ -396,9 +441,12 @@ void heap<Store>::return_free_pages(segment_type& one) noexcept {
     const auto run = static_cast<std::size_t>(std::countr_one(left >> first));
     const std::uint32_t mask = segment_type::mask_of(first, run);
     left &= ~mask;
-    if (!store_->return_pages({one.page_address(first), run * policy::shape.page_bytes}))
-      return; // the provider keeps them: so it will the rest
+    if (!store_->return_pages({one.page_address(first), run * policy::shape.page_bytes})) {
+      refused_ = true; // the provider keeps them: so it will the rest
+      return;
+    }
     one.returned |= mask;
+    returned_ += static_cast<std::uint32_t>(run);
   }
 }
 
@@ -437,6 +485,7 @@ void heap<Store>::give_back() noexcept {
   flush();
   for (std::size_t left = segments_; left > 0; --left)
     sweep(true, true);
+  missed_ = 0; // the program says that it will not need them soon
   store_->purge_all();
 }
 
@@ -478,9 +527,13 @@ heap_stats heap<Store>::stats() const noexcept {
 
 template <class Store>
 const char* heap<Store>::inconsistency() const noexcept {
-  std::size_t runs = 0, listed = 0;
+  std::size_t runs = 0, listed = 0, used = 0, returned = 0;
+  bool trims_there = trim_ == ring_; // null both, or a segment
   segment_type* one = ring_;
   for (std::size_t left = segments_; left > 0; --left, one = one->ring_next) {
+    trims_there = trims_there || one == trim_;
+    used += segment_type::pages - 1 - static_cast<std::size_t>(std::popcount(one->free_pages));
+    returned += static_cast<std::size_t>(std::popcount(one->returned));
     if (one->longest != one->longest_free() || (rooms_ >> one->longest & 1) == 0)
       return "a segment is filed under another length";
     if ((one->returned & ~one->free_pages) != 0)
@@ -506,6 +559,10 @@ const char* heap<Store>::inconsistency() const noexcept {
   }
   if (one != ring_)
     return "the ring does not hold every segment";
+  if (used != used_ || returned != returned_)
+    return "the heap's counts of pages do not add up";
+  if (!trims_there)
+    return "the next segment to trim is not the heap's";
   for (const bin& of_class : bins_) {
     for (const slot* run = of_class.available.first; run != nullptr; run = run->next, ++listed)
       if (run->full || listed > runs)

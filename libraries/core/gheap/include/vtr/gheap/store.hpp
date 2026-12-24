@@ -61,6 +61,9 @@ struct store_options {
   // Above this many bytes from the provider the cache keeps nothing, and heaps return the free
   // pages inside segments still in use, which breaks their huge pages.
   std::size_t memory_target = SIZE_MAX;
+  // The most free memory each heap keeps inside segments still in use, or as much as it has in
+  // use when that is more (heap.hpp). For each thread's heap, so less than the cache's.
+  std::size_t heap_free_bytes = std::size_t{8} << 20;
 };
 
 // What is left to do after a step of giving memory back; the greater asks for the sooner call.
@@ -160,6 +163,23 @@ public:
     return options_.memory_target != SIZE_MAX &&
            held_.load(std::memory_order_relaxed) - returned_.load(std::memory_order_relaxed) >
                options_.memory_target;
+  }
+  [[nodiscard]] std::size_t heap_free_bytes() const noexcept { return options_.heap_free_bytes; }
+  // When something happened, by the policy's clock: nothing without one.
+  struct no_moment {};
+  using moment = std::conditional_t<purge_clock<typename Policy::clock>, std::uint64_t, no_moment>;
+  [[nodiscard]] static moment now() noexcept {
+    if constexpr (purge_clock<typename Policy::clock>)
+      return Policy::clock::now_ms();
+    else
+      return {};
+  }
+  // Whether purge_delay_ms has yet to pass since then: true without a clock.
+  [[nodiscard]] bool waits_since([[maybe_unused]] moment then) const noexcept {
+    if constexpr (purge_clock<typename Policy::clock>)
+      return now() - then < options_.purge_delay_ms;
+    else
+      return true;
   }
   // Offers the system free pages of a segment that is out; false when they stay. A provider
   // that has kept some, as one without an operating system does, is not asked again.
