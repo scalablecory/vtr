@@ -87,16 +87,25 @@ owner unless it says so.
     line in a directory the PC otherwise leaves alone.
   - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
     lint, deps and release steps and the timer's tests.
-- `tools` (cea78cf5a, 2026-12-23), batches 5 to 7: A0, A6, A7, A35, A37, F1, H1 and H14;
-  A38, B4, C17, C19, B26 and the text-only part of E2; main's E20, E21, E22 and E23. Main at
-  4ebc309fd is merged in. What it changes for others:
+- `tools` (f865ac07d, 2026-12-23), batches 5 to 8: A0, A6, A7, A35, A37, F1, H1 and H14;
+  A38, B4, C17, C19, B26 and the text-only part of E2; main's E20; E60 to E62; J1 to J7.
+  Main at 962e57916 is merged in. After `hyperv` it conflicts in the patches README: keep
+  every entry. What it changes for others:
+  - **Request numbers:** the PC files from 60 up in every bucket of `plan/tools.md`, everyone
+    else below 60, so that the two no longer collide.
+  - **hello-web's QEMU tests take 423 s, not 488 s,** one at a time on the PC. They share
+    one lab, hello_lab.py in `examples/hello-web/tests/`, with `--keep-console`; and
+    hello_linux_test.py has `--keep`, to repeat one request.
+  - The interop runner has one case list, which `libraries/net/quic/CMakeLists.txt` reads
+    (J2 asks for it; the 19 cases there are the same). **Not run, for want of Docker:** the
+    image with it, and `interop_runner.py --sweep`. `ctest -R quic_runner_quic_go_retry`
+    covers the first.
+  - Also not run here: the screenshots capture (no headless Chromium), and the mutants whose
+    oracle is `hello_web_qemu` or one of its two Hyper-V forms (no curl with HTTP/3).
+  - hello-lab-options.patch comes with it, not urgent: its entry says what to run.
   - **`ci.sh deps` takes 40 s, not 148 s,** on the PC: the tool tests run side by side, one
     file for each core, at most 8. A new tool test must share nothing with another. Main's
     E23 names the same 165 s: measure again with this before a ledger is built.
-  - Main now has an E21, E22 and E23 of its own. The branch's items of those numbers are
-    renumbered with its next push; if you merge before it, keep both, main's as they are.
-  - Main's E20 (three mutate tests that fail under load) is done here: when merging, drop
-    main's open block for the branch's done one.
   - `run.py ctest` no longer runs a test whose program is older than its build: it lists it
     as `[INCOMPLETE]` and fails. 26 lines of `tools/ci/run.py`, in `run_ctest`, where the
     outer-tier worker may meet a small conflict.
@@ -131,8 +140,8 @@ owner unless it says so.
 
 Please leave these to it, or say here that they are yours:
 
-- `tools`: J1 to J7, in `tools/interop/` and `examples/hello-web/tests/`. E9, E10 and E16
-  are taken to be the Linux outer-tier worker's.
+- `tools`: `mutate.py`'s verdicts and records: A9, A12, A13, A14, A21, A22, A31 and A61.
+  E9, E10 and E16 are taken to be the Linux outer-tier worker's.
 - `pi`: WR-A9 and WR-A2 (without the shared sector cache), and the open suspicions of the
   two `hal/bcm2835` reviews in 13f.
 - `speed`: what is left of NTP's slow start inside `ntp`; decision 0056's numbers; WR-C10.
@@ -141,6 +150,9 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
+- `.claude/`, with `tools` batch 8: five texts (the worker brief, `rules/tests.md` twice,
+  `rules/plan.md` on the request numbers, `merge-worker`), in section 7 of the self-review
+  2026-12-23-tools-hello-web-labs.
 - `.claude/`, with `tools` batch 7: the rule for tool tests that run side by side
   (`rules/tools.md`), and commit_checks.py in the skill and the worker brief. The wording is
   in section 7 of the self-review 2026-12-23-tools-side-by-side-and-stale-programs.
