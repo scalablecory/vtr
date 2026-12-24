@@ -296,7 +296,7 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT VTR_FREESTANDING)
   vtr_example(NAME hello_web_qns SOURCES qns/qns.cpp
     DEPS web http http3 quic tls crypto x509 random random-linux uring executor pools
-    telemetry tls-stream)
+    telemetry tls-stream ${vtr_web_host_cpu_deps})
   if(TARGET hello_web_qns)
     target_include_directories(hello_web_qns PRIVATE ${VTR_ROOT}/platforms/web-host/linux/include
       ${VTR_ROOT}/platforms/web-host/common/include)
