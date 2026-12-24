@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include <vtr/theme/core_rules.hpp>
+#include <vtr/theme/detail/category_search.hpp>
 #include <vtr/theme/finding.hpp>
 #include <vtr/theme/harmony.hpp>
 #include <vtr/theme/palette.hpp>
@@ -128,12 +129,12 @@ private:
     };
     earlier(each.how.from);
     earlier(each.how.to);
-    for (const few_roles* list : {&each.how.grounds, &each.how.avoid, &each.how.unlike}) {
-      for (const role& name : *list)
-        earlier(name);
-      if (list->dropped)
-        out_.add({.what = kind::too_long, .first = first});
-    }
+    for (const role& name : each.how.avoid)
+      earlier(name);
+    for (const need& asked : each.how.needs)
+      earlier(asked.other);
+    if (each.how.avoid.dropped || each.how.needs.dropped > 0)
+      out_.add({.what = kind::too_long, .first = first});
   }
 
   constexpr void outside(const role& who, hex nearest) noexcept {
@@ -160,20 +161,42 @@ private:
     if (at < 0)
       return;
     const int count = each.set ? each.who.count : 1;
-    if (each.set && how.how == rule::kind::categories)
+    const bool categories = how.how == rule::kind::categories;
+    if (categories)
       examine_within({at, count < colors_.count - at ? count : colors_.count - at},
-                     how.options.least_between(),
+                     how.options.least_between(count),
                      how.options.for_everyone(count) ? sights::kinds : 1);
     for (int here = at; here < at + count && here < colors_.count; ++here) {
       const int member = colors_.who[here].member;
-      if (how.difference[colors_.shown] == 0)
-        for (const role& ground : how.grounds)
-          if (const int on = colors_.index_for(ground, member); on >= 0)
-            examine_contrast(here, on, how.contrast.at(colors_.wanted));
-      for (const role& other : how.unlike)
-        if (const int of = colors_.index_for(other, member); of >= 0)
-          examine_apart(here, sights(colors_.value[here]), of, sights(colors_.value[of]),
-                        how.distance);
+      if (categories)
+        for (const role& avoided : how.avoid)
+          if (const int of = colors_.index_for(avoided, member); of >= 0)
+            examine_apart(here, sights(colors_.value[here]), of, sights(colors_.value[of]),
+                          kept_clear, clear_kinds(how.options, count, how.avoid.count));
+      if (how.how == rule::kind::ink)
+        if (const int on = colors_.index_for(how.from, member); on >= 0)
+          examine_contrast(here, on, for_text.at(colors_.wanted));
+      if (how.how == rule::kind::step)
+        if (const int text = colors_.index_for(how.to, member); text >= 0)
+          examine_contrast(text, here, for_text.at(colors_.wanted));
+      for (const need& asked : how.needs)
+        if (const int other = colors_.index_for(asked.other, member); other >= 0)
+          examine_need(asked, here, other);
+    }
+  }
+
+  constexpr void examine_need(const need& asked, int here, int other) noexcept {
+    switch (asked.what) {
+    case need::kind::readable:
+      examine_contrast(here, other, asked.contrast_at(colors_.wanted));
+      break;
+    case need::kind::seen:
+      examine_seen(here, other, asked.difference_in(colors_.shown));
+      break;
+    case need::kind::apart:
+      examine_apart(here, sights(colors_.value[here]), other, sights(colors_.value[other]),
+                    asked.least[0]);
+      break;
     }
   }
 
@@ -194,6 +217,8 @@ private:
           const int a = firsts.first + i, b = seconds.first + k;
           if (each.what == requirement::kind::contrast)
             examine_contrast(a, b, each.least.at(colors_.wanted));
+          else if (each.what == requirement::kind::seen)
+            examine_seen(a, b, each.distance);
           else if (a != b)
             examine_apart(a, sights(colors_.value[a]), b, sights(colors_.value[b]), each.distance);
         }
@@ -226,6 +251,18 @@ private:
     found.suggestion = readable(first, second, needed);
     found.has_suggestion = contrast(found.suggestion, second) >= needed;
     out_.add(found);
+  }
+
+  constexpr void examine_seen(int a, int b, double needed) noexcept {
+    const double got = difference(colors_.value[a], colors_.value[b]);
+    if (got < needed && !exempt(a, b))
+      out_.add({.what = kind::unseen,
+                .first = colors_.who[a],
+                .second = colors_.who[b],
+                .first_color = colors_.value[a],
+                .second_color = colors_.value[b],
+                .got = got,
+                .needed = needed});
   }
 
   constexpr void examine_apart(int a, const sights& first, int b, const sights& second,

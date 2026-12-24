@@ -21,6 +21,7 @@ struct finding {
     // From check, for which a theme does not compile:
     contrast,     // `first` on `second`: `got` is below `needed`
     apart,        // `first` and `second` look alike to `who`: `got` is below `needed`
+    unseen,       // `first` lies on `second` and nearly has its color: `got` is below `needed`
     order,        // `second` breaks the run of lightness after `first`
     outside,      // `first` was given a color sRGB does not have; `suggestion` is the nearest
     unknown_role, // `first` is named by an override, a rule or a requirement and is no role
@@ -29,11 +30,13 @@ struct finding {
     too_long,     // the recipe has more of something than fits
     changed,      // the seeds give other colors than when the recipe was saved
     // From remarks, which never stop a theme:
-    close,    // the fills `first` and `second` are nearly one color
-    faint,    // `first` is not `second`, the color given, which would not stand out
-    wordless, // the same, because no text would be readable on it
-    alike,    // `first` and `second`, of a set with one lightness, look alike to `who`
-    blends,   // the fill `first`, as an override gave it, is close to `second` behind it
+    close,     // the fills `first` and `second` are nearly one color
+    faint,     // `first` is not `second`, the color given, which would not stand out
+    wordless,  // the same, because no text would be readable on it
+    alike,     // `first`, of a set, and `second`, of it or avoided by it, look alike to `who`
+    blends,    // the fill `first` has a contrast on `second`, `got`, below that of a mark
+    meaning,   // `first`, of a set, is close to the status `second`, which has a meaning
+    unchecked, // nothing checks `first`, a role of the recipe
   };
 
   kind what = kind::contrast;
@@ -139,12 +142,24 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   if (found.what == finding::kind::alike) {
     name(out, found.first, found.first_color).add(" and ");
     name(out, found.second, found.second_color).add(" look alike").add(to_vision(found.who));
-    out.add("; give each of the set a label or a shape too, or use distinct()");
+    out.add("; give each of the set a label or a shape too");
     return;
   }
   if (found.what == finding::kind::blends) {
-    name(out, found.first, found.first_color).add(" hardly stands out from ");
-    name(out, found.second, found.second_color).add("; give it an outline");
+    name(out, found.first, found.first_color).add(" on ");
+    name(out, found.second, found.second_color).add(" has contrast ").add_decimal(found.got);
+    out.add(", and a mark needs ").add_decimal(found.needed, 1).add("; give it an outline");
+    return;
+  }
+  if (found.what == finding::kind::meaning) {
+    name(out, found.first, found.first_color).add(" is close to ");
+    name(out, found.second, found.second_color).add(", which means something; .clear_of(");
+    out.add_role(found.second).add(") keeps the set away");
+    return;
+  }
+  if (found.what == finding::kind::unchecked) {
+    out.add("nothing checks ").add_role(found.first);
+    out.add("; add .readable_on(...) or .require(...), or .decorative() if nobody reads it");
     return;
   }
   name(out, found.first, found.first_color).add(", not ").add(found.second_color.css());
@@ -171,6 +186,11 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     detail::name(out, found.first, found.first_color).add(" and ");
     detail::name(out, found.second, found.second_color).add(" look alike");
     out.add(detail::to_vision(found.who)).add(": ");
+    out.add_decimal(found.got, 3).add(" apart, needs ").add_decimal(found.needed, 3);
+    break;
+  case kind::unseen:
+    detail::name(out, found.first, found.first_color).add(" is lost on ");
+    detail::name(out, found.second, found.second_color).add(": ");
     out.add_decimal(found.got, 3).add(" apart, needs ").add_decimal(found.needed, 3);
     break;
   case kind::order:
@@ -206,6 +226,8 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   case kind::wordless:
   case kind::alike:
   case kind::blends:
+  case kind::meaning:
+  case kind::unchecked:
     detail::describe_remark(out, found);
     break;
   }

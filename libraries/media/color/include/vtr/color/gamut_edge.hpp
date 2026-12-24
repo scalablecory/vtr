@@ -27,21 +27,27 @@ constexpr bool shows(double lightness, double a, double b) noexcept {
 //
 // Everything up to that chroma is in the gamut; a stronger color can be too, near blue, where
 // the edge bends in: at the lightness and hue of #0000ff (chroma 0.313) it is 0.266.
+//
+// `enough` is a chroma to stop at, and the most that is returned: a caller that wants no more
+// than 0.13 has the answer sooner when all of it is there. No RGB space reaches the usual one.
 template <rgb_space S>
   requires convertible<oklab, S> && (rgb_max<S> == 1.0)
-[[nodiscard]] constexpr double max_chroma(double lightness, double hue_degrees) noexcept {
+[[nodiscard]] constexpr double max_chroma(double lightness, double hue_degrees,
+                                          double enough = 0.6) noexcept {
   using D = typename S::definition;
+  if (!(enough > 0) || !detail::shows<D>(lightness, 0, 0))
+    return 0;
   const double angle = hue_degrees / detail::degrees_per_radian;
   const double a = fmath::cos(angle), b = fmath::sin(angle);
-  if (!detail::shows<D>(lightness, 0, 0))
-    return 0;
   // The edge is found from inside in steps, then halved: near blue the gamut bends in, and
   // a halving from far outside could settle on a second crossing.
-  constexpr double step = 0.04, farthest = 0.6, precision = 1e-5;
-  double inside = 0, outside = step;
-  while (outside < farthest && detail::shows<D>(lightness, a * outside, b * outside)) {
+  constexpr double step = 0.04, precision = 1e-5;
+  double inside = 0, outside = step < enough ? step : enough;
+  while (detail::shows<D>(lightness, a * outside, b * outside)) {
+    if (outside == enough)
+      return enough;
     inside = outside;
-    outside += step;
+    outside = outside + step < enough ? outside + step : enough;
   }
   while (outside - inside > precision) {
     const double middle = (inside + outside) / 2;

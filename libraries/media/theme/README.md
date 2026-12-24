@@ -10,11 +10,12 @@ does not compile. Header-only, freestanding, no allocation, on `color`. It is no
 library: it says what color a button has, and draws none. [USAGE.md](USAGE.md) shows it in
 use.
 
-- 42 named roles: surfaces, text in three strengths, lines, two accents and four statuses,
-  each with its text, its tint and its states;
+- 42 named roles: surfaces, text in three strengths, borders, two accents and four
+  statuses, each with its text, its tint and its states;
 - the partner of the brand color by harmony (analogous, triad, split complement,
   complement);
-- sets of up to 72 colors of equal rank, placed for normal and color-blind vision;
+- sets of up to 72 colors of equal rank, placed for normal and color-blind vision, each
+  member with one hue in both modes;
 - rules for a program's own roles, whose promises are checked too;
 - WCAG 2.2 contrast at two levels, distances to four kinds of vision, order of lightness;
 - the same checks at compile time as an error and at run time as values, with repairs;
@@ -26,18 +27,21 @@ namespace theme = vtr::theme;
 using namespace theme::roles;
 
 inline constexpr auto look = theme::from(0x6d28d9).with(danger, 0xb00020);
-inline constexpr theme::checked<look, theme::dark> night;
+inline constexpr theme::checked<look> colors;
 
-constexpr theme::hex fill = night[accent], words = night[on_accent];
+theme::hex button(theme::mode now) { return colors[accent][now]; }
 ```
+
+A program with one mode writes `checked<look, theme::dark>`, where a role is one color;
+only that mode is then checked.
 
 API (each header's comments are the reference): `vtr/theme/recipe.hpp` (`from` and
 `recipe`), `rule.hpp` (`mix`, `like`, `categories` and the other rules), `requirement.hpp`
-(`contrast`, `apart`, `in_order`), `checked.hpp` (`checked`), `derive.hpp` (`derive`,
-`fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp` (`repair`), `css.hpp`
-(`css_sheet`, `write_css`), `terminal.hpp` (`terminal256`, `nearest`), and the parts that
-need no theme: `harmony.hpp` (`complement`, `triad`, `ramp`, `readable`, `ink`) and
-`categories.hpp` (`categories`, `distinct`).
+(`contrast`, `apart`, `seen`, `in_order`), `checked.hpp` (`checked`), `derive.hpp`
+(`derive`, `fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp` (`repair`),
+`css.hpp` (`css_sheet`, `write_css`), `terminal.hpp` (`terminal256`, `nearest`), and the
+parts that need no theme: `harmony.hpp` (`complement`, `triad`, `ramp`, `readable`, `ink`)
+and `categories.hpp` (`categories`, `distinct`).
 
 How derivation works: `core_rules.hpp` is a table of one rule for each role. `derive` goes
 through it in order, then through the recipe's additions. A rule reads only roles before
@@ -45,12 +49,21 @@ it, each already rounded to 24 bits, so an override is no different from a deriv
 to what follows. `brand` and `partner` are the seeds exactly; `accent` and `second` are
 the same colors unless one would not stand out from the surfaces or could carry no text,
 and then the nearest shade that does. An override is never adjusted: it is used and
-checked.
+checked. A set of categories is the one part that reads both modes: its hues are chosen
+once, for the mode and the vision that tell them apart worst.
+
+What a set is held to: 0.03 in Oklab between each two, to every vision (simulated) for
+`distinct` and for up to four `categories`, to normal vision for more; 0.02 for sets of
+seven and more, which reach 0.024 at the worst seeds tried; 0.05 from what `clear_of`
+names, to every vision when that is one color and to normal vision for several, since four
+statuses leave no four colors beside them that a color-blind reader can tell apart. Below
+what would be good, a remark names the pair.
 
 Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
 picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
 (a program's own roles), `examples/theme_picker.cpp` (a theme at run time),
-`examples/theme_repair.cpp` (findings and a repair), `examples/theme_app.cpp` with
+`examples/theme_terminal.cpp` (terminal colors), `examples/theme_repair.cpp` (findings and
+a repair), `examples/theme_app.cpp` with
 `examples/app_colors.cpp` (one file for the theme).
 
 Standards: WCAG 2.2 (contrast, criteria 1.4.3, 1.4.6 and 1.4.11); Machado, Oliveira and
@@ -66,6 +79,7 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/harmony.hpp`: turns of the wheel, mixes, ramps, readable shades,
   inks.
 - `include/vtr/theme/categories.hpp`: sets of equal rank.
+- `include/vtr/theme/category_options.hpp`: their lightness, chroma and distances.
 - `include/vtr/theme/role.hpp`: `role`, `role_set` and the library's roles.
 - `include/vtr/theme/rule.hpp`: how a color comes from others, as a value.
 - `include/vtr/theme/requirement.hpp`: what must hold between roles, as a value.
@@ -79,6 +93,7 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/repair.hpp`: a shade that settles the findings of a role.
 - `include/vtr/theme/css.hpp`: custom properties, at compile time and at run time.
 - `include/vtr/theme/terminal.hpp`: the nearest colors of a terminal.
+- `include/vtr/theme/detail/category_search.hpp`: how the hues of a set are chosen.
 - `include/vtr/theme/detail/derivation.hpp`: `derive`, in parts that each fit the
   compiler's limit on one constant expression.
 - `include/vtr/theme/detail/examination.hpp`: `check`, in such parts.
@@ -96,12 +111,15 @@ expression; at run time its upper bits are dropped. Numbers that are not finite 
 color, and are reported as outside sRGB.
 
 ## Limits and frames
-- A recipe holds 32 additions, 96 overrides, 32 requirements and 32 exemptions; a rule or
-  requirement names at most 4 other roles; a palette holds 192 colors. More of any is a
-  finding, never cut in silence.
+- A recipe holds 32 additions, 96 overrides, 32 requirements and 32 exemptions; one list
+  of roles names at most 4, and a rule asks for at most 8 distances or contrasts and keeps
+  clear of 4 colors; a palette holds 192 colors. More of any is a finding, never cut in
+  silence.
 - A report keeps 48 findings and counts the rest.
-- At run time `derive` uses about 11 KiB of stack and `check` about 25 KiB; a `recipe` is
-  28 KB, so keep one in static storage on a small stack. `repair` tries up to 100 shades.
+- Stack at run time, at -O2 (GCC 14 and Clang 20, the larger): `derive` 19 KiB, or 62 for
+  a recipe with a set of categories; `check` 28 KiB, or 84 for a recipe with a
+  fingerprint. A `recipe` is 33 KB, and each call in a chain can hold another: on a small
+  stack keep it in static storage. `repair` tries up to 100 shades.
 - Compiling: see "Compiling a theme takes seconds" below.
 
 ## Known hazards
@@ -109,30 +127,34 @@ color, and are reported as outside sRGB.
   again. Declare the colors in a header and define them in one file (USAGE.md, "Keep the
   compile time in one file"). clang's `-fconstexpr-steps` needs no change: the work is
   divided into parts.
-- **A remark is not an error.** A brand color close to the red of `danger`, or more than
-  four categories of one lightness, compiles. Read `checked::remarks` or `remarks` once
-  when you choose the colors.
+- **A remark is not an error.** A brand color close to the red of `danger`, a yellow
+  button on white, more than four categories of one lightness, or a role that nothing
+  checks compiles. Read `remarks` once when you choose the colors.
 - **WCAG's ratio is not the whole of readability.** It flatters light text on black and
   says nothing about size or weight. The dark theme's quiet text goes beyond the ratio for
   that reason; an override need not.
 - **A new version may give other colors.** The CHANGELOG says so, and `recipe::expect`
-  refuses seeds whose colors changed.
+  refuses seeds whose colors changed, or sets that would be chosen differently.
+- **Fused multiply-add changes a color made at run time.** With contraction, GCC's default
+  where the processor has FMA, about 5 colors in 84,000 differ by one step. A theme made
+  at compile time never does. `-ffp-contract=off` prevents it.
 
 ## Not supported
 Colors outside sRGB (a wide-gamut color is refused, with the nearest); translucent colors
 and what they give over a background; the APCA contrast (its license allows web content
-only); gradients and shadows; a third seed (add it as a role); more than one theme object
-for both modes; reading a recipe from text.
+only); gradients and shadows; a third seed (add it as a role); a focus ring in two tones
+(give the ring a gap); reading a recipe from text.
 
 ## Verification
 `theme_pieces_test` (26 cases) checks the parts that need no theme: harmonies, ramps, the
-nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (27 cases) checks
+nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (30 cases) checks
 derivation: overrides, additions, harmonies, levels, that run time gives the colors of
-compile time, the exact colors of one brand, and 1600 themes across the cube of brand
-colors without a finding. `theme_check_test` (27 cases) checks each kind of finding and
-remark, its text, exemptions, limits and `repair`. `theme_css_test` (6 cases) checks the
-style sheet, short buffers included. `theme_refused_0` to `theme_refused_6` compile
-`tests/theme_refused.cpp` and check that each bad theme is refused with its message.
+compile time, that a member of a set keeps its hue between modes, the exact colors of one
+brand, and 1600 themes across the cube of brand colors without a finding.
+`theme_check_test` (35 cases) checks each kind of finding and remark, its text,
+exemptions, limits and `repair`. `theme_css_test` (6 cases) checks the style sheet, short
+buffers included. `theme_refused_0` to `theme_refused_9` compile `tests/theme_refused.cpp`
+and check that each bad theme is refused with its message.
 `theme_only_constants_footprint` checks that a program keeps the colors it reads and
 nothing of the library. The freestanding link probe derives a theme on every image preset.
 More in `tests/README.md`, mutations in `tests/mutations.json`.
@@ -140,13 +162,15 @@ More in `tests/README.md`, mutations in `tests/mutations.json`.
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-24, AMD Ryzen 9 5950X (32 threads),
 Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned and without
-the machine lock, at a load average of 8.6 to 8.8:
+the machine lock, at a load average of 8.9:
 
 | Operation | us |
 |---|---|
-| derive, one mode | 106.2 |
-| check, one mode | 24.4 |
-| derive with a role and 8 categories, one mode | 192.5 |
+| derive, one mode | 117.3 |
+| check, one mode | 40.6 |
+| derive with a role and 8 categories, both modes | 382.2 |
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
-the same machine at a load average of 9.7: 2.1 s with GCC 14, 3.9 s with Clang 20.
+the same machine at a load average of 11, fastest of 3: 1.8 s of processor time with GCC
+14, 3.7 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.7
+and 1.7 s.

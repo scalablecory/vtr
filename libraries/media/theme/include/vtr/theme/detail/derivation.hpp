@@ -20,9 +20,23 @@ constexpr double needed_difference(double asked, hex fill) noexcept {
   return asked > 0 && chroma < grey ? for_grey + (asked - for_grey) * chroma / grey : asked;
 }
 
-// Derives one theme, a part at a time: a compiler counts the steps of each constant
-// expression, and checked.hpp gives every part an expression of its own. The recipe must
-// outlive the object.
+// The colors of a set of categories in both modes. Its hues are chosen once, for both: a room
+// that is purple by day is purple at night.
+struct both_sets {
+  hex value[2][palette::most]{}; // by mode, then by member
+};
+
+// A theme of which nothing is derived yet.
+constexpr palette nothing_yet(const recipe& from, mode which) noexcept {
+  palette out;
+  out.shown = which;
+  out.wanted = from.wanted;
+  return out;
+}
+
+// Derives one theme into a palette, a part at a time: a compiler counts the steps of each
+// constant expression, and checked.hpp gives every part an expression of its own. The recipe
+// and the palette must outlive the object.
 class derivation {
 public:
   static constexpr int core_parts = 3;
@@ -30,19 +44,21 @@ public:
   static constexpr int parts(const recipe& from) noexcept {
     return core_parts + from.additions.count;
   }
-
-  constexpr derivation(const recipe& from, mode which) noexcept : recipe_(from) {
-    out_.shown = which;
-    out_.wanted = from.wanted;
+  // The addition that a part derives, when it is a set of categories: that part needs both
+  // modes, and is place_sets followed by take. Null for the other parts, which are run's.
+  static constexpr const addition* set_of(const recipe& from, int part) noexcept {
+    if (part < core_parts)
+      return nullptr;
+    const addition& each = from.additions.items[part - core_parts];
+    return each.how.how == rule::kind::categories ? &each : nullptr;
   }
-  // Goes on from the parts before.
-  constexpr derivation(const recipe& from, const palette& so_far) noexcept
-      : recipe_(from), out_(so_far) {}
 
-  constexpr const palette& run(int part) noexcept {
+  constexpr derivation(const recipe& from, palette& out) noexcept : recipe_(from), out_(out) {}
+
+  constexpr void run(int part) noexcept {
     if (part >= core_parts) {
       add(recipe_.additions.items[part - core_parts]);
-      return out_;
+      return;
     }
     if (part == 0) {
       put(roles::brand, recipe_.seed.value);
@@ -51,31 +67,53 @@ public:
     constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
     for (int i = rules * part / core_parts; i < rules * (part + 1) / core_parts; ++i)
       put(core_rules[i].who, color(core_rules[i].how, role::single));
-    return out_;
+  }
+
+  // The colors of a set, given both themes as they are before it.
+  static constexpr both_sets place_sets(const addition& set, const palette& light,
+                                        const palette& dark) noexcept {
+    constexpr by_mode<double> usual_lightness{0.62, 0.74};
+    constexpr double blue = 250; // for a brand without a hue
+    const palette* const themes[2] = {&light, &dark};
+    const tone brand = tone_of(light.value[0]);
+    category_look looks[2]{};
+    hex avoid[2][few_roles::most]{};
+    for (int i = 0; i < 2; ++i) {
+      const palette& theme = *themes[i];
+      looks[i].options =
+          set.how.options.settled(usual_lightness[theme.shown], brand[1] == 0 ? blue : brand[2]);
+      needed_contrasts needed;
+      bool any = false;
+      for (const need& each : set.how.needs)
+        if (each.what == need::kind::readable) {
+          needed.add(read_from(theme, each.other, role::single), each.contrast_at(theme.wanted));
+          any = true;
+        }
+      if (any)
+        looks[i].options = readable_on(looks[i].options, needed);
+      std::size_t avoided = 0;
+      for (const role& each : set.how.avoid)
+        avoid[i][avoided++] = read_from(theme, each, role::single);
+      looks[i].avoid = {avoid[i], avoided};
+    }
+    constexpr int most = category_search::candidates;
+    const category_search found(set.who.count < most ? set.who.count : most, looks);
+    both_sets out;
+    for (int look = 0; look < 2; ++look)
+      for (int i = 0; i < set.who.count && i < palette::most; ++i)
+        out.value[look][i] = i < most ? found.color_of(look, i) : out.value[look][i % most];
+    return out;
+  }
+  // Puts the colors of a set in the theme.
+  constexpr void take(const addition& set, const both_sets& placed) noexcept {
+    for (int i = 0; i < set.who.count && !out_.dropped; ++i)
+      put(set.set ? set.who[i] : role{set.who.name}, placed.value[static_cast<int>(out_.shown)][i]);
   }
 
 private:
-  // The colors that a rule names, read once.
-  struct named {
-    hex value[few_roles::most]{};
-    int count = 0;
-
-    constexpr std::span<const hex> all() const noexcept {
-      return {value, static_cast<std::size_t>(count)};
-    }
-  };
-  constexpr named read_all(const few_roles& names, int member) const noexcept {
-    named out;
-    for (const role& each : names)
-      out.value[out.count++] = read(each, member);
-    return out;
-  }
-
   constexpr void add(const addition& each) noexcept {
     if (!each.set)
       put(role{each.who.name}, color(each.how, role::single));
-    else if (each.how.how == rule::kind::categories)
-      put_categories(each);
     else
       for (int i = 0; i < each.who.count && !out_.dropped; ++i)
         put(each.who[i], color(each.how, i));
@@ -83,9 +121,12 @@ private:
 
   // The color of a role that a rule names; for member `member` of a set, its own member of
   // the named set. A name that no color has yet is black, and the check reports it.
+  static constexpr hex read_from(const palette& theme, const role& name, int member) noexcept {
+    const int at = theme.index_for(name, member);
+    return at < 0 ? hex{} : theme.value[at];
+  }
   constexpr hex read(const role& name, int member) const noexcept {
-    const int at = out_.index_for(name, member);
-    return at < 0 ? hex{} : out_.value[at];
+    return read_from(out_, name, member);
   }
 
   constexpr void put(const role& who, hex value) noexcept {
@@ -115,7 +156,7 @@ private:
     case rule::kind::step:
       return stepped(read(how.from, member), read(how.to, member), amount);
     case rule::kind::fixed:
-    case rule::kind::categories: // a set, placed by put_categories
+    case rule::kind::categories: // place_sets has them
       break;
     }
     tone out = how.value[out_.shown];
@@ -218,62 +259,54 @@ private:
   }
 
   constexpr hex grounded(const rule& how, hex start, int member) const noexcept {
-    if (how.grounds.count == 0 && how.unlike.count == 0)
+    if (how.needs.count == 0)
       return start;
-    const named grounds = read_all(how.grounds, member), others = read_all(how.unlike, member);
-    color::color<color::oklab, double> behind[few_roles::most]{};
-    sights unlike[few_roles::most]{};
-    for (int i = 0; i < grounds.count; ++i)
-      behind[i] = grounds.value[i].as<color::oklab>();
-    for (int i = 0; i < others.count; ++i)
-      unlike[i] = sights(others.value[i]);
-    const lit_grounds lit(grounds.all());
-    const double difference = needed_difference(how.difference[out_.shown], start);
+    constexpr int most = decltype(how.needs)::most;
+    needed_contrasts contrasts, ends; // what is readable; everything, for the likely end
+    color::color<color::oklab, double> behind[most]{};
+    sights unlike[most]{};
+    double difference[most]{}, distance[most]{};
+    int fills = 0, others = 0;
+    for (const need& each : how.needs) {
+      const hex other = read(each.other, member);
+      if (each.what == need::kind::apart) {
+        unlike[others] = sights(other);
+        distance[others++] = each.least[0];
+        continue;
+      }
+      ends.add(other, 1);
+      if (each.what == need::kind::readable) {
+        contrasts.add(other, each.contrast_at(out_.wanted));
+      } else {
+        behind[fills] = other.as<color::oklab>();
+        difference[fills++] = needed_difference(each.difference_in(out_.shown), start);
+      }
+    }
     const double text_needed = for_text.at(out_.wanted);
 
-    const auto stands_out = [&](hex value) {
-      const auto here = value.as<color::oklab>();
-      for (int i = 0; i < grounds.count; ++i)
-        if (color::delta_e_ok(here, behind[i]) < difference)
-          return false;
-      return carries_text(value, text_needed);
-    };
-    return nearest_shade(start, lit.roomier_end(), [&](hex value) {
-      if (difference > 0 ? !stands_out(value)
-                         : lit.contrast_of(luminance(value)) < how.contrast.at(out_.wanted))
+    return nearest_shade(start, ends.roomier_end(), [&](hex value) {
+      if (!contrasts.met_by(luminance(value)))
         return false;
-      if (others.count == 0)
+      if (fills > 0) {
+        const auto here = value.as<color::oklab>();
+        for (int i = 0; i < fills; ++i)
+          if (color::delta_e_ok(here, behind[i]) < difference[i])
+            return false;
+        if (!carries_text(value, text_needed))
+          return false;
+      }
+      if (others == 0)
         return true;
       const sights here(value);
-      for (int i = 0; i < others.count; ++i)
-        if (least_distance(here, unlike[i]) < how.distance)
+      for (int i = 0; i < others; ++i)
+        if (least_distance(here, unlike[i]) < distance[i])
           return false;
       return true;
     });
   }
 
-  constexpr void put_categories(const addition& set) noexcept {
-    constexpr by_mode<double> usual_lightness{0.62, 0.74};
-    hex found[palette::most]{};
-    const named avoid = read_all(set.how.avoid, role::single);
-    const tone brand = tone_of(out_.value[0]);
-    constexpr double blue = 250; // for a brand without a hue
-    category_options options =
-        set.how.options.settled(usual_lightness[out_.shown], brand[1] == 0 ? blue : brand[2]);
-    if (set.how.grounds.count > 0) {
-      const named grounds = read_all(set.how.grounds, role::single);
-      options = readable_on(options, lit_grounds(grounds.all()), set.how.contrast.at(out_.wanted));
-    }
-    const int size = set.who.count < palette::most ? set.who.count : palette::most;
-    categorize({found, static_cast<std::size_t>(size)}, options, avoid.all());
-    for (int i = 0; i < size; ++i)
-      put(set.who[i], found[i]);
-    if (size < set.who.count)
-      out_.dropped = true;
-  }
-
   const recipe& recipe_;
-  palette out_{};
+  palette& out_;
 };
 
 } // namespace vtr::theme::detail

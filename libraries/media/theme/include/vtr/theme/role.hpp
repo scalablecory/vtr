@@ -39,7 +39,9 @@ struct role_set {
   constexpr operator role() const noexcept { return role{name}; }
 };
 
-// The roles every theme has.
+// The roles every theme has. The names are short, and `using namespace theme::roles` brings in
+// words like `text`, `second` and `focus`: where a program has one of its own, write
+// roles::text instead.
 namespace roles {
 
 // The color the theme was made from, and its partner across the wheel, exactly as given.
@@ -49,7 +51,7 @@ inline constexpr role brand{"brand"}, partner{"partner"};
 inline constexpr role ground{"ground"}, surface{"surface"}, raised{"raised"};
 // A line that divides, which nobody has to see; the outline of a field or a control, which
 // everybody has to.
-inline constexpr role line{"line"}, outline{"outline"};
+inline constexpr role border{"border"}, outline{"outline"};
 // Text in three strengths, each readable on all three surfaces; and what is switched off,
 // which is not meant to be.
 inline constexpr role text{"text"}, text_soft{"text-soft"}, text_faint{"text-faint"};

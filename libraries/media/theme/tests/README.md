@@ -21,11 +21,14 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
   three reasons to move; hover and active in both modes; the red of danger beside a red
   brand.
 - Overrides: what follows and what stays, one mode over both, any order.
-- Additions: each rule builder, sets of sets, categories on a ground.
-- The colors of `#6d28d9`, all 42 in both modes, and the fingerprints of three recipes.
-  These change when derivation does: then the CHANGELOG says so.
-- 1600 themes over the cube of brand colors, each harmony, and sets of two to eight,
-  without a finding.
+- Additions: each rule builder, what several calls ask together, sets of sets, categories
+  on a ground.
+- The hue of each member of a set in light and dark, over 150 brand colors, sizes 2 to 8
+  and both kinds: less than 2 degrees apart (1.4 was the most seen).
+- The colors of `#6d28d9` and the fingerprints of three recipes. These change when
+  derivation does: then the CHANGELOG says so.
+- 1600 themes over the cube of brand colors, each harmony, and sets of two to eight that
+  keep clear of one status color and of four, without a finding.
 
 ## theme_check_test
 
@@ -41,8 +44,10 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
   bytes to one too few, each a heap block of exactly that size; the compiler's text and
   the program's.
 
-## theme_refused_0 to theme_refused_6
+## theme_refused_0 to theme_refused_9
 
-`theme_refused.cpp` compiled with `VTR_CASE` 0 to 6. 0 compiles; the others are an
-unreadable override, an override against a rule of the program's own, a role the theme
-lacks, a member past the end of a set, seeds that changed, and a color of seven digits.
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 9. 0 compiles, with a fingerprint, with
+and without an override; the others are an unreadable override, an override against a rule
+of the program's own, a role the theme lacks, a member past the end of a set, seeds that
+changed, a color of seven digits, a fault in the mode that the program does not read, a
+style sheet of an unknown role, and one mode read without an object.

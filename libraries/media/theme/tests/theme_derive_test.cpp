@@ -239,16 +239,81 @@ TEST_CASE("each builder of a rule makes the color it says") {
 }
 
 TEST_CASE("the compiler and the running program derive the same colors") {
-  static constexpr theme::checked<look, light> day;
+  static constexpr theme::checked<look> colors;
   static constexpr theme::checked<look, dark> night;
   volatile std::uint32_t seed = 0x6d28d9; // out of the compiler's sight
   theme::recipe again = look;
   again.seed = hex(std::uint32_t{seed});
-  CHECK_EQ(differing(day.colors, theme::derive(again, light)), 0);
-  CHECK_EQ(differing(night.colors, theme::derive(again, dark)), 0);
-  CHECK_EQ(day[lane[3]].code, color(theme::derive(again, light), lane[3]).code);
-  constexpr auto lanes = night.all<lane>();
-  CHECK_EQ(lanes[5].code, color(theme::derive(again, dark), lane[5]).code);
+  const auto now = theme::derive(again);
+  CHECK_EQ(differing(colors.in_light.colors, now[light]), 0);
+  CHECK_EQ(differing(colors.in_dark.colors, now[dark]), 0);
+  CHECK_EQ(differing(night.colors, now[dark]), 0);
+  CHECK_EQ(night[lane[3]].code, color(now[dark], lane[3]).code);
+  for (const theme::mode shown : {light, dark}) {
+    CHECK_EQ(colors[lane[3]][shown].code, color(now[shown], lane[3]).code);
+    int member = 0;
+    for (const hex each : colors.all<lane>()[shown])
+      CHECK_EQ(each.code, color(now[shown], lane[member++]).code);
+    CHECK_EQ(member, lane.count);
+  }
+}
+
+TEST_CASE("one mode derived alone is the same as in both") {
+  for (const auto& each : {theme::from(0x1e88e5).with(dark, danger, 0x7a0019), look}) {
+    const auto both = theme::derive(each);
+    for (const theme::mode shown : {light, dark}) {
+      CHECK(both[shown].shown == shown);
+      CHECK_EQ(differing(both[shown], theme::derive(each, shown)), 0);
+    }
+  }
+}
+
+TEST_CASE("what a rule asks adds up over its calls") {
+  const theme::role pale{"pale"}, deep{"deep"}, badge{"badge"};
+  const auto base = theme::from(0x1e88e5).add(pale, theme::fixed(0xb0b0b0));
+  // Nothing darker than this is needed on white alone, and it has under 3 on the grey.
+  const auto once =
+      theme::derive(base.add(badge, theme::fixed(0x8a8a8a).readable_on(raised)), light);
+  CHECK(theme::contrast(color(once, badge), color(once, pale)) < 3);
+  for (const auto& rule : {theme::fixed(0x8a8a8a).readable_on(raised).readable_on(pale, 3.0),
+                           theme::fixed(0x8a8a8a).readable_on(pale, 3.0).readable_on(raised)}) {
+    const auto twice = theme::derive(base.add(badge, rule), light);
+    CHECK(theme::contrast(color(twice, badge), color(twice, pale)) >= 3);
+    CHECK(theme::contrast(color(twice, badge), color(twice, raised)) >= 4.5);
+  }
+  const auto all = theme::derive(base.add(deep, theme::fixed(0x404040))
+                                     .add(badge, theme::fixed(0x484848)
+                                                     .readable_on(raised, 3.0)
+                                                     .seen_on(deep, 0.15)
+                                                     .apart_from(pale, 0.1)),
+                                 light);
+  CHECK(theme::contrast(color(all, badge), color(all, raised)) >= 3);
+  CHECK(theme::difference(color(all, badge), color(all, deep)) >= 0.15);
+  CHECK(theme::least_difference(color(all, badge), color(all, pale)) >= 0.1);
+}
+
+TEST_CASE("a member of a set has one hue in the light and the dark theme") {
+  double farthest = 0;
+  for (unsigned i = 0; i < 150; ++i) {
+    const int size = 2 + static_cast<int>(i % 7);
+    const theme::role_set level{"level", size}, spread{"spread", size};
+    const auto recipe =
+        theme::from(seed_of(i))
+            .add(track, theme::mix(surface, text, 0.08))
+            .add(level, theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
+            .add(spread, theme::distinct().clear_of(danger).readable_on(track, theme::for_marks));
+    const auto colors = theme::derive(recipe);
+    for (const theme::role_set& set : {level, spread})
+      for (int k = 0; k < size; ++k)
+        farthest =
+            std::fmax(farthest, hue_off(color(colors[light], set[k]), color(colors[dark], set[k])));
+  }
+  CHECK(farthest > 0);
+  CHECK(farthest < 2); // degrees: the rounding to 8 bits
+  // A program that wants another color at night says so.
+  const auto other = theme::derive(look.with(dark, lane[2], 0xd0a040));
+  CHECK_EQ(color(other[dark], lane[2]).code, 0xd0a040u);
+  CHECK_EQ(color(other[light], lane[2]).code, color(theme::derive(look, light), lane[2]).code);
 }
 
 TEST_CASE("the colors of one brand are the ones this version of the library gives") {
@@ -259,16 +324,17 @@ TEST_CASE("the colors of one brand are the ones this version of the library give
     std::uint32_t in_light, in_dark;
   } want[] = {
       {ground, 0xf6f5fa, 0x0e0d14}, {text_soft, 0x4b4955, 0xbab9c0}, {partner, 0xc79200, 0xc79200},
-      {danger, 0xae0718, 0xd7272c}, {lane[0], 0x816dc3, 0xae9af5},   {lane[5], 0x9c7800, 0xc1ab3c},
+      {danger, 0xae0718, 0xd7272c}, {lane[0], 0x816dc3, 0xae9af5},   {lane[5], 0xaa6f00, 0xdc9c41},
   };
   for (const auto& each : want) {
     CHECK_EQ(color(day, each.who).css().view(), hex(each.in_light).css().view());
     CHECK_EQ(color(night, each.who).css().view(), hex(each.in_dark).css().view());
   }
-  // Every color of the library's own roles, in both modes, for three kinds of brand.
-  CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0xc7afb823u);
-  CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 60900144u);
-  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 1207336185u);
+  // Every color of the library's own roles, and of a set of each kind, in both modes, for three
+  // kinds of brand.
+  CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0x1d2a6085u);
+  CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 3004831141u);
+  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 1269222898u);
 }
 
 TEST_CASE("the fingerprint is that of the seeds, whatever a recipe adds or overrides") {
@@ -353,15 +419,19 @@ TEST_CASE("sets of two to eight are readable and distinct whatever the brand col
   int with_findings = 0;
   for (unsigned i = 0; i < 40; ++i)
     for (int size = 2; size <= 8; size += 2)
-      for (const theme::mode shown : {light, dark}) {
+      for (const theme::few_roles& avoided :
+           {theme::few_roles(danger), theme::few_roles{success, warning, danger, info}}) {
         const theme::role_set level{"level", size}, spread{"spread", size};
         const auto recipe =
             theme::from(seed_of(i * 7))
                 .add(track, theme::mix(surface, text, 0.08))
                 .add(level,
-                     theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
-                .add(spread, theme::distinct().readable_on(surface, theme::for_marks));
-        with_findings += !theme::check(recipe, theme::derive(recipe, shown)).ok();
+                     theme::categories().clear_of(avoided).readable_on(track, theme::for_marks))
+                .add(spread,
+                     theme::distinct().clear_of(avoided).readable_on(track, theme::for_marks));
+        const auto colors = theme::derive(recipe);
+        for (const theme::mode shown : {light, dark})
+          with_findings += !theme::check(recipe, colors[shown]).ok();
       }
   CHECK_EQ(with_findings, 0);
 }

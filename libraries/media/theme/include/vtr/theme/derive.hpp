@@ -1,6 +1,7 @@
 // From a recipe to colors:
 //
-//   const theme::palette night = theme::derive(look, theme::dark);
+//   const theme::by_mode<theme::palette> colors = theme::derive(look);   // colors[dark]
+//   const theme::palette night = theme::derive(look, theme::dark);       // one of them
 //
 // derive goes through the rules in order: the library's, listed in core_rules.hpp, then the
 // recipe's additions. Each color is rounded to 8 bits before the next rule reads it, so a
@@ -19,33 +20,84 @@
 
 namespace vtr::theme {
 
-// The colors of a recipe in one mode. It always gives a theme; whether that theme is any good
-// is what check (check.hpp) says. About 11 KiB of stack.
+// The colors of a recipe in both modes, [light] and [dark]. It always gives a theme; whether
+// that theme is any good is what check (check.hpp) says.
+[[nodiscard]] constexpr by_mode<palette> derive(const recipe& from) noexcept {
+  by_mode<palette> out;
+  out.in_light = detail::nothing_yet(from, mode::light);
+  out.in_dark = detail::nothing_yet(from, mode::dark);
+  detail::derivation light(from, out.in_light), dark(from, out.in_dark);
+  for (int part = 0; part < detail::derivation::parts(from); ++part) {
+    if (const addition* const set = detail::derivation::set_of(from, part)) {
+      const detail::both_sets placed =
+          detail::derivation::place_sets(*set, out.in_light, out.in_dark);
+      light.take(*set, placed);
+      dark.take(*set, placed);
+      continue;
+    }
+    light.run(part);
+    dark.run(part);
+  }
+  return out;
+}
+
+// The same in one mode. It takes half the time, unless the recipe has a set of categories,
+// whose hues suit both modes: then ask for both at once when you need both.
 [[nodiscard]] constexpr palette derive(const recipe& from, mode which) noexcept {
-  detail::derivation work(from, which);
-  for (int part = 0; part + 1 < detail::derivation::parts(from); ++part)
-    (void)work.run(part);
-  return work.run(detail::derivation::parts(from) - 1);
+  const int parts = detail::derivation::parts(from);
+  for (int part = 0; part < parts; ++part)
+    if (detail::derivation::set_of(from, part) != nullptr)
+      return derive(from)[which];
+  palette out = detail::nothing_yet(from, which);
+  detail::derivation work(from, out);
+  for (int part = 0; part < parts; ++part)
+    work.run(part);
+  return out;
 }
 
 namespace detail {
-// FNV-1a over the colors of the two themes; never 0, which stands for "not given".
-constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark) noexcept {
+// The sets that a fingerprint covers beside the library's roles, always these two, since a new
+// version may choose the colors of a set differently too.
+inline constexpr addition probes[] = {
+    {role_set{"level", 4}, true,
+     categories().clear_of(roles::danger).readable_on(roles::surface, for_marks)},
+    {role_set{"staggered", 6}, true, distinct().clear_of(roles::danger)}};
+
+// FNV-1a over the colors of the library's own roles in both modes and of the two probes;
+// never 0, which stands for "not given".
+constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark,
+                                       const both_sets& level,
+                                       const both_sets& staggered) noexcept {
   std::uint32_t sum = 2166136261u;
+  const auto add = [&](hex value) {
+    for (int shift = 16; shift >= 0; shift -= 8)
+      sum = (sum ^ (value.code >> shift & 0xff)) * 16777619u;
+  };
+  constexpr int given = 2, rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
   for (const palette* each : {&light, &dark})
-    for (int i = 0; i < each->count; ++i)
-      for (int shift = 16; shift >= 0; shift -= 8)
-        sum = (sum ^ (each->value[i].code >> shift & 0xff)) * 16777619u;
+    for (int i = 0; i < given + rules; ++i)
+      if (i < given || core_rules[i - given].in_fingerprint)
+        add(each->value[i]);
+  for (int look = 0; look < 2; ++look) {
+    for (int i = 0; i < probes[0].who.count; ++i)
+      add(level.value[look][i]);
+    for (int i = 0; i < probes[1].who.count; ++i)
+      add(staggered.value[look][i]);
+  }
   return sum == 0 ? 1 : sum;
 }
 } // namespace detail
 
 // A number for what this version of the library derives from the seeds, the partner and the
-// contrast level of a recipe, in both modes. Overrides and additions do not change it: it
+// contrast level of a recipe, in both modes: its roles, and a set of categories of each kind.
+// Overrides and additions do not change it, nor does a role that a later version adds: it
 // differs only when the seeds do, or when the library has learnt to derive them differently.
 [[nodiscard]] constexpr std::uint32_t fingerprint(const recipe& of) noexcept {
-  const recipe seeds = of.seeds_only();
-  return detail::fingerprint_of(derive(seeds, mode::light), derive(seeds, mode::dark));
+  using detail::derivation;
+  const by_mode<palette> colors = derive(of.seeds_only());
+  const palette &light = colors.in_light, &dark = colors.in_dark;
+  return detail::fingerprint_of(light, dark, derivation::place_sets(detail::probes[0], light, dark),
+                                derivation::place_sets(detail::probes[1], light, dark));
 }
 
 } // namespace vtr::theme

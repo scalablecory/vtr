@@ -16,13 +16,13 @@ namespace vtr::theme {
 // One thing that must hold between roles. Made by the functions below.
 struct requirement {
   // Which of the functions below made it.
-  enum class kind { contrast, apart, order };
+  enum class kind { contrast, apart, seen, order };
 
   kind what = kind::contrast;
   role first{};
   few_roles others{};  // contrast: the grounds; apart: the others, or none for within `first`
   ratio least{1.0};    // contrast
-  double distance = 0; // apart
+  double distance = 0; // apart and seen
 };
 
 // `value` has a contrast of at least `least` on each of `grounds`.
@@ -39,6 +39,12 @@ struct requirement {
 // The members of a set are that far from each other.
 [[nodiscard]] constexpr requirement apart(role_set set, double distance) noexcept {
   return {requirement::kind::apart, role{set.name}, {}, 1.0, distance};
+}
+
+// `value` lies on each of `grounds` and differs from it by `distance` in Oklab, to normal
+// vision.
+[[nodiscard]] constexpr requirement seen(role value, few_roles grounds, double distance) noexcept {
+  return {requirement::kind::seen, value, grounds, 1.0, distance};
 }
 
 // Each role is lighter than the one before it, or each is darker.

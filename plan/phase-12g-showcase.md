@@ -1949,7 +1949,7 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
-      - [ ] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
+      - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be
             made under media. things like complementary colors/etc. could be part of
@@ -1983,6 +1983,25 @@ line), each part's absence still proven by a footprint gate.
               out of `color.hpp`, so a program without hex text pays nothing.
             - Its companion, the theme studio (a static page running this library as
               WebAssembly, giving C++), is phase 12o (M5c).
+            - Landed (2026-12-24): the library, on `color`, `charconv` and `fmath`, with
+              the parts it needed in `color` (`hex.hpp`, `contrast.hpp`, `vision.hpp`,
+              `gamut_edge.hpp`) and `charconv` (`hex.hpp`). hello-web takes it in (j6).
+              Decided on the way, each with its alternative:
+              - A program's own roles have the library's type; an enum of roles could not
+                be extended. `live` and `done` are such roles, made with `mix`.
+              - An override is used exactly and checked; `repair` offers a shade and
+                changes nothing by itself (alternative: move it in silence).
+              - `brand` is the seed; `accent` leaves it only when it would not stand out
+                or could carry no text (alternative: always the seed, and an error).
+              - What is no fault is a remark, never an error: a brand near the red of
+                `danger`, an override that blends in, more than four categories of one
+                lightness.
+              - No APCA: its license allows web content only.
+              - The fingerprint covers the seeds alone, so an override never changes it.
+            - [ ] Other code writes hex digits with loops of its own, which
+              `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
+              server response, `web`'s error page, `log`'s text form, `core`'s printf and
+              the UEFI runtime. `core` is below `charconv` and keeps its own.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,

@@ -19,6 +19,9 @@ namespace detail {
 struct core_rule {
   role who;
   rule how;
+  // False for a role added since the first version: a recipe that keeps an older fingerprint
+  // (derive.hpp) reads no such role, and must not fail for it.
+  bool in_fingerprint = true;
 };
 
 inline constexpr few_roles surfaces{roles::ground, roles::surface, roles::raised};
@@ -47,8 +50,11 @@ constexpr rule text_of(role fill, role tint) noexcept {
 inline constexpr double danger_hue = 26; // a red, before it is turned away from a red brand
 inline constexpr by_mode<double> tint{0.10, 0.16};
 inline constexpr by_mode<double> hover{0.045, 0.05}, active{0.09, 0.10};
-// Between the status fills; the rule for `danger` aims at a little more than the check asks.
+// Between the status fills; the rules for `danger` and `info` aim at a little more than the
+// check asks.
 inline constexpr double told_apart = 0.05, told_apart_with_room = 0.055;
+// A fill this close to what it lies on is lost in it.
+inline constexpr double invisible = 0.03;
 } // namespace detail
 
 // The library's rules. The recipe gives `brand` and `partner`, which come first.
@@ -63,7 +69,7 @@ inline constexpr detail::core_rule core_rules[] = {
     {roles::text_faint,
      mix(roles::surface, roles::text, {0.58, 0.64}).readable_on(detail::surfaces, for_text)},
     {roles::disabled, mix(roles::surface, roles::text, 0.36)},
-    {roles::line, mix(roles::surface, roles::text, {0.12, 0.13})},
+    {roles::border, mix(roles::surface, roles::text, {0.12, 0.13})},
     {roles::outline,
      mix(roles::surface, roles::text, 0.42).readable_on(detail::surfaces, for_marks)},
 
@@ -98,7 +104,9 @@ inline constexpr detail::core_rule core_rules[] = {
     {roles::danger_active, step(roles::danger, roles::on_danger, detail::active)},
     {roles::danger_tint, mix(roles::surface, roles::danger, detail::tint)},
     {roles::danger_text, detail::text_of(roles::danger, roles::danger_tint)},
-    {roles::info, detail::status(245, {0.55, 0.70}, 0.13)},
+    {roles::info, detail::status(245, {0.55, 0.70}, 0.13)
+                      .apart_from({roles::success, roles::warning, roles::danger},
+                                  detail::told_apart_with_room)},
     {roles::on_info, ink_on(roles::info)},
     {roles::info_tint, mix(roles::surface, roles::info, detail::tint)},
     {roles::info_text, detail::text_of(roles::info, roles::info_tint)},
@@ -132,6 +140,14 @@ inline constexpr requirement core_requirements[] = {
     contrast(roles::info_text, roles::info_tint),
     apart(roles::success, {roles::warning, roles::danger}, detail::told_apart),
     apart(roles::warning, roles::danger, detail::told_apart),
+    apart(roles::info, {roles::success, roles::warning, roles::danger}, detail::told_apart),
+    // The rules keep the fills much farther away; this is for overrides.
+    seen(roles::accent, detail::surfaces, detail::invisible),
+    seen(roles::second, detail::surfaces, detail::invisible),
+    seen(roles::success, detail::surfaces, detail::invisible),
+    seen(roles::warning, detail::surfaces, detail::invisible),
+    seen(roles::danger, detail::surfaces, detail::invisible),
+    seen(roles::info, detail::surfaces, detail::invisible),
 };
 
 } // namespace vtr::theme

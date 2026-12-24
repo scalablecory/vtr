@@ -1,5 +1,5 @@
-// A program of two files, with its theme in the other one: this one knows five numbers and
-// four more, and compiles as fast as if there were no theme.
+// A program of two files, with its theme in the other one: this one knows ten numbers for each
+// mode, and compiles as fast as if there were no theme.
 #include "app_colors.hpp"
 #include <cstdio>
 

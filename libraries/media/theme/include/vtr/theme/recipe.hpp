@@ -86,25 +86,6 @@ struct exemption {
   role first{}, second{};
 };
 
-// A list with a limit; one past it is counted as dropped, and the recipe does not pass.
-template <class T, int Most>
-struct bounded_list {
-  static constexpr int most = Most;
-
-  T items[Most]{};
-  int count = 0;
-  int dropped = 0;
-
-  constexpr void add(const T& item) noexcept {
-    if (count == Most)
-      ++dropped;
-    else
-      items[count++] = item;
-  }
-  [[nodiscard]] constexpr const T* begin() const noexcept { return items; }
-  [[nodiscard]] constexpr const T* end() const noexcept { return items + count; }
-};
-
 // See the top of this file. The members are for code that shows or edits a recipe; a program
 // uses the functions.
 struct recipe {

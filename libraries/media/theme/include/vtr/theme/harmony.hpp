@@ -136,32 +136,57 @@ constexpr hex nearest_shade(hex like, double likely, Enough enough) noexcept {
   return best;
 }
 
-// The grounds of a search with their luminance worked out once, for the first few of them.
-class lit_grounds {
+// The grounds of a color and the contrast it needs on each, with the luminance of the first
+// few worked out once.
+class needed_contrasts {
 public:
-  constexpr explicit lit_grounds(std::span<const hex> grounds) noexcept : grounds_(grounds) {
-    for (std::size_t i = 0; i < grounds.size() && i < kept; ++i)
-      light_[i] = luminance(grounds[i]);
+  static constexpr std::size_t kept = 8;
+
+  constexpr needed_contrasts() = default;
+  // The same contrast on any number of grounds, which must outlive the object.
+  constexpr needed_contrasts(std::span<const hex> grounds, double ratio) noexcept
+      : rest_ratio_(ratio) {
+    for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1))
+      add(grounds.front(), ratio);
+    rest_ = grounds;
   }
-  // The least contrast of something with this luminance on the grounds; 21 without any.
-  [[nodiscard]] constexpr double contrast_of(double light) const noexcept {
-    double least = 21;
-    for (std::size_t i = 0; i < grounds_.size(); ++i) {
-      const double ground = i < kept ? light_[i] : luminance(grounds_[i]);
-      if (const double now = color::contrast_of_luminance(light, ground); now < least)
-        least = now;
-    }
-    return least;
+
+  // Up to `kept` of them; a rule has no more.
+  constexpr void add(hex ground, double ratio) noexcept {
+    light_[count_] = luminance(ground);
+    ratio_[count_++] = ratio;
+  }
+  // Whether something with this luminance has every contrast, times `margin`.
+  [[nodiscard]] constexpr bool met_by(double light, double margin = 1) const noexcept {
+    return least_part(light, margin) >= margin;
   }
   // Where text on these grounds finds more contrast: 1 for lighter, 0 for darker.
   [[nodiscard]] constexpr double roomier_end() const noexcept {
-    return contrast_of(1) >= contrast_of(0) ? 1 : 0;
+    constexpr double all = 21; // no part is as much
+    return least_part(1, all) >= least_part(0, all) ? 1 : 0;
   }
 
 private:
-  static constexpr std::size_t kept = 8;
-  std::span<const hex> grounds_;
-  double light_[kept]{};
+  // The least contrast of something with this luminance, as a part of what is needed there. It
+  // stops at one below `enough`.
+  constexpr double least_part(double light, double enough) const noexcept {
+    double least = 22;
+    for (std::size_t i = 0; i < count_; ++i)
+      if (const double now = color::contrast_of_luminance(light, light_[i]) / ratio_[i];
+          now < least)
+        if (least = now; least < enough && enough < 21)
+          return least;
+    for (const hex ground : rest_)
+      if (const double now = color::contrast_of_luminance(light, luminance(ground)) / rest_ratio_;
+          now < least)
+        least = now;
+    return least;
+  }
+
+  std::span<const hex> rest_{};
+  double rest_ratio_ = 1;
+  double light_[kept]{}, ratio_[kept]{};
+  std::size_t count_ = 0;
 };
 } // namespace detail
 
@@ -170,10 +195,9 @@ private:
 // When no shade reaches the ratio, the result is white or black, whichever comes closer.
 [[nodiscard]] constexpr hex readable(hex like, std::span<const hex> grounds,
                                      double ratio = 4.5) noexcept {
-  const detail::lit_grounds lit(grounds);
-  return detail::nearest_shade(like, lit.roomier_end(), [&](hex value) {
-    return lit.contrast_of(luminance(value)) >= ratio;
-  });
+  const detail::needed_contrasts needed(grounds, ratio);
+  return detail::nearest_shade(like, needed.roomier_end(),
+                               [&](hex value) { return needed.met_by(luminance(value)); });
 }
 [[nodiscard]] constexpr hex readable(hex like, hex ground, double ratio = 4.5) noexcept {
   return readable(like, std::span<const hex>(&ground, 1), ratio);

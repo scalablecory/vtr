@@ -11,11 +11,11 @@ constexpr theme::role_set room{"room", 6}, over{"over", 6};
 
 constexpr auto look =
     theme::from(0x0f766e)
-        .add(track, theme::mix(surface, text, 0.08)) // from the surface towards the text
-        .add(room, theme::categories()               // six of equal weight
-                       .clear_of(danger)             // none that looks like a failure
+        .add(track, theme::mix(surface, text, 0.08))         // from the surface towards the text
+        .add(room, theme::categories()                       // six of equal weight
+                       .clear_of({danger, warning, success}) // none that seems to mean something
                        .readable_on(track, theme::for_marks))
-        .add(over, theme::mix(room, track, 0.55)); // each room's color, faded
+        .add(over, theme::mix(room, track, 0.55).decorative()); // each room's color, faded
 constexpr theme::checked<look, theme::dark> night;
 // guide: end
 

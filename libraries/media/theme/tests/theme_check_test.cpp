@@ -172,7 +172,13 @@ TEST_CASE("a recipe with more than fits is reported and not cut in silence") {
   for (const auto& look :
        {additions, replacements, requirements, exemptions,
         plain.add(theme::role_set{"many", 300}, theme::like(surface)),
-        plain.require(theme::contrast(text, {ground, surface, raised, accent_tint, line}))})
+        plain.require(theme::contrast(text, {ground, surface, raised, accent_tint, border})),
+        plain.add(badge, theme::like(text)
+                             .readable_on({ground, surface, raised, accent_tint})
+                             .readable_on({danger_tint, info_tint, success_tint, warning_tint})
+                             .readable_on(second_tint)),
+        plain.add(lane,
+                  theme::categories().clear_of({danger, success, warning, info}).clear_of(accent))})
     CHECK_EQ(count(found(look), kind::too_long), 1);
 }
 
@@ -223,27 +229,147 @@ TEST_CASE("what a rule promised is checked of the override that takes its place"
   CHECK(says(same.items[0], "lane-1 #816dc3 and lane-0 #816dc3 look alike"));
 }
 
+TEST_CASE("text on a fill of the program's own is checked after an override of either") {
+  const theme::role on_badge{"on-badge"}, pressed{"pressed"};
+  const auto look = plain.add(badge, theme::fixed(0x0b6b4f).seen_on(raised))
+                        .add(on_badge, theme::ink_on(badge))
+                        .add(pressed, theme::step(badge, on_badge, 0.05));
+  CHECK(found(look).ok());
+  const auto pale = found(look.with(on_badge, 0x4a8a70));
+  CHECK_EQ(count(pale, kind::contrast), 2);
+  CHECK(pale.items[0].first == on_badge);
+  CHECK(pale.items[0].second == badge);
+  CHECK(pale.items[1].first == on_badge);
+  CHECK(pale.items[1].second == pressed);
+  CHECK_EQ(only(found(look.with(pressed, 0xe0e0e0))).needed, 4.5);
+}
+
+TEST_CASE("a fill of the program's own that was to stand out is checked after an override") {
+  const auto look = plain.add(badge, theme::fixed(0x0b6b4f).seen_on({surface, raised}, 0.2));
+  CHECK(found(look).ok());
+  const auto lost = found(look.with(badge, 0xe0f0e8));
+  CHECK_EQ(count(lost, kind::unseen), 2);
+  CHECK(lost.items[0].first == badge);
+  CHECK(lost.items[0].second == surface);
+  CHECK_EQ(lost.items[0].got,
+           theme::difference(lost.items[0].first_color, lost.items[0].second_color));
+  CHECK_EQ(lost.items[0].needed, 0.2);
+}
+
+TEST_CASE("a button in the color of what it lies on is reported, for each role that is one") {
+  for (const theme::role& fill : {accent, second, success, warning, danger, info}) {
+    const auto lost = found(plain.with(fill, 0xfefefe));
+    CHECK_EQ(count(lost, kind::unseen), 3);
+    for (const theme::finding& each : lost)
+      if (each.what == kind::unseen) {
+        CHECK(each.first == fill);
+        CHECK(says(each, " #fefefe is lost on "));
+      }
+  }
+}
+
+TEST_CASE("info is checked against the other status colors") {
+  const auto same = found(plain.with(info, 0x00825a));
+  CHECK(count(same, kind::apart) >= 1);
+  CHECK(same.items[same.count - 1].first == info || same.items[0].first == info);
+}
+
+TEST_CASE("a set that keeps clear of a color is checked against it") {
+  const auto look = plain.add(lane, theme::distinct().clear_of(danger));
+  CHECK(found(look).ok());
+  const auto close = only(found(look.with(light, lane[2], 0xae2024)));
+  CHECK(close.what == kind::apart);
+  CHECK(close.first == lane[2]);
+  CHECK(close.second == danger);
+  // A green that only normal vision tells from the red: one color is kept clear of for all.
+  int alike = 0;
+  for (const theme::finding& each : found(look.with(light, lane[2], 0x008200)))
+    if (each.second == danger) {
+      ++alike;
+      CHECK(each.who != theme::vision::normal);
+    }
+  CHECK_EQ(alike, 1);
+}
+
 TEST_CASE("a requirement of the program's own is checked between roles and within a set") {
   const auto look = plain.add(lane, theme::categories());
   CHECK_EQ(count(found(look.require(theme::apart(accent, {second, brand}, 0.05))), kind::apart), 1);
   CHECK(count(found(look.require(theme::apart(lane, 0.05))), kind::apart) >= 1);
   CHECK(found(look.require(theme::apart(lane, 0.0001))).ok());
-  CHECK(found(look.require(theme::in_order({text, text_soft, line, ground}))).ok());
-  CHECK_EQ(count(found(look.require(theme::in_order({text, line, text_soft}))), kind::order), 1);
+  CHECK(found(look.require(theme::in_order({text, text_soft, border, ground}))).ok());
+  CHECK_EQ(count(found(look.require(theme::in_order({text, border, text_soft}))), kind::order), 1);
 }
 
 TEST_CASE("a large set that color blindness brings together is a remark and not a finding") {
   constexpr theme::role_set eight{"eight", 8};
   const auto look = plain.add(eight, theme::categories());
   CHECK(found(look).ok());
-  const auto said = only(remarked(look));
+  const auto all = remarked(look);
+  REQUIRE(count(all, kind::alike) == 1);
+  const auto said = all.items[0];
   CHECK(said.what == kind::alike);
   CHECK(said.who != theme::vision::normal);
   CHECK(theme::difference(said.first_color, said.second_color, said.who) < 0.03);
   CHECK(says(said, "give each of the set a label or a shape too"));
-  CHECK(remarked(look.exempt(eight, eight)).ok());
-  CHECK(remarked(plain.add(eight, theme::distinct())).ok());
-  CHECK(remarked(plain.add(theme::role_set{"four", 4}, theme::categories())).ok());
+  CHECK_EQ(count(remarked(look.exempt(eight, eight)), kind::alike), 0);
+  CHECK_EQ(count(remarked(plain.add(theme::role_set{"six", 6}, theme::distinct())), kind::alike),
+           0);
+  CHECK_EQ(count(remarked(plain.add(theme::role_set{"four", 4}, theme::categories())), kind::alike),
+           0);
+}
+
+TEST_CASE("a set told to keep clear of several colors says which some vision takes for one") {
+  constexpr theme::role_set eight{"eight", 8};
+  const auto look = plain.add(eight, theme::categories().clear_of({danger, warning, success, info}))
+                        .exempt(eight, eight);
+  CHECK(found(look).ok());
+  const auto said = only(remarked(look));
+  CHECK(said.what == kind::alike);
+  CHECK(said.second == danger || said.second == warning || said.second == success ||
+        said.second == info);
+  CHECK(said.who != theme::vision::normal);
+}
+
+TEST_CASE("a member close to a status that the set was not told of is a remark for each status") {
+  constexpr theme::role_set eight{"eight", 8};
+  const auto look = plain.add(eight, theme::categories().clear_of(danger));
+  int statuses = 0;
+  for (const theme::finding& each : remarked(look, dark))
+    if (each.what == kind::meaning) {
+      ++statuses;
+      CHECK(each.first.name == eight.name);
+      CHECK(each.second != danger);
+      CHECK(theme::difference(each.first_color, each.second_color) < 0.07);
+      CHECK(says(each, "means something; .clear_of("));
+      CHECK_EQ(count(remarked(look.exempt(eight, each.second), dark), kind::meaning),
+               count(remarked(look, dark), kind::meaning) - 1);
+    }
+  CHECK(statuses >= 1);
+  CHECK_EQ(count(remarked(plain.add(eight,
+                                    theme::categories().clear_of({danger, warning, success, info})),
+                          dark),
+                 kind::meaning),
+           0);
+}
+
+TEST_CASE("a role that nothing checks is a remark until something names it or it is decoration") {
+  const auto rule = theme::mix(surface, text, 0.1);
+  const auto look = plain.add(track, rule);
+  const auto said = only(remarked(look));
+  CHECK(said.what == kind::unchecked);
+  CHECK(said.first == track);
+  CHECK(says(said, "nothing checks track; add .readable_on(...)"));
+  for (const auto& unpromising :
+       {plain.add(badge, theme::fixed(0x112233)), plain.add(badge, theme::like(text)),
+        plain.add(badge, theme::fixed(0x112233).clear_of(danger)), plain.add(lane, rule)})
+    CHECK_EQ(count(remarked(unpromising), kind::unchecked), 1);
+  for (const auto& vouched :
+       {plain.add(track, rule.decorative()), plain.add(track, rule.readable_on(text)),
+        look.require(theme::contrast(text, track)), look.require(theme::contrast(track, text, 3.0)),
+        look.add(badge, theme::like(text).readable_on(track)),
+        look.add(badge, theme::ink_on(track)), plain.add(lane, theme::categories()),
+        plain.add(badge, theme::fixed(0x112233)).add(track, theme::step(surface, badge, 0.02))})
+    CHECK_EQ(count(remarked(vouched), kind::unchecked), 0);
 }
 
 TEST_CASE("a limit of the program's own is held for every vision, whatever the size of the set") {
@@ -259,7 +385,7 @@ TEST_CASE("an accent that had to move says from what, and why") {
   CHECK(says(faint, ".with(accent, 0x20103a) insists"));
   // No text has 7 on this blue, black or white.
   const auto wordless =
-      only(remarked(theme::from(0x4a7fc0).partner(0xffb300).contrast(theme::level::high)));
+      only(remarked(theme::from(0x4a7fc0).partner(0x6d28d9).contrast(theme::level::high)));
   CHECK(wordless.what == kind::wordless);
   CHECK(says(wordless, "no text would be readable"));
   CHECK_EQ(count(remarked(theme::from(0x6d28d9).partner(0x4a7fc0).contrast(theme::level::high)),
@@ -267,15 +393,23 @@ TEST_CASE("an accent that had to move says from what, and why") {
            1);
 }
 
-TEST_CASE("an override of the accent that hardly stands out is a remark") {
-  const auto look = plain.with(light, accent, 0xf0e0ff);
+TEST_CASE("a fill with less contrast than a mark needs is a remark, from a seed or an override") {
+  const auto look = plain.partner(0x0b6b4f).with(light, accent, 0xf0e0ff);
   const auto said = only(remarked(look));
   CHECK(said.what == kind::blends);
   CHECK(said.first == accent);
   CHECK(said.second == ground);
-  CHECK(says(said, "accent #f0e0ff hardly stands out from ground"));
-  CHECK_EQ(count(remarked(plain.with(accent, 0x0b6b4f)), kind::blends), 0);
+  CHECK_EQ(said.got, theme::contrast(said.first_color, said.second_color));
+  CHECK(says(said, "accent #f0e0ff on ground #f6f5fa has contrast 1.15, and a mark needs 3.0"));
   CHECK(remarked(look.exempt(accent, ground).exempt(accent, surface).exempt(accent, raised)).ok());
+
+  const auto yellow = only(remarked(theme::from(0xffd400).partner(0x0b6b4f)));
+  CHECK(yellow.what == kind::blends);
+  CHECK(yellow.first == accent);
+  // Of the status colors, only one that the program chose.
+  const auto pale = only(remarked(plain.partner(0x0b6b4f).with(success, 0x70c090)));
+  CHECK(pale.what == kind::blends);
+  CHECK(pale.first == success);
 }
 
 TEST_CASE("a red brand is a remark beside the red of danger, and not when exempted") {

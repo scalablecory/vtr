@@ -69,11 +69,8 @@ struct hex {
 // what sRGB has there.
 [[nodiscard]] constexpr hex fitted(tone wanted) noexcept {
   const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
-  if (wanted[1] > 0) {
-    const double most = color::max_chroma<color::srgb>(lightness, wanted[2]);
-    if (wanted[1] > most)
-      wanted[1] = most;
-  }
+  if (wanted[1] > 0)
+    wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
   wanted[0] = lightness;
   return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))};
 }

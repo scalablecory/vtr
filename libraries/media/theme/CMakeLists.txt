@@ -21,6 +21,8 @@ vtr_example(NAME theme_picker SOURCES examples/theme_picker.cpp DEPS theme
   OUTPUT examples/theme_picker.out)
 vtr_example(NAME theme_repair SOURCES examples/theme_repair.cpp DEPS theme
   OUTPUT examples/theme_repair.out)
+vtr_example(NAME theme_terminal SOURCES examples/theme_terminal.cpp DEPS theme
+  OUTPUT examples/theme_terminal.out)
 vtr_example(NAME theme_app DEPS theme
   SOURCES examples/theme_app.cpp examples/app_colors.cpp examples/app_colors.hpp
   OUTPUT examples/theme_app.out FOOTPRINT theme)
@@ -45,9 +47,12 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it"
     "lane-2 #f0c040 on track #e6e6e9: contrast 1[.]36, needs 3[.]0. #ad7b00 has it"
     "the_theme_has_no_such_role" "the_theme_has_no_such_role"
-    "to accept them, [.]expect.0xc7afb823"
-    "a_color_has_six_digits")
-  foreach(n RANGE 6)
+    "to accept them, [.]expect.0x1d2a6085"
+    "a_color_has_six_digits"
+    "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2"
+    "the_theme_has_no_such_role"
+    "dark theme: text #222222 on ground #0e0d14: contrast 1[.]2")
+  foreach(n RANGE 9)
     add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp)

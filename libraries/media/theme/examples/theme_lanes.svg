@@ -14,12 +14,12 @@
 <rect x="90" y="156" width="462" height="18" rx="3" fill="#1d2826"/>
 <rect x="90" y="16" width="114" height="18" rx="3" fill="#286a63"/>
 <rect x="380" y="16" width="114" height="18" rx="3" fill="#00c5b8"/>
-<rect x="148" y="44" width="172" height="18" rx="3" fill="#6c5b37"/>
-<rect x="90" y="72" width="56" height="18" rx="3" fill="#525b7f"/>
-<rect x="264" y="72" width="172" height="18" rx="3" fill="#9da0fb"/>
-<rect x="206" y="100" width="172" height="18" rx="3" fill="#7abf71"/>
-<rect x="90" y="128" width="172" height="18" rx="3" fill="#765259"/>
-<rect x="438" y="128" width="114" height="18" rx="3" fill="#ef869e"/>
-<rect x="148" y="156" width="56" height="18" rx="3" fill="#695472"/>
-<rect x="322" y="156" width="230" height="18" rx="3" fill="#d08edc"/>
+<rect x="148" y="44" width="172" height="18" rx="3" fill="#625f36"/>
+<rect x="90" y="72" width="56" height="18" rx="3" fill="#4f5d7f"/>
+<rect x="264" y="72" width="172" height="18" rx="3" fill="#95a3fc"/>
+<rect x="206" y="100" width="172" height="18" rx="3" fill="#d08edc"/>
+<rect x="90" y="128" width="172" height="18" rx="3" fill="#4c6642"/>
+<rect x="438" y="128" width="114" height="18" rx="3" fill="#8dbc61"/>
+<rect x="148" y="156" width="56" height="18" rx="3" fill="#765259"/>
+<rect x="322" y="156" width="230" height="18" rx="3" fill="#ef869e"/>
 </svg>

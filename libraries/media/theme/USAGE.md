@@ -5,14 +5,18 @@ text on it, a button with its label, its hover and its pressed state, a red that
 trouble, and all of it again for the dark mode. Some of the pairs will be hard to read,
 and you hear about those from a user.
 
-This library works the others out from the one, and the compiler checks every pair. Here
-is the violet `#6d28d9` with nothing else said:
+This library works the others out from the one, and the compiler checks the pairs that
+belong together: each text on the three surfaces, each label on its button, each status
+text on its own tint. Here is the violet `#6d28d9` with nothing else said:
 
 ![A small form in light and dark: buttons, a field, and success, warning, danger and info
 badges](examples/theme_picture.svg)
 
 If you need three colors and have a designer, write the three down; `contrast` from
-[`color`](../color/USAGE.md) checks them.
+[`color`](../color/USAGE.md) checks them. A palette that somebody made by hand (Radix,
+Tailwind) suits a page whose brand color may bend to it, Okabe-Ito or ColorBrewer a chart
+that stands alone, and CSS's `color-mix()` a page that only wants a tint or two. This
+library is for a color you cannot choose, and for a program that has no browser.
 
 ## A first program
 
@@ -29,11 +33,10 @@ namespace theme = vtr::theme;
 using namespace theme::roles;
 
 constexpr auto look = theme::from(0x6d28d9);
-constexpr theme::checked<look, theme::light> day;
-constexpr theme::checked<look, theme::dark> night;
+constexpr theme::checked<look> colors;
 
 int main() {
-  constexpr auto sheet = theme::css_sheet<day, night, ground, surface, text, accent, on_accent>;
+  constexpr auto sheet = theme::css_sheet<colors, ground, surface, text, accent, on_accent>;
   std::fwrite(sheet.data(), 1, sheet.size(), stdout);
 }
 ```
@@ -44,12 +47,31 @@ int main() {
 @media(prefers-color-scheme:dark){:root{--ground:#0e0d14;--surface:#17161e;--text:#f0eff4;--accent:#6d28d9;--on-accent:#ffffff;}}
 ```
 
-`from` takes the color and gives a recipe; `checked` is the theme of a recipe in one mode.
-The names in `roles` say what a color is for: `on_accent` is the text on `accent`, a menu
-lies on `raised`, and [`role.hpp`](include/vtr/theme/role.hpp) lists the rest. A style
-sheet has them as `var(--on-accent)`; leave the names out of `css_sheet` and you get all
-of them. In C++, `day[accent]` is one color: `.code` is `0xrrggbb`, `.css()` is the text,
-and `.pixel<vtr::color::b8g8r8x8>()` is the word of a framebuffer. Link `vtr::theme`.
+`from` takes the color and gives a recipe; `checked` is the theme of a recipe. A page uses
+the sheet with `var`: `button { background: var(--accent); color: var(--on-accent); }`.
+
+The names in `roles` say what a color is for. The ones you need first:
+
+- `ground`, `surface`, `raised`: the page, a card on it, and a menu above that;
+- `text`, `text_soft`, `text_faint`: three strengths, all readable; `disabled` is not;
+- `accent`, `on_accent`, `accent_hover`, `accent_active`: the main button and its label;
+- `second` and its like: another button, in the partner of your color;
+- `success`, `warning`, `danger`, `info`: each with `on_`, `_tint` and `_text`, as in
+  `danger_text`, which is for `ground`, `surface`, `raised` and `danger_tint`;
+- `border`, `outline`, `focus`: a quiet divider, the edge of a field, the focus ring.
+
+[`role.hpp`](include/vtr/theme/role.hpp) lists the rest. `using namespace theme::roles`
+brings in short words; where you have a `text` of your own, write `roles::text`. Leave the
+names out of `css_sheet` and you get all of them.
+
+In C++, `colors[accent][now]` is one color, where `now` is `theme::light` or
+`theme::dark`: `.code` is `0xrrggbb`, `.css()` is the text, and
+`.pixel<vtr::color::b8g8r8x8>()` is the word of a framebuffer. Link `vtr::theme`: it is
+header-only, so that gives you include paths and nothing to build.
+
+Write all six digits: C++ cannot see how many there were, so `0xfff` is the blue
+`#000fff`. And give the focus ring a gap (`outline-offset: 2px`). It often has the color
+of the button, and touching it, it cannot be seen.
 
 (`examples/theme_picture.cpp` draws the picture above.)
 
@@ -84,9 +106,15 @@ danger-text  #f84b48 -> #ed5153
 success      #3fb663
 ```
 
-A color you give is used exactly. What comes from it follows: the red's hover is now a
-lighter version of your red. What does not come from it stays, as `surface` did when
-`ground` went black.
+A color given with `with` is used exactly. The brand and the partner are kept as `brand`
+and `partner`; `accent` and `second` are those colors unless they would not stand out or
+could carry no text. What comes from a color follows: the red's hover is now a lighter
+version of your red. What does not come from it stays, as `surface` did when `ground` went
+black.
+
+"Readable" here means that it meets WCAG's 4.5. On a dark ground that ratio is generous,
+so the library's quiet text goes beyond it; your own color on black may pass and still be
+hard to read. Look at it.
 
 Without a second color, the library takes one from the other side of the color wheel.
 `.partner(theme::harmony::analogous)` takes a neighbour instead, for a calm theme; there
@@ -97,7 +125,7 @@ everywhere: 7 for text instead of 4.5.
 ## Add the colors of your own program
 
 A theme knows buttons, not meeting rooms. A role of your own is a name and a rule, and it
-is derived and checked like the others.
+is derived like the others.
 
 <!-- example: examples/theme_lanes.cpp#roles -->
 ```cpp
@@ -106,18 +134,21 @@ constexpr theme::role_set room{"room", 6}, over{"over", 6};
 
 constexpr auto look =
     theme::from(0x0f766e)
-        .add(track, theme::mix(surface, text, 0.08)) // from the surface towards the text
-        .add(room, theme::categories()               // six of equal weight
-                       .clear_of(danger)             // none that looks like a failure
+        .add(track, theme::mix(surface, text, 0.08))         // from the surface towards the text
+        .add(room, theme::categories()                       // six of equal weight
+                       .clear_of({danger, warning, success}) // none that seems to mean something
                        .readable_on(track, theme::for_marks))
-        .add(over, theme::mix(room, track, 0.55)); // each room's color, faded
+        .add(over, theme::mix(room, track, 0.55).decorative()); // each room's color, faded
 constexpr theme::checked<look, theme::dark> night;
 ```
 
-`readable_on` moves the colors until each has that contrast on the track, and
-`theme::for_marks` is the contrast for what is seen and not read: 3. A set is an array in
-the program, here with a color for the meetings still to come and a faded one for those
-that are over:
+`mix(a, b, 0.55)` goes from `a` a little more than half of the way to `b`. `readable_on`
+moves the colors until each has that contrast on the track, and `theme::for_marks` is the
+contrast for what is seen and not read: 3. It takes several roles, `{surface, track}`, and
+more than one call adds up.
+
+A set is an array in the program, here with a color for the meetings still to come and a
+faded one for those that are over:
 
 <!-- example: examples/theme_lanes.cpp#draw -->
 ```cpp
@@ -129,10 +160,53 @@ for (const auto& [in, from, to] : meetings)
 
 ![Six rooms, each with its color, the past meetings faded](examples/theme_lanes.svg)
 
+A room has the same hue by day and by night, so "the purple room" stays purple. In a style
+sheet the members count from 0: `--room-0` to `--room-5`. A name that the sheet does not
+have is no error in CSS; the browser just drops the color.
+
+The compiler checks what a rule promises: that `readable_on` holds, and that the rooms
+differ from each other and from what `clear_of` names. A `mix` promises nothing. The faded
+bars say so with `.decorative()`: by day they have a contrast of 1.6 on the track, enough
+for a hint and not for a word. Without `.decorative()`, a remark says that nothing checks
+them.
+
 The six have one lightness, so none looks more important. The price is that hue alone
-cannot keep more than four colors apart for people who are color blind. Give each a label,
-as the rooms have here. Where color is the only clue, as in a line chart, write
-`theme::distinct()` instead of `theme::categories()`: three lightnesses, for up to eight.
+cannot keep more than four colors apart for people who are color blind. Six are fine with
+labels, as the rooms have here. Where color is the only clue, as in a line chart, write
+`theme::distinct()` instead of `theme::categories()`: up to three lightnesses, a little
+apart. It helps up to about four; beyond that add a label, a dash or a marker.
+
+## Write to a terminal
+
+A terminal takes your color as it is, or has 256 colors, or 16 that its user chose. The
+library finds the nearest of them:
+
+<!-- example: examples/theme_terminal.cpp#codes -->
+```cpp
+// Prints what goes between "\x1b[" and "m" to write in a color.
+void print_codes(theme::hex color) {
+  const unsigned red = color.code >> 16, green = color.code >> 8 & 255, blue = color.code & 255;
+  std::printf("  with 24 bits    38;2;%u;%u;%u\n", red, green, blue);
+  std::printf("  with 256 colors 38;5;%d\n", theme::terminal256(color));
+  const int n = theme::nearest(color, theme::xterm16);
+  std::printf("  with 16 colors  %d\n", n < 8 ? 30 + n : 82 + n);
+}
+```
+
+<!-- output: examples/theme_terminal.out -->
+```text
+passed
+  with 24 bits    38;2;63;182;99
+  with 256 colors 38;5;71
+  with 16 colors  32
+failed
+  with 24 bits    38;2;248;75;72
+  with 256 colors 38;5;203
+  with 16 colors  91
+```
+
+With 16, "nearest" is a guess, since nobody knows what the user's red is. Use the
+`_text` roles there, and keep the word beside the color.
 
 ## Let the user pick the color
 
@@ -172,9 +246,10 @@ plum
 
 Whatever they type, the text is readable. A remark is not a fault: the brown was too dark
 for a button on a dark page, so the button is a lighter shade of it. `write_css` writes a
-style sheet from such a theme. Nothing allocates; `derive` uses about 11 KiB of stack and
-takes about a tenth of a millisecond on a Ryzen 9 5950X, so it keeps up with a slider
-([the numbers](README.md#benchmarks)).
+style sheet from such a theme. Nothing allocates, and `derive` takes about a tenth of a
+millisecond on a Ryzen 9 5950X, so it keeps up with a slider
+([the numbers](README.md#benchmarks)). It does want stack: 33 KB for a recipe, and up to
+19 KiB for `derive`, or 62 with a set of categories.
 
 ## Keep the compile time in one file
 
@@ -189,8 +264,8 @@ The compiler does all this work, and it takes a few seconds in every file that d
 #include <cstdint>
 
 struct app_colors {
-  std::uint32_t ground, text, accent, on_accent, failed; // 0xrrggbb
-  std::uint32_t lane[4];
+  std::uint32_t ground, text, accent, on_accent, failed, on_failed; // 0xrrggbb
+  std::uint32_t lane[4];                                            // to draw on the ground
 };
 extern const app_colors day_colors, night_colors;
 ```
@@ -205,29 +280,29 @@ namespace theme = vtr::theme;
 using namespace theme::roles;
 
 constexpr theme::role_set lane{"lane", 4};
-constexpr auto look = theme::from(0x6d28d9).add(lane, theme::categories().readable_on(surface));
-constexpr theme::checked<look, theme::light> day;
-constexpr theme::checked<look, theme::dark> night;
+constexpr auto look = theme::from(0x6d28d9).add(
+    lane, theme::categories().clear_of(danger).readable_on(ground, theme::for_marks));
+constexpr theme::checked<look> colors;
 
-template <const auto& Theme>
-consteval app_colors pick() {
-  app_colors out{.ground = Theme[ground].code,
-                 .text = Theme[text].code,
-                 .accent = Theme[accent].code,
-                 .on_accent = Theme[on_accent].code,
-                 .failed = Theme[danger].code,
+consteval app_colors pick(theme::mode now) {
+  app_colors out{.ground = colors[ground][now].code,
+                 .text = colors[text][now].code,
+                 .accent = colors[accent][now].code,
+                 .on_accent = colors[on_accent][now].code,
+                 .failed = colors[danger][now].code,
+                 .on_failed = colors[on_danger][now].code,
                  .lane = {}};
   for (int i = 0; i < lane.count; ++i)
-    out.lane[i] = Theme[lane[i]].code;
+    out.lane[i] = colors[lane[i]][now].code;
   return out;
 }
 
-constexpr app_colors day_colors = pick<day>(), night_colors = pick<night>();
+constexpr app_colors day_colors = pick(theme::light), night_colors = pick(theme::dark);
 ```
 
-On a Ryzen 9 5950X that second file takes GCC 14 2.2 seconds and Clang 20 3.9, for both
-modes; a file that includes only the header takes 0.04. The program holds two constants of
-36 bytes, and no code of the library; a test checks that.
+On a Ryzen 9 5950X that second file takes GCC 14 1.8 seconds and Clang 20 3.7; a file that
+includes only the header takes a few hundredths. The program holds two constants of 40
+bytes, and no code of the library; a test checks that.
 
 ## When it goes wrong
 
@@ -235,10 +310,11 @@ A theme with text that is hard to read does not compile. The error names both co
 numbers and a shade that would do. With `.with(text_soft, 0x9a9a9a)` in the recipe, GCC
 says
 
-`static assertion failed: text-soft #9a9a9a on ground #f6f5fa: contrast 2.59, needs 4.5;
-#707070 has it`
+`static assertion failed: light theme: text-soft #9a9a9a on ground #f6f5fa: contrast 2.59,
+needs 4.5; #707070 has it`
 
-Take the shade it offers, or say that you mean it: `.exempt(text_soft, ground)` leaves out
+The offered shade settles that pair, and is for the first role named; if you changed the
+second, change that back. Or say that you mean it: `.exempt(text_soft, ground)` leaves out
 that one pair. A role that the theme does not have, or a color with seven digits, stops
 the compiler too, with `the_theme_has_no_such_role` or `a_color_has_six_digits` in the
 error.
@@ -269,24 +345,34 @@ use #707070? it is 0.14 away
 nothing is wrong now
 ```
 
-`check` has a shade for each pair; `repair` looks at the whole theme, and gives one that
-settles them together and breaks nothing else. The distance is in Oklab, where 0.02 can
-just be seen.
+`repair` looks at the whole theme, and gives the shade of that role that leaves the fewest
+findings and adds none. Check again afterwards: some may remain, and it can return
+nothing. The distance is in Oklab: about 0.02 can just be seen, between large patches that
+are not nearly black.
 
 What stays yours is where the colors go. The library promises that `text` is readable on
-`ground`, `surface` and `raised`, not on a photograph, and `disabled` is faint on purpose.
-A status needs a word or an icon beside its color.
+`ground`, `surface` and `raised`, not on a photograph. It promises nothing for `disabled`,
+which is faint on purpose, for `text_faint` on a tint, or for one badge on another. Color
+blindness is simulated, by a model of the average eye. A status needs a word or an icon
+beside its color.
 
 ## Testing your program
 
-There is nothing to simulate, and a theme that compiles has passed its checks. The same
-recipe gives the same colors on every compiler and processor vtr is tested on. A later
-version of the library may derive better ones. To hear about it, keep the fingerprint:
-print `theme::fingerprint(look)` once and add `.expect(0x...)` with it to the recipe.
-Seeds that then give other colors do not compile, and the error has the new number.
-
-For what no theme promises, add a check of your own to the recipe:
+There is nothing to simulate, and a theme that compiles has passed its checks. Read the
+remarks once when you choose the colors: `theme::remarks`, as above. For what no theme
+promises, add a check of your own to the recipe:
 `.require(theme::contrast(accent_text, track))`.
+
+The same recipe gives the same colors on every compiler and processor vtr is tested on.
+One flag matters, and only for a theme made at run time: GCC fuses multiplications and
+additions where the processor can, and then about 5 colors in 84,000 come out one step
+different. `-ffp-contract=off` prevents it.
+
+A later version of the library may derive better colors. To hear about it, keep the
+fingerprint: print `theme::fingerprint(look)` once and add `.expect(0x...)` with it to the
+recipe. Seeds that then give other colors, or sets that would be chosen differently, do
+not compile, and the error has the new number. Your overrides and additions do not change
+it. It adds a second or two to the compile time.
 
 ## Where it stands
 
@@ -297,11 +383,8 @@ both modes and none broke a requirement. What needs work is the cost of compilin
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `consteval app_colors pick()` breaks 1: keeping the theme in one file means copying each
-  color by hand into a struct. Wanted: `struct app_colors : theme::table<ground, text,
-  accent, lane> {};`, filled by the library.
-- `constexpr theme::checked<look, theme::dark> night;` breaks 2: light and dark are two
-  objects, so every function that draws takes both or is a template. Wanted:
-  `constexpr theme::checked<look> colors;` and `colors(dark)[accent]`.
+- `consteval app_colors pick(theme::mode now)` breaks 1: keeping the theme in one file
+  means copying each color by hand into a struct. Wanted: `struct app_colors :
+  theme::table<ground, text, accent, lane> {};`, filled by the library.
 - "Compiling a theme takes seconds" breaks 4: every file that declares a theme pays it.
   Wanted: under half a second.

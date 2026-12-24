@@ -1,14 +1,14 @@
 // A theme as a style sheet of custom properties, light and dark in one:
 //
-//   constexpr std::string_view sheet = theme::css_sheet<day, night>;   // in the binary
+//   constexpr std::string_view sheet = theme::css_sheet<colors>;   // in the binary
 //
 //   :root{color-scheme:light dark;--ground:#f6f5fa;--lane-0:#8470c5;...}
 //   @media(prefers-color-scheme:dark){:root{--ground:#0c0b12;...}}
 //
 //   button { background: var(--accent); color: var(--on-accent); }
 //
-// A role's property is its name, and a member of a set adds its number. For a page that uses
-// few of the roles, name them, and only those are written.
+// A role's property is its name, and a member of a set adds its number, from 0. For a page that
+// uses few of the roles, name them, and only those are written.
 #pragma once
 
 #include <array>
@@ -66,7 +66,8 @@ constexpr void write_properties(css_writer& to, const palette& colors,
 
 // "--ground:#f6f5fa;--surface:#fbfbfd;" and so on, without a selector: for a `style`
 // attribute, or a rule of the program's own (:root[data-theme=dark]). `only` leaves out what
-// it does not name; a set's name stands for all its members. Returns the length of the whole
+// it does not name; a set's name stands for all its members, and a name that the theme does not
+// have for nothing. Returns the length of the whole
 // text; when that is more than out.size(), `out` holds the beginning.
 //
 // Names are written as they are, so take them from a theme that check has passed.
@@ -91,20 +92,25 @@ constexpr std::size_t write_css(std::span<char> out, const palette& light, const
 }
 
 namespace detail {
-template <const auto& Light, const auto& Dark, const auto&... Only>
+template <const auto& Theme, const auto&... Only>
 inline constexpr auto css_bytes = [] {
   constexpr std::array<role, sizeof...(Only)> only{role(Only)...};
-  constexpr std::size_t size = write_css({}, Light.colors, Dark.colors, only);
+  constexpr const palette &light = Theme.in_light.colors, &dark = Theme.in_dark.colors;
+  for (const role& each : only)
+    if (light.all(each).empty())
+      the_theme_has_no_such_role();
+  constexpr std::size_t size = write_css({}, light, dark, only);
   std::array<char, size> out{};
-  write_css(out, Light.colors, Dark.colors, only);
+  write_css(out, light, dark, only);
   return out;
 }();
 } // namespace detail
 
-// The sheet of two checked themes, written by the compiler. `Only` are the roles and sets to
-// keep, each a constexpr variable: css_sheet<day, night, accent, on_accent, lane>.
-template <const auto& Light, const auto& Dark, const auto&... Only>
-inline constexpr std::string_view css_sheet{detail::css_bytes<Light, Dark, Only...>.data(),
-                                            detail::css_bytes<Light, Dark, Only...>.size()};
+// The sheet of a checked theme with both modes, written by the compiler. `Only` are the roles
+// and sets to keep, each a constexpr variable: css_sheet<colors, accent, on_accent, lane>. One
+// that the theme does not have does not compile.
+template <const auto& Theme, const auto&... Only>
+inline constexpr std::string_view css_sheet{detail::css_bytes<Theme, Only...>.data(),
+                                            detail::css_bytes<Theme, Only...>.size()};
 
 } // namespace vtr::theme

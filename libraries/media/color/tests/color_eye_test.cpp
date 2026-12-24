@@ -169,6 +169,29 @@ TEST_CASE("everything on the way to the strongest chroma is in the gamut, around
     }
 }
 
+TEST_CASE("a chroma that is enough is returned as it is, and one out of reach changes nothing") {
+  int enough = 0, short_of_it = 0;
+  for (double lightness = 0.1; lightness < 1; lightness += 0.1)
+    for (double hue = 0; hue < 360; hue += 15) {
+      const double most = c::max_chroma<c::srgb>(lightness, hue);
+      for (const double wanted : {0.01, 0.04, 0.05, 0.13, 0.2}) {
+        const double got = c::max_chroma<c::srgb>(lightness, hue, wanted);
+        if (wanted < most) {
+          CHECK_EQ(got, wanted);
+          ++enough;
+        } else {
+          CHECK(near(got, most, 2e-5));
+          CHECK(got <= wanted);
+          ++short_of_it;
+        }
+      }
+    }
+  CHECK(enough > 100);
+  CHECK(short_of_it > 100);
+  for (const double none : {0.0, -0.1, no_number})
+    CHECK_EQ(c::max_chroma<c::srgb>(0.7, 145, none), 0.0);
+}
+
 TEST_CASE("a wider space shows a stronger green") {
   CHECK(c::max_chroma<c::display_p3>(0.8, 165) > c::max_chroma<c::srgb>(0.8, 165) + 0.05);
   CHECK(c::max_chroma<c::rec2020>(0.8, 165) > c::max_chroma<c::display_p3>(0.8, 165) + 0.1);
