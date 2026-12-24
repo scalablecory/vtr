@@ -74,7 +74,7 @@ TEST_CASE("tcp: a pacing hold the window then closes on does not leave a timer b
   const instant held = h.now + seconds(1); // 1000 bytes at 1% of 10000 bytes / 100 ms
   // The peer acknowledges it with a zero window (a shrink, RFC 9293 3.8.6.2.2): window
   // probes follow, the pacing time passing with nothing it may send.
-  h.w.q.clear();
+  h.w.on_way.clear();
   peer_ack(h, tcp::seq{2001}, 0);
   REQUIRE(h.run_until([&] { return h.c[0].stats().window_probes >= 2; }, 1000));
   CHECK(h.now > held);
@@ -321,27 +321,27 @@ TEST_CASE("tcp: duplicate ACKs below recover after a timeout start no fast retra
   const auto data = pattern(5000, 4);
   h.c[0].write(data);
   h.flush(0);
-  REQUIRE(h.w.q.size() == 5u);
-  std::vector<packet> held(h.w.q.begin() + 1, h.w.q.begin() + 4); // segments 2 to 4
-  h.w.q.clear();
+  REQUIRE(h.w.on_way.size() == 5u);
+  std::vector<packet> held(h.w.on_way.begin() + 1, h.w.on_way.begin() + 4); // segments 2 to 4
+  h.w.on_way.clear();
   h.now = h.c[0].next_deadline(); // the RTO: segment 1 and the rest are lost
   h.c[0].on_timer(h.now);
   CHECK_EQ(h.c[0].stats().timeouts, 1u);
   h.flush(0); // segment 1 again, lost too
-  h.w.q.clear();
+  h.w.on_way.clear();
   for (auto& p : held) {
     auto s = tcp::parse(p.bytes, A, B, true);
     REQUIRE(s.has_value());
     h.c[1].on_segment(*s, h.now);
     h.flush(1); // a duplicate ACK for segment 1
   }
-  REQUIRE(h.w.q.size() == 3u);
-  for (auto& p : h.w.q) {
+  REQUIRE(h.w.on_way.size() == 3u);
+  for (auto& p : h.w.on_way) {
     auto s = tcp::parse(p.bytes, B, A, true);
     REQUIRE(s.has_value());
     h.c[0].on_segment(*s, h.now);
   }
-  h.w.q.clear();
+  h.w.on_way.clear();
   CHECK_EQ(h.c[0].stats().dup_acks, 3u);
   CHECK_EQ(h.c[0].stats().fast_retransmits, 0u);
 }

@@ -3,7 +3,8 @@
 // system owns the array of slots and the sectors' memory beside it, and does the I/O.
 //
 // A valid entry is the sector `lba`; a dirty one is newer than the device and must be written
-// before its slot is reused. No two valid entries have the same `lba`.
+// before its slot is reused. An unflushed one was sent, and no flush has succeeded since: when
+// one fails it must be sent again (flush_state.hpp). No two valid entries have the same `lba`.
 #pragma once
 
 #include <cstddef>
@@ -20,7 +21,8 @@ struct cached_sector {
   std::uint64_t age = 0; // the cache's clock when it was last used: no two are alike
   Kind content{};
   bool valid = false, dirty = false; // dirty only with valid
-  bool fresh = false;                // dirty, and written whole without reading the old bytes
+  bool fresh = false;     // dirty or unflushed, and written whole without reading the old bytes
+  bool unflushed = false; // sent to the device, and not safe there yet; only with valid
 };
 
 // The most sectors that one step of a file system may need in the cache at the same time. A
@@ -28,8 +30,8 @@ struct cached_sector {
 inline constexpr std::size_t sectors_together = 4;
 
 // The slot to take for a sector that is not in the cache: an unused one, else the least
-// recently used one that is clean, else one with file data, else any. The caller writes a
-// dirty one first, with what must precede it.
+// recently used one that is clean, else one with file data, else any. The caller makes a
+// dirty or unflushed one safe to drop first, with what must precede it.
 //
 // The last sectors_together - 1 slots used are not taken. A step runs on cached sectors only:
 // it uses those it needs in turn, and at the first that is missing the caller loads it and
@@ -50,7 +52,7 @@ template <class Kind>
       newer += other.age > e.age;
     int rank = 0; // the oldest slot of all is never among the last ones used
     if (newer >= sectors_together - 1)
-      rank = !e.dirty ? 2 : e.fresh || e.content == Kind{} ? 1 : 0;
+      rank = !e.dirty && !e.unflushed ? 2 : e.fresh || e.content == Kind{} ? 1 : 0;
     if (rank > best_rank || (rank == best_rank && e.age < cache[best].age)) {
       best = i;
       best_rank = rank;

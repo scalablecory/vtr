@@ -436,7 +436,8 @@ void gcm_init(gcm_key& k, std::span<const std::byte> key, cpu_features f) noexce
 bool gcm_seal(const gcm_key& k, std::span<const std::byte, 12> nonce,
               std::span<const std::byte> aad, std::span<const std::byte> plaintext,
               std::span<std::byte> out) noexcept {
-  if (plaintext.size() > aes_gcm<16>::max_message || out.size() != plaintext.size() + 16)
+  if (plaintext.size() > aes_gcm<16>::max_message || out.size() != plaintext.size() + 16 ||
+      !in_place_or_apart(plaintext, out) || !apart(aad, out) || !apart(nonce, out))
     return false;
   if (!plaintext.empty())
     ctr(k, nonce.data(), 2, plaintext.data(), out.data(), plaintext.size());
@@ -449,7 +450,7 @@ bool gcm_open(const gcm_key& k, std::span<const std::byte, 12> nonce,
               std::span<const std::byte> aad, std::span<const std::byte> sealed,
               std::span<std::byte> out) noexcept {
   if (sealed.size() < 16 || sealed.size() - 16 > aes_gcm<16>::max_message ||
-      out.size() != sealed.size() - 16)
+      out.size() != sealed.size() - 16 || !in_place_or_apart(sealed, out))
     return false;
   const auto ct = sealed.first(out.size());
   const auto tag = gcm_tag(k, nonce, aad, ct);

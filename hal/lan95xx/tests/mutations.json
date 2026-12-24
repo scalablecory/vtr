@@ -98,8 +98,8 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "ready_ = false;\n  stop_src_.request_cancel();",
-  "to": "ready_ = false;",
+  "from": "  stop_src_.request_cancel(); // receives, the notification read, the OUT endpoint's clear\n  for (auto& s : tx_) {\n    if (s.in_use && !s.cancel.requested()) {",
+  "to": "  for (auto& s : tx_) {\n    if (s.in_use && !s.cancel.requested()) {",
   "test": "lan95xx_test",
   "filter": "stop cancels sends and receives",
   "why": "stop() cancels the device's transfers"
@@ -237,5 +237,10 @@
  {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": " && !out_clearing_ && run_ops_ == 0;", "to": " && !out_clearing_;", "test": "lan95xx_test", "filter": "detach cancels the notification read", "why": "run()'s read in flight is not counted by idle(), so start() and detach() do not wait for it"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<io::result<std::uint32_t>> read(", "to": "  task<io::result<std::uint32_t>> read(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "a register read's frame is a part of its caller's, once per call"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<void> handle_phy(", "to": "  task<void> handle_phy(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "run() holds the frames of a PHY interrupt's handling while it waits"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<void> clear_notify_halt(", "to": "  task<void> clear_notify_halt(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "run() holds the frame of a halt's clear while it waits"}
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<void> clear_notify_halt(", "to": "  task<void> clear_notify_halt(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "run() holds the frame of a halt's clear while it waits"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!given_ && !started_) {", "to": "  if (!started_) {", "test": "lan95xx_test", "filter": "an address once given", "why": "an address given to a start that failed is lost, so the supervisor cannot bring up a chip without an EEPROM"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  while (!stop.requested()) {\n    if (ready_) {\n      ++run_ops_;", "to": "  if (!ready_)\n    co_return;\n  while (!stop.requested()) {\n    if (ready_) {\n      ++run_ops_;", "test": "lan95xx_test", "filter": "begins before the first start", "why": "run() ends when it begins before the first start, and no cable is followed"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    discarding_ |= t.buffer.size() != 0; // ended", "to": "    // ended", "test": "lan95xx_test", "filter": "canceled inside a frame", "why": "a receive that ends inside a frame drops the frame's rest"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!started_)\n    lost_ = false;", "to": "", "test": "lan95xx_test", "filter": "a stop before the first start", "why": "a stop before the first start closes the device"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  bool lost_ = true;", "to": "  bool lost_ = false;", "test": "lan95xx_test", "filter": "before the first start it is not connected", "why": "a device that has not started is not connected, so a receive loop goes on"}
 ]

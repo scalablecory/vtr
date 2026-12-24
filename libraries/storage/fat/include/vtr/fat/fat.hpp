@@ -56,36 +56,18 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/block/flush_state.hpp>
 #include <vtr/block/sector_cache.hpp>
 #include <vtr/block/sector_run.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/fat/error.hpp> // IWYU pragma: export
 #include <vtr/fat/name.hpp>
 #include <vtr/io/concepts.hpp>
 
 namespace vtr::fat {
-
-enum class error : std::uint8_t {
-  io = 1,      // the device failed a request
-  not_fat,     // no FAT boot sector, or a BPB with values out of range
-  unsupported, // a sector size other than the device's block size, ...
-  corrupt,     // a structure that cannot be right (a chain loop, a cluster out of range)
-  not_found,
-  exists,
-  not_dir,
-  is_dir,
-  not_empty,
-  no_space, // no free cluster or directory entry
-  invalid_name,
-  too_large, // a file past 4 GiB - 1
-  read_only,
-  invalid_argument, // a bad path or offset, a lease with no room
-  needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
-};
-template <class T>
-using result = std::expected<T, error>;
 
 enum class fat_type : std::uint8_t { fat12, fat16, fat32 };
 
@@ -167,7 +149,8 @@ struct file {
   std::uint8_t attributes = 0;
   slot_pos entry{}; // its short entry; lba 0 for the root directory
   bool root = false;
-  bool writable = true; // open_mode::write, and the entry is not marked read-only
+  bool writable = true;    // open_mode::write, and the entry is not marked read-only
+  std::uint16_t mount = 0; // which mount of its volume it belongs to: no other takes it
   // The cluster at `cached_index` of the chain (0 if none yet): sequential access walks
   // on from it.
   std::uint32_t cached_index = 0, cached_cluster = 0;
@@ -177,6 +160,7 @@ struct file {
 struct dir_cursor {
   std::uint32_t first_cluster = 0; // 0 with fixed_root: the FAT12/16 root directory
   bool fixed_root = false;
+  std::uint16_t mount = 0;   // of the handle it was made from
   std::uint32_t cluster = 0; // current cluster (chains)
   std::uint64_t index = 0;   // next slot's index in the directory
   bool done = false;
@@ -256,6 +240,9 @@ public:
   // free cluster) turns into a cross-link at the next allocation, so every write fails
   // with needs_repair until repair() (check.hpp) has run.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
+  // What was written since the last sync() that succeeded may be lost, and the volume cannot
+  // write it again: every change and sync() fail with writes_lost until a new mount.
+  [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   // Free clusters, when known (FSInfo at mount, kept up to date): 0xFFFFFFFF if unknown.
   [[nodiscard]] std::uint32_t free_hint() const noexcept { return free_count_; }
@@ -284,13 +271,32 @@ public:
 
   // Writes everything back (sync), clears the dirty flag its mount set (a volume found
   // dirty stays dirty: it still needs a repair), and forgets the device. After an error
-  // the volume stays mounted.
+  // the volume stays mounted: call it again, or abandon(). When clearing the flag was what
+  // failed, everything is safe but the disk may call the volume clean, so changes fail with
+  // read_only from then on.
   task<result<void>> unmount();
+
+  // Ends the mount and writes nothing, whatever failed before; no operation may be running.
+  // What was written since the last sync() that succeeded is gone or not, as after a power
+  // cut, and the next mount asks for a repair.
+  void abandon() noexcept {
+    dev_ = nullptr;
+    flush_ = block::flush_state();
+    needs_repair_ = false;
+    ++mount_number_; // no handle fits any more
+  }
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
   // fresh clusters), the FATs and FSInfo, directories, which go out twice when a file has got
   // its first cluster since the last sync.
+  //
+  // After io, call it again: the volume still has what is not safe yet and writes all of it
+  // once more, data first. After writes_lost it does not have it: see writes_lost().
   [[gnu::noinline]] task<result<void>> sync();
+
+  // Another user of the same device (a volume on another slice of the disk) had a flush fail,
+  // which may have lost writes of this volume too: as if it had been this one's.
+  void other_flush_failed() noexcept { (void)flush_answered(false); }
 
   // --- paths --------------------------------------------------------------------------------
   // The root directory as a file handle (for list()).
@@ -299,6 +305,7 @@ public:
     f.root = true;
     f.attributes = attr::directory;
     f.first_cluster = l_.type == fat_type::fat32 ? l_.root_cluster : 0;
+    f.mount = mount_number_;
     return f;
   }
 
@@ -318,12 +325,19 @@ public:
   task<result<void>> remove(std::string_view path);
 
   // --- directories -----------------------------------------------------------------------------
+  // A handle for an entry next() listed (read-write unless the volume or the file is not).
+  [[nodiscard]] file handle(const entry_info& entry) const noexcept {
+    file f = to_file(entry);
+    f.writable = (entry.attributes & attr::read_only) == 0;
+    return f;
+  }
   [[nodiscard]] dir_cursor list(const file& dir) const noexcept {
     dir_cursor c;
     c.fixed_root = dir.root && l_.type != fat_type::fat32;
     c.first_cluster = dir.root && l_.type == fat_type::fat32 ? l_.root_cluster : dir.first_cluster;
     c.cluster = c.first_cluster;
     c.of_file = !dir.is_dir();
+    c.mount = dir.mount;
     return c;
   }
   // The next entry (long name assembled; "." and "..", volume labels and deleted entries
@@ -346,6 +360,9 @@ public:
   // handle: write again through it, or they are lost until a repair.
   task<std::pair<result<std::size_t>, vtr::lease>> write(file& f, std::uint64_t offset,
                                                          vtr::lease l) {
+    if (f.mount != mount_number_)
+      co_return std::pair{result<std::size_t>(std::unexpected(error::invalid_argument)),
+                          std::move(l)};
     auto r = co_await write_bytes(f, offset, l.bytes(), false);
     co_return std::pair{std::move(r), std::move(l)};
   }
@@ -406,10 +423,26 @@ private:
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
+  // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
+  // cache to be written again (io), or is lost (writes_lost).
+  result<void> flush_answered(bool safe) noexcept {
+    if (safe) {
+      flush_.succeeded(std::span<cache_entry>(cache_));
+      return {};
+    }
+    flush_.failed(std::span<cache_entry>(cache_));
+    fsinfo_dirty_ = true; // its sector is in no group: only this has it written again
+    return std::unexpected(flush_.lost() ? error::writes_lost : error::io);
+  }
+
   // Whether a write may change the volume now.
   [[nodiscard]] result<void> may_write() const noexcept {
-    if (ro_)
+    if (dev_ == nullptr)
+      return std::unexpected(error::invalid_argument);
+    if (ro_ || closing_)
       return std::unexpected(error::read_only);
+    if (flush_.lost())
+      return std::unexpected(error::writes_lost);
     if (needs_repair_)
       return std::unexpected(error::needs_repair);
     return {};
@@ -429,7 +462,7 @@ private:
   task<result<bool>> dirty_flag();
   // Sets or clears the dirty flag and makes it durable (a sync, or for FAT12 the boot
   // sector written and flushed: one byte changes, so a torn write leaves it old or new).
-  task<result<void>> set_dirty_flag(bool dirty);
+  [[gnu::noinline]] task<result<void>> set_dirty_flag(bool dirty);
 
   // --- the FAT
   // ------------------------------------------------------------------------------------------
@@ -593,9 +626,14 @@ private:
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;
   bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, needs_repair_ = false;
-  bool fsinfo_dirty_ = false, need_flush_ = false;
-  bool claims_set_ = false;       // set_claims() changed slots, and no sync since has succeeded
-  std::array<new_file, 8> new_{}; // one more makes a sync
+  // The dirty flag on the disk itself, which says dirty whenever the volume takes writes: set
+  // and flushed since the mount; and, after unmount() began to clear it, perhaps clear.
+  bool marked_dirty_ = false, closing_ = false;
+  bool fsinfo_dirty_ = false;
+  block::flush_state flush_{};     // of what was written since the last flush that succeeded
+  std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
+  bool claims_set_ = false;        // set_claims() changed slots, and no sync since has succeeded
+  std::array<new_file, 8> new_{};  // one more makes a sync
   std::size_t new_count_ = 0;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
   std::uint16_t date_ = (1 << 5) | 1, time_ = 0;

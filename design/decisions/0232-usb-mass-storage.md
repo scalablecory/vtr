@@ -62,7 +62,22 @@ Where the SCSI commands live: a library of their own, shared with Hyper-V's stor
   CACHE empties it. A stick that says it does not have the command is taken to have no
   cache, and that is counted (`sync_refused`). A write that fails between two flushes, or
   a medium that goes, leaves the writes since the last flush undefined, as decision 0051
-  says.
+  says. **The disk remembers that a write has completed since the last good flush, and the
+  next flush fails, once, when the stick may have lost it.** What says so:
+  - A unit attention 29h, whatever its qualifier (S4). 01h is a power-on and 02h to 04h
+    are resets, but 00h is all of them in one, and a stick may send it for each. 05h to
+    07h, which lose no data, do not come from a stick over this transport. A flush that
+    fails without need costs writing again; one that succeeds wrongly costs the data.
+  - 2Fh/01h, commands cleared by a power loss notification. The other qualifiers of 2Fh
+    are about commands that had not completed.
+  - A deferred error (response codes 71h and 73h): an earlier write failed after its good
+    status. The command that got it was not carried out, and is repeated, as Linux does
+    (S5).
+  - A medium that went, or a sense that could not be read (item 5).
+  - `detach()` or `start()`. The same object may serve the stick after a port reset, and
+    it cannot know whether the stick kept its power, nor whether it is the same one.
+  The disk's own reset recovery (item 4) does not count: it ends a command, not the cache.
+  A stick without the command has no cache to lose. The caching mode page is not read.
 - **8. The commands are a header of `usb`** (`scsi.hpp`), with no transport in it, so that
   a second user can move it.
 - **9. The disk throws, bring-up does not** (decision 0096): block operations throw as
@@ -87,6 +102,8 @@ Where the SCSI commands live: a library of their own, shared with Hyper-V's stor
 - S2: SCSI Primary Commands 4 (INQUIRY, REQUEST SENSE, MODE SENSE, sense codes) and SCSI
   Block Commands 3 (READ, WRITE, READ CAPACITY, SYNCHRONIZE CACHE).
 - S3: QEMU 11.1.4 `hw/usb/dev-storage.c`, `dev-storage-bot.c`, `hw/scsi/scsi-disk.c`.
+- S4: T10's list of additional sense codes, `t10.org/lists/asc-num.txt` (2026-12-24).
+- S5: Linux `drivers/scsi/scsi_error.c`, `scsi_check_sense()` (master, 2026-12-24).
 - `libraries/platform/usb/tests/usb_mass_storage_test.cpp`,
   `hal/dwc2/tests/dwc2_storage_test.cpp`, `hal/xhci/tests/xhci_storage_test.cpp`; the
   `kernel_*storage*_qemu` tests of `platforms/aarch64-kernel`.

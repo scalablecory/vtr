@@ -150,6 +150,8 @@ std::span<const std::byte> wrap_certificate(std::size_t tbs_size,
   // Certificate ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
   // The TBS moves right by the two octets open() writes; close() moves the whole right
   // again by the long form's extra length octets.
+  if (signature.empty())
+    vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
   if (out.size() < tbs_size || out.size() - tbs_size < 2)
     vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   std::memmove(out.data() + 2, out.data(), tbs_size);

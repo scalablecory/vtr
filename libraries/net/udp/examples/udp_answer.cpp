@@ -1,122 +1,77 @@
 // A thermometer that answers whoever asks it: packets in, packets out, no socket.
-#include <algorithm>
 #include <array>
 #include <cstdio>
-#include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/udp/udp.hpp>
+#include <vtr/udp/packet.hpp>
 
 namespace ip = vtr::ip;
 namespace udp = vtr::udp;
 using vtr::io::ipv4_address;
+using vtr::io::ipv4_endpoint;
 
-// guide: read
-struct question {
-  ipv4_address from;
-  std::uint16_t port;
-  std::span<const std::byte> text; // inside the packet
-};
+constexpr ip::interface_config net{.address = ipv4_address::from_octets(192, 168, 1, 20),
+                                   .prefix_length = 24};
+constexpr ipv4_endpoint service{net.address, 7007};
 
-// Whether another machine can have this address. An answer to one that cannot goes to
-// everybody, or to ourselves.
-bool is_a_machine(ipv4_address from, const ip::interface_config& net) {
-  const auto first = from.octet(0);
-  if (first == 0 || first == 127 || first >= 224 || from == net.address)
-    return false;
-  return net.prefix_length >= 31 || from != net.subnet_broadcast();
-}
-
-// What a received packet asks of our `service`, or nothing if it is not for us.
-std::optional<question> read_question(std::span<const std::byte> packet,
-                                      const ip::interface_config& net, std::uint16_t service) {
-  const auto outer = ip::parse(packet, true); // true: check the header's sum
-  if (!outer || outer->h.protocol != ip::proto::udp || outer->h.destination != net.address)
+// guide: answer
+// Writes the answer to `packet` into `room`, which may be the packet itself. Empty: it is not
+// for our service, or not fit to be answered.
+std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::byte> room) {
+  constexpr std::string_view text = "21.5 C";
+  const auto outer = ip::parse(packet, ip::verify::yes);
+  if (!outer)
     return {};
-  const ipv4_address from = outer->h.source;
-  if (outer->h.is_fragment() || !is_a_machine(from, net)) // a fragment: not a whole datagram
+  const auto asked = udp::parse(*outer, ip::verify::yes);
+  if (!asked || asked->to != service || asked->from.port() == 0)
     return {};
-  const auto inner = udp::parse(outer->payload, from, net.address, true); // its sum, too
-  if (!inner || inner->h.destination_port != service || inner->h.source_port == 0)
+  if (!net.can_answer(asked->from.address()) || asked->from.port() == service.port())
+    return {}; // everybody, nobody, or the answer of another service like this one
+  if (text.size() > asked->payload.size()) // a forged sender must not get more than was sent
     return {};
-  if (inner->h.source_port == service) // the answer of another service like this one
-    return {};
-  return question{from, inner->h.source_port, inner->payload};
+  const auto sent = udp::write_packet(room, asked->to, asked->from, text);
+  return sent ? *sent : std::span<std::byte>{};
 }
 // guide: end
-
-// guide: write
-// Writes `text` as a datagram from `me` to who asked. Empty: `room` is too small, or the
-// answer would be longer than the question.
-std::span<std::byte> write_answer(std::span<std::byte> room, std::string_view text,
-                                  const question& asked, ipv4_address me, std::uint16_t service) {
-  const std::size_t size = ip::header_size + udp::header_size + text.size();
-  if (size > room.size() || size > 1500 || text.size() > asked.text.size())
-    return {};
-  const auto datagram = room.first(size).subspan(ip::header_size);
-  std::ranges::copy(std::as_bytes(std::span(text)), datagram.begin() + udp::header_size);
-  udp::finish(datagram, service, asked.port, me, asked.from);
-  ip::write(room, {.total_length = static_cast<std::uint16_t>(size),
-                   .dont_fragment = true,
-                   .protocol = ip::proto::udp,
-                   .source = me,
-                   .destination = asked.from});
-  return room.first(size);
-}
-// guide: end
-
-constexpr auto me = ipv4_address::from_octets(192, 168, 1, 20);
-constexpr ip::interface_config net{.address = me, .prefix_length = 24};
-constexpr auto phone = ipv4_address::from_octets(192, 168, 1, 7);
-constexpr std::uint16_t service = 7007;
 
 // The bench: a question as the phone sends it.
-struct received {
+struct question {
   std::array<std::byte, 64> bytes{};
-  std::size_t size;
+  std::size_t size = 0;
 
-  received(ipv4_address from, std::uint16_t port, std::string_view text,
-           std::uint16_t from_port = 40001) {
-    const question as_if_asked{me, port, std::as_bytes(std::span(text))};
-    size = write_answer(bytes, text, as_if_asked, from, from_port).size();
+  question(ipv4_endpoint from, ipv4_endpoint to, std::string_view text) {
+    if (const auto sent = udp::write_packet(bytes, from, to, text))
+      size = sent->size();
   }
   std::span<const std::byte> packet() const { return std::span(bytes).first(size); }
 };
 
 void show(const char* what, std::span<const std::byte> packet) {
   std::array<std::byte, 64> room;
-  std::span<const std::byte> answer;
-  const auto asked = read_question(packet, net, service);
-  if (asked)
-    answer = write_answer(room, "21.5 C", *asked, me, service);
-  if (answer.empty())
+  const auto sent = answer(packet, room);
+  const auto outer = ip::parse(sent, ip::verify::yes);
+  const auto got = outer ? udp::parse(*outer, ip::verify::yes) : std::unexpected(outer.error());
+  if (!got)
     std::printf("%-20s no answer\n", what);
   else
-    std::printf("%-20s %zu bytes, to port %u\n", what, answer.size(), asked->port);
+    std::printf("%-20s %zu bytes, to port %u\n", what, sent.size(), got->to.port());
 }
 
 int main() {
-  received good(phone, service, "how warm?");
+  constexpr ipv4_endpoint phone{ipv4_address::from_octets(192, 168, 1, 7), 40001};
+  const question good(phone, service, "how warm?");
   show("a question", good.packet());
+  show("another port", question(phone, {net.address, 7008}, "how warm?").packet());
 
-  received other(phone, 7008, "how warm?");
-  show("another port", other.packet());
-
-  received damaged = good;
+  question damaged = good;
   damaged.bytes[30] ^= std::byte{1}; // one bit of the text
   show("a bit flipped", damaged.packet());
-
   damaged.bytes[26] = damaged.bytes[27] = std::byte{0}; // no checksum was sent
   show("the same, no sum", damaged.packet());
 
   show("cut off", good.packet().first(good.size - 1));
-
-  received brief(phone, service, "?");
-  show("a short one", brief.packet());
-
-  received other_service(phone, service, "21.5 C", service);
-  show("from port 7007", other_service.packet());
-
-  received everyone(net.subnet_broadcast(), service, "how warm?");
-  show("from 192.168.1.255", everyone.packet());
+  show("a short one", question(phone, service, "?").packet());
+  show("from port 7007", question({phone.address(), 7007}, service, "21.5 C").packet());
+  show("from 192.168.1.255",
+       question({net.subnet_broadcast(), 40001}, service, "how warm?").packet());
 }

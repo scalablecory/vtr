@@ -35,9 +35,16 @@ vtr_fuzz(NAME lan95xx_rx_fuzz SOURCES fuzz/rx_fuzz.cpp DEPS lan95xx executor poo
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME lan95xx_bench SOURCES benchmarks/lan95xx_bench.cpp DEPS lan95xx executor pools
   simulation)
-vtr_example(NAME lan95xx_example SOURCES examples/lan95xx_example.cpp DEPS lan95xx executor pools
-  simulation RUN FOOTPRINT lan95xx)
-foreach(t lan95xx_rx_fuzz lan95xx_bench lan95xx_example)
+vtr_example(NAME lan95xx_first SOURCES examples/lan95xx_first.cpp examples/wake.hpp
+  examples/pi_bench.hpp DEPS lan95xx ethernet executor pools simulation
+  OUTPUT examples/lan95xx_first.out FOOTPRINT lan95xx)
+vtr_example(NAME lan95xx_faults SOURCES examples/lan95xx_faults.cpp examples/wake.hpp
+  examples/pi_bench.hpp DEPS lan95xx ethernet executor pools simulation
+  OUTPUT examples/lan95xx_faults.out)
+# Compiled only: QEMU has no LAN95xx.
+vtr_example(NAME lan95xx_pi SOURCES examples/lan95xx_pi.cpp examples/wake.hpp
+  DEPS lan95xx ethernet executor pools dwc2 bcm2835 aarch64 machine regs usb BOARD aarch64)
+foreach(t lan95xx_rx_fuzz lan95xx_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()

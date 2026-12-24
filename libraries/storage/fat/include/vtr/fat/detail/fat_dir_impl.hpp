@@ -71,13 +71,14 @@ task<result<std::size_t>> volume<D, CacheSectors>::write_bytes(file& f, std::uin
     const auto rest = data.subspan(done);
     if (const std::uint32_t run = gap ? 0 : run_at(f, pos, lba, rest, block::direction::write)) {
       const auto bytes = rest.first(std::size_t{run} * ss_);
-      need_flush_ = true; // before a FAT or directory sector that names these
+      flush_.written(); // before a FAT or directory sector that names these
       stats_.sector_writes += run;
       const bool written =
           co_await block::transfer(*dev_, block::direction::write, lba, run, bytes);
       block::run_written(std::span<cache_entry>(cache_), lba, run, written);
       if (!written)
         co_return std::unexpected(error::io);
+      flush_.left_cache();
       done += bytes.size();
       continue;
     }
@@ -161,6 +162,7 @@ file volume<D, CacheSectors>::to_file(const entry_info& e) const noexcept {
   f.size = e.is_dir() ? 0 : e.size;
   f.attributes = e.attributes;
   f.entry = e.where();
+  f.mount = mount_number_;
   return f;
 }
 
@@ -588,15 +590,19 @@ task<result<void>> volume<D, CacheSectors>::write_fsinfo() {
   // come back here.
   fsinfo_dirty_ = false;
   auto s = co_await sector(l_.fsinfo_sector, kind::boot, access::write);
-  if (!s)
+  if (!s) {
+    fsinfo_dirty_ = true;
     co_return std::unexpected(s.error());
+  }
   store_le32(*s + 488, free_count_);
   store_le32(*s + 492, l_.valid_cluster(next_free_) ? next_free_ : 0xffffffffu);
   // Written now, with the FAT group (a boot-kind sector is in no group of its own).
   for (std::size_t i = 0; i < CacheSectors; ++i)
     if (cache_[i].valid && cache_[i].lba == l_.fsinfo_sector && cache_[i].dirty)
-      if (auto r = co_await write_back(i); !r)
+      if (auto r = co_await write_back(i); !r) {
+        fsinfo_dirty_ = true; // tried again at the next sync
         co_return std::unexpected(r.error());
+      }
   co_return result<void>{};
 }
 

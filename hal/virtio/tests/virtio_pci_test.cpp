@@ -1,6 +1,7 @@
 // The PCI transport against a configuration space that does not hold together: what a
 // hostile or broken device says there may not hang the probe or map memory that is not the
 // device's. (The transport's other cases are in virtio_test.cpp.)
+#include "deaf_page.hpp"
 #include "pci_function.hpp"
 
 #include <cstddef>
@@ -206,6 +207,44 @@ TEST_CASE("virtio: a PCI transport is not probed under a queue, and is after a r
   REQUIRE(t.reset());
   CHECK(two_functions::probe(t, fns.second));
 }
+
+#ifdef VTR_VIRTIO_DEAF_PAGE
+TEST_CASE("virtio: a PCI function that left the bus is not reset, but its memory is free") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  REQUIRE(set_up(t));
+  {
+    virtio::testing::deaf_page left(bar0, virtio::status::absent);
+    CHECK(!t.reset()); // so that an init fails
+    CHECK_EQ(unsigned{t.status()}, unsigned{virtio::status::absent});
+    CHECK(virtio::stop_device(t));
+  }
+  CHECK(two_functions::probe(t, fns.second)); // no queue is left to protect
+}
+
+TEST_CASE("virtio: a PCI function that is only slow to come back is waited for") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  REQUIRE(set_up(t));
+  virtio::testing::deaf_page slow(bar0, virtio::status::absent, 50);
+  CHECK(t.reset());
+}
+
+TEST_CASE("virtio: a PCI function that is there and does not reset keeps its queues") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  REQUIRE(set_up(t));
+  {
+    virtio::testing::deaf_page there(bar0, 0x0f); // DRIVER_OK, whatever is written
+    CHECK(!virtio::stop_device(t));
+  }
+  CHECK(vtr::testing::panics([&] { (void)two_functions::probe(t, fns.second); }));
+  REQUIRE(t.reset());
+}
+#endif
 
 TEST_CASE("virtio: the PCI transport takes the aligned one of two structures of a type") {
   // The misplaced one comes first, or last.

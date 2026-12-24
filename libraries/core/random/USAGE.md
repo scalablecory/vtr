@@ -63,6 +63,7 @@ Link `vtr::random`, and for the source one of these:
 |---|---|---|
 | Linux | `random::getrandom_source` | [`vtr::random-linux`](../../../hal/linux/random-linux/README.md), `<vtr/random/getrandom.hpp>` |
 | Windows | `random::bcrypt_source` | [`vtr::random-windows`](../../../hal/windows/random-windows/USAGE.md), `<vtr/random/bcrypt.hpp>` |
+| Linux and Windows, one program | `random::system_source` | `vtr::random-system`: one of these two, `<vtr/random/system.hpp>` |
 | a PC without an operating system | `platform::cpu_entropy` | [`x86_64-uefi`](../../../platforms/x86_64-uefi/README.md) |
 | a test, and this page | `random::seeded_source` | here; **it is not secret** |
 

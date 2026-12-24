@@ -57,7 +57,7 @@ template <class Kind>
                                    std::uint32_t count, bool written) noexcept {
   for (cached_sector<Kind>& e : cache)
     if (e.lba - lba < count && (written || !e.dirty)) // unsigned, as above
-      e.valid = e.dirty = false;
+      e.valid = e.dirty = e.unflushed = false;
 }
 
 // One request: `count` whole sectors from `lba` on, into or out of `bytes` (exactly as long),

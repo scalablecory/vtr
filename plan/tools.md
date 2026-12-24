@@ -1156,6 +1156,15 @@ Done:
 - [ ] **E66.** `rewrap.py --all FILE` refills every long paragraph, and leaves a README's
   field lines (`Untrusted input:`, `Footprint gate:`) on one line, as the release check reads
   them. With G5 and G23. (From the same self-review.)
+- [ ] **E67.** `footprint.py diff --patch FILE` measures what a patch costs in an image, in
+  a scratch copy, for a change that is only being tried (a shared table in `netstack`).
+  Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
+  self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
+  `tools/bench/collect.py --ab`.)
+- [ ] **E68.** A ctest helper puts an example's packet function on a TUN device in
+  `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
+  `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
+  the same self-review.)
 
 Done:
 

@@ -1,7 +1,9 @@
-// Why a public-key operation or the DRBG failed.
+// Why a public-key operation or the DRBG failed. The older functions return these in a
+// std::expected; those that take the source of chance themselves throw them (decision 0242).
 #pragma once
 
 #include <cstdint>
+#include <vtr/core/failure.hpp>
 
 namespace vtr::crypto {
 
@@ -9,9 +11,47 @@ enum class error : std::uint8_t {
   entropy_failure,     // the entropy source could not deliver (instantiate, reseed)
   request_too_large,   // a DRBG request beyond its per-call limit
   invalid_public_key,  // a peer's key: wrong size, not on the curve, coordinates >= p
-  invalid_private_key, // zero, or not below the group order
+  invalid_private_key, // the wrong size, zero, or not below the group order
   zero_shared_secret,  // X25519's all-zero output (a small-order peer key), or infinity
   retries_exhausted,   // a rejection loop that should end at once did not (bounded)
 };
+
+// What happened, for whoever runs the program: a static text.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::entropy_failure:
+    return "the system gave no random bytes, so nothing was made with them";
+  case error::request_too_large:
+    return "more random bytes were asked for at once than the generator gives";
+  case error::invalid_public_key:
+    return "this is no public key: is it whole, and of the right kind?";
+  case error::invalid_private_key:
+    return "this is no private key: is the file whole, and was it ever filled in?";
+  case error::zero_shared_secret:
+    return "the other side's public key gives no secret, so it is refused";
+  case error::retries_exhausted:
+    return "the random numbers did not fit again and again: is their source broken?";
+  }
+  return "unknown error";
+}
+
+// The codes as details of a vtr failure (decision 0096).
+inline constexpr error_domain crypto_error_domain{
+    "crypto", [](std::uint16_t detail) noexcept { return describe(static_cast<error>(detail)); }};
+constexpr const error_domain& domain_of(error) noexcept { return crypto_error_domain; }
+
+constexpr errc to_errc(error why) noexcept {
+  switch (why) {
+  case error::entropy_failure:
+  case error::retries_exhausted:
+    return errc::io_failure;
+  case error::request_too_large:
+  case error::invalid_public_key:
+  case error::invalid_private_key:
+  case error::zero_shared_secret:
+    break;
+  }
+  return errc::invalid_argument;
+}
 
 } // namespace vtr::crypto

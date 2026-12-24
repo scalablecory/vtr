@@ -20,7 +20,8 @@ receive loop that stops on `closed`, a link watcher every 250 ms) in virtual tim
 bound on the loop's turns, so a spin fails them: detach, a function unplugged
 mid-transfer, repeated flaps, a function that comes back with another MAC, one that lost
 its address, a loss with nothing in flight, a function behind a hub after port and hub
-losses, and the ECM reader's and the supervisor's periods.
+losses and behind one that falls silent, and the ECM reader's and the supervisor's
+periods.
 
 The hub watcher's cases run it beside a script over the simulated hub, in virtual time and
 with the same bound: devices that come and go on several ports, one exchanged for
@@ -28,7 +29,7 @@ another between two reports, a bouncing plug, a port the hub disabled, a device 
 refuses or cannot enumerate; the endpoint halted once, always stalling, always failing,
 missing, reporting nonsense, and filling its packet; a port's and the hub's over-current;
 port requests that fail; an empty pool before the start, during a reset and once the
-endpoint is known; a lost hub.
+endpoint is known; a hub silent for longer than a request's limit; a lost hub.
 
 The simulated host keeps each endpoint's data toggle on the device's side: a packet with
 the wrong one is lost and counted (`toggle_mismatches`), so a class driver that clears a
@@ -43,7 +44,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 42 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 50 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
@@ -54,6 +55,10 @@ the simulated host and stick, in virtual time with a bound on the loop's turns:
 - Commands that fail: each kind of sense in both formats, unit attentions once and without
   end, a stick without a cache command, data that ends early with a STALL or a short
   packet, and one that says passed and moved less.
+- Writes that the stick lost from its cache: a reset of every kind reported before the
+  flush, on it, between two writes, before a fua write, and after a good flush, where it
+  fails nothing; a stick enumerated again; a medium that went; a flush canceled in
+  between; a deferred error; a stick without a cache command.
 - The transport: seven kinds of wrong status, five of them in several packets too, a
   status that stalls or is empty once and for ever, one that never comes, a stick that
   stops answering and comes back, a controller that hangs in the recovery, a bus error at

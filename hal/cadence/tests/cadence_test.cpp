@@ -20,6 +20,9 @@ struct model {
   std::deque<char> received;
   unsigned room = 64; // transmit FIFO space
   bool drains = true;
+  unsigned reset_reads = 3;  // a reset is over after this many reads of the control register
+  unsigned resetting = 0;    // reads left of a reset under way
+  bool lost_enables = false; // an enable written during a reset
   std::uint32_t imr = 0, latched = 0;
   // false: RTRIG latched while the FIFO holds RXWM characters or more (a level source,
   // as QEMU models it; RXWM 0 never). true: latched when a character arriving brings the
@@ -45,14 +48,24 @@ struct model {
     // reset: both directions disabled (UG1085 reset value); RXRST and TXRST empty the
     // FIFOs (self-clearing).
     s.add(
-        u::cr::offset, 4, regs::access::rw, 0x128, nullptr,
+        u::cr::offset, 4, regs::access::rw, 0x128,
+        [](void* c, space::slot& sl) noexcept -> std::uint64_t {
+          auto& m = *static_cast<model*>(c);
+          if (m.resetting != 0)
+            --m.resetting;
+          else
+            sl.value &= ~std::uint64_t{u::rxrst | u::txrst};
+          return sl.value;
+        },
         [](void* c, space::slot& sl, std::uint64_t w) noexcept {
           auto& m = *static_cast<model*>(c);
           if (w & u::rxrst)
             m.received.clear();
           if (w & u::txrst)
             m.room = 64;
-          sl.value = w & ~std::uint64_t{u::rxrst | u::txrst};
+          m.lost_enables |= m.resetting != 0 && (w & u::txen);
+          m.resetting = w & (u::rxrst | u::txrst) ? m.reset_reads : 0;
+          sl.value = w;
         },
         this);
     s.add<u::mr>();
@@ -143,6 +156,23 @@ TEST_CASE("cadence uart: divisors for 115200 from QEMU's 100 MHz and a 50 MHz cl
   // 864 kHz: the nearest pair (CD 1, BDIV 7) gives 108000 baud, 6.25% off.
   CHECK(!uart_baud(864'000, 115200));
   CHECK(uart_baud(864'000, 108000).has_value());
+}
+
+TEST_CASE(
+    "cadence uart: init enables only after the reset is over, and gives up on one that stays") {
+  {
+    model m;
+    uart<space::bus_type> d(m.s.bus());
+    REQUIRE(d.init(100'000'000, 115200));
+    CHECK(!m.lost_enables);
+    CHECK(m.tx_enabled());
+  }
+  model m;
+  m.reset_reads = 10 * uart_max_polls;
+  uart<space::bus_type> d(m.s.bus());
+  CHECK(!d.init(100'000'000, 115200));
+  CHECK(!m.tx_enabled());
+  CHECK(m.resetting >= 8 * uart_max_polls); // bounded
 }
 
 TEST_CASE("cadence uart: init enables both directions in 8N1 and sends") {

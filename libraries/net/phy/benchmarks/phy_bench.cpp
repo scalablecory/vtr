@@ -2,11 +2,10 @@
 // link_changed() on a clause 22 PHY that is up (one BMSR read for the latched drop, two
 // for the link now, BMCR, the advertisements and 1000BASE-T control and status, and the
 // resolution), and on a clause 45 PHY (PMA/PMD, PCS and AN status). Over the simulated bus
-// (tests/sim_phy.hpp), whose map lookups for clause 45 registers are included; on a real
+// (testing/sim_mdio.hpp), whose map lookups for clause 45 registers are included; on a real
 // bus each read is an MDIO frame of about 26 us at 2.5 MHz, which dwarfs this.
-#include "sim_phy.hpp"
-
 #include <vtr/bench/bench.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 using namespace vtr;
 

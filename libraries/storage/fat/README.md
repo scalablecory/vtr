@@ -29,8 +29,9 @@ Footprint gate: `fat_footprint`, `m1_footprint_uefi`.
 Header-only.
 
 - `include/vtr/fat/fat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
-  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
-  `mount_options` and `volume_stats`.
+  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `mount_options`
+  and `volume_stats`.
+- `include/vtr/fat/error.hpp`: `error`, a text for each (`describe`), and `result`.
 - `include/vtr/fat/detail/fat_impl.hpp`: the bodies of `parse_boot_sector`, mount,
   sync, the path and the file operations.
 - `include/vtr/fat/detail/fat_table_impl.hpp`: the bodies of the sector cache, the dirty
@@ -57,14 +58,15 @@ below).
 
 ### Errors
 
-Every operation gives a `fat::result`: its value or a `fat::error` (`fat.hpp` has them).
-`io` is the device's failure, `corrupt` and `not_fat` are about what stands on it;
-`needs_repair` and `read_only` refuse a write before it changes anything. `no_space`
-leaves a `write` or `truncate` as if it had not been called; it means no free cluster, or
-no free slot in the root directory of a FAT12 or FAT16 volume. After `io` see "Limits and
-frames". The lease of a `read` or `write` always comes back, a `read`'s with the bytes
-before the error. `next` ends a directory with `not_found`. A call throws only
-`out_of_space`, when the pool has no memory for its frame.
+Every operation gives a `fat::result`: its value or a `fat::error` (`error.hpp` has them,
+and `describe()` a text for each). `writes_lost` means that a failed flush may have lost
+file data ("Crash consistency", point 9). `io` is the device's failure, `corrupt` and
+`not_fat` are about what stands on it; `needs_repair` and `read_only` refuse a write
+before it changes anything. `no_space` leaves a `write` or `truncate` as if it had not
+been called; it means no free cluster, or no free slot in the root directory of a FAT12 or
+FAT16 volume. After `io` see "Limits and frames". The lease of a `read` or `write` always
+comes back, a `read`'s with the bytes before the error. `next` ends a directory with
+`not_found`. A call throws only `out_of_space`, when the pool has no memory for its frame.
 
 ### Crash consistency
 
@@ -150,6 +152,18 @@ lost, torn or reordered):
    repair that fails leaves the volume refusing writes and marked dirty, also one mounted
    clean.
 
+9. **A `sync()` that succeeds is true, whatever failed before it** (decision 0241). After
+   a flush that failed, every sector that the cache still has is written again, data
+   first. The call fails with `io`, and the next `sync()` is a full try. File data that
+   had left the cache (runs, evicted sectors) cannot be written again: then every change,
+   `sync()` and `unmount()` fail with `writes_lost`, and nothing more is written, until
+   `abandon()` and a new mount, which asks for a repair. Reads go on. A device whose
+   completed writes last without a flush (`volatile_cache` false) loses nothing.
+10. **The disk says dirty while the volume takes writes.** An `unmount()` that fails at
+    its last step, clearing the flag, leaves everything safe and the volume `read_only`:
+    unmount again, or `abandon()`. A repair writes and flushes the flag before it changes
+    anything, unless its mount has.
+
 ### Ownership and frames
 
 The volume owns its sector cache (the caller's span, which must outlive the volume) and
@@ -159,11 +173,13 @@ and the caller's lease in one request ("Limits and frames"). Operations are not
 cancellable, must not run concurrently on one volume (there is no lock), and each must
 finish before the volume is destroyed. A `fat::file` is a plain value (first cluster,
 size, entry position): two handles writing one file, or a handle kept across `remove` of
-its file, are not supported (the volume cannot see them). `open` with `write = false`
-gives a handle whose writes fail with `read_only`. No allocation; coroutine frames come
-from the default pool (the deepest chain is a path lookup: `open`, `walk_to_parent`,
-`find`, `search`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's awaiter;
-`search` holds a 512-byte UTF-16 name and a scan state with another).
+its file, are not supported (the volume cannot see them). A handle or cursor of an earlier
+mount is refused (`invalid_argument`; after 65,536 mounts of one volume object it fits
+again). `open` with `write = false` gives a handle whose writes fail with `read_only`. No
+allocation; coroutine frames come from the default pool (the deepest chain is a path
+lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
+`write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a scan state
+with another).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call
@@ -245,11 +261,14 @@ on a directory of a few thousand slots.
   point 8). Every file stays readable and no write is taken until a repair with
   `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
   the notes give the name of the one that was changed, not which of the two is right.
-- **A `sync()` after a failed one can report success for lost data.** The sectors count as
-  written once the device took them, so when the flush behind them fails, the next `sync()`
-  asks for a flush alone. A device that lost them then reports success (Linux's `fsync`
-  does so too), and a power cut takes the file: 102 of 640 tries on `block`'s device in
-  memory. After a failed `sync()`, `unmount()` or operation, mount again and write again.
+- **After a failed flush, anything read may be gone**, file contents included, until the
+  device is reopened or loses its power: it may go on showing writes that it lost, as
+  Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
+  that gives up what the volume could still write, and the repair of the next mount
+  believes the directories that the device shows. After `writes_lost` write again from
+  memory all that came after the last good `sync()`, and do not read to find out what is
+  missing (decision 0241). When another volume on the same device had the failure, only
+  `other_flush_failed()` tells this one.
 - **A failed operation can leave clusters that no file has**: a `mkdir`, `write`,
   `truncate`, `remove` or an `open` that empties, which a device error or a refused
   coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost
@@ -286,6 +305,9 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   of a repair.
 - `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
   frame and by a failed request: no other file's bytes, a mount that can be repeated.
+- `fat_flush_test` (13 cases): points 9 and 10. Each write and flush of eight changes, a
+  mount and an unmount fails in turn; what is then called saved survives a power cut, and
+  a cut in the next try costs no other file.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

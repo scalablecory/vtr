@@ -7,10 +7,13 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <span>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/concepts.hpp>
+#include <vtr/crypto/detail/declassify.hpp>
+#include <vtr/crypto/input.hpp>
 
 namespace vtr::crypto {
 
@@ -55,6 +58,26 @@ public:
     hmac m(key);
     m.update(msg);
     return m.finish();
+  }
+  // The same where the secret, the message or both are text.
+  template <class S, class M>
+    requires((text<S> || text<M>) && std::convertible_to<const S&, input> &&
+             std::convertible_to<const M&, input>)
+  static tag mac(const S& secret, const M& msg) noexcept {
+    return mac(input(secret).view(), input(msg).view());
+  }
+
+  // Whether `sent` is the tag of `msg` under `secret`, in a time that does not say how much of
+  // it is right. False for an empty secret, with which anybody makes tags, and for a tag of
+  // another length than `digest_size`, a shortened one too.
+  [[nodiscard]] static bool verify(input secret, input msg, input sent) noexcept {
+    if (secret.size() == 0)
+      return false;
+    tag right = mac(secret.view(), msg.view());
+    bool good = equal(right, sent.view());
+    wipe(right); // whoever sent a wrong tag must not find the right one
+    detail::declassify(good);
+    return good;
   }
 
 private:

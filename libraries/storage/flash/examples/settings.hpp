@@ -56,8 +56,23 @@ vtr::task<settings> load(Flash& flash) {
   co_return one.number > other.number ? one : other;
 }
 
+// Whether the first two erase units read as a new chip does.
+template <vtr::flash::device Flash>
+vtr::task<bool> blank(Flash& flash) {
+  const std::uint32_t unit = flash.geometry().erase_unit;
+  std::vector<std::byte> memory(unit);
+  for (std::uint64_t at = 0; at < 2ull * unit; at += unit) {
+    const auto read = co_await flash.read(at, unit, vtr::lease::borrow(memory));
+    read.status.value();
+    if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
+      co_return false;
+  }
+  co_return true;
+}
+
 // When it returns, the chip has said that the settings are written. It uses the first two erase
-// units of the flash. One save at a time, and no load() meanwhile.
+// units of the flash, and throws when they hold something else. One save at a time, and no
+// load() meanwhile.
 template <vtr::flash::device Flash>
 vtr::task<void> save(Flash& flash, std::int32_t celsius) {
   const vtr::flash::geometry size = flash.geometry();
@@ -65,6 +80,11 @@ vtr::task<void> save(Flash& flash, std::int32_t celsius) {
     throw std::length_error("no room for the settings, or the chip is not open");
   const settings one = co_await look(flash, 0);
   const settings other = co_await look(flash, size.erase_unit);
+  if (one.number == 0 && other.number == 0) {
+    const bool unused = co_await blank(flash);
+    if (!unused)
+      throw std::runtime_error("no settings are here, and something else is");
+  }
   settings next{.number = std::max(one.number, other.number) + 1, .celsius = celsius};
   next.check = check_of(next);
 

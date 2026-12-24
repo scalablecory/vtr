@@ -158,19 +158,38 @@ coroutine frame refused, the n-th request failed, alone or with all later ones.
 
 | Operation | GCC frames | Clang frames | Requests, GCC |
 |---|---|---|---|
-| create, `/d` full | 90, 2, 36, 0 | 10, 0, 0, 0 | 24, 14, 0, 0 |
-| mkdir | 36, 0, 4, 0 | 6, 0, 0, 0 | 2, 0, 0, 0 |
-| mkdir, `/d` full | 104, 2, 40, 0 | 10, 0, 0, 0 | 26, 14, 0, 0 |
-| mkdir, 255 letters, `/d` full | 170, 4, 102, 22 | 16, 0, 2, 0 | 54, 28, 1, 0 |
-| rename | 56, 2, 0, 0 | 6, 0, 0, 0 | 10, 4, 0, 0 |
-| rename, `/d` full | 120, 8, 36, 0 | 10, 0, 0, 0 | 34, 20, 0, 0 |
-| append | 108, 0, 72, 58 | 14, 0, 2, 2 | 24, 0, 18, 18 |
-| truncate, shorter | 70, 0, 32, 34 | 12, 0, 0, 0 | 12, 0, 9, 9 |
-| truncate, longer | 120, 0, 86, 72 | 12, 0, 0, 0 | 6, 0, 0, 0 |
-| open that empties | 60, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
-| remove | 54, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+| create, `/d` full | 90, 8, 36, 0 | 28, 2, 6, 0 | 24, 18, 0, 0 |
+| mkdir | 36, 0, 4, 0 | 14, 0, 0, 0 | 2, 0, 0, 0 |
+| mkdir, `/d` full | 104, 8, 40, 0 | 32, 2, 6, 0 | 26, 18, 0, 0 |
+| mkdir, 255 letters, `/d` full | 170, 16, 102, 22 | 48, 4, 22, 2 | 54, 36, 1, 0 |
+| rename | 56, 8, 0, 0 | 22, 2, 0, 0 | 10, 8, 0, 0 |
+| rename, `/d` full | 120, 20, 36, 0 | 36, 4, 6, 0 | 34, 28, 0, 0 |
+| append | 108, 0, 72, 58 | 32, 0, 12, 8 | 24, 0, 18, 18 |
+| truncate, shorter | 70, 0, 32, 34 | 30, 0, 10, 10 | 12, 0, 9, 9 |
+| truncate, longer | 120, 0, 86, 72 | 24, 0, 4, 0 | 6, 0, 0, 0 |
+| open that empties | 60, 0, 28, 0 | 22, 0, 6, 0 | 8, 0, 6, 0 |
+| remove | 54, 0, 28, 0 | 20, 0, 6, 0 | 8, 0, 6, 0 |
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
+
+## exfat_flush_test
+
+`tests/exfat_flush_test.cpp`, on `vtr/block/testing/failed_flush.hpp` (decision 0241), with
+the smallest cache and on a disk that loses writes in a failed flush and goes on showing
+them until the power goes. The sweeps:
+
+| What fails in turn | Runs | Then |
+|---|---|---|
+| each write and flush of nine changes and their `sync()` | 792 | the change is made again and saved (`writes_lost`: by a new mount, 56 runs), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1302 | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of `unmount()` | 72 | a volume that took another write asks for a repair, one that did not is unmounted again |
+| each write and flush of `mount()` | 32 | the second mount takes a file, and the volume asks for a repair after a cut |
+
+For the second, every free cluster held a directory once: a new one that is named before
+it is emptied would show old files. Single cases: twenty failed flushes and a good one;
+the smallest cache full of sectors that wait; `writes_lost` until another mount; a device
+without a cache, which loses nothing; a flush whose answer never came; handles and cursors
+of an earlier mount.
 
 ## exfat_torn_test
 

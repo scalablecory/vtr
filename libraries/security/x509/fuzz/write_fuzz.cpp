@@ -149,12 +149,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t bound = leaf_bound(dns.size(), ips.size(), cn.size());
   const std::size_t room = short_buffer ? in.byte() * bound / 256 : bound;
   std::vector<std::byte> out(room); // exactly this size: ASan sees an overrun
-  const bool valid = valid_profile(cn, dns, ips, serial);
+  const bool valid = valid_profile(cn, dns, ips, serial) && !signature.empty();
   std::span<const std::byte> der;
   try {
     der = issue(profile, spki, [&](bytes) { return std::span<const std::byte>(signature); }, out);
   } catch (const vtr::invalid_argument&) {
-    require(!valid); // refused only what the profile excludes
+    require(!valid); // refused only what the profile excludes, and no signature
     return 0;
   } catch (const vtr::out_of_space&) {
     require(short_buffer); // leaf_bound is an upper bound

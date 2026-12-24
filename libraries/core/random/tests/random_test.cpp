@@ -3,6 +3,7 @@
 #include <vtr/random/entropy.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/random/hardware.hpp>
+#include <vtr/random/predictable.hpp>
 #include <vtr/random/siphash.hpp>
 #include <vtr/random/testing/entropy_contract.hpp>
 #include <vtr/testing/testing.hpp>
@@ -90,6 +91,29 @@ TEST_CASE("random: entropy_ref forwards") {
   random::seeded_source s(1);
   random::entropy_ref r(s);
   CHECK(random::testing::entropy_contract(r) == nullptr);
+}
+
+TEST_CASE("random: predictable_on_purpose gives its source's bytes and its answer") {
+  random::seeded_source s(7), same(7);
+  random::predictable_on_purpose chance(s);
+  std::byte a[40], b[40];
+  CHECK(chance.fill(a) && same.fill(b));
+  CHECK(std::memcmp(a, b, 40) == 0);
+  struct {
+    bool fill(std::span<std::byte>) { return false; }
+  } none;
+  CHECK(!random::predictable_on_purpose(none).fill(a));
+}
+
+TEST_CASE("random: an entropy_ref of an entropy_ref refers to the source itself") {
+  random::seeded_source s(7), same(7);
+  random::entropy_ref once(s);
+  const random::entropy_ref twice(once);
+  random::seeded_source other(8);
+  once = random::entropy_ref(other); // `twice` still means `s`
+  std::byte a[40], b[40];
+  CHECK(twice.fill(a) && same.fill(b));
+  CHECK(std::memcmp(a, b, 40) == 0);
 }
 
 namespace {

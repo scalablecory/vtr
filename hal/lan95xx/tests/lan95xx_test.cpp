@@ -272,6 +272,25 @@ TEST_CASE("lan95xx: no EEPROM address and none given fails start with invalid_ar
   CHECK(g.err == io::error::invalid_argument);
 }
 
+TEST_CASE("lan95xx: an address once given is used by later starts, also after one that failed") {
+  const io::mac_address given{{0xb8, 0x27, 0xeb, 0x01, 0x02, 0x03}};
+  lan95xx_model::options o;
+  o.eeprom_mac = {{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}}; // no EEPROM, as on a Raspberry Pi
+  fixture f(o, {}, false);
+  f.fn.stall_registers = true;
+  f.bring_up(given);
+  CHECK(!f.ok);
+  f.fn.stall_registers = false;
+  f.bring_up(); // as the USB supervisor starts it: without an address
+  CHECK(f.ok);
+  CHECK(f.nic.mac() == given);
+  fixture g(o, {}, false);
+  g.nic.use_address(given);
+  g.bring_up();
+  CHECK(g.ok);
+  CHECK_EQ(g.fn.reg(lan95xx::reg::addrl), 0x01eb27b8u);
+}
+
 TEST_CASE("lan95xx: a Lite Reset that never finishes fails start with timed_out") {
   lan95xx_model::options o;
   o.lite_reset_sticks = true;
@@ -755,14 +774,51 @@ TEST_CASE("lan95xx: a send canceled by stop is not a timeout") {
   CHECK_EQ(f.pool.available(), f.pool.count() - 1); // the scratch lease, kept
 }
 
-TEST_CASE("lan95xx: requests before start throw state_conflict (closed)") {
+TEST_CASE("lan95xx: before the first start it is not connected, so that a receive loop waits") {
   fixture f({}, {}, false);
+  const io::testing::caught absent{io::testing::thrown::io_failure, io::error::not_connected};
+  CHECK(!f.send(60, 1).has_value());
+  CHECK(f.thrown == absent);
+  (void)f.receive_now();
+  CHECK(f.thrown == absent);
+  CHECK_EQ(f.pool.available(), f.pool.count());
+}
+
+TEST_CASE("lan95xx: a stop before the first start closes it") {
+  fixture f({}, {}, false);
+  f.nic.stop();
   const io::testing::caught closed{io::testing::thrown::state_conflict, io::error::closed};
   CHECK(!f.send(60, 1).has_value());
   CHECK(f.thrown == closed);
   (void)f.receive_now();
   CHECK(f.thrown == closed);
-  CHECK_EQ(f.pool.available(), f.pool.count());
+}
+
+TEST_CASE("lan95xx: a receive canceled inside a frame does not leave its rest as the next frame") {
+  fixture f;
+  REQUIRE(f.ok);
+  usb::testing::bytes first(300);
+  first[126] = std::byte{0x40}; // reads as a status word at the start of the third packet
+  f.fn.to_host.push_back(first);
+  io::cancel_source cancel;
+  io::completion<std::size_t> cut{std::unexpected(io::error::closed), {}};
+  io::testing::caught thrown{};
+  start_detached(
+      io::testing::receive_caught(f.nic, f.pool.try_acquire(), &cut, &thrown, cancel.token()),
+      nullptr);
+  const std::uint64_t before = f.hc.packets;
+  for (int i = 0; i < 10 && f.hc.packets < before + 2; ++i)
+    (void)f.hc.poll();
+  REQUIRE(f.hc.packets == before + 2); // two packets of five
+  cancel.request_cancel();
+  f.settle();
+  CHECK(!cut.status && cut.status.error() == io::error::canceled);
+  f.fn.to_host.push_back(fixture::frame(100, 9));
+  const auto next = f.receive_now();
+  REQUIRE(next.status.has_value());
+  CHECK_EQ(*next.status, 100u);
+  CHECK(next.buffer.bytes()[0] == std::byte{9});
+  CHECK_EQ(f.nic.stats().rx_frames, 1u);
 }
 
 // --- link ----------------------------------------------------------------------------------
@@ -798,6 +854,18 @@ TEST_CASE("lan95xx: a cable pulled and plugged back is reported through the PHY 
   CHECK_EQ(f.nic.stats().link_changes, 2u);
   CHECK(f.fn.int_reports >= 2u);
   CHECK_EQ(f.fn.reg(lan95xx::reg::int_sts) & lan95xx::bits::int_sts_phy, 0u); // cleared
+}
+
+TEST_CASE("lan95xx: a run that begins before the first start follows the link once it is up") {
+  fixture f({}, {}, false);
+  f.start_run();
+  f.settle(time::milliseconds(300));
+  f.bring_up();
+  REQUIRE(f.ok);
+  f.settle(time::milliseconds(300));
+  f.fn.set_cable(false);
+  f.settle(time::milliseconds(300));
+  CHECK(!f.nic.link_up());
 }
 
 TEST_CASE("lan95xx: a failing interrupt endpoint is not a spin") {

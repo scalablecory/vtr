@@ -12,6 +12,9 @@ from the generator that Windows keeps for everybody. It needs no setup, holds no
 any thread may use it. Keying a generator takes 51 ns; the first time in a program took
 336 µs in a try, because Windows loads its generator then ([README](README.md)).
 
+**A program for Linux too** links `vtr::random-system` and takes `random::system_source`
+from `<vtr/random/system.hpp>`. On Windows, that is this one.
+
 **Take keys from here directly,** not from a generator that was seeded here: a key for
 encryption, or one that is kept for long. `fill` writes into your buffer. The generator is
 for the many small numbers, such as the codes below.

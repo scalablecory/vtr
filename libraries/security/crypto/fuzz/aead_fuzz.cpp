@@ -3,12 +3,17 @@
 // key) without writing plaintext, and the same bytes sealed as plaintext must open back.
 // The last byte picks the AEAD: ChaCha20-Poly1305, or AES-128/256-GCM on the portable path
 // or on the CPU's instructions where the machine has them. What one AES path sealed the
-// other opens: the tag and every octet agree.
+// other opens: the tag and every octet agree. With ChaCha20-Poly1305 the input is also a
+// `box` and the digits of `from_hex`.
 #include "host_features.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <vtr/crypto/aes_gcm.hpp>
+#include <vtr/crypto/box.hpp>
 #include <vtr/crypto/chacha20_poly1305.hpp>
+#include <vtr/crypto/hex.hpp>
 
 namespace {
 
@@ -54,6 +59,39 @@ void check_aes(bool accelerated, std::span<const std::byte> aad,
   check(accelerated ? host : portable, accelerated ? portable : host, aad, record);
 }
 
+// Counts, and does not say so: `box` refuses a source that is known to repeat itself.
+struct counter {
+  std::uint8_t next = 0;
+  bool fill(std::span<std::byte> to) noexcept {
+    for (std::byte& b : to)
+      b = std::byte{next++};
+    return true;
+  }
+};
+
+// The same for a box: the input opens as none, and locked as content it opens again.
+void check_box(std::span<const std::byte> name, std::span<const std::byte> bytes) {
+  counter chance;
+  const box b(box::key::from_bytes(key), chance);
+  if (b.open(name, bytes))
+    __builtin_trap();
+  const auto locked = b.lock(name, bytes);
+  const auto back = b.open(name, locked);
+  if (!back || !std::ranges::equal(*back, bytes))
+    __builtin_trap();
+}
+
+// Digits from a stranger: what is read is written the same, but for capital letters.
+void check_hex(std::string_view digits) {
+  const auto value = from_hex<4>(digits.substr(0, 8));
+  if (!value)
+    return;
+  const auto text = hex(*value);
+  for (std::size_t i = 0; i < 8; ++i)
+    if (text.view()[i] != digits[i] && text.view()[i] != digits[i] + ('a' - 'A'))
+      __builtin_trap();
+}
+
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -67,6 +105,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (pick == 0) {
     const chacha20_poly1305 a{std::span<const std::byte, 32>(key)};
     check(a, a, aad, record);
+    check_box(aad, record);
+    check_hex(as_text(record));
   } else if (pick % 2 == 1) {
     check_aes<aes128_gcm>(pick > 2, aad, record);
   } else {

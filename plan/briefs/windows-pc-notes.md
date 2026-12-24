@@ -20,6 +20,32 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A `sync()` of `fat` or `exfat` that succeeds after a failed one is true now** (decision
+  0241, auto-accepted): the volume writes again what it still holds, or says the new error
+  `writes_lost` until `abandon()` and a new mount. A `switch` over either `error` needs a case
+  for it, a handle does not outlive its mount, and one filled in by hand is refused: use
+  `volume::handle(entry)`. A program that keeps bytes on a disk should read "When `sync`
+  fails" in `libraries/storage/fat/USAGE.md`. `storage_demo_uefi` is 3.4 KB larger.
+- **The guides of `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx`, and what their
+  readers found wrong in the drivers** (12l batch 15). What reaches your code:
+  `usb::control()` says `timed_out` at its own limit, and `canceled` only when the caller
+  stopped it; `lan95xx` and `ecm_device` say `not_connected` before their first start, where
+  they said `closed`. A USB disk's flush fails once when the stick may have lost what was
+  written before it (a reset, a power loss, `detach()`): write it again. `hello_web` and
+  `hello_minimal` on kvm-x86_64 are 624 bytes of `.text` smaller, so the README's and the
+  showcase's numbers have drifted once more; both files are yours. `web_app_rpi_3b` is 2 KB
+  larger, mostly a wait in `sdhci` that the next batch makes smaller.
+- **`io::within` and `exec::run`** (decision 0243): a limit for any call that takes a
+  `cancel_token`, which says `timed_out`; and a `run` that gives back a task's result, in
+  `<vtr/exec/run.hpp>`. `event_loop.hpp`'s `run` no longer takes a simulated source, whose
+  time it left standing; everything in the tree that includes it still compiles.
+- **`crypto`: a cipher's `seal` and `open` refuse a result that lies over what they still
+  read** (0242 item 3): the content at another offset, and for `seal` the associated data or
+  the nonce. They lost the content, or made a box that nobody can open, and answered `true`.
+  Now it is `false` with nothing written; in place, both beginning together, is as before. By
+  reading, no call of `tls`, `quic` or the tickets does what is refused. `hello_web`'s
+  symbols grow by 267 bytes (kvm-x86_64) and 292 (qemu-aarch64), and a seal of 64 bytes by 29
+  instructions of 1,080.
 - **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
   `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
   opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for
@@ -31,6 +57,23 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`udp`, `ip`, `ethernet`, `tcp` and `phy` have one shape** (decision 0240, 12m batch 4):
+  endpoints, `ip::verify` and `ip::offload` in place of loose values, whole packets written in
+  one call, one `ip::error` with its texts. `netstack` keeps its calls: the old ones stand
+  until you turn them. What could go there: `make_first_numbers` for `make_isn` and
+  `make_ts_offset`, `tcp::refusal` for `send_reset6` and its twin, `ip::can_answer` before an
+  ICMP error. `ip::fragment_table` for its reassembly costs `hello_web` 1.6 KB for IPv6 alone
+  (136 tests of 136 pass on it; the patch is with the PC's worker), so not yet.
+  `ip::v6::parse(bytes)` returns its error, and `phy`'s simulated bus is
+  `<vtr/phy/testing/sim_mdio.hpp>`. `hello_web`: `.text` -32 on kvm-x86_64, 0 on qemu-aarch64;
+  the GEM's image +512 bytes, for the class that follows its PHY.
+- **Four rules that this work suggests for `.claude/`**, which is yours. `rules/code.md`: a
+  faster variant beside an existing one is benchmarked before it gets tests and a README (one
+  loop for copy and checksum took more instructions than two). `rules/drivers.md`: a register
+  model can hold back every bit that the chip changes in its own time; the PHY's model
+  restarted at once, and hid a link reported from before the restart. `agents/vtr-worker.md`:
+  `docs_check.py` before the first gate, for every item; and a type meant for another
+  component is tried there first, with a footprint diff.
 - **Errors say what happened:** `describe(error)`, `const char*`, beside the error
   enumerations of 15 small libraries, `uefi` and `devicetree` (12m's shared item has the
   form). `acpi::tables::init` returns `std::expected<void, error>` now. In the images:

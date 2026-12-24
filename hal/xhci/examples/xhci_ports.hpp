@@ -13,15 +13,9 @@
 #include <vtr/xhci/xhci.hpp>
 
 // guide: meet
-// `canceled` without a `stop` is a device that did not answer within 5 seconds.
-inline std::unexpected<vtr::io::error> failed(vtr::io::error why,
-                                              const vtr::io::cancel_token& stop) {
-  const bool silent = why == vtr::io::error::canceled && !stop.requested();
-  return std::unexpected(silent ? vtr::io::error::timed_out : why);
-}
-
 // Resets a port, gives the device in it an address and reads into `scratch` what it can do.
-// `not_connected`: the port is empty. A device that was in use there has to be started again.
+// `not_connected`: the port is empty. `timed_out`: a device that did not answer for 5 seconds.
+// One that was in use there has to be started again.
 template <class Controller>
 vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executor& time,
                                       unsigned port, vtr::usb::device& device, vtr::lease& scratch,
@@ -29,16 +23,16 @@ vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executo
   auto root = controller.root_port(port);
   const auto speed = co_await vtr::usb::reset_root_port(root, time, stop, vtr::time::duration{});
   if (!speed)
-    co_return failed(speed.error(), stop);
+    co_return std::unexpected(speed.error());
   const auto address = static_cast<std::uint8_t>(port); // no two ports share one
   if (const auto known =
           co_await vtr::usb::enumerate(controller, time, *speed, address, scratch, device, stop);
       !known)
-    co_return failed(known.error(), stop);
+    co_return known;
   const auto read =
       co_await vtr::usb::read_configuration(controller, time, device, 0, scratch, stop);
   if (!read)
-    co_return failed(read.error(), stop);
+    co_return std::unexpected(read.error());
   co_return vtr::io::result<void>{};
 }
 // guide: end

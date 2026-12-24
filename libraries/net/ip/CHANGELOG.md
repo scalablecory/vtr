@@ -4,12 +4,28 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Whole packets by the same names for IPv4 and IPv6 (decision 0240): `packet.hpp`
+  (`write_packet`, `carried_by`, `carriage`), `echo.hpp` (`parse_echo`, `write_echo`,
+  `reply_to`, `quoted_echo`, `icmp6::nd::write_reply`) and `error.hpp`: one `error` for
+  `ip`, `udp`, `tcp` and `ethernet`, with `describe`, and `verify` and `offload` in place
+  of a `bool`. `parse(bytes, verify)` returns a `std::expected` with it.
+- Changed, breaking: `v6::parse(bytes)` with one argument returns
+  `std::expected<parsed, error>`, not `std::optional<parsed>`. The call with a
+  `parse_error*` is unchanged.
+- `reassembler<Packets, Bytes>` and `reassembler_in<Store, Packets>`, for IPv6 in `v6`, over
+  `fragment_table`, which works in places and memory of the caller. Fuzz target
+  `ip_pieces_fuzz`.
+- `interface_config::can_answer` and `v6::can_answer`; `icmp::seal`; `checksum_copy`, a copy
+  and its sum.
+- `ip` depends on `time`, which is header-only.
 - A usage guide, `USAGE.md`, with four tested examples (`ip_ping`, `ip_way`, `ip_pieces`,
-  `ip_six`) in place of `ip_example`. The README has the common shape.
+  `ip_six`) in place of `ip_example`, written to these calls. The README has the common
+  shape.
 - Known hazards (README), all of them older than their entry:
   - The payload's checksum is the caller's.
   - An ICMP error may quote a later fragment.
-  - Lengths are not checked on output.
+  - The writers of single headers check no length.
+  - A flood of fragments can push out a real datagram.
 - Fixed: `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` read a message of any
   type as theirs. Each now refuses every type but its own.
 - Fixed: `interface_config::subnet_broadcast` gave one of the hosts of a /31 or /32. It is

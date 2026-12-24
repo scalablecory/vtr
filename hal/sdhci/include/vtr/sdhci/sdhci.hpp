@@ -50,6 +50,14 @@ namespace vtr::sdhci {
 
 inline constexpr std::uint32_t reset_polls = 100'000;
 inline constexpr time::duration inhibit_limit = time::milliseconds(750);
+// The BCM2835's controller can lose a write to a register that follows another one to the same
+// register within two SD clocks (Linux's drivers/mmc/host/sdhci-iproc.c, bcm2835 variant): 5 us
+// at the 400 kHz a card is met at. As Linux does, the driver waits for four SD clocks, and for
+// crossing_time at least, which also covers a clock that is off; or for crossing_polls reads, if
+// the clock that init() was given stands still.
+inline constexpr std::uint32_t crossing_clocks = 4;
+inline constexpr time::duration crossing_time = time::microseconds(10);
+inline constexpr std::uint32_t crossing_polls = 4000;
 
 namespace reg {
 using regs::access;
@@ -281,6 +289,10 @@ private:
   void line_reset(bool dat) noexcept;
   bool reset(std::uint32_t which) noexcept;
 
+  // Writes a register that may be written again at once, and waits (crossing_time).
+  template <class Reg>
+  void write_slowly(std::uint32_t value) noexcept;
+
   // Prepares the request's DMA: the Transfer Mode bit that starts it, or 0 for the data port.
   std::uint32_t start_dma(const sd::request& r) noexcept
     requires takes_dma;
@@ -295,6 +307,11 @@ private:
   // Disarms the card interrupt and calls its function; false: none was armed.
   bool call_card_waiter() noexcept
     requires takes_sdio;
+
+  // Completes `running` (or null) and every queued request with closed, and calls the card
+  // interrupt's function: true if there was any. The last act of a stop: a program that is
+  // told may call init and submit() at once, and those requests are the new start's.
+  bool close_all(sd::request* running) noexcept;
 
   void finish(io::result<void> s) noexcept {
     sd::request* r = std::exchange(cur_, nullptr);

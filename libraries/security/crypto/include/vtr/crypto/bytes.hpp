@@ -88,4 +88,22 @@ void assign_secret(T& to, T&& from) noexcept {
   return ((d - 1) >> 31) & 1;
 }
 
+namespace detail {
+// Whether writing `out` leaves `in` as it is. No bytes are nowhere.
+[[nodiscard]] inline bool apart(std::span<const std::byte> in,
+                                std::span<const std::byte> out) noexcept {
+  const auto a = reinterpret_cast<std::uintptr_t>(in.data());
+  const auto b = reinterpret_cast<std::uintptr_t>(out.data());
+  // They share a byte when b lies between a - out.size() and a + in.size(), both excluded:
+  // one comparison, as a number below that range wraps to a large one.
+  return in.empty() || out.empty() || b - a + out.size() - 1 >= in.size() + out.size() - 1;
+}
+// Whether a cipher may write the result for `in` to `out`: the two begin together, or are
+// apart.
+[[nodiscard]] inline bool in_place_or_apart(std::span<const std::byte> in,
+                                            std::span<const std::byte> out) noexcept {
+  return in.data() == out.data() || apart(in, out);
+}
+} // namespace detail
+
 } // namespace vtr::crypto

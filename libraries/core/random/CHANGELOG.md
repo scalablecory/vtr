@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `predictable.hpp`. `seeded_source` says that it is predictable, and
+  `refuse_predictable` stops a program that would make a key from it, unless a test wraps it
+  in `predictable_on_purpose` (decision 0242).
+- Known hazards (README): "A predictable source is not always noticed."
+- `random::system_source` in `vtr/random/system.hpp` is one name for the source of Linux and
+  of Windows, from `random-linux` and `random-windows`; `random-system` in CMake.
 - `hardware_source::fill` and `seeded_source::fill` are `[[nodiscard]]`.
   Usage guide unchanged: its programs look at every answer.
 - Fix: `generator::between` is even for every range. From 2^32 values on it took a

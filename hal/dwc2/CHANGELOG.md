@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `USAGE.md`, a usage guide whose examples run in the tests: `dwc2_first`, `dwc2_keys`,
+  `dwc2_faults`, and `dwc2_pi`, booted on QEMU's Pi 3. They replace the one before.
 - Fixed: on the BCM2835 to BCM2837 an IN could complete before its last bytes were in memory,
   and bursts were of one word: GAHBCFG bits 4:1 were written as Synopsys defines them, and
   that chip has its own (a wait for its writes, and an inverted burst length). `init` writes

@@ -25,6 +25,7 @@ and then looks at what is left:
 
 #include <array>
 #include <cstdio>
+#include <exception>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/flash/memory_device.hpp>
@@ -33,6 +34,8 @@ and then looks at what is left:
 using vtr::flash::memory_device;
 
 vtr::task<void> change(memory_device& flash, const char* when) {
+  const auto erased = co_await flash.erase(0, flash.geometry().bytes); // as a new chip is
+  erased.value();
   co_await thermostat::save(flash, 18);
   co_await thermostat::save(flash, 19);
   bool said_so = false;
@@ -46,6 +49,15 @@ vtr::task<void> change(memory_device& flash, const char* when) {
   std::printf("%-30s %d degrees%s\n", when, kept.celsius, said_so ? "" : ", not reported as saved");
 }
 
+vtr::task<void> use(memory_device& flash) {
+  try {
+    co_await thermostat::save(flash, 21);
+  } catch (const std::exception& e) {
+    std::printf("a chip that is in use: %s; units erased: %llu\n", e.what(),
+                static_cast<unsigned long long>(flash.stats().units_erased));
+  }
+}
+
 int main() {
   vtr::sim::world world; // its time passes at once
   vtr::sim::virtual_clock clock{world};
@@ -56,10 +68,14 @@ int main() {
     std::array<std::byte, 8192> cells{}; // two erase units of 4096 bytes
     std::array<vtr::flash::unit_state, cells.size()> states{};
     memory_device flash(loop, cells, states);
-    // The two saves before it have four steps each.
-    flash.cut_at(8 + static_cast<std::uint64_t>(step++));
+    // Before it come four steps to erase the chip, and two saves of four steps each.
+    flash.cut_at(12 + static_cast<std::uint64_t>(step++));
     vtr::exec::run(loop, change(flash, when), world);
   }
+  std::array<std::byte, 8192> cells{}; // never erased, so it reads as noise
+  std::array<vtr::flash::unit_state, cells.size()> states{};
+  memory_device flash(loop, cells, states);
+  vtr::exec::run(loop, use(flash), world);
 }
 ```
 
@@ -126,8 +142,23 @@ vtr::task<settings> load(Flash& flash) {
   co_return one.number > other.number ? one : other;
 }
 
+// Whether the first two erase units read as a new chip does.
+template <vtr::flash::device Flash>
+vtr::task<bool> blank(Flash& flash) {
+  const std::uint32_t unit = flash.geometry().erase_unit;
+  std::vector<std::byte> memory(unit);
+  for (std::uint64_t at = 0; at < 2ull * unit; at += unit) {
+    const auto read = co_await flash.read(at, unit, vtr::lease::borrow(memory));
+    read.status.value();
+    if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
+      co_return false;
+  }
+  co_return true;
+}
+
 // When it returns, the chip has said that the settings are written. It uses the first two erase
-// units of the flash. One save at a time, and no load() meanwhile.
+// units of the flash, and throws when they hold something else. One save at a time, and no
+// load() meanwhile.
 template <vtr::flash::device Flash>
 vtr::task<void> save(Flash& flash, std::int32_t celsius) {
   const vtr::flash::geometry size = flash.geometry();
@@ -135,6 +166,11 @@ vtr::task<void> save(Flash& flash, std::int32_t celsius) {
     throw std::length_error("no room for the settings, or the chip is not open");
   const settings one = co_await look(flash, 0);
   const settings other = co_await look(flash, size.erase_unit);
+  if (one.number == 0 && other.number == 0) {
+    const bool unused = co_await blank(flash);
+    if (!unused)
+      throw std::runtime_error("no settings are here, and something else is");
+  }
   settings next{.number = std::max(one.number, other.number) + 1, .celsius = celsius};
   next.check = check_of(next);
 
@@ -164,14 +200,21 @@ cut when that is done:         19 degrees, not reported as saved
 cut while it programs:         19 degrees, not reported as saved
 cut when that is done:         21 degrees, not reported as saved
 no cut:                        21 degrees
+a chip that is in use: no settings are here, and something else is; units erased: 0
 ```
 
 At no step are the settings lost. In the fourth line the new ones are complete, though the
 program never heard of it: it must live with both.
 
-**`save` erases the first two units of the chip.** If your board starts from this chip,
-its program is probably there. Settings and the log below on one chip also erase each
-other. Give each of them a place of its own, and add that to every offset.
+**The first two units of the chip must be free.** If your board starts from this chip, its
+program is probably there. `save` takes units that hold its settings or are blank, as on a
+new chip, and throws when it finds something else (the last line). If that may go, erase
+the two units yourself, once, when a person says so. It is the same when the power goes
+during the very first save: `save` cannot tell what is left from somebody else's data. So
+write the first settings where the device is made.
+
+Settings and the log below cannot share a chip as they are. Give each of them a place of
+its own, and add that to every offset.
 
 The chip in memory has two erase units of 4096 bytes. `cells` is what it holds. `states`
 is its notebook, with one entry for each program unit. Both must outlive it. `world` is a
@@ -229,6 +272,7 @@ public:
 
   // Finds the newest entry, and goes on in the erase unit after its own: behind that entry
   // there may be one that the power broke off, and only an erase makes its place usable.
+  // The log takes the whole chip, so it throws when there is something else and no entry.
   vtr::task<void> start() {
     number_ = 0;
     next_ = 0;
@@ -240,8 +284,12 @@ public:
         newest_at = at;
       }
     }
-    if (number_ == 0)
+    if (number_ == 0) {
+      const bool unused = co_await blank();
+      if (!unused)
+        throw std::runtime_error("no log is here, and something else is");
       co_return;
+    }
     next_ = wrapped((newest_at / size_.erase_unit + 1) * size_.erase_unit);
     // Flash may show the broken entry now and hide it later, so its number is not used again.
     // The gap in the numbers says that the log was started anew there.
@@ -283,6 +331,18 @@ public:
   }
 
 private:
+  // Whether the chip reads as a new one does.
+  vtr::task<bool> blank() {
+    std::vector<std::byte> memory(size_.erase_unit);
+    for (std::uint64_t at = 0; at < size_.bytes; at += size_.erase_unit) {
+      const auto got = co_await flash_->read(at, size_.erase_unit, vtr::lease::borrow(memory));
+      got.status.value();
+      if (std::ranges::any_of(memory, [](std::byte b) { return b != std::byte{0xff}; }))
+        co_return false;
+    }
+    co_return true;
+  }
+
   // An entry takes whole program units, since each is programmed once between two erases.
   [[nodiscard]] std::uint32_t step() const {
     return (std::uint32_t{sizeof(entry)} + size_.program_unit - 1) / size_.program_unit *
@@ -297,16 +357,20 @@ private:
 };
 ```
 
+The log takes the whole chip, so `start` refuses one that has no entry and is not blank.
+This chip is in use at first, and then the program erases it.
+
 Four days, on a chip that writes 16 bytes at once. The first two and the last end in a
 power cut. After that one write fails, and the box starts again and goes on:
 
 <!-- output: examples/flash_log.out -->
 ```text
- 44 rides; the box has  45 entries, 1 to 45
- 44 rides; the box has  89 entries, 1 to 90
-300 rides; the box has 390 entries, 1 to 391
-348 rides; the box has 649 entries, 92 to 741
-  3 rides; the box has 351 entries, 393 to 745
+no log is here, and something else is; units erased: 0
+ 44 rides; the box has  44 entries, 1 to 44
+ 44 rides; the box has  89 entries, 1 to 91
+300 rides; the box has 389 entries, 1 to 392
+348 rides; the box has 648 entries, 93 to 741
+  3 rides; the box has 351 entries, 394 to 747
 places programmed without an erase: 0
 ```
 
@@ -316,7 +380,7 @@ gap in the numbers shows the restart.
 
 **A device that restarts all the time loses its history.** When the chip is full, each
 start with a ride after it erases the oldest unit, full of entries. The last line shows
-it: three rides, two starts, and the entries went from 649 to 351. It also wears the flash
+it: three rides, two starts, and the entries went from 648 to 351. It also wears the flash
 out.
 
 `program` writes whole program units, and each of them once between two erases. How large
@@ -376,6 +440,8 @@ vtr::task<void> save_until_cut(memory_device& flash, int celsius) {
 }
 
 vtr::task<void> two_cuts(memory_device& flash, unsigned first, unsigned second, int& lost) {
+  const auto erased = co_await flash.erase(0, flash.geometry().bytes); // as a new chip is
+  erased.value();
   co_await thermostat::save(flash, 18);
   co_await thermostat::save(flash, 19);
   flash.cut_at(first);
@@ -459,6 +525,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   settings that survives two cuts is a page of code, and easy to get wrong. Wanted:
   `flash::settings<thermostat> kept(flash); co_await kept.save(next);`.
 - `class black_box {` breaks 4: so is a log. Wanted: `flash::log<entry> box(flash);`.
+- `vtr::task<bool> blank(Flash& flash) {` breaks 4: each store has to find out whether its
+  place on the chip is free. Wanted: that the two above do, and say what they found.
 - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: the caller pads to
   whole program units. Wanted: `co_await flash.program(place, next)`, which does.
 - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: one write takes a vector, a

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `format` of a `mac_address`, six pairs of lower-case digits with colons.
 - Added (decision 0243): `within(time, limit, call)` and `within(time, limit, stop, call)`
   (`within.hpp`), a limit for any call that takes a `cancel_token`: `canceled` at the limit
   is `timed_out`. `outcome_of(result&)`, found by argument-dependent lookup, says where a

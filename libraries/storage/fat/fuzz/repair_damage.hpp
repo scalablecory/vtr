@@ -57,19 +57,10 @@ struct mounted {
   }
   bool mount(fat::mount_options how = {}) { return wait(vol.mount(dev, cache, how)).has_value(); }
 
-  static fat::file handle(const entry_info& entry) {
-    fat::file f;
-    f.first_cluster = entry.first_cluster;
-    f.size = entry.size;
-    f.attributes = entry.attributes;
-    f.entry = entry.where();
-    f.writable = false;
-    return f;
-  }
   // Up to `size` bytes of `entry`'s file, in pieces; fewer after an error.
   image_bytes read(const entry_info& entry, std::size_t size) {
     image_bytes all, piece(2048);
-    fat::file f = handle(entry);
+    fat::file f = vol.handle(entry);
     while (all.size() < size) {
       auto [n, back] = wait(vol.read(f, all.size(), lease::borrow(piece)));
       if (!n || *n == 0)
@@ -221,7 +212,7 @@ private:
       }
       const auto head = static_cast<std::size_t>(out_.geo.cluster_sector(entry.first_cluster));
       file.rests_on.push_back({head * 512, 64}); // "." and ".."
-      walk(mounted::handle(entry), file.path, file.rests_on, file.before);
+      walk(on_.vol.handle(entry), file.path, file.rests_on, file.before);
     }
   }
 
@@ -352,7 +343,7 @@ inline std::vector<found_file> list_files(mounted& on, const sample& sound,
     seen.push_back(dir.first_cluster);
     for (const entry_info& entry : on.list(dir)) {
       if (entry.is_dir()) {
-        todo.push_back(mounted::handle(entry));
+        todo.push_back(on.vol.handle(entry));
         continue;
       }
       const std::size_t at = place(entry.where());

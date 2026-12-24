@@ -82,7 +82,7 @@ public:
     const auto s = co_await hub_.port_status(port_, stop);
     // A request refused for want of a resource (no_buffer_space: a transfer slot, a
     // buffer) or canceled says nothing of the port: it counts as present, and the next
-    // check asks again.
+    // check asks again. A hub that did not answer within request_limit is lost.
     if (!s)
       co_return s.error() == io::error::no_buffer_space || s.error() == io::error::canceled;
     co_return s->connected() && s->enabled() && !s->connection_changed();

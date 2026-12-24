@@ -1,81 +1,76 @@
-// Locks a file before it goes to somebody else's disk. Only the key opens it again, and only
-// if it is unchanged and is the file that it says it is.
-#include "system_entropy.hpp"
+// A backup for somebody else's disk: `lock letter.txt` writes letter.txt.locked, and `open
+// letter.txt` makes letter.txt of it again. The first run makes the key, in backup.key.
 #include <cstddef>
-#include <optional>
+#include <filesystem>
+#include <fstream>
 #include <print>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/crypto/chacha20_poly1305.hpp>
-#include <vtr/crypto/secret.hpp>
+#include <vtr/crypto/box.hpp>
+#include <vtr/random/system.hpp>
 
 namespace crypto = vtr::crypto;
+using vtr::random::system_source;
 
-// guide: box
-using cipher = crypto::chacha20_poly1305;
-using key = crypto::secret<cipher::key_size>; // 32 bytes, zeros until it is filled
-using byte_view = std::span<const std::byte>;
-using maybe_bytes = std::optional<std::vector<std::byte>>;
-
-byte_view bytes(std::string_view text) { return std::as_bytes(std::span(text)); }
-
-// The nonce, then the locked content and the tag: 28 bytes more than the content. The name
-// is not in it, but `open` works only with the same one. It is what the standard calls
-// associated data: any bytes, and no secret. Nothing when the system gave no random bytes,
-// or the content is over 256 GiB.
-[[nodiscard]] maybe_bytes lock(const key& k, std::string_view name, byte_view content) {
-  std::vector<std::byte> box(cipher::nonce_size + content.size() + cipher::tag_size);
-  const auto nonce = std::span(box).first<cipher::nonce_size>();
-  system_entropy chance;
-  if (!chance.fill(nonce)) // a new one for each box: never the same twice with one key
-    return std::nullopt;
-  if (!cipher(k.view()).seal(nonce, bytes(name), content,
-                             std::span(box).subspan(cipher::nonce_size)))
-    return std::nullopt;
-  return box;
+std::vector<std::byte> load(const std::string& name) {
+  std::ifstream file(name, std::ios::binary | std::ios::ate);
+  std::vector<std::byte> bytes(file ? static_cast<std::size_t>(file.tellg()) : 0);
+  if (!file.seekg(0).read(reinterpret_cast<char*>(bytes.data()), std::ssize(bytes)))
+    throw std::runtime_error("cannot read " + name);
+  return bytes;
 }
 
-// The content. Nothing: another key, another name, or not a byte of it can be believed.
-[[nodiscard]] maybe_bytes open(const key& k, std::string_view name, byte_view box) {
-  if (box.size() < cipher::nonce_size + cipher::tag_size)
-    return std::nullopt;
-  std::vector<std::byte> content(box.size() - cipher::nonce_size - cipher::tag_size);
-  if (!cipher(k.view()).open(box.first<cipher::nonce_size>(), bytes(name),
-                             box.subspan(cipher::nonce_size), content))
-    return std::nullopt;
-  return content;
+// A new file, which only its user may read. (Windows has other rights: use a folder there.)
+void save(const std::string& name, std::span<const std::byte> bytes) {
+  using std::filesystem::perms;
+  std::ofstream file(name, std::ios::binary | std::ios::noreplace);
+  if (file)
+    std::filesystem::permissions(name, perms::owner_read | perms::owner_write);
+  file.write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
+  file.close();
+  if (!file)
+    throw std::runtime_error("cannot write " + name + ": is it there already?");
+}
+
+// guide: key
+// Made once, and read back in each run after that. A copy of the file belongs in a safe.
+crypto::box::key my_key(system_source& chance) {
+  if (std::filesystem::exists("backup.key"))
+    return crypto::box::key::from_bytes(load("backup.key"));
+  const auto key = crypto::box::key::generate(chance);
+  save("backup.key", key.view());
+  return key;
 }
 // guide: end
 
-// guide: use
-int main() {
-  key mine;
-  system_entropy chance;
-  if (!chance.fill(mine.view())) // once in the life of the key; then keep it somewhere safe
-    return 1;
-
-  constexpr std::string_view letter = "We meet at 8.";
-  auto box = lock(mine, "letter.txt", bytes(letter));
-  if (!box)
-    return 1;
-  std::println("{} bytes became {}", letter.size(), box->size());
-
-  const auto say = [&](std::string_view what, const key& k, std::string_view name) {
-    const auto content = open(k, name, *box);
-    std::println(
-        "{}: {}", what,
-        !content ? "refused"
-                 : std::string(reinterpret_cast<const char*>(content->data()), content->size()));
-  };
-  say("my key", mine, "letter.txt");
-  say("as another file", mine, "will.txt");
-  key other;
-  if (!chance.fill(other.view()))
-    return 1;
-  say("another key", other, "letter.txt");
-  (*box)[20] ^= std::byte{1};
-  say("one bit changed", mine, "letter.txt");
+// guide: box
+int main(int argc, char** argv) try {
+  const std::string_view what = argc == 3 ? argv[1] : "";
+  if (what != "lock" && what != "open") {
+    std::println(stderr, "usage: {} lock|open FILE", argv[0]);
+    return 2;
+  }
+  const std::string file = argv[2], locked = file + ".locked";
+  system_source chance;
+  if (what == "lock") {
+    const crypto::box mine(my_key(chance), chance);
+    save(locked, mine.lock(file, load(file)));
+    std::println("{} is ready", locked);
+  } else {
+    const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);
+    const auto content = mine.open(file, load(locked));
+    if (!content) {
+      std::println("{} was changed, or is another file, or was locked with another key", locked);
+      return 1;
+    }
+    save(file, *content);
+    std::println("{} is back", file);
+  }
+} catch (const std::exception& e) { // a file, or a key that is none, or no random bytes
+  std::println("{}", e.what());
+  return 1;
 }
 // guide: end
