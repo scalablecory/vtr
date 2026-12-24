@@ -33,9 +33,9 @@
 ## 4. Rework
 
 - My J2 commit used `string(REGEX REPLACE)` in quic's `CMakeLists.txt`.
-  `tools/cmake_tests.py` cannot read it, so `mutate.py --check-spec` left the test names of
-  three presets unchecked, with a note that I read past. A test now fails when this tree
-  has a CMake line which it cannot read.
+  `tools/cmake_tests.py` cannot read it, so `mutate.py --check-spec` left the test names
+  of three presets unchecked, with a note that I read past. A test now fails when this
+  tree has a CMake line which it cannot read.
 - Two mutants of my first tests were not killed: one check hid behind another, and one
   mutant hung. Both needed another test, not another mutant.
 - The merge found that `gate --changed` said "`tools/ci.sh outer` tests them" of the
@@ -55,8 +55,8 @@
 
 ## 6. Scripts and tools
 
-- Test times before and after were cut out of `ctest -V` logs by hand twice. `check.py test
-  --times BEFORE.txt` could print the two columns and the total.
+- Test times before and after were cut out of `ctest -V` logs by hand twice.
+  `check.py test --times BEFORE.txt` could print the two columns and the total.
 - `mutate.py -q` could name the entries it killed when it stops at its limit, since the
   rest has to be selected by hand.
 - `rewrap.py` does not refill an item that starts with `- [ ]` (G5).
@@ -79,8 +79,8 @@ Text for the skill, the rules and the worker brief:
 - `.claude/rules/plan.md`, "When work lands": "In `plan/tools.md`, the Windows PC's
   sessions number their requests from 60 up in each bucket; every other session stays
   below 60."
-- `.claude/skills/merge-worker/SKILL.md`, the merge: "When a tier or a tool changes what it
-  covers, grep `tools/` for its name: messages that promise the old coverage do not
+- `.claude/skills/merge-worker/SKILL.md`, the merge: "When a tier or a tool changes what
+  it covers, grep `tools/` for its name: messages that promise the old coverage do not
   conflict."
 
 ## 8. Recommendations
