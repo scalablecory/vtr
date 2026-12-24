@@ -32,8 +32,14 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
+  `check_release.py --only NAME` finds the component in the preset that has it, and fails for
+  a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
+  release check today; the PC fixes them with their guides. E62 is yours, in `tools/ci/`: the
+  outer tier tests no Windows backend and says that the last line does, which it does not.
 - **`dhcp` and `dhcp6`: five defects fixed, and much smaller frames** (`dhcp-frames`, and
-  their guides). All frames at once under Clang: dhcp6 30,728 bytes to 3,280, dhcp 5,000 to 1,616.
+  their guides). All frames at once under Clang: dhcp6 30,728 bytes to 3,280, dhcp 5,000
+  to 1,616.
   - **The cause is general:** `vtr::task` is `coro_await_elidable`, so Clang puts the frame of
     each call that is awaited at once into the caller's, side by side, past decision 0040's
     block. `vtr::task<void> step = f(); co_await std::move(step);` keeps it out.

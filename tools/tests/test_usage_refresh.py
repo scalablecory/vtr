@@ -35,13 +35,13 @@ class Refresh(test_usage.Tree):
     def out(self, name):
         return (self.d / 'examples' / name).read_text()
 
-    def refresh(self, targets=('a',), fails=None):
+    def refresh(self, targets=('a',), fails=None, preset='linux-gcc'):
         def run(command, cwd):
             self.assertEqual(cwd, self.root)
             self.calls.append(command[1:])
             return int(command[2] == fails)
-        return refresh.refresh(self.root, self.d, targets, self.lines.append, run,
-                               lambda root: self.tests)
+        return refresh.refresh(self.root, self.d, preset, targets, self.lines.append, run,
+                               lambda root, built: self.tests if built == preset else [])
 
     def test_it_formats_builds_and_writes_what_the_programs_print(self):
         self.write(X + '/examples/a.out', 'old\n')
@@ -103,20 +103,39 @@ class Refresh(test_usage.Tree):
 
     def test_examples_that_no_output_is_compared_for_are_said(self):
         self.assertFalse(self.refresh(targets=()))
-        self.assertIn('has an output that linux-gcc compares', self.lines[0])
+        self.assertIn('an output that linux-gcc or windows-clang compares', self.lines[0])
+
+    def registered(self, *names):
+        """A preset's interpreter whose tests compare a.out (`a`), another component's z.out
+        (`z`) or nothing (`t`)."""
+        words = {'a': ['p', RUN, str(self.d / 'examples/a.out'), '--', 'a'],
+                 'z': ['p', RUN, str(self.root / 'z/examples/z.out'), '--', 'z'],
+                 't': ['t', '--', 'x']}
+        return types.SimpleNamespace(tests=list(names), words=words,
+                                     wrapped={n: {n} for n in words})
 
     def test_the_programs_come_from_the_tests_that_compare_an_output(self):
-        words = {'a_runs': ['p', RUN, str(self.d / 'examples/a.out'), '--', 'a'],
-                 'z_runs': ['p', RUN, str(self.root / 'z/examples/z.out'), '--', 'z'],
-                 'a_test': ['a_test', '--', 'x']}
-        it = types.SimpleNamespace(tests=list(words), words=words, wrapped={
-            'a_runs': {'a'}, 'z_runs': {'z'}, 'a_test': {'a_test'}})
+        it = self.registered('a', 'z', 't')
         self.assertEqual(refresh.targets_of(it, self.d / 'examples'), ['a'])
 
+    def test_a_windows_backends_examples_are_built_and_run_on_windows_clang(self):
+        def programs(linux, windows):
+            has = {'linux-gcc': self.registered(*linux), 'windows-clang': self.registered(*windows)}
+            return refresh.programs(has.get, self.d / 'examples')
+        self.assertEqual(programs('zt', 'az'), ('windows-clang', ['a']))
+        self.assertEqual(programs('az', 'az'), ('linux-gcc', ['a']))
+        self.assertEqual(programs('z', 't')[1], [])
+        self.example('a.out', 'print(1)')
+        self.assertTrue(self.refresh(preset='windows-clang'))
+        self.assertEqual(self.calls[-1], ['tools/check.py', 'build', '-p', 'windows-clang', 'a'])
+        self.assertEqual(self.out('a.out'), '1\n')
+
     def command(self, names, good=True):
-        it = types.SimpleNamespace(tests=[], words={}, wrapped={})
-        return usage.cmd_refresh(self.root, test_usage.DIRS, names, it, self.lines.append,
-                                 lambda root, d, targets, out: good)
+        def step(root, d, preset, targets, out):
+            self.assertEqual((preset, targets), ('linux-gcc', []))
+            return good
+        return usage.cmd_refresh(self.root, test_usage.DIRS, names,
+                                 lambda preset: self.registered(), self.lines.append, step)
 
     def test_the_command_syncs_after_a_refresh_that_went_well(self):
         self.complete()

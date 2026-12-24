@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the library dependency rules (design/dependency-rules.md).
 
-usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
+usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json, and
+           windows-clang's components from the CMake files)
        check_deps.py --self-test   (the OS and hardware spellings it must catch)
 
 Also (phase 13h B8; review AW-24): no file includes another component's `tests/`,
@@ -21,6 +22,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import cmake_tests  # noqa: E402  the Windows components, without a configure
 import registry  # noqa: E402
 
 LIBRARY_AREAS = registry.AREAS  # cmake/registry.json
@@ -186,10 +188,20 @@ def check_foreign_includes(root):
     return errors
 
 
+def libraries(build):
+    """{name: manifest entry} of the build directory's components and of those that only the
+    Windows preset's CMake files define (hal/windows/ is in no Linux build's manifest)."""
+    with open(os.path.join(build, 'vtr-manifest.json')) as f:
+        libs = {e['name']: e for e in json.load(f)}
+    for e in cmake_tests.manifest_of(cmake_tests.interpret('windows-clang')):
+        libs.setdefault(e['name'], e)
+    return libs
+
+
 def system_page_errors(entry, makers, libs):
     """Errors in registry.json's `system_pages`: the one link of a portable library to code
     of the operating system, which no DEPS shows (decision 0113 item 5). `makers` are the
-    directories whose CMakeLists.txt calls vtr_system_pages; `libs` is the manifest."""
+    directories whose CMakeLists.txt calls vtr_system_pages; `libs` is `libraries`' table."""
     errors = []
     library, backends = entry['library'], [entry['linux'], entry['windows']]
     if libs.get(library, {}).get('kind') != 'portable':
@@ -201,7 +213,7 @@ def system_page_errors(entry, makers, libs):
         if not m.startswith('hal/'):
             errors.append('%s: a system page source uses an operating system API: it goes '
                           'in hal/ (decision 0025)' % m)
-    # The manifest has the backend of its own system alone.
+    # One that `libs` lacks has no component to look at: the names above say so.
     for name in backends:
         e = libs.get(name)
         if e and (e['kind'] != 'hosted' or library not in e['deps']):
@@ -220,7 +232,7 @@ def system_page_makers(root):
 
 
 def main(build):
-    libs = {e['name']: e for e in json.load(open(os.path.join(build, 'vtr-manifest.json')))}
+    libs = libraries(build)
     rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
     errors = []
 

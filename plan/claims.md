@@ -49,8 +49,6 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `gate-windows`** (2026-12-24): `tools/gate.py`'s release step and
-  `tools/usage/usage_refresh.py`, which read only the linux-gcc build.
 - **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
   a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
