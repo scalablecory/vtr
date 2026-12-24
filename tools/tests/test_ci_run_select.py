@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location('ci_run_select_subject', ROOT / 'tools/ci/run.py')
 run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(run)
+LABELLED = run.labelled  # the real one, which QemuTimeouts patches
 
 
 def test_json(*tests):
@@ -100,9 +101,43 @@ class Targets(Fixture):
                                      ['cmake', '--preset', 'kvm-x86_64'],
                                      ['cmake', '--build', '--preset', 'kvm-x86_64']])
 
+    def test_named_targets_are_built_and_nothing_else(self):
+        """The fuzz stage's: a function of the configured tree, read after the configure."""
+        bdir = os.path.join(self.root, 'build', 'linux-fuzz')
+        os.makedirs(bdir)
+        Path(bdir, 'build.ninja').write_text('')
+        names = []
+        named = lambda: list(names)  # noqa: E731
+        ninja = []
+        real_run = self.fake_run
+        def fake_run(cmd, **kwargs):
+            if cmd[0] == 'ninja':
+                ninja.append(cmd)
+            if cmd[0] == 'cmake' and cmd[1] == '--preset':
+                names[:] = ['p_fuzz', 'q_fuzz']  # the configure writes the sidecars
+            return real_run(cmd, **kwargs)
+        def run_cmd(cmd, log, timeout, cwd=None, env=None):
+            fake_run(cmd)
+            return self.run_cmd(cmd, log, timeout)
+        with patch.object(run.subprocess, 'run', fake_run), patch.object(run, 'run_cmd', run_cmd):
+            self.assertEqual(run.stage_build('linux-fuzz', run.Deadline(600), True,
+                                             named=named), None)  # nothing named yet
+            self.assertIsNone(run.stage_build('linux-fuzz', run.Deadline(600), False,
+                                              named=named))
+            self.assertEqual(self.cmds, [['cmake', '--preset', 'linux-fuzz'],
+                                         ['cmake', '--build', '--preset', 'linux-fuzz',
+                                          '--target', 'p_fuzz', 'q_fuzz']])
+            self.assertEqual(run.stage_build('linux-fuzz', run.Deadline(600), True,
+                                             named=named), 'build out of date')
+        self.assertEqual(ninja, [['ninja', '-C', bdir, '-n', 'p_fuzz', 'q_fuzz']])
+        names[:] = []
+        self.cmds.clear()
+        self.assertIsNone(run.stage_build('linux-fuzz', run.Deadline(600), False, named=named))
+        self.assertEqual(self.cmds, [['cmake', '--preset', 'linux-fuzz']])
 
-class Interop(Fixture):
-    """stage_preset(must_run=True) over a fixture junit report."""
+
+class Junit(Fixture):
+    """stage_preset over a fixture junit report."""
 
     def setUp(self):
         super().setUp()
@@ -125,6 +160,10 @@ class Interop(Fixture):
                         for n in names)
         Path(junit).write_text('<testsuite>%s</testsuite>' % cases)
         return 0, False
+
+
+class Interop(Junit):
+    """stage_preset(must_run=True): the interop runner's refusal of an all-skipped run."""
 
     def stage(self, dry=False):
         r = run.stage_preset('linux-gcc', [], run.Deadline(600), dry, must_run=True)
@@ -154,12 +193,92 @@ class Interop(Fixture):
         with patch.object(run.scope, 'evidence', lambda base, preset, names: seen.append(preset)):
             run.stage_preset('linux-gcc', [], run.Deadline(600), False, only={'case_1'})
             run.stage_preset('linux-gcc', [], run.Deadline(600), False)
-        self.assertEqual(seen, ['linux-gcc-changed', 'linux-gcc'])
+            # A last-line scope is the preset's own selection, not outer's changed one.
+            run.stage_preset('linux-clang', [], run.Deadline(600), False, only={'case_1'},
+                             tag='linux-clang')
+        self.assertEqual(seen, ['linux-gcc-changed', 'linux-gcc', 'linux-clang'])
 
     def test_an_ordinary_preset_stage_still_passes_all_skipped(self):
         self.statuses = {'case_1': 'notrun', 'case_2': 'notrun'}
         r = run.as_result(run.stage_preset('linux-gcc', [], run.Deadline(600), False))
         self.assertEqual(r.state, 'ok')
+
+
+class QemuTimeouts(Junit):
+    """stage_preset runs a QEMU test that timed out beside the others again alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.units = [('boot_a', 'f1'), ('boot_b', 'f2'), ('unit', 'f3')]
+        self.qemu = {'boot_a', 'boot_b'}
+        self.failures = {}  # test: junit failure message in the run of them all
+        self.alone = {}  # test: (exit status, timed out) when it runs alone
+        self.ran_alone = []
+        p = patch.object(run, 'labelled', lambda preset, select, label:
+                         set(self.qemu) if label == 'qemu' else set())
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ctest_run(self, cmd, log, timeout, cwd=None, env=None):
+        if '-R' in cmd:
+            name = cmd[cmd.index('-R') + 1].strip('^$')
+            self.ran_alone.append((name, 0 < timeout <= 600))  # inside the stage's deadline
+            return self.alone[name]
+        junit = cmd[cmd.index('--output-junit') + 1]
+        names = Path(cmd[cmd.index('--tests-from-file') + 1]).read_text().split()
+        cases = ''.join('<testcase name="%s" status="run">%s</testcase>' % (
+            n, '<failure message="%s"/>' % self.failures[n] if n in self.failures else '')
+            for n in names)
+        Path(junit).write_text('<testsuite>%s</testsuite>' % cases)
+        return 0, False
+
+    def stage(self, left=600):
+        return run.as_result(run.stage_preset('linux-gcc', [], run.Deadline(left), False))
+
+    def test_one_that_passes_alone_passes_and_is_named(self):
+        self.failures = {'boot_a': 'Timeout'}
+        self.alone = {'boot_a': (0, False)}
+        r = self.stage()
+        self.assertEqual((r.state, r.note[:39]), ('ok', '3 of 3 tests run, 3 passed; load timeou'))
+        self.assertRegex(r.note, r'; load timeout, passed alone: boot_a \(\d+ s\)$')
+        self.assertEqual(self.ran_alone, [('boot_a', True)])
+        self.assertEqual(self.stage().state, 'clean')  # recorded as passed
+
+    def test_one_that_fails_alone_fails(self):
+        self.failures = {'boot_a': 'Timeout', 'boot_b': 'Timeout'}
+        self.alone = {'boot_a': (0, False), 'boot_b': (8, False)}
+        r = self.stage()
+        self.assertEqual(r.state, 'FAIL')
+        self.assertTrue(r.note.endswith('; failed: boot_b'), r.note)
+        self.assertEqual(self.stage().note[:16], '1 of 3 tests run')  # boot_a stays passed
+
+    def test_one_that_the_deadline_stops_alone_is_left(self):
+        self.failures = {'boot_a': 'Timeout'}
+        self.alone = {'boot_a': (None, True)}
+        self.assertEqual(self.stage().state, 'left')
+
+    def test_a_qemu_test_is_one_ctest_labels_qemu(self):
+        tests = {'tests': [
+            {'name': 'boot', 'properties': [{'name': 'WORKING_DIRECTORY', 'value': '/b'},
+                                            {'name': 'LABELS', 'value': ['qemu', 'x']}]},
+            {'name': 'env', 'properties': [{'name': 'ENVIRONMENT', 'value': ['qemu']}]},
+            {'name': 'unit', 'properties': [{'name': 'LABELS', 'value': ['unit']},
+                                            {'name': 'TIMEOUT', 'value': 60}]},
+            {'name': 'bare'}]}
+        with patch.object(run, 'listing', lambda bdir, select: tests):
+            self.assertEqual(LABELLED('linux-gcc', [], 'qemu'), {'boot'})
+        with patch.object(run, 'listing', lambda bdir, select: None):
+            self.assertEqual(LABELLED('linux-gcc', [], 'qemu'), set())
+
+    def test_nothing_runs_alone_unless_every_failure_is_a_qemu_timeout(self):
+        for failures in ({'boot_a': 'Timeout', 'unit': 'Failed'},
+                         {'boot_a': 'Timeout', 'unit': 'Timeout'},
+                         {'boot_a': 'Failed'}):
+            self.failures = failures
+            self.alone = {'boot_a': (0, False)}
+            r = self.stage()
+            self.assertEqual(r.state, 'FAIL', failures)
+            self.assertEqual(self.ran_alone, [], failures)
 
 
 class TidyChanged(Fixture):
@@ -344,11 +463,12 @@ class Changed(Fixture):
         self.assertIsNone(run.stage_build('linux-gcc', run.Deadline(0), True, select=[],
                                           only={'no_such_test'}))
 
-    def test_a_cmake_change_runs_every_test(self):
+    def test_a_cmake_change_leaves_every_component_to_the_dependents_stage(self):
         self.changed = ['libraries/core/core/src/a.cpp', 'cmake/vtr.cmake']
         r = self.stage()
-        self.assertEqual(self.presets, [('linux-gcc', None)])
-        self.assertIn('a tree-wide file, every test', r.note)
+        self.assertEqual((r.state, self.presets), ('clean', []))
+        self.assertIn('a tree-wide file: every component is a dependent', r.note)
+        self.assertEqual(self.bases, 1)
 
     def test_documents_alone_build_nothing(self):
         self.changed = ['libraries/net/http2/README.md', 'plan/tools.md']
@@ -365,6 +485,96 @@ class Changed(Fixture):
         self.assertEqual(self.bases, 0)
 
 
+class LastScope(unittest.TestCase):
+    """The last line: linux-gcc's whole tree; on each other preset what differs there."""
+
+    def listing(self):
+        """A ctest listing whose tests' backtraces name the CMakeLists.txt defining each."""
+        dirs = ['libraries/net/tcp', 'hal/virtio', 'examples/web', 'platforms/pc',
+                'libraries/core/fmath', 'libraries/core/core', 'libraries/net/tcpx', '']
+        files = [os.path.join(run.ROOT, 'cmake/vtr.cmake')] + [
+            os.path.join(run.ROOT, d, 'CMakeLists.txt') for d in dirs]
+        # Node 0 is cmake/'s helper, called from each directory's node.
+        nodes = [{'file': 0, 'parent': None}] + [{'file': i + 1} for i in range(len(dirs))]
+        nodes += [{'file': 0, 'parent': i + 1} for i in range(len(dirs))]
+        at = {d: len(dirs) + 1 + i for i, d in enumerate(dirs)}
+
+        def test(name, d, *labels):
+            return {'name': name, 'backtrace': at[d],
+                    'properties': [{'name': 'LABELS', 'value': list(labels) +
+                                    ['build-target:' + name]}]}
+        return {'backtraceGraph': {'nodes': nodes, 'files': files}, 'tests': [
+            test('tcp_test', 'libraries/net/tcp'),
+            test('virtio_test', 'hal/virtio'),
+            test('tcp_example', 'libraries/net/tcp', 'example'),
+            test('tcp_bench_smoke', 'libraries/net/tcp', 'bench-smoke'),
+            test('tcp_footprint', 'libraries/net/tcp', 'footprint'),
+            test('tcp_sim', 'libraries/net/tcp', 'sim'),
+            test('web_test', 'examples/web'),
+            test('pc_boot', 'platforms/pc', 'qemu'),
+            test('fmath_test', 'libraries/core/fmath'),
+            test('core_test', 'libraries/core/core'),
+            test('tcpx_test', 'libraries/net/tcpx'),
+            test('color_test', 'libraries/net/tcp'),  # a numeric test's name
+            test('root_test', '')]}
+
+    def test_own_is_the_libraries_and_hal_s_own_tests(self):
+        self.assertEqual(run.scoped(self.listing(), 'own'), {
+            'tcp_test', 'virtio_test', 'fmath_test', 'core_test', 'tcpx_test',
+            'color_test'})
+
+    def test_arch_is_of_those_the_architecture_s_and_the_numeric_ones(self):
+        with patch.object(run, 'ARCH_DIRS', ('hal/virtio/', 'libraries/net/tcp/')):
+            self.assertEqual(run.scoped(self.listing(), 'arch'),
+                             {'virtio_test', 'tcp_test', 'fmath_test', 'color_test'})
+
+    def test_qemu_is_an_image_s_boot_tests(self):
+        self.assertEqual(run.scoped(self.listing(), 'qemu'), {'pc_boot'})
+
+    def test_every_preset_but_linux_gcc_has_a_scope(self):
+        self.assertEqual(set(run.LAST_SCOPE), {p for p, _ in run.PRESETS} - {'linux-gcc'})
+        self.assertEqual(run.WHOLE_TREE, ('linux-gcc',))
+        for d in run.ARCH_DIRS:  # each names a component's directory
+            self.assertTrue(os.path.isfile(os.path.join(run.ROOT, d, 'CMakeLists.txt')), d)
+
+    def test_a_scoped_stage_configures_lists_and_takes_its_scope(self):
+        calls, cmds = [], []
+        listed = self.listing()
+        with patch.object(run, 'run_cmd', lambda cmd, *a, **k: cmds.append(cmd) or (0, False)), \
+                patch.object(run, 'fresh_log', lambda name: name), \
+                patch.object(run, 'configured', lambda p: True), \
+                patch.object(run, 'listing', lambda bdir, select: listed), \
+                patch.object(run, 'stage_preset',
+                             lambda *a, **k: calls.append((a[0], k)) or 'staged'), \
+                patch.object(run, 'stage_shared',
+                             lambda p, lst, names, dl: calls.append((p, {'only': names,
+                                                                         'tag': p})) or 'shared'):
+            self.assertEqual(run.STAGES['linux-clang'](run.Deadline(60), False), 'shared')
+            self.assertEqual(run.STAGES['kvm-x86_64'](run.Deadline(60), True), 'staged')
+            run.STAGES['linux-gcc'](run.Deadline(60), True)
+        self.assertEqual(cmds, [['cmake', '--preset', 'linux-clang']])  # not when dry
+        self.assertEqual(calls[0], ('linux-clang', {'only': run.scoped(listed, 'own'),
+                                                    'tag': 'linux-clang'}))
+        self.assertEqual(calls[1], ('kvm-x86_64', {'only': {'pc_boot'}, 'tag': 'kvm-x86_64'}))
+        self.assertEqual(calls[2], ('linux-gcc', {}))  # the whole tree
+
+    def test_a_scoped_stage_that_cannot_configure_or_list_says_so(self):
+        with patch.object(run, 'configured', lambda p: False):
+            self.assertEqual(run.STAGES['linux-asan'](run.Deadline(60), True), 'not configured')
+        with patch.object(run, 'run_cmd', lambda *a, **k: (1, False)), \
+                patch.object(run, 'fresh_log', lambda name: '/nonexistent/log'):
+            r = run.STAGES['linux-asan'](run.Deadline(60), False)
+        self.assertEqual((r.state, r.note), ('FAIL', 'configure'))
+        with patch.object(run, 'run_cmd', lambda *a, **k: (0, False)), \
+                patch.object(run, 'fresh_log', lambda name: '/nonexistent/log'), \
+                patch.object(run, 'listing', lambda bdir, select: None):
+            r = run.STAGES['linux-asan'](run.Deadline(60), False)
+            self.assertEqual((r.state, r.note), ('FAIL', 'ctest -N'))
+            with patch.object(run, 'configured', lambda p: True):
+                self.assertEqual(run.STAGES['linux-asan'](run.Deadline(60), True),
+                                 'ctest failed to list')
+
+
 class Tiers(unittest.TestCase):
     """Outer runs one compiler; the last line runs every stage (the owner, 2026-12-23)."""
 
@@ -376,8 +586,18 @@ class Tiers(unittest.TestCase):
         self.assertNotIn('tidy', run.OUTER)
 
     def test_the_last_line_holds_every_other_stage_and_the_full_tidy(self):
-        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {'tidy-changed',
-                                                               'linux-gcc-changed'})
+        self.assertEqual(set(run.LAST_LINE), set(run.STAGES) - {
+            'tidy-changed', 'linux-gcc-changed', 'linux-gcc-dependents', 'deps'})
+        # Its deps runs every tool test, not only those the change reaches.
+        seen = []
+        with patch.object(run, 'run_cmd', lambda cmd, *a, **k: seen.append(cmd) or (0, False)), \
+                patch.object(run, 'fresh_log', lambda name: name):
+            run.STAGES['deps-full'](run.Deadline(60), False)
+            run.STAGES['deps'](run.Deadline(60), False)
+        self.assertEqual([c[1:] for c in seen], [['deps', '--full'], ['deps']])
+        self.assertIn('deps', run.OUTER)
+        # The dependents fill what outer's budget leaves: after every other stage.
+        self.assertEqual(run.OUTER[-1], 'linux-gcc-dependents')
         # The full tidy reads the image presets' trees: it comes after them.
         for p in ('linux-clang', 'kvm-x86_64', 'qemu-riscv32'):
             self.assertLess(run.LAST_LINE.index(p), run.LAST_LINE.index('tidy'))
