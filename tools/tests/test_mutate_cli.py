@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -638,6 +639,8 @@ class CommandLine(unittest.TestCase):
         self.assertRegex(p.stdout, r'mutate: spec.json: 2 entries \(cmd 2\), 1 oracle\(s\), '
                          + cost + '\n')
         self.assertRegex(p.stdout, 'mutate: refused: ' + cost + ': over 10 min needs --yes\n')
+        self.assertIn('\nmutate: run it with: tools/mutate.py --spec %s --yes\n'
+                      % shlex.quote(self.spec), p.stdout)
         self.assertNotIn('[killed]', p.stdout)
         p = self.run_tool('--spec', self.spec, '--yes')
         self.assertEqual(p.returncode, 0, p.stdout)

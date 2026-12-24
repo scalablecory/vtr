@@ -1,6 +1,6 @@
-// udp_socket::send_from: a UDP datagram from a given IPv4 source (stack.hpp), in a file of
-// its own so that send_to's code (stack_udp.cpp) does not change with it.
-#include <vtr/net/detail/stack_udp_send.hpp>
+// udp_socket::send_from: a UDP datagram from a given IPv4 source (stack.hpp), checked here
+// and sent by send_to's body (send_as, stack_udp.cpp).
+#include <vtr/net/detail/stack_internal.hpp>
 
 namespace vtr::net {
 
@@ -11,7 +11,7 @@ udp_socket::send_awaiter udp_socket::send_from(vtr::lease buffer, io::ipv4_addre
   const bool starting = source.is_any() && to.address().is_broadcast();
   if (!own && !starting)
     return {{std::unexpected(io::error::invalid_argument), std::move(buffer)}};
-  return send_as<true>(buffer, to, source);
+  return send_as(buffer, to, source);
 }
 
 } // namespace vtr::net

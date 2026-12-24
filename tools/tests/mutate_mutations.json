@@ -120,7 +120,7 @@
   "from": "            out[cur].append(line.strip())", "to": "            out[cur].append(line)",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/compile.py", "why": "a C++ mutant that does not build is called built",
-  "from": "    if p.returncode != 0:\n        errs", "to": "    if False:\n        errs",
+  "from": "        if p.returncode != 0:\n            errs", "to": "        if False:\n            errs",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/spec.py", "why": "an unregistered test passes the spec check",
   "from": "           if n not in known]", "to": "           if False]",
