@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- On a loaded host the full client finds the server's rate sooner: one sample taken late no
+  longer makes the discipline ignore the seven after it (`clock_filter::sample_variance`).
+  Known hazard: "A host that reads its clock late finds the server's rate slowly."
 - The server converts its transmit time once an answer, not twice: with `timebase`'s
   shifts, 2,714 instructions an answer, from 4,121.
 - A RATE kiss now also stops the request that was already due when it came (RFC 5905 7.4).

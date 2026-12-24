@@ -55,25 +55,42 @@ shows (M5) have landed.
   - [ ] AEAD_AES_SIV_CMAC_256 (RFC 5297) in `crypto`, with the constant-time check and
         the RFC's vectors (moved from phase 10 on 2026-12-13; the TLS exporter is done
         there).
-- [ ] The full client misses the server's rate under load (carried from phase 9's outer
-      CI through phase 10; moved here on 2026-12-13, the owner). History:
-      `ntp_full_interop_chrony` failed once in phase 9's outer CI (linux-asan, load
-      about 18, 2026-12-12). Our clock ended at +25.8 ppm against chronyd's −30 ppm
-      target, with a 0.25 s offset. Rerun alone, it passed (178 s).
-      2026-12-13, partial: not the wrong sign (ours is the server's rate, +30; chronyd
-      reports the clock's own error, −30), but a real miss, now reproduced. With both
-      clients tracking the server at the same time (the test does so now; chronyd
-      sends from 127.0.0.2, since the server's per-address limit kissed two clients on
-      127.0.0.1), runs of 35 s under ASan at load 8 to 12 ended ours at 15.2 and 36.3
-      ppm while chronyd, on the same input, ended within 0.3 ppm; once at 39.7 ppm for
-      25 s. On linux-gcc at load 10, once 24.3 ppm. In the 15.2 ppm run ours fell 420
-      us behind the server and kept falling while it slewed: its offsets did not show
-      the error, so its samples (user-space T1/T4) or their selection are biased, not
-      only noisy. Next: log each sample (T1 to T4, delay, the filter's choice) in
-      `sntp_tool sync` and replay a failing run into the twin. At 50 s, on linux-gcc
-      ours settled within 1 ppm in 20 to 40 s and passed every run.
-      Log of the first failure (local, not committed):
+- [x] The full client under load: a sample taken late no longer hides the server's rate
+      (carried from phase 9's outer CI through phase 10; moved here on 2026-12-13, the
+      owner). History: `ntp_full_interop_chrony` failed once in phase 9's outer CI
+      (linux-asan, load about 18, 2026-12-12). Our clock ended at +25.8 ppm against
+      chronyd's −30 ppm target, with a 0.25 s offset. Rerun alone, it passed (178 s).
+      2026-12-13: not the wrong sign (ours is the server's rate, +30; chronyd reports the
+      clock's own error, −30), but a real miss, now reproduced. With both clients tracking
+      the server at the same time (the test does so now; chronyd sends from 127.0.0.2,
+      since the server's per-address limit kissed two clients on 127.0.0.1), runs of 35 s
+      under ASan at load 8 to 12 ended ours at 15.2 and 36.3 ppm while chronyd, on the
+      same input, ended within 0.3 ppm; once at 39.7 ppm for 25 s. On linux-gcc at load
+      10, once 24.3 ppm. In the 15.2 ppm run ours fell 420 us behind the server and kept
+      falling while it slewed: its offsets did not show the error, so its samples
+      (user-space T1/T4) or their selection are biased, not only noisy. At 50 s, on
+      linux-gcc ours settled within 1 ppm in 20 to 40 s and passed every run. Log of the
+      first failure (local, not committed):
       `build/ci-logs/chrony-asan-fail-2026-12-12.log`.
+  - [x] The cause (2026-12-23, `sntp_tool sync`'s new log of every sample, on the PC's
+        Ryzen 9 5950X, machine load 2 to 8): one clock reading taken milliseconds late
+        kept the source's jitter at milliseconds for eight samples, and half of it was
+        counted against each good sample between, so the frequency stayed at its first
+        estimate. Neither the samples nor their selection are biased. Ten runs of 35 s
+        beside four busy loops, all on two hardware threads (one core, or two), ended
+        0.01 to 1.5 ppm off, which the comparison allows (2). With the tool at nice 19,
+        on one core, two of three missed: 27.39 and 26.81 ppm.
+  - [x] The repair: a sample's variance is its own lateness's and its source's noise
+        without the late samples (decision 0056's second amendment of the day). Both
+        failing runs, replayed, end at 30.01 ppm; three new ones at nice 19 ended at
+        29.63, 29.84 and 29.71 (the third replayed with the old variance: 28.35, and 13
+        ppm off on the way). `ntp_late_test`, seven mutants.
+  - [ ] What remains is noise: with half the readings late the frequency is still 4 ppm
+        off (RMS; a mean lateness of 1 ms) or 12 ppm (4 ms) at 35 s, from 5.4 and 18.3
+        (a model of such a host, 2,000 seeds). Only stamps that are not late remove it: the item on
+        kernel receive timestamps above. The runs 15 to 40 ppm off of 2026-12-13 have no
+        log of samples, and no run here was that far off at its end; in the model the old
+        variance gives such errors with half the readings 4 ms late.
 - [ ] The full client's clock after an early loss (the tools worker's QEMU labs,
       2026-12-23): any one request of the first burst lost left the clock unset until the
       next poll, at 70 s.
