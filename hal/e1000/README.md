@@ -60,6 +60,10 @@ be mapped. The reset waits are bounded: a device whose CTRL.RST never clears fai
 with `reset_timeout`, and at shutdown it is fatal (a panic), since its buffers may still
 be written.
 
+A `pci_function` may probe function after function. Each probe forgets the last one, and a
+refused one leaves no function. A driver holds its own copy of the bus it was given at
+`init`, so a probe does not disturb one that runs.
+
 ### Errors
 
 `nic_device` is converted (decision 0096; `io::packet_device`'s comment,

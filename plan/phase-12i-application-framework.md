@@ -120,6 +120,29 @@ accepted").
 B3, what many services need, stays in M18 in the phases that hold it (11e, 12b, 12d);
 its order is recorded in 12d.
 
+- From phase 11, HTTP/2 with HPACK, flow control, stream limits and prioritization:
+  - [ ] The client on the HTTP/1.1 client's request API and send path, once the pipelining
+        section below lands (today `http2::client::exchange` has its own). The pipelining
+        section has landed (decision 0052); the move is not small (a request handle over
+        streams instead of byte positions, timing per stream), so it stays a separate
+        item: `pipelined_client::request`'s API and `request_timing` are the shape to
+        follow.
+    - [ ] Not started in the batch that added `request_timeout`, for its size and its
+          evidence: `pipelined_client` is 1,516 lines (`pipeline.hpp` and
+          `detail/pipeline_read.hpp`) over one byte stream; the HTTP/2 handle needs the
+          same waits (a `Waits` wait queue, which changes `http2::client`'s template
+          parameters and its seven callers' types: the http2, web and web-json tests,
+          `examples/https/https_h2.hpp`, hello-web's `twin_https.cpp`), a reader that
+          hands each stream's events to its handle (headers, DATA pieces under the
+          stream's window, trailers, resets, GOAWAY), bodies sent under the stream window
+          from `write`, `write_borrowed` and leases, and `request_timing` per stream.
+          `exchange` is then a loop over handles, its API kept. The real-peer test needs
+          an HTTP/2 server this machine lacks (no nghttpd, nginx or Python `h2`; curl is a
+          client and h2spec tests servers): installing one under `~/.local/opt` is a
+          third-party dev tool, so a decision record first. What would let it be done:
+          that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
+          handle API as a batch of its own.
+
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 
 Each waits until the items above have settled the file it changes.

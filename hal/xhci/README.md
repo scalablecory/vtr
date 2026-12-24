@@ -204,6 +204,7 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
   cancellation races, forged events, refused pages and a controller that does not halt.
 - `xhci_next_port_test`: 13 cases of an enumeration that ends early, in every way, and
   what the next port gives: root ports, a hub's, and one after the other.
+- `xhci_shared_bus_test`: 4 cases of two hubs and a root port on one `usb::shared_bus`.
 - `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model.
 - `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
 - QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`

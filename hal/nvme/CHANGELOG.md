@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a refused `pci_registers::probe` kept the first controller's registers. A probe
+  while a driver runs on them panics. Breaking: `probe` is `[[nodiscard]]`.
 - Fixed: a read into a lease that holds bytes already is mapped both ways. A domain with
   bounce buffers lost those bytes.
 - The bodies of the parsers, of `device` and of `pci_registers::probe` move to

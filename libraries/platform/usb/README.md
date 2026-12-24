@@ -27,6 +27,11 @@ it in use.
   status, port reset and disable, so a function behind a hub enumerates like one on a
   root port. However its enumeration ends, `enumerate_port` leaves no device at address 0
   that could answer for the next port's: it disables the port.
+- `usb::shared_bus`: one controller for several hubs, and root ports beside them, each
+  driven by a task of its own. Their enumerations take turns at address 0, a port that one
+  hub's driver had to leave there is turned off before the next turn, and the bus knows
+  which of the 127 addresses are free. `enumerate_root` is a root port's enumeration on
+  it.
 - `usb::hub_watcher`: hot-plug on every port of a hub. It reads the hub's status-change
   endpoint, clears each change, debounces a connection, and tells the composition's sink
   what connected and what went; it polls the ports of a hub whose endpoint is missing or
@@ -79,6 +84,8 @@ Footprint gate: `usb_footprint`.
   `interrupt_period`, the `hub_sink` concept and `hub_watcher`.
 - `include/vtr/usb/detail/hub_watch_impl.hpp`: the bodies of `hub_watcher`'s member
   functions.
+- `include/vtr/usb/shared_bus.hpp`: `shared_bus` and `enumerate_root`;
+  `include/vtr/usb/detail/shared_bus_impl.hpp` has their bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
@@ -117,6 +124,7 @@ Footprint gate: `usb_footprint`.
   `tests/sim_bench.hpp` is the simulated bus they share.
 - `tests/usb_refused_test.cpp`: refused coroutine frames, over
   `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
+- `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.
 
 ## Ownership, cancellation, allocation
 
@@ -218,7 +226,8 @@ An `enumerate` that ends early in any way may leave the device at address 0, whe
 answer for the next one: its port is disabled before another is reset. `enumerate` does
 not know the port, so `hub_device::enumerate_port` does it for its hub's ports, the
 controller for its root ports (`xhci::host`; the one port of the others resets
-everything), and the caller after `hub_device::reset_port`.
+everything), and the caller after `hub_device::reset_port`. A `shared_bus` does it across
+the hubs and root ports on it, and has no `reset_port`.
 
 ## Limits and frames
 
@@ -260,6 +269,10 @@ everything), and the caller after `hub_device::reset_port`.
 - Hub: up to `hub_max_ports` (15) ports; `start` waits twice the hub's power-on time
   plus 100 ms; a port reset is polled `hub_reset_polls` (10) times, 10 ms apart, then
   fails with `io_failure`; its pool's buffers are 64 bytes or more.
+- Shared bus: an enumeration that waits for its turn at address 0 looks every `bus_poll`
+  (10 ms), without a limit of its own: the one before it may take up to `request_limit`
+  for each of its requests. At most 127 devices, the hubs among them; the next gets
+  `no_buffer_space`. A `hub_device` on it is 16 bytes larger, for its ports' addresses.
 - Hub watcher: a status-change endpoint of up to `hub_change_packet` (64) bytes, read once
   an interval (256 ms at most); after `hub_read_tries` (3) failed reads in a row, every
   port is looked at each `hub_poll_period` (250 ms) instead, until `run` ends. A port
@@ -292,8 +305,10 @@ everything), and the caller after `hub_device::reset_port`.
   | supervisor with `root_path`, between looks; recovering | 1,040; 4,432, 6 | 1,720; 3,648, 63 |
   | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
-  `tests/frames.json` and `tests/mass_storage_frames.json` hold the frames to their sizes
-  (`usb_frames`, `usb_mass_storage_frames`).
+  On a `shared_bus` a hub's enumeration that waits for its turn holds 3,200 bytes with
+  Clang. `tests/frames.json`, `tests/mass_storage_frames.json` and
+  `tests/shared_bus_frames.json` hold the frames to their sizes (`usb_frames`,
+  `usb_mass_storage_frames`, `usb_shared_bus_frames`).
 
 ## Known hazards
 
@@ -319,7 +334,19 @@ everything), and the caller after `hub_device::reset_port`.
 - A device can stay at address 0 behind a hub: a refused coroutine frame ended its
   enumeration, or the hub did not disable its port. The hub's next `enumerate_port`
   disables it first; before a root port of the same controller (xHCI) or a port of another
-  hub is reset, call `disable_port`.
+  hub is reset, call `disable_port`, or put them all on one `shared_bus`.
+- A `shared_bus` knows only what goes through it: a hub, a root port or a class driver
+  that is given the controller itself, or a second bus, may reset a port during another's
+  turn.
+- On a `shared_bus` an address is free once it is given back (`forget`, `give_back`), and
+  the next device may get it: whatever still uses the old `device` then talks to the new.
+  A `hub_device` that is destroyed or started again gives its ports' addresses back: do so
+  only once the hub is gone, was enumerated again, or has its ports off.
+- A `hub_device` on a `shared_bus` is not destroyed while it is `busy()` (it panics when
+  another's turn is just asking the hub to turn a port off).
+- A hub on a `shared_bus` that answers with an error when it is to turn off a port left at
+  address 0 blocks every enumeration on that bus until it does so, is enumerated again, or
+  its own address is given back.
 - Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
   hub and every device behind it (simple and leaves no stale address, but slower than
   resetting one port).
@@ -358,16 +385,16 @@ stick marked for it.
 ## Not supported
 
 Hot-plug in the compositions beyond the recovery of the one function (none uses
-`hub_watcher`; they stop when the bring-up finds no function), address allocation (the
-sink hands out addresses), hubs behind hubs in the compositions (the class driver allows
-it; nothing tests it), full- and low-speed functions behind a high-speed hub, and
-low-speed ones behind any hub, over a controller without `translates_transactions` (they
-are refused with `unsupported`; xHCI has it, and DWC2 as an option,
-`vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote wake-up, device mode,
-RNDIS, NCM, multiple configurations in use at once, string languages other than the first
-offered. For mass storage: USB Attached SCSI, logical units other than 0, blocks over 4096
-bytes, spinning a disk up or down (START STOP UNIT), locking or ejecting a medium, TRIM
-(UNMAP), CD drives, and the sticks that need special handling.
+`hub_watcher`; they stop when the bring-up finds no function), address allocation without
+a `shared_bus` (the sink hands out addresses), hubs behind hubs in the compositions (only
+the models have them), `hub_path` and `root_path` on a `shared_bus`, full- and low-speed
+functions behind a high-speed hub, and low-speed ones behind any hub, over a controller
+without `translates_transactions` (they are refused with `unsupported`; xHCI has it, and
+DWC2 as an option, `vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote
+wake-up, device mode, RNDIS, NCM, multiple configurations in use at once, string languages
+other than the first offered. For mass storage: USB Attached SCSI, logical units other
+than 0, blocks over 4096 bytes, spinning a disk up or down (START STOP UNIT), locking or
+ejecting a medium, TRIM (UNMAP), CD drives, and the sticks that need special handling.
 
 ## Verification
 
@@ -380,11 +407,12 @@ usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 (`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
 models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
-`usb_refused_test`: the disk and every `run` with coroutine frames refused. `usb_frames`,
+`usb_refused_test`: the disk and every `run` with coroutine frames refused.
+`usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once. `usb_frames`,
 `usb_mass_storage_frames`: the frames' sizes. The examples of the usage guide run as
 tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on
-`examples/usb_pi.cpp`. The cases each test covers are in `tests/README.md`; the mutation
-specs, each killed, are in `tests/mutations.json` and `tests/mass_storage_mutations.json`.
+`examples/usb_pi.cpp`. The cases of each test, and which mutation spec is its, are in
+`tests/README.md`.
 
 ## Benchmarks
 

@@ -116,7 +116,7 @@ public:
   // invalid_argument for more native selects than the instance has, both before any access;
   // then the controller's start (designware::ssi_controller::start). A block that did not
   // start refuses every attach (fault).
-  spi::result<void> start() noexcept {
+  [[nodiscard]] spi::result<void> start() noexcept {
     if (native_selects(p_.id()) == 0)
       return std::unexpected(spi::error::unsupported);
     return c_.start();

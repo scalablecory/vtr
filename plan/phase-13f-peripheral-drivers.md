@@ -433,25 +433,48 @@ QEMU models the blocks of the first six items; the last has register models.
 - [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
       every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
       first device's registers (`virtio` and `hyperv` are put right; `xhci` was another
-      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were not read). The rule: the
-      call means the new device, or it refuses in a way that cannot be missed. These do
-      neither. All were found by reading, so each starts with a test that shows it:
-      - [ ] `e1000`: `pci_function::probe` of a second function without a usable MSI-X table
-            keeps the first one's, so `set_msix` writes to the wrong device; a refused probe
-            leaves the first one's registers.
-      - [ ] `nvme`: `pci_registers::probe` that is refused leaves the first controller's
-            registers. A probe under a running driver, here and in `e1000`, makes the
-            driver's `shutdown()` stop the new device and leave the old one writing.
-            `virtio` panics on that.
-      - [ ] `designware`: `i2c::start` and `ssi::start` with a transfer running neither refuse
-            nor end it: the block is disabled under it. The I²C and SPI of `rp1` go through
-            them.
-      - [ ] `rp1`: `adc_block::start` during a read or a capture drains the FIFO and starts
-            the converter again under it.
-      - [ ] `bcm2835`: `dma_channel::init` a second time maps the control blocks again without
-            unmapping them.
-      - [ ] `rp2350`: `spi_master::open` during a DMA exchange disables the block, and the
-            exchange stays active until it is aborted.
+      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were read later the same day).
+      The rule: the call means the new device, or it refuses in a way that cannot be missed.
+      One rule for the four with a transfer running (`designware`, `rp1`, `bcm2835`,
+      `rp2350`): refuse and touch nothing, as `axi_dmac`, the I²S controller, `rp1`'s PWM and
+      `rp2350`'s own `transfer` already did. All these calls are `[[nodiscard]]`.
+      - [x] `e1000`: each `pci_function::probe` forgets the last one, so a second function
+            without an MSI-X table has none and a refused probe leaves no function. A probe
+            under a running driver needs no panic: `nic_device::init` copies the bus, so its
+            `shutdown()` still reaches its own device (the test shows it).
+      - [x] `nvme`: each `pci_registers::probe` forgets the last one; one between `start_dma`
+            and `stop_dma` panics, as `virtio`'s does.
+      - [x] `designware`: `start` of the I²C and SPI controllers is `in_use` while a transfer
+            is queued or running (`rp1`'s go through them). Found on the way: after a refused
+            restart a bound device's transfer timed out (I²C) or never completed (SPI); it is
+            `fault` at once.
+      - [x] `rp1`: `adc_block::start` is `in_use` during a read or a capture. Found on the
+            way: after a refused restart the ADC and PWM blocks still counted as started.
+      - [x] `bcm2835`: `dma_channel::init` maps its control blocks once, and is `in_use` during
+            a transfer. Found on the way: blocks mapped where the engine cannot reach stayed
+            mapped.
+      - [x] `rp2350`: `spi_master::open` is false during a DMA exchange.
+      - [ ] `x86_64`, by reading: `set_tsc_frequency` a second time rescales the whole count, so
+            `tsc_clock` jumps, back as well as forward; nothing says once or refuses. The one
+            caller (`platforms/x86_64-uefi`'s entry) calls it once.
+      - [ ] `x86_64`, by reading: `setup_local_apic_without_timer` on the boot core with
+            `x2apic` true after a call with it false leaves `xapic_enabled` set, so interrupts
+            are then sent through registers that x2APIC mode ignores. No caller does it.
+            `setup_cpu` again is harmless, and refused (an assertion) once other cores run;
+            so is `start_cores`.
+      - [ ] `cortex_m`, by reading: `setup(board)` says "once" and does not refuse a second
+            call. It restarts the time base and keeps the count of its wraps, so the clock
+            jumps, and leaves the first board's interrupt lines enabled.
+      - [ ] `cortex_m`, by reading: `board::line_count` above `interrupt_source::max_lines` is
+            not refused.
+      - [ ] `windows`, by reading: a second `log::windows_console::console_out` is taken
+            though the header says one per process. That a panic loses its last lines is a
+            known hazard in the README; that the end of the first turns escape sequences
+            off under the second is written nowhere. The rest of `windows` opens in
+            constructors and factories, and `uefi` holds no state: nothing to find there.
+      - [ ] `rp1`'s I²C, SPI and I²S wrappers refuse some restarts (no known clock) before they
+            reach the controller, which then stays started: what a device bound before that
+            does was not looked at.
 - [ ] `gpio::edge_latch::end(error)`: a latch can end a wait only as `disarmed`, so `rp1`
       turns that into `fault` in an awaiter of its own when its chip is gone. In the latch it
       would be smaller, and serve every bank behind a bus.
@@ -581,18 +604,21 @@ QEMU models the blocks of the first six items; the last has register models.
           root ports, `hub_device::enumerate_port` its hub's; the contract for both
           (`vtr/usb/testing/next_port.hpp`) runs over `xhci`, `dwc2` and `usb`'s model.
           The model only: no QEMU device fails its enumeration.
-      - [ ] Behind a hub a device can still be at address 0 while a root port, or
-            another hub's port, is enumerated: when a coroutine frame was refused, or the
-            hub did not disable its port (hazard in `usb`'s README). Only that hub's
-            object knows, and a root port's reset cannot wait for a request. Design: the
-            host has a record {the hub's `device`, port}, which `hub_device` sets before
-            its port reset and clears after SET_ADDRESS or the disable. `enumerate` first
-            sends the disable that is owed, and fails if the hub refuses it. The host
-            drops the record with the hub's address, and a host type without hubs has
-            neither record nor request.
-      - [ ] Mutations not proven again since the models of `xhci` and `usb` changed: 96
-            entries of `xhci`, 93 of `usb` and 28 of `dwc2`, 40 to 110 minutes. Run them
-            in parts of under 20 minutes, one component at a time.
+      - [x] Several hubs, and root ports beside them, on one controller: `usb::shared_bus`
+            (`vtr/usb/shared_bus.hpp`) lets one of them at a time have a device at address
+            0. It keeps the record {the hub's control pipe, port} across a refused
+            coroutine frame and a hub that did not disable its port; the next enumeration
+            first sends that disable, and fails if the hub refuses it. The record goes with
+            the hub's address. The next-port contract runs over `usb`'s model from hub to
+            hub and over `xhci`'s with two hubs and a root port; four images without it are
+            the same size. It gives the addresses too, each once.
+        - [ ] Only what goes through the `shared_bus` is covered. A program that has a hub
+              and a root port and no such bus still has the hazard (`usb`'s README), and
+              no image uses one yet: the models only, no QEMU run.
+      - [x] The mutations proven again after the models of `xhci` and `usb` changed: all of
+            `xhci`'s and `dwc2`'s, and `usb`'s but 33 (of #81 to #116), which no change
+            since touches. One survived: `xhci`'s test of a transfer that waits as the
+            controller halts polled once too often, and is stricter now.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

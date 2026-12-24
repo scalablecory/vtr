@@ -25,7 +25,8 @@ values, transfers within MDTS and the namespace) and reports any it breaks:
 - a doorbell stride past an 8 KiB register window and an MDTS below one block refused,
   the bounds themselves accepted;
 - the namespace chosen or missing; identify data with metadata, a bad block size or
-  format index; a controller left enabled by firmware; the PCI register window.
+  format index; a controller left enabled by firmware; the PCI register window; a second
+  probe of one object, taken, refused, and under a driver whose DMA is on (a panic).
 
 ## nvme_fuzz
 

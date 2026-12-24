@@ -93,7 +93,8 @@ auto lines = rp1::i2c_gpio_lines<rp1::mmio_window<>, true>::take(bank, 3, 2);
 rp1::i2c_block<rp1::mmio_window<>, Clock, decltype(lines)::value_type> i2c1(
     std::move(*chip.claim(rp1::block_id::i2c1)), clock, {.max_hz = 400'000}, std::move(*lines));
 i2c1.route(platform::interrupt_lines{}, line);               // vector 8; poll() acknowledges
-i2c1.start();
+if (!i2c1.start())
+  return false;
 auto sensor = i2c1.attach({i2c::address::seven(0x48), 400'000});
 ```
 
@@ -102,7 +103,8 @@ bank.select(12, *rp1::pwm_pin_function(12, 0));             // PWM0 channel 0, T
 rp1::pwm_block<rp1::mmio_window<>, Clock> pwm0(std::move(*chip.claim(rp1::block_id::pwm0)),
                                                clock, {.interrupts = true});
 pwm0.route(platform::interrupt_lines{}, line);               // vector 5; poll() acknowledges
-pwm0.start();
+if (!pwm0.start())
+  return false;
 auto fan = pwm0.attach(0);                                   // co_await fan->apply({40'000, ...})
 
 rp1::clock_output<rp1::mmio_window<>> mclk(*clocks_main, 0);  // GPCLK0, on GPIO 4 a0
@@ -112,7 +114,8 @@ chip.set_clock_hz(rp1::clock_id::adc, clk_adc_hz);           // its default is n
 rp1::adc_block<rp1::mmio_window<>, Clock> adc(std::move(*chip.claim(rp1::block_id::adc)),
                                               clock, {.interrupts = true});
 adc.route(platform::interrupt_lines{}, line);                // vector 52
-adc.start();
+if (!adc.start())
+  return false;
 auto sensor = adc.attach(rp1::adc_temperature_input);       // co_await sensor->read()
 
 chip.set_clock_hz(rp1::clock_id::i2s, 1'536'000);            // clk_i2s, programmed: 48 kHz x 32
@@ -121,7 +124,8 @@ for (std::uint32_t pin = 18; pin <= 21; ++pin)               // SCLK, WS, SDI0, 
 rp1::i2s_block<rp1::mmio_window<>, Clock> i2s0(std::move(*chip.claim(rp1::block_id::i2s0)),
                                                clock, {.interrupts = true});
 i2s0.route(platform::interrupt_lines{}, line);               // vector 14
-i2s0.start();
+if (!i2s0.start())
+  return false;
 auto port = i2s0.open({});                                   // co_await port->write(lease)
 ```
 
@@ -130,7 +134,8 @@ rp1::sram_domain sram(bar2);                 // std::span<std::byte> over BAR2, 
 rp1::dma_block<rp1::mmio_window<>> dma(std::move(*chip.claim(rp1::block_id::dma)), sram,
                                        {.interrupts = true});
 dma.route(platform::interrupt_lines{}, line);                // vector 40; acknowledge() after polls
-dma.start();
+if (!dma.start())
+  return false;
 auto tx = dma.claim(0, tx_items), rx = dma.claim(1, rx_items);  // items in the SRAM
 auto spi0 = chip.claim(rp1::block_id::spi0);
 auto cfg = rp1::ssi_dma_for(*spi0, scratch);                 // DR, DREQs 0x0d and 0x0c
@@ -280,8 +285,9 @@ output past GPCLK5, a block without aliases, a divider or source out of its fiel
 `not_started` (a parent PLL without LOCK) before any write, `device_gone` when CLOCKS_MAIN
 or the PLL reads all ones or the generator does not take the setting (the output left
 off). The ADC answers with `adc::error`: `start` is `invalid_argument` (another block, a
-bad config) and `unsupported` (clk_adc unknown or below 96 kHz) before any access, `fault`
-for CS reading all ones; a capture rate is `unsupported` faster than one conversion or
+bad config) and `unsupported` (clk_adc unknown or below 96 kHz) before any access, `in_use`
+with a read or a capture queued or running, which goes on undisturbed, `fault` for CS
+reading all ones; a capture rate is `unsupported` faster than one conversion or
 slower than DIV reaches; an operation fails with `conversion` (an entry's ERR), `timeout`
 past its bound and `fault` for a register reading all ones, START_MANY cleared in each
 case. The I²S blocks answer with `i2s::error` (designware's README, "Errors"); `start` is
@@ -289,6 +295,11 @@ case. The I²S blocks answer with `i2s::error` (designware's README, "Errors"); 
 while clk_i2s is unknown, before any access. The DMA block answers with designware's
 `dma_error` (designware's README, "Errors"); `start` is `unsupported` for a block that is
 not the DMA controller, before any access.
+
+A `start` may be called again on every block. While something runs (a transfer, a bound PWM
+channel, an open I²S port, a claimed DMA channel) it is refused as `in_use` (`busy` for
+DMA) and touches nothing. The ADC and the PWM block are not started after any other
+refusal: what is still bound fails with `fault` at once.
 
 ## Limits and frames
 - 88 blocks in BAR1 plus the SRAM; 61 sources; 64 MSIX_CFG registers. A platform line is
@@ -447,6 +458,7 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   sensor's temperature against a long double reference of RP2040 4.9.5 for every code at
   three references; TS_EN; a capture paced by DIV with no CS read; a late poll's lost
   samples; a conversion in flight kept out of the next read; the refusals and rates; a
+  start during a capture refused, and reads after a refused restart failing at once; a
   cancel of a running capture, and a queued one's making `poll()` due; clk_adc stopped; a
   dropped link; INTE clear when idle.
 - `rp1_gpio_test`: decision 0088's GPIO contract with static pins polled and run-time pins

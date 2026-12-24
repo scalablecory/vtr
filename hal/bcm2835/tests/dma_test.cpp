@@ -190,6 +190,77 @@ TEST_CASE("dma: init refuses the firmware's channels and enables the ARM's") {
   CHECK_EQ(c2.init().error(), dma_error::unaddressable); // its blocks are not reachable
 }
 
+namespace {
+// Counts the static mappings that are live, and can hand out an address the 32-bit engine
+// does not reach.
+struct static_counter : domain_of<noncoherent_memory> {
+  int live = 0;
+  bool high = false;
+  std::expected<dma_addr, machine::dma_error> map_static(std::span<const std::byte> s) noexcept {
+    ++live;
+    if (high)
+      return dma_addr{0x1'0000'0000};
+    return domain_of::map_static(s);
+  }
+  void unmap_static(std::span<const std::byte>) noexcept { --live; }
+};
+using counted_channel = bcm2835::dma_channel<model_bus, static_counter, bcm2835::model::vclock, 4>;
+} // namespace
+
+TEST_CASE("dma: a second init maps the control blocks once, and a refused one not at all") {
+  model_t m{g_mem};
+  g_mem.cpu.fill(std::byte{0});
+  g_mem.sync();
+  static_counter dom;
+  {
+    counted_channel ch(m.s.bus(), dom, m.clock, blocks(4),
+                       {.channel = 4, .channel_mask = pi3_mask});
+    REQUIRE(ch.init().has_value());
+    CHECK_EQ(dom.live, 1);
+    REQUIRE(ch.init().has_value());
+    CHECK_EQ(dom.live, 1);
+    dom.high = true;
+    const auto refused = ch.init();
+    REQUIRE(!refused.has_value());
+    CHECK_EQ(refused.error(), dma_error::unaddressable);
+    CHECK_EQ(dom.live, 0);
+    // Refused: the channel has no control blocks to run a transfer with.
+    bcm2835::dma_completion c;
+    CHECK(drive(ch, m,
+                copy_into(ch, region(buffers_at, 64, 1), region(buffers_at + 1024, 64, 0), c)));
+    CHECK(!c.status.has_value());
+    CHECK_EQ(m.blocks_loaded, 0u);
+    dom.high = false;
+    REQUIRE(ch.init().has_value());
+    CHECK(drive(ch, m,
+                copy_into(ch, region(buffers_at, 64, 1), region(buffers_at + 1024, 64, 0), c)));
+    CHECK(c.status.has_value());
+    CHECK(holds(c.destination, 1));
+  }
+  CHECK_EQ(dom.live, 0);
+}
+
+TEST_CASE("dma: init during a transfer is refused and the transfer completes") {
+  fixture<noncoherent_memory> f;
+  REQUIRE(f.chan.init().has_value());
+  bcm2835::dma_completion running, after;
+  start_detached(
+      copy_into(f.chan, region(buffers_at, 256, 5), region(buffers_at + 1024, 256, 0), running));
+  const auto queued = f.chan.init();
+  REQUIRE(!queued.has_value());
+  CHECK_EQ(queued.error(), dma_error::in_use);
+  f.chan.poll();
+  const auto active = f.chan.init();
+  REQUIRE(!active.has_value());
+  CHECK_EQ(active.error(), dma_error::in_use);
+  CHECK(f.run(copy_into(f.chan, region(buffers_at + 2048, 64, 9), region(buffers_at + 3072, 64, 0),
+                        after)));
+  REQUIRE(running.status.has_value());
+  CHECK(holds(running.destination, 5));
+  CHECK(after.status.has_value());
+  CHECK_EQ(f.m.violations, 0u);
+}
+
 TEST_CASE("dma: a lite channel chains control blocks of at most 65532 bytes") {
   fixture<noncoherent_memory> f(8, 2);
   REQUIRE(f.chan.init().has_value());

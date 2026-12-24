@@ -233,8 +233,8 @@ public:
   // masks channel 0's interrupts and flushes its FIFOs. invalid_argument for a config valid()
   // refuses; fault when a COMP_PARAM reads all ones, the block has neither direction, or a
   // direction's word size is below 16 bits or the APB is narrower than 32. open() refuses
-  // (fault) until it succeeds.
-  i2s::result<void> start() noexcept;
+  // (fault) until it succeeds. in_use, with nothing touched, while the port is open.
+  [[nodiscard]] i2s::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return build_.fifo_depth != 0; }
   [[nodiscard]] const i2s_build& build() const noexcept { return build_; }
   // Replaces i2s_config::clock_hz (for an attachment whose clock is set after it was built):

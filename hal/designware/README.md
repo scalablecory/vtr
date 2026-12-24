@@ -48,7 +48,8 @@ API: `vtr/designware/i2c.hpp` (`i2c_controller`, `i2c_config`, `bus_recovery`),
 
 ```cpp
 designware::axi_dmac<Bus, Domain> dmac(bus, domain, {.interrupts = true});
-dmac.start();                                          // resets, enables DMAC_EN and INT_EN
+if (!dmac.start())                                     // resets, enables DMAC_EN and INT_EN
+  co_return;
 auto ch = dmac.claim(0, items);                        // 64-byte aligned items the domain maps
 designware::axi_dma_queue<decltype(dmac), Clock> q(std::move(*ch), clock);
 auto c = co_await q.copy(std::move(src), std::move(dst));  // q.poll() on the line or next_due()
@@ -57,7 +58,8 @@ auto c = co_await q.copy(std::move(src), std::move(dst));  // q.poll() on the li
 ```cpp
 designware::i2c_controller<Bus, Clock, Lines> i2c(bus, clock, {.clock_hz = 200'000'000,
                                                                 .max_hz = 400'000}, lines);
-i2c.start();                                           // checks IC_COMP_TYPE, reads the FIFOs
+if (!i2c.start())                                      // checks IC_COMP_TYPE, reads the FIFOs
+  co_return;
 auto sensor = i2c.attach({i2c::address::seven(0x48), 400'000});
 auto c = co_await sensor->transfer(std::move(lease), i2c::message::write_read(1, 2));
 // the event loop calls i2c.poll() on the block's interrupt or at i2c.next_due()
@@ -154,16 +156,18 @@ before the written-back items are read.
 
 ### Errors
 Every operation returns `i2c::result` or `spi::result` (decision 0096 item 4 until 13j's
-E8). `start`: `invalid_argument` for a config `valid()` refuses, `fault` for another
-block or a dropped link. `attach`: `invalid_argument`, `unsupported` (10-bit addresses, a
-rate the counts cannot reach; LSB first, half duplex, words below 4 or past the block, an
-active-high or slow native select), `in_use`, `no_buffer_space`, `fault` before `start`.
-A transfer's completion: I²C `nack_address`, `nack_data`, `arbitration_lost`,
-`clock_stretch_timeout`, `timeout`, `bus_stuck` (outcomes the peer or the bus chooses,
-class 2), `fault` (a dropped link), `canceled`; SPI `unsupported` (a native select past the
-FIFO, refused before the bus moves), `timeout`, `fault` (RXOI or a dropped link),
-`canceled`. Each carries the bytes known to have moved; the block is left disabled and its
-select released.
+E8). `start`: `in_use` while a transfer is queued or running, which goes on undisturbed;
+`invalid_argument` for a config `valid()` refuses, `fault` for another block or a dropped
+link. After the last two the controller is not started, and its bound devices' transfers
+fail at once with `fault` until a `start` succeeds. `attach`: `invalid_argument`,
+`unsupported` (10-bit addresses, a rate the counts cannot reach; LSB first, half duplex,
+words below 4 or past the block, an active-high or slow native select), `in_use`,
+`no_buffer_space`, `fault` before `start`. A transfer's completion: I²C `nack_address`,
+`nack_data`, `arbitration_lost`, `clock_stretch_timeout`, `timeout`, `bus_stuck` (outcomes
+the peer or the bus chooses, class 2), `fault` (a dropped link), `canceled`; SPI
+`unsupported` (a native select past the FIFO, refused before the bus moves), `timeout`,
+`fault` (RXOI or a dropped link), `canceled`. Each carries the bytes known to have moved;
+the block is left disabled and its select released.
 
 I²S (`i2s::result`): `start` is `invalid_argument` (a negative slack), `in_use` (the port is
 open), `fault` (a COMP_PARAM of all ones, a block with neither direction, words under 16
@@ -283,10 +287,10 @@ headers; phase 15 on a Pi 5):
 
 ## Verification
 Per-test detail is in `tests/README.md`.
-- `designware_i2c_test` (20 cases): the I²C contract polled, by interrupt and without
-  lines; the SCL counts; refusals; transfers past the FIFOs; NAKs, stretches, the bus clear.
-- `designware_ssi_test` (19 cases): the SPI contract on native and GPIO selects, polled and
-  by interrupt; the probes and divider; past the FIFO; select timing; word sizes.
+- `designware_i2c_test` (22 cases): the I²C contract polled, by interrupt and without lines;
+  SCL counts; refusals, a second start; past the FIFOs; NAKs, stretches, the bus clear.
+- `designware_ssi_test` (21 cases): the SPI contract on native and GPIO selects, polled and
+  by interrupt; probes, divider, a second start; past the FIFO; select timing; word sizes.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and
   refusals; widths; streams past the FIFO, also polled only at next_due(); gaps reported and
   counted; cancels; stop; the target role; TXFO; a dropped link; the interrupt mask.
