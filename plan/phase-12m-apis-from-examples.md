@@ -265,6 +265,12 @@ Each batch of 12l appends its components' items under its own heading below.
         from each of two threads that both say 0. Check the range (one compare, in
         programs with `cores` above 1 only), and in a debug build remember which thread
         uses which ring. The guide's example checks the range itself.
+  - [ ] Whether a `__float128` is a field depends on the compiler's options (found with the
+        `__int128` fix, 2026-12-24). `std::floating_point<std::remove_cvref_t<T>> ||` in
+        `field_arg` holds for it with `-std=gnu++23`, where `out.real` rounds it, and not
+        with `-std=c++23`, where the call does not compile. Wanted: one answer. `json` has
+        the same (Batch 3); a concept that names `float`, `double` and `long double` may
+        serve both.
 - [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
       where they are named, a page into a string, and how long things took. Target
       example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
@@ -573,6 +579,13 @@ Each batch of 12l appends its components' items under its own heading below.
         (`linalg_test`).
 
 ### Batch 3, the web stack
+
+- [ ] `json`: one answer for each number type, whatever the compiler's options.
+  - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
+        `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
+        fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
+        through: 9007199254740993 is written as 9007199254740992, with g++-14 and
+        clang++-20. `log` has the same (Batch 1).
 
 ### Batch 4, the network stack, lower layers
 

@@ -598,6 +598,10 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
+- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
+  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
+  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
+  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
