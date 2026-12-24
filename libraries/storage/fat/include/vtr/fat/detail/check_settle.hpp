@@ -96,7 +96,9 @@ task<result<void>> checker<V, Job>::settle(found_file at, bool sound) {
 // clusters it had alone are freed by that pass: a power cut leaves either entry, and lost
 // clusters.
 template <class V, check_job Job>
-task<result<void>> checker<V, Job>::give_way(const found_file& at) {
+task<result<void>> checker<V, Job>::give_way(const found_file& at)
+  requires settles
+{
   const layout& geo = v.l_;
   if (extra.how.on_shared == shared_clusters::empty) {
     note(at, 0, 0);

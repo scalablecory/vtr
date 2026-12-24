@@ -89,6 +89,8 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `fat_repair_fuzz` | 2026-12-23 | 120 | 53,253 | 1207 / 5149 | 534 | clean (new target; the repair before it loses a file on its hand-written seeds) |
 | `exfat_fuzz` | 2026-12-23 | 60 | 558,892 | 301 / 642 | 61 | clean |
 | `exfat_repair_fuzz` | 2026-12-23 | 60 | 29,416 | 1251 / 5774 | 733 | clean (its merge left out: the corpus stays the 742 files of the run before) |
+| `fat_fuzz` | 2026-12-24 | 60 | 51,280 | 1495 / 3970 | 227 | clean |
+| `fat_repair_fuzz` | 2026-12-24 | 60 | 7,104 | 1842 / 7998 | 557 | clean (repairs with options too; the replay before it found a copying repair that lost a file, fixed, seed `9a1ded5d...`) |
 | `devicetree_fuzz` | 2026-12-24 | 120 | 188,268 | 419 / 1754 | 273 | clean (Ryzen 9 5950X, 2 in parallel, as the next; `interrupts-extended`, a nexus and clocks added; hand-written seeds kept) |
 | `pci_topology_fuzz` | 2026-12-24 | 120 | 683,887 | 682 / 3192 | 506 | clean (restoring through `restore_subtree`, one level at a time) |
 | `bcm2835_firmware_fuzz` | 2026-12-23 | 60 | 31,015,586 | 77 / 139 | 62 | clean |

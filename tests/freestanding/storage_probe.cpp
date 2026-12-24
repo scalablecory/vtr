@@ -14,7 +14,8 @@ using device = vtr::block::legacy::memory_device<8, 64>;
 template class vtr::fat::volume<device, 4>;
 template class vtr::exfat::volume<device, 16>;
 
-template struct vtr::fat::checker<vtr::fat::volume<device, 4>, false>;
-template struct vtr::fat::checker<vtr::fat::volume<device, 4>, true>;
+template struct vtr::fat::checker<vtr::fat::volume<device, 4>, vtr::fat::check_job::check>;
+template struct vtr::fat::checker<vtr::fat::volume<device, 4>, vtr::fat::check_job::repair>;
+template struct vtr::fat::checker<vtr::fat::volume<device, 4>, vtr::fat::check_job::settle>;
 template struct vtr::exfat::checker<vtr::exfat::volume<device, 16>, false>;
 template struct vtr::exfat::checker<vtr::exfat::volume<device, 16>, true>;

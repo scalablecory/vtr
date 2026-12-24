@@ -263,7 +263,8 @@ struct checker {
   // Marks the file's chain, and repairing makes its size and its chain agree.
   task<result<void>> settle(found_file at, bool sound);
   // With options: copies or empties a file that proves a cluster another entry proves.
-  task<result<void>> give_way(const found_file& at);
+  task<result<void>> give_way(const found_file& at)
+    requires settles;
 
   // What only repair() with options holds.
   struct settling {
