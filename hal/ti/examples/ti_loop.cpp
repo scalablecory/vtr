@@ -8,8 +8,8 @@
 namespace tmp117 = vtr::ti::tmp117;
 
 // guide: loop
-// The program's loop, a millisecond of other work a turn; `work` is that work.
-void read_meanwhile(auto& sensor, auto work) {
+// The program's loop; `work` is what else it does, and takes a millisecond here.
+void read_meanwhile(auto& sensor, const auto& clock, auto work) {
   if (!sensor.probe() ||
       !sensor.configure(
           {.conversion_mode = tmp117::mode::shutdown, .average = tmp117::averaging::x32}) ||
@@ -17,7 +17,8 @@ void read_meanwhile(auto& sensor, auto work) {
     std::puts("the sensor does not start");
     return;
   }
-  for (int turn = 1; turn <= 1000; ++turn) { // a second, twice what the conversion takes
+  const auto give_up = clock.now_us() + 1'000'000; // a second, twice what a conversion takes
+  for (int turn = 1; clock.now_us() < give_up; ++turn) {
     work(turn);
     const auto ready = sensor.data_ready();
     if (ready && !*ready)
@@ -41,14 +42,14 @@ int main() {
   vtr::serial_bus::i2c_device bus(controller, 0x48);
   tmp117::sensor sensor(bus, clock);
 
-  read_meanwhile(sensor, [&](int) { clock.advance(1000); });
-  read_meanwhile(sensor, [&](int turn) {
+  read_meanwhile(sensor, clock, [&](int) { clock.advance(1000); });
+  read_meanwhile(sensor, clock, [&](int turn) {
     clock.advance(1000);
     part.nak = turn == 100; // the wire comes off
   });
   part.nak = false;
   part.never_converts = true;
-  read_meanwhile(sensor, [&](int) { clock.advance(1000); });
+  read_meanwhile(sensor, clock, [&](int) { clock.advance(1000); });
   part.nak = true;
-  read_meanwhile(sensor, [&](int) { clock.advance(1000); });
+  read_meanwhile(sensor, clock, [&](int) { clock.advance(1000); });
 }

@@ -205,6 +205,21 @@ TEST_CASE("tmp117: measure runs one conversion and reads it") {
   CHECK_EQ(h.tcxo.conversions, 1u);
 }
 
+TEST_CASE("tmp117: measure does not take an earlier conversion for its own") {
+  sensors h;
+  h.ocxo.celsius = 20.0;
+  h.clock.advance(5'000'000); // the part converts by itself from power-on; nobody looks
+  REQUIRE(h.s48.probe());     // and does not read the configuration
+  h.ocxo.celsius = 30.0;
+  for (int round = 0; round < 3; ++round) { // one that starts late would stay late
+    const auto v = h.s48.measure();
+    REQUIRE(v);
+    CHECK_EQ(v->raw, (30 + round) * 128);
+    h.clock.advance(1'000'000);
+    h.ocxo.celsius += 1.0;
+  }
+}
+
 TEST_CASE("tmp117: negative temperatures") {
   sensors h;
   REQUIRE(h.s48.probe());
@@ -308,6 +323,9 @@ TEST_CASE("tmp117: bus errors reach the caller, from every operation") {
   REQUIRE(!v);
   CHECK(v.error() == sb::device_error::arbitration);
   h.bus.inject({.transaction = n + 2, .at_byte = 0, .error = sb::bus_error::timeout, .count = 0});
+  const auto started = h.s48.start_one_shot();
+  REQUIRE(!started);
+  CHECK(started.error() == sb::device_error::timeout);
   CHECK(h.s48.measure().error() == sb::device_error::timeout);
   CHECK(h.s48.probe().error() == sb::device_error::timeout);
   CHECK(h.s48.data_ready().error() == sb::device_error::timeout);
@@ -320,8 +338,8 @@ TEST_CASE("tmp117: an error while waiting for the conversion ends the wait") {
   sensors h;
   REQUIRE(h.s48.probe());
   REQUIRE(h.s48.configure({t::mode::shutdown, 0, t::averaging::none, false}));
-  // The start goes through; the first poll fails, for good.
-  h.bus.inject({.transaction = h.bus.transactions() + 1,
+  // The start's two transfers go through; the first poll fails, for good.
+  h.bus.inject({.transaction = h.bus.transactions() + 2,
                 .at_byte = 0,
                 .error = sb::bus_error::nak_address,
                 .count = 0});

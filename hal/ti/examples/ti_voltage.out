@@ -1,5 +1,6 @@
 asked for 0.5000 V, the pin holds 0.5000 V
 asked for 2.5000 V, the pin holds 2.5000 V
 asked for 3.3000 V, the pin holds 3.3000 V
-asked for 5.0000 V, the pin holds 4.0959 V
-asked for -1.0000 V: refused, the pin holds 4.0959 V
+asked for 4.0960 V, the pin holds 4.0959 V
+asked for 5.0000 V: not set, the pin holds 4.0959 V
+asked for -1.0000 V: not set, the pin holds 4.0959 V

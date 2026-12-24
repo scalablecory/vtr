@@ -38,8 +38,7 @@ namespace m1_sim {
 using model_bus = dwc2::testing::sim_dwc2::space::bus_type;
 using host_t = dwc2::host<model_bus, dwc2::testing::host_dma>;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-using sd_host_t =
-    sdhci::host<sdhci::bcm2835_emmc<sdhci::testing::sim_sdhci<>::space::bus_type>>;
+using sd_host_t = sdhci::host<sdhci::bcm2835_emmc<sdhci::testing::sim_sdhci<>::space::bus_type>>;
 using sd_reader_t = web_app::rpi::sd_reader<sd_host_t>;
 // The SD card's group, as the image's platform_counters adds it (rpi.cpp).
 struct sd_counters {

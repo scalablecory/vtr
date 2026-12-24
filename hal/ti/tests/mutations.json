@@ -38,5 +38,7 @@
   "test": "ti_test",
   "filter": "tmp117: probe checks the identity and waits out the EEPROM load",
   "why": "probe waits on EEPROM_Busy, bit 14 of the unlock register"
- }
+ },
+ {"file": "hal/ti/include/vtr/ti/tmp117.hpp", "from": "    if (const auto cleared = data_ready(); !cleared)\n      return std::unexpected(cleared.error());\n", "to": "", "test": "ti_test", "filter": "tmp117: measure does not take an earlier conversion for its own", "why": "a result nobody looked at leaves Data_Ready set, and measure would return it as the new one"},
+ {"file": "hal/ti/include/vtr/ti/tmp117.hpp", "from": "    if (const auto cleared = data_ready(); !cleared)\n      return std::unexpected(cleared.error());\n", "to": "    if (const auto cleared = data_ready(); !cleared)\n      return {};\n", "test": "ti_test", "filter": "tmp117: bus errors reach the caller, from every operation", "why": "a one-shot that could not be started is an error, not a start"}
 ]
