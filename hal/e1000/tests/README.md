@@ -26,7 +26,8 @@ multiple of 128, a tail past the ring, a malformed transmit descriptor). Cases:
   each acknowledged;
 - shutdown with buffers in flight and a waiting receive; a reset that sticks at shutdown
   panics;
-- the PCI probe (BARs, MSI-X table, refusals).
+- the PCI probe (BARs, MSI-X table, refusals; a second probe, taken or refused, of one
+  object).
 
 ## e1000_writeback_fuzz
 

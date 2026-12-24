@@ -42,6 +42,12 @@ while state no test can tell apart is still cheap to remove. Advice; not checked
   status outside the vocabulary). The cited test cases alone, of the matrices and the
   behaviour surveys in `surveys/`, are also checked by `ci.sh deps` (`compliance.py
   cases`), so a renamed test case fails before a merge.
+- A behaviour survey uses `rfc8446.md`'s status words (covered, out of scope, gap) and
+  writes another project's source paths without backticks: docs-check reads a backticked
+  path as one in this tree. A survey's "covered" row is checked against its test when a
+  batch first touches that test. A brief for a survey gives a row cap and the ctest
+  names of the suites already wired, and a row matches a suite's case from that suite's
+  output, never from memory.
 - When a function a row cites is split or renamed, the rows that cite it change in the
   same commit. `compliance.py check` cannot tell a dispatcher from the function holding
   the rule, so this is a review question.

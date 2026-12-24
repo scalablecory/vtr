@@ -112,7 +112,7 @@ public:
 
   // invalid_argument for a block that is not I2C, or no known clk_sys; then the
   // controller's start (designware::i2c_controller::start).
-  i2c::result<void> start() noexcept {
+  [[nodiscard]] i2c::result<void> start() noexcept {
     if (!is_i2c(p_.id()))
       return std::unexpected(i2c::error::invalid_argument);
     return c_.start();

@@ -20,9 +20,15 @@ public:
   // size)` maps MMIO uncached (machine::mmio_mapper). False if BAR0 is absent, not memory,
   // smaller than register_bytes, outside the bridge's windows or refused by the mapper.
   // A device without a usable MSI-X table still probes (vectors() is 0: poll it).
+  // One object may probe function after function: each probe forgets what the last one found,
+  // and after a refused one registers() is null and vectors() 0. A driver that runs keeps the
+  // registers it was given, so it is not disturbed.
   template <pci::config_access C, class Map>
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-  bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
+  [[nodiscard]] bool probe(pci::device<C>& dev, const pci::host_bridge& bridge,
+                           Map&& map) noexcept {
+    regs_ = nullptr;
+    table_ = nullptr;
     const pci::bar b0 = dev.read_bar(0);
     if (!b0.present() || !b0.memory || b0.size < register_bytes)
       return false;

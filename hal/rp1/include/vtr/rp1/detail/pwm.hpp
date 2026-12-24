@@ -12,6 +12,7 @@ pwm::result<void> pwm_block<W, Clock>::start() noexcept {
     return std::unexpected(pwm::error::invalid_argument);
   if (bound_ != 0)
     return std::unexpected(pwm::error::in_use);
+  started_ = false;
   const std::uint32_t hz = p_.clock_hz();
   if (hz == 0 || hz > 1'000'000'000u)
     return std::unexpected(pwm::error::unsupported);

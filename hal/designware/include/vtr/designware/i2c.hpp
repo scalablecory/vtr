@@ -183,6 +183,7 @@ public:
     static result_type fail(io::error why, vtr::lease&& buffer) noexcept {
       return {std::unexpected(why == io::error::no_buffer_space ? i2c::error::no_buffer_space
                               : why == io::error::canceled      ? i2c::error::canceled
+                              : why == io::error::io_failure    ? i2c::error::fault
                                                                 : i2c::error::invalid_argument),
               0, std::move(buffer)};
     }
@@ -238,8 +239,10 @@ public:
   // Checks the block, masks its interrupts and disables it (the first transaction waits for
   // IC_EN to clear): invalid_argument for a config valid() refuses; fault when IC_COMP_TYPE
   // is not DW_apb_i2c's (all ones: the link is down) or IC_COMP_PARAM_1 gives no FIFO
-  // depths. attach() refuses (fault) until it succeeds.
-  i2c::result<void> start() noexcept;
+  // depths. attach() and transfers refuse (fault) until it succeeds. It may be called again:
+  // in_use, with nothing touched, while a transfer is queued or running; otherwise bound
+  // devices stay bound, and work again once it succeeds.
+  [[nodiscard]] i2c::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return tx_depth_ != 0; }
   // The FIFO depths IC_COMP_PARAM_1 gave at start().
   [[nodiscard]] i2c_fifo_depths fifo_depths() const noexcept { return {tx_depth_, rx_depth_}; }

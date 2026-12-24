@@ -529,7 +529,12 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     add_test(NAME kernel_xhci_demo_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_demo>
       --require "vtr::xhci::host<" --forbid "vtr::dwc2::" --forbid "vtr::usb::hub_"
-      --forbid "vtr::usb::msc::")
+      --forbid "vtr::usb::msc::" --forbid "vtr::usb::root_watcher" --forbid "vtr::usb::shared_bus")
+    add_test(NAME kernel_xhci_watch_footprint COMMAND ${Python3_EXECUTABLE}
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_xhci_watch_demo>
+      --require "vtr::usb::root_watcher<" --forbid "vtr::usb::hub_")
+    set_tests_properties(kernel_xhci_watch_footprint PROPERTIES
+      LABELS "footprint;build-target:kernel_xhci_watch_demo")
     add_test(NAME kernel_usb_storage_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:kernel_usb_kbd_demo>
       --require "vtr::usb::hub_" --forbid "vtr::usb::msc::")

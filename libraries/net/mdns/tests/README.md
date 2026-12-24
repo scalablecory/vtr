@@ -12,9 +12,9 @@ and a defended late prober, NSEC answers, goodbyes, re-probe on link return, lat
 assignment, and codec compression and pointer loops.
 
 `tests/mdns_rerun_test.cpp`: `run` called again after a stop and after an exception, and
-the hostnames that are refused. `tests/mdns_reach_test.cpp`: askers from off the subnet
-(another port, a QU question), an address that goes before the stop or comes back, and
-four services at the bound of `message_size`.
+the hostnames that are refused, and a socket that refuses its TTL.
+`tests/mdns_reach_test.cpp`: askers from off the subnet (another port, a QU question), and
+an address that goes before the stop or comes back.
 
 `tests/mdns_sweep_test.cpp`: at each 50 ms of a responder's life, alone and beside a host
 with its name, a stop and a second run, another address, a link's return, or three seconds
@@ -49,6 +49,16 @@ continuations from other hosts, probe answers inside the second and 250 ms apart
 probe definition, answers planned while announcing, the tie-break with long TXT, the
 conflict class and address size, SRV priority and weight, the TXT half-TTL rule and a
 renamed label cut on a UTF-8 boundary.
+
+## mdns_split_test
+
+`tests/mdns_split_test.cpp`, 7 cases, each with an IPv4 responder and a dual-stack one:
+eight services of some 3,500 bytes, heard by a neighbor that does not reassemble. No
+message passes the MTU, each probe holds all the records proposed for the names it asks
+about, and every record of an announcement, an answer (multicast and unicast) and a
+goodbye arrives once. An asker on another port gets one message, with TC when answers are
+missing. The longest TXT that is taken, to the byte, by the MTU and by the buffer; a small
+MTU and small buffers; and one part of a probe or an announcement that is not sent.
 
 ## Compositions and interop
 

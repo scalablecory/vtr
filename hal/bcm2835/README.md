@@ -111,6 +111,10 @@ pool or arena a DMA buffer comes from must live as long as the program** (a pool
 with one still out panics). The control blocks may be reused, and a new driver on the
 channel is refused until the writes have landed (decision 0215 item 4).
 
+`dma_channel::init` may be called again. While a transfer is queued, running or kept for
+its writes it is `in_use` and touches nothing; otherwise the channel begins anew, its
+control blocks mapped once. After any other refusal the channel takes no transfer.
+
 `clock_output` owns its pin for its life and its generator while started; `pwm_block` its
 generator for its life; `pcm_controller` its generator from an open stream's first
 operation to its end. None takes over a generator that already runs. A PCM buffer is

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a second `dma_channel::init` reset the channel under a running transfer, and
+  mapped the control blocks again without ending the first mapping. It is `in_use` during a
+  transfer, and maps them once. Control blocks the engine cannot reach no longer stay
+  mapped. Breaking: `init` is `[[nodiscard]]`.
+  Usage guide unchanged: it names the DMA header, and starts no channel.
 - [USAGE.md](USAGE.md), a guide, with the examples `bcm2835_mast` and `bcm2835_mast_pi` in
   place of `firmware_example`.
 - Breaking: `pm::watchdog_start` returns whether it started the watchdog. A time above
