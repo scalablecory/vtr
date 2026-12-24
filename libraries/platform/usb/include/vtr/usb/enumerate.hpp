@@ -12,7 +12,12 @@
 //
 // Coroutine frames: each call is a task (one frame each, from the frame allocator the
 // composition installs), and control() one more under it; enumeration runs once per
-// device, not per packet.
+// device, not per packet. enumerate() and read_configuration(), as hub.hpp's, hub_path.hpp's
+// and cdc_ecm.hpp's bring-up steps, are `noinline`: a caller that makes one into a variable
+// before it awaits it keeps its frame out of its own under Clang, which may put the frame of a
+// call that it inlines there. A frame that is refused throws vtr::out_of_space: the device may
+// then be left at address 0 or at its new one: its port has to be reset or disabled before
+// another device is enumerated (hub_device::enumerate_port does it for a hub's port).
 #pragma once
 
 #include <cstddef>
@@ -113,8 +118,9 @@ inline constexpr std::uint32_t scratch_bytes = 64;
 // too small), the transfer errors of host.hpp, and io_failure for a descriptor that does
 // not parse.
 template <host_controller H, io::timer_service T>
-task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t address,
-                                 vtr::lease& scratch, device& d, io::cancel_token stop) {
+[[gnu::noinline]] task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd,
+                                                   std::uint8_t address, vtr::lease& scratch,
+                                                   device& d, io::cancel_token stop) {
   if (address == 0 || address > max_address || scratch.capacity() < scratch_bytes)
     co_return std::unexpected(io::error::invalid_argument);
   // Eight bytes at address 0 with an 8-byte control endpoint: every device's first
@@ -162,9 +168,9 @@ task<io::result<void>> enumerate(H& h, T& timers, usb::speed spd, std::uint8_t a
 // if the configuration, in whole control packets, is larger than `buf`'s capacity;
 // io_failure if the header does not parse or the device returned fewer bytes than it said.
 template <host_controller H, io::timer_service T>
-task<io::result<configuration_header>> read_configuration(H& h, T& timers, device& d,
-                                                          std::uint8_t index, vtr::lease& buf,
-                                                          io::cancel_token stop) {
+[[gnu::noinline]] task<io::result<configuration_header>>
+read_configuration(H& h, T& timers, device& d, std::uint8_t index, vtr::lease& buf,
+                   io::cancel_token stop) {
   if (buf.capacity() < control_in_room(d.ep0, configuration_header_size))
     co_return std::unexpected(io::error::invalid_argument);
   buf.clear();

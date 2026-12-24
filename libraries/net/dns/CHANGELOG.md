@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: with more than 32 `attempts` and servers that fail at once, the doubled wait
+  overflowed, and later answers were not read. It stops at the longest duration.
+- New hazard in the README, there before: "A failure is not remembered".
 - A lookup that finds no socket or no buffer, at any step, ends at once with
   `no_resources` (decision 0124 item 3). It waited out every attempt, 6 s by default. A
   send or receive that ends `no_buffer_space` was taken for a server's silence.

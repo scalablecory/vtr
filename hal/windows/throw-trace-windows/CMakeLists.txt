@@ -24,15 +24,42 @@ endforeach()
 vtr_test(NAME throw_trace_windows_test SOURCES tests/throw_trace_windows_test.cpp
   DEPS throw-trace-windows)
 vtr_example(NAME throw_trace_windows_example SOURCES examples/throw_trace_windows_example.cpp
-  DEPS throw-trace-windows RUN)
+  DEPS throw-trace-windows OUTPUT examples/throw_trace_windows_example.out)
+vtr_example(NAME throw_trace_windows_first SOURCES examples/throw_trace_windows_first.cpp
+  DEPS throw-trace-windows OUTPUT examples/throw_trace_windows_first.out)
+if(TARGET throw_trace_windows_first)
+  target_link_libraries(throw_trace_windows_first PRIVATE dbghelp)
+endif()
 vtr_benchmark(NAME throw_trace_windows_bench SOURCES benchmarks/throw_bench.cpp
   DEPS throw-trace-windows core)
 vtr_benchmark(NAME throw_untraced_windows_bench SOURCES benchmarks/throw_bench.cpp DEPS core)
-foreach(t throw_trace_windows_test throw_trace_windows_example throw_trace_windows_bench)
+foreach(t throw_trace_windows_test throw_trace_windows_example throw_trace_windows_first
+    throw_trace_windows_bench)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_windows_capture)
   endif()
 endforeach()
+
+# The footprint gate: the benchmark linked without the capture has none of it. A Windows
+# program has no symbol table, so the names come from its .pdb file; `main` among them shows
+# that they were read, and the program with the capture that the pattern finds it. (The
+# top-level project turns off tests with "footprint" in their name on Windows.)
+if(VTR_BUILD_TESTS AND TARGET throw_untraced_windows_bench)
+  foreach(t throw_trace_windows_bench throw_untraced_windows_bench)
+    target_compile_options(${t} PRIVATE -g)
+    target_link_options(${t} PRIVATE LINKER:/debug)
+  endforeach()
+  add_test(NAME throw_trace_windows_unselected
+    COMMAND llvm-pdbutil-20 dump -publics $<TARGET_PDB_FILE:throw_untraced_windows_bench>)
+  set_tests_properties(throw_trace_windows_unselected PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "`main`" FAIL_REGULAR_EXPRESSION "__wrap_;throw_trace_on"
+    LABELS "build-target:throw_untraced_windows_bench")
+  add_test(NAME throw_trace_windows_selected
+    COMMAND llvm-pdbutil-20 dump -publics $<TARGET_PDB_FILE:throw_trace_windows_bench>)
+  set_tests_properties(throw_trace_windows_selected PROPERTIES TIMEOUT 60
+    PASS_REGULAR_EXPRESSION "__wrap__CxxThrowException"
+    LABELS "build-target:throw_trace_windows_bench")
+endif()
 
 if(VTR_BUILD_TESTS AND TARGET throw_trace_windows_test)
   # Builds that must fail, each with the words it must fail with. All link the program that

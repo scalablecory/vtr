@@ -1,0 +1,333 @@
+// dhcp6_test: the client stopped, or disturbed, at every quarter of a second of its life,
+// against a server that remembers which lease it still holds. After a stop neither the host
+// nor the server has the address, and the client runs again.
+#include <vtr/net/testing/sim_network.hpp>
+
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+#include <vtr/coro/testing/counting_frames.hpp>
+#include <vtr/dhcp6/dhcp6.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/net/testing/stop_sweep.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::sweep_plan;
+using net::testing::sweep_result;
+
+namespace {
+
+using network6 = net::testing::basic_sim_network<net::testing::with_ipv6>;
+using mt = dhcp6::message_type;
+
+io::ipv6_address host_number(std::uint16_t host) {
+  return io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 0, 0, 0, host);
+}
+
+// A server with one lease to give. It answers Solicit, Request, Renew, Rebind, Confirm,
+// Release and Decline, and after a Decline it gives the next address.
+struct one_lease_server {
+  bool away = false;    // it hears and does not answer
+  bool insists = false; // it gives a declined address again
+  std::uint32_t preferred = 60, valid = 120;
+  std::uint16_t next_host = 0x50;
+  std::optional<io::ipv6_address> holds = {}; // given and not given back
+  instant held_until = {};
+  std::size_t solicits = 0, requests = 0, renews = 0, declines = 0;
+
+  // The reply to `in`, or nothing.
+  std::vector<std::byte> answer(std::span<const std::byte> in, const dhcp6::duid& me, instant now) {
+    std::span<const std::byte> client;
+    std::uint32_t iaid = 0;
+    if (in.size() < 4 || !dhcp6::detail::for_each_option(
+                             in.subspan(4), [&](std::uint16_t code, std::span<const std::byte> v) {
+                               if (code == dhcp6::option::client_id)
+                                 client = v;
+                               else if (code == dhcp6::option::ia_na && v.size() >= 12)
+                                 iaid = load_be32(v.data());
+                             }))
+      return {};
+    const mt asked{std::to_integer<std::uint8_t>(in[0])};
+    solicits += asked == mt::solicit;
+    requests += asked == mt::request;
+    renews += asked == mt::renew;
+    if (asked == mt::decline) {
+      ++declines;
+      if (!insists)
+        ++next_host;
+    }
+    if (asked == mt::release || asked == mt::decline)
+      holds.reset();
+    if (away)
+      return {};
+    std::vector<std::byte> out(in.begin(), in.begin() + 4); // the transaction's ID
+    out[0] = static_cast<std::byte>(asked == mt::solicit ? mt::advertise : mt::reply);
+    const auto option = [&out](std::uint16_t code, std::span<const std::byte> v) {
+      const std::size_t at = out.size();
+      out.resize(at + 4 + v.size());
+      store_be16(out.data() + at, code);
+      store_be16(out.data() + at + 2, static_cast<std::uint16_t>(v.size()));
+      std::memcpy(out.data() + at + 4, v.data(), v.size());
+    };
+    option(dhcp6::option::client_id, client);
+    option(dhcp6::option::server_id, me.view());
+    if (asked == mt::solicit || asked == mt::request || asked == mt::renew || asked == mt::rebind) {
+      const io::ipv6_address given = host_number(next_host);
+      std::byte ia[12 + 28]{}; // T1 and T2 of 0: the client's choice
+      store_be32(ia, iaid);
+      store_be16(ia + 12, dhcp6::option::ia_addr);
+      store_be16(ia + 14, 24);
+      std::memcpy(ia + 16, given.bytes.data(), 16);
+      store_be32(ia + 32, preferred);
+      store_be32(ia + 36, valid);
+      option(dhcp6::option::ia_na, ia);
+      if (asked != mt::solicit) {
+        holds = given;
+        held_until = now + seconds(valid);
+      }
+    } else {
+      const std::byte success[2]{};
+      option(dhcp6::option::status_code, success);
+    }
+    return out;
+  }
+};
+
+task<void> serve(net::stack& st, one_lease_server& server, io::cancel_token stop) {
+  // Its first replies fail, as values: its own link-local address is being checked yet.
+  auto socket = *net::legacy::udp6_bind(st, dhcp6::server_port);
+  VTR_ASSERT(st.join_group6(dhcp6::all_servers));
+  const auto me = dhcp6::duid::from_mac(st.mac());
+  fixed_buffer_pool<2048, 8> pool;
+  while (!stop.requested()) {
+    auto got = co_await socket.receive_from(pool.try_acquire(), stop);
+    if (!got.status)
+      co_return;
+    const auto reply = server.answer(got.buffer.bytes(), me, st.now());
+    if (reply.empty())
+      continue;
+    lease out = pool.try_acquire();
+    std::memcpy(out.append(static_cast<std::uint32_t>(reply.size())).data(), reply.data(),
+                reply.size());
+    (void)co_await socket.send_to(std::move(out), got.status->source);
+  }
+}
+
+// The stack's adapter on a link whose router always says "managed" (RFC 4861 4.2).
+struct managed_adapter : net::dhcp6_host_adapter {
+  using dhcp6_host_adapter::dhcp6_host_adapter;
+  [[nodiscard]] bool managed() noexcept { return true; }
+  [[nodiscard]] bool other() noexcept { return false; }
+};
+
+struct swept6_world {
+  explicit swept6_world(one_lease_server script = {}) : server(script) {
+    net.ex.spawn(serve(server_host.net, server, server_stop.token()));
+  }
+  swept6_world(const swept6_world&) = delete;
+  swept6_world& operator=(const swept6_world&) = delete;
+  ~swept6_world() {
+    server_stop.request_cancel();
+    (void)net.run_until([this] { return net.ex.stats().live_tasks == 0; }, seconds(1));
+  }
+  network6& network() { return net; }
+  task<void> run(io::cancel_token stop) {
+    if (++runs == 2)
+      server.away = false;
+    co_await client.run(stop);
+  }
+  void wait(duration span) { net::testing::detail::run_for(net, span); }
+  bool has(const io::ipv6_address& a) const {
+    const auto* slot = client_host.net.find_ipv6_address(a);
+    return slot != nullptr && slot->state != net::v6::address_state::unused;
+  }
+  std::string left() const {
+    for (std::uint16_t number = 0x50; number <= server.next_host; ++number)
+      if (has(host_number(number)))
+        return "the host has the address";
+    return server.holds && net.w.now() < server.held_until ? "the server holds a lease" : "";
+  }
+  std::string works() const {
+    if (client.current() != dhcp6::state::bound || !server.holds)
+      return "it has no lease";
+    const auto* slot = client_host.net.find_ipv6_address(*server.holds);
+    return slot != nullptr && slot->state == net::v6::address_state::preferred
+               ? ""
+               : "the host does not use the address";
+  }
+
+  network6 net{3};
+  network6::host_type& server_host = net.add_host(1);
+  network6::host_type& client_host = net.add_host(2, false);
+  one_lease_server server;
+  io::cancel_source server_stop;
+  fixed_buffer_pool<2048, 8> pool;
+  vtr::testing::counting_frames frames;
+  managed_adapter host{client_host.net};
+  net::legacy::udp6_socket socket{*net::legacy::udp6_bind(client_host.net, dhcp6::client_port)};
+  dhcp6::client<net::legacy::udp6_socket, exec::executor, managed_adapter,
+                vtr::testing::counting_frames>
+      client{socket, net.ex, host, client_host.net.mac(), pool, {.seed = {0x6468, 0x6336}}, frames};
+  unsigned runs = 0;
+};
+
+sweep_plan plan_of(duration length) {
+  return {.length = length,
+          .step = milliseconds(250),
+          .bound = milliseconds(110), // release_linger
+          .settle = seconds(40)};
+}
+
+} // namespace
+
+TEST_CASE("dhcp6: a stop at any moment gives the lease back, and the client runs again") {
+  const auto r = net::testing::sweep_stops([] { return std::make_unique<swept6_world>(); },
+                                           plan_of(seconds(12)));
+  CHECK_EQ(r.failure, std::string());
+}
+
+TEST_CASE("dhcp6: a stop while the lease is renewed, rebound or over leaves nothing") {
+  const auto r = net::testing::sweep_stops(
+      [] {
+        auto world = std::make_unique<swept6_world>(one_lease_server{.preferred = 20, .valid = 40});
+        world->net.w.at(instant{} + seconds(9), [&w = *world] { w.server.away = w.runs == 1; });
+        return world;
+      },
+      plan_of(seconds(60)));
+  CHECK_EQ(r.failure, std::string());
+}
+
+TEST_CASE("dhcp6: a stop while a used address is found and declined leaves nothing") {
+  const auto r = net::testing::sweep_stops(
+      [] {
+        auto world = std::make_unique<swept6_world>();
+        VTR_ASSERT(world->server_host.net.add_ipv6_address(host_number(0x50), 64));
+        return world;
+      },
+      plan_of(seconds(30)));
+  CHECK_EQ(r.failure, std::string());
+}
+
+TEST_CASE("dhcp6: a link that returns, or a client told to start over, at any moment has a "
+          "lease after") {
+  for (const bool over : {false, true}) {
+    const auto r = net::testing::sweep_events(
+        [] {
+          return std::make_unique<swept6_world>(one_lease_server{.preferred = 20, .valid = 40});
+        },
+        plan_of(seconds(40)),
+        [over](swept6_world& world) {
+          if (over)
+            world.client.start_over();
+          else
+            world.client.link_changed(true);
+        });
+    CHECK_EQ(r.failure, std::string());
+  }
+}
+
+TEST_CASE("dhcp6: a client without a buffer for ten seconds from any moment has a lease after") {
+  std::vector<lease> held;
+  const auto r = net::testing::sweep_events(
+      [] { return std::make_unique<swept6_world>(one_lease_server{.preferred = 20, .valid = 40}); },
+      plan_of(seconds(40)),
+      [&](swept6_world& world) {
+        held.clear();
+        for (lease next = world.pool.try_acquire(); !next.empty();
+             next = world.pool.try_acquire()) {
+          held.push_back(std::move(next));
+          VTR_ASSERT(held.size() <= 8);
+        }
+        world.net.w.at(world.net.w.now() + seconds(10), [&held] { held.clear(); });
+      });
+  CHECK_EQ(r.failure, std::string());
+}
+
+namespace {
+task<void> run_and_catch(swept6_world& world, io::cancel_token stop, bool* ended, bool* threw) {
+  *ended = *threw = false;
+  try {
+    co_await world.run(stop);
+  } catch (const out_of_space&) {
+    *threw = true;
+  }
+  *ended = true;
+}
+} // namespace
+
+TEST_CASE("dhcp6: a frame refused, whichever it is, ends the run and leaves no address; the "
+          "client runs again") {
+  bool refused = true;
+  std::size_t nth = 0;
+  for (; refused; ++nth) {
+    REQUIRE(nth < 100);
+    swept6_world world;
+    world.frames.refuse_after = nth;
+    world.frames.refusals = 1;
+    io::cancel_source stop;
+    bool ended = false, threw = false;
+    world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
+    world.wait(seconds(60)); // past a Renew
+    refused = world.frames.refused != 0;
+    CHECK_EQ(threw, refused);
+    CHECK_EQ(ended, refused);
+    if (refused) {
+      CHECK(!world.has(host_number(0x50)));
+      CHECK_EQ(world.frames.in_use(), 0u);
+      world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
+      world.wait(seconds(20));
+      CHECK_EQ(world.works(), std::string());
+    }
+    stop.request_cancel();
+    world.wait(seconds(1));
+    CHECK(ended);
+  }
+  CHECK(nth >= 2); // the states' block; without elision each send's and receive's too
+}
+
+TEST_CASE("dhcp6: a server that gives a used address again and again is asked on the failure "
+          "wait") {
+  swept6_world world(one_lease_server{.insists = true});
+  REQUIRE(world.server_host.net.add_ipv6_address(host_number(0x50), 64));
+  io::cancel_source stop;
+  bool ended = false, threw = false;
+  world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
+  world.wait(seconds(600));
+  CHECK(world.server.declines >= 30u);
+  CHECK(world.server.solicits <= 60u);
+  CHECK(world.server.requests <= 60u);
+  stop.request_cancel();
+  world.wait(seconds(1));
+  CHECK(ended);
+}
+
+TEST_CASE("dhcp6: a year of one-hour lifetimes, a link flap a week and a silent day a month, "
+          "on one address") {
+  swept6_world world(one_lease_server{.preferred = 1800, .valid = 3600});
+  io::cancel_source stop;
+  bool ended = false, threw = false;
+  world.net.ex.spawn(run_and_catch(world, stop.token(), &ended, &threw));
+  world.wait(seconds(20));
+  REQUIRE(world.works().empty());
+  for (int days = 1; days <= 365; ++days) {
+    world.server.away = days % 30 == 0;
+    if (days % 7 == 0)
+      world.client.link_changed(true);
+    world.wait(seconds(24 * 3600));
+  }
+  world.server.away = false;
+  world.wait(seconds(4000)); // the longest wait between two Solicits
+  CHECK_EQ(world.works(), std::string());
+  CHECK_EQ(world.client.stats().expirations, 12u);
+  CHECK(world.server.renews >= 340u * 95); // each quarter of an hour
+  CHECK(world.server.renews <= 366u * 100);
+  CHECK(world.server.solicits <= 12u * 40); // backed off to one an hour
+  stop.request_cancel();
+  world.wait(seconds(1));
+  CHECK(ended);
+}

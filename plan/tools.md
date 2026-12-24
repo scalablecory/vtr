@@ -198,6 +198,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   counts it without saying which. `unit_for` (`tools/mutate/compile.py`) could ask
   `tools/reach.py`'s include graph, which needs no build, and the summary could name
   what to build. (From the Windows PC's tools batch 6, 2026-12-23.)
+- [ ] **A63.** `mutate.py --headers-from REV TEST` builds a test against the headers of
+  another commit, to show that it fails on the old code: done by hand with a copy of the
+  tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
+  self-review, 2026-12-24.)
+- [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
+  a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
+  gates. (From the protocol-list self-review, 2026-12-24.)
 - [ ] **A60.** Rerun the 85 entries of `tools/tests/mutate_mutations.json` that batch 7
   did not run after it moved their oracles (`test_mutate_cli.py`, `test_mutate_proven.py`
   and `test_mutate_contain.py`) off the checkout; one recorded mutant had survived then.
@@ -585,6 +592,12 @@ Done:
   the 12m coro-gheap and core-defects self-review, 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
+- [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
+  (`step` in `tools/gate.py`): today each script has a rule of its own, and a new step can
+  forget it. Input: the count in a script's last line. (From the gate-windows self-review,
+  2026-12-24.)
+- [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
+  tests. A scratch program answered it for C62. (The same self-review.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -1581,11 +1594,9 @@ Done:
 
 ## G. Docs, release and source checks
 
-- [ ] **G60.** `ci.sh release` checks the Windows components too. It names them as
-  unchecked, since six of the eight fail today: names of test files, CHANGELOG entries, a
-  benchmark and a footprint gate. Once 12l's batch 13b has fixed those, `chosen` in
-  `tools/check-release/check_release.py` takes every preset's components in a whole run
-  as it does for `--only`. (C62, 2026-12-24.)
+- [x] **G60.** `ci.sh release` checks the Windows components too: 12l's batch 13b fixed what
+  six of the eight failed, and `chosen` in `tools/check-release/check_release.py` takes
+  every preset's components in a whole run. (C62, 2026-12-24.)
 - [ ] **G61.** `compliance.py check` takes ctest names from a configured linux-gcc alone
   (`tree_names`): a row that names a test of another preset whose name no source spells out
   is reported as missing, and without that build no target name is checked, which a note
@@ -1826,6 +1837,12 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
+  splits the program's arguments, the benchmark prints its usage, and the tool says only
+  "the benchmark did not finish under uProf". It should quote the argument, or refuse the
+  text at once; and show the program's standard error. Names in `rio_bench` cannot be
+  chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
+  2026-12-24.)
 
 Done:
 
@@ -2033,6 +2050,9 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
+  has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
+  2026-12-24.)
 - [ ] **K13.** `screenshots.py --audit DIR`: list a capture's warning and error lines (by
   the event log's colours or prefixes) before it is committed; and refuse for a missing
   aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard
@@ -2213,6 +2233,14 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
+  The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
+  outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF
+  of the 302 linux-clang binaries with `frames.py list` took 52 s in three jobs (120 s of
+  CPU, the Windows PC). It needs a built linux-clang tree, so it would run after that
+  build in the outer tier, over the binaries that were linked again; the tier is
+  `tools/ci/`, the Linux lead's. A component's own `frames.json` stays the tighter bound.
+  (From the dhcp-frames self-review, 2026-12-24.)
 - [ ] **N7.** `frames.py` fixes: `list` diagnoses detected but unclassified coroutine
   DWARF names (GCC's selected simulated observer frames were dropped by name handling,
   while raw DWARF kept four exact names and offsets of byte size 0xa8; an empty filtered

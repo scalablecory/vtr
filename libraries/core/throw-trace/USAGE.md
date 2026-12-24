@@ -259,7 +259,7 @@ thrown in place of another shows its own place; `std::throw_with_nested` keeps b
 
 On Windows and in a program without an operating system `find` is the same, and the names
 come another way:
-[throw-trace-windows](../../../hal/windows/throw-trace-windows/README.md) and the
+[throw-trace-windows](../../../hal/windows/throw-trace-windows/USAGE.md) and the
 [README](README.md) say how. A Linux program linked with `-static` or `-static-libstdc++`
 cannot use it: it does not link, or it stops at its first throw and says so.
 

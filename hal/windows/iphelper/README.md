@@ -18,7 +18,7 @@ when they may have changed. On Linux a host reads the same from `/etc/resolv.con
 - `change_watch`: calls a function when an address, an interface or a route may have
   changed.
 
-API: `vtr/iphelper/network.hpp`. Example: `examples/show_network.cpp`.
+API: `vtr/iphelper/network.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
@@ -51,8 +51,8 @@ throws nothing.
 ## Limits and frames
 
 No coroutines, no frames. A list that grows during eight attempts to read it is an
-`io_failure`. A read took 2 to 7 ms in a probe on a machine with six interfaces, during
-which the calling thread does nothing else.
+`io_failure`. A read takes 1.5 to 2 ms ("Benchmarks"), and took up to 7 in a probe on a
+machine with six interfaces, during which the calling thread does nothing else.
 
 ## Known hazards
 
@@ -60,6 +60,9 @@ which the calling thread does nothing else.
   is waiting.
 - **A read holds up its thread for milliseconds.** On a server's loop, read at start and
   after a change only.
+- **`default_interface` is wrong under some VPNs.** It looks at routes of length 0 alone. A
+  VPN that lays 0.0.0.0/1 and 128.0.0.0/1 over the default route takes the packets, and the
+  answer is still the interface under it.
 
 ## Not supported
 
@@ -82,4 +85,16 @@ The last two are skipped on a machine without a network. Mutations:
 
 ## Benchmarks
 
-None: nothing here runs per request.
+Nothing here runs per request. `iphelper_bench` measures how long each question holds the
+thread that asks, which decides whether a server may ask on its loop: the name servers,
+the default interface, one interface, and a watch made and destroyed. 2026-12-24, AMD Ryzen
+9 5950X (32 hardware threads, not pinned), Windows 11 build 26300, windows-clang, WSL's
+load at most 0.65, Windows' CPU use at most 2%; median of five rounds (range), each the
+result of `--repeat 5`:
+
+| | each call |
+|---|---:|
+| `name_servers` | 2.03 ms (2.01-2.04) |
+| `default_interface` | 40.1 µs (40.1-40.9) |
+| `read_interface` | 1.50 ms (1.49-1.52) |
+| `change_watch`, made and destroyed | 0.56 ms (0.55-0.61) |

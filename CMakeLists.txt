@@ -44,6 +44,7 @@ if(WIN32)
     endforeach()
   endif()
   add_subdirectory(tests/windows)
+  add_subdirectory(tests/consumer)
   return()
 endif()
 

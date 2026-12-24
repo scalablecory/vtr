@@ -1,7 +1,7 @@
 // One 4 KiB block of a 16 MiB file, through block_file and through plain overlapped calls on
 // a completion port of their own, at one and at 32 blocks under way. The blocks come in a
 // scattered order. Unbuffered, the disk is part of the number; cached, it is not.
-#include "../tests/scratch_file.hpp"
+#include "../tests/ioring_scratch_file.hpp"
 
 #include <array>
 #include <utility>

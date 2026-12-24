@@ -23,7 +23,8 @@
 // interrupts that leaves it to the next.
 //
 // Errors, values and the throwing operations are sd::card's. Coroutine frames: one per
-// operation over sd::card's, and while a card is identified three more at most.
+// operation over sd::card's, and while a card is identified three more at most, the first of
+// which is no part of a request's (card.hpp has why, and what a refused frame does).
 //
 // The bodies are in detail/high_speed_impl.hpp.
 #pragma once
@@ -157,7 +158,8 @@ private:
   bool unsettled(const io::cancel_token& stop) const noexcept {
     return (!settled_ || card_.lost_) && card_.ready() && !card_.busy_ && !stop.requested();
   }
-  task<io::result<void>> settle(io::cancel_token stop);
+  // Finds or identifies it. In a frame of its own, as card's find_card.
+  [[gnu::noinline]] task<io::result<void>> settle(io::cancel_token stop);
   // Identifies the card (card::identify) and raises its speed.
   task<io::result<void>> bring_up(io::cancel_token stop);
   // The switch: true at high speed, false where the card stays at default speed.

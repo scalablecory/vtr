@@ -57,7 +57,34 @@ Since a596484f9:
     smallest; code that relied on one-sector clusters must ask for them. A file marked
     read-only refuses writes. `set_time()` holds over a mount.
   - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
-    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
+    not link `fat`.
+  - **A safer create** (`fat-create`): no cut mixes two files' clusters any more, where up
+    to 68 of 5,000 did. A new file's first bytes, `mkdir` and a truncation to 0 cost one
+    more write and flush at their sync; an append costs nothing. A volume object is 104
+    bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
+    system writes to it. The PC goes on with the same questions for `exfat`.
+- **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
+  `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
+  run at each moment and runs the same object again; `sweep_events` lets something happen at
+  each. `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list with it. It found
+  one defect, `dns`'s doubled wait overflowing after 32 rounds of servers that fail at once.
+  The fix is one line, and entry 411 of `examples/hello-web/tests/mutations.json`, which
+  quoted the line, changed with it.
+- **The eight Windows libraries have guides** (12l batch 13b), and what they measured bears on
+  a Windows web host and on QUIC there: keep **one** receive waiting on an `iocp` UDP socket.
+  Windows charges 6,800 cycles a packet with 32 waiting and 2,900 with one, about what
+  `recvfrom` takes (2,700). `rio` receives for 700 however many buffers wait, but answers for
+  only a tenth less. `ci.sh release` checks the Windows components too now, and
+  `consumer_every_library` runs on windows-clang.
+- **`usb` and `sd`: much smaller frames with Clang, and what a refused frame left behind**
+  (`usb-frames`). A stick's `start()` peaks at 2,952 bytes, not 49,200, the hub watcher waits
+  in 1,200, not 14,680; no transfer allocates more, a start and a recovery do. A refused
+  frame no longer leaves a disk or card busy for good, nor ends `hub_watcher::run` or
+  `cdc::supervisor::run`: they count it in `no_memory` and try again. Yours, if you want it
+  shown: that counter in `examples/web-app/rpi_usb.hpp`'s statistics. The Pi images' `.text`
+  grows by 2 to 8 KB (open in 12h). N61 in `plan/tools.md` proposes a check in the outer
+  tier that no coroutine frame of the tree passes 16 KB: `http2::detail::serve_counted`
+  (60 KB) and `http::serve_connection` (45 KB) are in its list, and are yours.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -227,6 +254,33 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside
     `check.py precheck`. (From `dns`.)
+  - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
+    `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/protocols.md`, with the list and `stop_sweep.hpp` (all from `protocol-list`):
+    - A sweep allows no state that the README would call a hazard: a sweep that allows a
+      state says that the state is right. `dhcp`'s passed a lease left at the server.
+    - Its network has a latency longer than its step, so that a stop comes between each
+      message and its answer. On a link without one that window was never tested.
+    - Before a library is held to the list, look up which later RFCs update the ones it
+      implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
+    - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
+    or Clang elides the frame that the test refuses; assert that one was refused.
+  - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
+    gate for each command where a quiet window may come.
+  - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
+    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`; where
+    `frames.py list` still shows it in the caller, also make its task a variable and
+    `co_await std::move(step)`. That step can then be refused a frame on Clang too: test
+    what is left. (From `dhcp-frames` and `usb-frames`.)
+  - `rules/errors.md`, the service loop: it holds for every loop of `run`, the one that
+    cleans up after the watch too. List each `co_await` in a loop that must not end with the
+    `try` that holds it: that found in minutes what searching by scenario missed. And
+    `rules/tests.md`: a coroutine frame is a resource that runs out. (From `usb-frames`.)
+  - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
+    sends an interim one, marked so. (From `fat-create`.)
+  - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
+    leaves out. (From `gate-windows`.)
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
     tool drops it; that joined words in CMake lines more than once.
   - The `measure` skill: before a comparison is reported, say what each side does to the

@@ -35,6 +35,11 @@
 // Each read takes a buffer from the hub's pool, and the status-change read keeps its own for
 // as long as nothing changes (on a controller that does not report NAKs, xHCI). The pool
 // needs that one and one more; with it empty, run() waits and tries again.
+//
+// A look at a port or at the hub, the first read's search for the endpoint and a halt's clear
+// take a coroutine frame each, for as long as they last, and not a part of run()'s. With no
+// memory for one, run() waits `hub_poll_period` and does the pass again (`no_memory`): a
+// sink is told again what it could not be told.
 #pragma once
 
 #include <concepts>
@@ -105,7 +110,8 @@ constexpr time::duration interrupt_period(speed at, std::uint8_t interval) noexc
 // What hears of a hub's devices. connected(port, stop): a device is on `port`, not yet
 // reset; true if it is taken (enumerated and driven), false to leave it. disconnected(port):
 // a device it took is gone; when the task ends nothing of it is in use (its transfers have
-// completed). Neither throws.
+// completed). Neither throws anything but vtr::out_of_space, for a coroutine frame that is
+// refused: it is called again.
 template <class S>
 concept hub_sink = requires(S& s, std::uint8_t port, io::cancel_token stop) {
   { s.connected(port, stop) } -> std::same_as<task<bool>>;
@@ -124,6 +130,7 @@ struct hub_watch_stats {
   std::uint64_t halts = 0;         // halted status-change endpoints cleared
   std::uint64_t read_errors = 0;   // status-change reads that failed (a STALL too)
   std::uint64_t port_errors = 0;   // ports whose requests failed (then tried again)
+  std::uint64_t no_memory = 0;     // passes a refused frame ended (then done again)
 };
 
 // Hub: a hub_device. The hub and the sink outlive the watcher.
@@ -136,7 +143,9 @@ public:
 
   // Watches the hub (started: closed otherwise) until `stop` (canceled: the devices stay,
   // and the sink is not told) or until the hub is lost (not_connected or closed: the sink
-  // is told that every device it took is gone). One run at a time.
+  // is told that every device it took is gone; one it has no memory to be told of again each
+  // hub_poll_period until `stop`, and taken() then has those it was not told of). One run at a
+  // time.
   task<io::error> run(io::cancel_token stop);
 
   [[nodiscard]] const hub_watch_stats& stats() const noexcept { return stats_; }
@@ -160,10 +169,11 @@ private:
   io::result<void> read_failed(io::error e) noexcept;
   task<io::result<void>> handle_pending(io::cancel_token stop);
 
-  // Each returns whatever failed.
-  task<io::result<void>> look(std::uint8_t port, io::cancel_token stop);
-  task<io::result<void>> look_at_hub(io::cancel_token stop);
-  task<void> lose(std::uint8_t port);
+  // Each returns whatever failed. `noinline` keeps Clang from putting the frame of one that is
+  // made into a variable in its caller's (a call that is inlined it may put there).
+  [[gnu::noinline]] task<io::result<void>> look(std::uint8_t port, io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> look_at_hub(io::cancel_token stop);
+  [[gnu::noinline]] task<void> lose(std::uint8_t port);
 
   Hub* hub_;
   Sink* sink_;

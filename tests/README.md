@@ -26,7 +26,8 @@ the test that proves it.
   configured, built and run (`consumer_include`, `consumer_subdirectories`,
   `consumer_package`), and programs with a page source of their own
   (`consumer_own_pages`). `consumer_every_library` configures a project that requires all
-  that a hosted build has, and fails on a target that is no library. Mutations:
+  that a hosted build has, and fails on a target that is no library; the `windows-clang`
+  preset runs it too, for what the registry lists for Windows. Mutations:
   `consumer/mutations.json`. `include/CMakeLists.txt` is the text shown in
   `libraries/USAGE.md`.
 - `hello-minimal/`: `minimal.cpp` (`hello_minimal`), hello-web's plain routes with no host

@@ -16,6 +16,13 @@ the hostnames that are refused. `tests/mdns_reach_test.cpp`: askers from off the
 (another port, a QU question), an address that goes before the stop or comes back, and
 four services at the bound of `message_size`.
 
+`tests/mdns_sweep_test.cpp`: at each 50 ms of a responder's life, alone and beside a host
+with its name, a stop and a second run, another address, a link's return, or three seconds
+without a buffer. A model of a neighbor's cache says what others believe after it. Also each
+frame refused, 1,000 queries a second (one answer a second), and a rival for every name (a
+name a second at most). Left out: a year of simulated time. The responder looks at its
+addresses each second, 31 million steps, and has no other timer that comes again.
+
 `mdns_frames` (ctest) holds the coroutine frames to `tests/frames.json`.
 
 ## mdns6_test

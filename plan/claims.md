@@ -54,14 +54,15 @@ Claude's reading, the protocol both leads follow:
   `__int128` cut to 64 bits under gnu++23, also in the integer fields of `json`, `log` and
   `nmea` (one condition and a test each). Tests of `libraries/time/stability`, which sums
   that way, and of `tests/consumer/`.
-- **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
-  `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
-  of stops as a testing header.
-- **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
-  `libraries/storage/sd`: their headers, source and tests.
-- **PC lead, `fat-create`** (2026-12-24): headers, source and tests of `libraries/storage/fat`
-  and `exfat`: a new file's first cluster torn into another file's, and the same in exFAT.
-- **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
+- **PC lead, `dns-failures`** (2026-12-24): `libraries/net/dns`: failures remembered and
+  queries limited (RFC 9520), with its rows in `research/protocols/`; `dhcp` and `dhcp6`: a
+  stop between a Request and its answer gives the lease back.
+- **PC lead, `usb-frames-3`** (2026-12-24): `libraries/platform/usb`, `hal/lan95xx`: run
+  loops that a refused coroutine frame ends, and the last large frames.
+- **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
+  `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
+- **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default
+  interface is the wrong one under a VPN that lays two half routes over the default one.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With

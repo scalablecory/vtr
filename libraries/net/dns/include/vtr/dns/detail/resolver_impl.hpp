@@ -171,7 +171,7 @@ resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std
       }
       any_failure |= r.kind == outcome::failure;
     }
-    wait = time::duration{wait.ns * 2};
+    wait = wait * 2; // saturates: rounds that fail at once can be many
   }
   out.code = stop.requested() ? status::canceled
              : any_failure    ? status::server_failure

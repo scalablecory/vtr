@@ -1416,6 +1416,137 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
+- [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
+      sent as text, a time limit in one object, and names instead of addresses. Most of it
+      belongs to `async-io` and `executor`, and `uring` gains the same.
+      Target example: examples/iocp_target.cpp (new): the order desk with its time limit
+      and its end at Ctrl+C, and no class or loop that is there for the library.
+      - `std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),`
+        breaks 1: wanted `co_await to.write("coming", stop);`.
+      - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `iocp::loop loop;`.
+      - `loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));` breaks 1: the policy
+        is a class with five functions, two members beside it, and a `try` around
+        `spawn`. Wanted `loop.spawn(io::accept_each(door, loop, serve));`.
+      - `io::linked_cancel_source stop(closing.token()); // when the desk closes, or`
+        breaks 1: wanted
+        `io::time_limit stop(loop, vtr::time::milliseconds(200), closing.token());`.
+      - `const std::jthread other([&] {` breaks 4: wanted
+        `co_await iocp::run_elsewhere(port, cook);`.
+      - `std::signal(SIGINT, &on_signal);` breaks 4: wanted `co_await iocp::ctrl_c(port);`.
+      - "It does no name resolution" breaks 4: wanted
+        `co_await iocp::connect(port, "example.com", 443);`.
+      - No option of `udp_options` for the receive buffer's size breaks 4: `rio`'s example
+        `rio_bursts.cpp` calls Winsock's `setsockopt` itself. Wanted
+        `iocp::udp_socket::bind(port, at, {.receive_buffer = 4 << 20});`, and the same in
+        `uring` if it lacks it.
+      - "A link-local IPv6 address (`fe80::`) is out of reach" breaks 4:
+        `io::ipv6_endpoint` has no scope number, and both `iocp` (`src/port.cpp`) and
+        `uring` (`src/net.cpp`) give the system 0. From reading, not run. Right for the
+        native stack, which has one interface; a PC has several.
+      - "A port belongs to one thread" breaks 3: wanted a listener that shares its
+        connections out among the ports of several threads.
+      - Holds 2: a failure throws a kind that says what happened, and a cancel is a value.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rio` ([guide](../hal/windows/rio/USAGE.md)): a batch is one call, and the engine of
+      a UDP server takes no numbers.
+      Target example: examples/rio_target.cpp (new): the game server, its news to all
+      players in one `co_await`, and receives that grow with the bursts.
+      - `loop.spawn(tell(p.at, news));` breaks 1: wanted
+        `co_await socket.send_batch(packets);`, without a coroutine for each packet.
+        `io::datagram_socket` would gain it, for `sendmmsg` or io_uring on Linux too.
+      - `rio::engine engine(port, {.buffer_size = 0, .close_wait = vtr::time::seconds(1)});`
+        breaks 1: both numbers are for TCP. Wanted `rio::engine engine(port);`.
+      - "A datagram without a posted receive is lost, and nobody counts it" breaks 3:
+        wanted receives that grow when `dry` does, up to a limit.
+      - "Receiving several datagrams coalesced into one buffer" breaks 3: wanted a
+        measurement on a network card.
+      - Holds 2: a failure throws a kind that says what happened, and what is expected is
+        a value.
+      - Holds 4: the UDP socket of `iocp` and the simulated one take the same calls.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `iphelper` ([guide](../hal/windows/iphelper/USAGE.md)): a watch that takes a
+      doorbell, and a test in which the network changes.
+      Target example: examples/iphelper_target.cpp (new): a responder that follows the
+      machine from one network to the next, name servers included.
+      - `const std::uint32_t index = iphelper::default_interface();` breaks 3: a defect.
+        It looks at routes of length 0 alone, so under a VPN that lays 0.0.0.0/1 and
+        128.0.0.0/1 over the default route it names the interface that the packets do not
+        use. Shown with a made-up table: `select_default` gives 7 for the routes
+        `0.0.0.0/0` by 7 and the two halves by 42. Wanted the longest route to a given
+        address, or `GetBestInterfaceEx`; claimed as `iphelper-defects`.
+      - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
+        breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
+        `ring()`, so that `iphelper` does not depend on `iocp`.
+      - `char text[32] = {};` breaks 1: wanted `io::text(address).c_str()`. In `async-io`.
+      - "Word of a change of the name servers alone" breaks 4: wanted a call for that, too.
+      - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
+        virtual machine whose network it may change.
+      - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
+- [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
+      and let grow, opened by its path.
+      Target example: examples/ioring_target.cpp (new): the page checker, on a file that
+      the ring made.
+      - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
+        breaks 1: wanted `ioring::block_file::open(ring, path, {.block_size = page_size});`,
+        with a `std::filesystem::path` or its `wchar_t` text.
+      - `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
+        breaks 2: a missing file, one that another program holds, a directory and a refused
+        permission are all `io_failure`, since `iocp::from_win32` knows none of the four.
+        Wanted `io::error::not_found` for the first and a code for each of the others.
+      - "Creating, growing and naming files" breaks 4: wanted
+        `ioring::block_file::create(ring, path, {.blocks = 256});`.
+      - "It is a block device over an existing file" breaks 3: a log or a text has no
+        blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
+        `random_access_file` has it.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): a generator that
+      cannot be used before it has its secret.
+      Target example: examples/bcrypt_target.cpp (new): the vouchers, with no key of zeros
+      and no `if`.
+      - `vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded`
+        breaks 2: wanted `auto codes = vtr::random::generator::from(windows);`, which throws
+        when Windows refuses. In `random`, so for every source.
+      - Holds 1: one type without options, and one line to link.
+      - Holds 3: a test takes another source in its place.
+      - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `allocators-windows` ([guide](../hal/windows/allocators-windows/USAGE.md)): a region
+      that gives itself back, and large pages.
+      Target example: examples/virtual_target.cpp (new): the megabyte, given back at the
+      end of its scope.
+      - `windows.deallocate(*got, 1 << 21);` breaks 1: wanted
+        `const vtr::alloc::region memory(1 << 20, 1 << 21);`. In `allocators`, over any
+        provider.
+      - "Huge pages and giving pages back inside a live run" breaks 4: wanted large pages,
+        where the account may have them.
+      - Holds 2: a refusal is a value that says why.
+      - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the console
+      in one line, and the last lines after a crash.
+      Target example: examples/stderr_log_target.cpp (new): the four lines, with a set-up of
+      one.
+      - `time::clock_ref(clock), log::sinks<console>(console(std::move(out), options)));`
+        breaks 1: wanted `log::logger lg(clock, log::windows_console::sink());`.
+      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a handler
+        for crashes that writes them.
+      - Holds 2: lost lines are counted, and the log says how many.
+      - Holds 3: the handle, the buffer's size and the way to write are options, and a
+        program without them takes none.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `throw-trace-windows` ([guide](../hal/windows/throw-trace-windows/USAGE.md)): a trace
+      printed by one call.
+      Target example: examples/throw_trace_windows_target.cpp (new): the bakery, without a
+      function that prints.
+      - `alignas(::SYMBOL_INFO) char room[sizeof(::SYMBOL_INFO) + 256] = {};` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - "The C++ runtime as a DLL (`/MD`)" breaks 3: that is Visual Studio's setting for a
+        new program. Wanted a capture for it, or a reason in the message why there is none.
+      - Holds 2: a build that cannot have it is refused, with the reason.
+      - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 14, CPUs and SoCs
 
 ### Batch 15, device drivers

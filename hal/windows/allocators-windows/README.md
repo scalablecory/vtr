@@ -8,7 +8,7 @@ Names: target `vtr::allocators-windows`, include `<vtr/allocators_windows/...>`,
 `vtr::alloc::virtual_provider` (`vtr/allocators_windows/virtual_provider.hpp`): the
 Windows memory provider, private committed memory with any power-of-two alignment, passing
 the provider contract of `allocators`. It is the counterpart of `allocators-hosted`'s
-`mmap_provider`. Example: `examples/virtual_example.cpp`.
+`mmap_provider`. [USAGE.md](USAGE.md) shows it in use.
 
 It is also every Windows program's system page source (decision 0113 item 5): the two
 functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
