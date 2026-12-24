@@ -221,8 +221,8 @@ vtr::task<void> hour(card_type& card, std::string line) {
     std::printf("%s lost, %s\n", line.c_str(),
                 e.error() == fat::error::not_fat ? "the card has no FAT file system"
                                                  : "the card fails, or is full");
-  } catch (const std::bad_expected_access<vtr::partition::error>&) {
-    std::printf("%s lost, the card's partition table cannot be read\n", line.c_str());
+  } catch (const std::bad_expected_access<vtr::partition::error>& e) {
+    std::printf("%s lost, %s\n", line.c_str(), vtr::partition::describe(e.error()));
   } catch (const std::exception& e) { // no memory
     std::printf("%s lost: %s\n", line.c_str(), e.what());
   }
