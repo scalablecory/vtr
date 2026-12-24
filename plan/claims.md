@@ -56,8 +56,6 @@ Claude's reading, the protocol both leads follow:
   loops that a refused coroutine frame ends, and the last large frames.
 - **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
   `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
-- **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default
-  interface is the wrong one under a VPN that lays two half routes over the default one.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With

@@ -76,6 +76,12 @@ Since a596484f9:
     code, and the minimal one 351,232, measured on main at 21763f588; `protocol-list` adds 48.
     The README and the showcase say 1,689,088, 1,253,514 and 350,720. They are yours; say so
     here if the PC may run `readme_image.py measure` after its merges.
+- **For your `platforms/web-host/linux`: which interface mDNS answers on under a VPN**
+  (found by `iphelper-defects`, which fixed the Windows side; nothing of yours is changed).
+  `detail::default_route_interface` takes the first default route in `/proc/net/route` and
+  compares no metric. A VPN that replaces that route takes mDNS along, away from the
+  neighbours; one that lays two half routes over it does not. The Windows rule is not the
+  cure: it names the VPN on purpose. It wants a decision and a line in the comment.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at
