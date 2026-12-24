@@ -11,7 +11,9 @@ vtr_example(NAME serial_bus_clock SOURCES examples/serial_bus_clock.cpp DEPS ser
   OUTPUT examples/serial_bus_clock.out)
 vtr_example(NAME serial_bus_scan SOURCES examples/serial_bus_scan.cpp DEPS serial-bus
   OUTPUT examples/serial_bus_scan.out FOOTPRINT serial-bus)
-vtr_example(NAME serial_bus_flash SOURCES examples/serial_bus_flash.cpp DEPS serial-bus
-  OUTPUT examples/serial_bus_flash.out)
+vtr_example(NAME serial_bus_oven SOURCES examples/serial_bus_oven.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_oven.out)
+vtr_example(NAME serial_bus_eeprom SOURCES examples/serial_bus_eeprom.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_eeprom.out)
 vtr_example(NAME serial_bus_pins SOURCES examples/serial_bus_pins.cpp DEPS serial-bus
   OUTPUT examples/serial_bus_pins.out)

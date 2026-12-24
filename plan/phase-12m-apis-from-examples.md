@@ -525,6 +525,40 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 10, platform, the buses
 
+- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
+      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
+      loop for its wait.
+      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
+        `chip.read_registers(0x00, r)`.
+      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
+        `return done;`.
+      - `return "the bus failed";` breaks 2: wanted `describe(wrote.error())`, the shared
+        item above.
+      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
+        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
+        transfers too.
+      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
+        `bus_.write(address_bytes, data)`, one transaction from two spans.
+      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
+        `sb::retry_for(delay_, 10ms, transaction)`.
+      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
+        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
+        concept does not say that one may.
+      - `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
+        breaks 4: wanted `bus.recover()` in the concept.
+      - `if (!chip.transfer({}, in)) {` breaks 4: wanted `chip.exchange(out, in)`, full
+        duplex.
+      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
+        on `gpio` pins.
+      - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 5: the simulated bus calls a chip as a wire would, faults included.
+  - [ ] Check: `rp2350`'s `give_up` (`hal/rp2350/include/vtr/rp2350/i2c.hpp`) returns
+        `timeout` after an abort that finished, without looking at the lines, where the
+        file's first comment says that after a timeout the bus is checked and recovered.
+        Seen by reading, not shown to do harm.
+
 ### Batches 11 and 12, audio, signals and pictures
 
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a

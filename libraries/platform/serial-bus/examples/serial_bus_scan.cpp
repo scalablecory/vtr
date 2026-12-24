@@ -1,4 +1,5 @@
 // Lists the addresses of an I2C bus at which a chip answers.
+#include <array>
 #include <cstdio>
 #include <vtr/serial_bus/serial_bus.hpp>
 #include <vtr/serial_bus/sim.hpp>
@@ -6,17 +7,20 @@
 namespace sb = vtr::serial_bus;
 
 // guide: scan
-// Calls each address and sends nothing. A chip that is there acknowledges its address.
+// Reads one byte at each address. A chip that is there acknowledges the address first.
 void scan(sb::i2c_controller auto& bus) {
   int found = 0;
   for (std::uint8_t address = 0x08; address <= 0x77; ++address) {
-    const auto answer = sb::i2c_device(bus, address).write({});
+    std::array<std::uint8_t, 1> byte{};
+    const auto answer = sb::i2c_device(bus, address).read(byte);
     if (answer) {
       std::printf("0x%02x answers\n", address);
       ++found;
-    } else if (answer.error() != sb::bus_error::nak_address) {
-      std::puts("the bus itself fails: look for a shorted line or a missing pull-up");
+    } else if (answer.error() == sb::bus_error::arbitration) {
+      std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");
       return;
+    } else if (answer.error() != sb::bus_error::nak_address) {
+      std::printf("0x%02x: the controller gave up\n", address);
     }
   }
   std::printf("%d found\n", found);

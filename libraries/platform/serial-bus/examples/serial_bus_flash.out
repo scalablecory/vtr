@@ -1,7 +1,0 @@
-healthy:             erased, after 45 ms
-worn out:            still busy, after 401 ms
-not there:           no W25Q there, after 0 ms
-transfer 0 fails:    the bus failed, after 0 ms
-transfer 1 fails:    the bus failed, after 0 ms
-transfer 2 fails:    the bus failed, after 0 ms
-transfer 3 fails:    the bus failed, after 0 ms

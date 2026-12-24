@@ -4,9 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- `USAGE.md`, the usage guide, on four examples that replace the one that only called the
-  API: a clock chip read, a bus scanned, a flash chip's driver with its faults, and an SPI
-  controller made of four pins. The README has the common sections.
+- `USAGE.md`, the usage guide, on five examples that replace the one that only called the
+  API: a clock chip read, a bus scanned, an EEPROM's driver with its faults, an oven's
+  thermocouple, and an SPI controller made of four pins. The README has the common
+  sections.
 
 ## 0.1.0
 
