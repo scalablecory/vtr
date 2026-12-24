@@ -170,6 +170,35 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       percentiles, the image's size, and memory at idle and under load. They go in
       `showcases/hello-web.md` with the machine and load, and are taken again after the
       items below land, so each item's gain is shown on the showcase.
+- From phase 11, quic: transport, streams, recovery, congestion control, migration:
+  - [ ] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
+        (`quic_adapter_test`); fuzz target `quic_packet_fuzz`; benchmark; matrix
+        `rfc9000.md`; a handshake deadline and Retry under slot pressure (P11Q-2, P11Q-32,
+        P11Q-33 fixed). partial: the benchmark has no recorded numbers yet.
+- From phase 12g, (g)'s retake of the event log and the error pages:
+  - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
+    10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
+    So the host's load was not what made them long. Find where a request's time goes
+    inside the guest before the next retake: the display sink's paint passes and the
+    console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
+    reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
+    timestamps and a run without the display and without screendumps.
+- From phase 12g, the event-log GIF's retake, under (e), the owner's demo item:
+  - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
+        a chronyd on the host), not `--live-ntp`: time.local did not resolve on
+        this machine (getaddrinfo: no such name; avahi had no record). Retake with
+        `--live-ntp` once time.local resolves.
+    - [x] The fixture set retaken without warnings: the lab answers time.local at
+          a second tap address (192.168.100.3, the same chronyd;
+          `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
+          "W dns time.local: server failure" lines; the GIF's leading
+          firmware-logo screendumps are left out (`firmware_frames`, the grid's
+          palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
+          frame first; then taken under the measurement lock in the lead's quiet
+          window, the 1-minute load 0.67 at the start and 4.53 at the end (the
+          capture's own load). 7 entries killed in
+          `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
+          showcase's caption names both names. The live retake stays open above.
 
 ## Memory: pools, arenas and frames
 
@@ -1124,6 +1153,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       `config::release_limit` shortens it.
     - [ ] `dhcp`'s RELEASE is sent once and lost with its packet, or when the server's
       hardware address takes longer than `release_linger` to learn.
+- From phase 11, Request bodies over HTTP/3 stream to the pulled kinds:
+  - [ ] `http3::server`'s `Frames` supplies only the handler tasks' frames; the
+        quic driver's and `serve`'s still come from the default pool.
+- From phase 11, /metrics counts HTTP/3's answers (decision 0116 amendment A6):
+  - [ ] HTTP/3's datagram buffers and request streams are not in the boot report's
+        worst case: no limit of the report bounds them.
 
 ## Code size
 
@@ -1242,6 +1277,25 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   - [ ] Selected Linux M1 diagnostic byte cost remains open: GCC text +3904,
     rodata +192, bss +32 bytes; Clang text +1936, rodata +272, data +208,
     bss +48 bytes. Existing footprint budgets were not raised.
+- From phase 11, Request bodies over HTTP/3 stream to the pulled kinds:
+  - [ ] hello_web's .rodata grows about 4.6 KB with the pulled bodies on both
+        presets, which the symbol diff does not attribute (likely the image's name
+        table). Suggested: `llvm-readelf-20 -S` on the base and head ELFs, the
+        input `.rodata.*` sections in an lld `-Map`, and `llvm-strings-20` diffed
+        for new panic or assert texts.
+- From phase 11b, Multishot accept (IORING_ACCEPT_MULTISHOT):
+  - [ ] Every uring program pays for the deferred-close wake: on linux-gcc
+        hello_minimal `ring::ring` +50 bytes (the `freed_` source), `ring::reap` +86
+        (the F_MORE check), `ring::close_now` +40.
+- From phase 11b, Admission is a policy:
+  - [ ] linux-gcc grows: hello_minimal .text +992, hello_web_events +1280 (both with
+        the multishot listener the host now uses); the loop alone was +384 and +448,
+        GCC at -Og keeping the admission lease's move and reset out of line on the
+        admitted path (`accept_loop`'s resume 2635 bytes against `serve_with`'s 2327).
+        Suggested fix: split the replying policy into `bool admit(...)` and `lease
+        reply()`, called only after a refusal, so the admitted path touches no lease
+        (about 30 lines: the concept, the loop, http's `serve_policy`, web-host's
+        `plain_policy`); diff linux-gcc and kvm-x86_64, which is -80 today.
 
 ## The I/O path
 
@@ -1388,6 +1442,16 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     burst is 12k's item 4, driver part, with no new interface; header and payload in
     separate buffers is the larger design left here, decided by a measurement of
     hello-web's large answers.
+- From phase 11, The QUIC interop runner (decision 0221):
+  - [ ] Dropped by name, over a minute here against both peers: handshakeloss (quic-go
+        33.4 to 73.4 s, ngtcp2 59.5 to 69.1 s) and handshakecorruption (quic-go 46.9 to
+        86.1 s, ngtcp2 121.4 s and more). Claude's reading: they come back when a run
+        of each stays under the minute.
+- From phase 11b, Multishot accept (IORING_ACCEPT_MULTISHOT):
+  - [ ] No benchmark numbers for `multishot_listener` itself (the 20% per connection in
+        the uring README is the earlier probe's). Suggested: a `uring_bench` case of N
+        connect/accept/close rounds, plain `tcp_listener` against `multishot_listener`,
+        in a measurement window.
 
 ## HTTP and routing
 
@@ -1587,6 +1651,10 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         at a CR or a version, and takes no span from there (5.0 million runs over 32,767
         short heads, every two cuts near the end and one byte at a time, before and after
         the fix). Instructions on the pointer path are unchanged (`insn.py`, Clang 20).
+- From phase 11, Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept):
+  - [ ] QPACK images, with HTTP/3.
+- From phase 11, HTTP/3 with QPACK:
+  - [ ] QPACK images with HTTP/3 (the prepared-header item above).
 
 ## Benchmarks carried from 13k
 

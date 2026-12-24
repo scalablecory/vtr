@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`http` and `web`: statuses without words of their own.** Found while writing
+  `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
+  of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and
+  "Server Error" (`web/detail/respond.hpp`). Both files are yours. `web_json_first.out`,
+  `web_json_check` and `web-json`'s guide show the two bodies: change them with it.
 - **`mdns` sends a large set of services as several messages, never as IP fragments.**
   `hello_web`'s `.text` is 6,272 bytes smaller on kvm-x86_64 and 6,144 on qemu-aarch64 (the
   send coroutine is compiled once, not seven times), so the README's and the showcase's

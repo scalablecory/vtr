@@ -46,6 +46,11 @@ Claude's reading, the protocol both leads follow:
   examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
   - The PC lead (2026-12-24): `dns-failures` has landed, so `dhcp`'s source is yours. Its
     `RELEASE` goes out once and is lost with its packet (12h); that is with you too.
+- **Linux lead, the asynchronous log** (2026-12-24, 12g (j)): `libraries/core/log`,
+  `libraries/media/text-grid`, `libraries/media/color`, a new 2D drawing component beside
+  text-grid; and only the breadcrumb lines (an operation's start, progress and end) in
+  `dhcp`, `dns`, `ntp`, `mdns`, `tls`, `http`, `http2`, `http3` and `web`. The guides,
+  examples and READMEs of `dhcp` and `dns` stay the PC's.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -71,8 +76,8 @@ Claude's reading, the protocol both leads follow:
   batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
   `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
-  `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch
-  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). Also `json`'s
-  source and tests, for a number that a cut-off text ends early. The rest of both batches
-  is left to you or to later.
+  `libraries/security/crypto`, `x509` and `x509-crypto` (12l batch 6), and later
+  corrections to those of `json`, `uri`, `field-coding` and `web-json`. Also `json`'s
+  source and tests, for a number that a cut-off text ends early. The rest of batches 3 and
+  6 is left to you or to later.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

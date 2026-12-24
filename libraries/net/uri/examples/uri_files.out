@@ -1,0 +1,10 @@
+/ -> /srv/www/index.html
+/news/ -> /srv/www/news/index.html
+/img/logo%2Dsmall.png?v=3 -> /srv/www/img/logo-small.png
+/../etc/passwd -> 404
+/%2e%2e/%2e%2e/etc/passwd -> 404
+/img%2F..%2F..%2Fetc%2Fpasswd -> 404
+/index.html%00.png -> 404
+/.git/config -> 404
+// -> 404
+http://www.example -> /srv/www/index.html

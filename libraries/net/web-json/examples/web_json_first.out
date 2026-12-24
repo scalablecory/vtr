@@ -1,0 +1,27 @@
+GET /rooms
+  200 [{"id":0,"name":"kitchen","wanted":21,"measured":19.5}]
+POST /rooms {"name": "bath", "wanted": 23}
+  201 {"id":1,"name":"bath","wanted":23}
+PUT /rooms/0 {"name": "kitchen", "wanted": 18.5}
+  200 {"id":0,"name":"kitchen","wanted":18.5,"measured":19.5}
+GET /rooms
+  200 [{"id":0,"name":"kitchen","wanted":18.5,"measured":19.5},{"id":1,"name":"bath","wanted":23}]
+GET /rooms/7
+  404 Not Found
+
+PUT /rooms/0 {"name": "kitchen", "wanted": "18.5"}
+  400 {"title":"Bad Request","status":400,"detail":"value of the wrong type","pointer":"/wanted"}
+PUT /rooms/0 {"name": "kitchen", "wanted": 18.5, "measured": 99}
+  400 {"title":"Bad Request","status":400,"detail":"unknown member","pointer":"/measured"}
+PUT /rooms/0 {"name": "kitchen"}
+  400 {"title":"Bad Request","status":400,"detail":"required member missing","pointer":"/wanted"}
+PUT /rooms/0 {"name": "the room under the stairs", "wanted": 18.5}
+  400 {"title":"Bad Request","status":400,"detail":"array or string too long","pointer":"/name"}
+PUT /rooms/0 {"name": "kitchen"
+  400 {"title":"Bad Request","status":400,"detail":"unexpected end of text","pointer":""}
+PUT /rooms/0 {"name": "kitchen", "wanted": 95}
+  422 Unprocessable Content
+PUT /rooms/0 (the same as text/plain)
+  415 Unsupported Media Type
+PUT /rooms/0 (a body of 535 bytes)
+  413 Client Error
