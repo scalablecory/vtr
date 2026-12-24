@@ -28,3 +28,8 @@ boards were split by board, each line kept.
 - From phase 15, Raspberry Pi:
   - [ ] **4B:** the BCM2711 blocks, PCIe with VL805 and xHCI, and GENET with its PHY
         (13k items 11 to 13); then `rpi-4b` (13k item 14).
+- [ ] xHCI reads two registers on each pass (WR-H9, M; from the whole-repository review,
+      placed by the lead 2026-12-23): `rd(iman)` and `rd(usbsts)` before the event ring
+      (`hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp`). On QEMU each read is an exit,
+      so measure it there first; change it when USB networking runs on the 4B (the Pi 5,
+      15g, has the same controller kind).

@@ -86,6 +86,11 @@ best references, the uncertain points in the README under "To verify on hardware
 - From phase 13g, which had it from phase 12's `nvme` (moved at its close, 2026-12-14):
   - [ ] Interrupts, more than one I/O queue pair, and Abort (README "Not
         supported").
+- [ ] NetVSC is still a bring-up driver (WR-H8, M; from the whole-repository review,
+      placed by the lead 2026-12-23; its README says so). Segmentation was measured in
+      13g and recommended against there; the send buffer for small frames is open: copy
+      small frames into the host's send buffer instead of a page list each, measured on
+      the simulated host, then on Azure.
 
 ## On instances
 

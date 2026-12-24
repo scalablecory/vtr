@@ -395,6 +395,24 @@ Then code changes, two at a time, each with its gates and CHANGELOG:
       - [x] `tools/size/size_check.py` reads... (done: plan/done/phase-13h-workability.md)
 - [ ] D6: one address-family-parameterized listener and cookie path in netstack.
 - [ ] D8: a `native_composition` for every board; board CMake in `platforms/<board>/`.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] Bus controllers are written six times and the freestanding runtime four (WR-H15,
+        M): `platforms/mps2-an505/src/runtime.cpp`,
+        `platforms/riscv32-virt/src/runtime.cpp`,
+        `platforms/rp2350-gpsdo-hat/src/runtime.cpp` and
+        `platforms/uefi-common/src/runtime.cpp`. The runtime's part goes with 12k's item
+        3, which changes `mem*`; the controllers are shared before the boards that use
+        them.
+  - [ ] No shared manual-reset event (WR-I6, S): `sync` has `rings.hpp` and `sync.hpp`
+        and no event, so five components keep their own copy of one subtle thing. A
+        correctness item, not a speed one: one event in `sync`, the copies converted, its
+        tests in `sync`.
+  - [ ] http2 and http3 repeat each other (WR-N15, M): the prefix integers, strings and
+        Huffman code moved to `field-coding`, but `detail/fields.hpp`,
+        `detail/server_impl.hpp` and `detail/server_stream.hpp` exist in both
+        (`libraries/net/http2/include/vtr/http2/`,
+        `libraries/net/http3/include/vtr/http3/`), so a bug fixed in one stays in the
+        other. After the lead's work in both settles, share what is the same.
 
 ## Correctness questions (A5)
 

@@ -147,6 +147,11 @@ its old parent:
 - From phase 13f, "RP1 DMA controller.":
   - [ ] Benchmark numbers (a copy and an SPI transfer over DMA) on a quiet machine: not
     taken, `rp1_bench` has no DMA case (2026-12-16); write the two cases first.
+- [ ] Text is drawn on the framebuffer pixel by pixel (WR-A6, S; from the
+  whole-repository review, placed by the lead 2026-12-23): four nested loops, one store a
+  pixel (`libraries/media/text-grid/src/paint.cpp`). It matters on a VM's slow
+  framebuffer when the on-screen log scrolls. First measure one full screen's redraw on
+  QEMU; change the drawing (a row of a glyph at a time) only if that number asks for it.
 
 ## Every board
 

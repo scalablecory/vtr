@@ -49,6 +49,11 @@ here.
 - From phase 15, Raspberry Pi:
   - [ ] **3B:** `rpi-3b` with the LAN9514 hub and Ethernet, in place of QEMU's CDC-ECM; the
         BCM peripherals checked against their models.
+- [ ] AArch64 saves all 32 vector registers on each interrupt (WR-H7, S; from the
+      whole-repository review, placed by the lead 2026-12-23): 816 bytes a frame
+      (`hal/aarch64/src/vectors.cpp`). QEMU does not show the time; measure the entry on
+      the 3B, the first Arm board, and save the vector registers only where a handler
+      can use them if the cost shows.
 
 ## The owner's part
 
