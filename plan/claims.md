@@ -91,11 +91,7 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/security/crypto`, `x509` and `x509-crypto` (12l batch 6), and later
   corrections to those of `json`, `uri`, `field-coding` and `web-json`. The rest of batches
-  3 and 6 is left to you or to later. Also `crypto-safer`: source and tests of
-  `libraries/security/crypto`, `x509-crypto`, `hal/linux/random-linux` and
-  `hal/windows/random-windows` (Ed25519 `verify` is to refuse small-order public keys, and
-  a dropped result of `fill` or `equal` is to warn). A caller in `tls` that then warns
-  comes to you as a note.
+  3 and 6 is left to you or to later.
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
   lead: "main just got a phase for a compile-time theming library and wasm-powered
   website. i'd like you to claim these and have another background task work on it."):

@@ -112,7 +112,7 @@ TEST_CASE("deadline: a core that may halt has a tick armed, by its deadline") {
   vtr::random::seeded_source random{12};
   const auto below = [&](std::uint64_t n) {
     std::byte raw[8];
-    random.fill(raw);
+    CHECK(random.fill(raw));
     std::uint64_t v = 0;
     for (const std::byte b : raw)
       v = v << 8 | static_cast<std::uint64_t>(b);

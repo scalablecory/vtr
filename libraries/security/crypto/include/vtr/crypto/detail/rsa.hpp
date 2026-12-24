@@ -30,9 +30,10 @@ inline std::span<const std::byte> strip_zeros(std::span<const std::byte> v) noex
 // 4096 bits, odd; an odd exponent of 3 to 2^64 - 1) or the signature is not k bytes or not
 // below the modulus (RFC 8017 8.2.2 step 1, 5.2.2 step 1).
 template <class L = mp::limb>
-bool rsa_public_op(std::byte* em, std::size_t& k, std::size_t& mod_bits,
-                   std::span<const std::byte> modulus, std::span<const std::byte> exponent,
-                   std::span<const std::byte> sig) noexcept {
+[[nodiscard]] bool rsa_public_op(std::byte* em, std::size_t& k, std::size_t& mod_bits,
+                                 std::span<const std::byte> modulus,
+                                 std::span<const std::byte> exponent,
+                                 std::span<const std::byte> sig) noexcept {
   constexpr std::size_t max_limbs = mp::limbs_for<L>(rsa_max_bits);
   constexpr std::size_t e_limbs = 8 / sizeof(L);
   modulus = strip_zeros(modulus);
@@ -91,9 +92,10 @@ struct digest_info<sha512> {
 // RSASSA-PKCS1-v1_5-VERIFY (RFC 8017 8.2.2) of a digest: the expected encoding
 // 0x00 0x01 PS 0x00 DigestInfo (9.2) is built and compared whole.
 template <class H, class L = mp::limb>
-bool rsa_pkcs1_verify_digest(std::span<const std::byte> modulus,
-                             std::span<const std::byte> exponent, std::span<const std::byte> digest,
-                             std::span<const std::byte> sig) noexcept {
+[[nodiscard]] bool rsa_pkcs1_verify_digest(std::span<const std::byte> modulus,
+                                           std::span<const std::byte> exponent,
+                                           std::span<const std::byte> digest,
+                                           std::span<const std::byte> sig) noexcept {
   constexpr auto& prefix = digest_info<H>::prefix;
   constexpr std::size_t t_len = sizeof prefix + H::digest_size;
   if (digest.size() != H::digest_size)
@@ -133,9 +135,10 @@ void mgf1_xor(std::span<std::byte> out, std::span<const std::byte> seed) noexcep
 // RSASSA-PSS-VERIFY (RFC 8017 8.1.2 with EMSA-PSS-VERIFY, 9.1.2) of a digest, MGF1 with
 // the same hash, for the given salt length.
 template <class H, class L = mp::limb>
-bool rsa_pss_verify_digest(std::span<const std::byte> modulus, std::span<const std::byte> exponent,
-                           std::span<const std::byte> digest, std::span<const std::byte> sig,
-                           std::size_t salt_len) noexcept {
+[[nodiscard]] bool
+rsa_pss_verify_digest(std::span<const std::byte> modulus, std::span<const std::byte> exponent,
+                      std::span<const std::byte> digest, std::span<const std::byte> sig,
+                      std::size_t salt_len) noexcept {
   constexpr std::size_t h_len = H::digest_size;
   if (digest.size() != h_len)
     return false;

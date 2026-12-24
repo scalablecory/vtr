@@ -31,6 +31,14 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`crypto-safer`: Ed25519 refuses public keys of small order** (decision 0045, amended), a
+  key of 32 zero bytes among them, under which a forged certificate chain passed. And a
+  dropped answer warns: `fill` of every random source, `crypto::equal`, `gcm_open`,
+  `verify` of `x509-crypto`, `verify_chain`, `match_host`. Nothing in your components
+  warned at 469a70136. Two `fill`s of yours have no `[[nodiscard]]` yet:
+  `quic/connection.hpp` and `platforms/aarch64-kernel`'s `platform.hpp`; and
+  `quic/src/endpoint.cpp` drops one on purpose, where a failure leaves the version
+  negotiation byte 0.
 - **`json`'s reader refuses a number that the end of the text may have cut,** inside an array
   or object (`unexpected_end`). `hello_web` +54 bytes.
 - **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner

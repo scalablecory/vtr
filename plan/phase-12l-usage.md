@@ -560,6 +560,11 @@ parts of the same area, each closed as a batch.
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
+  - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
+        never filled in, verified a signature that needs no key for 83 of 400 messages.
+        `verify` refuses every public key of small order now (decision 0045, amendment of
+        2026-12-24), at 0.2 % more instructions and 96 bytes; a dropped `fill`, `equal` or
+        answer about a certificate draws a warning.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
   - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the

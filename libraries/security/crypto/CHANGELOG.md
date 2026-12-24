@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fix: `ed25519::verify` refuses the public keys of small order. Under one, 32 zero bytes
+  among them, a signature that anybody can write verified for a part of all messages: 83
+  of 400 for a key that was never filled in. RFC 8032 allows such keys; Wycheproof's eight
+  "acceptable" cases with one are refused now.
+- `equal`, and the functions in `detail/` that answer whether something is valid, are
+  `[[nodiscard]]`.
 - P-256 key generation and signing multiply the generator by a comb with a table of 1,024
   bytes made by the compiler. Verification, ECDH and P-384 are as before.
 - `wipe` writes words and is never inlined, which makes an image with TLS smaller and HMAC

@@ -4,10 +4,12 @@
 // algorithm than the one signed with, a key that cannot make the algorithm). Each result
 // is cross-checked with OpenSSL's libcrypto when it is found.
 #include "support.hpp"
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/x509-crypto/verifier.hpp>
+#include <vtr/x509/path.hpp>
 
 using namespace vtr;
 using namespace vtr::x509;
@@ -133,6 +135,41 @@ TEST_CASE("x509-crypto: a signature checked as another algorithm is refused") {
   public_key_view mislabelled = ed_root.key;
   mislabelled.algorithm = key_algorithm::ec_p256;
   CHECK(!x509_crypto::verifier{}.verify(sa::ed25519, mislabelled, ed_leaf.tbs, ed_leaf.signature));
+}
+
+// Under an Ed25519 key of small order, such as 32 zeros, a signature with R the identity
+// and S = 0 fits about one message in four or eight without any private key.
+TEST_CASE("x509-crypto: no chain ends at an anchor whose Ed25519 key was never filled in") {
+  const auto patched = [](const certificate& c, bytes part, std::byte first) {
+    std::vector<std::byte> der(c.der.begin(), c.der.end());
+    const auto at = der.begin() + (part.data() - c.der.data());
+    std::fill(at, at + static_cast<std::ptrdiff_t>(part.size()), std::byte{0});
+    *at = first;
+    return der;
+  };
+  const auto root = parsed("root_ed25519"), leaf = parsed("leaf_ed25519");
+  const auto root_der = patched(root, root.key.key, std::byte{0});
+  const auto anchor = parse_trust_anchor(root_der);
+  REQUIRE(anchor.has_value());
+  const auto id = reference_identity::from_host("www.example.com");
+  REQUIRE(id.has_value());
+  x509_crypto::verifier v;
+  const bytes sound[] = {leaf.der};
+  REQUIRE(verify_chain(sound, std::span(&root, 1), now, *id, v).has_value());
+
+  auto forged = patched(leaf, leaf.signature, std::byte{1});
+  const std::size_t serial =
+      static_cast<std::size_t>(leaf.serial.data() - leaf.der.data()) + leaf.serial.size() - 1;
+  int accepted = 0;
+  for (unsigned i = 1; i < 256; ++i) {
+    forged[serial] = static_cast<std::byte>(i);
+    const bytes chain[] = {forged};
+    const auto r = verify_chain(chain, std::span(&*anchor, 1), now, *id, v);
+    accepted += r.has_value();
+    if (!r)
+      CHECK_EQ(r.error(), error::bad_signature);
+  }
+  CHECK_EQ(accepted, 0);
 }
 
 TEST_CASE("x509-crypto: a verifier built for P-256 verifies nothing else") {
