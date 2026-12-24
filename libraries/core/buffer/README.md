@@ -77,6 +77,13 @@ an `io_vector<N>` hold N segments inline. There are no coroutines.
   is to be kept for long.
 - **A full chain destroys what it refuses.** `push_back` takes its piece by value: ask
   `full()` first.
+- **A moved-from chain keeps its size.** Its pieces are gone, but `size()`, `segments()`
+  and `full()` answer as before, and `consume()` on it reads past the array. Do not use a
+  chain that was moved from.
+- **An empty lease stays in a chain.** One of no bytes takes a place, and `consume` frees
+  it only when bytes behind it are consumed. Do not push it.
+- **ThreadSanitizer reports `shared_slice`.** The last owner synchronizes through a fence,
+  which it does not model, so a correct program shows a race.
 
 ## Not supported
 

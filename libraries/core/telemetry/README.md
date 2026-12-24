@@ -19,9 +19,10 @@ API: `vtr/telemetry/counters.hpp`; its comments are the reference.
 
 Examples: `examples/telemetry_example.cpp` (three numbers),
 `examples/telemetry_cinema.cpp` (a page from several parts),
-`examples/telemetry_doors.cpp` (two threads), `examples/telemetry_names.cpp` (names a line
-cannot hold) and `examples/telemetry_cinema_test.cpp` (a test of what is reported). The
-web app's reporters are `examples/web-app/report.hpp`.
+`examples/telemetry_doors.cpp` (two threads), `examples/telemetry_live.cpp` (read while a
+thread counts), `examples/telemetry_names.cpp` (names a line cannot hold) and
+`examples/telemetry_cinema_test.cpp` (a test of what is reported). The web app's reporters
+are `examples/web-app/report.hpp`.
 
 Untrusted input: none.
 Footprint gate: `telemetry_footprint`.
@@ -58,8 +59,12 @@ readers parse it; a change to it is a new `format_version`.
 
 ## Known hazards
 
-None known. Counters are read without synchronization, which is exact on one core; a dump
-of what another thread is counting is a data race in the caller's program.
+- **A metric takes any number and keeps a `std::uint64_t`.** A negative gauge or a
+  fraction converts in silence: -5 is printed as 18446744073709551611, 36.9 as 36.
+- **A metric copies its value when it is built.** A list dumped twice prints the same
+  numbers twice.
+- **Reading what another thread counts is a data race** in the caller's program when the
+  counters are plain integers. On one core it is exact.
 
 ## Not supported
 

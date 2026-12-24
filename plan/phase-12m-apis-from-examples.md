@@ -182,9 +182,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
       - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
         `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
-        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
-        packet with the caller.
+      - `if (packets_.full())` breaks 5: wanted
+        `return packets_.push_back(std::move(packet));`, which leaves a refused packet with
+        the caller, and a chain that gathers small pieces itself.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
@@ -192,6 +192,17 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
         (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
         where a body is sent to many or a head arrives in pieces, or remove them.
+  - [ ] A moved-from `chain` keeps `size()`, `segments()` and `full()`, and `consume` on it
+        reads past the array (`chain.hpp`, no move operations of its own; found by a
+        reader, 2026-12-24). The program: two leases of "hello" and "world" into a
+        `vtr::chain<vtr::lease, 2> a`, `auto b = std::move(a); a.consume(a.size());`.
+        AddressSanitizer: "stack-buffer-overflow", a read of 4 bytes in `consume`. Fix:
+        a move leaves the old chain empty. Then take the bullet "You moved a chain" out
+        of the guide and the hazard out of the README.
+  - [ ] An empty lease takes a place in a `chain`, and `consume` frees it only when bytes
+        behind it go: eight of them make a `chain<lease, 8>` full for good, so a peer who
+        can cause empty packets stops the reader. The guide's `line_reader` throws them
+        away itself.
 - [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
       itself, and a task can await what another thread sends. Target example:
       examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
@@ -206,6 +217,22 @@ Each batch of 12l appends its components' items under its own heading below.
         between two executors.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/rings_test.cpp`.
+  - [ ] A primitive destroyed after it woke a task, and before that task ran, is used
+        after it is freed (found by a reader, 2026-12-24): `wait_list::abandon` reads
+        `w.owner->ex_`, and the destructor's assertion looks only at tasks still queued.
+        The program: a task awaits `e->wait()` of a `std::unique_ptr<sync::event> e`;
+        another calls `e->set(); e.reset();` and joins it. AddressSanitizer:
+        "heap-use-after-free", a read of 8 bytes in `abandon`. Either make it safe (the
+        waiter keeps the executor, not the list) or panic there too, for every primitive;
+        then change the guide ("It is destroyed while someone waits") and the hazard.
+  - [ ] `co_await m.lock();` without a name unlocks in the same statement, with no
+        warning (two tasks that print their letter three times gave `ababab`). A
+        `[[nodiscard]]` on `mutex::guard` makes clang-20 warn and not GCC 14, tried on a
+        small awaiter (2026-12-24); GCC needs another way, such as a lock that is not an
+        awaiter of a droppable value.
+  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
+        value either way, so a loop that tries until it is `true` never ends on a closed
+        channel. Wanted: an answer with three values, and the value left with the caller.
 - [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
       the end, a value read by its name and type. Target example: examples/log_target.cpp
       (new): the greenhouse with a logger that writes its last lines itself, and a
@@ -223,20 +250,32 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 4: a console, a UART, a display, a recording and one's own sink are all here,
         and what a remote one needs (`send`) is.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] A logger with a sending sink cannot be flushed (found by a reader, 2026-12-24):
+        `drain_some` does not compile with one ("no matching function"), and `log::drain`
+        returns when it is stopped with events still in the rings. The program: a sink
+        with `task<void> send(const log::record&, io::cancel_token)`, one `info`, then
+        `drain_some(64)`. Wanted: `co_await log::flush(events, ex)`.
 - [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
       where they are named, a page into a string, and how long things took. Target
       example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
       `void*`, and a histogram of the waiting times.
       - `emit("tickets", numbers);` breaks 1: wanted
         `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
-      - `void add_to_page(void* page, std::string_view line) noexcept {` breaks 1: wanted
+      - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: wanted
         `telemetry::text(page)`.
+      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a negative
+        number or a fraction does not compile.
       - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
         the answer is dropped (`[[nodiscard]]`).
       - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
         lines of the same format.
       - Holds 2: any sink, any emitter and any source can be the program's own.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
+        a reader, 2026-12-24): `gauge("temperature", temperature)` with an `int` of -5
+        prints 18446744073709551611, and 36.9 prints 36. Refuse a floating-point value at
+        compile time, and give a signed gauge a sign or refuse it too; then change the
+        guide ("Values are whole numbers") and the hazard.
 - [ ] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
       cannot be forgotten, no silent copies, and the standard's algorithms. Target
       example: examples/random_target.cpp (new): the die and the pack with a key that is

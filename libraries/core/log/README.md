@@ -58,9 +58,10 @@ lg.warning<log::cat::tls, "handshake failed: alert {alert}">(alert);
 
 Examples: `examples/log_example.cpp` (three lines), `examples/log_greenhouse.cpp`
 (categories, settings and the drain task), `examples/log_gardener.cpp` (a sink of your
-own), `examples/log_visitors.cpp` (hostile text and a burst larger than the ring) and
-`examples/log_greenhouse_test.cpp` (a test with a recording). On Linux, stderr with
-colours on a terminal is `hal/linux/log-linux`.
+own), `examples/log_visitors.cpp` (hostile text and a burst larger than the ring),
+`examples/log_threads.cpp` (several threads) and `examples/log_greenhouse_test.cpp` (a
+test with a recording). On Linux, stderr with colours on a terminal is
+`hal/linux/log-linux`.
 
 Untrusted input: texts a peer sends, escaped for a console; fuzzed by `log_text_fuzz`.
 Footprint gate: `log_footprint`.
@@ -139,6 +140,10 @@ the wait, and unregistered however the wait ends.
   after a later one was written is written when found, out of instant order; each core's
   own order is always kept. Records on cores other than 0 do not wake the drain: it looks
   every `remote_poll`.
+- **Only core 0 may drain.** A record of core 0 wakes the drain's task directly, through
+  a plain pointer, so `core()` must be 0 where `drain` runs. Nothing checks it.
+- **A sending sink has no flush.** `drain_some` does not compile with one, and `drain`
+  returns with records still in the rings when it is stopped.
 - Arguments of a compiled-out call are still evaluated (as any function's): pass values,
   not computations.
 - A real near the ends of the double range takes `charconv`'s exact decimal path to

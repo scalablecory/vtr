@@ -5,8 +5,8 @@ moment. `vtr::time` has the numbers for these, and the list. It works the same i
 program and on a chip without an operating system, and code written with it can be tested
 without waiting: in a test, you move the clock by hand.
 
-This is time for measuring, not the date. A clock here only goes forward, from a start that
-means nothing, and is never put right. For days and time zones look elsewhere.
+This is time for measuring, not the date. A clock here only goes forward, from a start
+that means nothing, and is never put right. For days and time zones look elsewhere.
 
 ## A first program
 
@@ -14,16 +14,58 @@ An egg timer takes any clock:
 
 <!-- example: examples/egg_timer.hpp#timer -->
 ```cpp
+class egg_timer {
+public:
+  egg_timer(vtr::time::clock_ref clock, vtr::time::duration how_long)
+      : clock_(clock), ready_(clock.now() + how_long) {}
+
+  [[nodiscard]] bool ready() const { return clock_.now() >= ready_; }
+  [[nodiscard]] vtr::time::duration left() const { return ready_ - clock_.now(); }
+
+private:
+  vtr::time::clock_ref clock_;
+  vtr::time::instant ready_;
+};
 ```
 
 And here it waits with the clock of the system:
 
 <!-- example: examples/time_example.cpp -->
 ```cpp
+// Waits for a very small egg, with the clock of the system.
+#include "egg_timer.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <thread>
+
+using namespace vtr;
+
+// The standard library's clock, as a clock for vtr.
+struct system_clock {
+  time::instant now() noexcept {
+    const auto since = std::chrono::steady_clock::now().time_since_epoch();
+    return {std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()};
+  }
+};
+
+int main() {
+  system_clock clock;
+  const time::instant start = clock.now();
+  const egg_timer egg(time::clock_ref(clock), time::milliseconds(30));
+
+  while (!egg.ready())
+    std::this_thread::sleep_for(std::chrono::nanoseconds(egg.left().ns));
+
+  const time::duration took = clock.now() - start;
+  std::printf("the egg is ready, and not too early: %s\n",
+              took >= time::milliseconds(30) ? "yes" : "no");
+}
 ```
 
 <!-- output: examples/time_example.out -->
 ```text
+the egg is ready, and not too early: yes
 ```
 
 There are two types, and mixing them up does not compile. A `duration` is a length, made
@@ -44,10 +86,37 @@ A stove full of pots, and you want to know which is done next:
 
 <!-- example: examples/time_kitchen.cpp#pots -->
 ```cpp
+struct pot : time::timer_node { // the place in the list is part of the pot
+  const char* what;
+  pot(const char* name, time::instant done) : what(name) { when = done; }
+};
+
+int main() {
+  const time::instant noon{};
+  pot rice("rice", noon + time::seconds(12 * 60));
+  pot eggs("eggs", noon + time::seconds(4 * 60));
+  pot soup("soup", noon + time::seconds(25 * 60));
+
+  time::timer_heap stove;
+  stove.insert(rice);
+  stove.insert(eggs);
+  stove.insert(soup);
+
+  stove.erase(rice); // somebody took it off early
+
+  while (!stove.empty()) {
+    const time::instant now = stove.next(); // here a real kitchen sleeps until then
+    while (time::timer_node* done = stove.pop_expired(now))
+      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / 60'000'000'000),
+                  static_cast<pot*>(done)->what);
+  }
+}
 ```
 
 <!-- output: examples/time_kitchen.out -->
 ```text
+ 4 min: eggs
+25 min: soup
 ```
 
 `next()` says until when you can sleep; for an empty list it says `instant::max()`, never.
@@ -57,8 +126,8 @@ The list takes no memory, since the links lie in the pots. So adding one cannot 
 there is no most. Adding one and asking for the next take the same short time for ten or a
 million; taking one out grows slowly with their number. With 65,536 timers of which most
 are called off early, as timeouts are, a step took 103 ns on the
-[README's](README.md#benchmarks) old laptop. A timing wheel, the other well-known way, took
-63 there, and 54 against 44 with 16 timers.
+[README's](README.md#benchmarks) old laptop. A timing wheel, the other well-known way,
+took 63 there, and 54 against 44 with 16 timers.
 
 If you write tasks, you do not need this list: `co_await ex.sleep_for(...)` of
 [`vtr::executor`](../../io/executor/README.md) uses it for you.
@@ -70,10 +139,29 @@ without a division each time:
 
 <!-- example: examples/time_board.cpp#board -->
 ```cpp
+std::uint64_t counter = 0; // on a board, a register
+
+struct board_clock {
+  time::tick_scale scale = time::tick_scale::from_hz(54'000'000);
+  time::instant now() noexcept { return {static_cast<std::int64_t>(scale.to_ns(counter))}; }
+};
+
+int main() {
+  board_clock clock;
+  const time::instant start = clock.now();
+  counter += 135'000;
+  std::printf("%lld us\n", static_cast<long long>((clock.now() - start).count_us()));
+
+  // The other way: at which count has a whole millisecond passed?
+  std::printf("after %llu counts\n",
+              static_cast<unsigned long long>(clock.scale.deadline_tick(1'000'000)));
+}
 ```
 
 <!-- output: examples/time_board.out -->
 ```text
+2499 us
+after 54001 counts
 ```
 
 `to_ns` rounds down, so 2.5 ms read as 2499 µs. `deadline_tick` makes up for it: an alarm
@@ -86,10 +174,21 @@ word, never:
 
 <!-- example: examples/time_never.cpp#never -->
 ```cpp
+const time::instant now{5'000'000'000};
+const time::instant never = now + time::duration::max();
+std::printf("never is the last instant: %s\n", never == time::instant::max() ? "yes" : "no");
+std::printf("an hour later it still is: %s\n",
+            never + time::seconds(3600) == never ? "yes" : "no");
+
+std::printf("1.9 ms in whole ms: %lld\n",
+            static_cast<long long>(time::microseconds(1900).count_ms()));
 ```
 
 <!-- output: examples/time_never.out -->
 ```text
+never is the last instant: yes
+an hour later it still is: yes
+1.9 ms in whole ms: 1
 ```
 
 The ends are 292 years away.
@@ -110,10 +209,26 @@ Give your code a clock that you set by hand, and four minutes are over at once:
 
 <!-- example: examples/time_egg_test.cpp#test -->
 ```cpp
+struct hand_clock {
+  time::instant at;
+  time::instant now() noexcept { return at; }
+};
+
+int main() {
+  hand_clock clock;
+  const egg_timer egg(time::clock_ref(clock), time::seconds(4 * 60));
+
+  clock.at += time::seconds(4 * 60) - time::nanoseconds(1);
+  const bool too_early = egg.ready();
+  clock.at += time::nanoseconds(1);
+  std::printf("a moment before: %s, at four minutes: %s\n", too_early ? "ready" : "not ready",
+              egg.ready() ? "ready" : "not ready");
+}
 ```
 
 <!-- output: examples/time_egg_test.out -->
 ```text
+a moment before: not ready, at four minutes: ready
 ```
 
 Test the moment before too, as here: a timer that is always ready passes the other half.
@@ -122,11 +237,11 @@ Test the moment before too, as here: a timer that is always ready passes the oth
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Every timeout in vtr is one of these durations, and every sleeping task lies in one of these
-lists. What is missing are the comforts that `std::chrono` has.
+Every timeout in vtr is one of these durations, and every sleeping task lies in one of
+these lists. What is missing are the comforts that `std::chrono` has.
 
-- `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: there is nothing longer than
-  a second. Wanted: `noon + 12_min`.
+- `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: there is nothing longer
+  than a second. Wanted: `noon + 12_min`.
 - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: a duration cannot
   be printed. Wanted: `time::text(took)`, which says `2.500 ms`, as `vtr::log` does.
 - `static_cast<pot*>(done)->what);` breaks 3: the list forgets what it holds, and a wrong

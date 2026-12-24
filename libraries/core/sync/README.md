@@ -92,6 +92,13 @@ bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit L
 - **No deadlock detection.** A `mutex` may be held across suspension, so two tasks that
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.
+- **A lock without a name ends at once.** `co_await m.lock();` drops its guard in the same
+  statement, and no compiler warns.
+- **A primitive must outlive the tasks it has woken.** With a task still queued its
+  destructor panics; with one woken and not yet resumed it does not, and that task then
+  reads the destroyed primitive.
+- **`try_send` is `false` for a full channel and for a closed one**, and destroys the
+  value in both cases. Ask `closed()` before trying again.
 
 ## Not supported
 

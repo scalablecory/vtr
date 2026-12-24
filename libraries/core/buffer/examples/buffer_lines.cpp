@@ -10,7 +10,7 @@ int main() {
                            "PT TO:<ben@tea.example>", "\n"}) {
     vtr::lease arrived = packet(text);
     if (!mail.add(arrived))
-      break; // a line of more than eight packets: no mail command is that long
+      break; // no mail command is that long: hang up
     while (const auto line = mail.next())
       std::printf("%s\n", line->c_str());
     std::printf("  (%d packets held)\n", packets_out);

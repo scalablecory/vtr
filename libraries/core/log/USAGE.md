@@ -3,8 +3,9 @@
 Something went wrong in the night, and you want to read what your program did. `vtr::log`
 writes a line for each event, with its time, how bad it is and where it comes from. The
 place that logs does not wait for the screen: it notes the values and goes on, and the
-text is made later. Logging never fails and never throws, so you can put it anywhere but
-in an interrupt handler.
+text is made later. Logging never fails and never throws, so any line of your program may
+do it. It is made for programs of one thread; [several](#when-it-goes-wrong) need two
+settings first, and an interrupt handler cannot log at all.
 
 ## A first program
 
@@ -70,6 +71,10 @@ laptop, and making the line takes 370. That is why the two are apart. The line i
 `drain_some`, or by a task of its own, as in the next program. `drain_some(64)` writes up
 to 64 events and returns how many there were, so 0 means that nothing is left.
 
+For log files, their rotation, levels that change while the program runs, or many busy
+threads, take spdlog or Quill, which have all that. `vtr::log` is for a program that must
+not wait or allocate when it logs, or has no operating system under it.
+
 Link `vtr::log`. Your clock is any type with `now()`. On Linux,
 [`vtr::log-linux`](../../../hal/linux/log-linux/README.md) has a ready output, in colour
 when it is a terminal.
@@ -134,7 +139,8 @@ task<void> night(exec::executor& ex, event_log& events) {
   events.info<log::cat::app, "good morning">();
   writer.cancel();
   co_await writer.join();
-  events.drain_some(64); // what the writer had not written yet
+  while (events.drain_some(64) > 0) {
+  } // what the writer had not written yet
 }
 ```
 
@@ -150,11 +156,15 @@ task<void> night(exec::executor& ex, event_log& events) {
 
 `event_log` is `log::logger<settings, log::sinks<console>>`. The settings are part of the
 type, so what they leave out, here all that the door says at any level, is not in your
-program at all and costs no time. The other side of this is that you cannot turn it on
-while the program runs.
+program at all. Only the values are still worked out: `(count_visitors())` in such a line
+is called. The other side of this is that you cannot turn the door on while the program
+runs.
 
-A clock time instead of the time since the start comes with one call, as soon as you know
-it: `events.sinks().get<0>().set_utc_offset(...)`. Lines logged before keep the old time.
+The logger keeps a reference to your clock, so the clock must live longer. For the time of
+day instead of the time since the start, call
+`events.sinks().get<0>().set_utc_offset(offset, since)` as soon as you know it: `offset`
+is the time since 1970 in UTC minus your clock's, as a `time::duration`, and lines from
+the instant `since` on show it. Lines logged before keep the old time.
 
 ## Send events somewhere else too
 
@@ -215,11 +225,15 @@ coldest: 3.5
 
 Which member of `value` to read depends on what was logged: `real` for a `double`, `sint`
 for an `int`, `uint` for an `unsigned`; text is in `field.text`. `field.type` tells.
+`field.text` is exactly what was logged, new lines and all: do not print it as it is, but
+use `format_message`, as the gardener does.
 
 The `&` in `gardener&` leaves the sink with you. Without it, it moves into the logger.
 `write` runs where the log is written, so it must not take long. A sink that needs the
 network has `task<void> send(const log::record&, io::cancel_token)` instead, and
-`log::drain` waits for it while the rest of your program goes on.
+`log::drain` waits for it while the rest of your program goes on. With such a sink there
+is no `drain_some`: let `log::drain` run a little longer before you cancel it, or the last
+events are not sent.
 
 ## When it goes wrong
 
@@ -256,23 +270,69 @@ for (int i = 1; i <= 20; ++i)
 +0.000 W log  dropped 5 records on core 0
 ```
 
-**Text from outside cannot forge a line.** A new line, a tab, a colour code or broken
-UTF-8 in a value comes out as `\x0a` and the like. The message itself is yours and is
-written as it is.
+**Text from outside cannot forge a line** of the console or of `format_message`. A new
+line, a tab, a colour code or broken UTF-8 in a value comes out as `\x0a` and the like.
+The message itself is yours and is written as it is.
 
 **When there is no room, events are left out, and the log says how many.** Nothing waits
 and no memory is taken. The room is `ring_records`, at 192 bytes each. No sink sees an
 event that was left out, so do not count money in one; it sees the warning, in the
 category `log::cat::log`. `events.stats().dropped` counts them all.
 
+**Two threads must not share a logger** as it is above, and nothing notices when they do.
+Tell it how many there are, and which one is calling:
+
+<!-- example: examples/log_threads.cpp#settings -->
+```cpp
+// Who is calling? 0 is the thread that writes the log, and must be. Each other has its own.
+thread_local std::size_t my_number = 0;
+
+struct several : settings {
+  static constexpr std::size_t cores = 3;
+  static std::size_t core() noexcept { return my_number; }
+};
+```
+
+<!-- example: examples/log_threads.cpp#threads -->
+```cpp
+std::atomic<int> working = 2;
+const auto pump = [&](std::size_t number) {
+  my_number = number;
+  for (int litre = 1; litre <= 1000; ++litre)
+    events.info<watering, "litre {number}">(litre);
+  --working;
+};
+{
+  const std::jthread north(pump, 1);
+  const std::jthread south(pump, 2);
+  while (working > 0)
+    events.drain_some(64);
+}
+while (events.drain_some(64) != 0) {
+} // the last ones
+```
+
+<!-- output: examples/log_threads.out -->
+```text
+written or counted as left out: 2000, out of order: 0
+```
+
+Now each thread has a ring of its own, and the time puts their lines in order. Two rules
+come with it. **Number 0 is the thread that writes the log**, with `drain_some` or
+`log::drain`: an event of number 0 wakes `log::drain`, and from another thread that is a
+data race. And **no two threads have the same number**.
+
+`log::drain` wakes up for its own thread's events, but looks for those of the others only
+every 50 ms. With room for 64 each, a thread that logs 3 events in a millisecond loses
+more than half of them. Set `remote_poll` in the settings to a shorter time, or
+`ring_records` to more.
+
 - **Nothing is written.** Nobody called `drain_some`, and no `log::drain` runs. What is
   still waiting when the program ends or crashes is lost, so call `drain_some` at the end,
-  as the program above does. After a crash the last lines may be the ones that you miss.
+  until it says 0: the warning about events that were left out comes last. After a crash
+  the last lines may be the ones that you miss.
 - **A long text is cut** and ends in `...`. All texts of one event share 64 bytes, and the
   first ones take theirs first.
-- **Two threads must not share a logger** as it is here, and nothing notices. Set `cores`
-  to their number and give the settings a `static std::size_t core() noexcept` that says
-  which one is calling; then each gets a ring of its own.
 
 ## Testing your program
 

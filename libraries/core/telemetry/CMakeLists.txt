@@ -9,6 +9,8 @@ vtr_example(NAME telemetry_cinema SOURCES examples/telemetry_cinema.cpp examples
   DEPS telemetry OUTPUT examples/telemetry_cinema.out)
 vtr_example(NAME telemetry_doors SOURCES examples/telemetry_doors.cpp DEPS telemetry
   OUTPUT examples/telemetry_doors.out)
+vtr_example(NAME telemetry_live SOURCES examples/telemetry_live.cpp DEPS telemetry
+  OUTPUT examples/telemetry_live.out)
 vtr_example(NAME telemetry_names SOURCES examples/telemetry_names.cpp DEPS telemetry
   OUTPUT examples/telemetry_names.out)
 vtr_example(NAME telemetry_cinema_test SOURCES examples/telemetry_cinema_test.cpp

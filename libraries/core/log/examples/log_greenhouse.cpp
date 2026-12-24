@@ -35,7 +35,8 @@ task<void> night(exec::executor& ex, event_log& events) {
   events.info<log::cat::app, "good morning">();
   writer.cancel();
   co_await writer.join();
-  events.drain_some(64); // what the writer had not written yet
+  while (events.drain_some(64) > 0) {
+  } // what the writer had not written yet
 }
 // guide: end
 

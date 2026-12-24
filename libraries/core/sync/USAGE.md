@@ -170,8 +170,9 @@ task<void> morning(exec::executor& ex, printer& p) {
 report tickets map 
 ```
 
-The lock ends with `mine`, also when an exception leaves the task. Those who wait get it
-in the order they came.
+The lock ends with `mine`, also when an exception leaves the task. **Give it a name.**
+`co_await p.free.lock();` alone locks and unlocks on the same line, keeps nobody out, and
+no compiler warns you. Those who wait get it in the order they came.
 
 ## Hand something to another thread
 
@@ -247,8 +248,9 @@ each level. If the display then does not sleep, a ring may be left over, and it 
 the next sleep end early. The bell is yours: a `std::counting_semaphore` here, an
 interrupt on a board.
 
-If your threads may wait, `std::mutex` with a `std::condition_variable` is simpler, and
-its queue can grow.
+If your threads may wait, the standard has simpler tools: a `std::mutex` with a
+`std::condition_variable`, whose queue can grow, a `std::counting_semaphore` for a number
+of places, and `std::atomic::wait` for one value that changes.
 
 ## When it goes wrong
 
@@ -298,11 +300,18 @@ does nothing. `<vtr/sync/sync.hpp>` brings the token and its source.
 | `acquire`, `wait` | `io::error::canceled` | called off |
 | `send` | `io::error::canceled`, `io::error::closed` | called off, or the channel was closed first. The value is lost |
 | `receive` | an empty `optional` | called off, or closed and empty. `token.requested()` tells which |
-| `try_acquire`, `try_send`, `try_receive` | `false`, an empty `optional` | they would have to wait |
+| `try_acquire`, `try_receive` | `false`, an empty `optional` | they would have to wait |
+| `try_send` | `false` | it would have to wait, or the channel is closed. The value is lost |
 
-The first three rows return and do not throw, and the compiler does not warn when you
-ignore the answer. The scanner may ignore it, because it closes the channel itself. Where
-someone else can, write `if (!sent)` after `const auto sent = co_await out.send(...)`.
+**Do not repeat `try_send` until it says yes**: on a closed channel it never does. Ask
+`closed()`, and make the value anew for each try. A token that was called off before you
+came does not stop an `acquire` that need not wait: you get your place, and must release
+it.
+
+`acquire`, `wait`, `send` and `receive` return and do not throw, and the compiler does not
+warn when you ignore the answer. The scanner may ignore it, because it closes the channel
+itself. Where someone else can, write `if (!sent)` after
+`const auto sent = co_await out.send(...)`.
 
 - **Two tasks wait for each other.** Nothing reports it. Take two mutexes in the same
   order everywhere.
@@ -310,8 +319,10 @@ someone else can, write `if (!sent)` after `const auto sent = co_await out.send(
   there is one less for ever. For a number of one, take a `mutex`, whose guard gives back
   by itself.
 - **It is destroyed while someone waits.** The program ends with
-  `vtr panic: assertion failed: list_.empty()`. Let the scope that holds the tasks end
-  first, as in all the programs here.
+  `vtr panic: assertion failed: list_.empty()`. If the waiting task was just let go, by
+  `set()` or `release()`, but has not run yet, nothing stops you, and the task reads freed
+  memory when it wakes. So let the scope that holds the tasks end first, as in all the
+  programs here; `set()` and then destroying is not enough.
 - **It is used from another thread or an interrupt handler.** Nothing notices, and the
   queues break. Use a ring for the one, and for the other `exec::interrupt_source`, the
   executor's way from a handler to a task.
@@ -323,7 +334,9 @@ another time. The seed decides the times, so a morning that fails, fails again:
 
 <!-- example: examples/sync_printer_test.cpp#test -->
 ```cpp
-task<void> morning(exec::executor& ex, sim::world& world, printer& p) {
+using way_to_print = decltype(print)&; // with the lock or without
+
+task<void> morning(exec::executor& ex, sim::world& world, printer& p, way_to_print print) {
   const auto a_while = [&] { return time::milliseconds(1 + int(world.random().below(20))); };
   exec::task_scope people(ex);
   for (const char* document : {"aaaa", "bbb", "cc"}) {
@@ -333,30 +346,32 @@ task<void> morning(exec::executor& ex, sim::world& world, printer& p) {
   co_await people.join();
 }
 
-std::string paper_after(std::uint64_t seed) {
-  sim::world world(seed);
-  sim::virtual_clock clock(world);
-  exec::executor ex{time::clock_ref(clock)};
-  printer office{sync::mutex(ex), {}};
-  exec::run(ex, morning(ex, world, office), world);
-  return office.paper;
+// Of 1000 mornings, those with each document in one piece, in the order they came.
+int right(way_to_print print) {
+  int whole = 0;
+  for (std::uint64_t seed = 1; seed <= 1000; ++seed) {
+    sim::world world(seed);
+    sim::virtual_clock clock(world);
+    exec::executor ex{time::clock_ref(clock)};
+    printer office{sync::mutex(ex), {}};
+    exec::run(ex, morning(ex, world, office, print), world);
+    whole += office.paper == "aaaabbbcc";
+  }
+  return whole;
 }
 
 int main() {
-  int whole = 0;
-  for (std::uint64_t seed = 1; seed <= 1000; ++seed)
-    whole += paper_after(seed) == "aaaabbbcc";
-  std::printf("%d of 1000 mornings: each document in one piece, in the order they came\n", whole);
+  std::printf("with the lock %d of 1000, without it %d\n", right(print), right(print_at_once));
 }
 ```
 
 <!-- output: examples/sync_printer_test.out -->
 ```text
-1000 of 1000 mornings: each document in one piece, in the order they came
+with the lock 1000 of 1000, without it 39
 ```
 
-Without the lock, 39 of the 1000 come out right, which is why one try is no test. A test
-in which tasks wait for each other never ends: `exec::run` looks for work for ever, so
+A few come out right without the lock too, which is why one try is no test. A test in
+which tasks wait for each other never ends: `exec::run` looks for work for ever, so
 give it a time limit.
 
 ## Where it stands

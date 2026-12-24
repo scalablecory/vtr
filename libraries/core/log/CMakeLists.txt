@@ -57,6 +57,8 @@ vtr_example(NAME log_greenhouse SOURCES examples/log_greenhouse.cpp examples/gre
   DEPS log simulation OUTPUT examples/log_greenhouse.out)
 vtr_example(NAME log_gardener SOURCES examples/log_gardener.cpp DEPS log
   OUTPUT examples/log_gardener.out)
+vtr_example(NAME log_threads SOURCES examples/log_threads.cpp DEPS log
+  OUTPUT examples/log_threads.out)
 vtr_example(NAME log_visitors SOURCES examples/log_visitors.cpp DEPS log
   OUTPUT examples/log_visitors.out)
 vtr_example(NAME log_greenhouse_test SOURCES examples/log_greenhouse_test.cpp DEPS log

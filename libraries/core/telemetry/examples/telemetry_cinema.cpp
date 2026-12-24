@@ -1,18 +1,31 @@
 // One page with the numbers of the whole cinema, as a web server would send it.
 #include "cinema.hpp"
 
+#include <array>
 #include <cstdio>
-#include <string>
+#include <string_view>
 
 namespace telemetry = vtr::telemetry;
 
 // guide: page
-void add_to_page(void* page, std::string_view line) noexcept {
-  static_cast<std::string*>(page)->append(line);
+struct status_page {
+  std::array<char, 4096> text;
+  std::size_t length = 0;
+  int left_out = 0; // lines that did not fit
+};
+
+void add_to_page(void* to, std::string_view line) noexcept {
+  auto& page = *static_cast<status_page*>(to);
+  if (line.size() > page.text.size() - page.length) {
+    ++page.left_out;
+    return;
+  }
+  std::ranges::copy(line, page.text.begin() + static_cast<std::ptrdiff_t>(page.length));
+  page.length += line.size();
 }
 
-std::string status_page(const ticket_office& office, const popcorn_stand& stand) {
-  std::string page;
+status_page write_page(const ticket_office& office, const popcorn_stand& stand) {
+  status_page page;
   telemetry::report(
       telemetry::text_emitter{add_to_page, &page}, // how to write a number
       [&](auto& emit) { office.report(emit); },    // and who has some
@@ -29,5 +42,6 @@ int main() {
     stand.arrive();
   }
   stand.serve();
-  std::printf("%s", status_page(office, stand).c_str());
+  const status_page page = write_page(office, stand);
+  std::printf("%.*s", static_cast<int>(page.length), page.text.data());
 }

@@ -3,7 +3,7 @@
 How many tickets were sold, how many seats are free, how long did the queue get? Your
 program knows, and `vtr::telemetry` lets you see it: a line for each number, for a screen,
 a web page or a script. Counting costs you `++sold` and nothing else, because the counters
-are your own integers. They are read when somebody asks.
+are your own integers.
 
 ## A first program
 
@@ -58,9 +58,14 @@ do with it:
 | gauge | `telemetry::gauge(...)` | how things are now; it rises and falls | seats free |
 | peak | `telemetry::peak(...)` | the most there ever was | longest queue |
 
-To count per minute, read twice and subtract; the library keeps no history. Values are
-whole numbers from 0 up. Link `vtr::telemetry`; there is one header, and it needs no
-operating system.
+**The list copies the values when you make it.** Printed again later, it shows the old
+numbers, so make a new one each time, in a function as in the next program. To count per
+minute, read twice and subtract; the library keeps no history. Link `vtr::telemetry`;
+there is one header, and it needs no operating system.
+
+**Values are whole numbers from 0 up**, and nothing warns you of another: a gauge of -5
+comes out as 18446744073709551611, and 36.9 as 36. Report a temperature in tenths of a
+degree above -100, say, and name it so.
 
 ## Report many parts at once
 
@@ -107,12 +112,24 @@ Then name the parts in one place, and here is a page for a web server:
 
 <!-- example: examples/telemetry_cinema.cpp#page -->
 ```cpp
-void add_to_page(void* page, std::string_view line) noexcept {
-  static_cast<std::string*>(page)->append(line);
+struct status_page {
+  std::array<char, 4096> text;
+  std::size_t length = 0;
+  int left_out = 0; // lines that did not fit
+};
+
+void add_to_page(void* to, std::string_view line) noexcept {
+  auto& page = *static_cast<status_page*>(to);
+  if (line.size() > page.text.size() - page.length) {
+    ++page.left_out;
+    return;
+  }
+  std::ranges::copy(line, page.text.begin() + static_cast<std::ptrdiff_t>(page.length));
+  page.length += line.size();
 }
 
-std::string status_page(const ticket_office& office, const popcorn_stand& stand) {
-  std::string page;
+status_page write_page(const ticket_office& office, const popcorn_stand& stand) {
+  status_page page;
   telemetry::report(
       telemetry::text_emitter{add_to_page, &page}, // how to write a number
       [&](auto& emit) { office.report(emit); },    // and who has some
@@ -129,6 +146,10 @@ tickets.free_seats 69 gauge
 popcorn.queue 3 gauge
 popcorn.longest_queue 4 peak
 ```
+
+The page has a fixed size on purpose. The function that takes the lines is `noexcept`, so
+one that appends to a `std::string` ends your server on the day that memory runs out. This
+one leaves a line out and counts it.
 
 There is no hidden list that parts add themselves to: a part that you do not name in
 `report` is not on the page. A page of 144 numbers takes 2.6 µs on the
@@ -185,8 +206,46 @@ doors.biggest_group 12 peak
 
 Counters and gauges add up, and of two peaks the larger one stays: the biggest group at
 any one door, not the most people who came in at once through both. A gauge that is no
-amount, such as a temperature, has no useful sum: report it for each thread under a name
-of its own.
+amount, such as a speed, has no useful sum: report it for each thread under a name of its
+own.
+
+This program waits for its threads before it reads. To read **while they go on
+counting**, plain integers are not enough: that is a data race, and nothing reports it.
+Make them atomic. This door is as quick, because only one thread writes it:
+
+<!-- example: examples/telemetry_live.cpp#live -->
+```cpp
+// On a cache line of its own, so that two doors do not slow each other down.
+class alignas(64) door {
+public:
+  // Only the door's own thread calls this, so loading and storing is enough.
+  void let_in(std::uint64_t group) {
+    visitors_.store(visitors_.load(relaxed) + group, relaxed);
+    if (group > biggest_group_.load(relaxed))
+      biggest_group_.store(group, relaxed);
+  }
+  // Any thread may call this, at any time.
+  void report(auto& emit) const {
+    const telemetry::metric numbers[] = {
+        {"visitors", visitors_.load(relaxed)},
+        telemetry::peak("biggest_group", biggest_group_.load(relaxed))};
+    emit("door", numbers);
+  }
+
+private:
+  static constexpr auto relaxed = std::memory_order_relaxed;
+  std::atomic<std::uint64_t> visitors_ = 0;
+  std::atomic<std::uint64_t> biggest_group_ = 0;
+};
+```
+
+<!-- output: examples/telemetry_live.out -->
+```text
+visitors: 250000, and the number never fell: yes
+```
+
+The program reads the door over and over while 100,000 groups come in. Two numbers read
+together may be from different moments: the group may be in one and not yet in the other.
 
 ## When it goes wrong
 
@@ -209,16 +268,14 @@ screen.1._he_very_long_ooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
 
 Other characters become `_`, and group and name are cut after 100 bytes together, but
 never the number. So a script can always read the line, and two long names may look the
-same.
+same. A group of 100 bytes leaves no room at all for the names: keep it short.
 
 - **`accumulate` says `false`** when the two lists differ in a name, a kind or their
   order. Then it has changed nothing.
-- **Reading while another thread counts** is a data race that nothing reports. The program
-  above waits for its threads first. Where they go on, make the integers `std::atomic`.
-  Only their own thread writes them, so relaxed loads and stores are enough, for a peak
-  too. Give each door `alignas(64)`, so that the threads do not slow each other down.
-- **Your buffer is full.** `text_emitter`'s function cannot refuse a line. Keep the lines
-  that fit, and note in the buffer's own struct that some did not.
+- **Two threads write one number.** The live door loads and then stores, so with two
+  writers some visitors are lost. Give each thread its own door, or use `fetch_add`.
+- **Your buffer is full.** `text_emitter`'s function cannot refuse a line. Do as
+  `status_page` does, and look at `left_out`.
 - **A name that is a temporary string** must live until `dump` returns, as `film` does.
   The numbers keep a view of it.
 
@@ -266,8 +323,12 @@ yourself, from the same `metric`s.
 
 - `emit("tickets", numbers);` breaks 1: each part builds an array and then hands it over.
   Wanted: `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
-- `void add_to_page(void* page, std::string_view line) noexcept {` breaks 1: the most
-  common wish, a string, needs a function with a `void*`. Wanted: `telemetry::text(page)`.
+- `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: the most common
+  wish, a page of text, needs a function with a `void*` and a buffer written by hand.
+  Wanted: `telemetry::text(page)`.
+- `return {telemetry::metric{"visitors", visitors},` breaks 3: a negative number or a
+  fraction would compile here and come out as another number. Wanted: that it does not
+  compile.
 - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: whoever drops the answer
   gets a sum without the second door. Wanted: a warning from the compiler.
 - "Tracing, histograms and rates" breaks 4: how long the visitors waited cannot be told by
