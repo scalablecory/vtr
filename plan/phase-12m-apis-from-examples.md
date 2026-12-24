@@ -112,6 +112,19 @@ Each batch of 12l appends its components' items under its own heading below.
       - "A ready-made heap anywhere but on Linux" breaks 4: wanted
         `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
         there.
+      - A question for its design (batch 13a, 2026-12-24): what should bound the memory kept
+        when a few small blocks stay? One in a hundred of 200,000 blocks of 100 to 1,999
+        bytes stays (examples/gheap_linux_frugal.cpp of `gheap-linux`): 1.9 MiB of blocks
+        keep 198 of 228 MiB, and 103 after `give_back()`; glibc keeps 12 to 15 after
+        `malloc_trim(0)`. Decision 0205's item 10 holds as written, because it counts
+        pages and not bytes. The blocks that stay lie on 1,534 pages of 64 KiB (95 MiB),
+        each of which is in use, and that allows as many free ones again. Items 11 and 19
+        say how pages go back and at what cost a call, and do not see inside a page. Two
+        parts, each to be measured first: count the bytes in use in the bound, which would
+        keep some 111 MiB here and return pages sooner in a load that swings; and let
+        `give_back()` return the 4 KiB pages inside a page on which every block is free (the
+        blocks that stay touch 2,243 of them, 9 MiB), whose free list then has to be
+        rebuilt, since it lies in the free blocks.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
         make or pass, and Linux's heap needs no setting up.
       - Holds 5: no example reaches inside the library or works around a defect.
