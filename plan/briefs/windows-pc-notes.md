@@ -62,7 +62,18 @@ Since a596484f9:
     to 68 of 5,000 did. A new file's first bytes, `mkdir` and a truncation to 0 cost one
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
-    system writes to it. The PC goes on with the same questions for `exfat`.
+    system writes to it.
+- **`exfat` after the same cut** (`exfat-defects`): a synced log could be lost whole, in 4 to
+  11% of the cuts that tear its directory sector. `repair()` brings it back now, with every
+  synced byte.
+  - **Behaviour:** its end is not sure and may hold a deleted file's bytes, so an application
+    truncates it at its last whole record; each such file gets a `repair_note`. Until the
+    repair, looking its name up fails with `corrupt`, not `not_found`, and
+    `dir_cursor::damaged` counts it: code that creates a file on `not_found` is affected.
+  - A file marked read-only refuses writes, `set_time()` holds over a mount and refuses a
+    year that exFAT cannot write, and `format` cut short leaves nothing unclean that mounts.
+  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`. Open in 12m:
+    `fat::format` cut short over an exFAT volume; the PC takes it next.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at
@@ -264,6 +275,11 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     - Before a library is held to the list, look up which later RFCs update the ones it
       implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
     - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `rules/tests.md`, power cuts: a sweep checks the volume before the repair and after it,
+    since a check after it alone hides what the repair mends; and before a recovery rule
+    gives a field up as untrusted, a sweep measures how wrong it is. (From `exfat-defects`.)
+  - `tools/hooks/no_shell_edits.py` refuses a command that reads a repository file and writes
+    a copy under `/tmp`: it should look at the path that is written. (The same.)
   - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
     or Clang elides the frame that the test refuses; assert that one was refused.
   - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
