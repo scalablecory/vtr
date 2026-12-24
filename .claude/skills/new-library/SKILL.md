@@ -109,9 +109,9 @@ tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.s
 Run early, with the first tests, not first at the gate:
 - `check_release.py --only <name>` as soon as the README is written: it names what the
   release step will refuse (every library needs a `vtr_benchmark` and a `vtr_example`);
-- `tools/check.py gate <name> --only standalone`: it has no build type, so it compiles at -O0, where a failure
-  (a function linked only when not inlined) shows nowhere else, and a footprint probe
-  that measures code at a call site must hold or set its own `-Og`;
+- `tools/check.py gate <name> --only standalone`: it has no build type, so it compiles at
+  -O0, where a failure (a function linked only when not inlined) shows nowhere else, and a
+  footprint probe that measures code at a call site must hold or set its own `-Og`;
 - the composition's `footprint.py diff --symbols`, at the first build;
 - build and lint a kernel or state machine after its first state is written, before the
   function-size limit forces a split of tested code.
