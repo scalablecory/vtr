@@ -29,3 +29,5 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - The time synchronization service (decision 0209): the host's time, asked for once.
 - The simulated host and its devices, for tests of other components, in
   `vtr/hyperv/testing/`.
+- A usage guide, [USAGE.md](USAGE.md), with examples on the simulated host and a set-up
+  that two QEMU tests boot. The example that printed what the hypervisor offers is gone.
