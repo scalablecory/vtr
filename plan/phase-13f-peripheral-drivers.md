@@ -472,6 +472,9 @@ QEMU models the blocks of the first six items; the last has register models.
             known hazard in the README; that the end of the first turns escape sequences
             off under the second is written nowhere. The rest of `windows` opens in
             constructors and factories, and `uefi` holds no state: nothing to find there.
+      - [ ] `rp1`'s I²C, SPI and I²S wrappers refuse some restarts (no known clock) before they
+            reach the controller, which then stays started: what a device bound before that
+            does was not looked at.
 - [ ] `gpio::edge_latch::end(error)`: a latch can end a wait only as `disarmed`, so `rp1`
       turns that into `fault` in an awaiter of its own when its chip is gone. In the latch it
       would be smaller, and serve every bank behind a bus.

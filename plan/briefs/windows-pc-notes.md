@@ -38,7 +38,11 @@ Since a596484f9:
 - **For `.claude/agents/vtr-worker.md`:** a new example or test is built on every preset that
   its CMake condition admits, in the commit that adds it; a report that ran part of a gate
   says what the missing steps would have built; the release step after the first commit runs
-  also when a public header changed; and a check run of a fuzz target uses `--no-merge`.
+  also when a public header changed; a check run of a fuzz target uses `--no-merge`; for each
+  call that can be refused after a success, an object bound before it is tested; and a
+  footprint row names the changed symbol that the program holds, or is left out.
+  **For `tools/hooks/no_conflict_markers.py`:** its refusal could say that the `git add` in
+  the same command did not run either.
   **For `.claude/rules/tests.md`:** a mutant that restores an old order moves the line, and
   does not copy it.
 - **Hyper-V tells the time once in 5 s** (decision 0209, measured): after a reading it is
