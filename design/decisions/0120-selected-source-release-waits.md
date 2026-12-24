@@ -3,9 +3,9 @@
 - Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `libraries/core/pools/`, `libraries/io/async-io/`,
-  `libraries/io/simulation/`, `libraries/net/netstack/`, `libraries/net/http/`, `hal/linux/uring/`,
-  `tests/freestanding/`, `CMakeLists.txt`
+- Governs: `CMakeLists.txt`, `hal/linux/uring/`, `libraries/core/pools/`,
+  `libraries/io/async-io/`, `libraries/io/simulation/`, `libraries/net/http/`,
+  `libraries/net/netstack/`, `tests/freestanding/`
 
 ## Context
 

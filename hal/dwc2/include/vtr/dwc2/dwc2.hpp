@@ -40,8 +40,8 @@
 // ask for at most HCTSIZ.PKTCNT's 1023 packets, whatever the lease's room.
 //
 // Interrupts: the core's one line (GINTSTS.HCHINT, PRTINT) only wakes the core; poll()
-// does the work. A composition binds the line, and re-arms a level-triggered line after
-// poll() (platform::rearm_irq).
+// does the work. A composition binds the line and calls poll() before it waits for the line
+// again (decision 0237).
 //
 // Bounded waits: the core soft reset, the AHB idle wait, the FIFO flushes and the mode
 // switch poll their registers at most `reset_polls` times; a channel halted after a port

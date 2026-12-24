@@ -3,8 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-17)
 - Date: 2026-12-14
 - Phase: 12d
-- Governs: `platforms/web-host/`, `examples/web-app/`, `examples/hello-web/`,
-  `cmake/vtr-app.cmake`, `tests/hello-minimal/`
+- Governs: `cmake/vtr-app.cmake`, `examples/hello-web/`, `examples/web-app/`,
+  `platforms/web-host/`, `tests/hello-minimal/`
 
 ## Context
 Decision 0103 let an application ask for HTTPS with a `web::https` argument, as `run`'s

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Breaking: `set_interrupt_sink` takes a `cortex_m::interrupt_source`, new, whose `wait`
+  opens the line that the handler shut (decision 0237). A driver no longer calls
+  `enable_line` before it waits. An `exec::interrupt_source` does not compile there. The
+  hazard is now "A line is shut from its interrupt to the next wait on it".
 - `setup` panics when called a second time, where the clock started again and the first
   board's lines stayed enabled, and on a board with more lines than an `interrupt_source`
   has.

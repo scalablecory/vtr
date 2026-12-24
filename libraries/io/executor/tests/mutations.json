@@ -200,5 +200,13 @@
   "test": "simulation_stall_test",
   "filter": "wait for no device",
   "why": "a stack without a deadline does not keep the loop from asking"
- }
+ },
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "      Gate::open(this->line()); // last", "to": "      if (false) Gate::open(this->line()); // last", "test": "interrupt_gate_test", "filter": "each wait that sleeps", "why": "a wait that sleeps opens its line"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "      if (!line_wait::await_suspend(waiting))\n        return false;", "to": "      if (!line_wait::await_suspend(waiting))\n        return (Gate::open(this->line()), false);", "test": "interrupt_gate_test", "filter": "a wait that does not sleep", "why": "a wait canceled before it sleeps leaves its line shut"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "      if (!line_wait::await_suspend(waiting))\n        return false;", "to": "      Gate::open(this->line());\n      if (!line_wait::await_suspend(waiting))\n        return false;", "test": "interrupt_gate_test", "filter": "each wait that sleeps", "why": "a wait opens its line once"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "        s.latched_ &= ~bit;\n        w_.fired = true;\n        return true;", "to": "        s.latched_ &= ~bit;\n        w_.fired = true;\n        return false;", "test": "interrupt_gate_test", "filter": "a wait that does not sleep", "why": "a wait that finds its line raised ends at once, and leaves the line shut"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "        waits_[line] = 0;", "to": "        (void)line;", "test": "interrupt_spin_test", "filter": "finds the line quiet", "why": "a poll that finds the line quiet starts the count again"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "      if ((raised >> line & 1) == 0)", "to": "      if (raised == 0)", "test": "interrupt_spin_test", "filter": "finds the line quiet", "why": "another line that is raised does not keep this one's count"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "++waits_[line] <= max_raised_in_a_row)", "to": "++waits_[line] <= max_raised_in_a_row * 9)", "test": "interrupt_spin_test", "filter": "raised at every poll panics", "why": "a line raised at every poll panics after max_raised_in_a_row waits"},
+ {"file": "libraries/io/executor/include/vtr/exec/interrupt.hpp", "from": "    if (std::same_as<Gate, no_gate> || ++waits_", "to": "    if (++waits_", "test": "interrupt_spin_test", "filter": "without a gate counts nothing", "why": "a machine that shuts no line has nothing to count"}
 ]

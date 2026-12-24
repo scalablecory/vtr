@@ -37,7 +37,9 @@ Footprint gate: `executor_footprint`
   the others on the first throw.
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
-  profile uses atomics.
+  profile uses atomics; `basic_interrupt_source`, whose `wait` opens the line on a machine
+  that shuts lines (decision 0237); `interrupt_sink`, the part of both that a handler
+  needs.
 
 ## Ownership, cancellation, allocation
 
@@ -136,6 +138,11 @@ Only `run` throws of its own (decision 0096 items 6 and 16):
 - **A main task that nothing can wake never returns.** `run` cannot tell it from one that
   waits for a peer, unless the blocking source can: `sim::world` panics and says what
   waits (`stalled`, in `event_loop.hpp`).
+- **A driver that waits for its line without serving the device never lets the core
+  sleep.** The wait opens the line and the device interrupts at once. The other tasks still
+  run. With `VTR_DEBUG_CHECKS` a source with a gate panics after 100,000 such waits.
+- **An interrupt may come with nothing to serve.** Drivers ask the device, and never count
+  interrupts as events.
 - **Stall detection does not see a task's first step:** `run` and `spawn` start a task
   outside a timed pass. A task that begins with `co_await ex.yield()` is timed whole.
 
@@ -148,11 +155,12 @@ Only `run` throws of its own (decision 0096 items 6 and 16):
 ## Verification
 
 Deterministic tests under `simulation` of the queue, the timers, spawning, draining,
-scopes and races, a threaded interrupt test under TSan, and the ways an exception leaves a
-task, with the panics' names. A sweep refuses each coroutine frame of `run`, `spawn`,
-scopes and races in turn, and each program ends. The timer ownership checks have a binary
-of their own, built with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too. What
-each file covers and where its mutations are is in `tests/README.md`.
+scopes and races, when a wait opens its interrupt line, a threaded interrupt test under
+TSan, and the ways an exception leaves a task, with the panics' names. A sweep refuses
+each coroutine frame of `run`, `spawn`, scopes and races in turn, and each program ends.
+The timer ownership checks have a binary of their own, built with `VTR_DEBUG_CHECKS`. The
+examples' outputs are tests too. What each file covers and where its mutations are is in
+`tests/README.md`.
 
 ## Benchmarks
 

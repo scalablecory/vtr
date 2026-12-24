@@ -58,7 +58,6 @@ library.
 #include <vtr/coro/task.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/time/time.hpp>
 
@@ -66,7 +65,7 @@ namespace cm = vtr::cortex_m;
 
 constexpr unsigned door_line = 3; // the interrupt that the switch's pin raises
 
-vtr::task<void> alarm(vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> alarm(cm::interrupt_source& interrupts) {
   for (int opened = 1; opened <= 3; ++opened) {
     co_await interrupts.wait(door_line);
     cm::print("door: opened %d\n", opened);
@@ -81,7 +80,7 @@ vtr::task<void> people(vtr::exec::executor& executor) {
   }
 }
 
-vtr::task<void> house(vtr::exec::executor& executor, vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> house(vtr::exec::executor& executor, cm::interrupt_source& interrupts) {
   vtr::exec::task_scope tasks(executor);
   tasks.spawn(alarm(interrupts));
   tasks.spawn(people(executor));
@@ -91,7 +90,7 @@ vtr::task<void> house(vtr::exec::executor& executor, vtr::exec::interrupt_source
 void watch_door() {
   cm::timer_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  vtr::exec::interrupt_source interrupts(executor);
+  cm::interrupt_source interrupts(executor);
   cm::set_interrupt_sink(&interrupts);
   cm::idle_source idle; // WFI until the next interrupt or deadline
   vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);
@@ -127,8 +126,8 @@ In a program that goes on, call `cm::set_interrupt_sink(nullptr)` before it goes
 
 `self_interrupt` is over at once. Most devices are not like that: they keep their
 interrupt raised until the program has told them that it was seen. So the handler shuts
-the line, and your coroutine **tells the device, and then calls `enable_line`.** Without
-that call there is no second interrupt.
+the line, and the next `wait` opens it again. **Tell the device before you wait again.**
+If you do not, the same interrupt comes at once, for ever.
 
 A water meter raises an interrupt for each litre and holds it. A timer of the board stands
 for the meter, since it does the same:
@@ -141,7 +140,6 @@ for the meter, since it does the same:
 #include <vtr/coro/task.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/interrupt.hpp>
 #include <vtr/time/time.hpp>
 
 namespace cm = vtr::cortex_m;
@@ -162,14 +160,13 @@ bool has_litre() noexcept { return at(0x10) != 0; }
 void seen() noexcept { at(0x0c) = 1; } // now the meter lets go
 } // namespace meter
 
-vtr::task<void> count(vtr::exec::interrupt_source& interrupts) {
+vtr::task<void> count(cm::interrupt_source& interrupts) {
   for (int litres = 0; litres < 3;) {
     co_await interrupts.wait(meter_line);
     if (meter::has_litre()) { // ask: an interrupt may come with nothing behind it
       cm::print("meter: %d\n", ++litres);
       meter::seen();
     }
-    cm::enable_line(meter_line); // the handler shut it
   }
   meter::stop();
 }
@@ -177,7 +174,7 @@ vtr::task<void> count(vtr::exec::interrupt_source& interrupts) {
 void read_meter() {
   cm::timer_clock clock;
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  vtr::exec::interrupt_source interrupts(executor);
+  cm::interrupt_source interrupts(executor);
   cm::set_interrupt_sink(&interrupts);
   meter::start();
   cm::idle_source idle;
@@ -193,10 +190,20 @@ meter: 2
 meter: 3
 ```
 
-**Ask the device whether it has something.** After `enable_line` one more interrupt comes
-for nothing, since the processor has remembered the one that the meter held too long. What
-comes while the line is shut is not lost: it waits for `enable_line`, and two count as
+**Ask the device whether it has something.** After each litre one more interrupt comes for
+nothing, since the processor has remembered the one that the meter held too long. What
+comes while the line is shut is not lost: it waits for the next `wait`, and two count as
 one.
+
+**If a device will not let go,** sleep before you wait again:
+`co_await executor.sleep_for(vtr::time::milliseconds(100));`. The line stays shut until
+the `wait`, so there is one interrupt for each sleep, and the other coroutines run.
+
+**For several kinds of processor,** let the function take any source of interrupts:
+`template <class Interrupts> vtr::task<void> count(Interrupts& interrupts)`. Each
+processor that shuts its lines has a type of its own, as `cm::interrupt_source` is here,
+and its `wait` opens them. The plain `vtr::exec::interrupt_source` opens nothing, and does
+not compile here.
 
 If a device cannot wait for a coroutine,
 [`interrupt_hook.hpp`](include/vtr/cortex_m/interrupt_hook.hpp) runs a function of yours
@@ -222,8 +229,8 @@ It needs a compiler for these chips, `arm-none-eabi-g++`. The variable
 board's interrupt controller. The first is the timer of the water meter; nothing uses the
 others, and `self_interrupt` raises one of them. For another device, change `line_base` in
 [`startup.cpp`](../../platforms/mps2-an505/src/startup.cpp) to its number. For a real
-switch, its pin has to be set up to raise the interrupt, and the alarm needs an
-`enable_line`, as the meter has it. There is no driver for the board's pins here.
+switch, its pin has to be set up to raise the interrupt, and the alarm has to tell the pin
+that it was seen, as the meter is told. There is no driver for the board's pins here.
 
 ### For another chip
 
@@ -248,9 +255,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `cm::set_interrupt_sink(&interrupts);` breaks 2: without this line the interrupts are
   taken and thrown away, and the program waits forever with nothing said. Wanted: `run`
   does it.
-- `cm::enable_line(meter_line); // the handler shut it` breaks 2: a program that forgets
-  it gets one interrupt and no other, and nothing says so. Wanted: the next `wait` does
-  it.
 - `constexpr unsigned meter_line = 0;` breaks 4: the lines are eight neighbouring inputs,
   so two devices with numbers far apart cannot both have one. Wanted: a program names its
   interrupts, as `riscv`'s does.

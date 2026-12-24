@@ -117,7 +117,7 @@ std::uint64_t start_ticks = 0;
 // Software lines raised and not yet handed to the sink (decision 0038: 32-bit atomics are
 // the widest lock-free ones on RV32).
 std::atomic<std::uint32_t> soft_pending{0};
-exec::interrupt_source* sink = nullptr;
+exec::interrupt_sink* sink = nullptr;
 external_handler external = nullptr;
 interrupt_counts counts{};
 
@@ -248,8 +248,8 @@ time::instant timer_clock::now() const noexcept {
 }
 
 // --- interrupts -----------------------------------------------------------------------------
-void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
-exec::interrupt_source* interrupt_sink() noexcept { return sink; }
+void set_interrupt_sink(exec::interrupt_sink* s) noexcept { sink = s; }
+exec::interrupt_sink* interrupt_sink() noexcept { return sink; }
 void set_external_handler(external_handler h) noexcept { external = h; }
 unsigned soft_lines::lines() const noexcept { return the_board.line_count; }
 void self_interrupt(unsigned line) noexcept {

@@ -4,9 +4,9 @@
   and capacity recovery superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `hal/linux/uring/`, `libraries/io/simulation/`,
-  `libraries/io/async-io/`, `libraries/net/http/`, `plan/phase-11b-io-model.md`,
-  `plan/adhoc/m5-exchange-source-cost.md`
+- Governs: `hal/linux/uring/`, `libraries/io/async-io/`, `libraries/io/simulation/`,
+  `libraries/net/http/`, `plan/adhoc/m5-exchange-source-cost.md`,
+  `plan/phase-11b-io-model.md`
 
 ## Context
 

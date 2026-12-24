@@ -58,11 +58,10 @@ host_t hc;
 bool all_ok = false;
 int exit_status = 1;
 
-task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
+task<void> service(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(sd_line, stop);
     hc.poll();
-    platform::rearm_irq(sd_line);
     if (!r)
       co_return;
   }
@@ -70,7 +69,7 @@ task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
 
 // The checks are sd_check.hpp's, which the simulated twin (platforms/rpi-3b/sim_sd.cpp)
 // runs too.
-task<void> app(exec::executor& ex, exec::interrupt_source& irq, time::clock_ref clock) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq, time::clock_ref clock) {
   io::cancel_source stop;
   exec::task_scope s(ex);
   s.spawn(service(irq, stop.token()));
@@ -157,10 +156,10 @@ int vtr::platform::app_main() noexcept {
   if (!start_controller(reg->address, static_cast<std::uint32_t>(*rate), time::clock_ref(clock)))
     return 1;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, sd_line)) {
+  if (!platform::bind_irq(irq, *spec, sd_line)) {
     platform::print("sd: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }

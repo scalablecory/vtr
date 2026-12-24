@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13f
-- Governs: `libraries/storage/flash/`, `libraries/storage/spi-nor/`, `hal/sifive/`
+- Governs: `hal/sifive/`, `libraries/storage/flash/`, `libraries/storage/spi-nor/`
 
 ## Context
 Phase 13f asks for SPI NOR flash, and then for a filesystem that survives power loss on

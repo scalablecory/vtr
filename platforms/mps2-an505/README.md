@@ -85,7 +85,7 @@ more than one core, and a heap.
   symbols, and the page heap hands out all of it but 64 KiB of overhead.
 - `cm_held_line_qemu` (`demo/held_line_demo.cpp`): the dual timer holds its line unserved
   for 20 ms: one interrupt, and other tasks run. Then the interrupt that was left pending,
-  the timer's next one, two pulses on a shut line that come as one after `enable_line`,
+  the timer's next one, two pulses on a shut line that come as one at the next wait,
   and `self_interrupt` on a shut line. Mutations are in `hal/cortex_m`'s spec.
 - `cm_setup_twice_qemu` and `cm_setup_lines_qemu` (`demo/setup_demo.cpp`): a second setup,
   and a board with 33 lines, panic.

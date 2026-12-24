@@ -29,6 +29,13 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   three frames; the panics of a spawned and a run task, with their names; `static_assert`s
   that `event_loop` and `drain` are `noexcept`. `coro_exceptions_qemu` (the `coro` README)
   runs the scope and `exec::when_all` on the in-tree runtime.
+- `interrupt_gate_test.cpp`: a wait that sleeps opens its own line once, with its waiter in
+  place; one that ends at once or is canceled opens nothing; a line raised and not yet
+  polled is opened and wakes its task once; a driver that sleeps before it waits keeps its
+  line shut meanwhile.
+- `interrupt_spin_test.cpp`, built with `VTR_DEBUG_CHECKS` in a binary of its own: a line
+  whose device is never served panics by its number; a poll that finds the line quiet starts
+  the count again; a source without a gate counts nothing.
 - `timer_owner_test.cpp`, built with `VTR_DEBUG_CHECKS` in a binary of its own: disarming
   another executor's timer panics, root or not; arming a timer another executor holds
   panics; the owner's own disarm of the same shapes passes.

@@ -40,7 +40,7 @@ time::tick_scale scale{};
 // Passes through zero of the time base, counted by its interrupt. 32 bits: at 25 MHz a
 // pass takes 172 s, so this wraps after 23,000 years.
 std::atomic<std::uint32_t> wraps{0};
-exec::interrupt_source* sink = nullptr;
+interrupt_source* sink = nullptr;
 interrupt_counts counts{};
 
 // Called only once the UART is there: until then nothing is put on the line.
@@ -169,7 +169,7 @@ time::instant timer_clock::now() const noexcept {
 }
 
 // --- interrupts -----------------------------------------------------------------------------
-void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
+void set_interrupt_sink(interrupt_source* s) noexcept { sink = s; }
 unsigned nvic_lines::lines() const noexcept { return the_board.line_count; }
 void enable_line(unsigned line) noexcept {
   if (line >= the_board.line_count)

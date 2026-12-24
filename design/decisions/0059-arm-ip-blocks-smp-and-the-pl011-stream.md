@@ -34,6 +34,8 @@ Alternative 2, and:
   the binding core and enables it; a level line is masked when it fires and unmasked by
   `rearm_irq` once the driver has serviced the device (so a level source cannot storm
   the core between the interrupt and the task that services it). Up to 32 wired lines.
+  Since decision 0237 the driver's next wait on the line unmasks it, and a level line is
+  bound by `bind_level_spi`.
 - **Starting cores**: the tree's `enable-method`. `psci` (virt by HVC, the ZynqMP by SMC,
   from the `/psci` node's `method`) calls CPU_ON; `spin-table` (QEMU's raspi boards: the
   core spins on `cpu-release-addr`, entered at EL2) writes the entry address there,

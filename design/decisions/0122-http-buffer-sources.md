@@ -3,8 +3,8 @@
 - Status: superseded by 0124
 - Date: 2026-12-21
 - Phase: 11b
-- Governs: `libraries/net/http/`, `platforms/web-host/`, `plan/phase-11b-io-model.md`,
-  `plan/adhoc/m5-http-source-cost.md`
+- Governs: `libraries/net/http/`, `plan/adhoc/m5-http-source-cost.md`,
+  `plan/phase-11b-io-model.md`, `platforms/web-host/`
 
 ## Context
 

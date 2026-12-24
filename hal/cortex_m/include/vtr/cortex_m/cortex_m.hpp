@@ -101,23 +101,31 @@ std::uint64_t ticks() noexcept;
 // Line L of the sink is external interrupt line_irq_base + L, open from setup on; a device
 // that raises one, or self_interrupt, wakes the run loop. The handler shuts the line it
 // takes, so a device that holds it does not interrupt again and again before its driver has
-// run: the driver services the device and then calls enable_line.
-void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+// run.
+
+// Opens a line that its interrupt shut, after the driver serviced the device. An
+// interrupt_source's wait calls this; a program that serves its device without one calls it
+// itself. An interrupt that came while the line was shut was kept (several as one) and is
+// taken now. So a device that held the line past the handler, as one served by a coroutine
+// does, brings one more interrupt after this with nothing to serve (the NVIC marks a line
+// still held at the handler's return as pending, and keeps that when the device lets go):
+// ask the device. Ignores a line the board does not have.
+void enable_line(unsigned line) noexcept;
+// How a wait opens a line here.
+struct line_gate {
+  static void open(unsigned line) noexcept { enable_line(line); }
+};
+// The source for this machine: its wait opens the line (decision 0237).
+using interrupt_source = exec::basic_interrupt_source<line_gate>;
+void set_interrupt_sink(interrupt_source* sink) noexcept;
 using msi_message = machine::msi_message;
 struct nvic_lines {
   [[nodiscard]] unsigned lines() const noexcept;
   // No MSIs on this machine: {0, 0} for every line.
   [[nodiscard]] msi_message message_for(unsigned) const noexcept { return {}; }
-  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+  void set_sink(interrupt_source* s) noexcept { set_interrupt_sink(s); }
 };
-static_assert(machine::interrupt_lines<nvic_lines, exec::interrupt_source>);
-// Opens a line that its interrupt shut, after the driver serviced the device. An interrupt
-// that came while it was shut was kept (several as one) and is taken now. So a device that
-// held the line past the handler, as one served by a coroutine does, brings one more
-// interrupt after this with nothing to serve (the NVIC marks a line still held at the
-// handler's return as pending, and keeps that when the device lets go): ask the device,
-// and call this again. Ignores a line the board does not have.
-void enable_line(unsigned line) noexcept;
+static_assert(machine::interrupt_lines<nvic_lines, interrupt_source>);
 // Sets line's interrupt pending through the NVIC's software trigger (STIR), and opens the
 // line: one that only software raises needs no enable_line.
 void self_interrupt(unsigned line) noexcept;
