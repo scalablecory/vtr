@@ -264,7 +264,9 @@ chacha20_poly1305::tag(std::span<const std::byte, 12> nonce, std::span<const std
 bool chacha20_poly1305::seal(std::span<const std::byte, 12> nonce, std::span<const std::byte> aad,
                              std::span<const std::byte> plaintext,
                              std::span<std::byte> out) const noexcept {
-  if (plaintext.size() > max_message || out.size() != plaintext.size() + tag_size)
+  if (plaintext.size() > max_message || out.size() != plaintext.size() + tag_size ||
+      !detail::in_place_or_apart(plaintext, out) || !detail::apart(aad, out) ||
+      !detail::apart(nonce, out))
     return false;
   const auto ct = out.first(plaintext.size());
   chacha20_xor(std::span<const std::byte, 32>(key_), nonce, 1, plaintext, ct);
@@ -277,7 +279,7 @@ bool chacha20_poly1305::open(std::span<const std::byte, 12> nonce, std::span<con
                              std::span<const std::byte> sealed,
                              std::span<std::byte> out) const noexcept {
   if (sealed.size() < tag_size || sealed.size() - tag_size > max_message ||
-      out.size() != sealed.size() - tag_size)
+      out.size() != sealed.size() - tag_size || !detail::in_place_or_apart(sealed, out))
     return false;
   const auto ct = sealed.first(out.size());
   const auto t = tag(nonce, aad, ct);

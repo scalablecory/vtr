@@ -33,10 +33,11 @@ using digest_of = std::array<std::byte, H::digest_size>;
 // An authenticated cipher with a 96-bit nonce and a 128-bit tag, keyed at construction.
 //   seal(nonce, aad, plaintext, out): out.size() == plaintext.size() + tag_size; the
 //     ciphertext then the tag. `out` may begin at plaintext.data() (in place). False, with
-//     nothing written, when the sizes disagree or the message exceeds max_message.
+//     nothing written, when the sizes disagree, the message exceeds max_message, or `out`
+//     overlaps the plaintext at another offset, the aad or the nonce.
 //   open(nonce, aad, sealed, out): out.size() == sealed.size() - tag_size. The tag is
 //     checked, in constant time, before any plaintext is written: on false `out` is
-//     untouched. `out` may begin at sealed.data().
+//     untouched. `out` may begin at sealed.data(); at another offset inside it: false.
 // A nonce must never be used twice under one key (review P10C-9). The types are stateless
 // and copyable, so nothing here can prevent it; the caller derives nonces so they cannot
 // repeat (TLS 1.3: the record sequence number XORed into the per-key IV, RFC 8446 5.3).

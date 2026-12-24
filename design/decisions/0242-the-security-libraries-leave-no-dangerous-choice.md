@@ -75,10 +75,11 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
   as one in 2^33. A box cannot count over restarts, so the header and the guide say so.
 - **3. Overlap.** The box takes content from anywhere, inside the room for the result too:
   it moves it first. A name inside the room is refused. The ciphers' own `seal` and `open`
-  get a check in the header that answers `false`, with nothing written, for content that
-  overlaps the result and does not begin with it. Where both pointers are visibly the
-  same, as in `tls`'s records, a compiler can leave it out. What is left of it is paid by
-  every image that seals.
+  answer `false`, with nothing written, for content that overlaps the result and does not
+  begin with it. `seal` does the same for a result over the associated data or the nonce,
+  which it reads again for the tag: it had answered `true` for a box that nobody can open.
+  The check is in the two functions of each cipher and not in the headers, where every
+  caller gets a copy (Evidence). Every image that seals pays for it.
 - **4. `hmac<H>::verify(secret, message, tag)`** compares in constant time. An empty
   secret and a shortened tag are `false`.
 - **5. Text is taken as it is.** `crypto::input` is made from text or from bytes, and the
@@ -182,7 +183,7 @@ The same three mistakes at each new call:
 | a key | a move copies: both are the key | none are written | `from_bytes` throws `invalid_argument` |
 | `box::lock` | a move copies | content anywhere is fine; a name inside the room throws `invalid_argument` | throws `out_of_space`; over 256 GiB `invalid_argument` |
 | `box::open` | a move copies | a box anywhere is fine; a name inside the room throws `invalid_argument` | a box under 28 bytes is an empty `optional`; too little room throws `out_of_space` |
-| `seal`, `open` of a cipher | a move copies, as today | `false`, nothing written, unless both begin together | `false`, nothing written, as today |
+| `seal`, `open` of a cipher | a move copies, as today | `false`, nothing written, unless content and result begin together; for `seal`, also over the nonce or the associated data | `false`, nothing written, as today |
 | `hmac::verify` | no object | only reads | `false` |
 | `from_hex<N>` | no object | returns a copy | an empty `optional` |
 | `sign(chance, text)` | a signer's move copies | returns a copy | a text of any size |
@@ -228,7 +229,16 @@ Windows' missing authorities turn a real user away.
 
 ## Evidence
 
-Nothing is built and nothing measured yet. The numbers go here: `hello_web` on kvm-x86_64
-and qemu-aarch64 for items 3, 5 and 12, a TLS client for items 9 and 13, and the
-constant-time check for the box, `hmac::verify`, the keys and hexadecimal. That
+Item 3 (2026-12-24): `hello_web`'s symbols against 36a483949 grow by 267 bytes on
+kvm-x86_64 (AES-GCM's `seal` by 91 and `open` by 38, ChaCha20-Poly1305's by 91 and 47) and
+by 292 on qemu-aarch64 (116, 48, 96, 32). The same check in the headers had cost 500 and
+596, because `tls` and `quic` got copies. Sealing 64 bytes with AES-128-GCM on the CPU's
+instructions takes 1,109.1 instructions in place of 1,080.1 (`tools/perf/insn.py` on
+`crypto_bench`, linux-clang). The 29 are the same for a message of any length. The time is
+not measured. `crypto_overlap_test` tries every offset, and in the tree no caller passes
+what is refused now: `tls` and `quic` work in place behind their header, and tickets and
+the Retry tag have buffers of their own.
+
+Still to come here: `hello_web` for items 5 and 12, a TLS client for items 9 and 13, and
+the constant-time check for the box, `hmac::verify`, the keys and hexadecimal. That
 `hello_web` links no path validation is from `nm` on an image of kvm-x86_64 (2026-12-24).

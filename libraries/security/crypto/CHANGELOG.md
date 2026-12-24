@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fix: a cipher's `seal` and `open` refuse a result that lies over what they still read: the
+  content at another offset, and for `seal` the associated data or the nonce. They lost the
+  content, or made a box that nobody can open, and answered `true`. In place, both beginning
+  together, is as before.
 - A usage guide (`USAGE.md`) and four examples whose output is tested.
 - The constant-time check also runs at `-O3`, which CMake's `Release` uses.
 - Fix: `ed25519::verify` refuses the public keys of small order. Under one, 32 zero bytes

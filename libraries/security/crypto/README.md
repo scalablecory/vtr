@@ -230,6 +230,7 @@ debug build); the 1,000-iteration one is.
   `crypto_rsa_test` in shards, `crypto_ed25519_test`).
 - Edge cases against OpenSSL, pyca/cryptography and Python's integers; every flipped
   bit, wrong size and non-canonical encoding refused.
+- `crypto_overlap_test`: the result of a cipher at every place around its input.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the

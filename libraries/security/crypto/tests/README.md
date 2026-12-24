@@ -31,6 +31,12 @@ ones, accumulators constructed at p - 2 to 2^130 - 2, a carry through two full l
 every length 0 to 80), whole and in 7-byte pieces; in-place seal and open; wrong sizes
 and every flipped bit of ciphertext, tag, aad and nonce refused.
 
+## crypto_overlap_test
+
+The result of `seal` and of `open` at every place around the input, for each cipher: right
+when the two begin together or do not touch, false with no byte changed otherwise. The same
+for a result over the nonce or the associated data. Content of no bytes anywhere.
+
 ## crypto_aes_gcm_test
 
 On the portable path and on the host's accelerated one (x86-64 here; AArch64 under
