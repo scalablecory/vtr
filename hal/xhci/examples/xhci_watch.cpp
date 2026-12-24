@@ -14,7 +14,7 @@ using vtr::time::milliseconds;
 alignas(64) constinit std::array<std::byte, 4096> stick_memory{}; // the controller writes here
 
 // guide: sink
-// Tells what comes and goes, and reads one stick until it is pulled out.
+// Tells what comes and goes, and reads one stick until it is pulled out or a read fails.
 struct ports_sink {
   bench::driver& controller;
   vtr::exec::executor& time;
@@ -33,8 +33,12 @@ struct ports_sink {
       return;
     stick = found;
     where = at;
-    if (!reader.spawn(read_on(*storage)))
-      std::println("port {}: no memory to read it", at.port);
+    try {
+      if (reader.spawn(read_on(*storage)))
+        return;
+    } catch (const vtr::out_of_space&) { // for the task itself
+    }
+    std::println("port {}: no memory to read it", at.port);
   }
   vtr::task<void> disconnected(usb::place at) {
     std::println("port {}: gone", at.port);
@@ -89,8 +93,8 @@ int main() {
   on.world.after(milliseconds(1000), [&] { on.chip.attach(6, &stick); });
   on.world.after(milliseconds(2000), [&] { on.chip.detach(5); });
   on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
-  on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // the plug still moves
-  on.world.after(milliseconds(3155), [&] { on.chip.attach(5, &loose); });
+  on.world.after(milliseconds(3180), [&] { on.chip.detach(5); }); // the plug still moves
+  on.world.after(milliseconds(3185), [&] { on.chip.attach(5, &loose); });
   on.world.after(milliseconds(4000), [&] { on.chip.detach(6); });
   on.world.after(milliseconds(5000), [&] { on.chip.attach(7, &silent); });
   on.world.after(milliseconds(15000), [&] { stop.request_cancel(); });

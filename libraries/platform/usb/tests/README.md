@@ -137,8 +137,8 @@ and for two:
   ms of a try; a stop in a second try, after which that one is made again.
 - No memory for frames from each turn of a try and of a loss: the lack is told once, and the
   device is connected, or told as gone, once there is memory. All 127 addresses in use.
-- A task that still uses its device when it is gone: nobody gets the address, and the other
-  ports are served.
+- A task that still uses its device when it is gone: nobody gets the address, and its port
+  is left alone until it lets go.
 - With several ports: how long a mute device holds up another; a second try that gives way
   three times; a slow device beside a plug that is loose, in three rhythms; a failed device
   exchanged beside a try.

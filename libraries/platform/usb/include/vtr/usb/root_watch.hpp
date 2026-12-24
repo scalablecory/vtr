@@ -13,15 +13,17 @@
 // configuration and tells the sink:
 //   - connected(at, found, configuration): once for each device. It copies `found`, starts a
 //     task of its own if it wants one, and returns. `configuration` is good until then.
-//   - disconnected(at): the device of a connected() is gone, and its requests end with
-//     not_connected. It returns when nothing uses `found` any more. Until then the port is left
-//     alone and nobody gets the address; the other ports are looked at all the same.
+//   - disconnected(at): the device of a connected() is gone, its port went off, or the controller
+//     stopped. Its requests end with not_connected, or closed after a stop. It returns when
+//     nothing uses `found` any more. Until then the port is left alone, nobody gets the address,
+//     and this run() serves no other port, though it looks at them.
 //   - failed(at, why): a device was tried twice in vain. It is asked nothing more until it is
-//     pulled out. timed_out is a device that did not answer, message_too_long a configuration
-//     larger than `scratch` (one try), io_failure a descriptor that does not parse, the others
-//     are the controller's (host.hpp). no_buffer_space is not the device's fault: no memory for a
-//     coroutine frame or in the controller, or no address free. It is told once, uses up no try,
-//     and the port is tried again every root_memory_period, so connected() may still follow.
+//     pulled out. timed_out is a device that is there but puts off its answer (NAK),
+//     message_too_long a configuration larger than `scratch` (one try), io_failure a descriptor
+//     that does not parse, or no answer at all; the others are the controller's (host.hpp).
+//     no_buffer_space is not the device's fault: no memory for a coroutine frame or in the
+//     controller, no slot in it, or no address free. It is told once, uses up no try, and the
+//     port is tried again every root_memory_period, so connected() may still follow.
 // A device that was never connected() gets no disconnected(). Of one that leaves while it is
 // tried nothing is told.
 //
@@ -73,7 +75,8 @@ struct place {
   friend constexpr bool operator==(const place&, const place&) = default;
 };
 
-// What hears of the devices (above). What connected() and failed() throw comes out of run().
+// What hears of the devices (above). What connected() and failed() throw comes out of run(), and
+// that device counts as told.
 // disconnected() throws nothing but vtr::out_of_space, for a frame that is refused, and is then
 // called again.
 template <class S>
@@ -162,7 +165,8 @@ private:
     io::linked_cancel_source request; // ends the try
     io::cancel_source over;           // ends the look
     bool gives_way = false, gave_way = false;
-    bool reset = false; // the port was reset: the try has, or had, address 0
+    bool reset = false; // the port was reset: the device is at address 0 until it has its own
+    device found{};
   };
   // Ends the look beside a step, however the step ends.
   struct ends {
@@ -212,7 +216,7 @@ private:
   [[gnu::noinline]] task<void> look_beside(step& s);
   [[gnu::noinline]] task<void> tell_gone(step& s);
   [[gnu::noinline]] task<void> try_device(step& s);
-  [[gnu::noinline]] task<io::result<void>> meet(step& s, vtr::lease& scratch, device& found);
+  [[gnu::noinline]] task<io::result<void>> meet(step& s, vtr::lease& scratch);
 
   shared_bus<H> bus_;
   T* timers_;

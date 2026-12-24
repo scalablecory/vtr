@@ -93,9 +93,9 @@ time in every case; and a device on each of the three, enumerated at once.
 half of the first's socket, with one `run()` and with two. A USB 3 device exchanged
 between two looks, which its port does not show, is told as gone and the new one as
 connected. A stick that moves from the USB 2 half to the USB 3 one is gone before it is
-connected. A hub on the watcher's bus takes turns with the root ports. The mutation
-entries, `host::has`'s among them, are in
-`libraries/platform/usb/tests/root_watch_mutations.json`.
+connected. A second try whose device has its address goes on beside another `run()`'s try.
+A hub on the watcher's bus takes turns with the root ports. The mutation entries,
+`host::has`'s among them, are in `libraries/platform/usb/tests/root_watch_mutations.json`.
 
 ## xhci_storage_test
 

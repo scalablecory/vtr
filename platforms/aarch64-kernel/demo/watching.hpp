@@ -41,8 +41,12 @@ struct plug_sink {
       return;
     stick = found;
     where = at;
-    if (!reader.spawn(read_first(*storage)))
-      vtr::platform::print("xhci: no memory to read the stick\n");
+    try {
+      if (reader.spawn(read_first(*storage)))
+        return;
+    } catch (const vtr::out_of_space&) { // no frame for read_first
+    }
+    vtr::platform::print("xhci: no memory to read the stick\n");
   }
   vtr::task<void> disconnected(vtr::usb::place at) {
     ++gone;

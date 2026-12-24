@@ -152,7 +152,8 @@ task<void> root_watcher<H, T, Sink>::run(vtr::lease& scratch, io::cancel_token s
         task<void> one = serve(port, scratch, stop);
         co_await std::move(one);
       } catch (const vtr::out_of_space&) {
-        if (!starve(port)) // the sink's own
+        // The sink's own, out of connected() or failed().
+        if (record(port).starved || !starve(port))
           throw;
       }
     }
@@ -185,7 +186,8 @@ template <watched_controller H, io::timer_service T, port_sink Sink>
 task<void> root_watcher<H, T, Sink>::look_beside(step& s) {
   while (co_await timers_->sleep_until(timers_->now() + root_look_period, s.over.token())) {
     look();
-    if (s.gives_way && !s.gave_way && (news() || (s.reset && waited_for()))) {
+    const bool at_zero = s.reset && s.found.address == 0;
+    if (s.gives_way && !s.gave_way && (news() || (at_zero && waited_for()))) {
       s.gave_way = true;
       s.request.source().request_cancel();
     }
@@ -201,13 +203,13 @@ task<void> root_watcher<H, T, Sink>::tell_gone(step& s) {
 }
 
 template <watched_controller H, io::timer_service T, port_sink Sink>
-task<io::result<void>> root_watcher<H, T, Sink>::meet(step& s, vtr::lease& scratch, device& found) {
+task<io::result<void>> root_watcher<H, T, Sink>::meet(step& s, vtr::lease& scratch) {
   tried_port root{this, &s, record(s.port).now == first};
-  auto named =
-      enumerate_root(bus_, root, *timers_, 0, scratch, found, s.request.token(), time::duration{});
+  auto named = enumerate_root(bus_, root, *timers_, 0, scratch, s.found, s.request.token(),
+                              time::duration{});
   if (const auto r = co_await std::move(named); !r)
     co_return r;
-  auto read = read_configuration(bus_, *timers_, found, 0, scratch, s.request.token());
+  auto read = read_configuration(bus_, *timers_, s.found, 0, scratch, s.request.token());
   if (const auto r = co_await std::move(read); !r)
     co_return std::unexpected(r.error());
   co_return io::result<void>{};
@@ -218,7 +220,6 @@ task<void> root_watcher<H, T, Sink>::try_device(step& s) {
   const ends done(s);
   port_record& p = record(s.port);
   ++stats_.tries;
-  device found;
   // The try gets the storage without its release: a lease that is passed to a coroutine whose
   // frame is refused is gone, and `scratch` has to last for the next try.
   const vtr::lease::raw whole = s.scratch->detach();
@@ -226,7 +227,7 @@ task<void> root_watcher<H, T, Sink>::try_device(step& s) {
   io::result<void> met{};
   bool refused = false;
   try {
-    auto task_of = meet(s, part, found);
+    auto task_of = meet(s, part);
     met = co_await std::move(task_of);
   } catch (const vtr::out_of_space&) {
     refused = true;
@@ -235,8 +236,8 @@ task<void> root_watcher<H, T, Sink>::try_device(step& s) {
   const std::uint32_t read = part.size();
   if (refused || part) // otherwise the controller keeps it, and has stopped
     *s.scratch = vtr::lease(whole.storage, whole.capacity, whole.release, whole.ctx);
-  if (found.address != 0)
-    p.address = found.address;
+  if (s.found.address != 0)
+    p.address = s.found.address;
   if (s.stop.requested())
     co_return;
   if (!met) {
@@ -246,7 +247,7 @@ task<void> root_watcher<H, T, Sink>::try_device(step& s) {
     p.told = 0;
     ++stats_.connects;
     s.scratch->commit(read);
-    sink_->connected(at(s.port), found, s.scratch->bytes());
+    sink_->connected(at(s.port), s.found, s.scratch->bytes());
   } else {
     vacate(s.port);
   }

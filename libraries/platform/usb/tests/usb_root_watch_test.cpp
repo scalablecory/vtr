@@ -122,8 +122,8 @@ namespace {
 
 // Throws `throws` times out of each call it is told to.
 struct thrower {
-  int connected_throws = 0, gone_throws = 0;
-  int connects = 0, gones = 0;
+  int connected_throws = 0, gone_throws = 0, failed_throws = 0;
+  int connects = 0, gones = 0, fails = 0;
   void connected(place, const device&, std::span<const std::byte>) {
     ++connects;
     if (connected_throws-- > 0)
@@ -135,7 +135,11 @@ struct thrower {
       raise<out_of_space>(errc::no_buffer_space);
     co_return;
   }
-  void failed(place, io::error) {}
+  void failed(place, io::error) {
+    ++fails;
+    if (failed_throws-- > 0)
+      raise<out_of_space>(errc::no_buffer_space);
+  }
 };
 
 struct thrown_run : bed {
@@ -187,6 +191,31 @@ TEST_CASE("usb root watch: what connected() throws comes out of run(), and the n
   x.hc.detach();
   x.go(500);
   CHECK_EQ(x.sink.gones, 1);
+}
+
+TEST_CASE("usb root watch: what failed() throws for a lack of addresses comes out of run()") {
+  thrown_run x;
+  auto& bus = x.watcher.bus();
+  const auto take_all = [](auto& of, exec::executor& ex) -> task<void> {
+    for (std::uint8_t a = 1; a <= max_address; ++a) {
+      (void)co_await of.hold(ex, nullptr, 0, 0, {});
+      of.given(a);
+    }
+  };
+  start_detached(take_all(bus, x.ex));
+  x.sink.failed_throws = 1;
+  x.hc.attach(&x.stick);
+  start_detached(thrown_run::guarded(x));
+  x.go(1000);
+  CHECK_EQ(x.sink.fails, 1);
+  CHECK(x.done);
+  CHECK(x.threw);
+  CHECK_EQ(x.watcher.stats().no_memory, 1u);
+  bus.give_back(7);
+  start_detached(thrown_run::guarded(x));
+  x.go(1000);
+  CHECK_EQ(x.sink.connects, 1);
+  CHECK_EQ(x.sink.fails, 1);
 }
 
 TEST_CASE("usb root watch: a disconnected() with no memory is called again") {

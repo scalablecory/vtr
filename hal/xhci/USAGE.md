@@ -228,11 +228,11 @@ does.
 ## Notice what comes and goes
 
 `usb::root_watcher` looks at the ports, asks each new device what it is, and tells an
-object of yours, the sink. This one prints, and reads a stick for as long as it is there:
+object of yours, the sink. This one prints, and reads a stick meanwhile:
 
 <!-- example: examples/xhci_watch.cpp#sink -->
 ```cpp
-// Tells what comes and goes, and reads one stick until it is pulled out.
+// Tells what comes and goes, and reads one stick until it is pulled out or a read fails.
 struct ports_sink {
   bench::driver& controller;
   vtr::exec::executor& time;
@@ -251,8 +251,12 @@ struct ports_sink {
       return;
     stick = found;
     where = at;
-    if (!reader.spawn(read_on(*storage)))
-      std::println("port {}: no memory to read it", at.port);
+    try {
+      if (reader.spawn(read_on(*storage)))
+        return;
+    } catch (const vtr::out_of_space&) { // for the task itself
+    }
+    std::println("port {}: no memory to read it", at.port);
   }
   vtr::task<void> disconnected(usb::place at) {
     std::println("port {}: gone", at.port);
@@ -296,8 +300,8 @@ vtr::task<void> watch(bench& on, vtr::io::cancel_token stop) {
 ```
 
 Here a keyboard is there from the start, a stick comes, and the keyboard goes. The plug of
-the next one loses contact for 5 ms while it is being asked. Then somebody pulls the stick
-out, and plugs in something that never answers:
+the next one loses contact for 5 ms while the watcher resets its port. Then somebody pulls
+the stick out, and plugs in something that never gets ready:
 
 <!-- example: examples/xhci_watch.cpp#bench -->
 ```cpp
@@ -306,8 +310,8 @@ on.chip.attach(5, &keyboard);
 on.world.after(milliseconds(1000), [&] { on.chip.attach(6, &stick); });
 on.world.after(milliseconds(2000), [&] { on.chip.detach(5); });
 on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
-on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // the plug still moves
-on.world.after(milliseconds(3155), [&] { on.chip.attach(5, &loose); });
+on.world.after(milliseconds(3180), [&] { on.chip.detach(5); }); // the plug still moves
+on.world.after(milliseconds(3185), [&] { on.chip.attach(5, &loose); });
 on.world.after(milliseconds(4000), [&] { on.chip.detach(6); });
 on.world.after(milliseconds(5000), [&] { on.chip.attach(7, &silent); });
 on.world.after(milliseconds(15000), [&] { stop.request_cancel(); });
@@ -320,41 +324,52 @@ port 5: 0627:0001
 port 6: 46f4:0001
 port 5: gone
 port 5: 0627:0001
-port 6: gone
 the stick: not connected
+port 6: gone
 port 7: timed out
 ```
 
 The loose plug is reported once, when it sits. Of a device that leaves while it is being
-asked the sink hears nothing. The mute one is given up after about 6 seconds: its first
-try has 1 second, and the second has the 5 that USB allows for each answer.
+asked the sink hears nothing. The stick's task may notice the loss before the watcher
+does. The device in port 7 always says "not yet", and is given up after about 6 seconds:
+its first try has 1 second, and the second has the 5 that USB allows for each answer.
 
 - **`connected`** is a plain function: copy the device, start a task, return. The device
-  has its address by then, and `configuration` is good until you return.
-- **`disconnected`** comes when the device is already gone, and only for one that was
-  `connected`. It gives you the port, so remember what was there. Requests to the device
-  end with `not_connected`, which is how `read_on` learns of it. Return when nothing uses
-  the device any more, because the next one gets its address. Until then its port is left
-  alone.
-- **`failed`** comes once, after both tries, and then the device is asked nothing more
-  until somebody pulls it out. `no_buffer_space` is the exception: there was no memory or
-  no address free. It comes once too, but the watcher goes on trying four times a second,
-  so `connected` may still follow. The other reasons are [below](#when-it-goes-wrong).
+  has its address by then, and `configuration` is good until you return. Catch what your
+  code throws there: it would come out of `run`, and the device is not told again.
+- **`disconnected`** comes for a device that was `connected`: it is gone, its port went
+  off, or the controller stopped. It gives you the port, so remember what was there.
+  Requests to the device end by themselves, which is how `read_on` learns of it. Return
+  when nothing uses the device any more, because the next one gets its address. This has
+  to end: until then this `run` serves no other port, and `stop` waits too.
+- **`failed`** comes once, after two tries, and then the device is asked nothing more
+  until somebody pulls it out. `no_buffer_space` is the exception: there was no memory,
+  address or slot free. It comes once too, but the watcher goes on trying a few times a
+  second, so `connected` may still follow. The other reasons are
+  [below](#when-it-goes-wrong).
 
-`stop` ends `run` at once, also while a device is being asked; only a `disconnected` that
-has begun is waited for. The sink is not told, and the next `run` goes on where this one
-stopped. If the controller itself stops, `run` ends after `disconnected` for each device.
+This sink reads the first stick only, until it is pulled out or a read fails. A second
+one that is plugged in meanwhile is printed and forgotten.
+
+`stop` ends `run` at once, unless the controller is just giving a device its address,
+which it may take up to 5 seconds for. The sink is not told. The next `run` goes on where
+this one stopped: it does not tell of the connected devices again, so start your own tasks
+again, with the new `stop`. If the controller itself stops, `run` ends after
+`disconnected` for each device, and `controller.ready()` is false. Call `init` then, and
+`run` again, with a new lease if `scratch` has come back empty.
 
 One `run` asks one device at a time. A mute one holds up the next by its first second. Its
 second try gives way as soon as there is something new at another port, and begins again
-later. After three times it runs to its end, 5 seconds or more. Two `run`s at once ask two
-devices, `vtr::when_all(ports.run(one, stop), ports.run(two, stop))`, with 4 KiB of static
-memory for each as in `usb_memory`. That is quicker only beside a device that got as far
-as its address and then went silent: before that, USB lets one device speak at a time.
+later. After three times it runs to its end, 5 seconds or more. Two `run`s at once serve
+two ports, `vtr::when_all(ports.run(one, stop), ports.run(two, stop))`, with 4 KiB of
+static memory for each as in `usb_memory`. A device that is mute from the start holds up
+both all the same: until a device has its address, USB lets no other new one speak. If a
+sink throws out of one `run`, the other goes on, and `when_all` tells you when both have
+ended.
 
 **A failed device exchanged within a tenth of a second goes unnoticed**, because the
-watcher looks ten times a second. One that is in use may be exchanged as fast as you like:
-the driver knows that it lost it.
+watcher looks ten times a second. So does one that is exchanged while no `run` is on. One
+that is in use may be exchanged as fast as you like: the driver knows that it lost it.
 
 From here on the watcher gives out the addresses. What else asks for one, such as a
 `usb::hub_device`, has to go through `ports.bus()`, which it takes in the controller's
@@ -362,8 +377,9 @@ place. `meet` and `show_ports` do not, so do not use them beside the watcher.
 
 ## Use one port
 
-A program whose stick is there from the start needs no watcher. `meet` is what a device
-goes through first, here and inside the watcher:
+A program whose stick is there from the start needs no watcher. After `init` it waits, as
+`show_ports` does, because a port sees its device only some time after it gets power.
+`meet` then does what the watcher does inside, once:
 
 <!-- example: examples/xhci_ports.hpp#meet -->
 ```cpp
@@ -458,14 +474,17 @@ writing to a stick. Where a function there takes a `host` and asks for `host.por
 it a port of this controller: `auto port = controller.root_port(5);`. The `meet` of that
 guide gives every device address 1, which is right for one port. With several, each needs
 an address of its own, as here. What is plugged into a hub is reached with
-`usb::hub_device` on the watcher's `bus()`, at USB 2 speed or less. A USB 3 hub is two
-hubs in one, and only its USB 2 half works here. Keyboards and mice are on that half.
-Whether a USB 3 stick then moves over to it, nobody has tried.
+`usb::hub_device` on the watcher's `bus()`, or on a `usb::shared_bus` of your own, at USB
+2 speed or less. A USB 3 hub is two hubs in one, and only its USB 2 half works here.
+Keyboards and mice are on that half. Whether a USB 3 stick then moves over to it, nobody
+has tried.
 
 **The controller writes into the program's memory by itself**, until it has been stopped.
 That is why the memory above is `static`. A request that has ended, well or not, has given
 its memory back, so the next one can use it. `controller.shutdown()` stops the controller.
-If it does not stop, `controller.wedged()` is true, and the memory stays the controller's.
+If it does not stop, then or after an error of its own, `controller.wedged()` is true. The
+requests that were on their way come back without their memory, which stays the
+controller's.
 
 ## When it goes wrong
 
@@ -493,8 +512,8 @@ const char* why(vtr::xhci::init_error error) {
 `no_device` is a wrong address, or a PCI device whose memory access is off. After
 `halt_timeout`, try again later. A controller can also stop while the program runs, by an
 error of its own or because it no longer takes orders, which is noticed after 5 seconds.
-Then every request ends with `closed`, and `controller.ready()` is false. `init` starts it
-again, and each device has to be met again:
+Then every request ends with `closed`, every port looks empty, and `controller.ready()` is
+false. `init` starts it again, and each device has to be met again:
 
 <!-- example: examples/xhci_faults.cpp#again -->
 ```cpp
@@ -526,14 +545,22 @@ started
 port 5: a keyboard
 ```
 
-What `meet` returns, and the sink's `failed` hears: `timed_out`, the device does not
-answer; `unsupported`, it refuses a request; `io_failure`, its answers arrive broken or
-make no sense; `message_too_long`, it says more about itself than `scratch` holds; and
-`no_buffer_space`, there was no memory for one more device. `meet` also says
-`not_connected` for an empty port and `canceled` once its `stop` was used. A task that
-gets no memory for itself throws `vtr::out_of_space`, which is a `vtr::failure`. The
-watcher catches its own and tries again, but what `connected` or `failed` throws comes out
-of `run`.
+What `meet` returns, and the sink's `failed` hears:
+
+- `timed_out`: the device is there, but always says "not yet".
+- `unsupported`: it refuses a request.
+- `io_failure`: it does not answer at all, its answers arrive broken or make no sense, or
+  its port does not come on.
+- `message_too_long`: it says more about itself than `scratch` holds, for which the
+  watcher makes one try only, or it sends more than it was asked for.
+- `not_connected`: it was lost, or the controller did not take it. From `meet` also: the
+  port is empty, or the controller has stopped, so ask `controller.ready()`.
+- `no_buffer_space`: no memory or no slot for one more device, or `scratch` is where the
+  controller cannot reach.
+- `canceled`, from `meet` alone: its `stop` was used.
+
+A task that gets no memory for itself throws `vtr::out_of_space`, which is a
+`vtr::failure`. The watcher catches its own and tries again.
 
 **A broken device costs time, and the next one works.** Two old sticks and a keyboard:
 
@@ -613,11 +640,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   model is in the driver's own tests, where a program outside this repository cannot
   include it. Wanted: `#include <vtr/xhci/testing/sim_xhci.hpp>`.
 - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
-  1: without the watcher the program gives out the addresses, one of the steps that every
-  such program repeats. Wanted: `const auto device = co_await controller.meet(port);`.
-- `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is plugged
-  in needs a second sink, of another shape, for its own ports. Wanted: `usb::hub_watcher`
-  with this sink.
+  1: without the watcher or a `usb::shared_bus` the program gives out the addresses, and
+  with either it still writes the steps around them. Wanted:
+  `const auto device = co_await controller.meet(port);`.
+- `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
+  plugged in needs a second sink, of another shape, for its own ports. Wanted: one sink
+  for `usb::hub_watcher` and this.
 - `struct no_sleep { // the loop asks again and again` breaks 3: a loop that sleeps has to
   be told by hand when the driver needs it. Wanted: `exec::run` that asks the driver.
 - `return "no xHCI controller at this address";` breaks 2: the errors have names and no

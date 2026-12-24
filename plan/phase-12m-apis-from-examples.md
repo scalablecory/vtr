@@ -2251,6 +2251,12 @@ Each batch of 12l appends its components' items under its own heading below.
         - A device that is gone is told before one that came, so a sink with room for one
           stick has let go of it when it shows at the other half of its socket.
         - What `connected` and `failed` throw comes out of `run`; the next `run` goes on.
+        - Two readers had the guide's new part. The newcomer's program, a count of
+          keyboards over two `run`s, compiled and printed what it should at its first
+          run. The second reader found that a throw of `failed` for a lack of memory was
+          taken for the watcher's own, and that a second try gave way to another `run`
+          though its device had an address by then; both are fixed. It also found 17
+          sentences or lines of the example that were wrong for a reader's program.
         - `sim_host` and the test model of `dwc2` answered a silent or a broken device as
           one that refuses. Both now tell the three apart.
         - What a program writes is `hal/xhci/examples/xhci_watch.cpp`, whole but for the
@@ -2277,8 +2283,12 @@ Each batch of 12l appends its components' items under its own heading below.
                 return;
               stick = found;
               where = at;
-              if (!reader.spawn(read_on(*storage)))
-                std::println("port {}: no memory to read it", at.port);
+              try {
+                if (reader.spawn(read_on(*storage)))
+                  return;
+              } catch (const vtr::out_of_space&) { // for the task itself
+              }
+              std::println("port {}: no memory to read it", at.port);
             }
             vtr::task<void> disconnected(usb::place at) {
               std::println("port {}: gone", at.port);
@@ -2328,8 +2338,8 @@ Each batch of 12l appends its components' items under its own heading below.
           in `scratch` and is good until then. A request to a device that is gone ends
           with `not_connected`, which is how the task learns of it. `disconnected` may
           come while that task still runs, and returns only when nothing uses the `device`
-          any more. Until then nobody gets its address and its port is left alone; the
-          other ports are looked at all the same.
+          any more. Until then nobody gets its address, its port is left alone, and this
+          `run` serves no other port, though it looks at them.
         - `failed(place, why)` comes once the tries are used up: `timed_out` (mute), the
           transfer errors, `io_failure` (a descriptor that does not parse),
           `message_too_long` (a configuration larger than `scratch`, not tried again) and

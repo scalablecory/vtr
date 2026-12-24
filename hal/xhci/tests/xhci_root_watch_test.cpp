@@ -118,6 +118,29 @@ struct hub_sink {
 
 } // namespace
 
+TEST_CASE("xhci root watch: a second try past address 0 goes on beside another run's try") {
+  // Which run() looks first after the plug depends on the moment. When it is the one without a
+  // device, the other's try is in nobody's way.
+  std::uint32_t least = 9;
+  for (int at = 0; at < 100; at += 10) {
+    bed b;
+    watch_case x(b);
+    x.devices[0].slow_at = 2; // after its address
+    x.devices[0].needs = time::milliseconds(3000);
+    x.start(2);
+    x.plug(0);
+    x.go(2500 + at); // in the second try
+    REQUIRE(x.watcher.stats().tries == 2);
+    x.plug(1);
+    x.go(9000);
+    x.expect_up(0, "the slow device is connected");
+    x.expect_up(1, "and the other");
+    CHECK_EQ(x.failed, std::string());
+    least = std::min(least, x.watcher.stats().gave_way);
+  }
+  CHECK_EQ(least, 0u);
+}
+
 TEST_CASE("xhci root watch: a hub on its bus takes turns with the root ports") {
   bed b;
   hub_sink sink(b);
