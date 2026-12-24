@@ -2,11 +2,11 @@
 
 A server on Windows that waits for a hundred clients has a hundred conversations half
 done. With a blocking socket and a thread for each, the code is easy to read, and closing
-it down is not: a thread that sits in `recv` does not hear you. With an I/O completion
-port, one thread serves them all, and each conversation becomes a set of `OVERLAPPED`
-structures and a `switch` over what has just completed. With this library, a conversation
-is a function again. It says `co_await` where it waits, and any wait can have a time
-limit.
+it down is not: a thread that sits in `recv` hears nobody but its client. With an I/O
+completion port, one thread serves them all, and each conversation becomes a set of
+`OVERLAPPED` structures and a `switch` over what has just completed. With this library, a
+conversation is a function again. It says `co_await` where it waits, and any wait can have
+a time limit.
 
 **Look at the others first.**
 
