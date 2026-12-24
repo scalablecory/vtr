@@ -108,7 +108,7 @@ template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::mend(const entry_info& set, const name16& units) {
   const std::uint32_t first = set.first_cluster;
   const std::uint64_t length = length_found(set);
-  const bool empty = !set.is_dir() && (first == 0 || length == 0);
+  const bool empty = !set.is_dir() && length == 0; // also a set without a first cluster
   if (empty && at == pass::start)
     co_return result<void>{};
   if (at == pass::start) {

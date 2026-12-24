@@ -311,6 +311,22 @@ TEST_CASE("exfat: a torn set whose first cluster is not its own is deleted, and 
   }
 }
 
+TEST_CASE("exfat: a torn set takes no cluster that two sound sets claimed") {
+  sets v;
+  const auto run = v.at("/run"), spacer = v.at("/spacer");
+  // /run, sealed, is too long: through /chain's first cluster into /spacer. It is cut.
+  store_le64(v.bytes(run, data_length), 5 * cb);
+  std::array<std::byte, 96> set{};
+  std::memcpy(set.data(), v.bytes(run, 0), set.size());
+  store_le16(v.bytes(run, 2), exfat::set_checksum(set));
+  store_le32(v.bytes(v.at("/end"), first_cluster), spacer.first_cluster);
+  mended m(v.drive.media);
+  CHECK(same(m.files.get("/spacer"), v.spacer));
+  CHECK(same(m.files.get("/chain"), v.chain));
+  CHECK(m.files.stat("/end").error() == exfat::error::not_found);
+  CHECK_EQ(m.fixed.recovered, 0u);
+}
+
 TEST_CASE("exfat: a torn set without a first cluster is an empty file") {
   sets v;
   store_le32(v.bytes(v.at("/end"), first_cluster), 0);
@@ -362,6 +378,7 @@ TEST_CASE("exfat: repair brings a torn directory back, with everything below it"
     CHECK(m.begins("/run", v.run, 3 * cb));
     CHECK(same(m.files.get("/end"), v.end));
     CHECK_EQ(m.found.bad_sets, 2u); // as check() counts them: the others were out of its sight
+    CHECK_EQ(m.found.files, 3u);
     CHECK_EQ(m.fixed.recovered, 4u);
     CHECK_EQ(m.fixed.broken_removed, 0u);
     CHECK_EQ(m.fixed.clusters_freed, 0u);
@@ -398,13 +415,15 @@ TEST_CASE("exfat: a torn directory without a chain ends where its entries do") {
       REQUIRE(f.unmount());
       if (full && files % in_one == 0)
         d.media[at + clusters * cb - 32] = std::byte{0x05}; // a deleted file's
-      store_le64(d.media.data() + entry_offset(dir, 1) + 24, 1);
+      for (const std::size_t length : {8u, 24u})            // the valid one and the data's
+        store_le64(d.media.data() + entry_offset(dir, 1) + length, dir.size - 1);
       mended m(d.media);
       CHECK_EQ(m.files.stat("/d").value().size, clusters * cb);
       CHECK_EQ(m.files.list("/d").size(), static_cast<std::size_t>(files));
       CHECK(same(m.files.get("/d/0"), pattern(9, 600)));
       CHECK_EQ(m.fixed.recovered, 1u);
       CHECK_EQ(m.fixed.broken_removed, 0u);
+      CHECK_EQ(m.notes[0].size_after, clusters * cb);
     }
   }
 }
