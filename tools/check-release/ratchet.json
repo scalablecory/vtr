@@ -123,7 +123,6 @@
     "partition": ["no Names: line"],
     "pools": ["no Names: line"],
     "quic": ["no Names: line"],
-    "random": ["no Names: line"],
     "riscv": ["no Names: line"],
     "riscv32-virt": ["no Names: line"],
     "rp2350": ["no Names: line"],

@@ -311,6 +311,10 @@ parts of the same area, each closed as a batch.
         a kitchen, a fixed buffer, a check) from the guide, and it was right the first
         time. It nearly read the peak of a sum as the ferry's: the guide now says what it
         is.
+  - [x] `random`: an informed demo. A fresh agent wrote a lottery (two draws, tickets
+        nobody can forge, a source that fails) from the guide; it guessed one header's
+        name wrong, which the guide now gives, and missed that a key must be kept for the
+        codes to outlive the program. Found: `between` is wrong for wide ranges (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

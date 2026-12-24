@@ -237,6 +237,33 @@ Each batch of 12l appends its components' items under its own heading below.
         lines of the same format.
       - Holds 2: any sink, any emitter and any source can be the program's own.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
+      cannot be forgotten, no silent copies, and the standard's algorithms. Target
+      example: examples/random_target.cpp (new): the die and the pack with a key that is
+      made or throws, `std::ranges::shuffle`, and an `int` from `between(1, 6)`.
+      - `random::key secret{0, 0};` breaks 3: wanted
+        `const auto secret = random::make_key(chance);`, which throws when there is no
+        chance to be had.
+      - `random::generator bob = ada; // a copy: he will throw what she throws` breaks 3:
+        wanted that this does not compile, and `ada.copy()`.
+      - `std::printf("%d\n", static_cast<int>(dice.between(1, 6)));` breaks 1: wanted an
+        `int` from `dice.between(1, 6)`.
+      - `std::swap(cards[left - 1], cards[luck.below(left)]);` breaks 4: wanted
+        `std::ranges::shuffle(cards, luck);`.
+      - Holds 2: any source of chance, a key of one's own, and one key for each purpose.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `generator::between` is wrong for wide ranges (found with this guide,
+        2026-12-24). From 2^32 values on it computes `next() % span`, whose comment says
+        "bias < 2^-31": with `lo = -0x6000000000000000` and `hi = -lo - 1`, three quarters
+        of 2^64, the lowest third came 149,750 times in 300,000 draws, and 100,000 would
+        be even. `hi - lo` there also overflows a signed integer (UBSan: "signed integer
+        overflow ... cannot be represented in type 'long int'", twice, at the subtraction
+        and at the sum), and the whole range makes the span 0, which is then a divisor.
+        No caller in the tree has such a range. Fix it with unsigned arithmetic and
+        Lemire's method on 64 bits, and take the limit out of the guide and the README.
+        The program: `volatile std::int64_t a = -wide, b = wide - 1;` with `wide =
+        0x6000000000000000`, 300,000 times `g.between(a, b) < a + 0x4000000000000000` for
+        `random::generator g(random::key{1, 2})`, built with `-fsanitize=undefined`.
 
 ### Batch 2, I/O and the runtime's corners
 
