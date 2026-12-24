@@ -62,8 +62,9 @@ Claude's reading, the protocol both leads follow:
   waits for ever without memory for its first task, a world that spins when nothing can
   happen, timers held up by a task that yields.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`. Also `exfat-frames`: headers and tests of `exfat` and `fat`, whose
-  coroutine frames are to shrink (a repair takes 58 KB with Clang).
+  `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-refusals`, where
+  a coroutine frame refused inside a `rename` leaves two names for one file, and
+  `exfat-frames`, whose frames are to shrink (a repair takes 58 KB with Clang).
 - **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
   Also `libraries/core/gheap/USAGE.md`.
