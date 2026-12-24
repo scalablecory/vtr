@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Boot web_app_hyperv_test's VHDX on Hyper-V, and send it traffic with Windows' curl.exe.
+"""Boot web_app_hyperv's or web_app_hyperv_test's VHDX on Hyper-V, and send it traffic with
+Windows' curl.exe.
 
 WSL has no route to the VM, and Windows has. curl.exe asks only the address that this run's
 own console printed, if it is a private one of the Default Switch's network, and only while
@@ -7,12 +8,15 @@ the run goes on; with no proxy, no configuration file and an end to each call. W
 goes to this program, and nothing stays on the Windows side. The echo's peer is relay.cpp's
 program, under the same rules.
 
-usage: hv_traffic.py IMAGE.vhdx load|echo|flap [--seconds N] [--event SECONDS:ACTION]...
+usage: hv_traffic.py IMAGE.vhdx pages|load|echo|flap [--seconds N]
+                     [--event SECONDS:ACTION]...
+  pages: requests alone, which the shipped image answers too; the others need the test image
   load: requests, 10 s of chargen, 512 MiB to discard, then both at once
   echo: 256 MiB of random bytes to the image's echo service, compared with what comes back
   flap: a transfer each way across the --event options, which take the link down and up
 What the image sends is compared with what it should be. What discard receives is counted by
-the image, not compared. Exit status: 0 if all of it was right.
+the image, not compared. The console follows the results. Exit status: 0 if all of it was
+right.
 """
 import argparse
 import ipaddress
@@ -197,10 +201,14 @@ def both_ways(run, size, seconds, results, beside):
         thread.join()
 
 
-def load(run, results):
+def pages(run, results):
     results['kept'] = requests(run, 3000, 'one connection')
     results['closed'] = requests(run, 1000, 'a connection each', '-H', 'Connection: close')
     results['parallel'] = requests(run, 1500, '12 at once', '-Z', '--parallel-max', '12')
+
+
+def load(run, results):
+    pages(run, results)
     alone, both = {}, {}
     chargen(run, 10, alone)
     discard(run, 512 * MIB, 25, alone)
@@ -227,11 +235,11 @@ def flap(run, results):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('image', type=pathlib.Path)
-    ap.add_argument('mode', choices=('load', 'echo', 'flap'))
+    ap.add_argument('mode', choices=('pages', 'load', 'echo', 'flap'))
     ap.add_argument('--seconds', type=int, default=150)
     ap.add_argument('--event', action='append', default=[], metavar='SECONDS:ACTION')
     args = ap.parse_args(argv)
-    modes = {'load': load, 'flap': flap}
+    modes = {'pages': pages, 'load': load, 'flap': flap}
     if args.mode == 'echo':
         program = relay.build(HERE.parents[1] / 'build' / 'relay')
         modes['echo'] = lambda run, results: echo(run, program, 256 * MIB, 60, results)
@@ -248,8 +256,8 @@ def main(argv=None):
             if name.startswith(SHOWN) and last[name] != first.get(name, 0):
                 print('  %s +%d' % (name, last[name] - first.get(name, 0)))
     finally:
-        run.process.communicate()  # the VM goes when its time is up
-    print('results: %s' % results)
+        said = run.process.communicate()[0]  # the VM goes when its time is up
+    print('results: %s\n--- the run\n%s' % (results, said))
     return 0 if results and all(results.values()) else 1
 
 
