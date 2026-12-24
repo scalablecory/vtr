@@ -12,12 +12,16 @@ vtr_test(NAME usb_hid_test SOURCES tests/hid_test.cpp DEPS usb executor pools si
 vtr_test(NAME usb_mass_storage_test SOURCES tests/usb_mass_storage_test.cpp DEPS usb executor simulation)
 vtr_test(NAME usb_refused_test SOURCES tests/usb_refused_test.cpp
   DEPS usb executor pools simulation allocators)
-if(TARGET usb_refused_test)
-  # It brings a page source of its own, in place of the build's, and the default pool has to
-  # use that one under the sanitizers as well.
-  set_target_properties(usb_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(usb_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
+vtr_test(NAME usb_shared_bus_test SOURCES tests/usb_shared_bus_test.cpp
+  DEPS usb executor pools simulation allocators)
+foreach(t usb_refused_test usb_shared_bus_test)
+  if(TARGET ${t})
+    # It brings a page source of its own, in place of the build's, and the default pool has to
+    # use that one under the sanitizers as well.
+    set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+    target_compile_definitions(${t} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+  endif()
+endforeach()
 # The drivers' coroutine frames, as linux-gcc and linux-clang build them, against
 # tests/frames.json and tests/mass_storage_frames.json. Mirrored in
 # libraries/storage/sd/CMakeLists.txt and hal/lan95xx/CMakeLists.txt: change all.

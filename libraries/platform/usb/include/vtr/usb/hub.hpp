@@ -27,10 +27,13 @@
 // device behind it gets its own address from the caller).
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
@@ -177,6 +180,14 @@ public:
   hub_device(H& h, T& timers, Pool& pool) noexcept : h_(&h), timers_(&timers), pool_(&pool) {}
   hub_device(const hub_device&) = delete;
   hub_device& operator=(const hub_device&) = delete;
+  ~hub_device() = default;
+  ~hub_device()
+    requires shares_bus<H>
+  {
+    forget_ports();
+    if (dev_ != nullptr)
+      h_->hub_leaves(&dev_->ep0);
+  }
 
   // Brings up hub `d` (enumerated; it stays where it is while the hub is used). Errors:
   // unsupported for a device that is not a hub, no_buffer_space for an empty pool,
@@ -187,7 +198,13 @@ public:
     if (in_flight_ != 0)
       co_return std::unexpected(io::error::invalid_argument);
     ready_ = false;
-    at_zero_ = 0; // the hub was reset, and its ports with it
+    if constexpr (shares_bus<H>) { // the hub was reset, and its ports with it
+      forget_ports();
+      if (dev_ != nullptr)
+        h_->hub_was_reset(&dev_->ep0);
+    } else {
+      at_zero_ = 0;
+    }
     if (d.descriptor.device_class != class_hub)
       co_return std::unexpected(io::error::unsupported);
     vtr::lease buf = acquire();
@@ -284,8 +301,11 @@ public:
   // unsupported for a device this driver cannot reach through the hub (split or PRE). After an
   // error of a request or a cancel the reset may have been done all the same, and the device be
   // at address 0: the caller disables the port (disable_port) before another one is reset, as
-  // it does for a device whose enumeration fails. enumerate_port() does both.
-  task<io::result<speed>> reset_port(std::uint8_t port, io::cancel_token stop) {
+  // it does for a device whose enumeration fails. enumerate_port() does both. Not on a
+  // shared_bus, which could not know of it.
+  task<io::result<speed>> reset_port(std::uint8_t port, io::cancel_token stop)
+    requires(!shares_bus<H>)
+  {
     return reset(port, false, stop);
   }
 
@@ -304,10 +324,13 @@ public:
   // them). When the disable fails, or a coroutine frame is refused (which throws
   // vtr::out_of_space), the device may still be at address 0: the next call, for another port,
   // disables this one first and fails if it cannot. Nothing does so for a port that is not
-  // this hub's: call again, or disable_port(), before one of those is reset.
+  // this hub's: call again, or disable_port(), before one of those is reset, or give the hubs
+  // and root ports of the controller one shared_bus.
   [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
                                                           vtr::lease& scratch, device& d,
-                                                          io::cancel_token stop) {
+                                                          io::cancel_token stop)
+    requires(!shares_bus<H>)
+  {
     if (at_zero_ != 0 && at_zero_ != port) {
       if (auto r = co_await disable_port(at_zero_, stop); !r)
         co_return r;
@@ -328,8 +351,68 @@ public:
     co_return r;
   }
 
+  // The same on a shared_bus, where `address` 0 asks for the highest one that is free. It waits
+  // while another device is enumerated on that bus, for as long as that one takes, and what it
+  // leaves at address 0 is turned off before any other on the bus, be it this hub's or not. The
+  // address is in use until forget(port), or until this is called again for the port, whose
+  // former `device` nothing uses by then. Errors, further: invalid_argument for an address in
+  // use, no_buffer_space with all in use, and those of a hub that owes such a port.
+  [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
+                                                          vtr::lease& scratch, device& found,
+                                                          io::cancel_token stop)
+    requires shares_bus<H>
+  {
+    if (!ready_)
+      co_return std::unexpected(io::error::closed);
+    if (port == 0 || port > desc_.ports)
+      co_return std::unexpected(io::error::invalid_argument);
+    if (auto r = co_await h_->hold(*timers_, &dev_->ep0, port, stop); !r)
+      co_return r;
+    const typename H::turn turn(*h_);
+    const auto chosen = h_->choose(address, addresses_.of[port]);
+    if (!chosen)
+      co_return std::unexpected(chosen.error());
+    auto s = co_await reset(port, true, stop);
+    if (h_->owed()) // the reset was asked for: the port's former device is gone
+      forget(port);
+    io::result<void> r{};
+    if (s) {
+      h_->write_to(addresses_.of[port]);
+      r = co_await enumerate(*h_, *timers_, *s, *chosen, scratch, found, stop);
+    } else {
+      r = std::unexpected(s.error());
+    }
+    if (!r && (turn.given() || h_->owed())) {
+      if (!s) // as above
+        (void)co_await timers_->sleep_until(timers_->now() + hub_reset_longest, {});
+      if (const auto off = co_await disable_port(port, {}); !off)
+        co_return r;
+      if (turn.given())
+        forget(port);
+      else
+        h_->turned_off();
+    }
+    co_return r;
+  }
+  // The device on `port` is gone, and nothing uses its `device` any more: its address may be
+  // given to another one.
+  void forget(std::uint8_t port) noexcept
+    requires shares_bus<H>
+  {
+    if (port <= hub_max_ports)
+      h_->give_back(std::exchange(addresses_.of[port], std::uint8_t{0}));
+  }
+
 private:
-  // reset_port()'s work. `mark`: at_zero_ names the port from the request on.
+  void forget_ports() noexcept
+    requires shares_bus<H>
+  {
+    for (std::uint8_t p = 1; p <= hub_max_ports; ++p)
+      forget(p);
+  }
+
+  // reset_port()'s work. `mark`: the port is written down as one whose device may be at address
+  // 0, from the request on.
   task<io::result<speed>> reset(std::uint8_t port, bool mark, io::cancel_token stop) {
     auto st = co_await port_status(port, stop);
     if (!st)
@@ -340,7 +423,9 @@ private:
       if (auto r = co_await request(clear_port_feature(port, hub_feature::c_port_connection), stop);
           !r)
         co_return std::unexpected(r.error());
-    if (mark)
+    if constexpr (shares_bus<H>)
+      h_->left_at(dev_->ep0, port);
+    else if (mark)
       at_zero_ = port;
     if (auto r = co_await request(set_port_feature(port, hub_feature::port_reset), stop); !r)
       co_return std::unexpected(r.error());
@@ -421,8 +506,16 @@ private:
   std::uint16_t in_flight_ = 0;
   bool ready_ = false;
   // The port whose device may be at address 0, from enumerate_port()'s reset of it until the
-  // device has its address or the port is disabled; or 0.
+  // device has its address or the port is disabled; or 0. (On a shared_bus that knows it.)
   std::uint8_t at_zero_ = 0;
+  // The addresses of the devices on the ports, or 0, on a shared_bus only: forget() has them
+  // given back.
+  struct no_addresses {};
+  struct port_addresses {
+    std::array<std::uint8_t, hub_max_ports + 1> of{};
+  };
+  [[no_unique_address]] std::conditional_t<shares_bus<H>, port_addresses, no_addresses>
+      addresses_{};
 };
 
 } // namespace vtr::usb

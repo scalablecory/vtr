@@ -24,7 +24,8 @@
 // refused frame could not turn it off, so whoever resets the next port sees to it: a
 // controller's next root port reset does (one root port resets every device below it;
 // xhci::host disables the port that was left), and hub_device::enumerate_port for its hub's
-// ports. After hub_device::reset_port the caller does it, with disable_port.
+// ports. After hub_device::reset_port the caller does it, with disable_port. Several hubs, or a
+// hub and root ports, on one controller do not know of each other: shared_bus.hpp is for those.
 #pragma once
 
 #include <cstddef>
@@ -65,10 +66,16 @@ task<io::completion<std::size_t>> control(H& h, T& timers, pipe& p, setup_packet
   co_return co_await submit(h, p, s, std::move(l), src.token());
 }
 
+// A controller that several enumerations share (shared_bus.hpp): enumerate() tells it when a
+// device has its address.
+template <class H>
+concept shares_bus = requires(H& h, std::uint8_t address) { h.given(address); };
+
 // Waits for a device on the root port (up to `connect_limit`, then the 100 ms debounce,
 // which it must stay connected through), resets the port and returns the device's speed:
 // not_connected if none connected in time; io_failure if the port does not report itself
-// enabled within port_enable_polls ms of the reset ending.
+// enabled within port_enable_polls ms of the reset ending. A port with a `before_reset(timers,
+// stop)` (enumerate_root's) has it awaited right before the reset, and its error returned.
 template <class H, io::timer_service T>
   requires root_hub<H>
 task<io::result<speed>> reset_root_port(H& h, T& timers, io::cancel_token stop,
@@ -86,6 +93,9 @@ task<io::result<speed>> reset_root_port(H& h, T& timers, io::cancel_token stop,
     if (auto r = co_await timers.sleep_until(timers.now() + connect_poll, stop); !r)
       co_return std::unexpected(r.error());
   }
+  if constexpr (requires { h.before_reset(timers, stop); })
+    if (auto r = co_await h.before_reset(timers, stop); !r)
+      co_return std::unexpected(r.error());
   h.set_port_reset(true);
   const auto held = co_await timers.sleep_until(timers.now() + root_reset_time, stop);
   h.set_port_reset(false);
@@ -155,6 +165,8 @@ template <host_controller H, io::timer_service T>
     co_return std::unexpected(r.error());
   d.ep0.address = address;
   d.address = address;
+  if constexpr (shares_bus<H>)
+    h.given(address);
 
   scratch.clear();
   c = co_await control(h, timers, d.ep0,
