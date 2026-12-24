@@ -26,6 +26,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # The bus and its channels on the simulated host (testing/vmbus_host.hpp).
   vtr_test(NAME hyperv_vmbus_test SOURCES tests/hyperv_vmbus_test.cpp DEPS hyperv random)
   vtr_test(NAME hyperv_vmbus_growth_test SOURCES tests/hyperv_vmbus_growth_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_vmbus_host_test SOURCES tests/hyperv_vmbus_host_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_channel_test SOURCES tests/hyperv_vmbus_channel_test.cpp DEPS hyperv)
   # The network driver on the simulated switch port (testing/netvsp_model.hpp).
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)

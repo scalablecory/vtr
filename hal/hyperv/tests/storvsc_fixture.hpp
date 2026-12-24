@@ -103,6 +103,13 @@ struct storvsc_fixture : bus_fixture<> {
                      {.vp = 3, .out_ring_bytes = out_pages * 4096}, token, how));
     return how;
   }
+  // Starts without waiting for the end, which `out` tells of later.
+  void begin_start(std::string& out, vtr::time::duration reply_timeout) {
+    const hv::channel_offer offer = offered(hv::scsi_class);
+    vtr::start_detached(
+        starting(*controller, offer, memory.take(8),
+                 {.vp = 3, .out_ring_bytes = 4 * 4096, .reply_timeout = reply_timeout}, {}, out));
+  }
   std::string stop() {
     std::string how;
     run_all(stopping(*controller, returned, how));

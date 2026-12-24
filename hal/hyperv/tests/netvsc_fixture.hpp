@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <vtr/coro/detached.hpp>
 #include <vtr/hyperv/netvsc.hpp>
 #include <vtr/hyperv/testing/netvsp_model.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
@@ -65,21 +66,13 @@ struct netvsc_fixture : bus_fixture<> {
 
   std::string start(netvsc_options how = {}, vtr::io::cancel_token token = {},
                     vtr::time::duration reply_timeout = vtr::time::seconds(10)) {
-    const hv::channel_offer offer = offered(hv::network_class);
     std::string said;
-    const hv::netvsc_slots kept = how.slots.value_or(slots);
-    run_all(starting(*nic, offer,
-                     {memory.take(how.ring_pages), memory.take(how.receive_pages),
-                      memory.take(pages_for(kept.work_bytes())),
-                      memory.take(pages_for(kept.record_bytes()))},
-                     {.vp = 3,
-                      .out_ring_bytes = how.out_pages * 4096,
-                      .slots = kept,
-                      .mtu = how.mtu,
-                      .reply_timeout = reply_timeout,
-                      .keepalive_idle = how.keepalive_idle},
-                     token, said));
+    run_all(start_task(how, token, reply_timeout, said));
     return said;
+  }
+  // Starts without waiting for the end, which `out` tells of later.
+  void begin_start(std::string& out, vtr::time::duration reply_timeout) {
+    vtr::start_detached(start_task({}, {}, reply_timeout, out));
   }
   std::string stop() {
     std::string said;
@@ -154,6 +147,22 @@ struct netvsc_fixture : bus_fixture<> {
 private:
   static vtr::task<void> sleeping(vtr::exec::executor& ex, vtr::time::duration span) {
     (void)co_await ex.sleep_for(span);
+  }
+  vtr::task<void> start_task(const netvsc_options& how, vtr::io::cancel_token token,
+                             vtr::time::duration reply_timeout, std::string& out) {
+    const hv::channel_offer offer = offered(hv::network_class);
+    const hv::netvsc_slots kept = how.slots.value_or(slots);
+    return starting(*nic, offer,
+                    {memory.take(how.ring_pages), memory.take(how.receive_pages),
+                     memory.take(pages_for(kept.work_bytes())),
+                     memory.take(pages_for(kept.record_bytes()))},
+                    {.vp = 3,
+                     .out_ring_bytes = how.out_pages * 4096,
+                     .slots = kept,
+                     .mtu = how.mtu,
+                     .reply_timeout = reply_timeout,
+                     .keepalive_idle = how.keepalive_idle},
+                    token, out);
   }
   static vtr::task<void> starting(hv::netvsc& nic, hv::channel_offer offer, hv::netvsc_memory given,
                                   hv::netvsc_config config, vtr::io::cancel_token token,

@@ -20,6 +20,15 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`virtio`'s `pci_transport::probe` starts from nothing each time** (`probe-again`), is
+  `[[nodiscard]]`, and panics while a queue is set up; `init` on a running card or disk shuts
+  the old one down first. `hello_web` grows by 392 bytes of symbols on kvm-x86_64 and 160 on
+  qemu-aarch64: the image sizes in the README and the showcase may want your refresh. The
+  same mistake in `e1000`, `nvme`, `designware`, `rp1`, `bcm2835` and `rp2350` is filed in
+  13f, "Drivers called a second time".
+- **For `.claude/rules/tests.md`:** the line on `--append-to` could begin with its form for
+  several entries, `mutate.py --spec PROPOSED.json --append-to SPEC`. Two workers read its
+  first half and wrote their entries by hand.
 - **`json` has a usage guide** (12l batch 3's pilot). Its README's sample waited for `end`,
   which never comes after an `error`, and looped for ever on broken text; it is put right,
   and no code in the tree has the loop but a benchmark on its own text. A number at the end

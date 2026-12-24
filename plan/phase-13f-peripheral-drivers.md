@@ -428,6 +428,31 @@ QEMU models the blocks of the first six items; the last has register models.
       - [x] The adversarial review (BDG, the review of 2026-12-23): no fault in its lap,
             sleep and settle logic.
 
+## Drivers called a second time
+
+- [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
+      every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
+      first device's registers (`virtio` and `hyperv` are put right; `xhci` was another
+      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were not read). The rule: the
+      call means the new device, or it refuses in a way that cannot be missed. These do
+      neither. All were found by reading, so each starts with a test that shows it:
+      - [ ] `e1000`: `pci_function::probe` of a second function without a usable MSI-X table
+            keeps the first one's, so `set_msix` writes to the wrong device; a refused probe
+            leaves the first one's registers.
+      - [ ] `nvme`: `pci_registers::probe` that is refused leaves the first controller's
+            registers. A probe under a running driver, here and in `e1000`, makes the
+            driver's `shutdown()` stop the new device and leave the old one writing.
+            `virtio` panics on that.
+      - [ ] `designware`: `i2c::start` and `ssi::start` with a transfer running neither refuse
+            nor end it: the block is disabled under it. The I²C and SPI of `rp1` go through
+            them.
+      - [ ] `rp1`: `adc_block::start` during a read or a capture drains the FIFO and starts
+            the converter again under it.
+      - [ ] `bcm2835`: `dma_channel::init` a second time maps the control blocks again without
+            unmapping them.
+      - [ ] `rp2350`: `spi_master::open` during a DMA exchange disables the block, and the
+            exchange stays active until it is aborted.
+
 ## Portable buses and protocols
 
 - [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's

@@ -713,9 +713,13 @@ parts of the same area, each closed as a batch.
         ran the examples on other input and found that the guard switched off a healthy
         disk after 30 s, that a buffer read into twice shows the old block, and that the
         image left its card running. All three are put right, and tried.
-    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
-          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
-          README; wanted: `probe` starts from nothing, with a test of two functions.
+    - [x] Found: `pci_transport::probe` on an object that has probed another device was true
+          and kept the first one's registers. `probe` starts from nothing, and panics while a
+          queue is set up; `init` on a running driver shuts it down first. The siblings in
+          `hal/` that do the like are in 13f ("Drivers called a second time").
+      - [ ] It costs every image with a virtio card: `hello_web` grows by 392 bytes of
+            symbols on kvm-x86_64 and 160 on qemu-aarch64 (`footprint.py diff --symbols`),
+            most of it `shutdown()` inlined into `init`.
   - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
         not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
         calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
@@ -742,9 +746,9 @@ parts of the same area, each closed as a batch.
           starts with `switched` at location 1. Without one it got past the host's time and
           said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
           `tools/hyperv/README.md`).
-    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
-          still holds from an earlier device. Wanted: a line in `host.violations`, with a
-          test.
+    - [x] Found: the simulated host did not notice when a guest lends it memory that it
+          still holds from an earlier device. It does (`hyperv_vmbus_host_test`), and the
+          drivers' tests found nothing with it.
 - [x] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
   - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a

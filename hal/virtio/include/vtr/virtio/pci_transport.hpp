@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <type_traits>
 #include <vtr/barrier/dma.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/virtio/transport.hpp>
@@ -42,9 +43,18 @@ public:
   // preference (4.1.4). With no usable one of a type the driver reads, probe is false; for the
   // device configuration, which a device type may lack, only if one was offered. A
   // structure the driver does not use refuses nothing.
+  //
+  // One object may probe device after device: each probe forgets what the last one found, and
+  // after a refused one the transport has no device (reset() is false, so a driver's init
+  // fails). Shut the driver down first: a probe while a queue is set up panics, since that
+  // device would go on writing to the driver's memory with nobody left to stop it.
   template <pci::config_access C, class Map>
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-  bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept {
+  [[nodiscard]] bool probe(pci::device<C>& dev, const pci::host_bridge& bridge,
+                           Map&& map) noexcept {
+    VTR_ASSERT(used_ == 0);
+    forget();
+    map_failures_ = 0;
     const auto map_bar = [&](const pci::bar& b, std::uint64_t off,
                              std::uint64_t size) -> volatile void* {
       const auto phys = bridge.to_phys(b.base + off, size);
@@ -113,8 +123,10 @@ public:
         break;
       }
     }
-    if (!common_ || !notify_ || !isr_ || (!device_ && misplaced_config))
+    if (!common_ || !notify_ || !isr_ || (!device_ && misplaced_config)) {
+      forget();
       return false;
+    }
     if (dev.read_msix(msix_)) {
       const pci::bar tb = dev.read_bar(msix_.table_bar);
       if (msix_.table_fits(tb)) // else past its BAR, or in none: not this device's memory
@@ -127,8 +139,8 @@ public:
     }
     return true;
   }
-  // Structures or the MSI-X table that the mapper could not map (probe treated them as
-  // absent).
+  // Structures or the MSI-X table that the mapper could not map in the last probe, which
+  // treated them as absent.
   [[nodiscard]] unsigned map_failures() const noexcept { return map_failures_; }
 
   // Programs MSI-X table entry `entry`; false without MSI-X.
@@ -145,13 +157,18 @@ public:
   }
 
   // Bounded: a device that never reads back 0 is reported, not waited on forever. Each
-  // read is an MMIO exit under a hypervisor (microseconds), so the bound is seconds.
+  // read is an MMIO exit under a hypervisor (microseconds), so the bound is seconds. A reset
+  // ends the device's queues, which are set up anew after it. False without a device, too.
   static constexpr std::uint32_t reset_polls = 1'000'000;
   bool reset() noexcept {
+    if (!common_)
+      return false;
     w8(20, 0);
     for (std::uint32_t i = 0; i < reset_polls; ++i)
-      if (r8(20) == 0)
+      if (r8(20) == 0) {
+        used_ = 0;
         return true;
+      }
     return false;
   }
   std::uint8_t status() noexcept { return r8(20); }
@@ -243,6 +260,11 @@ private:
     const std::uint32_t boundary = type == 3 ? 1 : type == 2 ? 2 : 4;
     return off % boundary == 0 && multiplier != 1 && (multiplier & (multiplier - 1)) == 0;
   }
+  // No device: what probe found of one is gone, its MSI-X table included.
+  void forget() noexcept {
+    common_ = notify_ = isr_ = device_ = nullptr;
+    msix_table_ = nullptr;
+  }
   struct queue_entry {
     std::uint16_t index = 0, notify_off = 0;
   };
@@ -280,7 +302,7 @@ private:
   volatile std::uint8_t* device_ = nullptr;
   std::uint32_t notify_mult_ = 0, notify_len_ = 0, device_len_ = 0;
   queue_entry queues_[Queues]{};
-  std::uint16_t used_ = 0;
+  std::uint16_t used_ = 0; // entries of queues_: the queues set up since the last reset
   pci::msix_info msix_{};
   volatile std::uint32_t* msix_table_ = nullptr;
   unsigned map_failures_ = 0;

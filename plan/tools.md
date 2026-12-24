@@ -607,6 +607,11 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
+  `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
+  "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
+  check, and one ran on a base 15 commits old. (From the firmware-guides self-review,
+  2026-12-24.)
 - [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects

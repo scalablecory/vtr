@@ -64,6 +64,12 @@ unaligned register access faults on Arm); a device with no usable one is refused
 walk is bounded. An MSI-X table that ends past its BAR is not mapped, and the device is
 then used without MSI-X.
 
+One transport may probe device after device: a probe forgets the last one, and after a
+refused probe the transport has no device, so a driver's `init` fails. Shut the driver
+down first: a probe while a queue is set up panics, because that device would go on
+writing to the driver's memory. A driver's `init` on a running driver shuts it down by
+itself, so with two transports, one for each device, the order takes care of itself.
+
 ### virtio-net features
 
 Negotiated when the device offers them, each with the software path kept:
@@ -259,8 +265,6 @@ partition reader.
   `poll()`, which another event (a timer, a send) must bring.
 - **A disk that gives up tells nobody.** DEVICE_NEEDS_RESET on virtio-blk is seen only by
   `check_device()`, which the composition calls (USAGE.md, "When it goes wrong").
-- **A `pci_transport` is for one device.** `probe` of a second device on the same object is
-  true and keeps the first one's registers.
 - **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly with
