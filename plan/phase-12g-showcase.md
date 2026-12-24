@@ -98,12 +98,13 @@ line), each part's absence still proven by a footprint gate.
       `json_reader_test`, `json_fields_test` (views into longer buffers and exact-size
       copies) and `web_json_test`'s 400 table check it. The fuzz oracles check only that
       the path formats, so they needed no change.
-  - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
-    loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
-    the host's resolver, polled on RFC 5905's schedule with the discipline in
-    `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
-    disciplined time, or reports "not synchronized" before the first good sample.
-    `web::wall_clock` is a class (decision 0108, items 8 to 12).
+  - [x] (b) Time from NTP, not from an upstream HTTP server (ticked by the lead,
+    2026-12-24: every sub-item below is done or closed). The host runs an NTP sync loop as
+    a service (`web::ntp("pool.ntp.org")`, the server's name resolved through the host's
+    resolver, polled on RFC 5905's schedule with the discipline in `libraries/net/ntp`). A
+    handler takes `web::wall_clock&`, which reads the disciplined time, or reports "not
+    synchronized" before the first good sample. `web::wall_clock` is a class (decision
+    0108, items 8 to 12).
     - [x] The existing concept named `web::wall_clock` (the Date source) is renamed
       `web::date_source`, with its callers: `router.hpp`, the Linux host's
       `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
