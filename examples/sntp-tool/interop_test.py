@@ -15,12 +15,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
                                 'netns'))
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 
 CHRONYD = '/usr/sbin/chronyd'
 
@@ -87,7 +87,7 @@ def by_name(tool):
     """chronyd serves; dnsmasq names it time.test; `sntp_tool poll-name` resolves the name
     with the DNS resolver over kernel sockets and takes two samples (review P9R-13)."""
     port, dns_port = 12302, 5300
-    tmp = tempfile.mkdtemp(prefix='vtr-sntp-dns-')
+    tmp = run_dir.make('sntp-dns')
     d = subprocess.Popen([CHRONYD, '-d', '-x', '-u', 'root', 'port %d' % port,
                           'allow 127.0.0.1', 'local stratum 8', 'cmdport 0',
                           'pidfile /run/chrony/named.pid'],

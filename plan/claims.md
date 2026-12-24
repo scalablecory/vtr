@@ -55,6 +55,9 @@ Claude's reading, the protocol both leads follow:
   `platforms/aarch64-kernel`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
-- **PC lead, tools batch 12** (2026-12-24): `tools/check.py`'s `list`,
-  `tools/usage/`, `tools/boards.py`; `plan/tools.md` A41 and J61.
+- **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
+  `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
+  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
+- **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
+  `libraries/storage/`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

@@ -269,6 +269,8 @@ have no converter. So for a sensor on any Pi, take a chip on SPI: [the spi
 guide](../spi/USAGE.md) reads an MCP3008, which gives you a number and not an
 `adc::channel`.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
   breaks 1: the channel knows both numbers, and the program passes them. Wanted:
   `const auto volts = co_await input.read_microvolts();`.

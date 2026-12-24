@@ -368,6 +368,8 @@ The interface has controllers for three families of chips, and one set of tests 
 of them passes. What a program writes around it is still too much: the buffer's layout,
 the loop, the wait for a busy chip.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
   breaks 1: the one register number and the count of bytes are said twice, in the buffer
   and in the message. Wanted: `co_await sensor.read_register<2>(0x00)`.

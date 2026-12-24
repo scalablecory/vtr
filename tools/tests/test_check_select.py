@@ -43,6 +43,7 @@ class Select(unittest.TestCase):
             return 0, '', 0.0
         out = io.StringIO()
         with patch.object(check, 'ensure_configured', return_value=True), \
+                patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'test_names', side_effect=lambda p: list(names[0])), \
                 patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
                 patch.object(check.cmake_tests, 'test_dirs', return_value=DIRS), \

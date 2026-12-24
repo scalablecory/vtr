@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 import netns  # noqa: E402
 import qemu_run  # noqa: E402
+import run_dir  # noqa: E402
 
 # --arch aarch64 (uefi): the AArch64 image on QEMU's virt machine (TCG, AAVMF).
 ARCH = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv[3:] else 'x86_64'
@@ -140,7 +141,7 @@ def start(kind, target, out):
     if kind == 'linux-tap':
         return subprocess.Popen([target, '--interface', 'tap0', '--port', '80', '--hostname',
                                  NAME], stdout=out, stderr=subprocess.STDOUT), None
-    tmp = tempfile.mkdtemp(prefix='vtr-interop-')
+    tmp = run_dir.make('interop')
     vars_ = os.path.join(tmp, 'vars.fd')
     mon = os.path.join(tmp, 'monitor')
     shutil.copy(qemu_run.vars_template(ARCH), vars_)
@@ -152,8 +153,8 @@ def start(kind, target, out):
                                     mac='02:76:74:72:00:02', arch='aarch64')
         cmd += ['-monitor', 'unix:%s,server,nowait' % mon]
         return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT), mon
-    cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm', '-cpu', 'host', '-m', '256',
-           '-display', 'none', '-serial', 'stdio', '-no-reboot',
+    cmd = [qemu_run.qemu_binary('qemu-system-x86_64'), '-machine', 'q35,accel=kvm',
+           '-cpu', 'host', '-m', '256', '-display', 'none', '-serial', 'stdio', '-no-reboot',
            '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd',
            '-drive', 'if=pflash,format=raw,file=' + vars_,
            '-drive', 'format=raw,snapshot=on,file=' + target,
@@ -198,7 +199,8 @@ def main():
               % (NAME, by_avahi, time.time() - started))
         # DNS-SD: Avahi browses the HTTP service and resolves its SRV, TXT and address.
         inst, host, sd_addr, sd_port, txt = avahi.browse('_http._tcp', time.time() + 20)
-        if (inst, host, sd_addr, sd_port) != (NAME, NAME + '.local', addr, 80) or 'path=/' not in txt:
+        if (inst, host, sd_addr, sd_port) != (NAME, NAME + '.local', addr, 80) or \
+                'path=/' not in txt:
             raise RuntimeError('avahi-browse found %r' % ((inst, host, sd_addr, sd_port, txt),))
         print('DNS-SD: avahi-browse _http._tcp -> "%s" at %s:%d, %s' % (inst, host, sd_port, txt))
         if native:
@@ -228,7 +230,8 @@ def main():
                                capture_output=True, text=True)
             seg = re.search(r'^virtio\.tx_segmented (\d+)$', r.stdout, re.M)
             tso = re.search(r'^tcp\.tso_frames (\d+)$', r.stdout, re.M)
-            if not seg or not tso or int(seg.group(1)) == 0 or int(seg.group(1)) != int(tso.group(1)):
+            if not seg or not tso or int(seg.group(1)) == 0 or \
+                    int(seg.group(1)) != int(tso.group(1)):
                 raise RuntimeError('segmentation offload unused: %r %r' % (seg and seg.group(0),
                                                                            tso and tso.group(0)))
             print('TSO: %s frames cut by the device' % seg.group(1))

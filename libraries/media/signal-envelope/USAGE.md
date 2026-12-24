@@ -100,7 +100,7 @@ Eight beats, loud and soft in turn, and when each was heard, in seconds:
 
 <!-- output: examples/envelope_beats.out -->
 ```text
-0.00 0.48 0.96 1.44 1.92 2.40 2.88 3.36 
+0.00 0.48 0.96 1.44 1.92 2.40 2.88 3.36
 125 beats a minute
 ```
 
@@ -168,6 +168,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The arithmetic is safe with what a program can give it, and small enough for each sample
 (about 9 ns, [measured](README.md#benchmarks) on a 2.8 GHz Haswell processor). What it
 lacks is the thing people come for: a follower that you give sound, and ask how loud.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);`
   breaks 1: a needle that rises and falls at two speeds is the common case, and you pick

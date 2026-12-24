@@ -3,7 +3,9 @@
 guides' code blocks.
 
     tools/usage/usage.py status [--batch N] [NAME...]
+    tools/usage/usage.py refresh NAME...    the examples' format, outputs and guide
     tools/usage/usage.py sync [NAME...]     each guide's code blocks from its examples
+    tools/usage/usage.py numbers [NAME...]  numbers in the guides that nothing holds
     tools/usage/usage.py index              writes libraries/USAGE.md's generated part
     tools/usage/usage.py check              in tools/ci.sh deps
 
@@ -31,13 +33,18 @@ Each is `ok`, `-` (nothing there yet) or `FAIL` (there, and wrong); with a --bat
 the reasons follow. `batch` is the item of phase 12l that lists the component, `none` for one
 that no item lists. `--batch 13` takes 13a and 13b too.
 
-`sync` is what to run after an example changed: it rewrites the text of the blocks, never
-their markers or the prose around them. `check` fails when the index is stale, a guide's
-block is not its example's text, or an open phase 12l lists what is no component or one
-twice.
+`refresh` is what to run after an example changed: it formats the examples, builds and runs
+them on linux-gcc, writes the outputs (one that holds `...` is only compared) and syncs. Read
+the outputs it names: from then on they are the claim. `sync` rewrites the text of the
+blocks, never their markers or the prose around them, but for the sentence above the list of
+frictions. `check` fails when the index is stale, a guide's block is not its example's text,
+that sentence is missing, or an open phase 12l lists what is no component or one twice.
 
-Exit: 0 every step of every component shown is done (sync, index, check: nothing wrong), 1
-not, 2 a usage error."""
+`numbers` lists each number with a unit in a guide's text that neither an example's output
+nor the README has. It is for a reader to look through: many are fair, as an input is.
+
+Exit: 0 every step of every component shown is done (the others: nothing wrong), 1 not, 2 a
+usage error."""
 import argparse
 import datetime
 import json
@@ -51,10 +58,13 @@ sys.path.insert(0, str(ROOT / 'tools'))
 sys.path.insert(0, str(ROOT / 'tools' / 'check-release'))
 sys.path.insert(0, str(ROOT / 'tools' / 'usage'))
 import check_release  # noqa: E402
+import cmake_tests  # noqa: E402
 import generated_block  # noqa: E402
 import readme_checks  # noqa: E402
 import usage_guide as guide  # noqa: E402
+import usage_numbers  # noqa: E402
 import usage_plan as plan  # noqa: E402
+import usage_refresh  # noqa: E402
 
 STEPS = ('guide', 'blocks', 'examples', 'grade', '12m', 'release', 'readme')
 MISSING, FAIL = '-', 'FAIL'
@@ -154,7 +164,8 @@ def evaluate(comp, root, tested, release, ratchet, apis, short=()):
     examples = guide.example_problems(d, tested, text)
     s['examples'] = step(examples, there or not (examples and
                                                  examples[0].startswith('no example')))
-    s['grade'] = step(guide.grade_problems(d, text) if there else none, there)
+    s['grade'] = step(guide.grade_problems(d, text) + guide.note_problems(text)
+                      if there else none, there)
     readme, code = held(ratchet, comp.name)
     if there:
         stands = guide.squeeze(dict(guide.sections(text)).get(guide.STANDS, ''))
@@ -302,21 +313,53 @@ def cmd_sync(root, dirs, names, out=print):
     status = 0
     for name, d, text in guides(root, dirs, names):
         try:
-            new = guide.synced(d, text)
+            new = guide.with_note(guide.synced(d, text))
         except ValueError as e:
             out('usage: %s: USAGE.md: %s' % (name, e))
             status = 1
             continue
         if new != text:
             (d / 'USAGE.md').write_text(new, encoding='utf-8')
-            out('usage: %s: USAGE.md has its examples\' text again' % name)
+            out('usage: %s: USAGE.md is written' % name)
     if not status:
         out('usage: sync: every block is its example\'s text')
     return status
 
 
+def cmd_refresh(root, dirs, names, it, out=print, step=usage_refresh.refresh):
+    """`it`: the CMake interpreter of usage_refresh.PRESET."""
+    unknown = [n for n in names if n not in dirs]
+    if unknown:
+        out('usage: no component under libraries/ or hal/: %s' % ', '.join(unknown))
+        return 2
+    status = 0
+    for name in names:
+        d = root / dirs[name]
+        if not step(root, d, usage_refresh.targets_of(it, d / 'examples'), out):
+            status = 1
+        elif (d / 'USAGE.md').is_file():
+            status = cmd_sync(root, dirs, (name,), out) or status
+    return status
+
+
+def cmd_numbers(root, dirs, names, out=print):
+    """A list to look through, so its exit status says nothing of the guides."""
+    unknown = [n for n in names if n not in dirs]
+    if unknown:
+        out('usage: no component under libraries/ or hal/: %s' % ', '.join(unknown))
+        return 2
+    total = 0
+    for name, d, text in guides(root, dirs, names):
+        found = usage_numbers.loose(d, text)
+        total += len(found)
+        for line, words in found:
+            out('%s/USAGE.md:%d: %s' % (dirs[name], line, words))
+    out('usage: %d numbers with a unit that no output and no README holds' % total)
+    return 0
+
+
 def cmd_check(root, dirs, out=print):
-    problems = []
+    problems, numbers = [], 0
     try:
         text, new = with_index(root, dirs)
         if text != new:
@@ -324,13 +367,18 @@ def cmd_check(root, dirs, out=print):
     except (OSError, ValueError) as e:
         problems.append(str(e))
     for name, d, text in guides(root, dirs):
-        problems += ['%s: USAGE.md: %s' % (name, p) for p in guide.block_problems(d, text)]
+        problems += ['%s: USAGE.md: %s' % (name, p)
+                     for p in guide.block_problems(d, text) + guide.note_problems(text)]
+        numbers += len(usage_numbers.loose(d, text))
     text, is_open = plan.read(root, plan.BATCHES)
     if is_open:
         problems += ['plan/%s: %s' % (plan.BATCHES, p)
                      for p in plan.batches(text, dirs)[1] + plan.short_forms(text, dirs)[1]]
     for p in problems:
         out('usage: ' + p)
+    if numbers:
+        out('usage: for a reader, no failure: %d numbers that no output and no README holds '
+            '(`%s numbers`)' % (numbers, TOOL))
     out('usage: check: %s' % ('%d problems' % len(problems) if problems else 'ok'))
     return 1 if problems else 0
 
@@ -345,6 +393,11 @@ def main(argv=None):
     sp.add_argument('names', nargs='*', metavar='NAME')
     yp = sub.add_parser('sync', help="rewrite the guides' code blocks from the examples")
     yp.add_argument('names', nargs='*', metavar='NAME')
+    rp = sub.add_parser('refresh', help='format, build and run the examples, write their '
+                                        'outputs, sync')
+    rp.add_argument('names', nargs='+', metavar='NAME')
+    np = sub.add_parser('numbers', help='numbers in the guides that nothing holds')
+    np.add_argument('names', nargs='*', metavar='NAME')
     sub.add_parser('index', help='write %s' % INDEX)
     sub.add_parser('check', help='a stale index or block, or a bad batch list, fails')
     a = ap.parse_args(argv)
@@ -354,6 +407,10 @@ def main(argv=None):
     dirs = in_scope(presets.components.values(), ROOT)
     if a.cmd == 'sync':
         return cmd_sync(ROOT, dirs, a.names)
+    if a.cmd == 'refresh':
+        return cmd_refresh(ROOT, dirs, a.names, cmake_tests.interpret(usage_refresh.PRESET))
+    if a.cmd == 'numbers':
+        return cmd_numbers(ROOT, dirs, a.names)
     if presets.unread or not presets.examples_whole:
         print('usage: a preset\'s CMake files could not be read, so its components are '
               'unknown: %s' % (', '.join(sorted(presets.unread)) or 'see cmake_tests.py'))

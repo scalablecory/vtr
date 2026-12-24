@@ -105,7 +105,7 @@ How much of a tone comes out, at six pitches:
  500 Hz  100 % ##############################
 1000 Hz   71 % #####################
 2000 Hz    3 % #
-3000 Hz    0 % 
+3000 Hz    0 %
 ```
 
 `advance` checks the five numbers for each sample. Here they are constants, so the
@@ -203,6 +203,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The arithmetic is tested against an independent reference, and it asks nothing of the
 machine it runs on. It is a part for building filters more than a filter that you pick up
 and use.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};`
   breaks 1: five magic numbers from another tool, wrong for each other sample rate.

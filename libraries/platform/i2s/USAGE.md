@@ -324,6 +324,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 A gap is never silent, and the same task plays in a test and on a board. But a program has
 to know why two buffers, and to arrange them itself.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: two tasks take turns
   so that one buffer is always behind the other. Wanted:
   `co_await i2s::stream(port, memory, fill)`, which keeps them on the way.

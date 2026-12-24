@@ -139,7 +139,7 @@ def usage_findings(comp, presets, branch):
         out += usage_guide.block_problems(d, text)
         if presets.examples_whole:
             out += usage_guide.example_problems(d, presets.examples, text)
-        out += usage_guide.grade_problems(d, text)
+        out += usage_guide.grade_problems(d, text) + usage_guide.note_problems(text)
     return ['usage: ' + f for f in out]
 
 

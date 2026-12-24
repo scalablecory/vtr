@@ -396,6 +396,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 vtr's web images and their Linux host write their log with it. To set one up takes more
 words than it should.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `log::logger<log::config, log::sinks<console>> night(time::clock_ref(clock),` breaks 1:
   the sinks are named twice, and the clock is wrapped by hand. Wanted: `log::logger
   night(clock, console(screen{}));`.

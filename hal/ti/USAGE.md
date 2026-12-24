@@ -314,6 +314,8 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 The drivers are thorough about what a bus can do to them. They have run on models only,
 not yet on the chips, and the models are not yet yours to use.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `#include "../tests/tmp117_model.hpp"` breaks 5: the model that this guide runs on is in
   the library's own tests, where a program outside this repository cannot include it.
   Wanted: `#include <vtr/ti/testing/tmp117_model.hpp>`.

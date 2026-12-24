@@ -451,6 +451,8 @@ Drivers of four real chips in this repository are built on it, and tested the wa
 page shows. What most of them write again is missing here: a register read, a wait with a
 limit. No error has a text.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: a register number
   needs an array of its own. Wanted: `chip.read_registers(0x00, r)`.
 - `return done.transform_error(sb::to_device_error);` breaks 1: every driver turns the
