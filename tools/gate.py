@@ -17,6 +17,7 @@ import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
 import gate_progress  # noqa: E402  a line per step, the steps that did not run, the times
 import gate_reach  # noqa: E402  what a gate leaves out, and why
+import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
 import registry  # noqa: E402  cmake/registry.json
 from tidy_profiles import absent_here  # noqa: E402
@@ -185,7 +186,8 @@ def gate_script(label, cmd, timeout=3600):
     log = check.log_path('gate-' + label)
     st, out, secs = check.run(cmd, log, timeout=timeout)
     lines = [l for l in out.splitlines()[1:] if l.strip()]
-    check.report(st == 0, label, secs, log, [check.rel(l)[:300] for l in lines[-12:]])
+    check.report(st == 0, label, secs, check.keep_failed(log) if st else log,
+                 [check.rel(l)[:300] for l in lines[-12:]])
     if st == 0:  # what `ci.sh deps` left out is said here too
         for line in lines:
             if line.startswith('    [skip] deps: '):
@@ -481,7 +483,8 @@ def build_tests(preset, name, progress):
     st, out, secs = check.run(
         ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'], regen)
     if st != 0:
-        check.report(False, 'regenerate ' + preset, secs, regen, check.compiler_errors(out))
+        check.report(False, 'regenerate ' + preset, secs, check.keep_failed(regen),
+                     check.compiler_errors(out))
         progress.stop(failed)
         return None, False
     why = gate_reach.interop_left_out(preset, changed_since_main())
@@ -521,7 +524,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     log = check.log_path('%s-gate-%s' % (preset, name))
     rx = '^(%s)$' % '|'.join(re.escape(t) for t, _, _ in tests)
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
-    st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600)
+    st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600,
+                              memory=True)
     progress.spent(preset, building, secs)
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
     skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
@@ -533,7 +537,8 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     # The names first: the excerpt's failed checks come from any of the tests, and end at 30.
     names = ctest_out.failed_line(out)
     check.report(st == 0 and not skipped, what, secs, log,
-                 ([names] if names else []) + check.test_excerpt(out))
+                 ([names] if names else []) + memory_use.notes(out, False) +
+                 check.test_excerpt(out))
     if slowest:
         print('  slowest: ' + ', '.join('%s %.1f s' % (t, s) for s, t in
                                         gate_reach.slowest(out, slowest)))

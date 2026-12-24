@@ -418,14 +418,6 @@ Done:
   REGEX`), a recorded result told apart from a current one. (From the KVM DNS limits
   self-review, 2026-12-19; also 12d throw-capture, 2026-12-14; 12g sim-week time,
   2026-12-21.)
-- [ ] **B7.** A passing test's lines shown: `check.py test --show REGEX` (measurement
-  lines, per-case refusal counts, a QEMU test's matched lines), and every failed
-  `CHECK_EQ`'s values in the summary. (From the 12g event-log self-review, 2026-12-15;
-  also 12g event-log wiring, 2026-12-15; 12g small-pools, 2026-12-17, asked again by the
-  (h) web-app twins and (c) self-reviews.)
-- [ ] **B8.** `check.py test` names the signal that killed a test binary, a test killed
-  for memory, and each test's peak resident size. (From the Windows PC's NetVSC, VMBus,
-  heap and shim self-reviews, 2026-12-22; also 12g (h), 2026-12-17.)
 - [ ] **B9.** `check.py list` prints test lists ready for `check.py test`: `--tests
   NAME|DIR|REGEX -p PRESET`, only what the preset registers, the names a `foreach`
   generates, the tests of examples and platforms (`--exact` names none for hello-web),
@@ -446,17 +438,10 @@ Done:
   failed the gate after the edited hosts passed.)
 - [ ] **B12.** `check.py labels LABEL`: every place under `tools/` that selects or
   excludes a ctest label. (From the QUIC/HTTP/3 suites self-review, 2026-12-23.)
-- [ ] **B13.** `keep_failed` retention for failed configure and build logs: timestamped
-  copies with preset and target before a later build overwrites the standard log, and
-  bounded compiler-error excerpts linked to the full diagnostics (`build()` still reports
-  the replaceable preset-build.log). (From the native TCP close self-review, 2026-12-20.)
 - [ ] **B14.** `check.py test --plan` establishes CTest metadata freshness, or reports a
   stale registration, before listing prerequisites, still building and running nothing.
   (From the capacity-contract owner self-review, 2026-12-19: after a registration moved,
   an old image label remained until a named build.ninja refresh.)
-- [ ] **B15.** `check.py test` says when a named test is registered only on another
-  preset instead of failing, and accepts the test names after `-p` or names the mistake.
-  (From tools batch 5, 2026-12-15.)
 - [ ] **B16.** Test names and filters: a quoted filter with a space stays whole, `*`
   matches as a glob, globs in test names (`m1_sim*`). (From the IGMPv3 and link-local
   self-review, 2026-12-16; also 12g (i3) lists and bitmaps, 2026-12-16.)
@@ -483,6 +468,26 @@ Done:
 
 Done:
 
+- [x] **B7.** `check.py test --show REGEX` prints a test's matching output lines after its
+  status line, whether it passes or not (at most 40; not with `--repeat`), and every
+  failed `CHECK_EQ`'s values are in the summary: under `ctest -V`, whose lines begin with
+  the test's number, the values, the failed cases' names and a sanitizer's frames had been
+  lost. (The Windows PC's tools batch 10, 2026-12-23; `tools/tests/test_check_show.py`.
+  From the 12g event-log self-review, 2026-12-15; also 12g event-log wiring, 2026-12-15;
+  12g small-pools, 2026-12-17, asked again by the (h) web-app twins and (c) self-reviews.)
+- [x] **B8.** `check.py test` names the signal that ended a test, its own crash apart from
+  a signal from outside, a kill for memory, and each test's peak resident size. (The same
+  batch; `tools/memory_use.py`. A kill for memory is a rise of `oom_kill` in /proc/vmstat
+  during the run: the whole machine's count, so it does not prove whose process it was,
+  and no real one was provoked here. The peak ends each test's log. From the Windows PC's
+  NetVSC, VMBus, heap and shim self-reviews, 2026-12-22; also 12g (h), 2026-12-17.)
+- [x] **B13.** The logs of failed configures, builds and gate steps are kept as failed
+  tests' are, named for the time and a build's targets, the newest five of each preset,
+  and the failure's line names the copy. (The same batch. From the native TCP close
+  self-review, 2026-12-20.)
+- [x] **B15.** `check.py test` says which presets register a test that this one does not
+  (it still fails), and names a preset given as the test and a test given as FILTER. (The
+  same batch. From tools batch 5, 2026-12-15.)
 - [x] **B26.** `ci.sh deps` checks the test labels of linux-gcc and of every configured
   no-OS preset (`build_target_labels.py --configured --check`), and that a test's targets
   make each file of the build tree its command names, images that a POST_BUILD writes

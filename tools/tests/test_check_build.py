@@ -71,6 +71,8 @@ class Build(unittest.TestCase):
         `fake_build`, a function of the command)."""
         def run(cmd, log, timeout=None, env=None):
             if fake_build:
+                os.makedirs(os.path.dirname(log), exist_ok=True)
+                Path(log).write_text(fake_build(cmd)[1])
                 return fake_build(cmd)
             names = [cmd[i + 1] for i, a in enumerate(cmd) if a == '--target']
             p = subprocess.run(['ninja', '-C', self.bdir] + names, capture_output=True,
@@ -198,6 +200,34 @@ class Build(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn('[FAIL] build p img (1.0 s)', out)
         self.assertIn('a.cpp:1:1: error: boom', out)
+
+    def test_a_failed_build_s_log_outlives_the_next_build(self):
+        logs = Path(self.root, 'logs')
+        for i in range(check.KEEP_FAILED + 2):  # of any target: the bound is the preset's
+            targets = ['img', 'dir/lib.a'] if i % 2 else ['img']
+            out = self.build(targets, fake_build=lambda cmd: (1, 'error: boom %d\n' % i, 1.0))[1]
+        kept = sorted(p.name for p in logs.iterdir() if '.failed-' in p.name)
+        self.assertEqual(len(kept), check.KEEP_FAILED)
+        named = Path(self.root, 'logs', out.rpartition('/')[2].strip())
+        self.assertRegex(named.name, r'^p-build\.failed-\d{8}-\d{6}(-\d\d)?\.img\.log$')
+        self.assertIn('.img+dir_lib_a.log', ' '.join(kept))
+        self.assertTrue(self.build(['img'])[0])
+        self.assertEqual(named.read_text(), 'error: boom %d\n' % i)
+
+    def test_a_failed_configure_s_log_is_kept_too_and_a_passing_one_s_is_not(self):
+        logs = Path(self.root, 'logs')
+        for status in (1, 0):
+            def run(cmd, log, **_):
+                Path(log).write_text('CMake Error: %d\n' % status)
+                return status, 'CMake Error: %d\n' % status, 1.0
+            out = io.StringIO()
+            with patch.object(check, 'LOGS', str(logs)), patch.object(check, 'ROOT', self.root), \
+                    patch.object(check, 'run', side_effect=run), contextlib.redirect_stdout(out):
+                self.assertEqual(check.configure('p'), status == 0)
+            kept = [p for p in logs.iterdir() if '.failed-' in p.name]
+            self.assertEqual([p.read_text() for p in kept], ['CMake Error: 1\n'])
+            if status:
+                self.assertIn('log: logs/' + kept[0].name, out.getvalue())
 
 
 if __name__ == '__main__':
