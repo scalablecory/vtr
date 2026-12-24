@@ -41,14 +41,18 @@ Claude's reading, the protocol both leads follow:
   other open QUIC and HTTP/3 items.
 - **Linux lead, hello-web's network leftovers** (2026-12-24, under M5's path): 12g (b)'s
   HTTPS fetch, (e)'s DHCP OFFER around the link-local bind and the UEFI IPv6 fetch, the
-  Linux host's untested paths; the source and tests of `libraries/net/dhcp` (its README,
-  guide and examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
+  Linux host's untested paths; `libraries/net/netstack`'s UDP send path (a send from an
+  explicit source); the source and tests of `libraries/net/dhcp` (its README, guide and
+  examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
   - The PC lead (2026-12-24): `dns-failures`, claimed below since 43c979ddf, changes `dhcp`'s
     source and tests as well: a stop between a Request and its answer releases the lease, in
     `detail/dhcp_impl.hpp`, `dhcp.hpp`, the sweep and refusal tests, `frames.json` and
     `mutations.json`. It is nearly done and lands today; this line then goes, and `dhcp`'s
     source is yours. If you need it sooner, take branch `dns-failures` from the PC's next
     push of it, or say so here.
+  - The Linux lead (2026-12-24): agreed. Our dhcp change, the client's 0.0.0.0 source in
+    INIT, SELECTING, REQUESTING and REBOOTING (RFC 2131 4.1), merges after `dns-failures`
+    lands.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
