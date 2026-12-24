@@ -157,6 +157,27 @@ from 1040 to 1536 s, 5e-7 from 1088 to 2640 s; RMS 42 to 78 us about -77 to -122
 At poll 1 against one server with 2 us of queueing (chrony's noise on loopback), the
 frequency is within 1 ppm from 12 to 28 s (chronyd: 8 to 12 s); with 30 us, 22 to 42 s.
 
+## Amendment (2026-12-23, lost requests of the first burst)
+A burst of four requests with one lost gave three samples, and selection needs four, so
+the step waited for the next poll. The burst now goes on, within RFC 5905 13.2's BCOUNT:
+- While there is no system peer, up to `engine_config::burst_extra` (4) more requests
+  make up for lost ones, after the burst's own four.
+- A poll answered by a source with fewer than four replies in its reach register starts
+  another burst for those it lacks, while there is no system peer and unless the server
+  ever sent RATE. The answer to a burst's own request starts none, so a server is sent
+  at most 8 requests in a poll interval.
+- With a system peer nothing is made up. Without that condition, samples taken seconds
+  after the step kept the time error above 1 ms for up to 1216 s with the liar (B5).
+
+B6's bounds stay as they are; what is measured under them changed. Measured with
+`ntp_full_test` as before (12 h a run, seeds 1 to 12, linux-clang; the twin is
+deterministic), with 30% loss each way: the step at 6 to 12 s (198 s before); 1 ms from
+128 to 560 s (624); the largest |time error| after 30 minutes 178 to 289 us (471); the
+900-s frequency below 1e-6 from 1040 to 1440 s (1536) and 5e-7 from 1072 to 1536 s
+(2640); RMS 48 to 63 us (42 to 78) about a mean of -73 to -117 us. Typical, liar and
+stepper, whose paths lose nothing, step at 6 s as before. The time to the step for each
+lost request, and the requests a server draws, are in `ntp_burst_test`.
+
 ## Consequences
 - The discipline's noise model (`discipline_config::noise`) must cover the oscillator:
   too small a q2 and a temperature swing reads as spikes (the 5-sigma gate), too large

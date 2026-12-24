@@ -83,18 +83,25 @@ shows (M5) have landed.
         source first heard after its burst starts another: network up at 60 s, 262 s to
         84 s. In an hour a silent server draws 21 requests (17 before), one answering
         RATE 7 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
-        in eight 375 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15.
+        in eight 335 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15,
+        decision 0056's amendment.
+  - [x] A burst with one to three answers is completed by one at the next poll, for what
+        it lacks: network up at 11 s, 142 s to 80 s. No server draws more than 8 requests
+        in 64 s; before this, the answer to a burst's last request started another at
+        once, up to 15 (network up at 13 s was set at 20 s so, and is now at 82 s).
+  - [x] hello_web on kvm-x86_64 is 1,440 bytes of .text smaller than before the repair
+        (912 larger with its first part). `engine::interval` had been inlined twice and
+        its loop for a power of two unrolled at every use; `exp2_seconds` now sets the
+        exponent. `full_client::handle`: 310 bytes before the repair, 807, now 579.
   - [ ] After a RATE kiss the client still sends the one request already due, 2 s after
         the kissed one in a burst; RFC 5905 7.4: "the client MUST immediately reduce its
         polling interval". `plan/briefs/windows-pc-patches/ntp-rate-kiss.patch` repairs it
         and changes hello-web's twin, which expects that request; it waits for the Linux
         lead. `rfc5905.md` row 5 is partial until then.
-  - [ ] The repair costs hello_web on kvm-x86_64 912 bytes of .text and 16 of .rodata
-        (.data and .bss +0; `footprint.py` against 4ebc309fd). `full_client::handle` went
-        from 310 to 807 bytes, `clock_filter::miss` is a function of its own (356) and
-        `engine::request` lost 222. Why `handle` more than doubled is not looked into.
-  - [ ] A burst that ends with one to three answers still waits a poll: network up at
-        10 s after polling starts, the clock is set at 78 s (README, "Known hazards").
+  - [ ] A network up 8 to 14 s after polling starts still waits for the poll at 78 s
+        (README, "Known hazards"): the burst has sent the 8 requests RFC 5905 allows in a
+        poll interval by then. Only the host can win this, by adding the servers once it
+        has an address (below).
   - [ ] `ntp::pool` waits `min_retry` (64 s, decision 0108) after a failed first lookup:
         two lost DNS packets (2 s and 4 s waits) cost 70 s without a clock (from the
         code, not run). A shorter wait while the pool has no source at all would do; the
