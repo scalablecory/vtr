@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vtr/json/bind.hpp>
 
 namespace json = vtr::json;
@@ -45,7 +46,7 @@ std::optional<std::string> to_text(const reading& r) {
   std::string text;
   json::basic_writer out(string_sink{&text});
   json::write(out, r);
-  return out.complete() ? std::optional(text) : std::nullopt;
+  return out.complete() ? std::optional(std::move(text)) : std::nullopt;
 }
 // guide: end
 

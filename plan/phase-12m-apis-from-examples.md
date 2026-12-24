@@ -700,7 +700,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
         breaks 3: wanted `json::read_next<hour>(in, notes)`.
       - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
-        `room` from a full disk.
+        `room` from a `write` that gave `false`.
       - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
         `json::writer_options`.
   - One answer for each number type, whatever the compiler's options:

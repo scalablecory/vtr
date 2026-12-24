@@ -444,7 +444,13 @@ parts of the same area, each closed as a batch.
         reckoned and not measured. The fourth read the corrected guide; its gateway for
         messages from strangers was right on ten good and broken messages, and it would take
         the library for that and not for a desktop tool, as the page says. It found that the
-        list example gave a wrong reason for a list of texts.
+        list example gave a wrong reason for a list of texts. A fifth read the page against
+        the code and found what the four had passed: a loop that waits for `end` never ends
+        on broken text (the README's sample did so), `complete()` is false without a
+        `failure()` when something is still open, the string example threw where it promised
+        an empty result, a full disk that shows only at `fflush`, the writer's end at the
+        65th level, and a check of the whole text that `refuse_unknown` turns into a
+        refusal. All corrected.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.

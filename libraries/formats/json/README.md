@@ -44,9 +44,11 @@ API: `vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
 ```cpp
 namespace json = vtr::json;
 json::reader r(body);                                    // body outlives r
-for (json::token t = r.next(); t != json::token::end; t = r.next())
+json::token t = r.next();
+for (; t != json::token::end && t != json::token::error; t = r.next())
   if (t == json::token::number)
     total += json::to_integer<std::int64_t>(r.text()).value_or(0);
+if (t == json::token::error) refuse(*r.failure());       // after an error `end` never comes
 char out[256];
 json::writer w{json::buffer_sink{out}};
 w.begin_object(); w.key("total"); w.value(total); w.end_object();

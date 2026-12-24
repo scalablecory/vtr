@@ -22,8 +22,8 @@ faster. What you do not get here:
   `ordered_json` keeps the order of the members).
 - The whole text has to be in memory, comments are refused, and it writes everything on
   one line.
-- The highest speed: it reads some 300 MB a second of ordinary records on a laptop of 2014
-  ([measured](README.md#benchmarks)). For gigabytes, take
+- The highest speed: a `json::reader` goes through some 300 MB of ordinary records a
+  second on a laptop of 2014 ([measured](README.md#benchmarks)). For gigabytes, take
   [simdjson](https://github.com/simdjson/simdjson).
 
 ## A first program
@@ -99,7 +99,8 @@ has to be called `json`, like the namespace here; C++ keeps the two apart. `read
 - **`host` points into the text, or into `room`.** It is not copied, unless it has an
   escape such as `\u00e9`: then the finished text is put into `room`. So keep both, the
   text and `room`, as long as you use the struct. The `pointer` of an error is in `room`
-  too. A function that returns the struct or the error takes the arena from its caller.
+  too. A function that returns the struct or the error takes the arena from its caller,
+  unless all texts in the struct are `json::bounded`, which hold their text themselves.
 
 A `room` of 100 bytes more than the text is long always holds the texts of one struct;
 most need far less, as only those with an escape go there. When it is too small, the error
@@ -151,17 +152,19 @@ void print(const settings& s) {
 
 `T` is any of these except a `std::optional`. A longer text or list is refused, never cut.
 To fill one yourself, there are `push_back(x)` and, for text, `assign(x)`; both give
-`false` when it is full.
+`false`, and change nothing, when there is no room for it.
 
-Any other type does not compile, `float` and `char` among them; the compiler then says
-that `readable` is not satisfied. A struct has to stand outside of any function. One that
-you cannot change is described by a function beside it, in its namespace:
+A member of any other type does not compile, `float` and `char` among them; the compiler
+then says that `readable` is not satisfied. A member that you leave out of `json::fields`
+can be anything, and is not touched. A struct has to stand outside of any function. One
+that you cannot change is described by a function beside it, in its namespace:
 `constexpr auto json_fields(json::type_t<point>)`, which returns the same `json::fields`.
 
 ## Show the line that is wrong
 
 For a file that a person edits, show the place. `offset` counts the bytes before it, and
-`pointer` names it, counting lists from 0:
+`pointer` names the member, counting lists from 0; where a comma or a bracket is wrong, it
+names the list or object around that, and the outermost has no name:
 
 <!-- example: examples/json_where.cpp#complain -->
 ```cpp
@@ -273,7 +276,8 @@ cut off, `-3` may be the beginning of `-3.5`.
 A reader only goes forward, so take a new one to look for something that may come before.
 What comes later is not looked at: an answer that is broken further on is accepted, and of
 two members with the same name you get the first. To know that all of it is good JSON, go
-on until `next()` gives `end`.
+on until `next()` gives `end`, or `error` if it is not. Look for both: after an `error`,
+`end` never comes, and a loop that waits for it runs forever.
 
 ## Go through a list of any length
 
@@ -337,13 +341,16 @@ no forecast, byte 336: unexpected end of text
 Every object is looked at twice, once to find its end and once to read it.
 
 What stands after the list is not looked at. **When the text comes from a stranger, first
-`read` a struct with the rest that you need,** such as the name of the place: `read` skips
-the list but checks the whole text, so you know that all of it is good JSON before you go
-through the list.
+`read` a struct with the rest that you need,** such as the name of the place, and without
+`json::refuse_unknown`: `read` skips the list but checks the whole text, so you know that
+all of it is good JSON before you go through the list. Only a list that is there twice
+goes unnoticed; the reader then takes the first.
 
 In a list of numbers or texts there is nothing to `read`: use `in.text()` or
-`in.string_value(buffer)` directly. A file with one JSON object on each line needs none of
-this either: give each line to `read`.
+`in.string_value(buffer)` directly. The second gives a `std::expected`, which has no value
+when the buffer is too small, and its text may lie in the buffer until you use that again.
+A file with one JSON object on each line needs none of this either: give each line to
+`read`.
 
 ## Write JSON
 
@@ -370,8 +377,10 @@ void print_answer(const reading& r) {
 }
 ```
 
-Look at `complete()` before you use the text. When something went wrong, what is there is
-the beginning of the JSON and no more.
+Look at `complete()` before you use the text. When it is false, what is there is the
+beginning of the JSON and no more. `failure()` says why, after a `write` like this one.
+When you write the pieces yourself, as below, and forget an `end_object`, `complete()` is
+false too, and `failure()` is empty: look before you use `*failure()`.
 
 For more than an array holds, say where the text goes. That is any type with this `write`,
 which takes all of the bytes or gives `false`. With a heap, a `std::string`:
@@ -394,7 +403,7 @@ std::optional<std::string> to_text(const reading& r) {
   std::string text;
   json::basic_writer out(string_sink{&text});
   json::write(out, r);
-  return out.complete() ? std::optional(text) : std::nullopt;
+  return out.complete() ? std::optional(std::move(text)) : std::nullopt;
 }
 ```
 
@@ -440,7 +449,8 @@ loop can ask `failure()` and stop. `value` takes text, numbers, `true`, `false` 
 `nullptr`.
 
 The writer sets commas and quotes, and escapes what has to be. An empty `std::optional` is
-left out. A `std::array` and a `std::span` can be written, but not read. A `double` gets
+left out. A `std::array` and a `std::span<const T>` can be written, but not read. A
+`double` gets
 the fewest digits that read back as the same one, so 100000.0 becomes `1e+05`, which a
 whole number member refuses when it is read. If you write the same name twice into an
 object, it is there twice.
@@ -453,17 +463,21 @@ example with `json::error::too_long`. What a user meets most:
 | `json::error::` | Text | What was there |
 |---|---|---|
 | `unexpected_character` | `unexpected character` | a comma too many or too few, a comment, a name without quotes, a byte order mark at the start of the file |
-| `unexpected_end` | `unexpected end of text` | an empty file, or half of one |
+| `trailing_content` | `content after the value` | the same, or one `}` too many, after the last `}` |
+| `unexpected_end` | `unexpected end of text` | an empty file, or half of one; cut inside a number or an `é`, it can be `invalid_number` or `invalid_utf8` |
+| `control_character` | `unescaped control character in a string` | a closing quote that is missing: the place is the end of the line |
+| `invalid_escape` | `invalid escape in a string` | a Windows path such as `"C:\Users"`, which has to be `"C:\\Users"`. `"C:\new"` is accepted, with a line break in it |
+| `invalid_number` | `invalid number` | `08`, `1.` |
 | `wrong_type` | `value of the wrong type` | `"8080"` for a number, or `null` for a member that is no `std::optional` |
 | `out_of_range` | `number out of range` | 70000 or -1 for a `std::uint16_t`, `1e400` for a `double` |
 | `not_integer` | `number is not an integer` | `80.5`, but also `80.0` and `8e1`, for a whole number |
-| `too_long` | `array or string too long` | more than a `json::bounded` holds; `pointer` ends with the first that is too many |
-| `missing_member` | `required member missing` | also when only `Port` is there: names have to match exactly |
+| `too_long` | `array or string too long` | more than a `json::bounded` holds; for a list, `pointer` ends with the first that is too many |
+| `missing_member` | `required member missing` | also when only `Port` is there, as names have to match exactly; with `json::refuse_unknown` that is `unknown_member` |
 | `duplicate_member` | `member named twice` | a member of the struct twice in one object; skipped ones are not checked for this |
 | `unknown_member` | `unknown member` | a name that is not in the struct, with `json::refuse_unknown` |
 | `invalid_utf8` | `invalid UTF-8` | reading or writing text that was saved as Latin-1. What `read` gives you is always good UTF-8, and can be written again |
 | `too_deep` | `nesting too deep` | lists in lists in lists: for `read`, 16 levels more than the struct itself has are allowed; for a `json::reader`, 64 in all |
-| `overflow` | `output buffer full` | reading: `room` is too small. Writing: the array is, or your `write` gave `false`, on a full disk too |
+| `overflow` | `output buffer full` | reading: `room` is too small. Writing: the array is, or your `write` gave `false`. A full disk often shows only at `fflush` or `fclose`, when `complete()` is already true: check those too, as `write_report` does |
 | `not_finite` | `number is not finite` | writing a NaN or an infinity, which JSON does not have |
 
 A failed `read` gives you no half-filled struct, and all of the text is checked, also what
@@ -471,7 +485,8 @@ is skipped. An absent `std::optional` and one that is `null` look the same after
 
 When you call the writer in an order that gives no JSON, for example `value` in an object
 without `key` before it, the program ends as it does for a failed `assert`: that is a
-mistake in the program and not in its data.
+mistake in the program and not in its data. It also ends at the 65th list or object inside
+the others. If your data decides how deep it goes, ask the writer's `depth()` first.
 
 **Text from strangers:** limit how long it may be before you read it. The
 [tests](README.md#verification) go through the kinds of cases that JSONTestSuite has, and
@@ -479,8 +494,9 @@ through random and broken texts. But some short numbers take far longer than oth
 of `1e-300` took 20 ms to read, 64 KB of `12.50` 0.4 ms (a Ryzen 9 5950X with other work
 on it). A text can hold a zero byte, as `\u0000`, which ends a C string early.
 
-**Stack:** `read` keeps the struct twice while it works. With a small struct that has a
-`double` it took up to 3.3 KB in all on x86-64, most of it to read the number; we have not
+**Stack:** `read` keeps the struct twice while it works, and up to three times in a build
+without optimization. With a small struct that has a `double` it took up to 3.3 KB in all
+on x86-64, most of it to read the number, and writing one takes about as much; we have not
 measured it on a microcontroller. A `json::bounded<item, 1000>` is as large as 1000 items,
 whether they are there or not.
 
@@ -494,7 +510,8 @@ cut off in the middle.
 type that cannot be read.
 
 For HTTP, [`vtr::web-json`](../../net/web-json/README.md) gives your handlers a struct as
-an argument, and answers a wrong body with the text of the error and its `pointer`.
+an argument, and answers JSON that does not fit with a 400 that has the text of the error
+and its `pointer`.
 
 ## Where it stands
 
@@ -515,7 +532,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `wanted->workers.value_or(4)` breaks 3: the default is not where the member is. Wanted:
   `int workers = 4;` and a word in `json::fields` that lets it be absent.
 - `json::describe(wanted.error().code)` breaks 2: it says `output buffer full` when `room`
-  is too small for reading, and when a disk is full. Wanted: a text that names which.
+  is too small for reading, and when your `write` gave `false`. Wanted: a text that names
+  which.
 - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: every program that
   reads a file needs this function. Wanted: `json::place_of(text, wanted.error())`, with a
   line and a column.
