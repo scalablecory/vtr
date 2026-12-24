@@ -21,7 +21,7 @@ API, all in `vtr/dhcp6/dhcp6.hpp`:
 
 - `dhcp6::client<Socket, Timers, Host, Frames>`: `run`, `current`, `bound`,
   `current_lease`, `configuration`, `stats`, `client_duid`, `mode_changed`,
-  `link_changed`; `config`, `lease`, `other_config`, `client_stats`, `state`.
+  `link_changed`, `start_over`; `config`, `lease`, `other_config`, `client_stats`, `state`.
 - The concept it asks for: `dhcp6_host` (`net::dhcp6_host_adapter` is the native stack's,
   and `net::report_router_flags` wakes the client when a flag changes).
 - The codec: `dhcp6::parse`, `dhcp6::build`, `message`, `request_fields`, `duid`,
@@ -78,39 +78,45 @@ limited (RFC 8415 14.1): a token bucket of `config::rate_limit` (20) per
 ### Link state and stop
 - `link_changed(up)`: on return a bound client sends a Confirm (NotOnLink removes the
   address; no answer keeps it, RFC 8415 18.2.3); an unbound one starts over.
+- `start_over()`, for a machine that was carried to another network: the address goes, and
+  the client solicits. Nothing is released, for the old server may be out of reach.
 - When `run` stops bound, it sends a Release (unless `release_on_stop` is false), waits
-  `release_linger` (100 ms), and removes the address.
+  `release_linger` (100 ms), and removes the address. A `run` after that starts as the
+  first did.
 
 ### Errors
 No failure of the network or of a server ends `run`: it goes on trying, and
-`client_stats` counts what it met. An empty pool (`receive_no_buffer`) and a failed
-receive (`receive_errors`) wait out the attempt's time, so neither becomes a loop. Not
-counted: a send that found no buffer or that the socket refused, and a Reply to a Request
-that gives no address. `ignored` counts every message that the client could not use, a
-server's that has no address left included. `releases` counts the attempt: also a release
-that found no buffer or was not sent. `parse` returns nullopt for what is no server
-message: a value, because a peer chooses how often it comes.
+`client_stats` counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`),
+a pool of buffers that are too short (`send_short_buffer`), a send that the socket refused
+(`send_errors`) and a failed receive (`receive_errors`) each wait out the attempt's time,
+so none becomes a loop. `no_addresses` counts the servers' answers without an address that
+the client can use, and `ignored` every message that it passed over. `releases` counts
+those that were sent. `parse` returns nullopt for what is no server message: a value,
+because a peer chooses how often it comes.
 
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`). An address that was
-bound then stays configured: call the host's `unbind`.
+An address that the host does not take (the stack's table is full, or IPv6 is off) is
+released and not declined, for no neighbor uses it: `address_refused`. The client then
+waits `failure_wait` and solicits again.
+
+A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
+`unbind` if an address was bound. No Release is sent then. `run` can be called again.
 
 ## Limits and frames
 - One address; three DNS servers; Request tried 10 times, Decline 4, Confirm for 10 s.
+- The stack needs room for the address: size `stack_limits::ipv6_addresses` for the
+  link-local, SLAAC's addresses and one more.
 - One buffer lease per send or receive in flight; a send needs a buffer of at least
   `max_request_size` (310) bytes.
 - Frames: from the client's `Frames` allocator (a template parameter, the default pool by
   default), every frame of the client. `dhcp6_test` "the client's coroutine frames all
   come from its Frames allocator" checks that none is left and none fell back.
-- GCC's debug build has at most about 7 KB of frames at once: the run loop's states share
-  one block. An optimized Clang 20 elides them into `run`'s frame side by side, which
-  takes about 30 KB for as long as the client runs. `examples/dhcp6_cost.cpp` counts both.
+- `run` has a small frame, and the states share one block of the largest state's size
+  (decision 0040), with both compilers: 3.3 KB in all with Clang 20 -O2, 2.5 KB in GCC
+  14's debug build, counted by `examples/dhcp6_cost.cpp`. The test `dhcp6_frames` holds
+  each to `tests/frames.json`. Clang puts a frame that is awaited at once into its
+  caller's (coro's `VTR_CORO_AWAIT_ELIDABLE`), so `run` awaits each state by name.
 
 ## Known hazards
-- **An address the table cannot hold is declined.** The host reports an address DAD
-  marked duplicate or that could not be added (the stack's address table full) as in
-  use, so the client declines it; a table too small for the lease declines every address
-  a server offers. Size `stack_limits::ipv6_addresses` for the link-local, SLAAC's
-  addresses and one more.
 - **Release is sent once.** The client is stopping; a lost Release leaves the binding on
   the server until its valid lifetime ends.
 - **A bound address is not yet a usable one.** The host's `bind` comes before DAD has
@@ -120,11 +126,7 @@ bound then stays configured: call the host's `unbind`.
   `set_router_flags_hook(nullptr, nullptr)` before the client goes.
 - **Silence keeps an address in the wrong network.** A Confirm without an answer keeps the
   address (RFC 8415 18.2.3), also where the network is another one. A machine that moves
-  needs a new client (`examples/dhcp6_moved.cpp`).
-- **Another address in a renewal is bound unchecked.** When a server answers the Request
-  after NoBinding with another address, the client goes on as `bound` while the host has
-  it tentative, and does not read DAD's verdict.
-- **Clang's frame is 30 KB.** See "Limits and frames".
+  calls `start_over()`.
 - **Whoever answers is believed.** Without authentication, any host on the link can give
   this one an address and a name server.
 
@@ -136,15 +138,17 @@ stored leases across restarts (the client always solicits), the domain search li
 (option 24). More than `max_dns_servers` (3) DNS servers (the rest are dropped).
 
 ## Verification
-`tests/dhcp6_test.cpp` (33 cases): scripted servers on the native stack over a simulated
+`tests/dhcp6_test.cpp` (41 cases): scripted servers on the native stack over a simulated
 segment and a raw router port sending advertisements. Bind and renew, the Solicit's timing
 and backoff, preference, SOL_MAX_RT, ignored Advertises, DAD and Decline, an exhausted
 Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA, addresses
 no host may be given, the information mode, flags arriving late, Confirm on link return,
-Release, an empty pool, a socket whose every operation fails, the codec's rules, and the
-frames. `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples run on the
-simulated network, each against its expected output. `netstack_ipv6_test` covers the
-stack's side (`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.
+`start_over`, Release, stops and reruns, an empty pool, short buffers, a full address
+table, a socket whose every operation fails, and the frames, whose sizes `dhcp6_frames`
+checks. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses. `dhcp6_message_fuzz`
+fuzzes the parser and a build check. The examples run on the simulated network, each
+against its expected output. `netstack_ipv6_test` covers the stack's side
+(`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.
 
 ## Benchmarks
 

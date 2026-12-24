@@ -576,6 +576,10 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
+  current code, without running them. Two entries of `rp2350` proved nothing, one a
+  survivor and one that hung, and no selection showed that they had not run since they
+  were moved. (From the bus-defects self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
   reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line. (From
   the 12m coro-gheap and core-defects self-review, 2026-12-24.)

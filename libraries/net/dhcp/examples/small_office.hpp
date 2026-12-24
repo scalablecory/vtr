@@ -48,7 +48,7 @@ struct small_server {
       case message_type::discover:
         ++discovers;
         answer = message_type::offer;
-        address = next;
+        address = asked->requested.value_or(next); // the one it had before, if it says so
         if (now == manner::offers_wrong)
           address.value |= 0xff;
         break;

@@ -3,7 +3,6 @@
 #include "small_office6.hpp"
 
 #include <cstdio>
-#include <optional>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -20,17 +19,12 @@ class telling_host : public vtr::net::dhcp6_host_adapter {
 public:
   telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
       : dhcp6_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // Leaves the machine without the client, and without an address that nobody renews.
-  ~telling_host() {
-    machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it
-    if (lease_)
-      unbind(dhcp6::lease(*lease_)); // the client ended by an exception
-  }
+  // The client is gone: the network stack must not tell it anything. report_router_flags set this.
+  ~telling_host() { machine_->set_router_flags_hook(nullptr, nullptr); }
 
   // We were given an address, or may keep the one we have for longer.
   void bind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::bind(lease);
-    lease_ = lease;
     char address[48] = {}, dns[48] = "none";
     io::format(lease.address, address);
     if (!this->dns().empty())
@@ -40,7 +34,6 @@ public:
   // The address is no longer ours.
   void unbind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::unbind(lease);
-    lease_.reset();
     std::printf("%5.0f s: no address\n", seconds());
   }
 
@@ -48,7 +41,6 @@ private:
   [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
   vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
-  std::optional<dhcp6::lease> lease_;
 };
 
 // The program's own work. The client works beside it, until `stop`.
