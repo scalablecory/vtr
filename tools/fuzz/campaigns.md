@@ -97,6 +97,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `sdhost_status_fuzz` | 2026-12-23 | 60 | 48,467 | 272 / 573 | 109 | clean |
 | `http3_server_fuzz` | 2026-12-23 | 120 | 7,506 | 2506 / 4863 | 232 | clean (new target; each input runs a whole handshake first, hence the few runs; the 6 hand-written seeds kept beside the merge) |
 | `quic_connection_fuzz` | 2026-12-23 | 120 | 4,708 | 1840 / 3438 | 177 | clean (new target, as above) |
+| `crypto_aead_fuzz` | 2026-12-24 | 60 | 217,294 | 284 / 649 | 109 | clean (Ryzen 9 5950X, 1 in parallel; `box` and `from_hex` added; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any
