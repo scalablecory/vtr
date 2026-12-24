@@ -8,6 +8,7 @@ Raw flash: memory that is erased in large units and programmed in small ones, an
 nothing can overwrite in place. The library is the contract a flash driver keeps, the
 suite that tests it, and a device in memory for testing what is written over a flash. It
 is no filesystem, and `io::block_device` is for media that can be overwritten.
+[USAGE.md](USAGE.md) shows it in use.
 
 - One concept for memory, SPI NOR and a microcontroller's own flash: read, program, erase.
 - Any number of operations at once; they take turns by the page or the erase unit, so a
@@ -28,11 +29,8 @@ auto wrote = co_await flash.program(0, std::move(page)); // the lease comes back
 auto got = co_await flash.read(16, 32, std::move(wrote.buffer));
 ```
 
-Example: `examples/flash_example.cpp` (a record that a power cut at any step of its update
-leaves old or new, never broken).
-
-Untrusted input: none
-Footprint gate: `flash_footprint`
+Untrusted input: none.
+Footprint gate: `flash_footprint`.
 
 ## Files
 - `include/vtr/flash/flash.hpp`: the contract, the geometry, the request checks, the
@@ -103,7 +101,7 @@ differ over the device (a driver refuses them), more than one core using a devic
   mistakes; a stuck, a failing and a read-only part; refused configurations.
 - The suite fails a case that a fixture has no hook for, so it cannot be counted as
   passed.
-- `flash_example_runs` cuts an update at each of its steps.
+- `flash_power_runs`: the guide's settings survive two power cuts at each pair of steps.
 - Mutation specs: `tests/mutations.json`, each killed by `flash_test`.
 
 ## Benchmarks

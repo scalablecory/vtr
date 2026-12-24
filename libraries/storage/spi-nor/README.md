@@ -6,7 +6,7 @@ Names: target `vtr::spi-nor`, include `<vtr/spi_nor/...>`, namespace `vtr::spi_n
 
 Serial NOR flash parts as a `flash::device`: over any `spi::device`, with one data line
 each way. The part says itself how large it is and how it erases, in its SFDP table; there
-is no list of parts.
+is no list of parts. [USAGE.md](USAGE.md) shows it in use.
 
 - `open` finds the part, wakes it, waits while it is busy, reads its table and brings it
   to four address bytes when it is larger than 16 MiB. A part that does not answer, or
@@ -46,11 +46,8 @@ What is left to the caller:
   bytes: the table does not say so (see Known hazards);
 - to call `open` again after the part alone lost its power.
 
-Example: `examples/spi_nor_example.cpp` (a part opened, erased, programmed and read back
-over the simulated bus).
-
-Untrusted input: the part's SFDP table, fuzzed by `sfdp_fuzz`
-Footprint gate: `spi-nor_footprint`
+Untrusted input: the part's SFDP table, fuzzed by `sfdp_fuzz`.
+Footprint gate: `spi-nor_footprint`.
 
 ## Files
 - `include/vtr/spi_nor/part.hpp`: what the driver knows of a part, and its identity.
@@ -70,9 +67,10 @@ The executor, the SPI device and the buffer source must outlive the driver, and 
 its operations. A lease is the driver's from the call until the operation completes, and
 every completion brings it back.
 
-An operation takes one buffer from `Buffers` for all of its time, also while it waits for
-its turn, so the pool's size bounds how many can be in flight. With none left the
-operation answers `no_buffer_space` at once.
+An operation takes one buffer from `Buffers` when its first turn comes, and keeps it to
+its end, also while it waits for its next turn. So the pool's size bounds how many
+operations of more than one piece can be in flight. With none left the operation answers
+`no_buffer_space`.
 
 A canceled operation that still waits for its turn has changed nothing. One that runs
 stops after the page or erase unit under way; its range is then unspecified until it is
@@ -130,6 +128,10 @@ itself.
   bytes is left in that mode, and a boot ROM that reads it with three then reads the wrong
   place after a reset of the board. When the part alone loses its power it is back at
   three: call `open` again.
+- **`open` during another operation writes to the wrong place.** It forgets the part and
+  asks again. A program or an erase between two of its pieces then goes on with what
+  `open` found, or with nothing when it failed: pages go to wrong addresses, and the
+  operation says that all is well. Call `open` again only when nothing else is under way.
 - **A part that goes away is not noticed by a read.** It reads as all ones, as erased
   flash does. A program or an erase finds it: the write enable is not taken, or it stays
   busy.

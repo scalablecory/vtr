@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- A usage guide, `USAGE.md`: what chip it is, and a new program written and checked. Its
+  examples replace `spi_nor_example`. Hazard named: "`open` during another operation writes
+  to the wrong place".
 - New: serial NOR flash parts over any `spi::device` as a `flash::device` (decision 0218):
   the SFDP reader, the commands, the driver, and a register model of a part for tests.
   Hazards: the README's "Parts that correct errors need 16-byte units", "Success is the

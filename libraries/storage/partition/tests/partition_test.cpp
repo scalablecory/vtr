@@ -465,6 +465,18 @@ TEST_CASE("partition: a device that fails its reads is an I/O error") {
   CHECK(read(d, true).error() == pt::error::io);
 }
 
+TEST_CASE("partition: each error has a text of its own, and no other value has one") {
+  constexpr unsigned errors = static_cast<unsigned>(pt::error::io) + 1; // io is the last
+  for (unsigned i = 0; i < errors; ++i) {
+    const std::string text = pt::describe(static_cast<pt::error>(i));
+    CHECK(text != "unknown error");
+    for (unsigned j = 0; j < i; ++j)
+      CHECK(text != pt::describe(static_cast<pt::error>(j)));
+  }
+  for (unsigned i = errors; i < 256; ++i)
+    CHECK_EQ(std::string(pt::describe(static_cast<pt::error>(i))), "unknown error");
+}
+
 TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours") {
   if (!have("sgdisk") || !have("sfdisk"))
     SKIP("sgdisk and sfdisk (gdisk, fdisk packages) are not installed");

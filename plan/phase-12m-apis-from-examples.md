@@ -1023,6 +1023,171 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 7, storage
 
+- [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
+      cut at each of its writes in three lines, and write a block in one.
+      Target example: examples/block_target.cpp (new): the game's score, kept through every
+      cut of a run, with no buffer, lease, loop or count of writes.
+      - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted
+        `co_await disk.write(block, next);`.
+      - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks 1:
+        wanted `block::simulated_disk disk({.blocks = 16});`.
+      - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
+        no compile-time size that load can reach, and no wait for room), and a result that
+        the compiler does not let a program drop.
+      - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
+        breaks 4: wanted `disk.run(play(disk))`.
+      - `for (unsigned write = 1; write <= 10; ++write)` breaks 4: wanted
+        `block::at_every_cut(play, look)`, which counts the writes, checks that there was a
+        cut and that the task ended, and refuses a log that ran full.
+      - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
+        `block::slice::of(file, 100, 2)`, which throws.
+      - "multiple queues, latency models" breaks 4: wanted a time for each request.
+      - [ ] The disk in memory is kinder than the contract in three places, so it lets
+            mistakes pass (by `memory_device.hpp`, and tried): a flush also saves writes that
+            are still in flight, where a flush of `io::block_device` covers completed ones; a
+            failed flush loses nothing and can be repeated, where Linux reports a failed
+            `fsync` once; and without a write cache a cut damages not even the write on its
+            way. Wanted: each as a choice of `memory_options` or of the faults.
+      - Holds 3: the disk under the code can be a file, a card or a drive.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
+      name and open it in one line each, and make a card's table on the card.
+      Target example: examples/partition_target.cpp (new): the device's settings partition,
+      found, opened and made, with no buffer or wrapper.
+      - [x] `partition::describe(error)` has a text for each error, by the shared item on
+            errors; the guide's list uses it in place of a function of its own.
+      - `std::puts("no table is found: do not take that for an empty disk");` breaks 2:
+        wanted a different answer for a blank disk, a file system without a table, a GPT
+        without its mark and an MBR without partitions.
+      - `vtr::lease buffer = vtr::lease::borrow(memory);` breaks 1: wanted
+        `co_await partition::read_table(disk)`.
+      - `vtr::io::legacy_block_device<vtr::uring::block_file> disk{` breaks 1: wanted
+        `partition::read_table(file)`. Without the wrapper the program compiles, and a
+        failed read of the first copy leaves by an exception before the second is tried; it
+        goes with 13j's E9.
+      - `bool is_called(const partition::partition_info& part, std::u16string_view name) {`
+        breaks 4: wanted `table.find(u8"settings")`.
+      - `found.emplace(disk, part.first, part.count);` breaks 4: wanted `part.on(disk)`.
+      - `inline const char* type_of(const partition::partition_info& part) {` breaks 4: wanted
+        `part.type_name()`.
+      - "Writing tables to a device" breaks 4: wanted
+        `co_await partition::write_gpt(disk, parts)`.
+      - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
+      - [ ] The partitions of a GPT's two copies are not compared: with two valid copies that
+            differ both flags are true, and one failed read of block 1 then gives the other
+            copy's partitions (tried). Wanted: the difference reported.
+      - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
+            of another disk. A program should not offer a repair for a failed read.
+      - [ ] `build_gpt` returns true for a partition past the end of the disk, for two that
+            overlap and for a type of zeros, which its own reader refuses or does not see;
+            `build_mbr` drops a fifth entry without a word (tried).
+      - [ ] Between dropped partitions no overlap is looked for (the README says so).
+      - Holds 3: how many partitions are kept is the program's to say.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `sd` ([guide](../libraries/storage/sd/USAGE.md)): use the card in a slot, and see it come
+      and go, without knowing what a controller wants.
+      Target example: examples/sd_target.cpp (new): the weather station, which waits for a
+      card and writes to it, with one kind of error.
+      - `if (const auto found = co_await card.init({}); !found) {` breaks 2: wanted
+        `co_await card.init();`, which throws.
+      - `struct alignas(4) sector {` breaks 1: wanted a card that takes any memory, or a
+        buffer from it. GCC 14 ignores `alignas` on a coroutine's local variable, so the
+        plain way to write it fails there only.
+      - `using card_type = sd::legacy::card<slot_type, vtr::exec::executor>;` breaks 1: wanted
+        `sd::card` under a file system; it goes with 13j's E9.
+      - `vtr::task<part_type> find_card(card_type& card) {` breaks 4: wanted
+        `co_await fat::first_of(card)`.
+      - `if (!card.ready()) { // what the program remembers is of a card that is gone` breaks
+        4: wanted `co_await card.changed()`, to wait for. `exchanged()` alone misleads: it is
+        true only from the second failure on, also for the same card when it could not be
+        read just then, and false again after an `init` that failed.
+      - `struct never_idle {` breaks 4: wanted one in the library.
+      - "SPI mode, card removal events" breaks 4: wanted both.
+      - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has it.
+      - [ ] Neither `hal/sdhci` nor the SDHOST driver looks at the switch of a card that is
+            locked, so it is written to (by reading). Wanted: `read_only` where the slot has
+            the wire.
+      - Holds 3: the controller is the program's to choose.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
+- [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip
+      with its registers and frames, and leave the starting anew to the library.
+      Target example: examples/sdio_target.cpp (new): the frames of the guide, with no lease,
+      no dropped result and no loop around `start`.
+      - `(void)co_await bus.start(); // could only say "canceled", and nobody can cancel here`
+        breaks 1: wanted `co_await bus.start();`.
+      - `const vtr::exec::executor::deadline until(loop, wait.source(),` breaks 4: wanted
+        `co_await bus.wait_interrupt(mask, 1s, stop)`.
+      - `(void)co_await radio.read(frames_at, sdio::addressing::fixed, 2, vtr::lease::borrow(head));`
+        breaks 1: wanted `co_await radio.read<std::uint16_t>(frames_at)`.
+      - `vtr::task<void> receive(vtr::exec::executor& loop, bus_type& bus, Take take,` breaks
+        4: wanted `sdio::keep_running(bus, receive_once)`.
+      - `struct never_idle {` breaks 4: wanted one in the library.
+      - "It is not a driver of any function" breaks 4: wanted a driver for the Raspberry Pi's
+        Wi-Fi chip.
+      - "high speed (50 MHz)" breaks 4: wanted the faster modes.
+      - [ ] The simulated card is kinder than a real one with a lost answer to a read: it
+            sends no data then, so its queue keeps the frame. A real card may have sent it.
+            `damage_block` shows the worse case: a frame of 1799 bytes that never was, out of
+            two real ones (tried).
+      - [ ] A token that has already stopped does not end `write_byte` when the bus is free:
+            it writes, and says so (tried). The header's comment promises "canceled, with
+            nothing sent", which holds only while the operation waits for its turn.
+      - Holds 2: a failure is thrown, and its text tells a card that is gone, one that did not
+        answer in time and one that refused apart.
+      - Holds 3: how a chip's frames look is the program's to say.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `flash` ([guide](../libraries/storage/flash/USAGE.md)): keep settings and a log in raw
+      flash through any power cut, in one line each.
+      Target example: examples/flash_target.cpp (new): the thermostat's settings and the
+      lift's log on one chip, with no checksum, padding or erase in sight.
+      - `vtr::task<settings> look(Flash& flash, std::uint64_t offset) {` breaks 4: wanted
+        `flash::settings<thermostat> kept(flash); co_await kept.save(next);`. The page of code
+        in the guide was wrong or too weak in five places that three readers and sweeps
+        found; most programs will copy it all the same.
+      - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
+      - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
+        `co_await flash.program(place, next)`, which pads.
+      - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
+      - `programmed.status.value();` breaks 2: wanted a result that the compiler does
+        not let a program drop. A request without memory stays a value (decision 0124).
+      - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
+        `flash::simulated_chip chip({.units = 2});`.
+      - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.
+      - [ ] `memory_device` draws the value of a half written cell anew at each reading, which
+            is the easiest case for a store that reads several times. With cells that keep
+            their value until the next start, 126 of 4800 double cuts lost the guide's
+            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`.
+      - Holds 3: the chip, its units and the places on it are the program's to choose.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
+      chip and check it, on any board with a bus.
+      Target example: examples/spi_nor_target.cpp (new): the board's new program, written and
+      checked, with no buffer pool and one kind of error.
+      - `vtr::paged_buffer_pool<> buffers{vtr::spi_nor::whole_page_buffer};` breaks 1: wanted
+        `spi_nor::device chip(loop, line);`.
+      - `const auto opened = co_await chip.open();` breaks 2: wanted `co_await chip.open();`,
+        which throws.
+      - `inline const char* maker(std::uint8_t code) {` breaks 4: wanted `chip.id().maker()`.
+      - `vtr::task<outcome> put(Flash& flash, std::uint64_t offset, std::span<const std::byte> image) {`
+        breaks 4: wanted `co_await flash::write_checked(chip, offset, image)`.
+      - `struct never_idle {` breaks 4: wanted one in the library.
+      - "Two and four data lines" breaks 4: wanted a bus and a driver that use them.
+      - "changing the protection" breaks 4: wanted `co_await chip.unprotect()`.
+      - [ ] **An `open` during another operation sends the rest of it to a wrong place.**
+            `open` empties `part_` and `open_`, and `read`, `program` and `erase` look at
+            `open_` only once, before their first turn (`detail/device_impl.hpp`). Tried: a
+            second `open` that failed on the bus during a program of 4 KiB; the program
+            returned without an error, with 256 of its 4,096 bytes in place and 256 at 0x200,
+            where a board's start program may be. Wanted: the operation ends with `closed`,
+            and a test with an `open` between any two pieces.
+      - [ ] A chip over 16 MiB without commands for four address bytes is left in that mode by
+            `open` alone, so the board cannot start from it until it was without power.
+            Wanted: a way to leave the mode, and the board's reset wired to it.
+      - [ ] Bit 5 of the status register counts as protection, where some chips use it to say
+            "the other end": alone it protects nothing, and the chip is refused all the same
+            (tried on the model).
+      - Holds 3: the bus, the board and the place on the chip are the program's to choose.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
       or replace a file safely, in one line each, on a volume that needs nothing but its
       card.
@@ -1176,6 +1341,15 @@ and is not changed, so nothing that is new here is used by an image yet.
       (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
       false, so a locked card is written until the card itself refuses. Wanted: the host
       controller says how the switch stands, and the geometry with it.
+- [ ] Whose disk is it? A cross-library test in `tests/`: for each writer (blank, MBR, GPT,
+      FAT with one and two copies, exFAT), over the finished disk of each other writer,
+      every reader says "mine" or "not mine", and exactly one says "mine"; run whole, and
+      with a power cut at each write. `fat_exfat_format_test` is one cell of it, and found a
+      disk with two volumes. Nobody asks yet what `read_table` says after a format over a
+      GPT, whose second copy stays at the disk's end; and `sd` has no test with `exfat` or
+      with a table. (From the 12m storage series self-review, 2026-12-24.)
+- [ ] `take_free_blocks`, copied in five cost examples, is one helper of `block`'s testing
+      headers. (The same self-review.)
 
 ### Batch 8, time
 

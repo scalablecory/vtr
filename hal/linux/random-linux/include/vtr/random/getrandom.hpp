@@ -11,7 +11,7 @@
 namespace vtr::random {
 
 struct getrandom_source {
-  bool fill(std::span<std::byte> out) noexcept {
+  [[nodiscard]] bool fill(std::span<std::byte> out) noexcept {
     std::size_t done = 0;
     while (done < out.size()) {
       const ssize_t r = ::getrandom(out.data() + done, out.size() - done, 0);

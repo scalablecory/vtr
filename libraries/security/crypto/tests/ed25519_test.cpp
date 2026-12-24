@@ -2,6 +2,8 @@
 // the Wycheproof set (malleable S, non-canonical encodings, small- and mixed-order keys),
 // point decoding at its edges, and the signer contract.
 #include "vectors.hpp"
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <vtr/crypto/detail/ed25519.hpp>
 #include <vtr/crypto/ed25519.hpp>
@@ -50,7 +52,124 @@ int wycheproof(int& accepted_acceptable) {
   return n;
 }
 
+using encoded = std::array<std::byte, 32>;
+
+template <class L>
+encoded encode(const typename curve25519<L>::point& P) {
+  encoded e;
+  curve25519<L>::encode(e.data(), P);
+  return e;
+}
+
+// The multiples of [L]P for the first P of the curve (y = 3, 4, ...) for which it has order
+// 8: the whole subgroup of the points whose order divides the cofactor.
+template <class L>
+std::array<typename curve25519<L>::point, 8> small_order_points() {
+  using C = curve25519<L>;
+  typename C::point t = C::identity();
+  for (unsigned y = 3; y < 200; ++y) {
+    const encoded e{static_cast<std::byte>(y)};
+    typename C::point P;
+    if (!C::decode(P, e.data()))
+      continue;
+    C::scalar_mul(t, C::l.m, P);
+    typename C::point four;
+    C::dbl(four, t);
+    C::dbl(four, four);
+    if (encode<L>(four) != encode<L>(C::identity()))
+      break;
+  }
+  std::array<typename C::point, 8> all;
+  all[0] = C::identity();
+  for (std::size_t i = 1; i < all.size(); ++i)
+    C::add(all[i], all[i - 1], t);
+  return all;
+}
+
+// How many of 400 messages are accepted under `key` with a signature that nobody made: R
+// one of the points of small order, S = 0.
+template <class L>
+int forged(const encoded& key, const std::array<typename curve25519<L>::point, 8>& points) {
+  int accepted = 0;
+  for (int i = 0; i < 400; ++i) {
+    const std::byte message[2] = {static_cast<std::byte>(i), static_cast<std::byte>(i >> 8)};
+    bool any = false;
+    for (const auto& R : points) {
+      std::byte sig[64]{};
+      const encoded r = encode<L>(R);
+      std::copy(r.begin(), r.end(), sig);
+      any |= ed25519_verify<L>(key.data(), message, sig);
+    }
+    accepted += any;
+  }
+  return accepted;
+}
+
+template <class L>
+void small_order_keys_verify_nothing() {
+  using C = curve25519<L>;
+  const auto points = small_order_points<L>();
+  for (std::size_t i = 0; i < 8; ++i) {
+    for (std::size_t j = 0; j < i; ++j)
+      REQUIRE(encode<L>(points[i]) != encode<L>(points[j])); // all eight, so none is missing
+    const encoded key = encode<L>(points[i]);
+    typename C::point A;
+    REQUIRE(C::decode(A, key.data()));
+    CHECK(C::small_order(A));
+    CHECK_EQ(forged<L>(key, points), 0);
+  }
+  CHECK_EQ(forged<L>(encoded{}, points), 0); // a key that was never filled in
+  // The other encodings of the same points: y + p for y below 19, the sign of x = 0.
+  encoded p = encode<L>(C::identity());
+  mp::to_le(p.data(), 32, C::p.m.data(), C::N);
+  encoded p_plus_1 = p, one{std::byte{1}}, minus_one = p;
+  p_plus_1[0] = std::byte{0xee};
+  minus_one[0] = std::byte{0xec};
+  for (encoded key : {p, p_plus_1, one, minus_one}) {
+    key[31] |= std::byte{0x80};
+    CHECK_EQ(forged<L>(key, points), 0);
+  }
+  CHECK_EQ(forged<L>(p, points), 0);
+  CHECK_EQ(forged<L>(p_plus_1, points), 0);
+  // No other point is one: not the base, and not the base plus one of the eight.
+  for (const auto& t : points) {
+    typename C::point mixed;
+    C::add(mixed, C::base(), t);
+    CHECK(!C::small_order(mixed));
+  }
+}
+
 } // namespace
+
+TEST_CASE("crypto ed25519: a public key of small order, zeros included, verifies nothing") {
+  small_order_keys_verify_nothing<std::uint32_t>();
+#if defined(__SIZEOF_INT128__)
+  small_order_keys_verify_nothing<std::uint64_t>();
+#endif
+}
+
+TEST_CASE("crypto ed25519: R of small order needs the private key, and is not refused") {
+  using C = curve25519<>;
+  // The nonce 0, which no signer takes: R is the identity and S = k s, so S tells the key.
+  const auto seed = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
+  std::byte scalar[32], prefix[32], pub[32], sig[64]{};
+  ed25519_expand<>(scalar, prefix, pub, seed.data());
+  const std::byte message[1] = {std::byte{5}};
+  sig[0] = std::byte{1};
+  crypto::sha512 h;
+  h.update(std::span(sig, 32));
+  h.update(pub);
+  h.update(message);
+  const auto kh = h.finish();
+  typename C::fe k, s, S;
+  C::reduce_wide(k, kh.data());
+  mp::from_le(s.data(), C::N, scalar, 32);
+  C::mul_add(S, typename C::fe{}, k, s);
+  mp::to_le(sig + 32, 32, S.data(), C::N);
+  CHECK(crypto::ed25519::verify(pub, message, sig));
+  sig[32] ^= std::byte{1};
+  CHECK(!crypto::ed25519::verify(pub, message, sig));
+}
 
 TEST_CASE("crypto ed25519: RFC 8032 7.1 keys and signatures, both limb widths") {
   CHECK_EQ(rfc8032<std::uint32_t>(), 5);
@@ -62,12 +181,12 @@ TEST_CASE("crypto ed25519: RFC 8032 7.1 keys and signatures, both limb widths") 
 TEST_CASE("crypto ed25519: Wycheproof, both limb widths") {
   int acc = 0;
   CHECK_EQ(wycheproof<std::uint32_t>(acc), 210);
-  // The 29 acceptable cases are signatures under small- or mixed-order public keys; the
-  // cofactorless equation accepts exactly these (README, Known hazards).
-  CHECK_EQ(acc, 29);
+  // Of the 29 acceptable cases, the 8 under a public key of small order are refused and the
+  // 21 under one of mixed order accepted (README, Known hazards).
+  CHECK_EQ(acc, 21);
 #if defined(__SIZEOF_INT128__)
   CHECK_EQ(wycheproof<std::uint64_t>(acc), 210);
-  CHECK_EQ(acc, 29);
+  CHECK_EQ(acc, 21);
 #endif
 }
 

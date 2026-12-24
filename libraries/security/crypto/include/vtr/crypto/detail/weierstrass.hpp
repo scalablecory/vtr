@@ -186,14 +186,14 @@ struct weierstrass {
   }
 
   // y^2 == x^3 - 3x + b, for x and y in Montgomery form.
-  static bool on_curve(const fe& x, const fe& y) noexcept {
+  [[nodiscard]] static bool on_curve(const fe& x, const fe& y) noexcept {
     const fe lhs = mul(y, y);
     const fe rhs = add(sub(mul(mul(x, x), x), triple(x)), b);
     return mp::equal_mask(lhs.data(), rhs.data(), N) != 0;
   }
 
   // An uncompressed SEC 1 point (0x04 || X || Y), validated. Public input: may branch.
-  static bool decode(point& P, std::span<const std::byte> in) noexcept {
+  [[nodiscard]] static bool decode(point& P, std::span<const std::byte> in) noexcept {
     if (in.size() != 1 + 2 * bytes || in[0] != std::byte{4})
       return false;
     fe x, y;

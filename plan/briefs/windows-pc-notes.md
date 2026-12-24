@@ -31,6 +31,36 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
+  the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
+  this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on
+  2026-12-24 and 73,201 at noon (2,406 functions). `net-low-defects` adds 62 at most. The
+  budget and the image are yours: win it back, or set the budget anew with its reason.
+- **For hello-web's theme (j6): `vtr::theme`'s public headers are final in name and shape,**
+  and reach main with its tests and guide. `DEPS theme`; `<vtr/theme/checked.hpp>` for the
+  theme at compile time, `<vtr/theme/css.hpp>` for `css_sheet<day, night>`,
+  `<vtr/theme/terminal.hpp>` for the console. In short:
+  `theme::from(0x6d28d9).with(danger, 0xb00020).add(track, theme::mix(surface, text, 0.08))
+  .add(lane, theme::categories())`, then `theme::checked<look, theme::dark> night;` and
+  `night[accent].css()`, with roles of the program's own (`theme::role track{"track"}`).
+- **GCC 14 ignores `alignas` on a coroutine's local variable** (it honours it on a type;
+  Clang does both). One use in the tree, `examples/https/https_h2.hpp:69`, harmless today. For
+  `.claude/rules/code.md`: put the alignment on a type. A draft report goes to
+  `bug-reports/gcc/`.
+- **For `.claude/rules/drivers.md`, "Register models"** (the PC does not edit `.claude/`): "A
+  device model used by tests is `<dev>_model` in the component's `tests/`, or in
+  include/vtr/NAME/testing/ (as `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`) once a
+  second component or a user's program uses it (`tests.md`)." `hal/rp2350/tests/dma_model.hpp`,
+  which it names today, moves with `errors-and-models` and stays as one include until then:
+  delete it in the same commit.
+- **`crypto-safer`: Ed25519 refuses public keys of small order** (decision 0045, amended), a
+  key of 32 zero bytes among them, under which a forged certificate chain passed. And a
+  dropped answer warns: `fill` of every random source, `crypto::equal`, `gcm_open`,
+  `verify` of `x509-crypto`, `verify_chain`, `match_host`. Nothing in your components
+  warned at 469a70136. Two `fill`s of yours have no `[[nodiscard]]` yet:
+  `quic/connection.hpp` and `platforms/aarch64-kernel`'s `platform.hpp`; and
+  `quic/src/endpoint.cpp` drops one on purpose, where a failure leaves the version
+  negotiation byte 0.
 - **`json`'s reader refuses a number that the end of the text may have cut,** inside an array
   or object (`unexpected_end`). `hello_web` +54 bytes.
 - **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner
@@ -51,7 +81,10 @@ Since a596484f9:
     piece starts a new one, which the IPv6 half no longer does (RFC 5722).
   - `examples/web-app/gem_link.hpp`: a PHY that lost its power keeps its last link while it
     is `absent`, and is not started again when it is back (read, not run).
-- **Three suggestions for the rules, from two self-reviews of today.** `protocols.md` and
+- **Four suggestions for the rules, from three self-reviews of today.** `errors.md`: a
+  `describe` says what happened, then what to look at if that is known, in one line without
+  a full stop, a component's name or a register's (12m's shared items have the whole form).
+  `protocols.md` and
   `drivers.md`: a statement about a specification or a chip is written with the document
   open and names its section; what it does not say is marked as our reading. `protocols.md`: for
   a bounded table that peers can fill, write down who is evicted when strangers fill it,

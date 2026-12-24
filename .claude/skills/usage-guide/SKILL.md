@@ -40,6 +40,13 @@ the one that a real caller has over the one that shows a feature.
 - Rewrite or delete the examples that are there. One that only exercises the API is a
   test: check that a test covers it, then remove it. A `FOOTPRINT` moves to the smallest
   one left.
+- For a library that keeps data, before the page is written: a table of each example's calls
+  against their failures (what does this line do when the call before it failed, when the
+  card is somebody else's, when the table is not there?), and a second reader of the
+  examples alone. Three storage examples lost data, and the prose around them was written
+  twice.
+- Before a wish goes into 12m, look for a decision on the matter
+  (`design/decisions/README.md`): two asked for what decision 0124 refuses.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
 - Show the comparison that goes against the library too, with its numbers, and say what to
