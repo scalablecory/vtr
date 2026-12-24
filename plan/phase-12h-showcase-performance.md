@@ -1049,11 +1049,20 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     - [ ] The new counters `no_memory` of the supervisor, `ecm_device` and
       `lan95xx::device` are not in the statistics that `examples/web-app/rpi_usb.hpp`
       writes.
-  - [ ] The same cause is larger in storage, where every call awaited at once lies in the
-    caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair` 66,112,
-    `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
-    `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir` 25,600,
-    `remove` 19,560. Looked at only.
+  - [x] The same cause in storage: nine coroutines of `exfat` and seven of `fat` keep a frame
+    of their own (`noinline`), so a caller's no longer holds one for each call it makes. What
+    the pool gives an operation at once, linux-clang (`exfat_cost`, `fat_cost`): `exfat`'s
+    `repair` 58,440 to 13,552, `rename` 48,592 to 21,872, `open` 47,936 to 19,184, `mkdir`
+    33,312 to 17,520, `mount` 10,400 to 4,336; `fat`'s `repair` 42,688 to 9,280, `open`
+    37,824 to 14,272, `mkdir` 28,912 to 13,888, `remove` 20,720 to 12,864.
+    - [ ] It costs code where a volume is used over several devices: `storage_demo_uefi`
+      (`fat` over three) +7,892 bytes of symbols on qemu-aarch64 and +1,114 on kvm-x86_64;
+      `kernel_xhci_storage_demo` (both libraries, one device) +5,204 on
+      qemu-aarch64-kernel.
+    - [ ] And two frames from the pool for each sector that is not cached: `exfat`'s `stat`
+      in a directory of 1000 names +2.8 to 3.9% instructions, `fat`'s operations up to
+      +1.8% (linux-clang, a device in memory; GCC's `exfat_bench` is unchanged). Its time
+      is not measured: it needs a quiet machine.
   - [ ] Libraries whose operations change something in steps, and which nobody has tried
     with each coroutine frame refused in turn: `usb`, `sd`, `dhcp`, `dns`, `executor`. A
     frame refused half way is where `exfat` left two names for one file, and each device

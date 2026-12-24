@@ -872,8 +872,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
         `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
       - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
-        and a scan's names are copied from frame to frame, and an optimizing Clang adds the
-        frames of all calls in one.
+        and a scan's names are copied from frame to frame.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
@@ -944,10 +943,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
-        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
-        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
-        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
+        What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB, against
+        19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is copied from
+        frame to frame, and `open`, `create_entry` and `search` each hold one or more.
       - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
             a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
             the card's format decides. Find out whether it can go over the volume in parts,
@@ -971,7 +970,8 @@ Each batch of 12l appends its components' items under its own heading below.
             stand there, over a card whose old backup in sector 12 is still sound.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
-      - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+      - [x] A repair's coroutine frames fit a board with 64 KB: 14 KB with Clang, which took
+            58 (phase 12h, "The same cause in storage").
       - [x] A `rename`, or a directory's growth, that a device error or a refused frame
             breaks off leaves no file under two names on a volume that takes writes
             (`exfat_step_test`); a `mount()` broken off can be called again.
