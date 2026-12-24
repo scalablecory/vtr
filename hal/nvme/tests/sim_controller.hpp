@@ -96,6 +96,8 @@ struct sim_options {
   bool never_disable = false;   // CSTS.RDY never returns to 0
   bool fatal_on_enable = false; // CSTS.CFS with RDY
   bool ignore_admin = false;    // admin commands are fetched and never answered
+  bool fatal_in_admin = false;  // the first admin command raises CSTS.CFS, unanswered
+  bool gone_in_admin = false;   // the first admin command finds the controller gone: absent
   int admin_fail_opcode = -1;   // this admin opcode fails (Invalid Field)
   bool stray_admin = false;     // each admin answer is preceded by one for no command
   // Identify pages as given (4096 bytes each), instead of those built from the fields.
@@ -386,7 +388,9 @@ private:
     const std::uint32_t nsid = detail::le32(cmd + 4);
     const std::uint64_t prp1 = detail::le64(cmd + 24);
     const std::uint32_t cdw10 = detail::le32(cmd + 40), cdw11 = detail::le32(cmd + 44);
-    if (o_.ignore_admin)
+    fatal_ = fatal_ || o_.fatal_in_admin;
+    o_.absent = o_.gone_in_admin;
+    if (o_.ignore_admin || o_.fatal_in_admin || o_.gone_in_admin)
       return;
     if (o_.stray_admin)
       post(0, {static_cast<std::uint16_t>(cid + 100), 0, sq_[0].head, 0, 0});

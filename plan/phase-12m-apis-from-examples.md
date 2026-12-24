@@ -2423,6 +2423,29 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+- [ ] `nvme` ([guide](../hal/nvme/USAGE.md)): a drive that starts in one call, has a time
+      limit, and lets the processor sleep.
+      Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
+      the loading of a picture, without the guard, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
+        5: the shared items above.
+      - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
+        `drive.start(device, bridge, map, dma)`, with its memory in the object.
+      - `disk.shutdown();` breaks 4: a request has no time limit. Wanted
+        `{.time_limit = seconds(30)}`, for `virtio`'s disk too, whose guide has the same
+        guard.
+      - `init` has no clock: `config::ready_polls` counts register reads, and the limit
+        that the controller reports (CAP.TO, up to 127 s) is not used, so a drive that is
+        slow after a power cut can be refused. Wanted a clock in `init`, as `xhci` has it.
+      - `struct no_sleep { // the loop asks the drive again and again` breaks 4: wanted
+        `{.vector = 0}`, an MSI-X interrupt for the completions.
+      - `using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;` breaks 4:
+        gone when `fat` takes a converted device (13j's E9).
+      - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
+        breaks 1: wanted `block::load(disk, first, into)`, for every block device.
+      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
+      - Holds 3: the same functions run on the model and on a PC.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of

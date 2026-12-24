@@ -274,11 +274,12 @@ std::expected<std::uint32_t, init_error> device<R, Dma, QueueDepth>::admin(comma
     const std::byte* e = at(acq_at) + std::size_t{acq_head_} * 16;
     const std::uint32_t dw3 = vread32(e + 12);
     if (((dw3 >> 16) & 1) != (acq_phase_ ? 1u : 0u)) {
-      if ((i & 0xff) == 0xff) {
-        const std::uint32_t csts = r_->read32(reg::csts);
-        if (csts == ~0u || (csts & csts_bits::fatal))
-          return std::unexpected(init_error::controller_fatal);
-      }
+      // Each turn reads a register, which is what makes admin_polls a time.
+      const std::uint32_t csts = r_->read32(reg::csts);
+      if (csts == ~0u)
+        return std::unexpected(init_error::absent);
+      if (csts & csts_bits::fatal)
+        return std::unexpected(init_error::controller_fatal);
       continue;
     }
     barrier::dma_rmb(); // the phase tag before the rest of the entry and the data

@@ -606,6 +606,25 @@ TEST_CASE("nvme: init fails, bounded, on a controller that never answers an admi
   fixture f(o);
   CHECK(!f.ok);
   CHECK(f.error == nvme::init_error::admin_timeout);
+  // admin_polls (1000 here) is a time: each turn of the wait reads a register.
+  CHECK(f.dev.reads >= 1000u);
+  CHECK(f.dev.reads < 1100u);
+}
+
+TEST_CASE("nvme: init ends at once when the controller fails or goes away in an admin command") {
+  sim_controller::options broken;
+  broken.fatal_in_admin = true;
+  fixture f(broken);
+  CHECK(!f.ok);
+  CHECK(f.error == nvme::init_error::controller_fatal);
+  CHECK(f.dev.reads < 100u);
+
+  sim_controller::options pulled;
+  pulled.gone_in_admin = true;
+  fixture g(pulled);
+  CHECK(!g.ok);
+  CHECK(g.error == nvme::init_error::absent);
+  CHECK(g.dev.reads < 100u);
 }
 
 TEST_CASE("nvme: stray admin completions are skipped; a failed admin command fails init") {

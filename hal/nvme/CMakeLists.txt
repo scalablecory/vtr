@@ -12,9 +12,19 @@ endif()
 vtr_fuzz(NAME nvme_fuzz SOURCES fuzz/nvme_fuzz.cpp DEPS nvme pools coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME nvme_bench SOURCES benchmarks/nvme_bench.cpp DEPS nvme pools coro)
-vtr_example(NAME nvme_example SOURCES examples/nvme_example.cpp DEPS nvme pools coro RUN
+vtr_example(NAME nvme_first SOURCES examples/nvme_first.cpp examples/disk_report.hpp
+  examples/nvme_bench.hpp DEPS nvme executor partition OUTPUT examples/nvme_first.out
   FOOTPRINT nvme)
-foreach(t nvme_fuzz nvme_bench nvme_example)
+vtr_example(NAME nvme_file SOURCES examples/nvme_file.cpp examples/nvme_bench.hpp
+  DEPS nvme executor block fat partition OUTPUT examples/nvme_file.out)
+vtr_example(NAME nvme_load SOURCES examples/nvme_load.cpp examples/nvme_bench.hpp
+  DEPS nvme executor coro OUTPUT examples/nvme_load.out)
+vtr_example(NAME nvme_faults SOURCES examples/nvme_faults.cpp examples/disk_guard.hpp
+  examples/nvme_bench.hpp DEPS nvme executor coro OUTPUT examples/nvme_faults.out)
+# Booted by guides_nvme_qemu (platforms/x86_64-uefi).
+vtr_example(NAME nvme_pc SOURCES examples/nvme_pc.cpp examples/disk_report.hpp
+  DEPS nvme executor partition pci x86_64 BOARD x86_64)
+foreach(t nvme_fuzz nvme_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
