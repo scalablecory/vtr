@@ -1993,10 +1993,22 @@ line), each part's absence still proven by a footprint gate.
                 changes nothing by itself (alternative: move it in silence).
               - `brand` is the seed; `accent` leaves it only when it would not stand out
                 or could carry no text (alternative: always the seed, and an error).
-              - What is no fault is a remark, never an error: a brand near the red of
-                `danger`, a brand or override with less than 3 of contrast on a surface,
-                more than four categories of one lightness, a set near a status color it
-                was not told of, a role that nothing checks.
+              - An accent that has to move goes on to a contrast of 3 (alternative: the
+                nearest shade that stands out, which was hard to see for a dark brown).
+              - What the library itself chose is never an error; errors are for the
+                program's own colors and requirements. So a set that comes out closer
+                than it aims at is a remark (alternative: a refusal, which left the
+                program nothing to correct).
+              - What is no fault is a remark: a brand near the red of `danger`, a brand
+                or override with less than 3 of contrast on a surface, more than four
+                categories of one lightness, a set near a status color it was not told
+                of, a role that nothing checks. The compiler prints none of them;
+                `no_remarks` makes them errors (alternative: always warnings, which no
+                compiler lets a library print with computed text).
+              - `carries` names the text that lies on a program's own background
+                (alternative: guess it, and check `text` on every added color).
+              - `clear_of` on a single color checks a distance of 0.05 and does not move
+                its hue; `turned_from` steers the hue (alternative: one word for both).
               - No APCA: its license allows web content only.
               - The fingerprint covers what the seeds give (the library's roles and two
                 sets of categories), so an override never changes it, nor does a role that
@@ -2011,9 +2023,12 @@ line), each part's absence still proven by a footprint gate.
               - A set keeps clear of one color to every vision, and of several to normal
                 vision with a remark: four statuses leave no four colors beside them for a
                 color-blind reader.
-              - Contraction to fused multiply-add is not made harmless: about 5 colors of
-                84,000 differ by a step in a theme made at run time by GCC with it on. The
-                README's hazards and the guide say so.
+              - Contraction to fused multiply-add is not made harmless: with it on, a rare
+                color of a theme made at run time can differ slightly. None of 752,000 did
+                in the last count, some did before it. The README's hazards say so.
+            - [ ] A brand that only a color-blind reader takes for the red of `danger`
+              (#466713, a dark green, 0.021 apart) has no remark: 288 of 16,000 themes.
+              The guide shows the requirement that asks for it, `apart(accent, danger)`.
             - [ ] Other code writes hex digits with loops of its own, which
               `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
               server response, `web`'s error page, `log`'s text form, `core`'s printf and

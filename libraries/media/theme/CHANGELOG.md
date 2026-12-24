@@ -10,11 +10,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   deutan and tritan vision, of the order of the surfaces, of the gamut and of the recipe
   itself; `checked`, one object for both modes, whose theme does not compile when a check
   fails; the same checks at run time as values, with remarks and `repair`. A member of a
-  set has one hue in both modes.
+  set has one hue in both modes. What the library itself chose is never an error;
+  `no_remarks` makes the remarks errors. `carries` says which text lies on a color of the
+  program's own.
 - The parts alone: `complement`, `analogous`, `split_complement`, `triad`, `square`,
   `ramp`, `mixed`, `readable`, `ink`, `categories<N>` and `distinct<N>`.
 - Outputs: 24-bit values, pixel formats, a style sheet of custom properties (`css.hpp`)
   and the nearest terminal colors (`terminal.hpp`).
 - Known hazards: "Compiling a theme takes seconds", "A remark is not an error", "WCAG's
   ratio is not the whole of readability", "A new version may give other colors" and "Fused
-  multiply-add changes a color made at run time".
+  multiply-add can change a color made at run time".

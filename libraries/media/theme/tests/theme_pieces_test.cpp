@@ -181,6 +181,9 @@ TEST_CASE(
 
 TEST_CASE("the ink for a fill is white where white is readable, and else nearly black in its hue") {
   CHECK_EQ(theme::ink(0x6d28d9).code, 0xffffffu);
+  // Black has a little more here, and white is readable.
+  CHECK(theme::contrast(0x000000, 0x767676) > theme::contrast(0xffffff, 0x767676));
+  CHECK_EQ(theme::ink(0x767676).code, 0xffffffu);
   const hex on_amber = theme::ink(0xffb300);
   CHECK(theme::contrast(on_amber, 0xffb300) >= 4.5);
   CHECK(lightness(on_amber) < 0.25);

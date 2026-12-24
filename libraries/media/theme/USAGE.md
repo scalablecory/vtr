@@ -66,14 +66,29 @@ names out of `css_sheet` and you get all of them.
 
 In C++, `colors[accent][now]` is one color, where `now` is `theme::light` or
 `theme::dark`: `.code` is `0xrrggbb`, `.css()` is the text, and
-`.pixel<vtr::color::b8g8r8x8>()` is the word of a framebuffer. Link `vtr::theme`: it is
-header-only, so that gives you include paths and nothing to build.
+`.pixel<vtr::color::b8g8r8x8>()` is the word of a framebuffer. The role is a constant, and
+the mode need not be. To choose between two roles while the program runs, choose between
+two colors: `gone ? colors[text_soft][now] : colors[text][now]`.
 
-Write all six digits: C++ cannot see how many there were, so `0xfff` is the blue
-`#000fff`. And give the focus ring a gap (`outline-offset: 2px`). It often has the color
-of the button, and touching it, it cannot be seen.
+Give the focus ring a gap (`outline-offset: 2px`). It often has the color of the button,
+and touching it, it cannot be seen.
 
 (`examples/theme_picture.cpp` draws the picture above.)
+
+### What the compiler does not say
+
+A theme with text that cannot be read does not compile. Some things are worth knowing and
+no fault, and about those the compiler says nothing. Ask for them once, when you choose
+the colors: put `.no_remarks()` at the end of the recipe, and remarks are errors. For the
+violet, GCC says
+
+`dark theme, a remark: accent #6d28d9 on raised #22202a has contrast 2.25, and a mark
+needs 3.0; give it an outline`
+
+The label on that button is readable; it is the button's edge that is faint on a dark
+menu. Give it an outline or let it be, and take `.no_remarks()` out again. To read the
+remarks as a list, call `theme::remarks`, as in
+[Let the user pick the color](#let-the-user-pick-the-color).
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -143,13 +158,18 @@ constexpr auto look =
 constexpr theme::checked<look> colors;
 ```
 
-`mix(a, b, 0.55)` goes from `a` a little more than half of the way to `b`. `readable_on`
-moves the colors until each has that contrast on the track, and `theme::for_marks` is the
-contrast for what is seen and not read: 3. It takes several roles, `{surface, track}`, and
-more than one call adds up.
+`mix(a, b, 0.55)` goes from `a` a little more than half of the way to `b`. The library
+knows which text lies on its own surfaces, and not which lies on yours:
+`.carries(text_soft)` says that the word "free" will stand on the track, and has that
+contrast checked. Name every text you put there, `{text, text_soft}`. Without it a remark
+asks what the track is for.
 
-A set is an array in the program, here with a color for the meetings still to come and a
-faded one for those that are over:
+`readable_on` is the same promise from the other side: it moves the colors until each has
+that contrast on the track. `theme::for_marks` is the contrast for what is seen and not
+read: 3. It takes several roles, `{surface, track}`, and more than one call adds up.
+
+A set is an array in the program, one for each mode, here with a color for the meetings
+still to come and a faded one for those that are over:
 
 <!-- example: examples/theme_lanes.cpp#draw -->
 ```cpp
@@ -166,17 +186,15 @@ A room has the same hue by day and by night, so "the purple room" stays purple. 
 sheet the members count from 0: `--room-0` to `--room-5`. A name that the sheet does not
 have is no error in CSS; the browser just drops the color.
 
-The compiler checks what a rule promises: that `readable_on` holds, and that the rooms
-differ from each other and from what `clear_of` names. A `mix` promises nothing. The faded
-bars say so with `.decorative()`: by day they have a contrast of 1.6 on the track, enough
-for a hint and not for a word. Without `.decorative()`, a remark says that nothing checks
-them.
+The faded bars are for the eye only, and `.decorative()` says so: by day they have a
+contrast of 1.6 on the track, enough for a hint and not for a word.
 
 The six have one lightness, so none looks more important. The price is that hue alone
-cannot keep more than four colors apart for people who are color blind. Six are fine with
-labels, as the rooms have here. Where color is the only clue, as in a line chart, write
-`theme::distinct()` instead of `theme::categories()`: up to three lightnesses, a little
-apart. It helps up to about four; beyond that add a label, a dash or a marker.
+cannot keep that many colors apart for people who are color blind. Here a remark says that
+the blue of room 3 and `info` look alike to some of them, though not to others. That is
+fine with labels, as the rooms have. Where color is the only clue, as in a line chart,
+write `theme::distinct()` instead of `theme::categories()`: up to three lightnesses, a
+little apart. It helps up to about four; beyond that add a label, a dash or a marker.
 
 ## Write to a terminal
 
@@ -206,6 +224,10 @@ failed
   with 256 colors 38;5;203
   with 16 colors  91
 ```
+
+There is no sure way to ask a terminal which of the three it is. By custom, `COLORTERM` is
+`truecolor` or `24bit` for the first, and `TERM` ends in `256color` for the second; let an
+option of your program overrule both.
 
 With 16, "nearest" is a guess, since nobody knows what the user's red is. Use the
 `_text` roles there, and keep the word beside the color.
@@ -246,12 +268,11 @@ plum
   not a color: write it as #1f78b5
 ```
 
-Whatever they type, the text is readable. A remark is not a fault: the brown was too dark
-for a button on a dark page, so the button is a lighter shade of it. `write_css` writes a
-style sheet from such a theme. Nothing allocates, and `derive` takes about a tenth of a
-millisecond on a Ryzen 9 5950X, so it keeps up with a slider
-([the numbers](README.md#benchmarks)). It does want stack: 33 KB for a recipe, and up to
-19 KiB for `derive`, or 62 with a set of categories.
+Whatever they type, the text is readable. The brown was too dark for a button on a dark
+page, so the button is a lighter shade of it. `write_css` writes a style sheet from such a
+theme. Nothing allocates, and `derive` takes about a tenth of a millisecond on a Ryzen 9
+5950X, so it keeps up with a slider ([the numbers](README.md#benchmarks)). On a small
+stack, read [how much it takes](README.md#limits-and-frames) first.
 
 ## Keep the compile time in one file
 
@@ -302,24 +323,28 @@ consteval app_colors pick(theme::mode now) {
 constexpr app_colors day_colors = pick(theme::light), night_colors = pick(theme::dark);
 ```
 
-On a Ryzen 9 5950X with a load of 9, that second file takes GCC 14 1.9 seconds and Clang
-20 3.7; a file that includes only the header takes a few hundredths. The program holds two constants of 40
-bytes, and no code of the library; a test checks that.
+That second file takes about 2 seconds with GCC 14 and about 4 with Clang 20
+([measured](README.md#benchmarks) on a Ryzen 9 5950X that was also doing other work); a
+file that includes only the header takes a few hundredths. The program holds two constants
+of 40 bytes, and no code of the library; a test checks that.
 
 ## When it goes wrong
 
-A theme with text that is hard to read does not compile. The error names both colors, the
-numbers and a shade that would do. With `.with(text_soft, 0x9a9a9a)` in the recipe, GCC
-says
+What the library chose is never an error; what you gave it can be. The error names both
+colors, the numbers and a shade that would do. With `.with(text_soft, 0x9a9a9a)` in the
+recipe, GCC says
 
 `static assertion failed: light theme: text-soft #9a9a9a on ground #f6f5fa: contrast 2.59,
 needs 4.5; #707070 has it`
 
 The offered shade settles that pair, and is for the first role named; if you changed the
 second, change that back. Or say that you mean it: `.exempt(text_soft, ground)` leaves out
-that one pair. A role that the theme does not have, or a color with seven digits, stops
-the compiler too, with `the_theme_has_no_such_role` or `a_color_has_six_digits` in the
-error.
+that one pair.
+
+A role that the theme does not have, or a color with seven digits, stops the compiler too,
+with `the_theme_has_no_such_role_add_it_to_the_recipe` or `a_color_has_six_digits` in the
+error. A color with three digits does not: C++ cannot see how many there were, so `0xfff`
+is the blue `#000fff`. Write all six.
 
 At run time nothing fails or throws: `check` returns the findings, and an editor can offer
 the way out:
@@ -360,21 +385,21 @@ beside its color.
 
 ## Testing your program
 
-There is nothing to simulate, and a theme that compiles has passed its checks. Read the
-remarks once when you choose the colors: `theme::remarks`, as above. For what no theme
-promises, add a check of your own to the recipe:
-`.require(theme::contrast(accent_text, track))`.
+There is nothing to simulate, and a theme that compiles has passed its checks. For a pair
+that no rule names, add a check of your own to the recipe. This one asks that everybody
+can tell the main button from the dangerous one:
+`.require(theme::apart(accent, danger, 0.05))`.
 
-The same recipe gives the same colors on every compiler and processor vtr is tested on.
-One flag matters, and only for a theme made at run time: GCC fuses multiplications and
-additions where the processor can, and then about 5 colors in 84,000 come out one step
-different. `-ffp-contract=off` prevents it.
+The same recipe gives the same colors on every compiler and processor vtr is tested on. A
+theme made at run time needs one compiler flag for that
+([Known hazards](README.md#known-hazards)).
 
 A later version of the library may derive better colors. To hear about it, keep the
 fingerprint: print `theme::fingerprint(look)` once and add `.expect(0x...)` with it to the
-recipe. Seeds that then give other colors, or sets that would be chosen differently, do
-not compile, and the error has the new number. Your overrides and additions do not change
-it. It adds up to 1.2 seconds to the compile time.
+recipe. When the library's own roles would then get other colors from your seeds, the
+program does not compile, and the error has the new number. Of sets it covers two samples,
+so a change to how they are chosen is noticed as a rule and not always. Your overrides and
+additions do not change it. It adds up to 1.4 seconds to the compile time.
 
 ## Where it stands
 
