@@ -76,6 +76,8 @@ screen gets larger letters: twice the size from 2560 by 1440.
 Pixels and cells are yours and must outlive the grid, which allocates nothing. Link
 `vtr::text-grid`. (`examples/grid_picture.cpp` draws the picture from the same pixels.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Drive a small display on a slow wire
 
 Many small displays take 16 bits a pixel, and their wire is the slow part. The masks say

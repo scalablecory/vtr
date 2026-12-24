@@ -53,6 +53,8 @@ if(NOT DEFINED VTR_REGISTRY)
   # calls find_package(Python3), because each call reruns the interpreter checks (about a
   # second each; 126 calls were most of a configure).
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # For a function that a project calls outside vtr's directories (vtr_trace_names).
+  set_property(GLOBAL PROPERTY VTR_PYTHON "${Python3_EXECUTABLE}")
 
   if(VTR_BUILD_TESTS)
     enable_testing()
@@ -548,18 +550,21 @@ endfunction()
 # -g whatever the build type; a library that compiles APP_SOURCES needs it too (vtr_app's
 # `n_sim` under TRACES has it), or the link fails (trace_names.py's Unclassable). `strip`
 # or `objcopy` on the result drops the table.
+# A project that only adds vtr's directories has none of vtr's variables in its own.
 function(vtr_trace_names)
   cmake_parse_arguments(A "" "TARGET" "APP_SOURCES" ${ARGN})
+  get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+  get_property(python GLOBAL PROPERTY VTR_PYTHON)
   set(sources "")
   foreach(s IN LISTS A_APP_SOURCES)
     cmake_path(ABSOLUTE_PATH s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE s)
     list(APPEND sources ${s})
   endforeach()
-  set(tool ${VTR_ROOT}/tools/image-builder/trace_names.py)
+  set(tool ${root}/tools/image-builder/trace_names.py)
   target_compile_options(${A_TARGET} PRIVATE -g)
   add_custom_command(TARGET ${A_TARGET} POST_BUILD
-    COMMAND ${Python3_EXECUTABLE} ${tool}
-      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${VTR_ROOT}
+    COMMAND ${python} ${tool}
+      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${root}
     VERBATIM)
   # A change to the writer relinks, so the table is written again.
   set_property(TARGET ${A_TARGET} APPEND PROPERTY LINK_DEPENDS ${tool})

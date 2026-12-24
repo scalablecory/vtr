@@ -73,6 +73,8 @@ On the bench, `sim_space<2>` has room for two registers. `add` declares one: its
 the start, then what to call when the driver reads it and when it writes it. It returns
 `false` when there is no room, or something at that offset already.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Change one bit, and lose nothing
 
 Many registers mix bits that you own with flags that the device raises, and a flag is

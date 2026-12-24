@@ -93,6 +93,8 @@ Both questions were on their way at once: the page had its two answers after 30 
 - If the answer is there already, from a cache say, return `true` from `await_ready`. Then
   nothing waits, and `await_resume` is called at once.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Know what it allocates
 
 A call of a coroutine makes a frame, one block of memory with its parameters and local

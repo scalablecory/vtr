@@ -113,6 +113,8 @@ library `acpi` finds them. If you fill `cpus` yourself, stop at `topo::max_cpus`
 nothing but your program checks that. And give each core of a socket a number of its own:
 two processors with the same `core` and `package` are threads of one core.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Give one thread a core of its own
 
 On a server, memory belongs to a socket, and a thread that uses the other socket's waits

@@ -56,6 +56,8 @@ which returns `nullptr` when there is no memory, and `vtr::alloc::destroy(h, ann
 standard container takes an adapter from `<vtr/allocators/std_adapter.hpp>`:
 `std::vector<int, vtr::alloc::std_allocator<int, heap>>`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Decide whether it is the right one
 
 Nanoseconds for one allocation and its free, on an AMD Ryzen 9 5950X with Clang 20, the

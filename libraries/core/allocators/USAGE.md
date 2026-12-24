@@ -88,6 +88,8 @@ The standard has another way, `std::pmr`: a container there keeps a pointer to a
 the program runs. Here the choice is part of the type, and it works without an operating
 system too.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Let a class of yours take its memory from anywhere
 
 A class that makes its own nodes takes the allocator as a parameter:

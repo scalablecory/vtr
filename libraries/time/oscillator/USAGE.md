@@ -71,6 +71,8 @@ the time as well as the temperature, because crystals age, and the model goes on
 ageing that it saw. A week shows little of it, so do not ask for a date months ahead. Link
 `vtr::oscillator`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Go without the better clock
 
 Then it goes out into the field. Add up what the clock must have gained, at the

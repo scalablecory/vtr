@@ -70,6 +70,8 @@ sizes are 32 bits wide.
 `borrow` makes a lease that gives nothing back, because `memory` is a variable of `main`.
 Link `vtr::buffer`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Lend out memory that must come back
 
 A camera at a front door has memory for three pictures. It lends each picture out and says
