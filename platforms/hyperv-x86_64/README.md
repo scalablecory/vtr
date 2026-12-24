@@ -1,6 +1,7 @@
 # hyperv-x86_64
 
-Status: experimental (0.1.0). Decisions 0207 to 0209.
+Status: experimental (0.1.0). Decisions 0207 to 0209. How far each function has come:
+[its support page](../support/hyperv-x86_64.md).
 
 Names: images `web_app_hyperv`, `web_app_hyperv_test`, `hello_web_hyperv`,
 `hyperv_guest_bench`.

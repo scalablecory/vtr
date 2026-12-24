@@ -46,6 +46,21 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     says why not in the CHANGELOG. Nothing changes for a component without one.
   - `vtr_example` takes `OUTPUT` and `DRIVER`; every build tree reconfigures once.
   - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
+- **Phase 12n: a support page for each of the twelve boards,** `platforms/support/README.md`
+  (merged here directly; it has no branch of its own).
+  - Hyper-V has the first recorded runs on a board: six, all passed, 13 functions "tested".
+    Their logs, without addresses or names, are in `platforms/support/runs/`. No other
+    board has a recorded run, and its page says so.
+  - `ci.sh deps` now runs `boards.py check` (about 4 s). A renamed test, a phase-file edit or
+    a change to an image's `DEPS` can make a page stale: run `tools/boards.py write`. A
+    component changed after its run shows as "tested at REVISION, changed since".
+  - A second reader checked every "emulated" row and a sample of the others; nobody but its
+    author and the PC's lead has read the "tested" ones.
+  - Fixed on the way: `tools/cmake_tests.py` ran an included CMake file once for the whole
+    tree, so x86-64 images seemed not to link `mdns` or `telemetry`.
+  - Found, and in no plan item: Hyper-V's shutdown and heartbeat services (the host can only
+    cut the power), and the ESP32's own Wi-Fi, Bluetooth and flash. 13k has a new item: the
+    reset tests would pass on a power-off too.
 - `tools`, batch 10 (C4, C6, C18, B7, B8, B13, B15, D3):
   - **`check.py gate` now stops at a lint failure, a deps failure or its first failed
     build,** names the steps that did not run, and exits 1. `--keep-going` runs everything.
@@ -75,11 +90,11 @@ Asked before, and not known here to be done:
 Please leave these to it, or say here that they are yours:
 
 - `usage`: **phase 12l's three pilots,** claimed on 2026-12-23: `color`, `wav` and `hal/ti`.
-  The rest of batch 1 waits for their reviews. **Phase 12n** has started beside them, and
-  comes on the same branch.
+  Their two reviews found eleven errors, which are being fixed; the rest of batch 1 waits.
+- Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
 - `tools`: J22, the keep test that fails under load (`plan/tools.md`), first. E9, E10 and
   E16 are taken to be the Linux outer-tier worker's.
-- `pi`: nothing at the moment; its worker builds 12n.
+- `pi`: nothing at the moment.
 - `speed`: nothing at the moment.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").

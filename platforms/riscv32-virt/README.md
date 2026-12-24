@@ -1,6 +1,7 @@
 # riscv32-virt
 
-Status: experimental (0.1.0). Decision 0041.
+Status: experimental (0.1.0). Decision 0041. How far each function of the board has come:
+[its support page](../support/riscv32-virt.md).
 
 The RV32 constrained profile's platform: QEMU's riscv32 `virt` board with no firmware
 (`-bios none`). Its one hart has the ISA of the RP2350's Hazard3 cores (RV32IMAC, Zicsr,

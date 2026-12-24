@@ -8,6 +8,11 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12n, board support pages, started (2026-12-23)
+
+`tools/boards.py` and a page for each of the twelve boards, whose levels come from tests,
+plan items and recorded runs. Six runs on a real Hyper-V are the first recorded ones.
+
 ## Phase 12l, usage for every library, started (2026-12-23)
 
 Batch 0, the machinery: `tools/usage/usage.py`, the guide's template and procedure,
