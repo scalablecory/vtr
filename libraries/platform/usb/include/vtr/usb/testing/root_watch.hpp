@@ -27,7 +27,6 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
-#include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/usb/root_watch.hpp>
@@ -85,7 +84,7 @@ struct watch_case {
     void failed(place at, io::error why) { on->add(told_event::failed, at, 0, why); }
   };
   using controller_type = std::remove_cvref_t<decltype(std::declval<Bed&>().controller())>;
-  using watcher_type = root_watcher<controller_type, exec::executor, sink_type>;
+  using watcher_type = root_watcher<controller_type, decltype(Bed::ex), sink_type>;
   struct ended : detached_hook {
     bool done = false;
   };
