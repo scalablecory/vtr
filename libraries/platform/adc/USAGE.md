@@ -59,7 +59,9 @@ larger ones give wrong readings, and much smaller ones empty the battery. A conv
 not say that the voltage is too high, either: it returns its highest number. So `4095`
 from 12 bits means "3.3 V or more".
 
-The converter must outlive its channels. Link `vtr::adc`.
+The converter must outlive its channels. Link `vtr::adc`. The programs here run on the
+simulated converter. There is one driver for a real one so far, and it has never run on a
+board: see "Where it stands" before you buy parts.
 
 ## Average the hum away
 
