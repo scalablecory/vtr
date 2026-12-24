@@ -76,6 +76,18 @@ Each has main at 7cf9a4810 merged in.
     oracle is `hello_web_qemu` or one of its two Hyper-V forms (no curl with HTTP/3).
   - hello-lab-options.patch comes with it, not urgent: its entry in the patches README says
     what to run.
+- `usage` (b26cea38d, 2026-12-23, new): **phase 12l's batch 0 is closed.** No guide yet:
+  `usage.py status` counts 136 components, 0 done; no grades, no 12m items.
+  - `ci.sh deps` now runs `usage.py check` (about 1 s). Adding or removing a component needs
+    `tools/usage/usage.py index`, which writes USAGE.md in `libraries/`; a conflict there is
+    settled by running it again.
+  - `check_release.py` holds a component that has a guide to it: its code blocks are its
+    tested examples' text, and a branch that changes its public headers changes the guide or
+    says why not in the CHANGELOG. Nothing changes for a component without one.
+  - `vtr_example` takes `OUTPUT` and `DRIVER`; every build tree reconfigures once.
+  - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
+  - Its self-review (12l-usage-machinery, section 7) has texts for `merge-worker`,
+    `vtr-worker.md`, `new-library`, `.claude/README.md` and `rules/cmake.md`.
 - `hyperv` (this branch): these notes, and `speed`. Nothing else is new.
 - Not yet seen, from earlier `tools` batches: a passing `gate quic` (the PC has no Docker),
   and `decisions.py renumber --write` on a real record.
@@ -84,9 +96,9 @@ Each has main at 7cf9a4810 merged in.
 
 Please leave these to it, or say here that they are yours:
 
-- `usage` (new, not pushed yet): **phase 12l, batch 0,** started on 2026-12-23. No component
-  is claimed yet; the pilots will be, before they start. **Phase 12n** has started beside
-  it, and comes on the same branch.
+- `usage`: **phase 12l's three pilots,** claimed on 2026-12-23: `color`, `wav` and `hal/ti`.
+  The rest of batch 1 waits for their reviews. **Phase 12n** has started beside them, and
+  comes on the same branch.
 - `tools`, batch 10: what a gate and `check.py` say and when (B7, B8, B13, B15, C4, C6), and
   D3. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
 - `pi`: nothing at the moment; its worker builds 12n.
