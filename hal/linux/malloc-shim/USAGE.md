@@ -5,10 +5,16 @@ With this library in `LD_PRELOAD`, its `malloc` is
 [`gheap`](../../../libraries/core/gheap/USAGE.md), which ends the program when it notices
 such a write or a second `free`. You change nothing in the program.
 
-**Look at the better tools first.** If you can rebuild it, AddressSanitizer names the line
-of the bug. If you can wait for a program that runs many times slower, `valgrind` does so
-without a rebuild. This one only says that a block was misused, some time after it
-happened. Take it where the program has to run at its usual speed.
+**Look at the better tools first:**
+
+- AddressSanitizer names the line of the bug, if you can rebuild the program.
+- `valgrind` does so without a rebuild, if you can wait for a program that runs many times
+  slower.
+- glibc's own check, `MALLOC_CHECK_=3 LD_PRELOAD=libc_malloc_debug.so.0`, finds the bug
+  below too, and also a write just past a block's end. But only one thread at a time gets
+  memory from it: with 8 threads, a `malloc` and its `free` took CC µs.
+
+This library is for a program with many threads that has to run at its usual speed.
 
 ## What you get
 
@@ -18,10 +24,11 @@ glibc that are linked to it as a shared library, as most are.
 
 - **All of `malloc`'s functions,** and `new` and `delete` through them. Python, `git`,
   `sort`, `xz`, `perl` and `g++` run on it in our tests, and do what they did.
-- **It is about as fast as glibc's:** `malloc` and `free` of 64 bytes took 8 ns
-  ([README](README.md#benchmarks)). [`gheap-linux`](../gheap-linux/README.md#benchmarks)
-  compares the heap with others.
-- **It takes more memory** in a program with many threads: at least 2 MiB for each.
+- **It is about as fast as glibc's:** with 8 threads, a `malloc` of 64 bytes and its
+  `free` took SS ns, and glibc's GG ([README](README.md#benchmarks)).
+  [`gheap-linux`](../gheap-linux/README.md#benchmarks) compares the heap with others.
+- **It takes more memory** in a program with many threads: at least 2 MiB for each that
+  allocates.
 
 **It does not find everything, and what it finds, it finds late.** It sees a write to the
 first 16 bytes of a freed block, and only when it hands the block out again. It sees no
@@ -85,7 +92,8 @@ the new note is about to get the memory of the old one.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 We made it to test and to measure `gheap` with programs that nobody wrote for it, and that
-is what it is used for. Do not run a service on it for good.
+is what it is used for. Run a program on it until you have found the bug, and not for
+good.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

@@ -4,23 +4,25 @@ Every vtr program on Linux has this already.
 [`allocators`](../../../libraries/core/allocators/USAGE.md) and what builds on it, such as
 the pools for buffers and coroutines, take their memory from here without being told. Link
 it yourself only for a large region of your own that is aligned as you choose, uses large
-pages, or gives its memory back while you keep the addresses. For anything less there is
-`mmap`, and this is a small wrapper around it.
+pages, or gives its memory back while you keep the addresses. If it needs none of these,
+call `mmap`. This is a small wrapper around it, which does the arithmetic of the alignment
+and finds out whether Linux has large pages.
 
 ## What you get
 
 **Without a line of yours,** `vtr::allocators` links `vtr::system-pages`, which is made
 here. It takes memory from Linux in chunks, and gives a chunk's memory back when the pools
-no longer need it. The addresses stay with the program, and so does one page for each such
-chunk.
+no longer need it. The addresses stay with the program, and so do 4 KiB of memory for each
+such chunk.
 
-**With `vtr::allocators-hosted`,** you get `alloc::mmap_provider`: zeroed memory at a
-multiple of any power of two. A refusal is a value and no exception. Take it for a pool or
-an arena, and not for single objects: each region is a call to Linux, and each page costs
-NN µs when you first touch it ([README](README.md#benchmarks)).
+**With `vtr::allocators-hosted`,** you get `alloc::mmap_provider`: zeroed memory whose
+address is a multiple of the power of two that you ask for. A refusal is a value and no
+exception. Take it for a pool or an arena, and not for single objects: each region is a
+call to Linux, and each page of 4 KiB costs NN µs when you first touch it
+([README](README.md#benchmarks)).
 
-- **`allocate_huge`** asks for large pages of 2 MiB, which make random reads faster. It is
-  a request, and Linux may use small ones.
+- **`allocate_huge(bytes, align, page)`** asks for large pages of 2 MiB, which make random
+  reads faster. It is a request, and Linux may use small ones.
 - **`decommit`** gives the memory back, and the addresses stay yours. Touch them again,
   and they are zero.
 - **`alloc::hugetlb_provider`** is the same, but takes large pages first that an
@@ -86,8 +88,8 @@ and the first byte is 0
 0 bytes are still ours
 ```
 
-`sound->memory` is a `std::span<std::byte>`. `deallocate` takes the alignment again. One
-provider belongs to one thread.
+`sound->memory` is a `std::span<std::byte>`. `deallocate` takes the alignment again. Any
+thread may use the memory, and one at a time calls the provider.
 
 ## Where it stands
 

@@ -2,9 +2,9 @@
 
 A log says `vector::_M_range_check`, and nothing else. Which of the hundred vectors was
 it? With [`throw-trace`](../../../libraries/core/throw-trace/USAGE.md) each exception
-remembers the functions that led to it, also when it comes from inside the C++ library. On
-Linux, this component does the remembering. You do not link it yourself, for `throw-trace`
-brings it.
+remembers the functions that led to it, also when it comes from inside the C++ library.
+This component is the part of `throw-trace` that does the remembering on Linux, and comes
+with it.
 
 **Look at the debugger first.** If you can run the failing case, `catch throw` in `gdb`
 stops there and shows every variable. For a program that ends, `coredumpctl gdb` opens
@@ -29,8 +29,9 @@ first.
   Do not strip that program: the names go, too.
 
 A throw that is caught took NN µs with it on a Ryzen 9 5950X
-([README](README.md#benchmarks)). Recording allocates nothing. The whole program has room
-for the traces of 16 exceptions at a time; one more has none.
+([README](README.md#benchmarks)). Recording allocates nothing, and any thread may throw.
+The whole program has room for the traces of 16 exceptions that are alive at a time; one
+more has none.
 
 **The C++ library must be a shared one,** as it is unless you ask for
 `-static-libstdc++`. With that the program does not link, or ends at its first throw.
@@ -51,13 +52,14 @@ this library.
   return price_of(prices, 0) + price_of(prices, 7);
 }
 
-// Prints places in this program's file, for addr2line.
+// Prints a line for each function: its file, and the place in it.
 static void print_trace(const std::exception& e) {
-  // Linux says where the program's segments are listed: right behind its first header.
-  const std::size_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));
+  std::fflush(stdout); // the lines below pass printf's buffer
   if (const auto trace = vtr::throw_trace::find(e))
-    for (int i = 0; i < trace->count; ++i)
-      std::printf("  0x%zx\n", trace->frames[i] - 1 - start); // the call is before its return
+    for (int i = 0; i < trace->count; ++i) {
+      void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further
+      ::backtrace_symbols_fd(&call, 1, STDOUT_FILENO);
+    }
 }
 
 int main() {
@@ -70,9 +72,12 @@ int main() {
 }
 ```
 
-It prints places in its file, such as `0x22f7`, which mean the same in every run.
-`addr2line -Cfpsi -e bakery 0x22f7` names them, with file and line. Without the C++
-library's own functions, these are:
+`backtrace_symbols_fd` is glibc's. It prints a line such as
+`./bakery(+0x2357)[0x55e4750d1357]` for each function, those of the C and C++ libraries
+too. `+0x2357` is the place in the program's file, and the same in every run.
+`addr2line -Cfpsi -e bakery 0x2357` names it, with file and line. For a program linked
+with `-no-pie`, ask for the number in the brackets. These are the names of the program's
+own functions:
 
 <!-- output: examples/interpose_example.out -->
 ```text
@@ -83,7 +88,7 @@ vector::_M_range_check: __n (which is 7) >= this->size() (which is 2)
 ```
 
 [The script](examples/interpose_example.py) that made this output asks `addr2line` for
-each line, and leaves the lines' numbers out.
+each line.
 
 What `find` cannot trace is in [throw-trace's
 guide](../../../libraries/core/throw-trace/USAGE.md).
@@ -92,13 +97,13 @@ guide](../../../libraries/core/throw-trace/USAGE.md).
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It finds the place, and costs nothing until something is thrown. The last step, from
-addresses to names, is yours.
+It finds the place, and takes no time until something is thrown. The last step, from
+places to names, is yours.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::size_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1: between
-  `find` and a line of text stand two terms of Linux's program files. Wanted:
+- `void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further`
+  breaks 1: between `find` and a line of text stand a cast and a subtraction. Wanted:
   `vtr::throw_trace::print(e);`.
 - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: programs
   that are to run on many versions of Linux are often built like that. Wanted: a capture

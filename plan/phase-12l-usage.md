@@ -521,7 +521,42 @@ parts of the same area, each closed as a batch.
       - Claude's choice: the examples write the sounds (a WAV that the reader plays), and
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
-- [ ] Batch 13a, the Linux backends: `hal/linux`.
+- [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
+      informed demos, each tried by a fresh reader.
+  - [ ] `uring`: left, because its datagram path is on the Linux lead's claim. It has the
+        full form, and is the last of the batch.
+  - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
+        and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
+        program shows, so the guide opens with them. A fresh agent wrote a server that loads
+        and closes a document of 200 MiB and sleeps in `poll`. It compiled as written and
+        ran: 232 MiB, then 0, after 70 steps and 3 waits. It would have used `malloc_trim`
+        for that server, as the guide says. It missed the code for sleeping, which is an
+        example now (`gheap_linux_idle`), what `more::none` says of other threads, and why
+        42 MiB are held for 20.
+  - [x] `allocators-hosted`, `log-linux`, `malloc-shim`, `random-linux`, `throw-trace-linux`
+        and `topology-linux`, in the short form: informed demos. A fresh agent wrote one
+        program with five of them, a ticket booth, and a script that starts it on the sixth.
+        It compiled as written, as a project of its own, and ran both ways. It found that
+        the trace's places were wrong for a program linked with `-no-pie`; the example now
+        lets glibc print them, and was tried with both.
+    - [x] `allocators-hosted`: `today:` `mmap` and `madvise`. The reader would call them for
+          one region.
+    - [x] `log-linux`: `today:` `fprintf(stderr)`, which waits for the reader. The guide
+          says now when a loss is not reported, and that standard error keeps its flags.
+    - [x] `malloc-shim`: `today:` AddressSanitizer, `valgrind` and `MALLOC_CHECK_=3`. The
+          last finds the guide's bug too, and an overflow besides, and is slow with several
+          threads; the guide says all of it.
+    - [x] `random-linux`: `today:` `arc4random_uniform` and `getrandom`. The reader would
+          call the first for a few codes, and the guide now opens with it.
+    - [x] `throw-trace-linux`: `today:` `catch throw` in `gdb`, a core dump, and
+          `std::stacktrace`, which knows only the place that asks. The reader found this one
+          the most useful of the six.
+    - [x] `topology-linux`: `today:` `sched_setaffinity`, `taskset` and `hwloc`. Its README
+          said that the affinity is the program's to apply; `discover` applies it, and what
+          it does not see is a limit on CPU time.
+  - [ ] Seen on the way, outside the batch: the table in `gheap`'s guide compares with
+        glibc's defaults (779 ns for 4 KiB). With `glibc.malloc.hugetlb=1` glibc takes some
+        21 ns there, about as long as the heap, and that guide does not say so.
 - [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
       each tried by a fresh reader.
   - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing

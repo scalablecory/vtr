@@ -27,5 +27,5 @@ int main() {
   workers.clear(); // waits for them
 
   std::printf("%u processors\n%zu workers\n", pc.cpu_count, started);
-  std::puts(in_place == started ? "each on a core of its own" : "Linux moved some of them");
+  std::puts(in_place == started ? "each on a core of its own" : "Linux refused some of them");
 }

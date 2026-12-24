@@ -1,11 +1,13 @@
 # topology-linux: one worker to a core, on Linux
 
 `std::thread::hardware_concurrency()` says 32, and the machine has 16 cores. A server with
-32 workers makes them share; one with 16 may put two on one core and leave another idle.
+32 workers makes them share; if it has 16, Linux may put two on one core and leave another
+idle.
 [`topology`](../../../libraries/platform/topology/USAGE.md) plans who goes where, from a
 description of the machine. This library asks Linux for that description, and puts a
 thread in its place. If nobody but you starts the program, `taskset` and a number in its
-settings do as well.
+settings do as well. The library `hwloc` does the same for more systems and devices; this
+one is three calls.
 
 ## What you get
 
@@ -65,7 +67,7 @@ int main() {
   workers.clear(); // waits for them
 
   std::printf("%u processors\n%zu workers\n", pc.cpu_count, started);
-  std::puts(in_place == started ? "each on a core of its own" : "Linux moved some of them");
+  std::puts(in_place == started ? "each on a core of its own" : "Linux refused some of them");
 }
 ```
 
@@ -77,8 +79,8 @@ each on a core of its own
 ```
 
 On the Ryzen it said 32 processors and 16 workers. Under `taskset -c 0-3` they are 32 and
-2: `pc` still describes the whole machine, and `one_per_core` chooses among those that the
-program may use.
+2, since processors 0 and 1 share a core there, and 2 and 3. `pc` still describes the
+whole machine, and `one_per_core` chooses only among those that the program may use.
 
 To put workers that share data on one cache, or to try your plan on a machine that you do
 not have, see [`topology`'s guide](../../../libraries/platform/topology/USAGE.md).

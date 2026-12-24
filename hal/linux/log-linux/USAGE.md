@@ -4,20 +4,22 @@ Your server writes its log to a pipe, and the program at the other end stops rea
 somebody pressed Ctrl+S in the terminal, or the collector hangs. The pipe holds 64 KiB.
 Then the next `fprintf(stderr, ...)` waits, and a server on one thread answers nobody. If
 your program writes [`vtr::log`](../../../libraries/core/log/USAGE.md) to a terminal or a
-pipe, use this for its output. If it writes to a file, or may wait, `std::fwrite` does.
+pipe, use this for its output. If it writes to a file, or may wait, an output of your own
+that calls `std::fwrite` is enough, as in that guide.
 
 ## What you get
 
-Link `vtr::log-linux`, and give `log::console_sink` an `fd_out` where the log's guide has
-a type of its own. A line took NN µs to `/dev/null` on a Ryzen 9 5950X
-([README](README.md#benchmarks)).
+Link `vtr::log-linux`. It has one type, `fd_out`, the output for `log::console_sink`. A
+line took NN µs to `/dev/null` on a Ryzen 9 5950X ([README](README.md#benchmarks)).
 
 - **`fd_out::never_blocking(fd)` loses lines, and not time,** when the reader stands
   still. The next line that gets through comes after
-  `log: 12 lines dropped: the output was not ready`. It works for a pipe, a terminal and a
-  socket. Whoever shares your standard error, such as the shell, still has it as it was.
-- **`fd_out(fd)` waits,** and loses nothing while the reader lives. Take it for a tool
-  that has nobody to serve.
+  `log: 12 lines dropped: the output was not ready`; if none does, nobody reads of the
+  loss, and `dropped_lines()` has the count. It works for a pipe, a terminal and a socket.
+  It does not set `O_NONBLOCK` on your standard error, which the shell that started the
+  program shares.
+- **`fd_out(fd)` waits,** for ever if the reader never wakes up, and loses nothing. Take
+  it for a tool that has nobody to serve.
 - **Colours** for warnings and errors come with `options_for(fd, now)`, on a terminal and
   unless `NO_COLOR` is set.
 
@@ -112,8 +114,9 @@ log: 54 lines dropped: the output was not ready
 ```
 
 146 lines were in the pipe, 54 were lost, and the server noticed nothing. `http` is a
-category of vtr's own. How to make yours, and when a server calls `drain_some`, is in the
-[guide of `log`](../../../libraries/core/log/USAGE.md).
+category of vtr's own. `drain_some(8)` writes up to 8 of the lines that were logged, and
+nothing is written without it. How to make your own category, what to log, and how
+several threads log is in the [guide of `log`](../../../libraries/core/log/USAGE.md).
 
 ## Where it stands
 

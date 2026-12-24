@@ -1,20 +1,23 @@
 # random-linux: secrets from Linux's own generator
 
 [`random`](../../../libraries/core/random/USAGE.md) makes numbers that nobody can guess,
-if you give it one good secret at the start. On Linux, take that secret from here. If you
-need a random number now and then and no generator, `arc4random_uniform` of glibc 2.36 is
-one call, and `getrandom` fills a buffer.
+if you give it one good secret at the start. On Linux, take that secret from here.
+
+**You may not need either.** `arc4random_uniform(31)` of glibc 2.36 is one call that
+cannot fail, and `getrandom` fills a buffer. But each asks Linux again, which takes some
+AA ns. Take a generator when you need many numbers, or the same ones again in a test.
 
 ## What you get
 
 Link `vtr::random-linux`. It has one type, `random::getrandom_source`, which fills a
 buffer from the generator that Linux keeps for everybody. It needs no setup, holds
-nothing, and any thread may use it. Keying a generator takes NN ns
-([README](README.md#benchmarks)).
+nothing, and any thread may use it; a generator belongs to one thread. Seeding a generator
+takes NN ns ([README](README.md#benchmarks)).
 
-**Take keys from here directly,** not from a generator that was seeded here: a key for
-encryption, or one that is kept for long. `fill` writes into your buffer. The generator is
-for the many small numbers, such as the letters below.
+**Take a key for encryption from here directly,** or one that is kept for long, and not
+from a generator that was seeded here: `linux_source.fill(key)` fills a `std::array` or a
+`std::span` of `std::byte`. The generator is for the many small numbers, such as the
+letters below.
 
 **Look at the answer.** `seed_from`, `make_key` and `fill` are `false` when Linux refuses,
 and throw nothing. A program that goes on regardless has numbers that everybody can guess.

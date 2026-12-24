@@ -2,10 +2,9 @@
 // from inside std::vector and is caught far away.
 #include <cstddef>
 #include <cstdio>
-#include <elf.h>
 #include <exception>
-#include <link.h>
-#include <sys/auxv.h>
+#include <execinfo.h>
+#include <unistd.h>
 #include <vector>
 #include <vtr/throw_trace/trace.hpp>
 
@@ -19,13 +18,14 @@
   return price_of(prices, 0) + price_of(prices, 7);
 }
 
-// Prints places in this program's file, for addr2line.
+// Prints a line for each function: its file, and the place in it.
 static void print_trace(const std::exception& e) {
-  // Linux says where the program's segments are listed: right behind its first header.
-  const std::size_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));
+  std::fflush(stdout); // the lines below pass printf's buffer
   if (const auto trace = vtr::throw_trace::find(e))
-    for (int i = 0; i < trace->count; ++i)
-      std::printf("  0x%zx\n", trace->frames[i] - 1 - start); // the call is before its return
+    for (int i = 0; i < trace->count; ++i) {
+      void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further
+      ::backtrace_symbols_fd(&call, 1, STDOUT_FILENO);
+    }
 }
 
 int main() {

@@ -1519,8 +1519,8 @@ Each batch of 12l appends its components' items under its own heading below.
       printed by one call.
       Target example: examples/interpose_target.cpp (new): the bakery, without a function
       that prints.
-      - `const std::size_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
-        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - `void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further`
+        breaks 1: wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
       - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: wanted
         a capture for it, as an image without an operating system has one.
       - Holds 2: a program that cannot have it does not link, or says so when it ends.
