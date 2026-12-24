@@ -89,18 +89,19 @@ plan item gets one of these words only when all of the following hold:
    the half that depends on it (setting DF without path MTU discovery). Make the
    remaining behaviour safe, or list the hazard under "Known hazards" in the library
    README.
-6. **Deferral is the owner's decision.** The implementer proposes a deferral or
-   deviation; only the owner accepts it, and the record carries the owner's approval and
-   date. A decision record the implementer wrote and accepted in the same session is a
-   proposal. A decision made and implemented before the owner could accept it is marked
-   `- Status: auto-accepted` (the owner, 2026-12-17); the owner may still revisit it.
-   Protocol deviations (the owner, 2026-12-13): none on output. On input, a specific
-   deviation is acceptable where strictness would break compatibility with real peers,
-   named in its matrix row with the peers it serves. Any other `deviation` row is work to
-   fix. A requirement that a later RFC formally updates (RFC 6633 on Source Quench) is
-   not a deviation: its row cites the update. A Best Current Practice (BCP) is generally
-   a valid reason to deviate (RFC 7126, BCP 186, on dropping source-routed datagrams);
-   the row names the BCP.
+6. **Deferral is the lead's decision, recorded** (the owner, 2026-12-23, "Go autonomously"
+   below; before, the owner's). A worker proposes a deferral; the lead decides it, records
+   why in the item and reports it to the owner after. A deviation on input is accepted
+   only as below; on output, never. A decision record the implementer wrote and accepted
+   in the same session is a proposal. A decision made and implemented before the owner
+   could accept it is marked `- Status: auto-accepted` (the owner, 2026-12-17); the owner
+   may still revisit it. Protocol deviations (the owner, 2026-12-13): none on output. On
+   input, a specific deviation is acceptable where strictness would break compatibility
+   with real peers, named in its matrix row with the peers it serves. Any other
+   `deviation` row is work to fix. A requirement that a later RFC formally updates (RFC
+   6633 on Source Quench) is not a deviation: its row cites the update. A Best Current
+   Practice (BCP) is generally a valid reason to deviate (RFC 7126, BCP 186, on dropping
+   source-routed datagrams); the row names the BCP.
 7. **Someone who did not write it has attacked it.** Before a phase or milestone is
    declared, the code (not the checklist) is reviewed in a fresh session with the brief
    "find what breaks this" (the `adversarial-review` skill), and each finding is fixed or
@@ -128,13 +129,13 @@ fails without the behaviour, or for a non-code item the file that shows it. A ga
 an unticked sub-item under the item, never `partial:` or `untested` text under a tick.
 How ticks, moves and `plan/done/` are recorded: `.claude/rules/plan.md`.
 
-Closing a phase (the owner, 2026-12-14): a phase closes when its goal is met, not when
-its last item is. Its leftover items move, word for word, into the phase that will do
-them (or a "Carried over" section of the next one), and the file moves to `plan/done/`.
-Each closure's list (the phase, and where each leftover goes) is the owner's to approve,
-as any move of scope is. "The next phase", for carried items and review findings, is the
-next open phase in `PLAN.md`'s ordering section that does that kind of work, not the
-next number (13h and 13j run before 11 and 12b).
+Closing a phase (the owner, 2026-12-14): a phase closes when its goal is met, not when its
+last item is. Its leftover items move, word for word, into the phase that will do them (or
+a "Carried over" section of the next one), and the file moves to `plan/done/`. Each
+closure's list (the phase, and where each leftover goes) is the lead's to decide and
+report, as any move of scope is ("Go autonomously", 2026-12-23). "The next phase", for
+carried items and review findings, is the next open phase in `PLAN.md`'s ordering section
+that does that kind of work, not the next number (13h and 13j run before 11 and 12b).
 
 ## Resource policies
 
@@ -162,6 +163,15 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
+- **Go autonomously** (the owner, 2026-12-23): "i want to ensure you go autonomously,
+  never bringing me options and pausing." Claude's reading: this replaces the approvals
+  this file and `CLAUDE.md` asked for on scope (moving items, closing a phase with items
+  open, accepting a deferral): the lead decides, records the choice where it lives (the
+  phase file, a decision record marked `auto-accepted`, the commit) and reports it after
+  in plain words with the alternative. A brief never tells a worker to stop for the
+  owner. Still the owner's: pushes other than `main`, deleting worktrees or branches,
+  filing reports with other projects, `.claude/settings.json` and the hooks, and what
+  needs their accounts, hardware or root. No deviation on output, as before.
 - **A budget is the run's length** (the owner, 2026-12-23): "a 20 minute budget is
   intended to be the budget for testing. not to be a point where you restart testing and
   make it take even longer than 20 minutes. ensure you are optimizing with that in mind."
@@ -366,4 +376,4 @@ test/torture suites. we should have things tested against real peers like curl."
 Releases before a library meets the full independent release criteria are labeled
 experimental; one that meets them for its milestone's scope is labeled preview (decision
 0003). A phase is not marked done while any of these rules is unmet for a library it
-delivers; an exception needs the owner's approval and is recorded in the status table.
+delivers; an exception is the lead's to decide, recorded in the status table and reported.
