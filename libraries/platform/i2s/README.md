@@ -9,8 +9,9 @@ its frame rate, channels, sample and slot width, frame format and clock role sta
 explicitly. The port plays buffers of whole frames back to back and captures into
 buffers, and tells the caller when the stream had a gap (an underrun played silence, an
 overrun dropped frames). The in-flight operation owns the lease (`async-io` op slots).
-The no-OS controllers (BCM2835 PCM, RP1 I²S) come with the phase 13f drivers and pass this
-library's contract suite.
+The controllers are in `hal/` (`hal/bcm2835`'s PCM block, and `hal/designware`, RP1's among
+them) and pass this library's contract suite on their register models.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `stream_config{frame_rate, channels, sample_bits, slot_bits, format, role}`: formats
   `i2s`, `left_justified`, `right_justified`, `dsp_a`, `dsp_b` (TDM with more than two
@@ -26,8 +27,8 @@ library's contract suite.
   faults.
 - `testing::run_case`: the contract suite and its `wire` far end.
 
-Untrusted input: none (samples are data to the caller; nothing here parses them)
-Footprint gate: `i2s_footprint`
+Untrusted input: none (samples are data to the caller; nothing here parses them).
+Footprint gate: `i2s_footprint`.
 
 ## Files
 - `include/vtr/i2s/i2s.hpp`: errors, the configuration, sample helpers, the checks, the
@@ -36,7 +37,7 @@ Footprint gate: `i2s_footprint`
   options and counters.
 - `include/vtr/i2s/testing/contract.hpp`: the contract suite.
 
-## Streams
+### Streams
 How writes play back to back, how a gap is reported (`discontinuity`), what `stop()`
 does and the cancellation rules are in the comment at the top of `vtr/i2s/i2s.hpp`. Beyond
 it: a read appends `frames` frames after what the lease already held; the operations
@@ -73,7 +74,8 @@ coroutine frames of its own.
 - Sample formats other than linear PCM in little-endian containers (no float, no
   compressed or DSD streams); per-channel masks; changing the configuration of an open
   port (close and reopen).
-- Linux ALSA and the no-OS controllers: those are the phase 13f drivers (decision 0088).
+- Linux's own sound devices (ALSA): the controllers are for programs without an operating
+  system.
 
 ## Verification
 - `i2s_test`: the simulated controller passes the contract suite (open checks; play;
@@ -86,6 +88,8 @@ coroutine frames of its own.
   canceled and its lease kept until it ends; a full queue; no clock in the target role;
   the sample helpers.
 - The mutation specs, each killed by `i2s_test`, are in `tests/mutations.json`.
+- The examples of the usage guide run as tests, but for `examples/i2s_pi.cpp`, which is
+  only compiled.
 
 ## Benchmarks
 See `i2s_bench`: the per-buffer cost of the machinery through the simulated controller,

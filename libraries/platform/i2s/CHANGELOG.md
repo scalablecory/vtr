@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
+  tone without a gap, a loudness meter with its faults, and the tone on a Raspberry Pi 3
+  (compiled, not run). The README has the common sections.
+
 ## 0.1.0
 
 - First version (phase 13f, decision 0088): stream configuration (rate, channels, sample

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
+  what is plugged in, a keyboard that comes and goes, a stick, and the keyboard on a
+  Raspberry Pi 3, which QEMU boots and types on. The README has a `Names:` line.
 - Fixed: `transfer_queue` freed the pipe of a failed transfer before its `on_complete`
   ran, so the next one could start first. The pipe is now free only after it.
 - `transfer::untouched`: whether the device took none of a failed OUT. A controller sets

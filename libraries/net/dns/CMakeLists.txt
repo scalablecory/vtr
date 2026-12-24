@@ -4,6 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME dns KIND portable HEADER_ONLY DEPS core random allocators coro time async-io pools)
 vtr_test(NAME dns_test SOURCES tests/dns_test.cpp DEPS dns netstack executor simulation TIMEOUT 300)
+vtr_test(NAME dns_exhaustion_test SOURCES tests/dns_exhaustion_test.cpp
+  DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp
@@ -38,5 +40,29 @@ vtr_test(NAME dns_happy_eyeballs_test SOURCES tests/dns_happy_eyeballs_test.cpp 
 vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME dns_resolv_conf_fuzz SOURCES fuzz/resolv_conf_fuzz.cpp DEPS dns
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/resolv_conf_corpus)
-vtr_example(NAME dns_example SOURCES examples/dns_example.cpp DEPS dns RUN FOOTPRINT dns)
+vtr_example(NAME dns_example SOURCES examples/dns_example.cpp DEPS dns
+  OUTPUT examples/dns_example.out FOOTPRINT dns)
+# The examples over kernel sockets run in a network namespace of their own, with a small DNS
+# server: no query leaves the machine.
+vtr_example(NAME dns_first SOURCES examples/dns_first.cpp examples/small_network.py
+  DEPS dns uring executor pools random-linux
+  OUTPUT examples/dns_first.out DRIVER examples/dns_first.py)
+vtr_example(NAME dns_banner SOURCES examples/dns_banner.cpp
+  DEPS dns uring executor pools random-linux
+  OUTPUT examples/dns_banner.out DRIVER examples/dns_banner.py)
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(dns_cost_output "")
+if(NOT CMAKE_CXX_FLAGS AND dns_frames_key STREQUAL "GNU-Debug")
+  set(dns_cost_output OUTPUT examples/dns_cost.gcc.out DRIVER examples/dns_cost.py)
+elseif(NOT CMAKE_CXX_FLAGS AND dns_frames_key STREQUAL "Clang-RelWithDebInfo")
+  set(dns_cost_output OUTPUT examples/dns_cost.clang.out DRIVER examples/dns_cost.py)
+endif()
+vtr_example(NAME dns_cost SOURCES examples/dns_cost.cpp
+  DEPS dns uring executor pools random-linux ${dns_cost_output})
+vtr_example(NAME dns_both SOURCES examples/dns_both.cpp examples/test_network.hpp
+  DEPS dns netstack executor simulation OUTPUT examples/dns_both.out)
+vtr_example(NAME dns_trouble SOURCES examples/dns_trouble.cpp examples/test_network.hpp
+  DEPS dns netstack executor simulation OUTPUT examples/dns_trouble.out)
+vtr_example(NAME dns_app_test SOURCES examples/dns_app_test.cpp examples/test_network.hpp
+  DEPS dns netstack executor simulation OUTPUT examples/dns_app_test.out)
 vtr_benchmark(NAME dns_bench SOURCES benchmarks/dns_bench.cpp DEPS dns)

@@ -66,10 +66,14 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
     return false;
   const bool cid_ok = (cfg.local_cid_length == 0 && role_ == role::client) ||
                       (cfg.local_cid_length >= 4 && cfg.local_cid_length <= max_cid_length);
-  if (!cid_ok || cfg.max_datagram_size < min_initial_datagram || cfg.max_datagram_size > 16384 ||
-      cfg.active_connection_id_limit < 2 || cfg.active_connection_id_limit > max_peer_cids ||
-      cfg.ack_delay_exponent > 20 || cfg.max_ack_delay >= time::milliseconds(1 << 14) ||
-      cfg.max_data > max_varint || cfg.handshake_timeout < duration::zero() ||
+  const bool payload_ok =
+      cfg.max_udp_payload_size == 0 ||
+      (cfg.max_udp_payload_size >= cfg.max_datagram_size && cfg.max_udp_payload_size <= 65527);
+  if (!cid_ok || !payload_ok || cfg.max_datagram_size < min_initial_datagram ||
+      cfg.max_datagram_size > 16384 || cfg.active_connection_id_limit < 2 ||
+      cfg.active_connection_id_limit > max_peer_cids || cfg.ack_delay_exponent > 20 ||
+      cfg.max_ack_delay >= time::milliseconds(1 << 14) || cfg.max_data > max_varint ||
+      cfg.handshake_timeout < duration::zero() ||
       cfg.max_streams_bidi + cfg.max_streams_uni > mem_.streams.size() || mem_.streams.empty())
     return false;
   cfg_ = cfg;
@@ -99,7 +103,8 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
 bool connection::encode_local_parameters() noexcept {
   transport_parameters tp;
   tp.max_idle_timeout_ms = static_cast<std::uint64_t>(cfg_.idle_timeout.count_ms());
-  tp.max_udp_payload_size = cfg_.max_datagram_size;
+  tp.max_udp_payload_size =
+      cfg_.max_udp_payload_size != 0 ? cfg_.max_udp_payload_size : cfg_.max_datagram_size;
   tp.initial_max_data = cfg_.max_data;
   const std::uint64_t window = mem_.streams[0].rx.cap;
   tp.initial_max_stream_data_bidi_local = window;

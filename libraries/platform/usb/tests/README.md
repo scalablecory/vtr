@@ -60,7 +60,7 @@ the simulated host and stick, in virtual time with a bound on the loop's turns:
   each stage, a stick pulled out while it reads and while it writes, a canceled request,
   two requests at once.
 
-`dwc2_storage_test` (5 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
+`dwc2_storage_test` (8 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
 out and a lost status over the register models, the first also 8-byte packets. Their
 entries are in `mass_storage_mutations.json`.
 

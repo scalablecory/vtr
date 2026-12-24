@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`) and six examples whose output is tested.
+- Known hazards, now in the README; the code is as it was:
+  "A fraction is cut off." and "A repeating timer can keep its loop busy."
+  "A copied node copies its links." and "A single removal can be long."
 - Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking (decision 0096 item 15): `clock` requires `now()` to be `noexcept`; its comment
   says reading a clock has no failure (moved from async-io's `timer.hpp`). Every clock in

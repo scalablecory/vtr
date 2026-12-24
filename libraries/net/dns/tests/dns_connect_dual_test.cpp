@@ -112,6 +112,20 @@ TEST_CASE("dns connect dual: a name with AAAA records alone is connected to over
   CHECK(c.peer == io::ipv6_endpoint{t.six(3), 80});
 }
 
+TEST_CASE("dns connect dual: an address of either family as the host is connected to without a "
+          "query") {
+  lab t;
+  const auto four = t.connect("10.0.0.3");
+  CHECK(four.status == dns::connect_status::connected);
+  CHECK(four.peer == io::ipv6_endpoint{io::ipv6_address::mapped(addr(3)), 80});
+  char text[64] = {};
+  io::format(t.six(3), text);
+  const auto six = t.connect(text);
+  CHECK(six.status == dns::connect_status::connected);
+  CHECK(six.peer == io::ipv6_endpoint{t.six(3), 80});
+  CHECK_EQ(t.script.queries, 0u);
+}
+
 TEST_CASE("dns connect dual: an IPv6 address that refuses falls back to the IPv4 one") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300, t.six(4)};

@@ -46,7 +46,8 @@ returns all ones.
 Examples: `examples/regs_hello.cpp` (a serial port says hello),
 `examples/regs_control.cpp` (one bit changed beside error flags, every access printed),
 `examples/regs_model.cpp` (a driver against a slow device, and its mistakes),
-`examples/regs_board.cpp` (the driver at a chip's address, compiled only).
+`examples/regs_board.cpp` (the driver at a chip's address; `kernel_guides_virt_qemu` boots
+the form whose address is known at run time).
 
 Untrusted input: none (device registers are read by drivers, which validate them).
 Footprint gate: `regs_footprint`.

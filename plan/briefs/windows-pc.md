@@ -135,11 +135,10 @@ hello-web example, and phases 11, 11b and 12g.
 
 ## How the work reaches main
 
-- Each task has its branch (`hyperv`, `windows`, `pi`), made from main. The PC's lead
-  merges main into each at least once a day and before each push, and pushes only those
-  branches; never main, and never a force-push. The lead on the Linux machine reviews a
-  branch, merges it into main with `git merge --no-ff`, runs `tools/ci.sh deps` and
-  pushes main.
+- Since 2026-12-24 the PC's lead merges its own work into main and pushes it, under a claim
+  in [claims.md](../claims.md) (the owner, 2026-12-24); never a force-push, and workers
+  never push. Until then it pushed only its branches (`hyperv`, `windows`, `pi`), and the
+  Linux lead merged them.
 - Commit each coherent unit with its plan tick. Every commit message ends with the
   attribution lines the session's instructions give.
 - When a batch is ready to merge, push it. What the Linux lead must know or do goes into

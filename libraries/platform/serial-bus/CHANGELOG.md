@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, on five examples that replace the one that only called the
+  API: a clock chip read, a bus scanned, an EEPROM's driver with its faults, an oven's
+  thermocouple, and an SPI controller made of four pins. The README has the common
+  sections.
+
 ## 0.1.0
 
 - First version (GPSDO HAT, plan item L7): SPI and I2C controller, binding and endpoint

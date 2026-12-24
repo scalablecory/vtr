@@ -260,12 +260,12 @@ std::optional<dt::reg_entry> first_memory(const dt::blob& tree) {
 }
 ```
 
-The build compiles this for a 64-bit Arm without an operating system. As long as the MMU
-is off there, a load that is not aligned faults, and the compiler makes such loads unless
-you build with `-mstrict-align`. And leave the first stack some room: a question that
-climbs the tree, `cpu_reg` for one, takes 2 KiB and more of it. Not all of a bank is
-yours: your image is in it, and so may be the tree. Leave out what `tree.reservation(i)`
-lists, and the `reg` of each child of `/reserved-memory`.
+A test boots this in a 64-bit Arm image on QEMU, with the tree that QEMU passes; the image
+has the MMU on by then. As long as it is off, a load that is not aligned faults, and the
+compiler makes such loads unless you build with `-mstrict-align`. And leave the first
+stack some room: a question that climbs the tree, `cpu_reg` for one, takes 2 KiB and more
+of it. Not all of a bank is yours: your image is in it, and so may be the tree. Leave out
+what `tree.reservation(i)` lists, and the `reg` of each child of `/reserved-memory`.
 
 Lookups walk the tree from its start, some more than once. That is fine at boot; keep the
 answers, not the questions.

@@ -1,0 +1,7 @@
+a server that answers:
+  192.0.2.10
+  2001:db8::10
+  after 0 s
+one that does not:
+  no address
+  after 4 s

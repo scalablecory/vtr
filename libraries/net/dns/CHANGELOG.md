@@ -4,6 +4,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A lookup that finds no socket or no buffer, at any step, ends at once with
+  `no_resources` (decision 0124 item 3). It waited out every attempt, 6 s by default. A
+  send or receive that ends `no_buffer_space` was taken for a server's silence.
+- `dns::resolver resolver(sockets, loop, buffers, config)` finds the types with GCC 14
+  too, and so does the form with a stream source.
+- Fix: a name of 64 to 127 labels never resolved. `reader::read_name` bounds the pointers
+  it follows, not the labels (new: `max_labels`).
+- Fix: the answer to a query sent before `set_servers` or `flush` went into the emptied
+  cache.
+- Fix: the TCP retry of a truncated answer needed a second buffer.
+- An IPv4 or IPv6 address as the host is its own answer, with no server asked (RFC 1123
+  2.1), in `resolve` and what is built on it: `named_endpoint`, `named_pool` and
+  `connector`.
+- `USAGE.md`, with examples over kernel sockets (`dns_first`, `dns_banner`, `dns_cost`)
+  and on the simulated network (`dns_both`, `dns_trouble`, `dns_app_test`). The README has
+  its behaviour in sections. New hazards in it: "An answer is not proof", "Lookups of one
+  name at once help a forger", "Lookups must end before their resolver", "A name is read
+  when its lookup starts", "`no_resources` comes at once" and "A silent first server
+  delays every lookup".
 - Fix: a racing connect whose second lookup's or an attempt's frame was refused panicked,
   as it left while its other children ran. It cancels them, waits for their end and then
   throws `out_of_space`.

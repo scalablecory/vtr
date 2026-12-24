@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and six examples whose output is tested. The per-test list
+  moved from the README to `tests/README.md`.
+- Known hazards, now in the README; the code is as it was:
+  "What the arena handed out dangles silently after a release."
+  "An empty span is not a refusal."
+  "A fixed pool of pages is no limit." and "A mark of another arena is not noticed."
 - `rewind` takes its position by `const&` and checks the serial, restores the fields and
   only then hands the newer blocks to an out-of-line give-back; `release` has short paths
   for a heap page kept as the spare, a room held alone and a single block, and no second

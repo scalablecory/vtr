@@ -10,7 +10,7 @@ erasure, whose allocation inlines to a pointer bump, and whose slow path (a page
 buffer pool, or a larger run from the general-purpose heap) is compiled once in
 `src/arena.cpp`. Every allocation a request or response makes, in templates and `.cpp`
 files alike, goes through one `alloc::arena&`. It is not a general heap: nothing is freed
-one allocation at a time, and it runs no destructor.
+one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows it in use.
 
 - An inline fast path: a constant alignment of at most 16 is two loads, an align, a
   compare, a branch and a store (a run-time one adds its check); a larger alignment, and
@@ -36,20 +36,14 @@ API: `vtr/arena/arena.hpp` (`arena`, `arena_memory`, `arena_stats`),
 `vtr/arena/testing/memory.hpp` (`testing::test_memory`), `vtr/arena/testing/room.hpp`
 (`testing::room_for`).
 
-```cpp
-static vtr::fixed_buffer_pool<4096, 64> pages;        // per core, made by the composition
-vtr::alloc::arena_memory memory{.pages = &pages};
-vtr::alloc::arena arena(memory);                       // one per request
-auto* entries = arena.make_array<entry>(count).data(); // nullptr: answer 503
-auto name = arena.copy(text);                          // std::nullopt likewise
-arena.release();                                       // the request ended
-```
+Examples: `examples/arena_example.cpp` (an arena for each job),
+`examples/arena_guests.cpp` (a list of unknown length, and a broken line taken back),
+`examples/arena_room.cpp` (a room on the stack first), `examples/arena_order.cpp` (limits
+on what strangers take), `examples/arena_late.cpp` (text kept too long) and
+`examples/arena_guests_test.cpp` (a test that refuses each allocation).
 
-Example: `examples/arena_example.cpp` (a memory over a page pool, an arena per request
-with typed entries, text, a rewound step and a run, and the stats after both releases).
-
-Untrusted input: none
-Footprint gate: `arena_footprint`
+Untrusted input: none.
+Footprint gate: `arena_footprint`.
 
 ## Files
 - `include/vtr/arena/arena.hpp`: `arena` (the inline path, typed allocation, `extend`,
@@ -90,13 +84,13 @@ later block has the address. A shrink below a position leaves it usable; a rewin
 position in the current page past where the page is keeps the page where it is.
 
 ### Errors
-Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment
-over `alloc::max_request`) is `nullptr` from `allocate` and `make`, an empty span from
+Nothing throws. A refusal (the pool and the heap both said no, or a size or alignment over
+`alloc::max_request`) is `nullptr` from `allocate` and `make`, an empty span from
 `make_array`, `std::nullopt` from `copy`, counted in `arena_stats::refusals`: exhaustion,
 which the caller answers at once (a 503), never waits out (decision 0096 item 4, as
-decision 0124 amends it). A refusal changes nothing in the arena. An alignment that is not a power of two,
-a rewind to a position already rewound past, and an `adopt` into an arena that holds a
-block or draws from other memory are contract violations: they panic.
+decision 0124 amends it). A refusal changes nothing in the arena. An alignment that is not
+a power of two, a rewind to a position already rewound past, and an `adopt` into an arena
+that holds a block or draws from other memory are contract violations: they panic.
 
 ## Limits and frames
 - No ceiling of its own: the limits that bound a request (head size, body size, streams)
@@ -110,6 +104,15 @@ block or draws from other memory are contract violations: they panic.
 - No coroutine frames.
 
 ## Known hazards
+- **What the arena handed out dangles silently after a release.** The page is usually the
+  spare and is used again, so an old view reads the next request's bytes, and
+  AddressSanitizer sees nothing. `testing::test_memory` frees and poisons it.
+- **An empty span is not a refusal.** `make_array<T>(0)` succeeds with one: a refusal is a
+  null `data()`.
+- **A fixed pool of pages is no limit.** When `pages` is empty, the arena takes from the
+  heap. For a limit, `take` must refuse (`examples/arena_order.cpp`).
+- **A mark of another arena is not noticed.** `rewind` to one of an empty arena drops all
+  that this one holds.
 - **A page that leaves less room holds its request alone**: when a request does not fit
   the current page and a fresh page would leave less room than the current one, the
   fresh page holds that request and the current page stays current, so at most one
@@ -132,23 +135,15 @@ block or draws from other memory are contract violations: they panic.
   nothing).
 
 ## Verification
-`arena_test` (45 cases): the inline path's layout and alignment, zero-byte allocations,
-pages kept current or not, runs of the request's size, the page size read from the pool
-(256 B, 1000 B, 4 KiB and 64 KiB buffers), a pool that refuses, heap pages, `default_pool`
-as the heap, the spare page (kept, taken, one only, given back on another size, give or
-heap, off, at the memory's end, after a pool is set or pages become too small; an empty
-arena's first request above 16 or above the spare's room), pages past `default_pool`'s
-first chunk on demand, refusals and what follows them, alignments above 16 and at run
-time, rewind across pages and runs and from before the first page, a shrink below a mark,
-contract violations (alignment, stale positions, also at a reused block address, `adopt`)
-in forked children, release and the destructor, `adopt`, an arena released from inside its
-own newest block, peaks through rewind, shrink and release, a caller's room (alone, with
-memory, emptied in place, unaligned, too small), `extend`, `shrink`, typed allocation
-(alignment, zeroing reused memory, an overflowing count), and `test_memory`'s failures.
-`arena_make_refused_0` to `_2` check that `make` and `make_array` refuse a type with a
-destructor. The mutation spec is `tests/mutations.json`. `arena_footprint` checks the
-example links nothing outside the arena's dependencies; the freestanding link probe links
-it on the no-OS presets.
+[tests/README.md](tests/README.md) has the evidence, case by case.
+
+- `arena_test` (45 cases): layout and alignment, pages, runs and the spare, refusals,
+  marks and rewind, release, `adopt`, a caller's room, contract violations.
+- `arena_make_refused_0` to `_2`: `make` and `make_array` refuse a type with a destructor.
+- The examples' output, compared line for line.
+- Mutations: `tests/mutations.json`.
+- `arena_footprint`: the example links nothing outside the arena's dependencies. The
+  freestanding link probe links the arena on the no-OS presets.
 
 ## Benchmarks
 `arena_bench` runs decision 0114's probe cases
