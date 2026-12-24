@@ -120,6 +120,13 @@ Since a596484f9:
   grows by 2 to 8 KB (open in 12h). N61 in `plan/tools.md` proposes a check in the outer
   tier that no coroutine frame of the tree passes 16 KB: `http2::detail::serve_counted`
   (60 KB) and `http::serve_connection` (45 KB) are in its list, and are yours.
+  - **The same for the Pi's Ethernet, keyboards and USB networking** (`usb-frames-3`).
+    `lan95xx`'s `start` goes from 33,376 bytes to 3,808, the supervisor over it from 45,224
+    to 960. A refused frame ended its `run` with a request still counted, so that `detach()`
+    timed out for good. All five `run` loops of the drivers were read for this; the network
+    libraries' were not. **`idle()` of `lan95xx` now counts `run()`'s own requests too.**
+  - **`vtr/allocators/testing/refused_frames.hpp`** is the one header that refuses coroutine
+    frames in a test. The copies in `usb` and `sd` are gone.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the

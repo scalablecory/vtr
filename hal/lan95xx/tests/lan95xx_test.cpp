@@ -1030,9 +1030,10 @@ TEST_CASE("lan95xx: detach cancels the notification read and returns once all co
   f.start_run();
   f.settle(time::milliseconds(150));
   f.hc.hang = true; // nothing completes by itself
+  f.settle(time::milliseconds(150));
+  CHECK_EQ(f.nic.tx_in_flight(), 0u);
+  CHECK(!f.nic.idle()); // the notification read is in flight
   REQUIRE(f.send(100, 1).has_value());
-  f.settle(time::milliseconds(150)); // the notification read in flight too
-  CHECK(!f.nic.idle());
   io::result<void> r = std::unexpected(io::error::closed);
   REQUIRE(f.run(detach_into(f.nic, r)));
   CHECK(r.has_value());
