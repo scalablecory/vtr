@@ -87,7 +87,7 @@ vtr::task<void> many_names(bench& test) {
   say(("one more after " + std::to_string(files - 1) + " small files:").c_str(), outcome);
   (void)co_await test.volume.remove("/reading number 0.txt");
   (void)co_await test.volume.mkdir("/more");
-  say("and in a directory:",co_await save(test.volume, "/more/reading.txt", ""));
+  say("and in a directory:", co_await save(test.volume, "/more/reading.txt", ""));
 }
 
 vtr::task<void> pulled_out(bench& test) {

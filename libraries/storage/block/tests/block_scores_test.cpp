@@ -3,15 +3,17 @@
 #include "../examples/scores.hpp"
 
 #include <vtr/block/memory_device.hpp>
+#include <vtr/block/testing/failed_flush.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <cstdio>
 #include <vector>
 
 namespace {
 using namespace vtr;
-using disk_type = block::memory_device<>;
+using disk_type = block::testing::failing_device<block::memory_device<>>;
 
 task<void> attempt(task<void> work, bool& worked) {
   try {
@@ -38,9 +40,10 @@ std::uint32_t after_a_failure(bool sure, unsigned cut, unsigned seed, bool& ende
   disk_type disk({.seed = seed}, media, cache, log);
   REQUIRE(run(disk, scores::save(disk, 700)));
   REQUIRE(run(disk, scores::store(disk, 900)));
-  disk.fail_next(1);
+  disk.fail_flushes(true);
   REQUIRE(!run(disk, scores::make_sure(disk)));
-  disk.cut_power_after_writes(cut, {.seed = seed * 31ull + cut});
+  disk.fail_flushes(false);
+  disk.cut_power_after_writes(cut, {.seed = seed * 31ull + cut, .keep = false, .lose = false});
   if (!sure || run(disk, scores::make_sure(disk)))
     (void)run(disk, scores::save(disk, 1200));
   ended = disk.powered();
@@ -52,11 +55,12 @@ std::uint32_t after_a_failure(bool sure, unsigned cut, unsigned seed, bool& ende
 }
 } // namespace
 
-TEST_CASE("block guide: after a failed flush, make_sure() keeps the next save from costing the last "
-          "good score") {
+TEST_CASE(
+    "block guide: after a failed flush, make_sure() keeps the next save from costing the last "
+    "good score") {
   for (const bool sure : {false, true}) {
-    int lost = 0;
-    for (unsigned seed = 0; seed < 100; ++seed) {
+    int lost = 0; // a score is 12 bytes of 512, so most torn writes spare it
+    for (unsigned seed = 0; seed < 4000; ++seed) {
       bool ended = false;
       for (unsigned cut = 1; !ended; ++cut) {
         const std::uint32_t points = after_a_failure(sure, cut, seed, ended);
@@ -64,6 +68,8 @@ TEST_CASE("block guide: after a failed flush, make_sure() keeps the next save fr
         CHECK(!ended || points == 1200);
       }
     }
+    std::printf("%s make_sure: the last good score was lost %d times\n", sure ? "with" : "without",
+                lost);
     CHECK_EQ(lost != 0, !sure);
   }
 }

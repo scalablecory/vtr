@@ -6,8 +6,10 @@
 #include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/block/testing/failed_flush.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -52,8 +54,10 @@ struct on_exfat {
   };
 };
 
-std::vector<std::byte> image() {
+// `below`: what is on the disk before it is formatted.
+std::vector<std::byte> image(const std::vector<std::byte>& below = {}) {
   disk d(small_blocks, false);
+  std::ranges::copy(below, d.media.begin());
   REQUIRE(format(d, tiny_clusters()));
   fs<> f(d);
   REQUIRE(f.mount());
@@ -98,7 +102,12 @@ TEST_CASE("exfat flush: what a sync calls saved is on the disk, whichever reques
 }
 
 TEST_CASE("exfat flush: a power cut in the try after a failure costs no other file") {
-  report("a cut in the next try", block::testing::power_cut_in_the_next_try<on_exfat>(image(), 3));
+  using namespace std::string_view_literals;
+  const auto used = block::testing::old_directories(image(), "x\0"
+                                                             "1\0"sv);
+  REQUIRE(!used.empty());
+  report("a cut in the next try",
+         block::testing::power_cut_in_the_next_try<on_exfat>(image(used), 3));
 }
 
 TEST_CASE("exfat flush: a volume that takes writes after a failed unmount is marked dirty") {

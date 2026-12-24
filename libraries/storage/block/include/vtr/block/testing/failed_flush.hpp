@@ -13,9 +13,12 @@
 // contents() below.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vtr/block/memory_device.hpp>
@@ -57,6 +60,23 @@ private:
   unsigned left_ = 0;
   bool failed_ = false, flushes_fail_ = false;
 };
+
+// The first sector of 512 bytes in `image` that has `name` in it, repeated over its whole size:
+// a disk whose every free cluster held a directory once. A volume formatted on it shows whether
+// a new directory's cluster is emptied before anything names it.
+inline std::vector<std::byte> old_directories(const std::vector<std::byte>& image,
+                                              std::string_view name) {
+  std::vector<std::byte> all(image.size());
+  const auto bytes = std::as_bytes(std::span(name));
+  const auto at = std::search(image.begin(), image.end(), bytes.begin(), bytes.end());
+  if (at == image.end())
+    return {};
+  const auto sector = static_cast<std::size_t>(at - image.begin()) / 512 * 512;
+  for (std::size_t to = 0; to < all.size(); to += 512)
+    std::copy_n(image.begin() + static_cast<std::ptrdiff_t>(sector), 512,
+                all.begin() + static_cast<std::ptrdiff_t>(to));
+  return all;
+}
 
 // Something a program does to a volume. It can be done again after it failed at any point, from
 // what the program has in memory.

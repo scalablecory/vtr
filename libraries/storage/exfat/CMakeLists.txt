@@ -44,6 +44,8 @@ vtr_example(NAME exfat_first SOURCES examples/exfat_first.cpp DEPS exfat block
   OUTPUT examples/exfat_first.out FOOTPRINT exfat)
 vtr_example(NAME exfat_card SOURCES examples/exfat_card.cpp DEPS exfat fat block partition
   OUTPUT examples/exfat_card.out)
+vtr_example(NAME exfat_keep SOURCES examples/exfat_keep.cpp DEPS exfat block
+  OUTPUT examples/exfat_keep.out)
 vtr_example(NAME exfat_power SOURCES examples/exfat_power.cpp DEPS exfat block partition
   OUTPUT examples/exfat_power.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.

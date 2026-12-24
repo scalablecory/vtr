@@ -360,7 +360,7 @@ read 64 KiB                1808       3      0       0
 the next name in a list    5808       1      0       0
 remove the file           11824       3      1       1
 repair                     6176      38      0       0
-the volume: 520 bytes, and 4096 for its sectors
+the volume: 528 bytes, and 4096 for its sectors
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
@@ -593,6 +593,9 @@ each error:
 
 <!-- example: examples/fat_trouble.cpp#say -->
 ```cpp
+void say(const char* what, const fat::result<void>& outcome) {
+  std::printf("%s\n    %s\n", what, outcome ? "saved" : fat::describe(outcome.error()));
+}
 ```
 
 [`fat_trouble.cpp`](examples/fat_trouble.cpp) saves notes on cards that all have something
@@ -600,21 +603,34 @@ the matter:
 
 <!-- output: examples/fat_trouble.out -->
 ```text
-a new card:                saved
-a note:                    saved
-a name with a ?:           a file cannot have that name
-in a missing directory:    there is no such file, or no such directory
-mounted to read:           the file or the card is marked read-only, or was opened so
-never formatted:           the card has no FAT file system, or a broken one
-a full card:               the card is full, or its first directory is
-after removing a file:     saved
-170 small files, then
-  one more:                the card is full, or its first directory is
-  in a directory:          saved
-pulled out:                the card does not answer: it is out, or worn out
-put in again:              the card was pulled out too early, and needs a repair
-bad sectors:               the card does not answer: it is out, or worn out
-a small file, elsewhere:   saved
+a new card:
+    saved
+a note:
+    saved
+a name with a ?:
+    that name cannot be used on a FAT volume
+in a missing directory:
+    there is no file or directory of that name
+mounted to read:
+    the file, the volume or the disk can only be read
+never formatted:
+    no FAT volume was found here: the disk may be empty, or hold another file system
+a full card:
+    the volume is full, or its first directory takes no more names
+after removing a file:
+    saved
+one more after 170 small files:
+    the volume is full, or its first directory takes no more names
+and in a directory:
+    saved
+pulled out:
+    the disk failed to read or write: see that it is still connected, and try again
+put in again:
+    the volume was not unmounted properly the last time: it needs a repair before anything can be written
+bad sectors:
+    the disk failed to read or write: see that it is still connected, and try again
+a small file, elsewhere:
+    saved
 ```
 
 - **`io` and `corrupt` are about the card.** `io` means that it did not do what it was
@@ -647,6 +663,25 @@ mounted again. So keep what you wrote since the last good `sync` until the next 
 
 <!-- example: examples/fat_keep.cpp#safe -->
 ```cpp
+// Makes a note safe that was written. `note` is all that was written since the last good sync.
+// False: this card does not save any more.
+vtr::task<bool> make_safe(storage& on, const std::string& note) {
+  for (int tries = 0; tries < 5; ++tries) {
+    const auto saved = co_await on.volume.sync();
+    if (saved)
+      co_return true;
+    if (saved.error() != fat::error::writes_lost)
+      continue; // the volume has everything yet, and the next sync writes it again
+
+    on.volume.abandon(); // it does not have the note any more, but we do
+    (co_await on.volume.mount(on.card, on.sectors)).value();
+    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(on.volume.geometry()));
+    (co_await fat::repair(on.volume, bitmap)).value();
+    co_await write(on.volume, note);
+    ++on.mounted_again;
+  }
+  co_return false;
+}
 ```
 
 The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
@@ -657,6 +692,8 @@ and lose other things each time. Then it cuts the power:
 
 <!-- output: examples/fat_keep.out -->
 ```text
+100 notes of  100 bytes: mounted again for   0, missing after a power cut 0
+100 notes of 4096 bytes: mounted again for 100, missing after a power cut 0
 ```
 
 Linux does not write again after a failed `fsync`, and the next one may say that all is

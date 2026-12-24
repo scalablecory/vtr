@@ -197,12 +197,18 @@ vtr::task<exfat::result<void>> mount_first(storage& on) {
 
 <!-- output: examples/exfat_card.out -->
 ```text
-exFAT on the whole card:   "HOLIDAY" is ready
-exFAT in a partition:      "HOLIDAY" is ready
-pulled out in use:         the card was pulled out too early, and needs a repair
-formatted with FAT since:  it is a FAT card: use vtr::fat
-never formatted:           the card has no exFAT file system, or a broken one
-with a sector that broke:  the card does not answer: it is out, or worn out
+exFAT on the whole card:
+    "HOLIDAY" is ready
+exFAT in a partition:
+    "HOLIDAY" is ready
+pulled out in use:
+    the volume was not unmounted properly the last time: it needs a repair before anything can be written
+formatted with FAT since:
+    it is a FAT card: use vtr::fat
+never formatted:
+    no exFAT volume was found here: the disk may be empty, or hold another file system
+with a sector that broke:
+    the disk failed to read or write: see that it is still connected, and try again
 ```
 
 **None of them is formatted.** When `mount_first` fails, the card is new, or damaged, or
@@ -464,7 +470,7 @@ power as well, and the one after that has to find everything:
 <!-- output: examples/exfat_power.out -->
 ```text
 3600 power cuts
-37 times the recording's entry was half written, and brought back
+38 times the recording's entry was half written, and brought back
 1 of those times it had other bytes after its last record
 after the next start, a synced record was missing 0 times,
 and the recording had something not its own 0 times
@@ -510,7 +516,7 @@ rename the file           21392       1      2       2
 repair, nothing torn      10800      27      0       0
 repair, the file torn     11696      27      1       1
 remove the file           12944       1      1       1
-the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
+the volume: 1560 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
@@ -573,6 +579,25 @@ mounted again. So keep what you wrote since the last good `sync` until the next 
 
 <!-- example: examples/exfat_keep.cpp#safe -->
 ```cpp
+// Makes a note safe that was written. `note` is all that was written since the last good sync.
+// False: this card does not save any more.
+vtr::task<bool> make_safe(storage& on, const std::string& note) {
+  for (int tries = 0; tries < 5; ++tries) {
+    const auto saved = co_await on.volume.sync();
+    if (saved)
+      co_return true;
+    if (saved.error() != exfat::error::writes_lost)
+      continue; // the volume has everything yet, and the next sync writes it again
+
+    on.volume.abandon(); // it does not have the note any more, but we do
+    (co_await on.volume.mount(on.card, on.sectors, on.letters)).value();
+    std::vector<std::uint64_t> bitmap(exfat::repair_bitmap_words(on.volume.geometry()));
+    (co_await exfat::repair(on.volume, bitmap)).value();
+    co_await write(on.volume, note);
+    ++on.mounted_again;
+  }
+  co_return false;
+}
 ```
 
 The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
@@ -583,6 +608,8 @@ save, and lose other things each time. Then it cuts the power:
 
 <!-- output: examples/exfat_keep.out -->
 ```text
+100 notes of  100 bytes: mounted again for   0, missing after a power cut 0
+100 notes of 4096 bytes: mounted again for 100, missing after a power cut 0
 ```
 
 Linux does not write again after a failed `fsync`, and the next one may say that all is

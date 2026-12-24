@@ -129,18 +129,22 @@ vtr::task<score> load(Disk& disk) {
   co_return newest;
 }
 
+template <vtr::io::block_device Disk>
+vtr::task<void> put(Disk& disk, score what) {
+  what.check = check_of(what);
+  std::vector<std::byte> memory(disk.geometry().block_size);
+  std::memcpy(memory.data(), &what, sizeof what);
+  vtr::lease bytes = vtr::lease::borrow(memory);
+  bytes.commit(static_cast<std::uint32_t>(memory.size()));
+  const auto written = co_await disk.write_blocks(what.number % 2, std::move(bytes));
+  written.status.value();
+}
+
 // Writes a score over the older of the two.
 template <vtr::io::block_device Disk>
 vtr::task<void> store(Disk& disk, std::uint32_t points) {
   const score in_force = co_await load(disk);
-  score next{.number = in_force.number + 1, .points = points};
-  next.check = check_of(next);
-  std::vector<std::byte> memory(disk.geometry().block_size);
-  std::memcpy(memory.data(), &next, sizeof next);
-  vtr::lease bytes = vtr::lease::borrow(memory);
-  bytes.commit(static_cast<std::uint32_t>(memory.size()));
-  const auto written = co_await disk.write_blocks(next.number % 2, std::move(bytes));
-  written.status.value();
+  co_await put(disk, {.number = in_force.number + 1, .points = points});
 }
 
 // The same, and does not return before the score would survive a power cut. The first flush is
@@ -152,6 +156,19 @@ vtr::task<void> save(Disk& disk, std::uint32_t points) {
   co_await store(disk, points);
   const auto new_one_safe = co_await disk.flush();
   new_one_safe.value();
+}
+
+// Call it at the start of the program, and before the next save when one has failed. A disk may
+// go on showing a score that it lost, so the one in force is written once more, to its own block:
+// the same bytes, which a power cut cannot make worse.
+template <vtr::io::block_device Disk>
+vtr::task<void> make_sure(Disk& disk) {
+  const score in_force = co_await load(disk);
+  if (in_force.number == 0)
+    co_return;
+  co_await put(disk, in_force);
+  const auto safe = co_await disk.flush();
+  safe.value();
 }
 
 } // namespace scores

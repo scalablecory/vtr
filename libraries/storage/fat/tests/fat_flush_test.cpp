@@ -6,8 +6,10 @@
 #include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/block/testing/failed_flush.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -58,8 +60,10 @@ struct on_fat {
 
 // Of one cluster per sector, so that the number of blocks chooses the type.
 constexpr std::size_t small_fat12 = 1000, small_fat16 = 4400;
-std::vector<std::byte> image(std::size_t blocks) {
+// `below`: what is on the disk before it is formatted.
+std::vector<std::byte> image(std::size_t blocks, const std::vector<std::byte>& below = {}) {
   disk d(blocks, false);
+  std::ranges::copy(below, d.media.begin());
   REQUIRE(format(d, blocks == fat32_blocks ? fat32_options()
                                            : fat::format_options{.sectors_per_cluster = 1}));
   fs<> f(d);
@@ -117,9 +121,14 @@ TEST_CASE("fat flush: what a sync calls saved is on the disk, whichever request 
 }
 
 TEST_CASE("fat flush: a power cut in the try after a failure costs no other file") {
-  for (const std::size_t blocks : {small_fat12, small_fat16})
+  using namespace std::string_view_literals;
+  for (const std::size_t blocks : {small_fat12, small_fat16}) {
+    const auto used = block::testing::old_directories(image(blocks), "x\0"
+                                                                     "1\0"sv);
+    REQUIRE(!used.empty());
     report("a cut in the next try", blocks,
-           block::testing::power_cut_in_the_next_try<on_fat>(image(blocks), 3));
+           block::testing::power_cut_in_the_next_try<on_fat>(image(blocks, used), 3));
+  }
 }
 
 TEST_CASE("fat flush: a volume that takes writes after a failed unmount is marked dirty") {

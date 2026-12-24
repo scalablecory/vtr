@@ -50,7 +50,7 @@ enum class error : std::uint8_t {
   case error::not_empty:
     return "the directory is not empty";
   case error::no_space:
-    return "the volume is full";
+    return "the volume is full, or its first directory takes no more names";
   case error::invalid_name:
     return "that name cannot be used on a FAT volume";
   case error::too_large:
