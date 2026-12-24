@@ -230,6 +230,10 @@ TEST_CASE("eight distinct colors can be told apart by everyone, and level ones c
   };
   CHECK(worst(theme::distinct<8>()) >= 0.03);
   CHECK(worst(theme::categories<8>()) < worst(theme::distinct<8>()));
+  // So less is asked of more than six, unless the program says how much.
+  CHECK_EQ(theme::category_options{}.least_between(6), 0.03);
+  CHECK_EQ(theme::category_options{}.least_between(7), 0.02);
+  CHECK_EQ(theme::category_options{.least_apart = 0.04}.least_between(7), 0.04);
 }
 
 TEST_CASE("the first category has the hue asked for, or the next that is allowed") {

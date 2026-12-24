@@ -32,25 +32,25 @@ constexpr auto look =
                        .clear_of({danger, success, warning, info, accent, second, brand, partner})
                        .readable_on({surface, raised, ground, track}))
         .add(eight, theme::distinct().clear_of(danger).readable_on({surface, track}));
-#elif VTR_CASE == 1 // an override that is hard to read
+#elif VTR_CASE == 1  // an override that is hard to read
 constexpr auto look = theme::from(0x6d28d9).with(text_soft, 0x9a9a9a);
-#elif VTR_CASE == 2 // a member of a set of the program's own, against the promise of its rule
+#elif VTR_CASE == 2  // a member of a set of the program's own, against the promise of its rule
 constexpr auto look = theme::from(0x6d28d9)
                           .add(track, theme::mix(surface, text, 0.08))
                           .add(lane, theme::categories().readable_on(track, theme::for_marks))
                           .with(lane[2], 0xf0c040);
-#elif VTR_CASE == 5 // seeds that no longer give what they gave
+#elif VTR_CASE == 5  // seeds that no longer give what they gave
 constexpr auto look = theme::from(0x6d28d9).expect(0x12345678);
-#elif VTR_CASE == 6 // a color with seven digits
+#elif VTR_CASE == 6  // a color with seven digits
 constexpr auto look = theme::from(0x16d28d9);
-#elif VTR_CASE == 7 // wrong in the mode that the program never reads
+#elif VTR_CASE == 7  // wrong in the mode that the program never reads
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 #elif VTR_CASE == 10 // a remark, in a recipe that wants none; USAGE.md quotes the message
 constexpr auto look = theme::from(0x6d28d9).no_remarks();
 #elif VTR_CASE == 11 // a rule that names a role that was never added
 constexpr auto look =
     theme::from(0x6d28d9).add(lane, theme::categories().readable_on(track, theme::for_marks));
-#elif VTR_CASE == 9 // one mode, read without an object
+#elif VTR_CASE == 9  // one mode, read without an object
 constexpr auto look = theme::from(0x6d28d9).with(theme::dark, text, 0x222222);
 constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0];
 #else

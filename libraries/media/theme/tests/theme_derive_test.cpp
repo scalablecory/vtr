@@ -113,6 +113,10 @@ TEST_CASE("the accent moves only when the brand would not stand out or carries n
   CHECK(moved != hex(0x20103a));
   for (const theme::role& behind : {ground, surface, raised})
     CHECK(theme::difference(moved, derived(0x20103a, behind, dark)) >= 0.19);
+  // Neither white nor black has 7 on this grey. (One of them has 4.5 on any color.)
+  const auto strict = theme::derive(theme::from(0x808080).contrast(theme::level::high), light);
+  CHECK(color(strict, accent) != hex(0x808080));
+  CHECK(theme::contrast(color(strict, on_accent), color(strict, accent)) >= 7);
 }
 
 TEST_CASE(
@@ -281,6 +285,11 @@ TEST_CASE("what a rule asks adds up over its calls") {
     CHECK(theme::contrast(color(twice, badge), color(twice, pale)) >= 3);
     CHECK(theme::contrast(color(twice, badge), color(twice, raised)) >= 4.5);
   }
+  // Each ground with its own contrast: the first asks for less here, and is met sooner.
+  const auto uneven = theme::derive(
+      base.add(badge, theme::fixed(0x8a8a8a).readable_on(pale, 1.5).readable_on(raised)), light);
+  CHECK(theme::contrast(color(uneven, badge), color(uneven, raised)) >= 4.5);
+  CHECK(theme::contrast(color(uneven, badge), color(uneven, raised)) < 4.6);
   const auto all = theme::derive(base.add(deep, theme::fixed(0x404040))
                                      .add(badge, theme::fixed(0x484848)
                                                      .readable_on(raised, 3.0)
@@ -418,7 +427,7 @@ TEST_CASE("each harmony gives a theme without a finding") {
 TEST_CASE("sets of two to eight are readable and distinct whatever the brand color") {
   // Of the sets for marks at the usual contrast, none falls short of what it should have; text
   // and level::high leave less room, but no theme is refused for it.
-  int with_findings = 0, short_marks = 0;
+  int with_findings = 0, short_marks = 0, near_danger = 0;
   double least = 1;
   for (const theme::level aim : {theme::level::standard, theme::level::high})
     for (const theme::ratio& needed : {theme::for_marks, theme::for_text})
@@ -440,6 +449,10 @@ TEST_CASE("sets of two to eight are readable and distinct whatever the brand col
                 if (set.name == level.name && size > 4)
                   continue; // hue alone cannot do that for every vision
                 const auto all = colors[shown].all(set);
+                if (avoided.count == 1 && aim == theme::level::standard && needed.high < 5)
+                  for (const hex each : all)
+                    near_danger +=
+                        theme::least_difference(each, color(colors[shown], danger)) < 0.05;
                 for (std::size_t a = 0; a < all.size(); ++a)
                   for (std::size_t b = 0; b < a; ++b) {
                     const double apart = theme::least_difference(all[a], all[b]);
@@ -452,6 +465,7 @@ TEST_CASE("sets of two to eight are readable and distinct whatever the brand col
           }
   CHECK_EQ(with_findings, 0);
   CHECK_EQ(short_marks, 0);
+  CHECK_EQ(near_danger, 0);
   CHECK(least > 0.01);
 }
 
@@ -470,17 +484,20 @@ TEST_CASE("a background softens until each text it carries is readable on it") {
 }
 
 TEST_CASE("a rule meets every color of a set that it names") {
-  const theme::role badge{"badge"};
+  const theme::role badge{"badge"}, fill{"fill"};
   const auto lanes = theme::from(0x1e88e5).add(lane, theme::distinct());
   for (const theme::mode shown : {light, dark}) {
     const auto colors = theme::derive(
         lanes.add(badge, theme::fixed(0xb0a030).clear_of(lane))
-            .add(note, theme::fixed(0x808080).readable_on(lane, 2.0).seen_on(lane, 0.1)),
+            .add(note, theme::fixed(0x808080).readable_on(lane, 2.0).seen_on(lane, 0.1))
+            .add(fill, theme::like(lane[3]).seen_on(lane, 0.1)),
         shown);
+    CHECK(color(colors, fill) != color(colors, lane[3]));
     for (const hex each : colors.all(lane)) {
       CHECK(theme::least_difference(color(colors, badge), each) >= 0.05);
       CHECK(theme::contrast(color(colors, note), each) >= 2);
       CHECK(theme::difference(color(colors, note), each) >= 0.1);
+      CHECK(theme::difference(color(colors, fill), each) >= 0.1);
     }
   }
 }

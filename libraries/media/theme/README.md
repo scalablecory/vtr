@@ -59,11 +59,12 @@ A set aims at 0.03 in Oklab between each two, to every vision (simulated) for `d
 and for up to four `categories`, to normal vision for more; and at 0.05 from what
 `clear_of` names, to every vision when that is one color and to normal vision for several,
 since four statuses leave no four colors beside them that a color-blind reader can tell
-apart. A remark names a pair that is nearer. The least in 6000 themes, half of them with
-the contrast of text: 0.028 for eight `distinct` colors, or 0.021 at the high level, where
-the contrast leaves less room; 0.014 and 0.012 for eight `categories`. About 0.02 can just
-be seen. An override of a member, or a `least_apart` that the program wrote, is checked as
-an error.
+apart. A remark names the worst pair that is nearer. The least in 6000 themes, on
+`surface`: 0.028 for eight `distinct` colors and 0.014 for eight `categories`. About 0.02
+can just be seen. The more is asked, the less room is left: at the high level, as text on
+a darker background, eight `distinct` colors came to 0.011, and when they also had to keep
+clear of eight colors, two of them could be the same. An override of a member, or a
+`least_apart` that the program wrote, is checked as an error.
 
 Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
 picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
