@@ -97,7 +97,7 @@ enum class status : std::uint8_t {
   no_such_name,   // NXDOMAIN
   no_data,        // the name exists without records of the type
   server_failure, // every server failed (SERVFAIL, REFUSED, a truncated answer) or none answered
-  timed_out,      // no server answered in time
+  timed_out,      // no usable answer in time: silence, or answers that were ignored
   no_servers,
   bad_name,     // not a valid host name, or a record type that is not type_a or type_aaaa
   no_resources, // no socket or buffer was free: said at once, no further server asked

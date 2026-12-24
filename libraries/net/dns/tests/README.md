@@ -11,7 +11,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   negative caching with and without an SOA, no data.
 - Server failover on SERVFAIL, REFUSED and truncation, failover from a lame server or a
   referral, timeouts with doubling waits and fresh IDs and random ports, cancellation,
-  forged answers (another ID, question or port), an empty buffer pool.
+  forged answers (another ID, question or port).
+- An address as the host, digits that are none, and `set_servers` and `flush` while a
+  query is out.
 - The TCP retry of a truncated answer (RFC 7766) against a scripted TCP server that
   answers (whole or a byte at a time), refuses, resets, stalls, sends a short or oversize
   length, ends early, truncates again or answers another ID; with no timer or buffer for
@@ -19,9 +21,19 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 - The stream source contract on the native stack; the socket source contract runs on the
   native stack here and on kernel sockets in `uring_test`.
 - The parser's refusals and limits (question count and class, a CNAME of another class
-  or running past its RDATA, a short SOA).
+  or running past its RDATA, a short SOA), a name of 127 labels, and one with as many
+  pointers as it may have.
 - `named_endpoint` over both families: over a dual-stack `udp6_socket` it asks for AAAA,
   falls back to A, and reaches an IPv4 server at its mapped address.
+
+## dns_exhaustion_test
+
+`tests/dns_exhaustion_test.cpp`: the buffers or the sockets are gone at each step of a
+lookup (from the start, once the query has left, at the second server, at the TCP retry's
+connect, write and read), or the stack itself ends a send or a receive with
+`no_buffer_space`. Each ends with `no_resources` at the simulated time it began, asks no
+further server and is counted. One free buffer is enough for a lookup. A last case makes
+resolvers without naming their types, which is what GCC 14 refused.
 
 ## dns_message_fuzz
 
@@ -61,12 +73,6 @@ Mutations: the `race.hpp` and `async_frame.hpp` entries of `mutations.json`, all
 `examples/sntp-tool` (at the repository root) polls an NTP server by name (`poll-name`,
 kernel sockets; against dnsmasq in `ntp_interop_chrony`), with its simulated twin in
 `sntp_sim` (native stack, fixed seeds, link faults).
-
-## Equivalent mutants
-
-The receive's wait when the pool has no buffer for the answer (`co_await wait_out(until,
-stop)` before `co_return a` in the UDP attempt) survives: the send's own check, which
-waits too, fails first in practice. It is not in `mutations.json`.
 
 ## Mutations not in mutations.json
 
