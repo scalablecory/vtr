@@ -396,18 +396,19 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   place; a host that keeps the adapter's channel has the machine reset, once, after a
   minute. Every case ends with a check that the guest broke none of the host's rules.
   x86-64 hosts only.
-- `hello_web_events_twin` (`sim/events_twin_test.cpp`) and `hello_web_events_linux`
-  (`tests/events_linux_test.py`): the twin's 28 cases include the mDNS address lines
-  (every address advertised named after a gain, a loss and a mixed change, four long IPv6
-  ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
-  address left), the application's fetcher type selected only when a route binds it; an
-  awaited answer and an awaited throw each logged once, an events route (`/ticks`)
-  streamed through the host's logged handler, its events in order and the request logged
-  once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
-  record in order as the console colours it with its sequence number as its id, a
-  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
-  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
-  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
+- `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
+  `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 28 cases include the
+  mDNS address lines (every address advertised named after a gain, a loss and a mixed
+  change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
+  63-byte hostname; no address left), the application's fetcher type selected only when a
+  route binds it; an awaited answer and an awaited throw each logged once, an events route
+  (`/ticks`) streamed through the host's logged handler, its events in order and the
+  request logged once when its stream ends, the live log (`/log`, with `web::live_log`)
+  streaming each record in order as the console colours it with its sequence number as its
+  id, a reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest
+  lines, past what it holds as `dropped N`, and an id it never wrote, out of range or not
+  a number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
   the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
   stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its
@@ -435,6 +436,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`, compile-only):
   `host_events` takes a sink with the two-argument UTC setters or none, and refuses one
   whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset alone.
+  `hello_web_display_out` (`tests/display_out_test.cpp`, 2 cases): the UEFI host's
+  `web_host::display_out` under `host_events` hands each clock change (the RTC's time,
+  then NTP's) to the display's marked sink with its instant, so a line logged before NTP's
+  time and drawn after it keeps the RTC's marked time; without a display nothing is drawn.
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
@@ -500,7 +505,9 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 - `hello_web_qemu_no_rtc` (kvm-x86_64, 25 s): QEMU's RTC at 2000-01-01, which the clock
   refuses as implausible (`--rtc`), and no DHCP server until `/now` at the link-local
   address has answered 503 with Retry-After and no Date, and the console has its
-  warning; then the lease and NTP's time.
+  warning, and the display (q35's VGA) shows it: the screendump is the grid the console's
+  lines draw, the 503's line on it, the status line with no address, the uptime and NTP
+  not synchronized; then the lease and NTP's time.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.

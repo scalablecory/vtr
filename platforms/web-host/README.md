@@ -458,6 +458,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web/log.hpp`: what an application includes for `web::event_log`.
 - `common/include/vtr/web_host/event_log.hpp`: `web::event_log_at`, `host_events` (the
   messages, levels and categories).
+- `common/include/vtr/web_host/display_out.hpp`: `display_out`, the display's sink in a
+  host's fan-out: each record and each change of the lines' UTC offset, with its instant.
 - `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
 - `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns` and the
   console's widths: a request line's method and path shortened to fit.

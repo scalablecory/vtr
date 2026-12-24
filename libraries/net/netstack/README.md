@@ -610,6 +610,15 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - **A full group table delays a join.** A group being left keeps its entry until its
   leave's reports are sent (a few seconds); a join that finds no other entry fails
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.
+- **A peer that stops acknowledging holds its lent writes until retransmission gives
+  up.** An owned write larger than a segment is lent, not copied: its buffer stays with
+  the connection until acknowledged, so a peer that stops acknowledging (or vanishes)
+  holds what its window took, at most the connection's send ranges, until the protocol
+  above ends the connection (http's `write_timeout`: 30 to 40 s in
+  `hello_web_events_twin`) or, for one without a write deadline, until TCP's
+  retransmissions give up (342 s in `netstack_owned_test`). The stack has no per-connection
+  user timeout (RFC 5482) to end it sooner. With a paged pool it costs pages for that time,
+  not refusals of other connections; a fixed pool lends those buffers to no one else.
 
 ## Verification
 - `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
