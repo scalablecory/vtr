@@ -29,8 +29,8 @@ public:
                                          vtr::alloc::default_pool, 4>;
 
   // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
-  // that is not allowed or, with message_too_long, when all texts together do not fit in one
-  // message, and out_of_space when the stack has no room for a socket or a group.
+  // that is not allowed or, with message_too_long, when those of one service do not fit in one
+  // packet, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)
       : machine_(&machine), changed_(loop), socket_(machine.udp_bind(vtr::mdns::port)),
@@ -38,7 +38,7 @@ public:
                    {.seed = secret, .hostname = hostname, .on_link = &vtr::net::interface_on_link},
                    watcher{this}) {
     if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers)) {
-      const bool too_long = responder_.message_size(offers) > buffers_.buffer_size();
+      const bool too_long = responder_.message_size(offers) > responder_.message_room();
       vtr::raise<vtr::invalid_argument>(too_long ? vtr::errc::message_too_long
                                                  : vtr::errc::invalid_argument);
     }

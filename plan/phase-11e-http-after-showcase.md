@@ -35,3 +35,15 @@ permessage-deflate follows 12d's `compress`.
         its library (split on 2026-12-17 from phase 11's item of the same first line,
         whose other lines are M5's):
     - the Autobahn suite for WebSockets in both roles.
+- From phase 11, The QUIC interop runner (decision 0221):
+  - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
+        codepoints and validates none (RFC 9000 13.4).
+    - [ ] Not started (2026-12-23): no I/O layer carries a codepoint. The work is an
+          interface change first: `io::datagram_socket`'s send and receive take and give
+          the IP ECN field (uring through IP_TOS / IPV6_TCLASS and the IP_RECVTOS /
+          IPV6_RECVTCLASS control messages, the native stack's IPv4 and IPv6 headers,
+          the simulator), every implementation and caller converted together, with one
+          contract case for the three; then quic's side (ECT(0) on sends, the counts in
+          ACK_ECN, validation and its fallback, RFC 9000 13.4.2; CE as a congestion
+          event, RFC 9002 7.1), chosen at compile time so a program without it pays
+          nothing. quic's frame codec already reads ACK_ECN's counts.

@@ -170,8 +170,8 @@ public:
                                          vtr::alloc::default_pool, 4>;
 
   // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
-  // that is not allowed or, with message_too_long, when all texts together do not fit in one
-  // message, and out_of_space when the stack has no room for a socket or a group.
+  // that is not allowed or, with message_too_long, when those of one service do not fit in one
+  // packet, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)
       : machine_(&machine), changed_(loop), socket_(machine.udp_bind(vtr::mdns::port)),
@@ -179,7 +179,7 @@ public:
                    {.seed = secret, .hostname = hostname, .on_link = &vtr::net::interface_on_link},
                    watcher{this}) {
     if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers)) {
-      const bool too_long = responder_.message_size(offers) > buffers_.buffer_size();
+      const bool too_long = responder_.message_size(offers) > responder_.message_room();
       vtr::raise<vtr::invalid_argument>(too_long ? vtr::errc::message_too_long
                                                  : vtr::errc::invalid_argument);
     }
@@ -239,10 +239,11 @@ A display shows what `name()` says, and draws again after `wait_for_change`; the
 
 - **A name** has up to 50 letters, digits and hyphens. "Coffee machine" throws, for it has
   a space; the title of a service may have any letters.
-- **Four services fit if their texts are short.** All that there is to say has to go into
-  one message. For a machine called `coffee-machine`, and without remarks, four titles of
-  28 letters each fit. When it is too much, the exception has the code `message_too_long`.
-  `state().message_size(offers)` is what the texts need, and 2048 is what there is.
+- **A service has to fit into one packet, with its remarks.** A title of 63 letters does,
+  with 1,000 bytes of remarks (`txt`) beside it. When it is too much, the exception has the
+  code `message_too_long`: `state().message_size(offers)` is what the largest one needs,
+  and `state().message_room()` what there is. Four services together may take several
+  packets.
 - **It is for IPv4.** On a network with IPv6 alone it says "this machine has no address".
 
 The name can stand for the machine's IPv6 addresses too. That takes a stack that was built
@@ -597,8 +598,9 @@ somebody has a title with a purpose
    8.0 s: "Coffee machine" on coffee.local, 10.0.0.67:80
 ```
 
-- It finds only answers that fit into one packet. For a machine whose services do not,
-  give the stack `machine.enable_reassembly(pool)` with a buffer pool of its own.
+- It finds only answers that come in whole packets, as this library's do. For a machine
+  that sends larger ones, give the stack `machine.enable_reassembly(pool)` with a buffer
+  pool of its own.
 - Two network cards on one network are two machines for these names, and rivals: run one
   responder on one of the two.
 - It asks over IPv4 only, and does not give you the remarks that a service may have in its
@@ -638,24 +640,22 @@ With GCC 14 in this repository's debug build:
 ```text
 a name
 the responder: 1328 bytes
-frames:        at most 3648 bytes at once
+frames:        at most 3664 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
 the responder: 2560 bytes
-frames:        at most 3776 bytes at once
+frames:        at most 3840 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2560 bytes
-frames:        at most 3776 bytes at once
+frames:        at most 3840 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
-four services of box: titles of up to 31 letters each
-four services of coffee-machine: titles of up to 28 letters each
 ```
 
 Clang 20 in its optimized one:
@@ -664,30 +664,28 @@ Clang 20 in its optimized one:
 ```text
 a name
 the responder: 1328 bytes
-frames:        at most 2440 bytes at once
+frames:        at most 2376 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 a name and a service
 the responder: 2560 bytes
-frames:        at most 2688 bytes at once
+frames:        at most 2528 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       82834
 the same, with .address_poll = zero
 the responder: 2560 bytes
-frames:        at most 2688 bytes at once
+frames:        at most 2528 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
-four services of box: titles of up to 31 letters each
-four services of coffee-machine: titles of up to 28 letters each
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
   allocator of your own as here. It holds one buffer all the time, and a second one while
-  it sends. Buffers of 2048 bytes are enough. A message over 1472 goes out in pieces,
-  which not everybody puts together again, so short titles are found more surely.
+  it sends. Buffers of 2048 bytes are enough: no message is larger than a packet. If your
+  network has smaller packets than Ethernet's 1500 bytes, say so with `.mtu`.
 - **It wakes the machine once a second** to look at the address. If your program calls
   `address_changed()` at each change, set `.address_poll = vtr::time::duration::zero()`.
   Then it wakes only when a message comes. Forget one such call, and the next one who asks

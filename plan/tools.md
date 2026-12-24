@@ -1646,6 +1646,13 @@ Done:
 - [x] `plan.py resolve`, and staging an unmerged `PLAN.md` with no markers
   (2026-12-15).
 
+- [ ] **F14.** `plan.py move`'s default label is one 90-column line (the parent's first
+  clause), and its dry run prints the label's length; a batch dry run for many moves.
+  `plan.py close "FIRST LINE" --reason R --alt A` ticks an item with the standard
+  "Closed without the change" sentence, wrapped at its indent, and refuses a first clause
+  still starting "partial:" or "untested". `decisions.py item NNNN N` prints one
+  numbered item of a record. (M5 audit apply, 2026-12-24.)
+
 ## G. Docs, release and source checks
 
 - [x] **G60.** `ci.sh release` checks the Windows components too: 12l's batch 13b fixed what
@@ -1860,6 +1867,10 @@ Done:
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
   a refill that splits a line inside a word pair it did not choose. (From the tiers
   self-review, 2026-12-24.)
+
+- [ ] **G25.** `compliance.py summary --surveys [--rows WORD]` counts each status per
+  survey and lists the row numbers; `compliance.py check` covers the surveys too (status
+  words, cited names). (11 protocol surveys, 2026-12-24.)
 
 ## H. Perf, bench and the lock
 
@@ -2111,6 +2122,9 @@ Done:
   exit status that is the worst of them. Workers write one each time, and two reported a
   failed gate as "exit code 0", the status of an `echo`. (From the usage-cpus self-review,
   2026-12-24.)
+- [ ] **J65.** `tools/hyperv/hv_run.py --repeat N`: N boots, a line for each and a count of
+  empty consoles. Ten boots are what shows a cure, and each worker wrote the loop by hand.
+  (From the vmbus-again self-review, 2026-12-24.)
 - [ ] **J64.** The guides' demo images take one file for each guide, with one function, from
   a list in CMake. `guides_demo.cpp` holds the code of six guides in one `app_main`, whose
   order matters; one that hangs hides the others, and every batch conflicts there. (From

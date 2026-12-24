@@ -1,0 +1,10 @@
+:method = GET
+:scheme = http
+:path = /
+:authority = www.example.com
+
+the first 10 bytes of it:
+:method = GET
+:scheme = http
+:path = /
+broken
