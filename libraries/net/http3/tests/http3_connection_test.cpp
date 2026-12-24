@@ -331,7 +331,8 @@ TEST_CASE("http3 server: a request stream out of frame order closes the connecti
     const std::vector<std::byte> head = get(fx, id);
     const bad_stream cases[] = {
         {frame(h3::frame_type::data, text("x")), h3::error_code::frame_unexpected}, // 4.1
-        {cat({head, head, head}), h3::error_code::frame_unexpected},       // after the trailers
+        {cat({head, fx.headers(id, {{"x-t", "1"}}), head}),
+         h3::error_code::frame_unexpected},                                // after the trailers
         {frame(0x06, text("12345678")), h3::error_code::frame_unexpected}, // HTTP/2's PING
         {frame(h3::frame_type::settings, {}), h3::error_code::frame_unexpected},      // 7.2.4
         {frame(h3::frame_type::goaway, varint(0)), h3::error_code::frame_unexpected}, // 7.2.6
@@ -623,6 +624,113 @@ TEST_CASE("http3 server: a field section past its limit is answered 431") {
   CHECK(!fx.server->closed());
 }
 
+namespace {
+std::vector<std::byte>
+post_with_trailers(fixture& fx, stream_id id,
+                   std::initializer_list<std::pair<std::string_view, std::string_view>> trailers) {
+  return cat(
+      {fx.headers(
+           id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/up"}}),
+       frame(h3::frame_type::data, text("body")), fx.headers(id, trailers)});
+}
+} // namespace
+
+TEST_CASE("http3 server: a request's trailers are kept with its head, in its arena") {
+  fixture fx;
+  REQUIRE(fx.start());
+  std::vector<std::pair<std::string, std::string>> got;
+  std::string body;
+  fx.handler = [&](stream_id id) {
+    const auto* head = fx.server->request_head(id);
+    REQUIRE(head != nullptr);
+    for (const vtr::http::field& f : head->trailers())
+      got.emplace_back(f.name, f.value);
+    body = as_text(fx.server->request_body(id));
+    CHECK(fx.server->respond(id, 200, {}, {}));
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id, post_with_trailers(fx, id, {{"x-checksum", "abc"}, {"x-n", "2"}}), true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(body, std::string("body"));
+  CHECK_EQ(got.size(), 2u);
+  REQUIRE(got.size() == 2);
+  CHECK_EQ(got[0].first, std::string("x-checksum"));
+  CHECK_EQ(got[0].second, std::string("abc"));
+  CHECK_EQ(got[1].first, std::string("x-n"));
+  CHECK_EQ(fx.read_response(id).status, std::string("200"));
+}
+
+TEST_CASE("http3 server: trailers with a pseudo-header or a field 4.2 refuses are "
+          "H3_MESSAGE_ERROR") {
+  using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+  const fields bad[] = {
+      {{":path", "/"}},          // 4.3: pseudo-header fields never in trailers
+      {{"x", "1"}, {":a", "b"}}, // nor after a regular field
+      {{"connection", "c"}},     // connection-specific (4.2)
+      {{"te", "gzip"}},
+      {{"x", "a\nb"}}, // an invalid value
+      {{"x y", "1"}},  // not a token
+  };
+  for (std::size_t which = 0; which < std::size(bad); ++which) {
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id, post_with_trailers(fx, id, bad[which]), true);
+    const bool reset = fx.run([&] { return fx.reset_code.count(id) != 0; });
+    if (!reset)
+      CHECK_EQ(which, std::size(bad)); // names the case
+    REQUIRE(reset);
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+    CHECK(fx.offered.empty());
+    CHECK(!fx.server->closed());
+    CHECK_EQ(fx.server->statistics().stream_errors, 1u);
+  }
+  {
+    // An uppercase name, by hand (the client's encoder lowercases): prefix 00 00, then
+    // Literal Field Line with Literal Name 0x23 "X-A" 0x01 "b".
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const std::vector<std::byte> upper = cat({{std::byte{0x00}, std::byte{0x00}, std::byte{0x23}},
+                                              text("X-A"),
+                                              {std::byte{0x01}},
+                                              text("b")});
+    fx.send(id,
+            cat({fx.headers(id, {{":method", "POST"},
+                                 {":scheme", "https"},
+                                 {":authority", "x"},
+                                 {":path", "/up"}}),
+                 frame(h3::frame_type::headers, upper)}),
+            true);
+    REQUIRE(fx.run([&] { return fx.reset_code.count(id) != 0; }));
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+  }
+  // Valid trailers (TE: trailers included) pass: the request is served.
+  fixture fx;
+  REQUIRE(fx.start());
+  echo_path(fx);
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id, post_with_trailers(fx, id, {{"x", "1"}, {"te", "trailers"}}), true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(fx.read_response(id).status, std::string("200"));
+}
+
+TEST_CASE("http3 server: trailers past the field section limit are answered 431") {
+  fixture fx(h3::config{.max_field_section_size = 200});
+  REQUIRE(fx.start());
+  echo_path(fx);
+  const std::string big(300, 'v');
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  const auto request = post_with_trailers(fx, id, {{"x-big", big}});
+  fx.send(id, request, true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(fx.read_response(id).status, std::string("431"));
+  CHECK(fx.offered.empty());
+  CHECK_EQ(fx.server->statistics().answered_here, 1u);
+}
+
 TEST_CASE("http3 server: a body past max_body is answered 413 and the rest refused") {
   fixture fx(h3::config{.max_body = 10});
   REQUIRE(fx.start());
@@ -776,6 +884,57 @@ TEST_CASE("http3 server: the heap refusing at each take is a close, a rejection 
   CHECK(seen.count(refusal::unavailable) == 1);
   CHECK(seen.count(refusal::unanswered) == 1);
   CHECK(seen.count(refusal::served) == 1);
+}
+
+TEST_CASE("http3 server: trailers the heap refuses are answered 503, never served without") {
+  // Each take after the head and body arrived refused in turn, once: the trailer section's
+  // gathering, its scratch and its copy into the arena (a value past the arena's first
+  // block, so the copy takes a block of its own). Each is a 503, or the 200 with the
+  // trailers whole; nothing leaks.
+  const std::string big(12000, 'v');
+  bool unavailable = false;
+  for (std::size_t refuse = 0;; ++refuse) {
+    REQUIRE(refuse < 64);
+    budget heap{.refuse = ~std::size_t{0}};
+    std::size_t trailers = 0;
+    {
+      fixture fx;
+      fx.memory.take = budget_take;
+      fx.memory.give = budget_give;
+      fx.memory.ctx = &heap;
+      fx.memory.keep_spare = false;
+      fx.handler = [&](stream_id id) {
+        trailers = fx.server->request_head(id)->trailers().size();
+        (void)fx.server->respond(id, 200, {}, {}); // its buffers refused: the stream reset
+      };
+      REQUIRE(fx.start());
+      const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+      fx.send(id, fx.headers(id, {{":method", "POST"},
+                                  {":scheme", "https"},
+                                  {":authority", "x"},
+                                  {":path", "/up"}}));
+      fx.send(id, frame(h3::frame_type::data, text("abc")));
+      fx.settle();
+      heap.refuse = heap.takes + refuse;
+      fx.send(id, fx.headers(id, {{"x-big", big}}), true);
+      REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) != 0; }));
+      CHECK(!fx.server->closed());
+      if (fx.reset_code.count(id) != 0) {
+        CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::internal_error));
+        CHECK_EQ(trailers, 1u); // offered whole: the response's buffers were refused
+      } else {
+        const auto status = fx.read_response(id).status;
+        CHECK(status == "503" || status == "200");
+        if (status == "200")
+          CHECK_EQ(trailers, 1u);
+        unavailable |= status == "503";
+      }
+    }
+    CHECK_EQ(heap.out, 0u);
+    if (heap.takes <= heap.refuse)
+      break; // nothing was refused: every take has had its turn
+  }
+  CHECK(unavailable);
 }
 
 TEST_CASE("http3 server: ten requests over a lossy, reordering link, fixed seeds") {

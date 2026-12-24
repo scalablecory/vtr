@@ -90,6 +90,8 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `exfat_repair_fuzz` | 2026-12-23 | 60 | 29,416 | 1251 / 5774 | 733 | clean (its merge left out: the corpus stays the 742 files of the run before) |
 | `bcm2835_firmware_fuzz` | 2026-12-23 | 60 | 31,015,586 | 77 / 139 | 62 | clean |
 | `sdhost_status_fuzz` | 2026-12-23 | 60 | 48,467 | 272 / 573 | 109 | clean |
+| `http3_server_fuzz` | 2026-12-23 | 120 | 7,506 | 2506 / 4863 | 232 | clean (new target; each input runs a whole handshake first, hence the few runs; the 6 hand-written seeds kept beside the merge) |
+| `quic_connection_fuzz` | 2026-12-23 | 120 | 4,708 | 1840 / 3438 | 177 | clean (new target, as above) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

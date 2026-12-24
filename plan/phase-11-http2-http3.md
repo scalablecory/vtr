@@ -79,10 +79,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     - [x] P11T-9: `h2_interop_test.py` checks... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-10: CRYPTO data past the end... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-11: the server wipes the... (done: plan/done/phase-11-http2-http3.md)
-    - [ ] P11T-12: `quic_hq` generates a `GET /N` answer as it writes it (a request holds
+    - [x] P11T-12: `quic_hq` generates a `GET /N` answer as it writes it (a request holds
       its line and greeting only), a stream past the eight request slots is refused with
-      STOP_SENDING and RESET_STREAM, and `max_streams_bidi` is the slot count. partial:
-      the refusal is a guard the peer's stream limit keeps unreachable; it has no test.
+      STOP_SENDING and RESET_STREAM, and `max_streams_bidi` is the slot count. The
+      refusal is tested by `quic_hq_runs`: its self-test's server raises its stream limit
+      one past the slots and a crowd client opens that many, each request left open; the
+      extra stream is reset and stopped with the refused code and the others answered (2
+      mutations killed, `libraries/net/quic/tests/mutations.json`).
     - [x] P11T-13: `quic_interop` adds... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-14: `rfc9001.md` rows 38 (4.4)... (done: plan/done/phase-11-http2-http3.md)
     - [x] P11T-15: `provider.hpp`'s and `tls_adapter.hpp`'s comments match the code.
@@ -113,8 +116,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         harness with a scripted client (`http3_connection_test`).
     - [x] `http3_bench` first numbers in the README: 1437.9 ns for 64 DATA frames of
           1 KiB, 43590.9 ns for a GET over the in-memory QUIC link.
-    - [ ] Request trailers are decoded and dropped, not given to the handler; responses
-          carry none.
+    - [x] Trailers both ways in `http`'s shape (decision 0125 amendment 1, proposed): a
+          request's checked (RFC 9114 4.2, a pseudo-header field 4.3: H3_MESSAGE_ERROR;
+          431 past the section limit; 503 on memory refused) and given as the head's
+          `trailers()` (a pulled body's reader once it ended); `respond_trailers` and a
+          streaming handler's `add_trailer` send a response's as its last HEADERS frame.
+          `rfc9114.md` rows 41, 44 to 46; tests in `http3_connection_test`,
+          `http3_steps_test`, `http3_pulled_test`, `http3_server_test`; 15 mutations
+          killed (`libraries/net/http3/tests/mutations.json`).
+      - [x] `http3_server_fuzz` reaches the server connection's trailer path: its seeds
+            `post-trailers-answered-in-steps` and `pulled-body-with-trailers` send a
+            request's trailers and answer with `respond_trailers`.
+      - [ ] Not offered: trailers on a buffered or awaited response (`http::response` has
+            no `add_trailer` in any version).
   - [x] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8) on every
         host (`web_host::h3_service`, `h3_side`; each host's `host_h3.hpp`),
         `http3::server` over `quic::driver` with `http`'s buffered, awaited, streaming,
@@ -278,14 +292,23 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
-- [ ] No fuzz target reaches an open QUIC connection or the HTTP/3 server (WR-T7, M; from
+- [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
-      findings to take): `sink_tls::complete()`
-      (`libraries/net/quic/fuzz/packet_fuzz.cpp`) returns false, so no 1-RTT keys, and
-      quic's README says more than that. A client that finishes a handshake sends exactly
-      this input. A TLS stub with fixed keys and a null AEAD (the pattern is in the tree)
-      opens the connection; the target then feeds 1-RTT packets and HTTP/3 frames, with
-      seeds.
+      findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/
+      connection_fuzz.cpp`) completes a handshake over quic's harness with the TLS double
+      (`fake_tls`, whose secrets the target reads: real AEAD keys rather than a null
+      AEAD), then seals the input's frames as 1-RTT packets (`seal_packet`, moved to
+      `vtr/quic/testing/packets.hpp`) into the client or the server, key updates and wrong
+      key phases included; 6 seeds. `http3_server_fuzz` (`libraries/net/http3/fuzz/
+      http3_server_fuzz.cpp`) runs a server connection over the same harness and writes
+      the input on the client's request, control, QPACK and other unidirectional streams,
+      answering whole, in steps with trailers, reset or held; 6 seeds. quic's README's
+      Untrusted input line names both.
+  - [ ] partial: a packet injected into the client makes it acknowledge packet numbers
+        the server never sent, so the target drops the client's datagrams to the server
+        from then on (else the server closes at once, RFC 9000 13.1), and drops the
+        server's to the client throughout: neither side's own answers reach the other,
+        only the input's packets do.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;
@@ -318,11 +341,34 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           of each stays under the minute.
     - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
           codepoints and validates none (RFC 9000 13.4).
-    - [ ] Finding: rebind-port and rebind-addr fail against both peers: the runner finds
-          no PATH_RESPONSE in the client's capture for each PATH_CHALLENGE (against
-          quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
-          though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
-          those packets. Not yet explained.
+      - [ ] Not started (2026-12-23): no I/O layer carries a codepoint. The work is an
+            interface change first: `io::datagram_socket`'s send and receive take and give
+            the IP ECN field (uring through IP_TOS / IPV6_TCLASS and the IP_RECVTOS /
+            IPV6_RECVTCLASS control messages, the native stack's IPv4 and IPv6 headers,
+            the simulator), every implementation and caller converted together, with one
+            contract case for the three; then quic's side (ECT(0) on sends, the counts in
+            ACK_ECN, validation and its fallback, RFC 9000 13.4.2; CE as a congestion
+            event, RFC 9002 7.1), chosen at compile time so a program without it pays
+            nothing. quic's frame codec already reads ACK_ECN's counts.
+    - [x] Fixed: rebind-port and rebind-addr succeed against ngtcp2
+          (`quic_runner_ngtcp2_rebind_port` 32.7 s, `quic_runner_ngtcp2_rebind_addr`
+          33.9 s). The paths were validated all along (each PATH_CHALLENGE answered); the
+          runner's tshark (4.2.2) could not read the client's capture: it skips a 1-RTT
+          packet coalesced after Handshake packets, and ngtcp2's client sent its next
+          1-RTT packets, after the server's ACK, with one-octet packet numbers, which
+          tshark then reconstructs wrongly, so no client packet decrypted. Against
+          ngtcp2's own server the client's first separate 1-RTT packet is a path MTU
+          probe with a four-octet number, which sets tshark right; ngtcp2 probes only
+          when the server's max_udp_payload_size is over 1200, and quic advertised its
+          send size (1200). `config::max_udp_payload_size` now advertises what the
+          receive buffers hold (RFC 9000 18.2), and `quic_hq` sets it to its buffers'
+          2048 octets.
+    - [ ] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
+          tshark: quic-go's client uses zero-length connection IDs, so the server's first
+          packet on the new path matches no connection by its addresses
+          (`quic_runner_quic_go_rebind_port` 31.4 s, the finding kept). rebind-port fails
+          the same way between quic-go's client and the quic-go and ngtcp2 servers
+          (2026-12-23): a runner limitation, nothing quic can change.
     - [x] Fixed: http3 succeeds against both peers (`quic_runner_quic_go_http3` 14.8 s,
           `quic_runner_ngtcp2_http3` 13.1 s). The image holds `hello_web_qns`
           (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and `run_endpoint.sh` runs

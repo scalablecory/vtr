@@ -60,6 +60,10 @@ struct config {
   std::size_t local_cid_length = 8;
   // The largest datagram we send (also lowered to the peer's max_udp_payload_size).
   std::size_t max_datagram_size = 1200;
+  // The largest UDP payload we accept, advertised as max_udp_payload_size (RFC 9000 18.2):
+  // what the receive buffers hold whole, max_datagram_size to 65527 (0: max_datagram_size).
+  // A peer sends no datagram past it, and probes up to it for its own sends (DPLPMTUD).
+  std::size_t max_udp_payload_size = 0;
   // Advertised; the connection closes silently after min(ours, the peer's), at least
   // three PTOs (RFC 9000 10.1). Zero: none from our side.
   duration idle_timeout = time::seconds(30);
