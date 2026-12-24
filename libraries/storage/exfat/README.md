@@ -269,14 +269,12 @@ KiB).
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
-- **A failed operation can leave the volume read-only until a repair.** A device error,
-  with any compiler, or a refused coroutine frame (`out_of_space`; seen with GCC, which
-  takes a frame for every inner call, where Clang puts them into the caller's) can break a
-  `rename`, or a `create` or `mkdir` that makes its directory grow, between its two entry
-  sets (point 3). After an operation that failed, look at `needs_repair()`, and run
-  `exfat::repair()`: no remount is needed, and the file has one name after it, either one.
-  A pool that has nothing left refuses the operation's first frame, and that leaves
-  nothing to repair.
+- **A failed operation can leave the volume read-only until a repair.** A device error, or
+  a refused coroutine frame (`out_of_space`), can break a `rename`, or a `create` or
+  `mkdir` that makes its directory grow, between its two entry sets (point 3). After an
+  operation that failed, look at `needs_repair()`, and run `exfat::repair()`: no remount
+  is needed, and the file has one name after it, either one. A pool that has nothing left
+  refuses the operation's first frame, and that leaves nothing to repair.
 - **After a failed flush, anything read may be gone**, file contents included, until the
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
