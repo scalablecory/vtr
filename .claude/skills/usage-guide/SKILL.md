@@ -81,7 +81,13 @@ the one that a real caller has over the one that shows a feature.
   `fat`'s log once formatted any card that it could not mount. Run it on a medium that
   another system wrote, on a full one, and with a read that fails once.
 - For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
-  read is not a missing file, and a pause meant for one failure may serve all.
+  read is not a missing file, and a pause meant for one failure may serve all. The same for
+  each `(void)` and each result dropped: what does it say when something is wrong?
+- For each sentence under "When it goes wrong", ask what is true after a power cut, and
+  after the peer keeps what it was lent.
+- A header in one component's `examples/` is not included from an image's demo (`ci.sh
+  deps`): the example's folder gets a file whose functions take plain library types. Run
+  `deps` after the first commit that adds an include.
 - Code or a table that names a cause ("no server answers") is checked the other way too:
   for each reading, list every path in the source that gives it. An answer that two causes
   share names both.

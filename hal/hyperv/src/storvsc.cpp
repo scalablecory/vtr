@@ -75,13 +75,15 @@ task<bool> storvsc::start(channel_offer offer, lease rings, storvsc_config confi
   VTR_ASSERT(config.valid());
   if (stage_ != stage::idle)
     raise<state_conflict>(error::channel_in_use);
-  config_ = config;
+  // While the channel opens the controller is still idle, and the bus refuses a second start:
+  // that one must not have written anything here.
   const bool opened =
       co_await bus_->open(channel_, offer, std::move(rings),
                           {.vp = config.vp, .out_ring_bytes = config.out_ring_bytes}, token);
   if (!opened)
     co_return false;
   // From here on there is something for stop() to undo.
+  config_ = config;
   offer_ = offer.serial;
   stage_ = stage::starting;
   interrupts_->attach(channel_);

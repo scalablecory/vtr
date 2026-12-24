@@ -150,5 +150,7 @@
  {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    return failed_ ? io::error::io_failure : io::error::closed;", "to": "    return io::error::closed;", "test": "e1000_test", "why": "a removed device's operations carry io_failure, not closed"},
  {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (!failed_ && !reset_device())", "to": "    if (!reset_device())", "test": "e1000_test", "why": "shutdown of a removed device skips the reset it cannot answer (else the panic)"},
  {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    failed_ = false;", "to": "    (void)0;", "test": "e1000_test", "why": "init clears the failure"},
- {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "e1000_test", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
+ {"file": "hal/e1000/include/vtr/e1000/nic.hpp", "from": "    if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "    if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "e1000_test", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
+ {"file": "hal/e1000/include/vtr/e1000/pci.hpp", "from": "    table_ = nullptr;\n    const pci::bar b0", "to": "    const pci::bar b0", "test": "e1000_test", "filter": "a second probe forgets", "why": "set_msix after a probe of a function without a table writes the first function's"},
+ {"file": "hal/e1000/include/vtr/e1000/pci.hpp", "from": "    regs_ = nullptr;\n    table_ = nullptr;", "to": "    table_ = nullptr;", "test": "e1000_test", "filter": "a refused probe leaves no function", "why": "a refused probe leaves the first function's registers"}
 ]

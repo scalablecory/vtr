@@ -89,7 +89,7 @@ enum class dma_error : std::uint8_t {
   no_buffer_space,  // the channel's queue is full
   timeout,          // no END within the bound
   fault,            // the engine reported an error (DEBUG's bits), or the channel is wedged
-  in_use,           // init: the channel is not one the ARM may use
+  in_use,           // init: a channel the ARM may not use, or one with transfers in flight
 };
 template <class T>
 using dma_result = std::expected<T, dma_error>;
@@ -170,8 +170,10 @@ public:
   // Refuses a channel the ARM may not use (in_use) or past 14 (invalid_argument), no
   // control blocks (invalid_argument), blocks the engine cannot reach (unaddressable), and
   // a channel whose earlier writes are still outstanding (fault: try again later); enables
-  // the channel in ENABLE, resets it and reads whether it is a lite one.
-  dma_result<void> init() noexcept;
+  // the channel in ENABLE, resets it and reads whether it is a lite one. It may be called
+  // again: in_use, with nothing touched, while a transfer is queued, running or quarantined;
+  // otherwise the channel begins anew, and one refused then takes no transfer.
+  [[nodiscard]] dma_result<void> init() noexcept;
 
   // A copy's awaiter: the slot awaiter, and the destination until the channel takes it
   // (a copy refused or canceled before it was submitted hands it back in the completion).

@@ -29,6 +29,7 @@ template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDep
 std::expected<void, blk_init_error>
 blk_device<T, Dma, QueueDepth>::init(T& t, Dma& dma, std::span<std::byte> mem,
                                      const blk_config& cfg) noexcept {
+  shutdown(); // of an earlier init's device, which would go on writing to the old buffers
   if (!t.reset())
     return std::unexpected(blk_init_error::reset_timeout);
   t_ = &t;

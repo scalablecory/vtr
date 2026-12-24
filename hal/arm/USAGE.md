@@ -22,9 +22,18 @@ library has two more of Arm's parts,
 | a Raspberry Pi 5 | not tried, and nothing here starts on it |
 
 QEMU's port has no speed: it does not show a wrong clock or a noisy line. If your board
-runs Linux, use `/dev/ttyAMA0`; you do not need this. Without Linux,
-[Circle](https://github.com/rsta2/circle) has driven these ports on real Raspberry Pis for
-years.
+runs Linux, use its serial port there, `/dev/serial0` on a Raspberry Pi; you do not need
+this. Without Linux, [Circle](https://github.com/rsta2/circle) has driven these ports on
+real Raspberry Pis for years.
+
+**Two things to know before you connect a wire to a Raspberry Pi:**
+
+- **Its pins take 3.3 V, and more can destroy it.** A device with 5 V, or one with an
+  RS-232 plug, needs a level converter in between.
+- **On a Pi 3 and a Pi 4 the PL011 is connected to the Bluetooth chip,** and the pins have
+  another, simpler port. Under Linux, the line `dtoverlay=disable-bt` in `config.txt`
+  gives the PL011 to the pins, GPIO 14 and 15. For a program without Linux, nobody has
+  tried here what it takes.
 
 ## A first program
 
@@ -223,12 +232,15 @@ struct serial_interrupts {
 
 vtr::task<void> open_till(auto& scanner, auto& buffers, int wanted,
                           void (*sell)(std::string_view code), int& out_taken) {
-  constexpr std::string_view open = "scan now\r\n"; // `open` empties the port: not before it
+  constexpr std::string_view open = "scan now\r\n"; // what came before `port.open` may be lost
   auto text = buffers.try_acquire();
   std::ranges::copy(std::as_bytes(std::span(open)), text.append(open.size()).begin());
   co_await vtr::io::write_all(scanner, std::move(text));
   out_taken = co_await till::take_codes(scanner, buffers, wanted, sell);
 }
+
+// Once, when the program starts: an interrupt is bound for as long as the program runs.
+bool bind_scanner() { return a64::bind_spi(interrupt, line, /*edge=*/false); }
 
 // Sells `wanted` products. Returns how many were sold, or -1 if the port cannot be used.
 int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
@@ -236,37 +248,48 @@ int till_on_virt(int wanted, void (*sell)(std::string_view code)) {
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
   vtr::exec::interrupt_source raised(executor);
   a64::set_interrupt_sink(&raised);
-  if (!a64::bind_spi(interrupt, line, /*edge=*/false))
-    return -1;
 
   serial_port port(vtr::regs::mmio_bus<>(registers), clock);
   port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);
-  if (!port.open(feeding_clock, 9600))
-    return -1;
-  auto scanner = port.connect();
-
-  vtr::paged_buffer_pool<> buffers{64};
-  serial_interrupts serial{raised, port};
-  a64::idle_source idle; // stops the processor until an interrupt
-  int taken = 0;
-  vtr::exec::run(executor, open_till(scanner, buffers, wanted, sell, taken), idle, serial);
-  port.stop();
-  a64::set_interrupt_sink(nullptr);
+  int taken = -1;
+  if (port.open(feeding_clock, 9600)) {
+    auto scanner = port.connect();
+    vtr::paged_buffer_pool<> buffers{64};
+    serial_interrupts serial{raised, port};
+    a64::idle_source idle; // stops the processor until an interrupt
+    vtr::exec::run(executor, open_till(scanner, buffers, wanted, sell, taken), idle, serial);
+    port.stop();
+  }
+  a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here
   return taken;
 }
 ```
 
-- **For another board,** change the address, the clock and the interrupt at the top. They
-  are in its device tree, which
-  [`devicetree`](../../libraries/platform/devicetree/USAGE.md) reads for you. The board's
-  firmware must have connected the port to its pins and started its clock: this library
-  does neither.
+- **For another board,** change the address, the clock and the interrupt at the top. Its
+  device tree has them, and
+  [`devicetree`](../../libraries/platform/devicetree/USAGE.md) reads it for you. The
+  board's firmware must have connected the port to its pins and started its clock: this
+  library does neither.
+  - **The interrupt's number in the tree is 32 too small** for a shared interrupt, the
+    kind that a serial port has. `vtr::arm::gic::decode_spi` makes the right one of the
+    tree's three numbers. With the wrong one the program waits for ever.
+  - **On a Raspberry Pi the tree does not have the clock.** The firmware knows it:
+    [`bcm2835`](../bcm2835/USAGE.md) asks, with `clock_rate(clock_id::uart)`. With 0 for
+    the clock, `open` leaves the speed as the firmware set it, and does not look at your
+    9600.
+  - **On a Raspberry Pi 3 `bind_spi` returns false:** it has another interrupt controller.
+    [`uart_demo.cpp`](../../platforms/aarch64-kernel/demo/uart_demo.cpp) runs on both, by
+    the platform's `bind_irq`.
+- **`bind_scanner` once, `till_on_virt` as often as you like.** An interrupt that is bound
+  stays bound, and binding it again gives false.
+- **`port.stop()` drops what is still in the port's memory.** Here that is nothing: the
+  last beep went to the hardware at once. After a longer text, poll the port until
+  `port.counters().sent` has all of it.
 - **`set_kick` is needed.** The port calls it when it wants to be polled though no
   interrupt will come: after a `read` was canceled, for example. Without it that `read`
   ends only when the next character comes.
 - **Tell the other side when you are ready,** through the open port, as `open_till` does.
-  `open` throws away what came before it, and in QEMU what comes just before it can hold up
-  everything after it.
+  What comes before `open` may be lost.
 - **If your console is on the same port,** print nothing while the stream is open: it
   would go out in the middle of what the program writes.
 
@@ -357,21 +380,22 @@ too.
 | What happens | What you see |
 |---|---|
 | a character arrives damaged | it is left out; `port.counters().errors` counts it |
-| the other end sends too fast, or nobody reads | 544 characters wait: 512 in the port's memory, 32 in the hardware. After that some are lost. `counters().overruns` counts how often, not how many |
-| the other end holds the line down for longer than a character (a "BREAK"). An unplugged one may do that, or be quiet: set [a limit](#stop-waiting-after-a-while) | `read` gives 0 bytes, now and from then on. To begin again: `scanner.close();`, then `scanner = port.connect();` |
+| the other end sends too fast, or nobody reads | 512 characters wait in the port's memory, and 32 more in the hardware (16 on a Raspberry Pi 3 and in QEMU). After that some are lost. `counters().overruns` counts how often that was found, not how many are lost |
+| the other end holds the line down for longer than a character (a "BREAK"). An unplugged one may do that, or be quiet: set [a limit](#stop-waiting-after-a-while) | `read` gives 0 bytes, now and from then on. To begin again: `scanner = port.connect();` |
 | `open` cannot make the speed from its clock, to 3% | it returns false |
 | you read or write after `close()` or `port.stop()` | an exception, `vtr::state_conflict` |
 | you read into a buffer without room, or an empty one from a pool that has none left | an exception, `vtr::invalid_argument` |
 
-**Close the old stream before you connect again.** `scanner = port.connect();` alone
-closes the old one after the new one has begun, and the new one is closed with it.
+**A port has one stream.** `connect` makes a new one and closes the last one's handle,
+wherever that is. A `read` that still waits on it ends with `vtr::state_conflict`.
 
 **A lost character is not reported by `read`.** The line has no way to ask for it again.
 So what you send over it needs a check of its own, as the last digit of a barcode is. If
 the end of a line is lost, two lines become one.
 
 The end works the other way round, too: `scanner.close()`, or `shutdown_write()`, sends a
-BREAK when the last byte is out. Keep polling the port until then.
+BREAK when the last byte is out. Keep polling the port until then, and call `port.stop()`
+only after it.
 
 ## The date, and the interrupts
 
@@ -407,8 +431,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   argument of the constructor.
 - `struct serial_interrupts {` breaks 1: every board writes this part, which serves the
   port and allows the next interrupt. Wanted: it comes with the port.
-- `auto scanner = port.connect();` breaks 2: the same line without `auto`, to connect
-  again, gives a stream that is closed. Wanted: it gives an open one.
 - `if (!got.status || *got.status == 0)` breaks 2: a damaged or lost character shows in a
   counter, not here. Wanted: `read` ends at the place and says so.
 - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: a fast sender cannot

@@ -29,8 +29,10 @@ constexpr std::uintptr_t timer1 = 0x50001000;   // SSE-200 CMSDK timer 1, interr
 constexpr std::uint32_t sysclk_hz = 20'000'000; // QEMU's AN505 system and peripheral clock
 constexpr std::uint32_t baud = 115200;
 constexpr unsigned external_irqs = 96; // the AN505's NVIC: 32 SSE-200 + 64 expansion
-// Interrupt lines for the run loop's sink: expansion interrupts the AN505 leaves unused.
-constexpr unsigned line_base = 80, line_count = 8;
+// Interrupt lines for the run loop's sink: line 0 is the SSE-200's dual timer (interrupt 5),
+// the others its message units and security controllers, which raise nothing until a program
+// sets them up, so software may raise theirs.
+constexpr unsigned line_base = 5, line_count = 8;
 
 [[noreturn]] void reset() noexcept;
 } // namespace

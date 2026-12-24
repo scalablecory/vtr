@@ -20,6 +20,58 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`mdns` sends a large set of services as several messages, never as IP fragments.**
+  `hello_web`'s `.text` is 6,272 bytes smaller on kvm-x86_64 and 6,144 on qemu-aarch64 (the
+  send coroutine is compiled once, not seven times), so the README's and the showcase's
+  numbers want `readme_image.py measure`. The TTL of 255 is set when `run` starts, and a
+  socket that refuses it ends `run` with an exception. For your hosts: `mdns::config::mtu` is
+  1500 unless a host sets it from its link; none does yet (12h).
+- **For `.claude/rules/drivers.md`:** each service of a host is tried twice in one boot, over
+  a new channel and over a new connection, before its model is called complete.
+- **`drivers-again`: a driver that is started a second time means the new device, or refuses.**
+  The probes of `e1000` and `nvme`, `bcm2835`'s `dma_channel::init`, `rp2350`'s
+  `spi_master::open` (now a bool) and `start` of every `designware` and `rp1` block are
+  `[[nodiscard]]`, and refuse during a transfer. `hello_web` is +0 bytes from it.
+  `readme_image.py measure --check` on this PC says that `README.md` and
+  `showcases/hello-web.md` have drifted (1,700,352 bytes here), at least in part from the
+  `virtio` change below: yours to remeasure.
+- **`cpu-defects` changes four APIs;** every caller in the tree is converted. A `cortex_m`
+  program calls `enable_line` after it has served a device, since the handler now shuts the
+  line it takes, and `mps2-an505`'s eight lines are interrupts 5 to 12 instead of 80 to 87.
+  `bcm2835`'s `pm::watchdog_start` returns a `[[nodiscard]] bool`, false above 15,999 ms.
+  `rp1`'s edge and level waits end with `gpio::error::fault` when a poll finds the chip
+  gone. `arm`'s `port.connect()` over an open stream closes the old one.
+- **main did not build whole on the hosted presets from 56c7063df to a5532893d** (an example
+  with an Arm instruction in it); db8e540b7 mends it.
+- **For `.claude/agents/vtr-worker.md`:** a new example or test is built on every preset that
+  its CMake condition admits, in the commit that adds it; a report that ran part of a gate
+  says what the missing steps would have built; the release step after the first commit runs
+  also when a public header changed; a check run of a fuzz target uses `--no-merge`; for each
+  call that can be refused after a success, an object bound before it is tested; and a
+  footprint row names the changed symbol that the program holds, or is left out.
+  **For `tools/hooks/no_conflict_markers.py`:** its refusal could say that the `git add` in
+  the same command did not run either.
+  **For `.claude/rules/tests.md`:** a mutant that restores an old order moves the line, and
+  does not copy it.
+- **Hyper-V tells the time once in 5 s** (decision 0209, measured): after a reading it is
+  silent, on a new channel or connection too, until 5.0 s later or a reset. The web host asks
+  once a boot, so it is not affected. A reading given up in the 1 ms after the versions are
+  agreed can lose the service until a reset.
+- **`exfat` has a usage guide. Three things only you can try,** since this PC has no
+  `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
+  here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in
+  Linux (the guide says a PC "should open" it until somebody has); and run `fsck.exfat` on a
+  card with a torn entry set, of which the guide says, from the source, that it deletes the
+  file. Write what you saw into the guide, or into a note here.
+- **`virtio`'s `pci_transport::probe` starts from nothing each time** (`probe-again`), is
+  `[[nodiscard]]`, and panics while a queue is set up; `init` on a running card or disk shuts
+  the old one down first. `hello_web` grows by 392 bytes of symbols on kvm-x86_64 and 160 on
+  qemu-aarch64: the image sizes in the README and the showcase may want your refresh. The
+  same mistake in `e1000`, `nvme`, `designware`, `rp1`, `bcm2835` and `rp2350` is filed in
+  13f, "Drivers called a second time".
+- **For `.claude/rules/tests.md`:** the line on `--append-to` could begin with its form for
+  several entries, `mutate.py --spec PROPOSED.json --append-to SPEC`. Two workers read its
+  first half and wrote their entries by hand.
 - **`json` has a usage guide** (12l batch 3's pilot). Its README's sample waited for `end`,
   which never comes after an `error`, and looped for ever on broken text; it is put right,
   and no code in the tree has the loop but a benchmark on its own text. A number at the end

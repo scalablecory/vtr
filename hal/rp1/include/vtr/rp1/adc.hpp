@@ -209,8 +209,10 @@ public:
   adc_block& operator=(const adc_block&) = delete;
 
   // Enables the converter and its FIFO (THRESH 1, ERR on), drains the FIFO, masks the
-  // interrupt. Errors in the header comment; the first two before any access.
-  adc::result<void> start() noexcept;
+  // interrupt. Errors in the header comment; the first two before any access. It may be
+  // called again: in_use, with nothing touched, while a read or a capture is queued or
+  // running; otherwise bound channels stay bound, and fail (fault) until it succeeds.
+  [[nodiscard]] adc::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return started_; }
   // Binds input n: invalid_argument past adc_inputs, in_use when bound, fault before start().
   [[nodiscard]] adc::result<channel> attach(std::uint32_t input) noexcept;

@@ -213,9 +213,7 @@ gpio::result<void> gpio_bank<W, Edges>::arm(std::uint32_t n, gpio::edge e) noexc
 }
 
 template <window W, bool Edges>
-gpio::result<bool> gpio_bank<W, Edges>::level_now(std::uint32_t n) noexcept
-  requires Edges
-{
+gpio::result<bool> gpio_bank<W, Edges>::level_now(std::uint32_t n) noexcept {
   const std::uint32_t in = rio_.template read<std::uint32_t>(gpio_regs::rio_in);
   if ((in & gpio_regs::ints_reserved) != 0)
     return std::unexpected(gpio::error::fault); // all ones: the link is down
@@ -305,17 +303,39 @@ void gpio_bank<W, Edges>::handle_pin(std::uint32_t n) noexcept
     ++e_.stray;
 }
 
+// Ends the waits that have nothing to report. An edge wait ends as if its pin were disarmed,
+// which edge_awaiter gives as fault while `lost` is set; its pin stays armed.
+template <window W, bool Edges>
+void gpio_bank<W, Edges>::end_waits() noexcept
+  requires Edges
+{
+  for (std::uint32_t n = 0; n < count; ++n) {
+    gpio::edge_latch& latch = e_.latches[n];
+    if (latch.waiting() && !latch.pending()) {
+      const gpio::edge kinds = latch.armed();
+      latch.disarm();
+      latch.arm(kinds);
+    }
+    if (level_awaiter* w = e_.levels.find(n); w != nullptr)
+      w->settle(std::unexpected(gpio::error::fault));
+  }
+}
+
 template <window W, bool Edges>
 bool gpio_bank<W, Edges>::poll() noexcept
   requires Edges
 {
   if (e_.armed != 0 || !e_.levels.empty() || e_.ack_owed) {
+    const std::uint64_t gone_before = e_.gone;
     const std::uint32_t ints = io_.template read<std::uint32_t>(gpio_regs::pcie_ints);
     if ((ints & gpio_regs::ints_reserved) != 0)
       ++e_.gone; // all ones: the link is down; nothing is delivered
     else
       for (std::uint32_t m = ints; m != 0; m &= m - 1)
         handle_pin(static_cast<std::uint32_t>(__builtin_ctz(m)));
+    e_.lost = e_.gone != gone_before;
+    if (e_.lost)
+      end_waits();
     e_.ack_owed = false;
     blocks_.io_.acknowledge(0); // after the causes are cleared: one still high sends anew
   }

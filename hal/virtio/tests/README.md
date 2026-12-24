@@ -35,7 +35,11 @@ list that loops, an MSI-X table that ends past its BAR, and structures at offset
 1.2 forbids: the common and device configurations off a multiple of 4, the notification
 structure at an odd offset or with a bad multiplier (each refused), the ISR byte anywhere
 (taken), an aligned structure after or before a misplaced one of its type (taken), and
-misplaced structures of types the driver does not use (ignored).
+misplaced structures of types the driver does not use (ignored). One transport on two
+functions: the second's registers are the ones used, a refused second leaves none, and a
+probe under a queue panics. `tests/virtio_reinit_test.cpp` (in `virtio_test`) and
+`virtio_blk_test` also call `init` on a running driver, and on one of several pairs that a
+device's failure had stopped.
 
 ## virtio_blk_test (virtio-blk)
 

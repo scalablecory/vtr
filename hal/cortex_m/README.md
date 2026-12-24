@@ -23,11 +23,11 @@ Untrusted input: none (nothing is parsed; the UART is output only).
 Footprint gate: `cm_constrained_footprint`.
 
 API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nvic_lines`,
-`self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the exception entries
-for the vector table. `interrupt_hook.hpp` has `VTR_CORTEX_M_INTERRUPT_HOOK`, an image's
-own code on one exception. The register-level drivers are `cmsdk_uart.hpp` and
-`cmsdk_timer.hpp`, generic over a `regs` bus, so the host tests run them against
-simulated registers.
+`enable_line`, `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the
+exception entries for the vector table. `interrupt_hook.hpp` has
+`VTR_CORTEX_M_INTERRUPT_HOOK`, an image's own code on one exception. The register-level
+drivers are `cmsdk_uart.hpp` and `cmsdk_timer.hpp`, generic over a `regs` bus, so the host
+tests run them against simulated registers.
 
 ## Files
 
@@ -58,8 +58,8 @@ simulated registers.
 - Interrupt context:
   - The time base's handler counts a wrap.
   - The deadline handler stops its timer.
-  - A line's handler sets one bit in the sink's pending word, a 32-bit lock-free atomic
-    (decision 0038).
+  - A line's handler shuts the line (7 instructions, one of them the `dsb`) and sets one
+    bit in the sink's pending word, a 32-bit lock-free atomic (decision 0038).
   - No handler touches the executor.
   - Every interrupt has the lowest priority, so none nest.
   - An image's interrupt hook (`interrupt_hook.hpp`) runs before the HAL's handling of an
@@ -85,6 +85,13 @@ simulated registers.
   masked for longer than one wrap, a pass is lost and the clock falls behind by a whole
   period. Nothing in the profile masks for that long; the fault and panic paths do not
   return.
+- **A line needs `enable_line` after each interrupt.** The handler shuts the line that it
+  takes; a driver that forgets the call gets no second interrupt. `self_interrupt` opens
+  its line itself.
+- **A device served by a coroutine brings one interrupt with nothing to serve** after
+  `enable_line`: the NVIC marks a line still held at the handler's return as pending, and
+  keeps that when the device lets go. Clearing it would lose a pulse that came meanwhile.
+  Ask the device's status, as `examples/cortex_m_meter.cpp` does.
 - **A console that takes nothing loses text.** `print` and `write` wait once for the UART,
   100 ms, and then drop text at one look at it each, until it takes some again; a line
   then says how many characters were lost. A fault's report and a panic wait once more
@@ -114,6 +121,8 @@ simulated registers.
 - Booted through `platforms/mps2-an505` (`qemu-cortex-m` preset):
   - `cm_constrained_qemu`: timer sleeps, ten NVIC-raised lines handed to a task, frames
     all returned.
+  - `cm_held_line_qemu`: a device that holds its line is taken once and does not keep
+    others from running; pulses on a shut line wait for `enable_line` and come as one.
   - `cm_overflow_qemu`: a runaway recursion stops at MSPLIM and is reported.
   - `cm_frames_qemu`: a frame the pools cannot hold panics.
   - `cm_console_stall_qemu`: a console that nobody reads costs one wait, then says what
@@ -126,8 +135,9 @@ simulated registers.
     it; `interrupt_hook_throw_qemu`: an external-interrupt hook ignores another line,
     then throws into std::terminate (`tests/freestanding/interrupt_hook.cpp`).
     `interrupt_hook_unused_footprint`: without a hook the routes are aliases.
-- Mutations in `tests/mutations.json`: all killed but the system route's exception
-  check, which no image reaches (it takes no second system exception).
+- Mutations in `tests/mutations.json`: all killed but two. No image reaches the system
+  route's exception check (it takes no second system exception), and QEMU does not show
+  the handler's `dsb`, since its writes arrive at once.
 
 ## Benchmarks
 

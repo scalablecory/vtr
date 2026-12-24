@@ -544,6 +544,19 @@ TEST_CASE("a rescind while the device starts ends the start") {
   CHECK_EQ(f.memory.out, 4);
 }
 
+TEST_CASE("a start refused while another opens the channel leaves that one its configuration") {
+  netvsc_fixture<> f;
+  f.port.mute_nvsp = {1}; // no version is answered, so the start ends at its own bound
+  std::string first, second;
+  f.begin_start(first, time::seconds(3));
+  f.begin_start(second, time::seconds(1));
+  CHECK_EQ(second, said(error::channel_in_use));
+  f.pass(time::milliseconds(2'900));
+  CHECK_EQ(first, std::string());
+  f.pass(time::milliseconds(200));
+  CHECK_EQ(first, said(error::host_timeout));
+}
+
 TEST_CASE("a host that does not let go keeps the frames, and the device is lost") {
   netvsc_fixture<> f;
   REQUIRE(f.start() == ok);

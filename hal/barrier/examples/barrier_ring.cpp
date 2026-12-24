@@ -28,17 +28,21 @@ void ring_doorbell() {
   }
 }
 
-void send(descriptor& slot, const char* packet, std::uint32_t length) {
+// False while the slot is still in use: writing into it then changes what the card reads.
+bool send(descriptor& slot, const char* packet, std::uint32_t length) {
+  if (slot.state != free_slot)
+    return false;
   slot.address = reinterpret_cast<std::uintptr_t>(packet);
   slot.length = length;
   vtr::barrier::dma_wmb(); // the packet, before the word that gives it away
   slot.state = for_card;
   vtr::barrier::dma_wmb(); // that word, before the doorbell
   ring_doorbell();
+  return true;
 }
 
 void collect(descriptor& slot) {
-  if (slot.state != sent)
+  if (slot.state != sent) // not yet: ask again later
     return;
   vtr::barrier::dma_rmb(); // the word that says "done", before what the card wrote
   std::printf("driver: on the wire for %u us\n", static_cast<unsigned>(slot.wire_time));
@@ -46,8 +50,10 @@ void collect(descriptor& slot) {
 }
 
 int main() {
-  send(ring[0], "temperature 21.5", 16);
-  send(ring[1], "door open", 9);
+  if (!send(ring[0], "temperature 21.5", 16) || !send(ring[1], "door open", 9))
+    return 1;
+  if (!send(ring[0], "door closed", 11)) // nobody has collected this slot yet
+    std::puts("driver: slot 0 is in use");
   collect(ring[0]);
   collect(ring[1]);
 }

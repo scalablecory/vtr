@@ -195,7 +195,10 @@ task<io::result<void>> hub_watcher<Hub, Sink>::look(std::uint8_t port, io::cance
     taken_ |= bit;
   } else {
     ++stats_.refused;
-    (void)co_await hub_->disable_port(port, stop);
+    const auto off = co_await hub_->disable_port(port, stop);
+    if constexpr (shares_bus<typename Hub::host_type>)
+      if (off) // the sink may have given it an address
+        hub_->forget(port);
   }
   co_return io::result<void>{};
 }
@@ -208,6 +211,8 @@ task<void> hub_watcher<Hub, Sink>::lose(std::uint8_t port) {
   taken_ &= static_cast<std::uint16_t>(~bit); // once it is told, as in look()
   seen_ &= static_cast<std::uint16_t>(~bit);
   ++stats_.disconnects;
+  if constexpr (shares_bus<typename Hub::host_type>)
+    hub_->forget(port); // nothing of the sink's uses the device any more
   (void)co_await hub_->disable_port(port, {});
 }
 

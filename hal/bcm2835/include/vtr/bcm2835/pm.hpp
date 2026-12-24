@@ -29,6 +29,9 @@ inline constexpr std::uint32_t wdog_mask = 0xfffffu;
 // bits: 16.0 s at most.
 inline constexpr std::uint32_t watchdog_ticks_per_s = 65'536;
 inline constexpr std::uint32_t watchdog_max_ticks = pm_regs::wdog_mask;
+// The longest time watchdog_start takes, in milliseconds.
+inline constexpr std::uint32_t watchdog_max_ms =
+    std::uint64_t{watchdog_max_ticks} * 1000 / watchdog_ticks_per_s;
 
 template <regs::bus B>
 class pm {
@@ -36,15 +39,17 @@ public:
   explicit pm(B bus) noexcept : r_(bus) {}
 
   // Starts (or restarts: the same call is the keep-alive) the watchdog: a full reset
-  // `ms` milliseconds from now unless called again. Clamped to the 20-bit count.
-  void watchdog_start(std::uint32_t ms) noexcept {
-    std::uint64_t ticks = std::uint64_t{ms} * watchdog_ticks_per_s / 1000;
-    if (ticks > watchdog_max_ticks)
-      ticks = watchdog_max_ticks;
+  // `ms` milliseconds from now unless called again. False above watchdog_max_ms: nothing is
+  // written, so a watchdog that runs keeps its count.
+  [[nodiscard]] bool watchdog_start(std::uint32_t ms) noexcept {
+    if (ms > watchdog_max_ms)
+      return false;
+    const std::uint64_t ticks = std::uint64_t{ms} * watchdog_ticks_per_s / 1000;
     r_.template write<pm_regs::wdog>(pm_regs::password | static_cast<std::uint32_t>(ticks));
     const std::uint32_t c = r_.template read<pm_regs::rstc>().raw() & ~pm_regs::wrcfg_mask;
     r_.template write<pm_regs::rstc>(pm_regs::password | (c & 0x00ffffffu) |
                                      pm_regs::wrcfg_full_reset);
+    return true;
   }
   // Stops it (no reset).
   void watchdog_stop() noexcept {

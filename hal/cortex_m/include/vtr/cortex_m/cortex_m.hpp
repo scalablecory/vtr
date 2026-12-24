@@ -97,8 +97,10 @@ std::uint32_t timer_hz() noexcept;
 std::uint64_t ticks() noexcept;
 
 // --- interrupts -----------------------------------------------------------------------------
-// Line L of the sink is external interrupt line_irq_base + L, enabled at setup; a device
-// that raises one, or self_interrupt, wakes the run loop.
+// Line L of the sink is external interrupt line_irq_base + L, open from setup on; a device
+// that raises one, or self_interrupt, wakes the run loop. The handler shuts the line it
+// takes, so a device that holds it does not interrupt again and again before its driver has
+// run: the driver services the device and then calls enable_line.
 void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
 using msi_message = machine::msi_message;
 struct nvic_lines {
@@ -108,7 +110,15 @@ struct nvic_lines {
   void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
 };
 static_assert(machine::interrupt_lines<nvic_lines, exec::interrupt_source>);
-// Sets line's interrupt pending through the NVIC's software trigger (STIR).
+// Opens a line that its interrupt shut, after the driver serviced the device. An interrupt
+// that came while it was shut was kept (several as one) and is taken now. So a device that
+// held the line past the handler, as one served by a coroutine does, brings one more
+// interrupt after this with nothing to serve (the NVIC marks a line still held at the
+// handler's return as pending, and keeps that when the device lets go): ask the device,
+// and call this again. Ignores a line the board does not have.
+void enable_line(unsigned line) noexcept;
+// Sets line's interrupt pending through the NVIC's software trigger (STIR), and opens the
+// line: one that only software raises needs no enable_line.
 void self_interrupt(unsigned line) noexcept;
 struct interrupt_counts {
   std::uint32_t timer = 0, device = 0, spurious = 0;

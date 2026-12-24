@@ -16,8 +16,8 @@ template <class T = std::uint32_t>
 volatile T& scs(std::uintptr_t a) noexcept {
   return *reinterpret_cast<volatile T*>(a);
 }
-constexpr std::uintptr_t nvic_iser = 0xe000e100, nvic_icpr = 0xe000e280, nvic_ipr = 0xe000e400,
-                         nvic_stir = 0xe000ef00;
+constexpr std::uintptr_t nvic_iser = 0xe000e100, nvic_icer = 0xe000e180, nvic_icpr = 0xe000e280,
+                         nvic_ipr = 0xe000e400, nvic_stir = 0xe000ef00;
 constexpr std::uintptr_t scb_ccr = 0xe000ed14, scb_shcsr = 0xe000ed24, scb_cfsr = 0xe000ed28,
                          scb_hfsr = 0xe000ed2c, scb_mmfar = 0xe000ed34, scb_bfar = 0xe000ed38;
 
@@ -166,9 +166,18 @@ time::instant timer_clock::now() const noexcept {
 // --- interrupts -----------------------------------------------------------------------------
 void set_interrupt_sink(exec::interrupt_source* s) noexcept { sink = s; }
 unsigned nvic_lines::lines() const noexcept { return the_board.line_count; }
+void enable_line(unsigned line) noexcept {
+  if (line >= the_board.line_count)
+    return;
+  // The pending state stays: it may be a pulse that came while the line was shut.
+  const unsigned irq = the_board.line_irq_base + line;
+  scs(nvic_iser + 4 * (irq / 32)) = 1u << (irq % 32);
+}
 void self_interrupt(unsigned line) noexcept {
-  if (line < the_board.line_count)
-    scs(nvic_stir) = the_board.line_irq_base + line;
+  if (line >= the_board.line_count)
+    return;
+  scs(nvic_stir) = the_board.line_irq_base + line;
+  enable_line(line); // after the trigger: whichever comes first, the interrupt is taken
 }
 interrupt_counts interrupts_taken() noexcept { return counts; }
 
@@ -205,6 +214,10 @@ extern "C" void vtr_cm_irq() noexcept {
     return;
   }
   if (irq >= b.line_irq_base && irq < b.line_irq_base + b.line_count) {
+    // Shut until enable_line: a device that holds the line would otherwise interrupt again
+    // as soon as this returns. The barrier: the write has arrived before the return.
+    scs(nvic_icer + 4 * (irq / 32)) = 1u << (irq % 32);
+    cpu::dsb();
     ++counts.device;
     if (sink)
       sink->raise(irq - b.line_irq_base);

@@ -314,6 +314,42 @@ TEST_CASE("rp1 adc: start refuses another block, an unknown clk_adc and a bad co
   }
 }
 
+TEST_CASE("rp1 adc: start during a capture is refused and the capture loses no sample") {
+  rig r;
+  REQUIRE(r.ready());
+  auto ch = r.blk.attach(1);
+  REQUIRE(ch.has_value());
+  designware::testing::done_hook hook;
+  adc::completion out;
+  start_detached(capture_into(*ch, r.buffer(), 8, 10'000, out), &hook);
+  CHECK_EQ(r.blk.start().error_or(no_adc_error), adc::error::in_use); // queued
+  r.blk.poll();
+  r.am.advance_to(r.am.clock.at + time::microseconds(250)); // samples wait in the FIFO
+  CHECK_EQ(r.blk.start().error_or(no_adc_error), adc::error::in_use);
+  REQUIRE(drive_until(r, hook));
+  CHECK(out.status.has_value());
+  CHECK_EQ(out.transferred, 16u);
+  CHECK(r.blk.start().has_value()); // nothing in flight
+  CHECK(r.clean());
+}
+
+TEST_CASE("rp1 adc: after a refused restart a bound channel's reads fail at once") {
+  rig r;
+  REQUIRE(r.ready());
+  auto ch = r.blk.attach(1);
+  REQUIRE(ch.has_value());
+  r.fx.rp1.link_down();
+  CHECK_EQ(r.blk.start().error_or(no_adc_error), adc::error::fault);
+  CHECK(!r.blk.started());
+  r.fx.rp1.link_down(false);
+  adc::result<std::uint32_t> got{std::unexpected(no_adc_error)};
+  REQUIRE(r.run(read_into(*ch, got)));
+  CHECK_EQ(got.error_or(no_adc_error), adc::error::fault);
+  CHECK(r.blk.start().has_value());
+  REQUIRE(r.run(read_into(*ch, got)));
+  CHECK(got.has_value());
+}
+
 TEST_CASE("rp1 adc: rates faster than a conversion or slower than DIV reaches are unsupported") {
   rig r;
   REQUIRE(r.ready());

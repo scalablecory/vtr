@@ -104,6 +104,14 @@ class Partitions(unittest.TestCase):
     def test_an_esp_that_fills_its_last_mib_leaves_room_for_the_copy(self):
         self.assertEqual(len(mkvhdx.gpt_disk(fat(2 * MIB))), 4 * MIB)
 
+    def test_first_bytes_lie_before_the_partition_record_and_change_nothing_else(self):
+        for text in (b'switched', b'x' * 440):
+            marked = mkvhdx.gpt_disk(self.esp, text)
+            self.assertEqual(marked[:len(text)], text)
+            self.assertTrue(marked[len(text):] == self.disk[len(text):])
+        with self.assertRaises(ValueError):
+            mkvhdx.gpt_disk(self.esp, b'x' * 441)
+
     def test_what_is_not_a_fat_file_system_is_refused(self):
         self.assertTrue(mkvhdx.gpt_disk(fat(MIB, b'FAT32   ', 82)))
         for bad in (b'', fat(MIB)[:-1], bytes(MIB), fat(MIB, b'NTFS    ', 3), self.disk,
@@ -238,6 +246,14 @@ class Files(unittest.TestCase):
         Path(paths[0]).write_bytes(esp)
         mkvhdx.main([paths[0], paths[1], '--raw', paths[2]])
         return Path(paths[1]).read_bytes(), Path(paths[2]).read_bytes()
+
+    def test_first_bytes_reach_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            esp, vhdx = Path(directory, 'esp.img'), Path(directory, 'd.vhdx')
+            esp.write_bytes(fat(MIB))
+            mkvhdx.main([str(esp), str(vhdx), '--first-bytes', 'switched'])
+            written = vhdx.read_bytes()
+        self.assertEqual(written[4 * MIB:4 * MIB + 9], b'switched\0')
 
     def test_one_esp_gives_one_file_and_another_gives_other_identities(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -118,7 +118,9 @@ does not reach. Its variant macro `HELLO_EVENTS_IPV6`, set by
 and its fetching routes take `web::fetcher6`, so each host's IPv6 fetch path is built and
 the Linux and simulated ones run; `HELLO_EVENTS_H2`, set on `hello_web_events_h2` (every
 host), adds `web::h2` without `web::h3`, so a host's HTTP/2-only Alt-Svc is built and
-tested.
+tested; `HELLO_EVENTS_UNCOVERED`, set on `hello_web_events_uncovered` (Linux), adds
+`web::mdns("uncovered")`, a name the given leaf does not cover, so the Linux host's panic
+at start is tested.
 
 ### HTTPS
 
@@ -436,6 +438,12 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the same program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes
   `web::ipv6` and takes `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6
   server and connects over IPv6, and to the A record's address when IPv6 refuses.
+  `hello_web_events6_qemu` (`tests/events_qemu_test.py --ipv6`, x86-64), that image on the
+  UEFI host in an IPv6 lab whose lease names no DNS server: `upstream.test` asked of the
+  DNS server stateless DHCPv6 names, fetched over IPv6 from the SLAAC address, then over
+  IPv4 once the upstream listens on IPv4 alone. `hello_web_uncovered_linux`
+  (`tests/uncovered_linux_test.py`), the program built with `HELLO_EVENTS_UNCOVERED`: the
+  Linux host panics at start, its leaf not covering `uncovered.local`, and serves nothing.
   `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 4 cases), that program on the
   simulated host: a name with an AAAA record alone fetched over IPv6 from the SLAAC
   address, one with an A record alone over IPv4, with no DHCPv6 server the lease's DNS
@@ -598,10 +606,12 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 - `hello_web_mdns_linux` (`tests/hello_mdns_linux_test.py`, label netns, about 5 s): the
   Linux process on a dummy eth0 with a default route, avahi-daemon on port 5353 first; the
   ready lines by the name, vtr.local's A and AAAA records (a tentative address and lo's
-  left out), a unicast query over IPv6, avahi-resolve and avahi-browse (`_http._tcp` and
-  `_https._tcp` with their ports), the self-signed leaf naming vtr.local, GET / at the
-  address, and the address moved (the default route kept) and announced within 5 s, every
-  response with TTL 255, and no ready line after the first ones.
+  left out), a unicast query over IPv6, a legacy query's unicast answer with IP TTL 255,
+  avahi-resolve and avahi-browse (`_http._tcp` and `_https._tcp` with their ports), the
+  self-signed leaf naming vtr.local, GET / at the address, and the address moved (the
+  default route kept) and announced within 5 s, every response with TTL 255, every IPv6
+  response by eth0 (a second dummy holds the route for ff02::fb) with hop limit 255, and
+  no ready line after the first ones.
   `hello_web_mdns_linux_conflict`: once the ready lines by vtr.local are out, the rival
   holds vtr.local, from a second address on eth0 (the responder drops what comes from its
   own), beside avahi-daemon, and the default route goes and comes back, so the host probes

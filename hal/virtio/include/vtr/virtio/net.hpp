@@ -183,7 +183,9 @@ public:
   // memory_needed(cfg.queue_size) bytes, 64-byte aligned; `rx_pool` supplies pair 0's
   // receive buffers (capacity >= rx_buffer_bytes(): 1526 with MRG_RXBUF, else 1514; a
   // queue of n descriptors posts n of them with MRG_RXBUF, else n / 2). Other pairs are
-  // started by queue(i).start() on their own cores.
+  // started by queue(i).start() on their own cores. A device that an earlier init started is
+  // shut down first (shutdown(), with its rule about several pairs); a receive that waits then
+  // goes on with the new device.
   std::expected<void, init_error> init(T& t, Dma& dma, std::span<std::byte> mem,
                                        buffer_pool& rx_pool, const net_config& cfg) noexcept;
 
@@ -434,6 +436,13 @@ private:
     return mem_dma_ + static_cast<std::uint64_t>(static_cast<const std::byte*>(p) - mem_.data());
   }
   bool setup(T& t, std::uint16_t q, split_queue& vq, std::uint16_t vector) noexcept;
+  // The device runs, whatever became of an earlier one. No other pair has started yet.
+  void mark_ready() noexcept {
+    ready_ = true;
+    failed_ = false;
+    if constexpr (multi)
+      stopped_.store(false, std::memory_order_relaxed);
+  }
   bool read_link() const noexcept;
   // VIRTIO_NET_CTRL_MQ_VQ_PAIRS_SET (5.1.6.5.5): true if the device took it, false if it
   // answered with an error, control_timeout if it never answered (bounded wait).

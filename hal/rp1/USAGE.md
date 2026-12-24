@@ -181,6 +181,7 @@ const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& 
 
 - **`bank_voltage::v3_3` is right for a Pi 5.** The other value, on pins that have 3.3 V,
   may damage the chip.
+- **More than 3.3 V on a pin can destroy it.** A device with 5 V needs a level converter.
 - **`identify` says what is wrong:** `not_rp1` for another device, and
   `firmware_not_running` when you ask too early.
 
@@ -197,15 +198,15 @@ if (pins.take_input(23).error() == gpio::error::in_use)
 <!-- example: examples/rp1_lost.cpp#lost -->
 ```cpp
 bench.rp1.link_down(); // from here on the processor does not reach the chip
-pins.poll();
-if (pins.gone() != 0) { // how many looks found no chip, ever
-  std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
-  lamp->write(false); // goes nowhere, and says nothing
-  std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
-  now.solved.request_cancel();
-  pins.poll(); // here the wait ends, as canceled
-  std::printf("canceled: %d tasks wait\n", now.playing);
-}
+std::printf("%d task waits for the button\n", now.playing);
+pins.poll(); // finds no chip, and ends every wait with gpio::error::fault
+std::printf("%d tasks wait\n", now.playing);
+if (!pins.present()) // asks the chip, at any time
+  std::puts("the chip is gone");
+if (button->level().error_or(gpio::error::busy) == gpio::error::fault)
+  std::printf("the button cannot be read; read() says %s\n", button->read() ? "open" : "pressed");
+lamp->write(false); // goes nowhere, and says nothing
+std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
 if (pins.take_input(7).error() == gpio::error::fault)
   std::puts("no more pins can be taken");
 ```
@@ -214,16 +215,21 @@ if (pins.take_input(7).error() == gpio::error::fault)
 ```text
 the pins have an owner already
 pin 23 is taken
-the chip is gone; 1 task still waits for the button
+1 task waits for the button
+0 tasks wait
+the chip is gone
+the button cannot be read; read() says open
 the lamp is still on
-canceled: 0 tasks wait
 no more pins can be taken
 ```
 
-- **Ask `pins.gone()` after each `poll()`.** A waiting task sleeps on, and `read()` gives
-  true, as for a button that nobody presses.
-- **`gone()` notices only while a task waits for a pin.** Otherwise `poll()` does not look
-  at the chip. A program that has outputs alone keeps one wait open for this.
+- **A lost chip sends no interrupt.** So call `poll()` from time to time too, not only
+  after an interrupt. The first one that finds no chip ends every wait with
+  `gpio::error::fault`.
+- **`read()` cannot tell a lost chip from an open button:** both are true. `level()` asks
+  the same and gives `fault` for the lost chip.
+- **`poll()` looks at the chip only while a pin is armed or a task waits.** A program that
+  has outputs alone asks `pins.present()`.
 - **An output may stay as it was,** as the lamp does here. Your program cannot reach it
   any more. A motor needs a stop that does not depend on this chip.
 
@@ -238,8 +244,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the chip or says why not.
 - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: the wires on the pins are a model in
   this library's tests. Wanted: it is part of the library, as the chip's model is.
-- `lamp->write(false); // goes nowhere, and says nothing` breaks 2: without a task that
-  waits, nothing tells that the chip is lost, and a task that waits is not woken. Wanted:
-  its wait ends with an error, and the pins can be asked.
+- `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a write to a lost chip
+  looks like any other, and so does `read()`. Wanted: code that takes any library's pin
+  can ask whether the pin still answers, as `level()` does here.
 - "QEMU has no Pi 5" breaks 4: nothing has shown yet that the real chip does what the
   model does. Wanted: a run on a board.

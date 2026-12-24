@@ -45,6 +45,7 @@
 #include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/detail/slot_list.hpp>
 #include <vtr/net/stack_config.hpp>
+#include <vtr/net/stack_reports.hpp> // IWYU pragma: export
 #include <vtr/net/stack_stats.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
@@ -58,40 +59,7 @@ namespace testing {
 struct stack_access; // the netstack tests' view of a stack's slots and handles
 } // namespace testing
 
-// The last ICMP error a UDP socket received (RFC 1122 4.1.3.3).
-struct udp_error {
-  std::uint8_t type = 0, code = 0;
-  io::ipv4_endpoint destination{}; // where the offending datagram went
-  io::ipv4_address reporter{};
-  std::uint16_t mtu = 0; // fragmentation needed: the path MTU to `destination` now
-};
-
-// An ICMP error about a datagram a udp6_socket sent: ICMPv6 (`icmp6`), or ICMPv4 for one it
-// sent to a mapped address (the address then mapped). `mtu` is the path MTU to
-// `destination` after a Packet Too Big (or fragmentation needed).
-struct udp6_error {
-  std::uint8_t type = 0, code = 0;
-  bool icmp6 = true;
-  io::ipv6_endpoint destination{};
-  io::ipv6_address reporter{};
-  std::uint16_t mtu = 0;
-};
-
-// The Managed and Other flags of the last router advertisement (`seen`: one came).
-struct router_flags6 {
-  bool seen = false, managed = false, other = false;
-};
-
 struct wake_hook : list_hook {};
-
-// The reply to an echo request (stack::ping).
-struct echo_reply {
-  io::ipv6_address source{}; // who answered (an IPv4 address mapped)
-  std::uint16_t identifier = 0, sequence = 0;
-  std::size_t size = 0;   // data bytes, now the lease's region
-  bool truncated = false; // the reply carried more than the lease had room for
-  time::duration rtt{};   // from the request's send to the reply's arrival
-};
 
 // A suspended socket operation.
 struct wait_node : wake_hook, io::cancel_registration {
@@ -343,6 +311,15 @@ public:
     return {s_, id_, std::move(l), t};
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // send_to with the IP source `source` in place of the interface's address: the
+  // interface's own, or the unspecified address (0.0.0.0) to the limited broadcast address,
+  // as a host that has no address of its own sends while it starts (RFC 1122 3.2.1.3; a
+  // DHCP client's messages with ciaddr 0, RFC 2131 4.1, whatever the interface holds, a
+  // link-local address included). Any other source, or 0.0.0.0 to any other destination,
+  // is invalid_argument (`invalid_argument`) and sends nothing. A program that never calls
+  // it links none of it.
+  send_awaiter send_from(vtr::lease buffer, io::ipv4_address source, io::ipv4_endpoint to,
+                         io::cancel_token token = {}) noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   // A datagram larger than the path MTU (the interface MTU for broadcast and multicast)
   // goes in fragments with DF clear, up to the IPv4 limit (65507 bytes of data); one that
@@ -366,6 +343,12 @@ private:
   friend class stack;
   friend class udp6_socket;
   udp_socket(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
+  // send_to's and send_from's body, with the IP source `given` when Given, else the
+  // interface's address (detail/stack_udp_send.hpp; inlined into each, in a file of its own,
+  // so send_to's code does not change with send_from).
+  template <bool Given>
+  [[gnu::always_inline]] inline send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to,
+                                                     io::ipv4_address given) noexcept;
   stack* s_ = nullptr;
   detail::handle_id id_{};
 };

@@ -35,15 +35,15 @@ int main() {
   vtr::start_detached(quiz::player("red", *button, *lamp, now));
   // guide: lost
   bench.rp1.link_down(); // from here on the processor does not reach the chip
-  pins.poll();
-  if (pins.gone() != 0) { // how many looks found no chip, ever
-    std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
-    lamp->write(false); // goes nowhere, and says nothing
-    std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
-    now.solved.request_cancel();
-    pins.poll(); // here the wait ends, as canceled
-    std::printf("canceled: %d tasks wait\n", now.playing);
-  }
+  std::printf("%d task waits for the button\n", now.playing);
+  pins.poll(); // finds no chip, and ends every wait with gpio::error::fault
+  std::printf("%d tasks wait\n", now.playing);
+  if (!pins.present()) // asks the chip, at any time
+    std::puts("the chip is gone");
+  if (button->level().error_or(gpio::error::busy) == gpio::error::fault)
+    std::printf("the button cannot be read; read() says %s\n", button->read() ? "open" : "pressed");
+  lamp->write(false); // goes nowhere, and says nothing
+  std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
   if (pins.take_input(7).error() == gpio::error::fault)
     std::puts("no more pins can be taken");
   // guide: end

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, with a first program, a card as it comes, and a recorder that
+  keeps its records through power cuts. Its examples replace `exfat_example`.
 - Fixed: a `rename`, or a `create` or `mkdir` in a directory that had to grow, which a device
   error or a refused coroutine frame broke off, could leave a file under two names on a
   volume that went on taking writes; removing one of them gave the other's clusters to the

@@ -77,5 +77,6 @@
  {"file": "hal/rp2350/include/vtr/rp2350/dma.hpp", "from": "if (avail > entries_)", "to": "if (false)", "test": "rp2350_dma_test", "filter": "lapped", "why": "the ring's overrun check removed"},
  {"file": "hal/rp2350/include/vtr/rp2350/dma.hpp", "from": "c.incr_read = false;\n    c.treq = treq;", "to": "c.incr_read = true;\n    c.treq = treq;", "test": "rp2350_dma_test", "filter": "edge captures stream", "why": "the FIFO's read address incremented"},
  {"file": "hal/rp2350/include/vtr/rp2350/dma.hpp", "from": "c.trigger_self = true;", "to": "c.trigger_self = false;", "test": "rp2350_dma_test", "filter": "restarts itself", "why": "the ring not restarting itself at each sequence's end"},
- {"file": "hal/rp2350/include/vtr/rp2350/dma.hpp", "from": "(c.high_priority ? ctrl_high_priority : 0)", "to": "0u", "test": "rp2350_dma_test", "filter": "high-priority", "why": "HIGH_PRIORITY not set"}
+ {"file": "hal/rp2350/include/vtr/rp2350/dma.hpp", "from": "(c.high_priority ? ctrl_high_priority : 0)", "to": "0u", "test": "rp2350_dma_test", "filter": "high-priority", "why": "HIGH_PRIORITY not set"},
+ {"file": "hal/rp2350/include/vtr/rp2350/spi.hpp", "from": "    if (exch_.active)\n      return false;", "to": "    if (exch_.active && false)\n      return false;", "test": "rp2350_dma_test", "filter": "open during an SPI exchange", "why": "an open disables the SSP under a running exchange"}
 ]

@@ -7,14 +7,17 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 `tests/bcm2835_test.cpp` against register models (`tests/models.hpp`): every driver's
 register sequence and its refusals (lines past the banks, channels 0 and 2, divisors out
-of range, misaligned buffers, a firmware that never answers or answers on another
-channel, tags past the buffer, an RNG that never fills, writes without the password),
-with the model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the
-counter already passed reported; the buffer of a call that timed out left untouched
-until its late answer is taken; a request's 1 s on a clock the test moves, with no answer,
-a late one that uses part or all of it, a mailbox that stays full, and an answer that came
-while an interrupt handler ran; the mini UART's FIFOs cleared by `init`. The models
-check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO flags).
+of range, misaligned buffers, a firmware that never answers or answers on another channel,
+tags past the buffer, an RNG that never fills, writes without the password), with the
+model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the counter
+already passed reported; the buffer of a call that timed out left untouched until its late
+answer is taken; a request's 1 s on a clock the test moves, with no answer, a late one
+that uses part or all of it, a mailbox that stays full, and an answer that came while an
+interrupt handler ran; a lost answer waited for once, then only looked for, behind other
+messages too, while a second object asks from its own buffer; a watchdog time past the
+count refused, the running one left alone; the mini UART's FIFOs cleared by `init`. The
+models check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO
+flags).
 
 ## bcm2835_gpio_test and bcm2835_gpio_asm_check
 
@@ -100,7 +103,9 @@ and checks the model's `violations` and `faults()` at zero.
   copy, which the next `poll()` stops and whose leases then come back; a chain whose last
   write is still out with ACTIVE clear (the manual's CS bit 28), not done until it lands; a
   destination that shares a cache line, refused; both priorities; an address past 32 bits;
-  errors an earlier owner left in DEBUG (the model's reset does not clear them).
+  errors an earlier owner left in DEBUG (the model's reset does not clear them); a second
+  init, which maps the control blocks once, a refused one, which leaves none mapped, and
+  one during a transfer, refused.
 - `poll()` is due after the cancel of a queued transfer, on each bus and the DMA channel,
   and a canceled wait for a chip select's idle time does not hold up another device.
 - By interrupt (decision 0215): the bus tests run their contract suite again with the

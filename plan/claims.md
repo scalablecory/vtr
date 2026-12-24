@@ -46,28 +46,38 @@ Claude's reading, the protocol both leads follow:
   examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
   - The PC lead (2026-12-24): `dns-failures` has landed, so `dhcp`'s source is yours. Its
     `RELEASE` goes out once and is lost with its packet (12h); that is with you too.
+- **Linux lead, the asynchronous log** (2026-12-24, 12g (j)): `libraries/core/log`,
+  `libraries/media/text-grid`, `libraries/media/color`, a new 2D drawing component beside
+  text-grid; and only the breadcrumb lines (an operation's start, progress and end) in
+  `dhcp`, `dns`, `ntp`, `mdns`, `tls`, `http`, `http2`, `http3` and `web`. The guides,
+  examples and READMEs of `dhcp` and `dns` stay the PC's.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `probe-again`** (2026-12-24): source and tests of `hal/virtio`'s PCI transport
-  and of `hal/hyperv`'s simulated host; later corrections to the guides of `hal/uefi`,
-  `hal/virtio` and `hal/hyperv`.
+- **PC lead, 12l batch 4** (2026-12-24): guides, examples and READMEs of `libraries/net/`
+  `ethernet`, `ip`, `udp`, `tcp` and `phy`; no source. `netstack`'s guide waits for your work
+  there. Also later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `xhci-exchange` (a USB 3 device exchanged between two polls keeps the old one's slot), then
-  `usb::shared_bus` and `usb::root_watcher`.
+  `usb::root_watcher`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
   frames are to shrink (a repair takes 58 KB with Clang).
-- **PC lead, `cpu-defects`** (2026-12-24): source and tests of `hal/arm`, `hal/bcm2835` and
-  `hal/rp1`, and later corrections to the guides of 12l batch 14 (`hal/x86_64`, `aarch64`,
-  `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350`, `sifive`).
+- **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
+  `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
+  lists under "Drivers called a second time". Then a wait that opens its interrupt line
+  (12m, decision 0237): `libraries/io/executor`'s interrupt source, `hal/riscv`,
+  `hal/aarch64`, the demos of `platforms/`, `examples/web-app/kernel.cpp` and `rpi.cpp`;
+  `exec::interrupt_source` keeps its name and its uses. Also later corrections to the guides of 12l
+  batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
+  `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch
-  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). The rest of
-  both batches is left to you or to later.
+  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). Also `json`'s
+  source and tests, for a number that a cut-off text ends early. The rest of both batches
+  is left to you or to later.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

@@ -976,6 +976,43 @@ Each batch of 12l appends its components' items under its own heading below.
             single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
             `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
             The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
+- [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
+      through a power cut and replace a file safely, in one line each, on a volume that
+      needs nothing but its card.
+      Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
+      night on one card, dated, repaired after a power cut, with no buffer, lease, table of
+      letters, record format or error switch.
+      - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
+        breaks 1: wanted `exfat::volume volume(card);`.
+      - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
+        `co_await clip.append(second);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(exfat::first_of(card))`.
+      - `if (volume.needs_repair()) {` breaks 1: wanted
+        `co_await volume.mount(card, {.repair = true})`.
+      - `struct record_head {` breaks 4: wanted
+        `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
+        record.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "rename replacing an existing name" breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
+        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
+        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
+        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
+            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
+            the card's format decides. Find out whether it can go over the volume in parts,
+            in as many passes as the memory asks for.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
@@ -2037,6 +2074,37 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
         off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
+        Design (Claude's, 2026-12-24; nothing is built):
+        - One name, `vtr::platform::after_crash()`, `[[noreturn]]` and `noexcept`. It is
+          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in place
+          of `finish(1)`. The platform's own is a weak symbol that calls `finish(1)`, so a
+          program that says nothing keeps today's end, at the cost of one jump.
+        - A program chooses by defining it: `reset()`, then `finish(1)` in case the reset
+          does not come. That is a choice at link time, so no flag is read in a crash.
+        - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a fault
+          restarts. An image under test keeps the default, or QEMU would boot for ever.
+        - A crash at every start restarts for ever. A pause before the reset (5 s, the
+          clock read with interrupts off) keeps the report readable and the power supply
+          calm. A count of restarts needs memory that survives a reset, which no platform
+          here promises: left out, and said in the guide.
+        - The report must be out before the reset. `finish` waits for nothing after its last
+          line, and a reset would cut what is still in the serial port's FIFO: the pause
+          covers it.
+        - Platforms without `reset()` get it first, or refuse the definition at link time.
+        - Tests: on `virt`, an image that panics once and is seen to boot twice (QEMU
+          without `-no-reboot`, ended by the test after the second banner); on `raspi3b`
+          the same through the PM block; and the size of an image that does not choose.
+        - Set aside: a watchdog left running through `finish` (it needs a watchdog, and
+          hides a crash as a hang); a run-time setting (state that a crash may have
+          overwritten).
+      - `bool bind_scanner() { return a64::bind_spi(interrupt, line, /*edge=*/false); }`
+        (`arm`'s guide) breaks 2: a binding cannot be undone, and a second one of the same
+        interrupt gives false, so a function that opens a device works once. Wanted: a
+        binding that ends with its owner.
+      - `a64::set_interrupt_sink(nullptr); // on every way out: `raised` ends here` (`arm`'s
+        guide) breaks 2: whoever forgets it leaves a pointer to a dead object, and the next
+        interrupt writes through it. Wanted: a sink that takes itself out, or `run` that
+        sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
       - Holds 3: another serial port, another interrupt controller and more cores are
@@ -2064,13 +2132,23 @@ Each batch of 12l appends its components' items under its own heading below.
         the board's, as `aarch64` takes a serial port in two functions.
       - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
         panic at the first interrupt without one.
+      - `cm::enable_line(meter_line); // the handler shut it` breaks 2: wanted that the next
+        `wait` on the line opens it, on every machine (`riscv`'s `enable_line`, `aarch64`'s
+        `rearm_spi`), so that nobody can forget it.
+      - `constexpr unsigned meter_line = 0;` breaks 4: wanted `route_device_lines`, as
+        `platforms/riscv32-virt` has it; the lines are one range of eight inputs.
+      - [x] A device that held its line re-entered the handler for ever, and no coroutine
+        ran to serve it (a water meter without its clear ran into the 55 s of
+        `cm_guides_qemu`). The handler shuts the line now, and `enable_line` opens it
+        (`cm_held_line_qemu`).
       - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
         wanted `vtr::platform::run(house());`, as for `aarch64`.
       - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
         address 0 and the program's code: a read through a null pointer gives a number
         today, and a write changes the program (seen in QEMU, 2026-12-24).
       - Held by the release check: `tests/drivers_test.cpp`.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - Holds 5: no example reaches inside the library or works around a defect; the water
+        meter's hook, which did, is gone.
 - [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
       function's name.
       Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
@@ -2094,17 +2172,11 @@ Each batch of 12l appends its components' items under its own heading below.
         2: wanted an argument of the constructor.
       - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
         rearms its line.
-      - `auto scanner = port.connect();` breaks 2: a defect. `scanner = port.connect();` on a
-        stream that is open gives a closed one: `connect` opens the port, and then the move
-        assignment closes the old handle, and with it the port they share. A probe over the
-        model read `state_conflict` from the new stream (2026-12-24); `close()` first and
-        then `connect()` works. Wanted: a handle that is no longer the port's current one
-        does not close it.
-      - A defect on QEMU: `pl011::uart::open` empties the FIFO by LCR_H.FEN, for which QEMU
-        does not call `accept_input` (`hw/char/pl011.c`; reading DR does). If characters
-        waited there, those behind them never come. `kernel_guides_virt_qemu` hung so in 1 of
-        5 runs under load, and in 3 of 3 with a pause before `open` (2026-12-24); its program
-        now speaks first. Wanted: `open` reads DR until RXFE, with a test that types early.
+      - [x] `scanner = port.connect();` over an open stream gives an open one, where the move
+        assignment closed the port that both shared; an overrun counts once, not twice; and
+        `open` reads DR after it turned the FIFOs on, without which QEMU took no more
+        characters (`accept_input` in `hw/char/pl011.c`), so that `kernel_guides_virt_qemu`
+        hung in 1 of 5 runs under load (`arm_test`).
       - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
         then a value for it.
       - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
@@ -2119,17 +2191,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
         breaks 1: wanted a `pi3` that reads the addresses, the DMA offset and the clock
         from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
-      - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
-        for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
-        `watchdog_left_ms()` (2026-12-24).
+      - [x] `watchdog_start` refuses a time above `watchdog_max_ms` and starts nothing; it
+        shortened it without a word.
+      - [x] After a lost answer one question waits for it, and the next ones are refused at
+        once; a second `firmware` object with a buffer of its own can ask meanwhile.
+      - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
+        breaks 2: wanted a duration.
       - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
-        partition. Wanted: as for `aarch64`, a restart that a program can choose.
+        partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
+        goes through `pm::reset()`.
       - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
         breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
-        the mailbox's interrupt. After an answer that never comes, each later question
-        waits a second and gives `abandoned`, for good: wanted a way to begin again.
+        the mailbox's interrupt.
       - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
         Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
         already (from the batch's intent review).
@@ -2148,12 +2223,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
         `fixture.hpp`'s bus with one chip on it, in `testing/`.
       - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
-      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a pin's `read()`
-        is true when the link is lost (a probe over the model, 2026-12-24), as an open
-        button is, a task in `wait_edge` sleeps on, and `poll()` reads no register while
-        nothing is armed, so `gone()` stays 0 for a program with outputs alone. Wanted:
-        `digital_input` can say `fault`, the poll that finds no chip ends the waits with
-        it, and an idle bank can be asked.
+      - [x] A lost chip is told: the poll that finds it ends the waits with `fault`, a pin's
+        `level()` gives `fault`, and `gpio_bank::present()` asks an idle bank.
+      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: `read()` is true
+        when the link is lost, as an open button is, and generic code over `digital_input`
+        and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that can
+        say `fault`, on every bank that sits behind a bus.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
@@ -2238,45 +2313,183 @@ Each batch of 12l appends its components' items under its own heading below.
         (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
         small requests, and a second with the full time, so that a slow stick within the
         specification is still met.
-      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the frictions
-            above on addresses, ports and tries; not built.
-        - What a program writes: a sink, and `co_await watcher.run(scratch, stop);`. The
-          sink is told `connected(port, device, configuration, stop)` with the device
-          addressed and its configuration read, copies `device` and says whether it takes
-          it, and `disconnected(port)`. `hub_watcher` keeps its own sink: a hub's port is
-          enumerated by the sink there, at an address that the sink chose.
-        - Works over what a controller has: `ports()` and `root_port(n)` (xHCI), or one
-          root port (DWC2). Addresses go down from 127, so that hubs and what is behind
-          them count up from 1.
-        - Tries: two for each time something is plugged in. The first gives each request
-          1 s, twice what 9.2.6.4 allows for the first 8 bytes (500 ms and 50 ms), the
-          second 5 s as today. A silent device then costs about 6 s, once. A device that
-          the sink refuses is not tried again.
-        - `stop` ends `run` with `canceled` at once, also in a try. The devices stay and
-          the sink is not told. A controller that has stopped ends it with `closed`, after
-          the sink was told of each loss, as when `hub_watcher` loses its hub.
-        - Two ports at once: a program that runs `run` twice, each with its own scratch,
-          has two. Address 0 is held from a port's reset until SET_ADDRESS has succeeded,
-          so a device that hangs later holds up nobody. One `run` costs nothing for this.
-          `enumerate` gets a compile-time rule {a request's limit, a call when the address
-          is given}, whose default is today's code.
-        - An exchange: no `port_changed`. The watcher looks ten times a second, less than
-          the 100 ms that a plug needs to settle, and compares the device: a USB 2 port
-          that lost its device is off until its next reset, and on xHCI the driver knows
-          whether an address still has its device (`host.has(address)`, a search in the
-          slots). Neither needs a field or an instruction in an image without a watcher;
-          a record of each port's changes would. What stays unseen: with one `run`, during
-          a try, a device that failed without an address and was exchanged.
-        - A defect that this needs fixed, found on the model: a USB 3 device exchanged
-          between two polls keeps the old one's slot, since the port is on again when the
-          driver looks. A request to the old one ends in `io_failure`, not `not_connected`.
-          Fix: a connection change drops the port's devices, whatever the port says now.
-        - Proof: one contract for the watcher over `usb`'s model, `xhci`'s and `dwc2`'s: a
-          contact broken at each moment of a try, a silent device, one that needs 900 ms
-          for an answer and one that needs 3 s, an exchange while another port hangs, a
-          stop in each step, two `run`s, a refused frame, a controller that stops. Then
-          `xhci_watch` on it, a boot with a stick plugged in while the image runs, frame
-          budgets, and +0 bytes for an image that only enumerates.
+      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the
+            frictions above on addresses, ports and tries; not built.
+        - What a program writes. `xhci_watch` on it, whole but for the bench. This text
+          compiles and runs on `xhci`'s model with both compilers, over a stand-in for the
+          watcher; it prints each arrival and loss, "the stick: not connected" once the
+          stick is pulled out, and "timed out" for a mute device:
+
+          ```cpp
+          // Tells what comes and goes, and reads one stick until it is pulled out.
+          struct ports_sink {
+            bench::driver& controller;
+            vtr::exec::executor& time;
+            vtr::io::cancel_token stop;
+            usb::msc::disk<bench::driver, vtr::exec::executor> disk{controller, time};
+            vtr::exec::task_scope reader{time};
+            usb::device stick;
+            usb::place where{};
+
+            void connected(usb::place at, const usb::device& found,
+                           std::span<const std::byte> configuration) {
+              std::println("port {}: {:04x}:{:04x}", at.port, found.descriptor.vendor,
+                           found.descriptor.product);
+              const auto storage = usb::msc::find_storage(configuration);
+              if (!storage || reader.live() != 0)
+                return;
+              stick = found;
+              where = at;
+              if (!reader.spawn(read_on(*storage)))
+                std::println("port {}: no memory to read it", at.port);
+            }
+            vtr::task<void> disconnected(usb::place at) {
+              std::println("port {}: gone", at.port);
+              if (at == where)
+                co_await reader.join(); // from here on nothing uses `stick`
+            }
+            void failed(usb::place at, vtr::io::error why) {
+              std::println("port {}: {}", at.port, to_string(why));
+            }
+
+            vtr::task<void> read_on(usb::msc::storage_function function) try {
+              const auto ready = co_await disk.start(stick, function, stop);
+              if (!ready) {
+                std::println("the stick: {}", to_string(ready.error()));
+                co_return;
+              }
+              vtr::lease block = vtr::lease::borrow(stick_memory);
+              while (!stop.requested()) { // the first block, ten times a second
+                block.clear();
+                auto got = co_await disk.read_blocks(0, 1, std::move(block), stop);
+                block = std::move(got.buffer);
+                co_await time.sleep_for(milliseconds(100), stop);
+              }
+            } catch (const vtr::failure& lost) {
+              std::println("the stick: {}", lost.what());
+            }
+          };
+
+          vtr::task<void> watch(bench& on, vtr::io::cancel_token stop) {
+            static ports_sink sink{on.controller, on.executor, stop};
+            static usb::root_watcher ports(on.controller, on.executor, sink);
+            vtr::lease scratch = vtr::lease::borrow(usb_memory);
+            co_await ports.run(scratch, stop);
+            co_await sink.reader.join();
+          }
+          ```
+
+          With two devices at a time the call is
+          `vtr::when_all(ports.run(one, stop), ports.run(two, stop))`, each `run` with a
+          `scratch` of its own. The sink stays as it is.
+        - Is it shorter? Today `watch` and `meet` are 62 lines, and only print. The same
+          on the watcher is about 20: `connected` without the stick, `disconnected`
+          without the join, `failed`, and `watch`. The rest above uses the stick, which
+          today's program does not do. No address, port loop, try or `meet` is left.
+        - The sink. `connected` is a plain function, so it cannot keep the watcher from
+          the ports: it copies `device`, starts a task and returns. `configuration` lies
+          in `scratch` and is good until then. A request to a device that is gone ends
+          with `not_connected`, which is how the task learns of it. `disconnected` may
+          come while that task still runs, and returns only when nothing uses the `device`
+          any more. Until then nobody gets its address and its port is left alone; the
+          other ports are looked at all the same.
+        - `failed(place, why)` comes once the tries are used up: `timed_out` (mute), the
+          transfer errors, `io_failure` (a descriptor that does not parse),
+          `message_too_long` (a configuration larger than `scratch`, not tried again) and
+          `no_buffer_space` (no memory for a frame, or no address free). A device that
+          failed for any reason but the last is asked nothing more until it is pulled out.
+          `no_buffer_space` alone is not the device's fault: it is told once, uses up no
+          try, and `run` tries that port again every 250 ms, so `connected` may still
+          follow. A device that was never `connected` gets no `disconnected`, and of one
+          that left during its try nothing is told.
+        - `usb::place` is {the hub's address, 0 for the controller itself; the port}, two
+          bytes, comparable, so that one sink can serve a hub's ports as well.
+        - [ ] After the watcher, an item of its own: `hub_watcher` takes this sink too. It
+              then enumerates itself, at an address of the bus below. Until then a program
+              with a hub starts `hub_watcher` from `connected`, with that one's own sink.
+        - Address 0 and the addresses are kept by one object, `usb::shared_bus`: which
+          device is at address 0 (hub and port), whether an enumeration holds it, a
+          disable that a hub still owes, and 128 bits for the addresses in use. It passes
+          requests on to the controller and is a `host_controller` itself. `root_watcher`
+          has one, `bus()`, which a program gives to its `hub_device`s. A root port or a
+          hub's port on it takes address 0 before its reset and lets go after SET_ADDRESS,
+          or once the port is off; the others look again every 10 ms. Whoever is next
+          first sends the disable that is owed. For all that goes through the bus this
+          closes 13f's open hazard, with one record in place of the one planned there.
+        - What the bus does not close: a hub or an enumeration that uses the controller
+          past it. A record in the controller itself would catch that, but adds a field of
+          about 32 bytes, and code, to every image with USB, with one device or many.
+        - Addresses: the bus gives the highest one that is free, and takes it back after
+          `disconnected`. The hubs' sinks choose theirs today; on the bus,
+          `enumerate_port` refuses one in use (`invalid_argument`), so no two devices have
+          the same. With all 127 in use the next device is `failed`. The hazard behind
+          this, in any program today: a `device` that is kept after its address went to
+          another one sends its requests, writes included, to that one.
+        - Tries. The first has 1 s for all its requests together: a working device needs
+          about 10 ms, and USB 2.0 9.2.6.4 allows 500 ms for one. The second has 5 s for
+          each request, as today. It waits until every other port has been looked at and
+          has had its first try, and gives way when another port has news; then it begins
+          again. It gives way three times, and the fourth time runs to its end, so that
+          one loose plug cannot put off a slow device for ever.
+        - The ports are looked at every 100 ms, also during a try and during
+          `disconnected`, by a second task beside it (`vtr::when_all`). So a failed device
+          that is exchanged is found, unless its port was empty for less than 100 ms. The
+          port alone does not tell: one that is off reads "connected, not enabled" before
+          and after, and a USB 3 port is never off. For a device in use no gap is too
+          short, since the driver ended it: `host.has(address)` on xHCI, a search in the
+          slots, and a port that is off on DWC2.
+        - A record of each port's changes in the driver would close those 100 ms, for
+          about 32 bytes and a few instructions in every image with xHCI (a bit for each
+          of 255 ports; an estimate, not built). Not worth it: a hand is slower, and a
+          loose plug that settles has two tries.
+        - The bounds, from plugging in until `connected`, while another device fails;
+          computed, for the contract to check. The device's own part is 0.1 s to settle,
+          0.06 s of reset and 0.01 s of requests. The 163 ms measured before were with a
+          stick that is mute after its address.
+
+          | The other device is mute | one `run` | two `run`s |
+          |---|---|---|
+          | from its first request | 1.5 s | 1.5 s |
+          | after its address | 1.5 s | 0.4 s |
+          | in its second try, either way | 0.4 s | 0.4 s |
+
+          Each further device that fails at the same moment adds 1.2 s to one `run`. A
+          device that is mute from the start holds address 0 for its 1 s, so a second
+          `run` gains nothing there. A second try that has given way three times is not cut
+          short: 5.4 s then, for a device that is mute.
+        - `stop` ends `run` at once, also in a try. The devices stay and the sink is not
+          told. When the controller has stopped, `run` ends after `disconnected` for each
+          device. `stop.requested()` says which of the two it was.
+        - A socket with a USB 2 and a USB 3 half is two ports. A stick that shows at the
+          USB 2 one first is `connected` there only if it stays through the 0.1 s and the
+          try; then it is `disconnected` there and `connected` at the other place. If it
+          leaves earlier, the sink hears only of the second. A USB 3 hub is two devices,
+          one at each, and stays so.
+        - Memory, as aims before the build; the numbers replace them. The object: two
+          bytes for each port that the controller can have (255 on xHCI, 1 on DWC2), the
+          bus and the counts, at most 640 bytes on xHCI and 128 on DWC2, on 64 bits.
+          `run`'s frame while nothing happens: at most 448 bytes with GCC and with Clang;
+          the budget of `hub_watcher::run` is 384 in GCC's debug build. A try takes frames
+          of its own while it lasts, as `enumerate` does. Nothing else is allocated.
+        - What `enumerate` has to give for it: a call at the moment its device has an
+          address, as a compile-time rule whose default is today's code. An image that
+          only enumerates, or has only a hub, stays at +0 bytes.
+        - It needs a defect of `xhci` fixed (branch `xhci-exchange`): a USB 3 device
+          exchanged between two polls kept its slot.
+        - Proof: one contract over `usb`'s model, `xhci`'s and `dwc2`'s, for one `run` and
+          for two: a device mute from its first request, and one mute after its address,
+          each with the time until another port's device is reported; what the sink is
+          told in each failing case; a mute device gets two tries and no third until it is
+          pulled out; a port that flaps for good beside a slow device, which is met all
+          the same; one that needs 900 ms for an answer and one that needs 3 s; a contact
+          broken at each moment of a try; a failed device exchanged during another port's
+          try; a second try that gives way; a stick that moves from the USB 2 to the USB 3
+          port; a task that still uses its `device` when `disconnected` comes, and the
+          address meanwhile; 127 addresses in use; two hubs and a root port at once; a hub
+          that owes a disable; a stop in each step; a refused frame at each step; a
+          controller that stops. Then `xhci_watch` on it, a boot with a stick plugged in
+          while the image runs, frame budgets, and +0 bytes for an image that only
+          enumerates.
         - Not in it: `rpi_usb.hpp`. Its supervisor already looks at the port every 250 ms
           and starts its one function again; a second watcher would do that twice. It may
           take the shorter first try later.

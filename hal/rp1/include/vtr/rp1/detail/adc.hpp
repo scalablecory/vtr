@@ -39,6 +39,9 @@ auto adc_block<W, Clock, Depth>::ops<Capture>::fail(io::error why, vtr::lease&& 
 template <window W, time::clock Clock, std::size_t Depth>
 adc::result<void> adc_block<W, Clock, Depth>::start() noexcept {
   using namespace adc_regs;
+  if (q_.in_flight() != 0)
+    return std::unexpected(adc::error::in_use);
+  started_ = false;
   if (!is_adc(p_.id()) || !cfg_.valid())
     return std::unexpected(adc::error::invalid_argument);
   const std::uint32_t hz = p_.clock_hz();

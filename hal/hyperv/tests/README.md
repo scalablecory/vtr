@@ -32,7 +32,10 @@ VMBus:
   stage of its sharing, ten withdrawals and re-offers, a device that still writes to the
   rings, late answers once the channel id and the slots are used again, and a disconnect
   meanwhile. The host checks the guest as it goes: no message out of turn, and no shared
-  page released before the host let go of it.
+  page released, or lent again, before the host let go of it and said so.
+- `hyperv_vmbus_host_test`: that the simulated host notices memory lent twice, that of a
+  withdrawn channel it never answered about included, and is content once it gave the
+  memory back or refused it.
 - `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
   pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
@@ -120,7 +123,10 @@ checks that each answer is one:
 - `hyperv_time_sync_test`: every answer's bytes, from copies of the messages' exact size;
   versions agreed and refused; readings that cannot be true; and a reading taken from a
   host that is honest, silent, gives no time, a probe first or nonsense, withdraws the
-  service, or is not waited for.
+  service, or is not waited for. A second reading within 5 s waits for the host.
+- `hyperv_diary_test`: the usage guide's program started twice in one boot, which asks for
+  the time once. `guides_hyperv_demo` does the same on a real Hyper-V: ten boots of 0.6 to
+  0.7 s on 2026-12-24 (Windows build 26300), each with its diary written.
 - `hyperv_time_sync_fuzz`: any message after any agreement, and whole readings with
   messages changed or cut. On 2026-12-22, one minute: 1.2 million runs, no finding.
 

@@ -111,6 +111,10 @@ pool or arena a DMA buffer comes from must live as long as the program** (a pool
 with one still out panics). The control blocks may be reused, and a new driver on the
 channel is refused until the writes have landed (decision 0215 item 4).
 
+`dma_channel::init` may be called again. While a transfer is queued, running or kept for
+its writes it is `in_use` and touches nothing; otherwise the channel begins anew, its
+control blocks mapped once. After any other refusal the channel takes no transfer.
+
 `clock_output` owns its pin for its life and its generator while started; `pwm_block` its
 generator for its life; `pcm_controller` its generator from an open stream's first
 operation to its end. None takes over a generator that already runs. A PCM buffer is
@@ -158,6 +162,11 @@ register taken as 100 ns each (`poll_clock`). Make these calls while the image s
 before an executor runs, as every program here does; beside live work one would stop all of
 it, and no form for that exists. A message that is no answer to the call (one left by a
 boot loader, or on another channel) is dropped and counted (`foreign()`).
+
+An answer that never comes is waited for twice: by its own call and by the next. Later
+calls look for it and are refused at once (`abandoned`), so a firmware that stopped costs
+two seconds, not one a call. The buffer stays the VideoCore's. A second `firmware` object
+with a buffer of its own can ask meanwhile; the first then stays abandoned.
 
 The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
 plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
@@ -224,10 +233,11 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - **A canceled PWM apply can still take effect.** From its first register write an apply is
   past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
   behind it. The result tells.
-- **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`), so
-  16.0 s at most: `watchdog_start` makes a longer time 16.0 s and does not say so. No public document gives it, and QEMU does not count. Leave a margin
-  between the keep-alive and the timeout. To verify on hardware, with whether a stop
-  clears the count.
+- **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`),
+  so 16.0 s at most: `watchdog_start` refuses a time above `watchdog_max_ms` and starts
+  nothing. No public document gives it, and QEMU does not count. Leave a margin between
+  the keep-alive and the timeout. To verify on hardware, with whether a stop clears the
+  count.
 - **A target that stretches the clock can corrupt a BSC transfer.** The BCM2835's block may
   send a clock pulse that is too short when a target stretches SCL; the target can miss it
   and the bytes after it shift, with no error to report. The manual (3.1) says that
