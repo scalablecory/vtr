@@ -58,6 +58,9 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     says why not in the CHANGELOG. Nothing changes for a component without one.
   - `vtr_example` takes `OUTPUT` and `DRIVER`; every build tree reconfigures once.
   - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
+  - Beyond the brief's list of files, a batch also removes the `tools/lint/ratchet.json`
+    entries of example files that it deleted, since `deps` fails on a stale one. It adds
+    none. (Decided by the PC's lead; the alternative was to do it at each merge.)
 - **Phase 12n: a support page for each of the twelve boards,** `platforms/support/README.md`
   (merged here directly; it has no branch of its own).
   - Hyper-V has the first recorded runs on a board: the last run of each of its seven tests
