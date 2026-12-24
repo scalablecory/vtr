@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A RATE kiss now also stops the request that was already due when it came (RFC 5905 7.4).
 - One lost request no longer leaves the full client's clock unset until the next poll (70 s
   after the start; now 8 s). `engine_config::burst_extra` (4): while there is no system
   peer, that many more requests at `burst_interval` make up for lost ones of the burst. A

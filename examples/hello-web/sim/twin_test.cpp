@@ -639,12 +639,12 @@ TEST_CASE("hello-web twin: a RATE kiss slows its source's polls, which the serve
   for (const std::string& line : t.logged())
     kiss_lines += line.find(" sent the kiss ") != std::string::npos ? 1 : 0;
   CHECK_EQ(kiss_lines, 1u);
-  // RFC 5905 7.4: the client reduces its rate. The kiss ends the burst: over the limit are
-  // the kissed request and the one already due two seconds after it, none after. An hour
-  // on, the server answers every poll.
+  // RFC 5905 7.4: the client reduces its rate. The kiss ends the burst: only the
+  // kissed request is over the limit, none after. An hour on, the server answers every
+  // poll.
   const std::uint64_t replies = limited.replies;
   (void)t.sim.run_until([] { return false; }, seconds(3600));
-  CHECK_EQ(limited.limited, 2u);
+  CHECK_EQ(limited.limited, 1u);
   CHECK_EQ(limited.kisses, 1u);
   CHECK(limited.replies >= replies + 3);
   // Kept, not refused: the kiss slowed it, and it is still polled.

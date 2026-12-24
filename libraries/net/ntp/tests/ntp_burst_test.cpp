@@ -113,9 +113,9 @@ TEST_CASE("ntp burst: a silent server draws eight requests, then its polls backi
   CHECK_EQ(requests_in(hour, silent), 21u); // 17 with a burst of four and nothing made up
 }
 
-TEST_CASE("ntp burst: a RATE kiss ends the burst, and DENY every request") {
-  CHECK_EQ(requests_in(100, {.kiss = ntp::rate_code}), 2u); // the one already due still goes
-  CHECK_EQ(requests_in(hour, {.kiss = ntp::rate_code}), 7u);
+TEST_CASE("ntp burst: a RATE kiss ends the burst at once, and DENY every request") {
+  CHECK_EQ(requests_in(100, {.kiss = ntp::rate_code}), 1u);
+  CHECK_EQ(requests_in(hour, {.kiss = ntp::rate_code}), 6u);
   CHECK_EQ(requests_in(hour, {.kiss = ntp::deny_code}), 1u);
 }
 
@@ -257,9 +257,10 @@ struct stack_lab {
           base + ntp::duration::nanoseconds(sim.ex.now().ns) + ntp::from_seconds(1), leaps);
       ntp::packet reply;
       reply.mode = static_cast<std::uint8_t>(ntp::mode::server);
-      reply.stratum = 1;
+      reply.leap = kiss != 0 ? 3 : 0;
+      reply.stratum = kiss != 0 ? 0 : 1;
       reply.precision = -20;
-      reply.reference_id = ntp::code("GPS\0");
+      reply.reference_id = kiss != 0 ? kiss : ntp::code("GPS\0");
       reply.origin = request->transmit;
       reply.receive = reply.transmit = reply.reference = now;
       vtr::lease out = pool.try_acquire();
@@ -279,6 +280,7 @@ struct stack_lab {
   ntp::full_client_stats stats{};
   time::instant start{};
   time::duration silent_for{}; // the server answers nothing for so long
+  std::uint32_t kiss = 0;      // it answers with this kiss
   unsigned received = 0;       // requests that reached it
   std::optional<time::instant> stepped;
 };
@@ -303,4 +305,11 @@ TEST_CASE("ntp burst: the driver sends a late server's burst when its reply star
   lab.silent_for = time::seconds(20);
   const double t = lab.run(false);
   CHECK(t > 0 && t < 84.1);
+}
+
+TEST_CASE("ntp burst: the driver sends no request after a RATE kiss until the longer poll") {
+  stack_lab lab(1);
+  lab.kiss = ntp::rate_code;
+  CHECK(lab.run(false, time::seconds(100)) < 0);
+  CHECK_EQ(lab.received, 1u);
 }

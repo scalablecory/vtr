@@ -84,11 +84,10 @@ shows (M5) have landed.
         84 s. In an hour a silent server draws 21 requests (17 before), one answering
         RATE 7 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
         in eight 375 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15.
-  - [ ] After a RATE kiss the client still sends the one request already due, 2 s after
-        the kissed one in a burst; RFC 5905 7.4: "the client MUST immediately reduce its
-        polling interval". `plan/briefs/windows-pc-patches/ntp-rate-kiss.patch` repairs it
-        and changes hello-web's twin, which expects that request; it waits for the Linux
-        lead. `rfc5905.md` row 5 is partial until then.
+  - [x] After a RATE kiss the request already due waits for the longer poll (RFC 5905
+        7.4: "the client MUST immediately reduce its polling interval"); hello-web's twin
+        expects one request fewer. `ntp_burst_test`, its mutant; `rfc5905.md` row 5 met
+        (the PC's `ntp-rate-kiss.patch`, applied by the Linux lead, 2026-12-23).
   - [ ] The repair costs hello_web on kvm-x86_64 912 bytes of .text and 16 of .rodata
         (.data and .bss +0; `footprint.py` against 4ebc309fd). `full_client::handle` went
         from 310 to 807 bytes, `clock_filter::miss` is a function of its own (356) and
