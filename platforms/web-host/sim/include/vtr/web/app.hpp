@@ -38,6 +38,7 @@
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/log/record.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/pools/buffer_pool.hpp>

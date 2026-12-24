@@ -8,8 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
-#include <vtr/log/operation.hpp>
 #include <vtr/mdns/responder.hpp>
+#include <vtr/web_host/reports.hpp>
 
 namespace vtr::web_host {
 
@@ -87,9 +87,9 @@ struct reported_states {
   Inner inner;
   const Reports* reports; // the host part's own, which it sets by report_to
   const char* wanted;     // the option's name
-  // The open claim's parts (log::op_parts: the observer is copied into the responder, and a
-  // claim's token is not); id 0 while none is open. Changed by state_changed.
-  log::op_parts claim{};
+  // The open claim's parts (operation_parts: the observer is copied into the responder, and
+  // a claim's token is not); id 0 while none is open. Changed by state_changed.
+  operation_parts claim{};
   void state_changed(vtr::mdns::state now, const char* hostname) noexcept {
     inner.state_changed(now, hostname);
     const std::string_view name(hostname);

@@ -21,6 +21,8 @@ import ssl
 import subprocess
 import tempfile
 
+import log_lines  # beside this file, on the importing test's path
+
 FINGERPRINT = re.compile(
     r'certificate: self-signed, sha256 fingerprint ((?:[0-9A-F]{2}:){31}[0-9A-F]{2})')
 PIN = re.compile(r'certificate: key pin (sha256//[A-Za-z0-9+/]{43}=)')
@@ -241,14 +243,17 @@ def h2_load(host, port, cafile, pin, timeout=20):
 
 
 def check_h2_load_log(lines, after):
-    """Why the event log's LINES after the last one matching the regex AFTER (the last
-    request before h2_load) do not show h2_load's runs on one connection each: H2_LOAD_RUNS
-    handshakes choosing h2 and H2_LOAD_REQUESTS HTTP/2 requests, or None."""
+    """Why the event log's LINES (undecorated: log_lines.py) after the last one matching the
+    regex AFTER (the last request before h2_load) do not show h2_load's runs on one
+    connection each: H2_LOAD_RUNS handshakes choosing h2 and H2_LOAD_REQUESTS HTTP/2
+    requests, or None."""
     marks = [i for i, line in enumerate(lines) if re.search(after, line)]
     if not marks:
         return 'no log line matching %r before the HTTP/2 load' % after
     tail = lines[marks[-1] + 1:]
-    shaken = [line for line in tail if re.search(r' I tls  handshake, ALPN h2$', line)]
+    # A handshake's end, its time after it; a request's start (`>`) is not a request line.
+    shaken = [line for line in tail
+              if re.search(r' I tls  handshake, ALPN h2 ' + log_lines.ELAPSED + '$', line)]
     # Each request line names its peer (the client's address) before the method.
     asked = [line for line in tail if re.search(r' http \S+ (?:GET|POST) / HTTP/2 ', line)]
     if len(shaken) != H2_LOAD_RUNS or len(asked) != H2_LOAD_REQUESTS:

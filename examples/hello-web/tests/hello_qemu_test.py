@@ -126,6 +126,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import hello_lab  # noqa: E402  (first: it finds the tools' modules)
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import mdns_rival  # noqa: E402
 import ntp_peer  # noqa: E402
@@ -198,14 +199,17 @@ NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
 RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
             r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
 NO_RTC_LINE = r' W ntp  no time from the host \(%s\): no time until NTP\'s$'
-# The event log's lines the run must have put on the console (SGR codes removed); the
-# pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record asked first).
+# An operation's time, after its end's undecorated line (log_lines.py).
+TOOK = ' ' + log_lines.ELAPSED + '$'
+# The event log's lines the run must have put on the console (SGR codes removed,
+# undecorated); the pool's source is HOST_ADDR, or with --ipv6 HOST_ADDR6 (its AAAA record
+# asked first). The lease's line ends its exchange, the pool's its lookup.
 LOG_LINES = [
-    r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1$',
+    r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1' + TOOK,
     r' I http ' + PEER + r' GET / HTTP/1\.1 200 ',
     r' N http ' + PEER + r' GET /items/9 HTTP/1\.1 404 ',
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
-    r' I dns  pool\.ntp\.org → %(source)s$',
+    r' I dns  pool\.ntp\.org → %(source)s' + TOOK,
     r' I ntp  %(source)s added from the pool$',
     RTC_LINE,
     NOW_503_LINE,
@@ -213,14 +217,15 @@ LOG_LINES = [
     r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
     r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
 ]
-# With --mdns, the responder's states, and the set it advertises with the lease's address
-# added (A first, so it is the set's first line) as the cause of a probing; with --ipv6,
-# the addresses and DHCPv6's DNS server, and the sets in full with the ULA SLAAC address
-# added (address_sets).
+# With --mdns, the responder's claim of the name (an operation: its start, its steps, its
+# end), and the set it advertises with the lease's address added (A first, so it is the
+# set's first line) as the cause of a claim; with --ipv6, the addresses and DHCPv6's DNS
+# server, and the sets in full with the ULA SLAAC address added (address_sets).
 MDNS_LOG_LINES = [r' I mdns vtr\.local advertises 192\.168\.100\.\d+ \(1 of \d+, added\)\n'
                   r'(?:[^\n]* [IW] mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
-                  r'[^\n]* I mdns vtr\.local probing$',
-                  r' I mdns vtr\.local announcing$', r' I mdns vtr\.local serving$']
+                  r'[^\n]* I mdns > claim vtr\.local$',
+                  r' I mdns ~ probe 3 of 3$', r' I mdns ~ announcing$',
+                  r' I mdns vtr\.local serving' + TOOK]
 IPV6_LOG_LINES = [r' I net  IPv6 address fe80::[0-9a-f:]+$',
                   r' I net  IPv6 address fd00:76:74:0:[0-9a-f:]+$',
                   r' I dhcp DHCPv6 DNS server fd00:76:74::1$',
@@ -260,7 +265,8 @@ def address_sets(plain):
     return None
 # With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
 # requests named as such.
-HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2$', r' I tls  handshake, ALPN http/1\.1$',
+HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2' + TOOK,
+                   r' I tls  handshake, ALPN http/1\.1' + TOOK,
                    r' I http ' + PEER + r' GET /items/1 HTTP/2 200 ',
                    r' N http ' + PEER + r' GET /items/9 HTTP/2 404 ',
                    r' I http ' + PEER + r' POST /items HTTP/2 201 ',
@@ -643,9 +649,12 @@ def check_announced_late(out):
     addresses again), waits for the console's SLAAC line, then up to LATE_ANNOUNCE_S for the
     responder's set marking that address added and its probing after: why not, or None."""
     address = slaac_line(out).group(1)
+    # Undecorated (log_lines.py, as wait_console reads it): a claim's start, or its probes
+    # begun again when one was open.
     late = re.compile(r' I mdns vtr\.local advertises %s \(\d+ of \d+, added\)\n'
                       r'(?:[^\n]* mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
-                      r'[^\n]* I mdns vtr\.local probing$' % re.escape(address), re.MULTILINE)
+                      r'[^\n]* I mdns (?:> claim vtr\.local|~ probe 1 of \d+)$' %
+                      re.escape(address), re.MULTILINE)
     if wait_console(out, late, LATE_ANNOUNCE_S):
         print('hello_qemu: the responder probes for %s, which came after vtr.local was '
               'served' % address)
@@ -873,7 +882,9 @@ def check_screen(out, tmp, image, display, save, wanted, rtc=True):
         lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
     if before is None:
         return 'the console never went quiet for a screendump'
-    plain = st.SGR.sub('', before)
+    # The lines wanted are read undecorated (log_lines.py): an operation's end as the line it
+    # was before operations, its time after it.
+    plain = log_lines.undecorated(st.SGR.sub('', before))
     for want in wanted:
         if callable(want):
             problem = want(plain)

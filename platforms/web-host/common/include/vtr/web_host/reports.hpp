@@ -26,7 +26,7 @@
 //   ntp_rtc_time(unix_ns)                       the clock's UTC from the RTC (when seeded)
 //   mdns_state(state, hostname)                 the mDNS responder's state change
 //   claim = mdns_claim_started(hostname)        probing began: the claim of the name, an
-//                                               operation held as its parts (log::op_parts)
+//                                               operation held as its parts (operation_parts)
 //   mdns_claim_step(claim, state)               announcing
 //   mdns_probed(claim, round, rounds)           each probe sent
 //   mdns_claimed(claim, hostname, renamed)      serving: the claim's end
@@ -54,7 +54,6 @@
 #include <cstdint>
 #include <type_traits>
 #include <utility>
-#include <vtr/log/operation.hpp>
 
 namespace vtr::dns {
 struct result; // <vtr/dns/resolver.hpp>
@@ -62,10 +61,19 @@ struct result; // <vtr/dns/resolver.hpp>
 
 namespace vtr::web_host {
 
+// An operation held as its parts across a seam (decision 0238): log::op_parts' values, the
+// start as nanoseconds, so that this header, which every host includes with the event log
+// or without, names no log type. event_log.hpp converts (host_events::parts_of, resumed).
+struct operation_parts {
+  std::uint32_t id = 0;     // 0: none open
+  std::uint32_t parent = 0; // 0: none
+  std::int64_t started_ns = 0;
+};
+
 // The operation a part keeps while it has no event log (decision 0238): nothing.
 struct no_operation {
   [[nodiscard]] static constexpr bool open() noexcept { return false; }
-  [[nodiscard]] static constexpr log::op_parts release() noexcept { return {}; }
+  [[nodiscard]] static constexpr operation_parts release() noexcept { return {}; }
 };
 
 // An operation a part holds as a member, across its events, rather than in a frame (an NTP
@@ -157,26 +165,26 @@ struct events_reports {
     events->ntp_kissed(op, args...);
   }
   template <class... Args>
-  [[nodiscard]] log::op_parts mdns_claim_started(const Args&... args) const noexcept {
+  [[nodiscard]] operation_parts mdns_claim_started(const Args&... args) const noexcept {
     return events->mdns_claim_started(args...);
   }
   template <class... Args>
-  void mdns_claim_step(log::op_parts& claim, const Args&... args) const noexcept {
+  void mdns_claim_step(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_claim_step(claim, args...);
   }
   template <class... Args>
-  void mdns_probed(log::op_parts& claim, const Args&... args) const noexcept {
+  void mdns_probed(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_probed(claim, args...);
   }
   template <class... Args>
-  void mdns_claimed(log::op_parts& claim, const Args&... args) const noexcept {
+  void mdns_claimed(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_claimed(claim, args...);
   }
   template <class... Args>
-  void mdns_claim_failed(log::op_parts& claim, const Args&... args) const noexcept {
+  void mdns_claim_failed(operation_parts& claim, const Args&... args) const noexcept {
     events->mdns_claim_failed(claim, args...);
   }
-  void mdns_claim_cancelled(log::op_parts& claim) const noexcept {
+  void mdns_claim_cancelled(operation_parts& claim) const noexcept {
     events->mdns_claim_cancelled(claim);
   }
   template <class Op, class... Args>
@@ -273,19 +281,20 @@ template <class Reports>
 inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
-// A lookup's operation crosses it as the token's parts (log::op_parts), which the lookup
+// A lookup's operation crosses it as the token's parts (operation_parts), which the lookup
 // keeps from lookup_started to answered.
 struct dns_hook {
   void* context = nullptr;
-  log::op_parts (*started_fn)(void* context, const char* name,
-                              std::uint16_t type) noexcept = nullptr;
-  void (*answered_fn)(void* context, const log::op_parts& op, const char* name, std::uint16_t type,
-                      const dns::result& answer) noexcept = nullptr;
+  operation_parts (*started_fn)(void* context, const char* name,
+                                std::uint16_t type) noexcept = nullptr;
+  void (*answered_fn)(void* context, const operation_parts& op, const char* name,
+                      std::uint16_t type, const dns::result& answer) noexcept = nullptr;
 
-  [[nodiscard]] log::op_parts lookup_started(const char* name, std::uint16_t type) const noexcept {
-    return started_fn != nullptr ? started_fn(context, name, type) : log::op_parts{};
+  [[nodiscard]] operation_parts lookup_started(const char* name,
+                                               std::uint16_t type) const noexcept {
+    return started_fn != nullptr ? started_fn(context, name, type) : operation_parts{};
   }
-  void answered(const log::op_parts& op, const char* name, std::uint16_t type,
+  void answered(const operation_parts& op, const char* name, std::uint16_t type,
                 const dns::result& answer) const noexcept {
     if (answered_fn != nullptr)
       answered_fn(context, op, name, type, answer);
@@ -298,7 +307,7 @@ struct dns_hook {
             [](void* self, const char* name, std::uint16_t type) noexcept {
               return static_cast<Events*>(self)->lookup_parts(name, type);
             },
-            [](void* self, const log::op_parts& op, const char* name, std::uint16_t type,
+            [](void* self, const operation_parts& op, const char* name, std::uint16_t type,
                const dns::result& answer) noexcept {
               static_cast<Events*>(self)->answered_parts(op, name, type, answer);
             }};

@@ -93,6 +93,7 @@
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/request_line.hpp>
 #include <vtr/web_host/rtc_seed.hpp>
 #include <vtr/web_host/status_line.hpp>
@@ -374,13 +375,25 @@ public:
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
-  [[nodiscard]] log::op_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
-    return lookup_started(name, type).release();
+  [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
+    return parts_of(lookup_started(name, type));
   }
-  void answered_parts(const log::op_parts& parts, const char* name, std::uint16_t type,
+  void answered_parts(const operation_parts& parts, const char* name, std::uint16_t type,
                       const dns::result& answer) noexcept {
-    lookup_op op = lg_.template resume<log::level::info, log::cat::dns>(parts);
+    lookup_op op = resumed<log::cat::dns>(parts);
     answered(op, name, type, answer);
+  }
+  // An operation's token as the parts a seam holds (reports.hpp), and back.
+  template <class Op>
+  [[nodiscard]] static operation_parts parts_of(Op&& op) noexcept {
+    const log::op_parts parts = op.release();
+    return {.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
+  }
+  template <log::category C>
+  [[nodiscard]] log::operation<logger_type, log::level::info, C>
+  resumed(const operation_parts& parts) noexcept {
+    return lg_.template resume<log::level::info, C>(log::op_parts{
+        .id = parts.id, .parent = parts.parent, .started = time::instant{parts.started_ns}});
   }
   // An upstream fetch (web::basic_fetcher's get, through its fetch_hook: reports.hpp) is an
   // operation under the request whose handler gave its web::cause: "GET {host}{target}"
@@ -687,21 +700,21 @@ public:
   // when a conflict renamed it), failed when it loses its address, cancelled when it probes
   // again.
   using claim_op = log::operation<logger_type, log::level::info, log::cat::mdns>;
-  [[nodiscard]] log::op_parts mdns_claim_started(std::string_view hostname) noexcept {
-    return lg_.template start<log::cat::mdns, "claim {name}.local">(hostname).release();
+  [[nodiscard]] operation_parts mdns_claim_started(std::string_view hostname) noexcept {
+    return parts_of(lg_.template start<log::cat::mdns, "claim {name}.local">(hostname));
   }
-  void mdns_claim_step(log::op_parts& claim, std::string_view state) noexcept {
-    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+  void mdns_claim_step(operation_parts& claim, std::string_view state) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
     op.template progress<"{state}">(state);
-    claim = op.release();
+    claim = parts_of(op);
   }
-  void mdns_probed(log::op_parts& claim, unsigned round, unsigned rounds) noexcept {
-    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+  void mdns_probed(operation_parts& claim, unsigned round, unsigned rounds) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
     op.template progress<"probe {round} of {rounds}">(round, rounds);
-    claim = op.release();
+    claim = parts_of(op);
   }
-  void mdns_claimed(log::op_parts& claim, std::string_view hostname, bool renamed) noexcept {
-    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+  void mdns_claimed(operation_parts& claim, std::string_view hostname, bool renamed) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
     claim = {};
     if (renamed)
       op.template done<log::level::warning, "{name}.local serving: the name asked for was taken">(
@@ -709,15 +722,15 @@ public:
     else
       op.template done<"{name}.local serving">(hostname);
   }
-  void mdns_claim_failed(log::op_parts& claim, std::string_view why) noexcept {
-    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+  void mdns_claim_failed(operation_parts& claim, std::string_view why) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
     claim = {};
     op.template failed<"{why}">(why);
   }
   // A claim another took the place of (an address change probes the name again): cancelled,
   // not failed, since nothing went wrong.
-  void mdns_claim_cancelled(log::op_parts& claim) noexcept {
-    claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
+  void mdns_claim_cancelled(operation_parts& claim) noexcept {
+    claim_op op = resumed<log::cat::mdns>(claim);
     claim = {};
     op.cancel();
   }
