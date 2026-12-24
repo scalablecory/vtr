@@ -100,6 +100,8 @@ struct server_script {
   bool stop_after_bind = false;   // silence once a Request was answered
   bool wrong_client_id = false;   // answer with another client's identifier
   bool advertise_without_address = false;
+  bool renew_without_ia = false; // answer a Renew or Rebind with a Reply that has no IA_NA
+  std::optional<io::ipv6_address> advertises, replies; // instead of a good address
   std::uint8_t preference = 0;
   std::uint32_t preferred = 60, valid = 120, t1 = 0, t2 = 0;
   std::uint16_t next_host = 0x50;
@@ -185,7 +187,8 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
     sc.log.push_back(*m);
     if (sc.silent || (sc.stop_after_bind && sc.bound))
       continue;
-    const io::ipv6_address a = leased(sc.next_host);
+    const io::ipv6_address a = sc.advertises.value_or(leased(sc.next_host));
+    const io::ipv6_address granted = sc.replies.value_or(m->address);
     std::optional<reply_builder> r;
     using mt = dhcp6::message_type;
     auto start = [&](mt t) {
@@ -220,7 +223,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
         continue;
       }
       start(mt::reply);
-      r->ia(m->iaid, sc.t1, sc.t2, &m->address, sc.preferred, sc.valid);
+      r->ia(m->iaid, sc.t1, sc.t2, &granted, sc.preferred, sc.valid);
       sc.bound = true;
       break;
     case mt::renew:
@@ -239,7 +242,7 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
         r->ia(m->iaid, 0, 0, nullptr, 0, 0, dhcp6::status::no_binding);
       } else if (sc.withdraw_on_renew) {
         r->ia(m->iaid, 0, 0, &m->address, 0, 0);
-      } else {
+      } else if (!sc.renew_without_ia) {
         r->ia(m->iaid, sc.t1, sc.t2, &m->address, sc.preferred, sc.valid);
       }
       break;
@@ -673,6 +676,111 @@ TEST_CASE("dhcp6: with no answer, the address goes at the end of its valid lifet
   const auto rebs = t.script.of(dhcp6::message_type::rebind);
   REQUIRE(!rebs.empty());
   CHECK(rebs.back()->at - req.at < seconds(120)); // none past the valid lifetime
+}
+
+TEST_CASE("dhcp6: a Reply to a Renew or Rebind without our IA is waited out as if none had come "
+          "(RFC 8415 18.2.10.1)") {
+  lab t;
+  t.script.renew_without_ia = true;
+  t.script.preferred = 300; // T1 at 150 s, T2 at 240 s
+  t.script.valid = 600;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) { return c.stats().expirations >= 1; },
+      seconds(700), [](auto&, auto&) {}));
+  // 10 s, then doubling: at 150, 160, 180 and 220 s, then from 240 s on until 600 s.
+  const auto renews = t.script.of(dhcp6::message_type::renew);
+  const auto rebinds = t.script.of(dhcp6::message_type::rebind);
+  REQUIRE(renews.size() >= 3u);
+  CHECK(renews.size() <= 5u);
+  CHECK(renews[1]->at - renews[0]->at >= seconds(9));
+  CHECK(renews[2]->at - renews[1]->at >= seconds(17));
+  REQUIRE(rebinds.size() >= 5u);
+  CHECK(rebinds.size() <= 7u);
+  CHECK(rebinds[1]->at - rebinds[0]->at >= seconds(9));
+  CHECK_EQ(t.script.count(dhcp6::message_type::request), 1u);
+}
+
+TEST_CASE("dhcp6: after a Reply without our IA, the next Renew's answer renews the lease") {
+  lab t;
+  t.script.renew_without_ia = true;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        t.script.renew_without_ia = t.script.count(dhcp6::message_type::renew) == 0;
+        return c.stats().replies >= 2;
+      },
+      seconds(100), [](auto&, auto&) {}));
+  const auto renews = t.script.of(dhcp6::message_type::renew);
+  REQUIRE(renews.size() == 2u);
+  CHECK(renews[1]->at - renews[0]->at >= seconds(9));
+  CHECK_EQ(t.script.count(dhcp6::message_type::rebind), 0u);
+  CHECK(preferred(t, leased(0x50)));
+}
+
+namespace {
+// Addresses that no host may have for its own (RFC 4291 2.5.2, 2.5.3, 2.5.5.2, 2.7), and a
+// link-local one, which the host makes itself.
+const io::ipv6_address unusable[] = {
+    io::ipv6_address::any(),
+    io::ipv6_address::loopback(),
+    io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0xffff, 0x0a00, 1),
+    io::ipv6_address::from_groups(0xff02, 0, 0, 0, 0, 0, 0, 1),
+    io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x50),
+};
+} // namespace
+
+TEST_CASE("dhcp6: an Advertise of an address no host may have is ignored; another server's wins") {
+  for (const auto& address : unusable) {
+    lab t;
+    t.script.advertises = address;
+    t.script.preference = 200; // it would be chosen
+    t.script2.next_host = 0x60;
+    REQUIRE(t.scenario(
+        true, false,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          return c.current() == dhcp6::state::bound;
+        },
+        seconds(30), [](auto&, auto&) {}, true));
+    CHECK(slot(t, leased(0x60)) != nullptr);
+    CHECK_EQ(t.script2.count(dhcp6::message_type::solicit), 1u);
+  }
+}
+
+TEST_CASE("dhcp6: a Reply that changes the address to one no host may have is no lease") {
+  for (const auto& address : unusable) {
+    lab t;
+    t.script.replies = address;
+    CHECK(!t.scenario(
+        true, false, [&](client_type& c, net::dhcp6_host_adapter&) { return c.bound(); },
+        seconds(60), [](auto&, auto&) {}));
+    CHECK(t.script.count(dhcp6::message_type::request) >= 2u);
+    CHECK(t.script.count(dhcp6::message_type::request) <= 6u); // `failure_wait` apart
+  }
+}
+
+TEST_CASE("dhcp6: an address no host may have is passed over for a good one in the same IA") {
+  for (const auto& address : unusable) {
+    reply_builder both(dhcp6::message_type::reply, 1);
+    std::byte ia[12 + 2 * 28]{};
+    store_be32(ia, 1);
+    const io::ipv6_address good = leased(0x50);
+    std::size_t at = 12;
+    for (const io::ipv6_address* each : {&address, &good}) {
+      store_be16(ia + at, dhcp6::option::ia_addr);
+      store_be16(ia + at + 2, 24);
+      std::memcpy(ia + at + 4, each->bytes.data(), 16);
+      store_be32(ia + at + 20, 60);
+      store_be32(ia + at + 24, 120);
+      at += 28;
+    }
+    both.opt(dhcp6::option::ia_na, ia);
+    const auto parsed = dhcp6::parse(both.out, 1);
+    REQUIRE(parsed.has_value());
+    CHECK(parsed->has_ia);
+    CHECK(parsed->has_address);
+    CHECK(parsed->address == good);
+  }
 }
 
 TEST_CASE("dhcp6: NoBinding to a Renew sends a Request, which restores the binding") {

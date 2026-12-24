@@ -322,6 +322,8 @@ It is ready for what it covers: the consoles of this repository's images are
 rest of it is concepts, `mmio_mapper` and `interrupt_lines`, for you to satisfy on a new
 board; the README lists who has done so.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `for (const char c : text)` breaks 1: `serial_line` takes characters, so that each
   console writes the same `write` around it, the message of what was lost included.
   Wanted: `machine::console_on<uart>`.

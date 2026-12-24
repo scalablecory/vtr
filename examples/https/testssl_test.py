@@ -21,9 +21,12 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 from validation_scope import testssl_selection
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
+                                'netns'))
+import run_dir  # noqa: E402
 
 SKIP = 77
 https = sys.argv[1]
@@ -54,7 +57,7 @@ EXPECTED = {
                             'not TLS)'),
 }
 
-work = tempfile.mkdtemp(prefix='vtr-testssl-')
+work = run_dir.make('testssl')
 
 
 def run(*args):
@@ -119,8 +122,8 @@ if port is None:
 t0 = time.time()
 report = path('testssl.json')
 r = subprocess.run([os.path.join(root, 'testssl.sh'), *checks, '--color', '0', '--quiet',
-                    '--warnings', 'off', '--add-ca', path('ca.pem'), '--jsonfile-pretty', report, '--ip',
-                    '127.0.0.1', 'localhost:%d' % port],
+                    '--warnings', 'off', '--add-ca', path('ca.pem'), '--jsonfile-pretty', report,
+                    '--ip', '127.0.0.1', 'localhost:%d' % port],
                    capture_output=True, text=True, timeout=900, cwd=work)
 server.terminate()
 try:
@@ -129,7 +132,8 @@ except subprocess.TimeoutExpired:
     server.kill()
 
 if not os.path.exists(report):
-    print('testssl.sh wrote no report (exit %d)\n%s' % (r.returncode, (r.stdout + r.stderr)[-1500:]))
+    print('testssl.sh wrote no report (exit %d)\n%s' % (r.returncode,
+                                                        (r.stdout + r.stderr)[-1500:]))
     sys.exit(1)
 with open(report) as f:
     doc = json.load(f)
@@ -160,7 +164,6 @@ for ident in ('TLS1_3', 'TLS1_2', 'overall_grade', 'cert_chain_of_trust', 'FS_EC
     print('  %s: %s' % (ident, finding(ident)))
 for why in sorted(reasons):
     print('  listed: ' + why)
-shutil.rmtree(work, ignore_errors=True)
 if unexpected:
     print('%d findings not OK and not listed:' % len(unexpected))
     for u in unexpected:

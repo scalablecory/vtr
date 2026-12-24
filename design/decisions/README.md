@@ -176,6 +176,7 @@ record needs only its file; the record holds the full status.
 | [0231](0231-dwc2-split-transactions.md) | Split transactions on the DWC2 | auto-accepted |
 | [0232](0232-usb-mass-storage.md) | USB mass storage as a block device | auto-accepted |
 | [0234](0234-tcp-late-segments-and-d-sacks.md) | A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits | auto-accepted |
+| [0235](0235-pool-give-back-paid-by-the-burst.md) | The frees of a burst pay for giving its memory back, a bounded part each | auto-accepted |
 
 Proposed, waiting on the owner (1): [0082](0082-connectable-streaming-filters.md).
 <!-- end generated -->

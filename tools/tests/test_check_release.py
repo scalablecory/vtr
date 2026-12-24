@@ -397,7 +397,8 @@ class Usage(unittest.TestCase):
              '<!-- output: examples/a.out -->\n```text\nit ran\n```\n\n'
              '## Count more\n\n<!-- example: examples/a.cpp -->\n```cpp\nint main() {}\n```\n\n'
              '## When it goes wrong\n\n## Testing your program\n\n## Where it stands\n\n'
-             'Grade: **informed demo**.\n\n- `int main()` breaks 1: why\n')
+             'Grade: **informed demo**.\n\n' + check_release.usage_guide.NOTE +
+             '\n\n- `int main()` breaks 1: why\n')
 
     def find(self, guide=GUIDE, output=True, whole=True, base=None, branch=()):
         with tempfile.TemporaryDirectory() as tmp:
@@ -421,6 +422,10 @@ class Usage(unittest.TestCase):
     def test_a_current_guide_and_a_component_without_one_pass(self):
         self.assertEqual(self.find(), [])
         self.assertEqual(self.find(guide='', output=False), [])
+
+    def test_a_guide_without_the_sentence_above_its_frictions_is_a_finding(self):
+        note = check_release.usage_guide.NOTE + '\n\n'
+        self.assertIn('lacks the sentence', self.find(self.GUIDE.replace(note, ''))[0])
 
     def test_each_part_of_the_guide_is_checked(self):
         self.assertIn('usage: its first line', self.find(self.GUIDE.replace('# x', '# y'))[0])

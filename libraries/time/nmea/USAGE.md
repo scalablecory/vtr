@@ -314,6 +314,8 @@ The framing and the decoders are ready for a real wire: the stream parser is fuz
 tested on the samples of several makers. It has not run on a receiver yet. Turning what
 it decodes into what a program wants, degrees and a point in time, is still your part.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
   breaks 4: each program that shows a position needs this line. Wanted:
   `fix->latitude->degrees()`.

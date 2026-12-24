@@ -22,10 +22,15 @@
 //     0 and TXE is set: a DLEN of 0 with bytes still queued is the segment before, its
 //     START not taken yet) and the controller has not finished (no DONE), the next
 //     segment's DLEN and C = I2CEN | ST (| READ) are written; the controller sends the
-//     repeated START when the last byte is out. If DONE is already set the controller has
-//     sent STOP: the next segment starts with a new START and missed_restarts() counts it.
-//     If DONE and TA are both set on the queued segment, the controller sent STOP and then
-//     took the queued START as a new transfer: counted, not started again.
+//     repeated START when the last byte is out.
+//   - Too late for that, the controller has sent STOP, and what follows is a new transfer.
+//     The transaction is then fault, and missed_restarts() counts it, unless
+//     bsc_config::restart_may_become_stop_start allows it. It shows in one of two ways:
+//     DONE is set before the START was queued, and the next segment is not sent; or DONE
+//     and TA are both set on the queued segment (the START was queued while the STOP went
+//     out), which runs to its end, for stopping it could leave a device holding SDA.
+//     A queued segment that ended before any poll saw it under way without DONE cannot be
+//     told from the second: fault as well.
 //   - A read segment's bytes are taken from the FIFO while RXD is set; a read segment
 //     must be the last (the block cannot queue a START behind a read: unsupported).
 //   - DONE ends the transaction: every byte moved and none left in a FIFO is success,
@@ -38,11 +43,11 @@
 // when a write segment's last byte leaves the FIFO, which is when the next segment's START
 // must be queued, so next_due() is then the middle of that byte's time on the wire,
 // worked out from DLEN: about four and a half SCL clocks (11 us at 400 kHz) either way. A
-// composition that polls later than that gets STOP and START (missed_restarts()), as a
-// late polled one does. It polls the driver when the line fires, re-arms the line
-// afterwards, and disables it before it destroys the driver. The bound stays: with its
-// interrupts lost, a transfer that the FIFO holds completes there, and a longer one is
-// timeout.
+// composition that polls later than that can miss the restart, as a late polled one does.
+// It polls the driver when the line fires, re-arms the line afterwards, and disables it
+// before it destroys the driver. The bound stays: with its interrupts lost, a transfer
+// that the FIFO holds completes there (one with a repeated START can be fault), and a
+// longer one is timeout.
 // Failures:
 //   ERR (a NACK) and CLKT (a stretch past TOUT) end it, then C = CLEAR and the status
 //   cleared. DLEN tells which byte: the model reads it as decremented when a byte leaves
@@ -105,6 +110,12 @@ struct bsc_config {
   std::uint32_t max_hz = 400'000; // the bus's highest rate (its pull-ups, its devices)
   time::duration stretch_bound = time::milliseconds(25); // CLKT (SMBus's tTIMEOUT)
   time::duration slack = time::milliseconds(2);          // added to each transaction's bound
+  // Every device on the bus accepts STOP and START where a transaction asks for a repeated
+  // START. Without it a transaction whose START comes too late is fault. With it the
+  // transaction goes on and succeeds, and on a chip that drops its register pointer at STOP
+  // (or on a bus with another master) the bytes read are another register's, reported as a
+  // success. An EEPROM keeps its pointer; read the chip's datasheet for others.
+  bool restart_may_become_stop_start = false;
 };
 
 namespace detail {
@@ -269,9 +280,11 @@ public:
   [[nodiscard]] const io::op_table_stats& table_stats() const noexcept {
     return q_.table().stats();
   }
-  // Repeated STARTs that became STOP and START because the controller had finished the
-  // segment before the driver queued the next (poll() ran late, or QEMU, which finishes
-  // a segment the moment its last byte is written).
+  // Repeated STARTs that became STOP and START, or may have, because the controller had
+  // finished the segment before the driver queued the next (poll() ran late, or QEMU, which
+  // finishes a segment the moment its last byte is written). It tells a transaction that
+  // was fault for this from any other fault; with restart_may_become_stop_start one that no
+  // poll saw is not counted.
   [[nodiscard]] std::uint64_t missed_restarts() const noexcept { return missed_restarts_; }
   [[nodiscard]] std::uint64_t timeouts() const noexcept { return timeouts_; }
   [[nodiscard]] B bus() const noexcept { return bus_; }
@@ -328,16 +341,17 @@ private:
     pos_ = 0;
   }
 
-  // Interrupts: the segment's bytes are all queued and `left` of them (at least one) have
-  // not left the FIFO. The byte on the wire has at most 9 clocks to go, so the last one
-  // begins in the 9 clocks before now + 9 * left. Half a byte before that it is on the
+  // Interrupts: at `seen` the segment's bytes were all queued and `left` of them (at least
+  // one) had not left the FIFO. The byte on the wire has at most 9 clocks to go, so the last
+  // one begins in the 9 clocks before seen + 9 * left. Half a byte before that it is on the
   // wire, or the look comes early and the next one, half a byte on, finds it there: either
   // way half a byte or more is left to queue the START in.
-  void wake_for_restart(std::uint32_t left) noexcept {
+  void wake_for_restart(time::instant seen, std::uint32_t left) noexcept {
+    wake_.at = seen + half_clocks(18ull * left - 9);
+  }
+  time::duration half_clocks(std::uint64_t n) const noexcept {
     const std::uint32_t hz = cfg_.core_hz / active_->payload.p.cdiv;
-    const std::uint64_t half_clocks = 18ull * left - 9;
-    wake_.at = clock_->now() +
-               time::nanoseconds(static_cast<std::int64_t>(half_clocks * 500'000'000ull / hz + 1));
+    return time::nanoseconds(static_cast<std::int64_t>(n * 500'000'000ull / hz + 1));
   }
 
   bool start_next() noexcept {
@@ -369,7 +383,7 @@ private:
                 cfg_.stretch_bound + cfg_.slack;
     seg_ = 0;
     at_ = 0;
-    chained_ = false;
+    chained_ = late_ = false;
     if constexpr (Interrupts)
       wake_ = {};
     start_segment();
@@ -379,6 +393,9 @@ private:
   // Moves the active transaction on. True when it completed or moved to another segment
   // (poll() steps again); false when it waits on the bus.
   bool step() noexcept {
+    // A queued segment that DLEN counts has begun; if the status read after that has no
+    // DONE, no STOP came before it.
+    const bool began = chained_ && !in_time_ && rd(bsc_regs::dlen) != 0;
     std::uint32_t st = rd(bsc_regs::s);
     if ((st & (bsc_regs::s_err | bsc_regs::s_clkt)) != 0)
       return fail(st);
@@ -386,12 +403,14 @@ private:
         (st & (bsc_regs::s_done | bsc_regs::s_ta)) == (bsc_regs::s_done | bsc_regs::s_ta)) {
       // The START was queued while the controller was already sending the STOP: it ended
       // the segment before (DONE), then took the START as a new transfer (TA), which is
-      // this segment's. Not a fault and not to be started again.
+      // this segment's. Not to be started again.
       ++missed_restarts_;
       chained_ = false;
+      late_ = !cfg_.restart_may_become_stop_start;
       wr(bsc_regs::s, bsc_regs::s_done);
       return true;
     }
+    in_time_ = in_time_ || (began && (st & bsc_regs::s_done) == 0);
     std::span<std::byte> buf = active_->buffer.bytes();
     if (!reading()) {
       while (pos_ < seg_len() && (st & bsc_regs::s_txd) != 0) {
@@ -405,21 +424,27 @@ private:
         // Every byte is in the FIFO: queue the next segment's START once they have all
         // gone to the wire (DLEN counted them all and the FIFO is empty: a DLEN of 0 with
         // bytes still queued is the segment before, its START not yet taken), while the
-        // controller is still on the last.
-        if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 && rd(bsc_regs::dlen) == 0)
+        // controller is still on the last. A late segment is the transaction's last.
+        if (!late_ && (st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 &&
+            rd(bsc_regs::dlen) == 0)
           st = rd(bsc_regs::s); // all on the wire: look again just before queuing
         else if ((st & bsc_regs::s_done) == 0) {
           if constexpr (Interrupts) {
             // DLEN 0 here: the segment before is still on the wire, all of this one to go.
+            const time::instant seen = clock_->now();
             const std::uint32_t left = rd(bsc_regs::dlen);
-            wake_for_restart(left != 0 ? left : seg_len());
+            wake_for_restart(seen, left != 0 ? left : seg_len());
           }
           return check_deadline();
         }
         if ((st & (bsc_regs::s_err | bsc_regs::s_clkt)) != 0)
           return fail(st);
         if ((st & bsc_regs::s_done) != 0) {
-          ++missed_restarts_; // it sent STOP: the next segment is a new transfer
+          if (late_) // what was sent as a new transfer has ended
+            return missed(at_);
+          ++missed_restarts_; // it sent STOP: what follows would be a new transfer
+          if (!cfg_.restart_may_become_stop_start)
+            return missed(at_ + seg_len());
           wr(bsc_regs::s, bsc_regs::s_done);
           next_segment(false);
         } else {
@@ -441,6 +466,12 @@ private:
       const bool rest =
           reading() ? (now_st & bsc_regs::s_rxd) != 0 : (now_st & bsc_regs::s_txe) == 0;
       if (pos_ == seg_len() && last_segment() && !rest) {
+        if (late_)
+          return missed(at_);
+        if (chained_ && !in_time_ && !cfg_.restart_may_become_stop_start) {
+          ++missed_restarts_; // or not: no poll saw which
+          return missed(at_);
+        }
         stop_controller();
         return complete(at_ + pos_, i2c::error{});
       }
@@ -450,6 +481,12 @@ private:
       return complete(moved, i2c::error::fault);
     }
     return check_deadline();
+  }
+
+  // A repeated START was missed: fault after the `moved` bytes before it.
+  bool missed(std::uint32_t moved) noexcept {
+    stop_controller();
+    return complete(moved, i2c::error::fault);
   }
 
   // The bound passed with the transaction unfinished: timeout, the controller stopped.
@@ -484,9 +521,14 @@ private:
     at_ += seg_len();
     ++seg_;
     chained_ = chained;
-    if constexpr (Interrupts)
-      wake_ = {};
+    in_time_ = false;
     start_segment();
+    if constexpr (Interrupts) {
+      // Nothing polls again before a short segment's end. The one before ended half a byte
+      // or more after wake_.at (wake_for_restart): the START was in time if this is sooner.
+      in_time_ = wake_.at != time::instant::max() && clock_->now() - half_clocks(9) < wake_.at;
+      wake_ = {};
+    }
   }
 
   // ERR or CLKT: which byte, and which failure (see the top of this file).
@@ -533,6 +575,8 @@ private:
   std::uint8_t seg_ = 0;
   std::uint32_t at_ = 0, pos_ = 0; // the segment's offset in the buffer; its bytes moved
   bool chained_ = false;           // seg_ began as a repeated START queued behind seg_ - 1
+  bool in_time_ = false;           // and it is known that no STOP came between them
+  bool late_ = false;              // a STOP did, and the transaction is to be fault
   std::uint64_t missed_restarts_ = 0, timeouts_ = 0;
 };
 

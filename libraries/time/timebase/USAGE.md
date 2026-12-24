@@ -224,6 +224,8 @@ client and the clock of its web server are built on it. What a reader meets firs
 is missing: there is no way to print a moment, so each program takes seconds apart by
 hand.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `of_day / 3600, of_day / 60 % 60,` breaks 1: every example that shows a time does this
   division. Wanted: `timebase::civil(*utc)` with `hour`, `minute` and `second`, or
   `timebase::format(*utc)`.

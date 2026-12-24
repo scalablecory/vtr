@@ -188,6 +188,8 @@ beside them are tested against it. How the oscillator's jitter grows with time i
 with the formula. No model was compared with a real oscillator yet. `hat.hpp` is the
 simulation of one board, the GPSDO HAT, and of no use without it.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
   breaks 1: nobody has these numbers at hand. Wanted: `clocksim::watch_crystal`, `tcxo`
   and `ocxo`, each with a source for its numbers.

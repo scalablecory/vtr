@@ -292,8 +292,8 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
-  "from": "  if (s.carver.keep<cpu_chunk_bytes>(block))\n    return;",
-  "to": "  if (s.carver.keep<cpu_chunk_bytes>(block) || true)\n    return;",
+  "from": "    if (s.carver.keep<cpu_chunk_bytes>(block))\n      return;",
+  "to": "    if (s.carver.keep<cpu_chunk_bytes>(block) || true)\n      return;",
   "test": "allocators_giveback_test",
   "filter": "the default pool grows, empties and gives its chunks back",
   "why": "every empty chunk is kept: none goes back to the pages"
@@ -311,7 +311,7 @@
   "from": "        cpu_carver::count_taken<cpu_chunk_bytes>(p);",
   "to": "        (void)0;",
   "test": "allocators_giveback_test",
-  "filter": "threads trading blocks while chunks go back hand out no byte twice",
+  "filter": "a block taken from a merged inbox counts out again",
   "why": "a block taken after merging the inbox is not counted out: its chunk reads empty while it is live"
  },
  {
@@ -325,7 +325,7 @@
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
   "from": "      send(*owner, p, b);",
-  "to": "      if (cpu_carver::count_freed<cpu_chunk_bytes>(p))\n        chunk_emptied(*owner, p);\n      send(*owner, p, b);",
+  "to": "      if (cpu_carver::count_freed<cpu_chunk_bytes>(p))\n        count_ran_out(*owner, p);\n      send(*owner, p, b);",
   "test": "allocators_giveback_test",
   "filter": "a chunk freed on another thread goes back only after its owner merges",
   "why": "a remote free counted when sent: the chunk goes back while its blocks are in the inbox"
@@ -340,11 +340,12 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
-  "from": "      for (void** link = &free_[b]; *link && found < blocks;) {",
-  "to": "      for (void** link = &free_[b]; *link && found < blocks && false;) {",
-  "test": "allocators_giveback_test",
-  "filter": "the default pool grows, empties and gives its chunks back",
-  "why": "a chunk would go back with its blocks still on the free lists (the count check panics)"
+  "from": "  if (c.count != cpu_carver::carved_blocks<cpu_chunk_bytes>(block) ||",
+  "to": "  if ((c.count != cpu_carver::carved_blocks<cpu_chunk_bytes>(block) && false) ||",
+  "test": "allocators_burst_test",
+  "filter": "looks at about n in all, few at once, in every order",
+  "preset": "linux-asan",
+  "why": "an empty chunk goes back with its blocks still on the free lists"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
@@ -364,7 +365,7 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
-  "from": "          ++fresh->live; // current",
+  "from": "          count_out(*fresh); // current",
   "to": "          (void)fresh; // current",
   "test": "allocators_giveback_test",
   "filter": "the current chunk counts one more, until the bump moves on",
@@ -384,7 +385,7 @@
   "to": "        (void)0;",
   "test": "allocators_giveback_test",
   "filter": "an emptied chunk becomes the spare, the next goes back to the source",
-  "why": "the carved count, which bounds the walk of the free lists, is not kept"
+  "why": "the carved count, which says when a chunk's blocks are all parked, is not kept"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
@@ -482,8 +483,215 @@
   "filter": "a mapped provider passes both contracts with and without huge pages",
   "why": "a run over a platform's provider is thought returnable page by page"
  },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  } else if (listed_blocks(s) <= s.park_above) {",
+  "to": "  } else if (listed_blocks(s) <= s.park_above || true) {",
+  "test": "allocators_burst_test",
+  "filter": "looks at about n in all, few at once, in every order",
+  "why": "blocks are sorted only when a chunk is empty: a shuffled burst empties every chunk at its end, with no frees left to give them back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  } else if (listed_blocks(s) <= s.park_above) {",
+  "to": "  } else if (listed_blocks(s) <= s.park_above && false) {",
+  "test": "allocators_burst_test",
+  "filter": "a load that goes up and down by 400 blocks looks at none",
+  "why": "a load that stays level pays for sorting its free blocks"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "inline constexpr std::size_t park_from = 4608;",
+  "to": "inline constexpr std::size_t park_from = 512;",
+  "test": "allocators_burst_test",
+  "filter": "batches of 4000 blocks freed on another thread are merged with none looked at",
+  "why": "a producer's batch of 1000 blocks or more is sorted at each merge: twice the time"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  s.park_above = park_down_to;",
+  "to": "  (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "what stays has one bound for every block size, burst and thread that frees",
+  "why": "an emptying chunk does not start the sorting: chunks of more blocks than one free parks pile up under the threshold"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      if (only && !same_chunk(first, only)) {",
+  "to": "      if (only && !same_chunk(first, only) && false) {",
+  "test": "allocators_burst_test",
+  "filter": "a wave a little larger than the spare gives a chunk back and parks no other's",
+  "why": "a wave past the spare parks the spare's blocks too, and the next wave takes them back one by one"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      empty && s.park_above == park_from && listed <= park_empty_limit &&",
+  "to": "      empty && s.park_above == park_from && listed <= park_empty_limit && false &&",
+  "test": "allocators_burst_test",
+  "filter": "a wave a little larger than the spare gives a chunk back and parks no other's",
+  "why": "a wave past the spare is sorted as a burst"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      listed <= 2 * cpu_carver::carved_blocks<cpu_chunk_bytes>(block))",
+  "to": "      listed <= 2000 * cpu_carver::carved_blocks<cpu_chunk_bytes>(block))",
+  "test": "allocators_burst_test",
+  "filter": "blocks of many sizes, and of few to a chunk, go back at the same cost",
+  "why": "each chunk of large blocks walks all that is listed for its few own"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    s.park_above = park_from; // the load grows again",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "once a load grows into its parked blocks, its waves look at none again",
+  "why": "after one burst a CPU sorts at the low threshold for good"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  park_blocks(s, empty ? 0 : park_keep, empty ? park_empty_limit : park_step_limit);",
+  "to": "  park_blocks(s, park_keep, empty ? park_empty_limit : park_step_limit);",
+  "test": "allocators_burst_test",
+  "filter": "looks at about n in all, few at once, in every order",
+  "why": "an empty chunk's blocks at the front of the lists hold it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  park_blocks(s, empty ? 0 : park_keep, empty ? park_empty_limit : park_step_limit);",
+  "to": "  park_blocks(s, empty ? 0 : park_keep, empty ? 64 * park_empty_limit : 0 * park_step_limit);",
+  "test": "allocators_burst_test",
+  "filter": "looks at about n in all, few at once, in every order",
+  "why": "one free looks at as many blocks as the lists hold: the whole give-back is one pause"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    if (cpu_carver::extra<cpu_chunk_bytes>(block).count ==",
+  "to": "    if (false && cpu_carver::extra<cpu_chunk_bytes>(block).count ==",
+  "test": "allocators_burst_test",
+  "filter": "a current chunk with all its blocks parked goes back when the carver moves on",
+  "why": "a chunk whose blocks are all parked when it empties is never given back"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "        if (!next || steps >= limit || !same_chunk(first, next))",
+  "to": "        if (!next || steps >= limit || (!same_chunk(first, next) && false))",
+  "test": "allocators_burst_test",
+  "filter": "a block left in each chunk holds it, and the parked blocks are used again",
+  "why": "a block is parked in the header of a chunk it is not from"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    ++s.pool.mutable_stats().collected;",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "blocks freed on another thread cost their owner no more",
+  "why": "the blocks a merge puts on the lists are not in listed_blocks"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  if (void* p = s.parked.take(b)) {",
+  "to": "  if (void* p = nullptr) {",
+  "test": "allocators_burst_test",
+  "filter": "a block left in each chunk holds it, and the parked blocks are used again",
+  "why": "parked blocks are never used again: a held chunk's free blocks are lost and new ones carved"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    cpu_carver::count_taken_again<cpu_chunk_bytes>(p);",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "a block left in each chunk holds it, and the parked blocks are used again",
+  "why": "a parked block taken again is not counted out"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "    count_out(*chunk_at<ChunkBytes>(block));",
+  "to": "    ++chunk_at<ChunkBytes>(block)->live;",
+  "test": "allocators_burst_test",
+  "filter": "a chunk's count asks for a recount each count_step blocks it gets back",
+  "why": "parked blocks taken again put the next recount off until as many are freed"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "    c->rest -= c->live;",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "a chunk's count asks for a recount each count_step blocks it gets back",
+  "why": "the blocks a recount moves are counted twice: the chunk never reads empty"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "              --c->rest;",
+  "to": "              (void)c;",
+  "test": "allocators_burst_test",
+  "filter": "a chunk's count asks for a recount each count_step blocks it gets back",
+  "why": "a chunk of many blocks keeps its current count after the bump leaves it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "      c->next->prev = c->prev;",
+  "to": "      (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "chunks leave the carver's list from its middle, its end and its front",
+  "why": "a chunk after one given back still points at it"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "      c->prev->next = c->next;",
+  "to": "      (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "chunks leave the carver's list from its middle, its end and its front",
+  "why": "a chunk given back stays on the list"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/chunk_carver.hpp",
+  "from": "        c->next->prev = c;",
+  "to": "        (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "chunks leave the carver's list from its middle, its end and its front",
+  "why": "a chunk's back link is not made: one given back from the middle cuts the list"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/parked_blocks.hpp",
+  "from": "        own.next->of[b].prev = &c;",
+  "to": "        (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "parked blocks are taken by bucket, and leave with their chunk",
+  "why": "a chunk behind another on a bucket's list does not know it: leaving, it cuts the list"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/parked_blocks.hpp",
+  "from": "      own.next->of[b].prev = own.prev;",
+  "to": "      (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "parked blocks are taken by bucket, and leave with their chunk",
+  "why": "a chunk keeps a back link to one that left"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/parked_blocks.hpp",
+  "from": "      own.prev->of[b].next = own.next;",
+  "to": "      (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "parked blocks are taken by bucket, and leave with their chunk",
+  "why": "a chunk that left stays on the bucket's list"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/parked_blocks.hpp",
+  "from": "    --c->count;",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "parked blocks are taken by bucket, and leave with their chunk",
+  "why": "a chunk counts as parked a block that was taken again"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/detail/parked_blocks.hpp",
+  "from": "    --moved_;",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "parked blocks are taken by bucket, and leave with their chunk",
+  "why": "the pool believes its lists shorter than they are"
+ },
  {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "      return traits::allocate(a_, n);\n    } catch (...) {", "to": "      return traits::allocate(a_, n);\n    } catch (const std::bad_array_new_length&) {", "test": "allocator_family_test", "filter": "a standard allocator that throws is a refusal", "why": "from_std ends the program when its allocator runs out"},
  {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "      return traits::allocate(a_, n);\n    } catch (...) {", "to": "      return traits::allocate(a_, n);\n    } catch (const std::bad_alloc&) {", "test": "allocator_family_test", "filter": "whatever a resource or allocator throws", "why": "from_std takes only bad_alloc for a refusal"},
  {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "resolve_alignment(n, align));\n    } catch (...) {", "to": "resolve_alignment(n, align));\n    } catch (const std::bad_array_new_length&) {", "test": "allocator_family_test", "filter": "a pmr resource that throws is a refusal", "why": "from_pmr ends the program when its resource runs out"},
- {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "resolve_alignment(n, align));\n    } catch (...) {", "to": "resolve_alignment(n, align));\n    } catch (const std::bad_alloc&) {", "test": "allocator_family_test", "filter": "whatever a resource or allocator throws", "why": "from_pmr takes only bad_alloc for a refusal"}
-]
+ {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "resolve_alignment(n, align));\n    } catch (...) {", "to": "resolve_alignment(n, align));\n    } catch (const std::bad_alloc&) {", "test": "allocator_family_test", "filter": "whatever a resource or allocator throws", "why": "from_pmr takes only bad_alloc for a refusal"}]

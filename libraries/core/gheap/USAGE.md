@@ -351,6 +351,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Ready for programs on Linux: Python, `git` and `g++` run on it, through
 `hal/linux/malloc-shim`, in that library's tests. Elsewhere you bring the memory.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: what the program holds
   now is a difference of two numbers, and `held` alone is too much after a `give_back()`
   while blocks are out. Wanted: `heap::stats().in_use`.

@@ -313,12 +313,18 @@ no clock comes
 After the pause two buffers come at once, and they are fine: they were waiting. The gap is
 in front of the third.
 
+The loop moves the port's own clock. A program that also uses an executor must tie the two
+clocks together, or it hangs: [the adc guide](../adc/USAGE.md) shows how, under "Testing
+your program".
+
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 A gap is never silent, and the same task plays in a test and on a board. But a program has
 to know why two buffers, and to arrange them itself.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: two tasks take turns
   so that one buffer is always behind the other. Wanted:

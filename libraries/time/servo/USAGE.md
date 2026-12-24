@@ -264,6 +264,8 @@ the parts that a home-made one lacks. This project's GPS-disciplined oscillator 
 on them. The numbers have no units and the loop says nothing about its state, which leaves
 the reader to find the two mistakes that people make.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
   breaks 3: it is made for a clock, and what an output of 1 does to anything else has no
   place in it. And three bare numbers, of which one means nothing here. Wanted:

@@ -154,6 +154,8 @@ The curve is right and quick (about 2 ns a level,
 [measured](README.md#benchmarks) on a 2.8 GHz Haswell processor). Around it, a program
 moves between decibels and factors by hand.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto gain = cut ? curve::linear(-*cut) : cut;` breaks 1: the curve gives a
   positive number of decibels, and its own `linear` wants a negative one. Wanted:
   `c.gain(level)`, the factor itself.

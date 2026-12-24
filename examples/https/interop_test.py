@@ -9,8 +9,11 @@ import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
+                                'netns'))
+import run_dir  # noqa: E402
 
 SKIP = 77
 https = sys.argv[1]
@@ -27,7 +30,7 @@ if 'TLS' not in curl_version and 'SSL' not in curl_version:
     print('curl has no TLS')
     sys.exit(SKIP)
 
-work = tempfile.mkdtemp(prefix='vtr-https-interop-')
+work = run_dir.make('https-interop')
 failures = []
 
 
@@ -141,7 +144,6 @@ check('the HTTPS client GETs from openssl s_server -www',
       c.returncode == 0 and 'status 200' in c.stderr and 'TLSv1.3' in c.stdout and
       'Ciphers supported' in c.stdout, c.stdout[-800:] + c.stderr)
 
-shutil.rmtree(work, ignore_errors=True)
 if failures:
     print('%d failed: %s' % (len(failures), ', '.join(failures)))
     sys.exit(1)

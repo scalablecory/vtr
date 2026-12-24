@@ -204,6 +204,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The conversions are ready to rely on. What a program wants around them, a stream that is
 cut anywhere and a gentle way down to fewer bits, it writes itself.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - "a sample that is split between two calls" breaks 4: each program that reads a socket
   keeps the odd byte itself. Wanted: a decoder that holds the part of a sample until the
   rest comes, `decoder.feed(bytes)`.

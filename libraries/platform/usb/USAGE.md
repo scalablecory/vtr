@@ -118,7 +118,7 @@ vtr::task<vtr::io::error> typing(Host& host, vtr::exec::executor& time, keyboard
   const auto found = vtr::usb::hid::find_keyboard(scratch.bytes());
   if (!found)
     co_return vtr::io::error::unsupported;
-  auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down
+  auto& keys = on.keys.emplace(host, time);
   if (const auto ready = co_await keys.start(on.device, *found, std::move(scratch), stop); !ready)
     co_return reason(ready.error(), stop);
 
@@ -385,12 +385,11 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Once a device is ready, it is pleasant: characters come out of a queue, and a stick is a
 block device. The way there is long, and each program walks it again.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
   three calls with nine arguments come before the first line about a keyboard. Wanted:
   `const auto device = co_await usb::meet(host, time, stop);`.
-- `auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down`
-  breaks 2: a keyboard that is started again swallows the first press of a key that was
-  down when it was pulled out. Wanted: `start()` that forgets them.
 - `while (host.port().enabled && !stop.requested()) {` breaks 4: the program has to notice
   by itself that the keyboard has gone. Wanted: `keys.run()` that returns `not_connected`.
 - `while (const auto key = keys.next())` breaks 1: keys are polled every 10 ms. Wanted:

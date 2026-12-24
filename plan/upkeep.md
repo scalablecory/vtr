@@ -243,6 +243,20 @@ change 2), each under a line naming its old parent.
 - [ ] `https_testssl_1` and `https_testssl_2` take about 71 s each on linux-gcc (the 12g
       https shared-pool worker, 2026-12-16), over the one-minute limit: split the
       testssl.sh checks across more tests or narrow each run's checks.
+- [ ] `hello_web_qemu` (kvm-x86_64-1core) failed once, unexplained: the guest got no DHCP
+      lease and "mDNS resolution of vtr.local timed out" (branch `pool-release` at
+      42905fa17, load about 25, 2026-12-24, on the Windows PC). dnsmasq logged
+      its DHCPACK at 01:13:09 and nothing more until 01:13:48, then one router solicitation
+      and its SIGTERM; the guest printed nothing of the ACK and took a link-local address at
+      01:13:21. That order fits a dnsmasq held inside the turn of its loop that sent the ACK
+      (2.91 reads the signal pipe, then DHCP, then ICMPv6), but nothing shows what held it,
+      or that it was held. Not seen again: with captures, 0 of 142 boots of the branch and
+      0 of 71 of its base (902538a10), five at once beside a compile, load 8 to 27; before
+      that 0 of 14 each beside busy loops. So few runs do not prove the two equal, and the
+      compile ran at nice 19, unlike the failure's. Next: `hello_qemu_test.py` keeps a
+      capture of `tap0`, dnsmasq's whole log and its `wchan` when it fails. The logs and
+      the scripts that took them (`run.py`, `watch.py`) are on that PC, in
+      ~/.cache/vtr/pool-release-dhcp.
 
 - From phase 13h, the tool gaps of the workers' self-reviews (2026-12-13):
   - [ ] `fat_test` (80 s at load 20, 42 s quieter) and `gpsdo_test` (48 s) are near

@@ -77,6 +77,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/detail/chunk_carver.hpp`: the default pool's chunk carver
   (`pool_detail::chunk_carver<Source, Sync>`: chunks from a source, handed out by a bump
   pointer), no public type; the family's tests and benchmark reach it directly.
+- `include/vtr/allocators/detail/parked_blocks.hpp`: the free blocks the default pool has
+  sorted by chunk (decision 0235), no public type.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
@@ -149,8 +151,10 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   (`VTR_ALLOC_CPU_CHUNK_BYTES`, 256 KiB by default, 16 KiB on Cortex-M); larger requests
   go to tracked pages. A CPU's state takes one page (never given back) and its arena
   chunks, runs of tracked pages: each chunk's header counts its blocks out, and an empty
-  chunk is kept as the CPU's one spare or goes back to the pages (decision 0113). A CPU
-  whose blocks are all back holds its current chunk and at most one spare.
+  chunk is kept as the CPU's one spare or goes back to the pages (decisions 0113 and
+  0235). A CPU whose blocks are all back holds a few chunks, however large the burst was
+  (Known hazards). A chunk's header is 1040 bytes of its 256 KiB (416 of 16 KiB on
+  Cortex-M), most of it the lists of its parked blocks.
 - No coroutines, no frames (the frames are `coro`'s).
 
 ## Known hazards
@@ -170,11 +174,22 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   an empty list, or `collect()`). A hosted thread's state outlives the thread (it is
   adopted by the next): blocks freed to an exited thread's state wait in its inbox until
   another thread adopts it, and in a process whose thread count shrinks and never grows
-  again, they and their chunks are held to the end.
-- **Giving a pool chunk back walks the CPU's free lists** to take the chunk's blocks off
-  them (it stops once all are found): its cost grows with the free blocks the CPU holds.
-  It runs only when a second chunk empties while the spare is empty too, and once per
-  chunk given back.
+  again, they and their chunks are held to the end. So a burst that leaves a few blocks
+  behind can keep all its memory: 25 blocks left of 100,000 of 64 bytes, one to a chunk,
+  hold all 25 chunks, 6 MiB. The free blocks are used again, by requests of their own size
+  class only.
+- **A burst's give-back is paid by the frees of the burst** (decision 0235): freeing n
+  blocks looks at about n more, in any order (2n at most), and one free looks at 1024 at
+  most (`default_pool::max_free_steps`). Blocks freed in a scattered order cost a cache
+  miss each. A load that comes and goes by up to about 4000 small blocks looks at none.
+  What stays when all are back does not grow with the burst: 2 or 3 chunks after a burst
+  of 7000 blocks or more, and up to 7 (1.75 MiB) after a smaller one of blocks of 256
+  bytes or less. The bound on one free does not cover merging an inbox (one allocation or
+  `collect()` takes in all that waits there) nor a chunk's return to the page heap: about
+  once in seven chunks a 2 MiB page chunk is given back too, a system call when hosted and
+  a walk of the page heap's free runs. That walk grows with the free runs, so freeing a
+  great many single pages in a scattered order is quadratic in the pages: 5 ms for 100 MB,
+  1.3 s for 800 MB.
 - **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
   `span_provider`'s free list serves only requests of one chunk, so a later run takes a
   fresh bump, and many runs freed and asked for again can exhaust a span whose free
@@ -218,15 +233,16 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   so.
 
 ## Verification
-
 - `allocators_test` (17 cases): the providers against the shared contract, and the heap
   under a random load.
 - `allocator_family_test`: every allocator of the family at sizes 1 to 40000 and
   alignments up to 64 KiB, exhaustion, four threads, and the adapters.
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
   growth, give-back, refusals and races.
-- `allocators_giveback_test` (8 cases): the default pool's chunks given back.
-- The last three also run under linux-tsan, and the pool's under linux-asan.
+- `allocators_giveback_test` (9 cases): the default pool's chunks given back.
+- `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,
+  in all and in one free, in four orders; what stays after it; none for a level load.
+- The last four also run under linux-tsan, and the pool's under linux-asan.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.
 - Mutations: `tests/mutations.json`.
 
@@ -266,14 +282,29 @@ The compile-time bucket costs the same as the run-time one here: the size is a c
 either way once inlined. The cross-thread figure includes a thread's start and exit
 amortized over 4096 blocks, so it bounds the inbox's cost from above.
 
-Beside other heaps, 2026-12-23, AMD Ryzen 9 5950X, not pinned, at a 1-minute load average
-of about 3. The first two rows are `allocators_speed` with clang 20 (linux-clang), the
-quickest of five; a dash is not measured:
+The default pool, 2026-12-24, AMD Ryzen 9 5950X under WSL2, not pinned, clang 20, fastest
+of 3 runs at a load of 1.4 to 1.2, before decision 0235 and with it:
+
+| Benchmark | before, ns/op | now, ns/op |
+|---|---|---|
+| default_pool allocate+free 256 B (own thread) | 1.93 | 1.93 |
+| default_pool allocate<256>+free (bucket at compile time) | 1.93 | 1.92 |
+| default_pool free on another thread, merged and reused, per block | 17.7 | 17.8 |
+| default_pool burst of 100,000 x 64 B freed in order, per block | 11.4 | 12.1 |
+| default_pool burst of 100,000 x 64 B freed shuffled, per block | 158 | 16.2 |
+
+Decision 0235 has the merge by batch size, beside glibc's `malloc`: 3.1 to 3.5 ns a block
+for 256 to 8192 blocks, `malloc` 5.7 to 6.1.
+
+Beside other heaps, 2026-12-24, the same machine, not pinned. The first two rows are
+`allocators_speed` with clang 20 (linux-clang), the quickest of five, at a load of 1.2;
+the others are from a shared machine (load 3 to 5), `gheap`'s column from 2026-12-23. A
+dash is not measured:
 
 | Work | default_pool | glibc 2.39 `malloc` | `gheap` |
 |---|---|---|---|
-| a list of 100, a million times one out and one in | 5.5 ms | 13.2 ms | - |
-| a map of 100,000 random numbers built and destroyed | 26.4 ms | 16.8 ms | - |
-| the same map destroyed (GCC 14, `-O2`, as the rows below) | 13 ms | 1.6 ms | 1.4 ms |
-| a map of 400,000 destroyed | 652 ms | 18 ms | 10 ms |
-| a map of 1,600,000 destroyed | 20.1 s | 0.14 s | 0.10 s |
+| a list of 100, a million times one out and one in | 5.3 ms | 12.5 ms | - |
+| a map of 100,000 random numbers built and destroyed | 14.0 ms | 15.9 ms | - |
+| the same map destroyed (GCC 14, `-O2`, as the rows below) | 1.4 ms | 1.6 ms | 1.4 ms |
+| a map of 400,000 destroyed | 13 ms | 22 ms | 10 ms |
+| a map of 1,600,000 destroyed | 0.09 s | 0.13 s | 0.10 s |

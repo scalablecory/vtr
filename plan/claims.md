@@ -49,20 +49,14 @@ Claude's reading, the protocol both leads follow:
   corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dhcp-defects`** (2026-12-24): `libraries/net/dhcp`'s headers, source and tests:
-  a pause after a refused request, and offers of addresses that no host may have; the same
-  of `libraries/net/dhcp6`. The web host uses both clients; their API does not change.
-- **PC lead, `bus-defects`** (2026-12-24): `hal/bcm2835`'s `bsc.hpp`, `hal/rp2350`'s
-  `i2c.hpp`, `hal/dwc2`, `libraries/platform/usb`'s `hid_keyboard.hpp`, with their tests,
-  guides and READMEs; the guides of `i2c` and `i2s`; the bus demos of
-  `platforms/aarch64-kernel`.
+- **PC lead, `dhcp-frames`** (2026-12-24, after batch 5's guides of both): the headers, source
+  and tests of `libraries/net/dhcp` and `dhcp6`: `run`'s coroutine frame under Clang, 30 KB
+  in `dhcp6`. Their API does not change.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
-- **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
-  `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
-  `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
-- **PC lead, `pool-release`** (2026-12-24): `libraries/core/allocators` (`pool.hpp`,
-  `detail/`), decisions 0113 and 0235.
-- **PC lead, tools batch 12** (2026-12-24, after `pool-release`): `tools/check.py`'s `list`,
-  `tools/usage/`, `tools/boards.py`; `plan/tools.md` A41 and J61.
+- **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
+  `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
+  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
+- **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
+  `libraries/storage/`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

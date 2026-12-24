@@ -138,6 +138,8 @@ Grade: **<shippable | informed demo>**, by [five points](<../..>/plan/phase-12l-
 
 <Two or three sentences a user can act on: what it is ready for, what is missing.>
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `<the line of an example that shows it>` breaks <1 to 5>: <why, in the reader's terms>.
   Wanted: <the line you would rather write>.
 - "<the README's words for what is missing>" breaks <1 to 5>: <what it costs the reader>.

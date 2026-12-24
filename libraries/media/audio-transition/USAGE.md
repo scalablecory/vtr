@@ -162,7 +162,7 @@ if (!player.cancel(6) || !play(8)) // and back, in 6 frames
 
 <!-- output: examples/change_mind.out -->
 ```text
-1.0 0.9 0.8 0.7 0.6 0.5 0.5 0.6 0.7 0.8 0.9 1.0 1.0 1.0 
+1.0 0.9 0.8 0.7 0.6 0.5 0.5 0.6 0.7 0.8 0.9 1.0 1.0 1.0
 the sound is back
 ```
 
@@ -218,6 +218,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 The change itself is right, also when it is stopped halfway, and nothing in it allocates
 or waits. What a player wants to say is one line, and it takes a class to say it.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `slot& next = sound.active_bank() == &slots[0].effect ? slots[1] : slots[0];` breaks 1:
   every player with a button needs this pair, and writes it again. Wanted:

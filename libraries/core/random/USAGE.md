@@ -269,6 +269,8 @@ numbers by the billion and no secrecy, `std::mt19937_64` is faster: `between(1, 
 8.7 ns and the standard's die 2.7 ([README](README.md#benchmarks)). There are only whole
 numbers here, no fractions and no bell curve.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `random::key secret{0, 0};` breaks 3: a secret that is none must be written down first,
   and stays if nobody looks at the answer. Wanted: `const auto secret =
   random::make_key(chance);`, which throws when there is no chance to be had.

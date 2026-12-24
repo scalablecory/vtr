@@ -322,6 +322,8 @@ vtr's web servers write their `/stats` page with it, and a script reads those pa
 days. It is small and does that. For Prometheus or OpenTelemetry you write the lines
 yourself, from the same `metric`s.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `emit("tickets", numbers);` breaks 1: each part builds an array and then hands it over.
   Wanted: `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
 - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: the most common

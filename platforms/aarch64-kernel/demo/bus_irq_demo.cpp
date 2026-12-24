@@ -146,7 +146,12 @@ void i2c_check(bcm2835::gpio_bank<bus>& pins) {
     return;
   }
   platform::clock clock;
-  bsc_t controller(at->registers, clock, {.core_hz = static_cast<std::uint32_t>(*core)});
+  // The flag is for QEMU, whose controller always sends STOP and START where a repeated
+  // START is asked for. Take it out for a real board, unless every chip on the bus allows
+  // that (this EEPROM does): others may then answer with the wrong register.
+  bsc_t controller(
+      at->registers, clock,
+      {.core_hz = static_cast<std::uint32_t>(*core), .restart_may_become_stop_start = true});
   run(controller, bsc_line, eeprom(controller), 1);
   print("i2c: an EEPROM page written and read back, and the line fired\n");
 }

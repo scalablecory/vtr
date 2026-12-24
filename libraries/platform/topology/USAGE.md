@@ -291,6 +291,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It is ready to place threads on Linux, and a web server of this repository does. There are
 few questions to ask, so a plan of your own soon counts to 256.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `for (unsigned id = 0; id < topo::max_cpus; ++id)` breaks 1: a set cannot be gone
   through, so each program counts and asks. Wanted: `for (unsigned id : workers)`.
 - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: sets can be cut, and not

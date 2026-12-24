@@ -31,6 +31,8 @@ GET, WORKS = 'What you get', 'What then works'
 SHORT = (GET, WORKS, STANDS)
 GRADES = ('shippable', 'informed demo')
 POINTS = 5  # the rubric's points (plan/phase-12l-usage.md)
+# What a reader is told above the first friction (the template's sentence too).
+NOTE = 'The list below is what we want to improve. What comes after "Wanted" does not exist yet.'
 
 TITLE = re.compile(r'^# ([\w-]+): (\S.*)$', re.M)
 GRADE = re.compile(r'^Grade: \*\*([\w ]+)\*\*', re.M)
@@ -335,6 +337,33 @@ def gaps(text):
     """[(what the README says is missing or costs too much, the point it breaks)]: a friction
     that no line of an example can show."""
     return frictions(text, GAP)
+
+
+def with_note(text):
+    """The guide with NOTE as a paragraph above its first friction or gap, and nowhere else
+    in "Where it stands"; without it when there is none."""
+    shown = prose(text).split('\n')
+    if '## ' + STANDS not in shown:
+        return text
+    start = shown.index('## ' + STANDS)
+    before, body = text.split('\n')[:start], text.split('\n')[start:]
+    while NOTE in body:
+        at = body.index(NOTE)
+        # With the blank line after it, so that one stays between its neighbours.
+        del body[at:at + (2 if body[at + 1:at + 2] == [''] else 1)]
+    if frictions(text) + gaps(text):
+        at = next(i for i, line in enumerate(body) if line.startswith(('- `', '- "')))
+        body[at:at] = ([''] if body[at - 1].strip() else []) + [NOTE, '']
+    return '\n'.join(before + body)
+
+
+def note_problems(text):
+    """A guide whose NOTE is missing, or there and not wanted."""
+    if with_note(text) == text:
+        return []
+    return ['"%s" %s (tools/usage/usage.py sync repairs it)' % (
+        STANDS, 'lacks the sentence above its list, or has it elsewhere'
+        if frictions(text) + gaps(text) else 'has a sentence about a list that it has not')]
 
 
 def squeeze(text):

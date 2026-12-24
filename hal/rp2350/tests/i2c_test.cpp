@@ -219,6 +219,32 @@ TEST_CASE("rp2350 i2c: the timeout of a stretched transfer is reported as timeou
   CHECK(r.i2c.write_read(0x4a, ptr, t).error() == bus_error::timeout);
 }
 
+TEST_CASE("rp2350 i2c: a device that holds SDA after an abort is clocked free at once") {
+  rig r;
+  r.m.stretch_ticks = max_polls + max_polls / 2;
+  r.m.sda_stuck_by_abort = 3;
+  std::array<std::uint8_t, 2> t{};
+  const std::array<std::uint8_t, 1> ptr{0x00};
+  auto slow = r.i2c.write_read(0x4a, ptr, t);
+  REQUIRE(!slow.has_value());
+  CHECK(slow.error() == bus_error::timeout);
+  CHECK_EQ(r.m.block_resets, 0u);
+  CHECK_EQ(r.m.sda_stuck_pulses, 0u);
+  CHECK_EQ(r.m.gpio_stops, 1u);
+  CHECK(!r.m.pins_gpio);
+  // The next transfer is whole: it does not pay for the one before.
+  r.m.stretch_ticks = 0;
+  CHECK(r.i2c.write_read(0x4a, ptr, t).has_value());
+  CHECK_EQ(t[0], 0x0eu);
+  // One that never lets go is a stuck line, not a slow device.
+  r.m.stretch_ticks = max_polls + max_polls / 2;
+  r.m.sda_stuck_by_abort = 1000;
+  slow = r.i2c.write_read(0x4a, ptr, t);
+  REQUIRE(!slow.has_value());
+  CHECK(slow.error() == bus_error::arbitration);
+  check_clean(r.m);
+}
+
 TEST_CASE("rp2350 i2c: arbitration lost is reported, the lines checked, and the bus works after") {
   rig r;
   r.m.arb_lose_at = 1; // the pointer byte

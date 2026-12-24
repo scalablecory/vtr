@@ -82,7 +82,7 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   bus clear done by hand (this block has no SDA-stuck recovery register): the pins to
   SIO open drain, up to nine SCL pulses until SDA is released, a STOP, the pins back;
   SCL held low cannot be cleared (12.2.13.2) and is `arbitration`. It runs after an
-  arbitration loss and after a block reset. `gpio_i2c_lines` are the pins for it.
+  arbitration loss, an abort and a block reset. `gpio_i2c_lines` are the pins for it.
 - `vtr/rp2350/uart.hpp`: UART0/UART1. Each is a PL011 r1p5 with 32-entry FIFOs and
   UARTCLK from clk_peri (12.1), so the port is `hal/arm`'s `arm::pl011::uart` as is
   (`rp2350::uart<B>`; `open(clk_peri_hz, baud)`). Added here: `connect_uart` (the pins

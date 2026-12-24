@@ -270,6 +270,8 @@ independent implementation. This project's web server uses it to watch its own c
 is missing is around it: the setup of an estimator, and a plain way to say how sure a
 number is, without knowing the kind of the noise by its number.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: a size that
   the reader works out from the spans, rounds up to a power of two, and gets wrong at
   first. Wanted: `stability::record<adev<5>>`, which knows what it needs.
