@@ -1,4 +1,8 @@
 [
+  {"file": "cmake/vtr.cmake", "why": "vtr's fuzz targets and test harness are in the including project",
+   "from": "  if(VTR_FREESTANDING OR NOT (VTR_FUZZ OR VTR_BUILD_TESTS))",
+   "to": "  if(VTR_FREESTANDING)",
+   "cmd": "python3 tests/consumer/run.py every_library --cxx /usr/bin/g++-14"},
   {"file": "cmake/vtr.cmake", "why": "vtr's tests are in the including project's",
    "from": "option(VTR_BUILD_TESTS \"Build tests\" ${_vtr_default})",
    "to": "option(VTR_BUILD_TESTS \"Build tests\" ON)",

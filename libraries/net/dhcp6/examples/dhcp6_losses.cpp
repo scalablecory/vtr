@@ -83,8 +83,13 @@ vtr::task<void> machine_moves(small_office6& office, client_type& client) {
   client.link_changed(true);
   tell(office, "it is in the socket of a network whose server says nothing to its address");
   co_await watch(office, client, 600);
-  tell(office, has_address(client) ? "it still has the old address, which is of no use here"
-                                   : "it has given the old address up");
+  if (has_address(client))
+    tell(office, "it still has the old address, which is of no use here");
+  // guide: anew
+  client.start_over(); // forget the address, and ask for one as a new machine
+  // guide: end
+  tell(office, "it asks anew");
+  co_await watch(office, client, 60);
 }
 
 using story = vtr::task<void> (*)(small_office6&, client_type&);

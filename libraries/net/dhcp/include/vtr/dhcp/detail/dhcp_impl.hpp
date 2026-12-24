@@ -313,7 +313,17 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
 void client<Socket, Timers, Host, Store, Frames>::address_lost() noexcept {
   if (!running_ || !bound_)
     return;
-  address_lost_ = true;
+  if (!drop_lease_)
+    ++stats_.addresses_lost;
+  start_over();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
+void client<Socket, Timers, Host, Store, Frames>::start_over() noexcept {
+  if (!running_)
+    return;
+  drop_lease_ = true; // not here: an answer that has come already could bind it again
   if (wake_)
     wake_->request_cancel();
 }
@@ -331,9 +341,10 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
           class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_token stop) {
   running_ = true;
+  const run_end at_end{this};
   if constexpr (!std::is_same_v<Store, no_lease_store>) {
+    lease_ = {}; // an earlier run's, which DISCOVER would ask for
     if (auto s = store_.load(); s && !s->address.is_any()) {
-      lease_ = {};
       lease_.address = s->address;
       lease_.server = s->server;
       state_ = state::rebooting;
@@ -344,32 +355,19 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
   // One block for every state's frame (decision 0040): it grows to the largest state's
   // frame once, then serves each state the client enters for as long as it runs.
   state_frames frames(frames_.get());
-  while (!stop.requested()) {
-    io::linked_cancel_source phase(stop);
+  while (!stop.requested() || owes_release()) {
+    // A check that owes a release is not ended by a stop, only by a returning link or
+    // another MAC.
+    io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
     wake_ = &phase.source();
-    const io::cancel_token t = phase.token();
-    switch (state_) {
-    case state::init:
-      co_await do_init(std::allocator_arg, frames, t);
-      break;
-    case state::probing:
-      co_await do_probe(std::allocator_arg, frames, t);
-      break;
-    case state::bound:
-      co_await do_bound(std::allocator_arg, frames, t);
-      break;
-    case state::rebooting:
-      co_await do_reboot(std::allocator_arg, frames, t);
-      break;
-    default:
-      state_ = state::init;
-      break;
-    }
+    // Named, not awaited at once: Clang would then place the frame of every state in this
+    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+    vtr::task<void> step = next_state(frames, phase.token());
+    co_await std::move(step);
     wake_ = nullptr;
-    if (address_lost_ && !stop.requested()) {
-      address_lost_ = false;
+    if (drop_lease_ && !stop.requested()) {
+      drop_lease_ = false;
       link_returned_ = false;
-      ++stats_.addresses_lost;
       lose_lease();
       continue;
     }
@@ -379,17 +377,43 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
     }
   }
   running_ = false;
-  if (bound_) {
-    if (cfg_.release_on_stop) {
+  if (bound_ && cfg_.release_on_stop) {
+    request_fields f = make_fields(message_type::release, next_xid());
+    f.ciaddr = lease_.address;
+    f.server_id = lease_.server;
+    const bool sent = co_await send(f, {lease_.server, server_port});
+    if (sent) { // or the server holds the address for this client yet: it stays stored
       ++stats_.releases;
-      request_fields f = make_fields(message_type::release, next_xid());
-      f.ciaddr = lease_.address;
-      f.server_id = lease_.server;
-      co_await send(f, {lease_.server, server_port});
       (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
       store_.clear();
     }
-    unbind();
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
+void client<Socket, Timers, Host, Store, Frames>::end_run() noexcept {
+  running_ = drop_lease_ = link_returned_ = false;
+  wake_ = nullptr;
+  if (state_ == state::probing)
+    host_->probe_done();
+  unbind();
+  state_ = state::init;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
+vtr::task<void> client<Socket, Timers, Host, Store, Frames>::next_state(state_frames& frames,
+                                                                        io::cancel_token stop) {
+  switch (state_) {
+  case state::probing:
+    return do_probe(std::allocator_arg, frames, stop);
+  case state::bound:
+    return do_bound(std::allocator_arg, frames, stop);
+  case state::rebooting:
+    return do_reboot(std::allocator_arg, frames, stop);
+  default:
+    return do_init(std::allocator_arg, frames, stop);
   }
 }
 
@@ -422,6 +446,8 @@ vtr::task<bool> client<Socket, Timers, Host, Store, Frames>::send(const request_
   }
   l.commit(static_cast<std::uint32_t>(n));
   auto r = co_await sock_->send_to(std::move(l), to);
+  if (!r.status)
+    ++stats_.send_errors;
   co_return r.status.has_value();
 }
 
@@ -504,6 +530,15 @@ bool client<Socket, Timers, Host, Store, Frames>::take_lease(const message& m) n
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
+bool client<Socket, Timers, Host, Store, Frames>::take_ack(const message& m,
+                                                           io::ipv4_address wanted) noexcept {
+  const bool taken = (wanted.is_any() || m.yiaddr == wanted) && take_lease(m);
+  ++(taken ? stats_.acks : stats_.unusable_acks);
+  return taken;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::allocator_arg_t,
                                                                      state_frames&,
                                                                      io::cancel_token stop) {
@@ -517,53 +552,56 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
   state_ = state::selecting;
   const std::uint32_t xid = next_xid();
   const time::instant started = timers_->now();
-  std::optional<message> offer;
-  std::uint16_t secs = 0; // of the DISCOVER that drew the offer (RFC 2131 3.1)
-  for (unsigned attempt = 0; !offer && !stop.requested(); ++attempt) {
-    ++stats_.discovers;
-    request_fields f = make_fields(message_type::discover, xid);
+  io::ipv4_address offered{}, server{}; // of the offer it requests; any() while selecting
+  std::uint16_t secs = 0;               // of the DISCOVER that drew the offer (RFC 2131 3.1)
+  // One loop for both exchanges, so the frame holds one send and one receive.
+  for (unsigned attempt = 0; !stop.requested(); ++attempt) {
+    const bool selecting = offered.is_any();
+    if (!selecting && attempt >= cfg_.request_attempts)
+      break;
+    request_fields f = make_fields(selecting ? message_type::discover : message_type::request, xid);
     f.hostname = cfg_.hostname;
-    f.secs = secs = secs_since(started);
-    co_await send(f, {io::ipv4_address::broadcast(), server_port});
-    const time::instant until = timers_->now() + backoff(attempt);
-    while (!stop.requested()) {
-      auto m = co_await receive(xid, until, stop);
-      if (!m)
-        break;
-      if (*m->type == message_type::offer && detail::host_address(*m) &&
-          (m->server_id || m->siaddr.value)) {
-        ++stats_.offers;
-        offer = m;
-        break;
+    if (selecting) {
+      ++stats_.discovers;
+      secs = secs_since(started);
+      if constexpr (!std::is_same_v<Store, no_lease_store>) {
+        // The address it had before, which no server has refused (RFC 2131 4.4.1, MAY).
+        if (!lease_.address.is_any())
+          f.requested = lease_.address;
       }
-      ++stats_.ignored;
+    } else {
+      ++stats_.requests;
+      f.requested = offered;
+      f.server_id = server;
+      request_sent_ = timers_->now();
     }
-  }
-  if (!offer)
-    co_return;
-  state_ = state::requesting;
-  for (unsigned attempt = 0; attempt < cfg_.request_attempts && !stop.requested(); ++attempt) {
-    ++stats_.requests;
-    request_fields f = make_fields(message_type::request, xid);
-    f.requested = offer->yiaddr;
-    f.server_id = offer->server_id.value_or(offer->siaddr);
-    f.hostname = cfg_.hostname;
-    f.secs = secs; // the DISCOVER's value, so relays forward it alike (RFC 2131 3.1)
-    request_sent_ = timers_->now();
+    f.secs = secs; // a REQUEST's is the DISCOVER's, so relays forward it alike (3.1)
     co_await send(f, {io::ipv4_address::broadcast(), server_port});
     const time::instant until = timers_->now() + backoff(attempt);
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);
       if (!m)
         break;
-      if (*m->type == message_type::ack && take_lease(*m)) {
-        ++stats_.acks;
+      if (selecting) {
+        if (*m->type == message_type::offer && detail::host_address(*m) &&
+            (m->server_id || m->siaddr.value)) {
+          ++stats_.offers;
+          offered = m->yiaddr;
+          server = m->server_id.value_or(m->siaddr);
+          state_ = state::requesting;
+          attempt = ~0u; // the first REQUEST is attempt 0
+          break;
+        }
+        ++stats_.ignored;
+        continue;
+      }
+      if (*m->type == message_type::ack && take_ack(*m)) {
         state_ = state::probing;
         co_return;
       }
       if (*m->type == message_type::nak) {
         ++stats_.naks;
-        state_ = state::init;
+        lose_lease(); // also the stored address, which may be the one refused
         // The first refusal since an address was bound starts over at once: another host may
         // have taken the offer in between. A server that goes on refusing is asked on the
         // retransmission's backoff, or the two would exchange messages without a pause.
@@ -611,8 +649,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::alloc
     f.requested = lease_.address;
     f.server_id = lease_.server;
     co_await send(f, {io::ipv4_address::broadcast(), server_port});
-    lease_ = {};
-    state_ = state::init;
+    lose_lease(); // also the stored address, which may be the one in use
     const time::duration pause =
         conflicts_ >= cfg_.max_conflicts ? cfg_.rate_limit_interval : cfg_.decline_wait;
     restart_at_ = timers_->now() + pause;
@@ -660,8 +697,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
       auto m = co_await receive(xid, until, stop);
       if (!m)
         break;
-      if (*m->type == message_type::ack && m->yiaddr == known && take_lease(*m)) {
-        ++stats_.acks;
+      if (*m->type == message_type::ack && take_ack(*m, known)) {
         if (bound_) {
           bind(); // same address, new times
           state_ = state::bound;
@@ -684,7 +720,13 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
     state_ = state::bound;
     co_return;
   }
-  lose_lease();
+  if (bound_) {
+    lose_lease();
+    co_return;
+  }
+  // No server confirmed the stored address and none refused it: DISCOVER asks for it, and
+  // it stays stored until one gives another.
+  state_ = state::init;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -723,8 +765,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_bound(std::alloc
       auto m = co_await receive(xid, until, stop);
       if (!m)
         break;
-      if (*m->type == message_type::ack && m->yiaddr == lease_.address && take_lease(*m)) {
-        ++stats_.acks;
+      if (*m->type == message_type::ack && take_ack(*m, lease_.address)) {
         bind();
         state_ = state::bound;
         co_return;

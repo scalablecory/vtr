@@ -64,7 +64,7 @@
  },
  {
   "file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp",
-  "from": "  co_await emit_groups(announced_fams_, fill);",
+  "from": "  co_await emit_groups(fams, fill);",
   "to": "  co_await emit_groups(1u, fill);",
   "test": "mdns6_test",
   "why": "goodbyes go to every family announced on"
@@ -106,8 +106,8 @@
  },
  {
   "file": "libraries/net/mdns/include/vtr/mdns/names.hpp",
-  "from": "  return n >= 1 && n <= max_hostname;",
-  "to": "  return n >= 1 && n <= max_hostname + 1;",
+  "from": "    if (n == max_hostname ||",
+  "to": "    if (n == max_hostname + 1 ||",
   "test": "mdns_sd_test",
   "filter": "a hostname of max_hostname bytes",
   "why": "a hostname one byte over max_hostname is refused"
@@ -141,5 +141,20 @@
  {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "    if (label_[0] != '\\0')\n      ++stats_.no_buffer;", "to": "    if (label_[0] != '\\0')\n      (void)0;", "test": "mdns_test", "filter": "with no buffer for its receive at start the responder does not start", "why": "a run refused for want of its receive buffer is counted"},
  {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  if (rx.empty()) {\n    if (label_[0]", "to": "  if (false) {\n    if (label_[0]", "test": "mdns_test", "filter": "with no buffer for its receive at start the responder does not start", "why": "with no receive buffer the run ends at once, rather than receiving into none"},
  {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "    rx.clear(rx_headroom);", "to": "    rx = pool_->try_acquire();\n    (void)rx_headroom;", "test": "mdns_test", "filter": "with the pool dry a serving responder still receives on its own buffer", "why": "the receive reuses the lease the run holds; taking one from the pool for each receive finds it dry"},
- {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "        rx = pool_->try_acquire();\n        if (rx.empty()) {", "to": "        (void)0;\n        if (rx.empty()) {", "test": "mdns_test", "filter": "a failing socket is waited out, not spun on", "why": "after a thrown receive failure took the lease, the next receive takes one again rather than ending the run"}
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "        rx = pool_->try_acquire();\n        if (rx.empty()) {", "to": "        (void)0;\n        if (rx.empty()) {", "test": "mdns_test", "filter": "a failing socket is waited out, not spun on", "why": "after a thrown receive failure took the lease, the next receive takes one again rather than ending the run"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/names.hpp", "from": "!(alnum || (c == '-' && n != 0)))", "to": "!(alnum || c == '-'))", "test": "mdns_sd_test", "filter": "a hostname holds letters, digits and hyphens", "why": "a hostname does not begin with a hyphen"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/names.hpp", "from": "!(alnum || (c == '-' && n != 0)))", "to": "(!alnum && c == '-' && n == 0))", "test": "mdns_sd_test", "filter": "a hostname holds letters, digits and hyphens", "why": "a hostname holds no space, dot, underscore or other byte"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/names.hpp", "from": "  return n != 0 && name[n - 1] != '-';", "to": "  return n != 0;", "test": "mdns_sd_test", "filter": "a hostname holds letters, digits and hyphens", "why": "a hostname does not end with a hyphen"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  address_ = {};\n  set_state(state::waiting_address);", "to": "  set_state(state::waiting_address);", "test": "mdns_test", "filter": "run() again with the address unchanged", "why": "a later run probes for an unchanged address and announces it"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  address_ = {};\n  set_state(state::waiting_address);", "to": "  address_ = {};", "test": "mdns_test", "filter": "a run without an address after one that served waits", "why": "a run that has no address says so, whatever the last run's state was"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/responder.hpp", "from": "      self->wake_ = nullptr;", "to": "      (void)0;", "test": "mdns_test", "filter": "after an exception from the socket", "preset": "linux-asan", "why": "address_changed() after a run that an exception ended reaches no wait that is gone"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/responder.hpp", "from": "        self->svc_.running = false;", "to": "        (void)0;", "test": "mdns_test", "filter": "after an exception from the socket", "why": "set_services() is open again after a run that an exception ended"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "      co_await own_frame(send_deferred(std::allocator_arg, frames, now));", "to": "      co_await send_deferred(std::allocator_arg, frames, now);", "test": "mdns_frames", "preset": "linux-clang", "why": "a step's frame comes from the shared block, not from run()'s own frame"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_answer.hpp", "from": "  const bool legacy = near && from.port() != port;", "to": "  const bool legacy = from.port() != port;", "test": "mdns_test", "filter": "an asker on another port that is not on our network", "why": "a query from another port and another network gets no unicast answer (RFC 6762 11)"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_answer.hpp", "from": "  qu = qu && near && multicast_recently(", "to": "  qu = qu && multicast_recently(", "test": "mdns_test", "filter": "a QU question from a source not on our network", "why": "a QU question from another network is answered to the group (RFC 6762 11)"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  const unsigned fams = announced_fams_ & families_of(read_addresses());", "to": "  const unsigned fams = announced_fams_;", "test": "mdns_test", "filter": "with the address gone before the stop", "why": "no goodbye leaves from 0.0.0.0"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  const unsigned fams = announced_fams_ & families_of(read_addresses());", "to": "  const unsigned fams = announced_fams_ & families_of(address_);", "test": "mdns_test", "filter": "with the address gone before the stop", "why": "the goodbye asks for the address again: it may have gone since the last look"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  if (fams == 0)\n    co_return;", "to": "  if (fams > 3)\n    co_return;", "test": "mdns_test", "filter": "an address that goes is no reason for a goodbye", "why": "with no family left nothing is sent"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  if (message_size(list) > pool_->buffer_size())", "to": "  if (message_size(list) > pool_->buffer_size() + 20)", "test": "mdns_test", "filter": "message_size() the buffers just hold", "why": "services whose largest message does not fit a buffer are refused"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  return need + question + 4;", "to": "  return need / 2 + question + 4;", "test": "mdns_test", "filter": "message_size() the buffers just hold", "why": "the size covers the largest answer: one that does not fit is not sent"}
 ]

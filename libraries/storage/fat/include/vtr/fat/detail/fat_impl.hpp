@@ -104,7 +104,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
-  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = false;
+  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_cleared_ = false;
   l_ = {};
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = g.block_count;
@@ -117,8 +117,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     co_return fail_mount(parsed.error());
   l_ = *parsed;
   ro_ = o.read_only || g.read_only;
-  date_ = o.date;
-  time_ = o.time;
+  if (o.date != 0)
+    set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
   next_free_ = 2;
   if (l_.type == fat_type::fat32 && l_.fsinfo_sector != 0) {
@@ -258,7 +258,7 @@ task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mod
     co_return std::unexpected(error::exists);
   }
   file f = to_file(*e);
-  f.writable = m.write;
+  f.writable = m.write && (f.attributes & attr::read_only) == 0;
   if (m.truncate && !f.is_dir() && f.size != 0)
     if (auto r = co_await truncate(f, 0); !r)
       co_return std::unexpected(r.error());
@@ -339,6 +339,8 @@ task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+  if (c.of_file)
+    co_return std::unexpected(error::not_dir);
   scan_state s;
   for (;;) {
     std::uint64_t m = 0;

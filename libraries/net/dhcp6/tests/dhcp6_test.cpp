@@ -100,6 +100,7 @@ struct server_script {
   bool stop_after_bind = false;   // silence once a Request was answered
   bool wrong_client_id = false;   // answer with another client's identifier
   bool advertise_without_address = false;
+  unsigned empty_replies = 0;    // answer the next N Requests with an IA that has no address
   bool renew_without_ia = false; // answer a Renew or Rebind with a Reply that has no IA_NA
   std::optional<io::ipv6_address> advertises, replies; // instead of a good address
   std::uint8_t preference = 0;
@@ -223,7 +224,10 @@ task<void> server(net::stack& st, server_script& sc, io::cancel_token stop) {
         continue;
       }
       start(mt::reply);
-      r->ia(m->iaid, sc.t1, sc.t2, &granted, sc.preferred, sc.valid);
+      r->ia(m->iaid, sc.t1, sc.t2, sc.empty_replies > 0 ? nullptr : &granted, sc.preferred,
+            sc.valid);
+      if (sc.empty_replies > 0)
+        --sc.empty_replies;
       sc.bound = true;
       break;
     case mt::renew:
@@ -318,8 +322,18 @@ struct test_frames {
   }
 };
 
+// The stack's socket, whose receives throw once `*broken` is set.
+struct breaking_socket : net::legacy::udp6_socket {
+  bool* broken;
+  auto receive_from(lease into, io::cancel_token until) {
+    if (*broken)
+      raise<io_failure>(errc::io_failure);
+    return net::legacy::udp6_socket::receive_from(std::move(into), until);
+  }
+};
+
 using client_type =
-    dhcp6::client<net::legacy::udp6_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
+    dhcp6::client<breaking_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
 
 struct lab {
   // `client_stack`, when given, changes the client's stack configuration.
@@ -337,13 +351,28 @@ struct lab {
   io::cancel_source stop, client_stop;
   test_frames frames;
   fixed_buffer_pool<2048, 8> pool;
-  bool client_done = false, servers_done = false;
+  bool client_done = false, client_threw = false, servers_done = false;
+  io::cancel_source* first_run = nullptr; // ends a run() before the one that counts
+  bool first_run_done = false;
+  bool broken = false; // the client's socket (breaking_socket)
   bool release_on_stop = true;
+  dhcp6::client_stats last_stats{};          // when the client's run() had returned
   std::vector<net::v6::address_slot> at_end; // the client's addresses when `until` held
   net::stack& client_stack() { return n.hosts[1]->net; }
 
   task<void> run_client(client_type& c) {
-    co_await c.run(client_stop.token());
+    try {
+      if (first_run) {
+        co_await c.run(first_run->token());
+        CHECK(c.current() == dhcp6::state::idle);
+        CHECK(!c.bound());
+        first_run_done = true;
+      }
+      co_await c.run(client_stop.token());
+    } catch (const io_failure&) {
+      client_threw = true;
+    }
+    last_stats = c.stats();
     client_done = true;
   }
   task<void> run_servers(bool two) {
@@ -362,14 +391,15 @@ struct lab {
     if (two_servers)
       n.add_host(3);
     auto& cs = client_stack();
-    auto sock = net::legacy::udp6_bind(cs, dhcp6::client_port);
-    VTR_ASSERT(sock.has_value());
+    auto opened = net::legacy::udp6_bind(cs, dhcp6::client_port);
+    VTR_ASSERT(opened.has_value());
+    breaking_socket sock{std::move(*opened), &broken};
     net::dhcp6_host_adapter host(cs);
     dhcp6::config cfg{.seed = {0x6468, 0x6336}};
     cfg.release_on_stop = release_on_stop;
     if (client_cfg)
       client_cfg(cfg);
-    client_type c(*sock, n.ex, host, cs.mac(), pool, cfg, frames);
+    client_type c(sock, n.ex, host, cs.mac(), pool, cfg, frames);
     net::report_router_flags(cs, c);
     n.ex.spawn(run_servers(two_servers));
     n.ex.spawn(run_client(c));
@@ -634,6 +664,78 @@ TEST_CASE("dhcp6: an address DAD finds in use is declined and another solicited"
   CHECK(sols[1]->at - decl[0]->at >= seconds(10));
 }
 
+TEST_CASE("dhcp6: an address the host has no place for is released, not declined, and asked "
+          "for again only after the failure wait") {
+  lab t;
+  t.n.run_until([] { return false; }, seconds(2)); // the link-local address is ready
+  std::uint16_t filler = 0xf0;
+  while (t.client_stack().add_ipv6_address(leased(filler), 64)) {
+    ++filler;
+    REQUIRE(filler < 0x120); // a table without an end would hang the test
+  }
+  bool was_bound = false;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        was_bound |= c.current() == dhcp6::state::bound;
+        return t.script.count(dhcp6::message_type::solicit) >= 3;
+      },
+      seconds(60), [](auto&, auto&) {}));
+  CHECK(!was_bound);
+  CHECK_EQ(t.script.count(dhcp6::message_type::decline), 0u); // nobody uses the address
+  const auto released = t.script.of(dhcp6::message_type::release);
+  const auto sols = t.script.of(dhcp6::message_type::solicit);
+  REQUIRE(released.size() == 2u);
+  CHECK(released[0]->address == leased(0x50));
+  CHECK(!released[0]->server_id.empty());
+  CHECK(sols[1]->at - released[0]->at >= seconds(10));
+  CHECK(sols[2]->at - released[1]->at >= seconds(10));
+  CHECK_EQ(t.last_stats.address_refused, 2u);
+  CHECK_EQ(t.last_stats.releases, 2u);
+  CHECK_EQ(t.last_stats.declines, 0u);
+}
+
+TEST_CASE("dhcp6: a link's return while DAD checks the address does not skip the check") {
+  lab t;
+  REQUIRE(t.n.hosts[0]->net.add_ipv6_address(leased(0x50), 64)); // in use
+  bool returned = false, bound_to_duplicate = false;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        if (!returned && c.current() == dhcp6::state::checking) {
+          returned = true;
+          c.link_changed(true);
+        }
+        const bool bound = c.current() == dhcp6::state::bound;
+        bound_to_duplicate |= bound && c.current_lease().address == leased(0x50);
+        return bound && c.current_lease().address == leased(0x51);
+      },
+      seconds(60), [](auto&, auto&) {}));
+  CHECK_EQ(t.script.count(dhcp6::message_type::confirm), 1u);
+  CHECK(!bound_to_duplicate);
+  const auto declined = t.script.of(dhcp6::message_type::decline);
+  REQUIRE(declined.size() == 1u);
+  CHECK(declined[0]->address == leased(0x50));
+}
+
+TEST_CASE("dhcp6: a link's return during the Request solicits anew") {
+  lab t;
+  t.script.ignore_requests = 1;
+  bool returned = false;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        if (!returned && t.script.count(dhcp6::message_type::request) == 1) {
+          returned = true;
+          c.link_changed(true);
+        }
+        return c.current() == dhcp6::state::bound;
+      },
+      seconds(60), [](auto&, auto&) {}));
+  CHECK_EQ(t.script.count(dhcp6::message_type::solicit), 2u);
+  CHECK_EQ(t.script.count(dhcp6::message_type::request), 2u);
+}
+
 // --- renewal, rebinding and expiry -------------------------------------------------------------
 
 TEST_CASE("dhcp6: an unanswered Renew backs off from 10 s until T2, then a Rebind renews") {
@@ -744,6 +846,7 @@ TEST_CASE("dhcp6: an Advertise of an address no host may have is ignored; anothe
         seconds(30), [](auto&, auto&) {}, true));
     CHECK(slot(t, leased(0x60)) != nullptr);
     CHECK_EQ(t.script2.count(dhcp6::message_type::solicit), 1u);
+    CHECK_EQ(t.last_stats.no_addresses, 1u);
   }
 }
 
@@ -798,6 +901,85 @@ TEST_CASE("dhcp6: NoBinding to a Renew sends a Request, which restores the bindi
   CHECK(reqs[1]->address == leased(0x50));
   CHECK(reqs[1]->at > t.script.of(dhcp6::message_type::renew)[0]->at);
   CHECK_EQ(t.script.count(dhcp6::message_type::solicit), 1u);
+  CHECK(preferred(t, leased(0x50)));
+}
+
+namespace {
+// A server that has lost the binding (NoBinding) and then grants another address, .60,
+// which it uses itself when `in_use`. Runs until the client is bound to `wanted`; `seen` is
+// told at every step after the NoBinding.
+template <class Seen>
+bool rebinds_elsewhere(lab& t, bool in_use, const io::ipv6_address& wanted, Seen seen) {
+  t.script.no_binding_renews = 1;
+  if (in_use)
+    VTR_ASSERT(t.n.hosts[0]->net.add_ipv6_address(leased(0x60), 64));
+  return t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        if (t.script.count(dhcp6::message_type::decline) > 0)
+          t.script.replies.reset();
+        else if (t.script.count(dhcp6::message_type::renew) > 0)
+          t.script.replies = leased(0x60);
+        if (c.stats().no_binding > 0)
+          seen(c);
+        return c.current() == dhcp6::state::bound && c.current_lease().address == wanted;
+      },
+      seconds(200), [](auto&, auto&) {});
+}
+} // namespace
+
+TEST_CASE("dhcp6: another address after NoBinding replaces the old one, and DAD checks it") {
+  lab t;
+  bool checked = false, both = false;
+  REQUIRE(rebinds_elsewhere(t, false, leased(0x60), [&](client_type& c) {
+    const bool has_old = t.client_stack().find_ipv6_address(leased(0x50)) != nullptr;
+    const bool has_new = t.client_stack().find_ipv6_address(leased(0x60)) != nullptr;
+    both |= has_old && has_new;
+    checked |= has_new && c.current() == dhcp6::state::checking;
+  }));
+  CHECK(checked);
+  CHECK(!both);
+  CHECK(slot(t, leased(0x50)) == nullptr);
+  CHECK(preferred(t, leased(0x60)));
+  CHECK_EQ(t.last_stats.withdrawn, 1u);
+}
+
+TEST_CASE("dhcp6: another address after NoBinding that DAD finds in use is declined") {
+  lab t;
+  bool bound_to_duplicate = false;
+  REQUIRE(rebinds_elsewhere(t, true, leased(0x51), [&](client_type& c) {
+    bound_to_duplicate |=
+        c.current() == dhcp6::state::bound && c.current_lease().address == leased(0x60);
+  }));
+  CHECK(!bound_to_duplicate);
+  const auto declined = t.script.of(dhcp6::message_type::decline);
+  REQUIRE(declined.size() == 1u);
+  CHECK(declined[0]->address == leased(0x60));
+  CHECK(slot(t, leased(0x60)) == nullptr);
+}
+
+TEST_CASE("dhcp6: a server that answers NoBinding and then grants nothing is asked at the "
+          "failure wait's pace, and the address is used until its lifetime ends") {
+  lab t; // T1 at 30 s, T2 at 48 s
+  t.script.no_binding_renews = 1000;
+  bool kept = true;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        if (c.current() == dhcp6::state::bound)
+          t.script.empty_replies = 1000;
+        if (c.stats().no_binding > 0)
+          kept = kept && c.bound() && c.current_lease().address == leased(0x50);
+        return t.script.count(dhcp6::message_type::rebind) >= 1;
+      },
+      seconds(100), [](auto&, auto&) {}));
+  CHECK(kept);
+  const auto renews = t.script.of(dhcp6::message_type::renew);
+  REQUIRE(renews.size() >= 2u);
+  CHECK(renews.size() <= 3u);
+  for (std::size_t i = 1; i < renews.size(); ++i)
+    CHECK(renews[i]->at - renews[i - 1]->at >= seconds(10));
+  CHECK_EQ(t.last_stats.no_addresses, renews.size());
   CHECK(preferred(t, leased(0x50)));
 }
 
@@ -889,21 +1071,72 @@ TEST_CASE("dhcp6: on link return a bound client confirms; NotOnLink removes the 
   }
 }
 
-TEST_CASE("dhcp6: on link return an information-only client asks again at once") {
-  lab t;
-  bool reported = false;
-  REQUIRE(t.scenario(
-      false, true,
-      [&](client_type& c, net::dhcp6_host_adapter&) {
-        if (c.stats().replies >= 1 && !reported) {
-          reported = true;
-          c.link_changed(true);
-        }
-        return t.script.count(dhcp6::message_type::information_request) >= 2;
-      },
-      seconds(60), [](auto&, auto&) {}));
-  const auto irs = t.script.of(dhcp6::message_type::information_request);
-  CHECK(irs[1]->at - irs[0]->at < seconds(2)); // not the 86400 s refresh
+TEST_CASE("dhcp6: a client told to start over drops its address and solicits, whatever it did") {
+  for (const auto at : {dhcp6::state::requesting, dhcp6::state::checking, dhcp6::state::bound}) {
+    lab t;
+    bool told = false;
+    REQUIRE(t.scenario(
+        true, false,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (c.current() == at && !told) {
+            told = true;
+            ++t.script.next_host; // another network's server
+            c.start_over();
+            return false;
+          }
+          return told && c.current() == dhcp6::state::bound;
+        },
+        seconds(30),
+        [&](auto&, auto&) { CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u); }));
+    CHECK(slot(t, leased(0x50)) == nullptr);
+    CHECK(preferred(t, leased(0x51)));
+    CHECK_EQ(t.script.count(dhcp6::message_type::solicit), 2u);
+    CHECK_EQ(t.script.count(dhcp6::message_type::confirm), 0u);
+  }
+}
+
+TEST_CASE("dhcp6: an answer that has come already does not bring back a dropped address") {
+  for (const auto question : {dhcp6::message_type::request, dhcp6::message_type::renew}) {
+    bool taken = false;
+    for (unsigned step = 0; !taken; ++step) { // each one from the question to its Reply's end
+      lab t;
+      unsigned steps = 0;
+      instant told{};
+      REQUIRE(t.scenario(
+          true, false,
+          [&](client_type& c, net::dhcp6_host_adapter&) {
+            if (t.script.count(question) > 0 && steps++ == step) {
+              taken = c.stats().replies > (question == dhcp6::message_type::renew ? 1 : 0);
+              told = t.n.w.now();
+              c.start_over();
+            }
+            return steps > step && t.n.w.now() >= told + milliseconds(10);
+          },
+          seconds(100), [](auto&, auto&) {}));
+      CHECK(slot(t, leased(0x50)) == nullptr);
+      CHECK_EQ(t.script.count(question), 1u);
+    }
+  }
+}
+
+TEST_CASE("dhcp6: on link return, or told to start over, an information-only client asks again "
+          "at once") {
+  for (const bool link : {true, false}) {
+    lab t;
+    bool reported = false;
+    REQUIRE(t.scenario(
+        false, true,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (c.stats().replies >= 1 && !reported) {
+            reported = true;
+            link ? c.link_changed(true) : c.start_over();
+          }
+          return t.script.count(dhcp6::message_type::information_request) >= 2;
+        },
+        seconds(60), [](auto&, auto&) {}));
+    const auto irs = t.script.of(dhcp6::message_type::information_request);
+    CHECK(irs[1]->at - irs[0]->at < seconds(2)); // not the 86400 s refresh
+  }
 }
 
 TEST_CASE("dhcp6: stopping sends a Release and removes the address") {
@@ -927,6 +1160,38 @@ TEST_CASE("dhcp6: stopping sends a Release and removes the address") {
       seconds(30), [](auto&, auto&) {}));
   CHECK_EQ(u.script.count(dhcp6::message_type::release), 0u);
   CHECK(u.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
+}
+
+TEST_CASE("dhcp6: a Release that could not be sent is not counted as one") {
+  lab t;
+  std::vector<lease> held;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) { return c.current() == dhcp6::state::bound; },
+      seconds(30),
+      [&](auto&, auto&) {
+        for (auto next = t.pool.try_acquire(); !next.empty(); next = t.pool.try_acquire())
+          held.push_back(std::move(next));
+      }));
+  CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u);
+  CHECK_EQ(t.last_stats.releases, 0u);
+  CHECK_EQ(t.last_stats.send_no_buffer, 1u);
+  CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
+}
+
+TEST_CASE("dhcp6: an exception that ends the client removes its address first") {
+  lab t;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        t.broken = c.bound(); // the Renew's receive throws
+        return t.client_done;
+      },
+      seconds(100), [](auto&, auto&) {}));
+  CHECK(t.client_threw);
+  CHECK_EQ(t.last_stats.renews, 1u);
+  CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
+  CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u);
 }
 
 TEST_CASE("dhcp6: a Request unanswered REQ_MAX_RC times is given up; after the failure wait "
@@ -966,6 +1231,7 @@ TEST_CASE("dhcp6: with the buffer pool empty, each attempt is waited out, not sp
   // Retransmissions at 1, 2, 4, 8 s... in the 28 s without buffers: a handful, not a spin.
   CHECK(no_buffer >= 3u);
   CHECK(no_buffer <= 6u);
+  CHECK_EQ(t.last_stats.send_no_buffer, no_buffer); // each found the pool empty twice
   CHECK(t.script.of(dhcp6::message_type::solicit)[0]->at >= instant{} + seconds(30));
 }
 
@@ -1080,121 +1346,49 @@ TEST_CASE("dhcp6: a socket whose every operation fails is retried on the backoff
   (void)t.n.run_until([&] { return t.n.ex.now() >= instant{seconds(60).ns}; });
   CHECK(sock.sends >= 2u);
   CHECK(sock.sends + sock.receives <= 40u); // SOLICIT's backoff from 1 s: a handful a minute
+  CHECK_EQ(c.stats().send_errors, sock.sends);
   stop.request_cancel();
   (void)t.n.run_until([&] { return t.n.ex.stats().live_tasks == 0; }, seconds(5));
 }
 
-// --- the codec ---------------------------------------------------------------------------------
-namespace {
-std::vector<std::byte> server_message(std::uint8_t type, std::initializer_list<std::uint8_t> opts) {
-  std::vector<std::byte> v{std::byte{type}, std::byte{1}, std::byte{2}, std::byte{3}};
-  for (auto b : opts)
-    v.push_back(std::byte{b});
-  return v;
-}
-} // namespace
-
-TEST_CASE("dhcp6: parse refuses short, cut-short, relay and client messages") {
-  const auto empty = server_message(7, {});
-  CHECK(!dhcp6::parse(std::span(empty).first(3), 1));
-  CHECK(dhcp6::parse(empty, 1).has_value());
-  CHECK(!dhcp6::parse(server_message(7, {0, 23, 0, 16, 1, 2}), 1)); // option past the end
-  CHECK(!dhcp6::parse(server_message(7, {0, 23, 0}), 1));           // header cut short
-  CHECK(!dhcp6::parse(server_message(13, {}), 1));                  // Relay-reply
-  CHECK(!dhcp6::parse(server_message(1, {}), 1));                   // Solicit
-  CHECK(!dhcp6::parse(server_message(3, {}), 1));                   // Request
-  auto m = dhcp6::parse(server_message(2, {}), 1);
-  REQUIRE(m.has_value());
-  CHECK_EQ(m->xid, 0x010203u);
+TEST_CASE("dhcp6: a pool of buffers too short for a message sends nothing, and says so") {
+  lab t;
+  fixed_buffer_pool<dhcp6::max_request_size - 1, 8> small;
+  broken6_socket sock;
+  managed_host host;
+  dhcp6::client<broken6_socket, exec::executor, managed_host> c(
+      sock, t.n.ex, host, t.client_stack().mac(), small, {.seed = {0x6468, 0x6336}});
+  io::cancel_source stop;
+  t.n.ex.spawn(c.run(stop.token()));
+  (void)t.n.run_until([&] { return t.n.ex.now() >= instant{seconds(60).ns}; });
+  CHECK_EQ(sock.sends, 0u);
+  CHECK(c.stats().send_short_buffer >= 3u);
+  CHECK(c.stats().send_short_buffer <= 10u);
+  stop.request_cancel();
+  (void)t.n.run_until([&] { return t.n.ex.stats().live_tasks == 0; }, seconds(5));
 }
 
-TEST_CASE("dhcp6: an IA_NA with T1 above T2 is discarded; an address with preferred above valid "
-          "is discarded; one with valid 0 is a withdrawal") {
-  // IA_NA 1, T1 20, T2 10, one address.
-  auto bad_times =
-      dhcp6::parse(server_message(7, {0,  3, 0, 40, 0,  0,    0, 1, 0, 0,  0, 20, 0, 0, 0,
-                                      10, 0, 5, 0,  24, 0x20, 1, 0, 0, 0,  0, 0,  0, 0, 0,
-                                      0,  0, 0, 0,  0,  1,    0, 0, 0, 10, 0, 0,  0, 20}),
-                   1);
-  REQUIRE(bad_times.has_value());
-  CHECK(!bad_times->has_ia);
-  CHECK(!bad_times->has_address);
-  // T2 0 with T1 nonzero is allowed (the client chooses T2).
-  auto t2_zero = dhcp6::parse(
-      server_message(7, {0, 3, 0, 40, 0, 0, 0, 1, 0, 0, 0, 20, 0, 0, 0, 0, 0, 5,  0, 24, 0x20, 1,
-                         0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0,  0, 1, 0, 0, 0, 10, 0, 0,  0,    20}),
-      1);
-  REQUIRE(t2_zero.has_value());
-  CHECK(t2_zero->has_address);
-  // Preferred 30 above valid 20.
-  auto bad_life = dhcp6::parse(
-      server_message(7, {0, 3, 0, 40, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5,  0, 24, 0x20, 1,
-                         0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 30, 0, 0,  0,    20}),
-      1);
-  REQUIRE(bad_life.has_value());
-  CHECK(bad_life->has_ia);
-  CHECK(!bad_life->has_address);
-  CHECK(!bad_life->address_withdrawn);
-  // Valid 0.
-  auto gone = dhcp6::parse(
-      server_message(7, {0, 3, 0, 40, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 24, 0x20, 1,
-                         0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0,  0,    0}),
-      1);
-  REQUIRE(gone.has_value());
-  CHECK(!gone->has_address);
-  CHECK(gone->address_withdrawn);
-  // Another IAID: not ours.
-  auto other = dhcp6::parse(
-      server_message(7, {0, 3, 0, 40, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5,  0, 24, 0x20, 1,
-                         0, 0, 0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 10, 0, 0,  0,    20}),
-      1);
-  REQUIRE(other.has_value());
-  CHECK(!other->has_ia);
-}
-
-TEST_CASE("dhcp6: an address with a failure status is not taken; an IA's status is kept") {
-  // IA_NA 1 holding an address with status NoAddrsAvail inside it, then the IA's own
-  // status NotOnLink.
-  auto m = dhcp6::parse(
-      server_message(7, {0, 3,  0, 52, 0,    0, 0, 1,  0, 0,  0, 0, 0, 0, 0, 0,             //
-                         0, 5,  0, 30, 0x20, 1, 0, 0,  0, 0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 1, //
-                         0, 0,  0, 10, 0,    0, 0, 20, 0, 13, 0, 2, 0, 2,                   //
-                         0, 13, 0, 2,  0,    4}),
-      1);
-  REQUIRE(m.has_value());
-  CHECK(m->has_ia);
-  CHECK(!m->has_address);
-  REQUIRE(m->ia_status.has_value());
-  CHECK(*m->ia_status == dhcp6::status::not_on_link);
-}
-
-TEST_CASE("dhcp6: SOL_MAX_RT and INF_MAX_RT outside 60 to 86400 are ignored; DNS servers are "
-          "read up to the limit") {
-  auto m = dhcp6::parse(server_message(7, {0, 82, 0, 4, 0, 0, 0, 59,        // SOL_MAX_RT 59
-                                           0, 83, 0, 4, 0, 1, 0x51, 0x81}), // INF_MAX_RT 86401
-                        1);
-  REQUIRE(m.has_value());
-  CHECK(!m->sol_max_rt);
-  CHECK(!m->inf_max_rt);
-  auto n =
-      dhcp6::parse(server_message(7, {0, 82, 0, 4, 0, 0, 0, 60, 0, 83, 0, 4, 0, 1, 0x51, 0x80}), 1);
-  REQUIRE(n.has_value());
-  CHECK_EQ(n->sol_max_rt.value_or(0), 60u);
-  CHECK_EQ(n->inf_max_rt.value_or(0), 86400u);
-  std::vector<std::uint8_t> dns{0, 23, 0, 64};
-  for (int i = 0; i < 64; ++i)
-    dns.push_back(static_cast<std::uint8_t>(i / 16 + 1));
-  std::vector<std::byte> msg = server_message(7, {});
-  for (auto b : dns)
-    msg.push_back(std::byte{b});
-  auto d = dhcp6::parse(msg, 1);
-  REQUIRE(d.has_value());
-  CHECK_EQ(d->dns_count, dhcp6::max_dns_servers);
-  CHECK_EQ(int{d->dns[2].bytes[0]}, 3);
-  // A length not a multiple of 16 is ignored.
-  auto e = dhcp6::parse(server_message(7, {0, 23, 0, 3, 1, 2, 3}), 1);
-  REQUIRE(e.has_value());
-  CHECK_EQ(e->dns_count, 0u);
+TEST_CASE("dhcp6: a client that runs again after a stop starts as the first time") {
+  for (int quarters = 0; quarters < 60; ++quarters) { // stopped at each of these seconds / 4
+    lab t;
+    io::cancel_source first;
+    t.first_run = &first;
+    t.script.ignore_requests = 1; // so that some of the stops come during the Request
+    std::size_t asked = 0;        // Solicits of the first run
+    const instant stop_at = t.n.w.now() + milliseconds(250) * quarters;
+    REQUIRE(t.scenario(
+        true, false,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (!first.requested() && t.n.w.now() >= stop_at) {
+            asked = t.script.count(dhcp6::message_type::solicit);
+            first.request_cancel();
+          }
+          return t.first_run_done && c.current() == dhcp6::state::bound;
+        },
+        seconds(quarters / 4 + 30), [](auto&, auto&) {}));
+    CHECK(preferred(t, leased(0x50)));
+    CHECK(t.script.count(dhcp6::message_type::solicit) > asked);
+  }
 }
 
 TEST_CASE("dhcp6: the client's coroutine frames all come from its Frames allocator") {
@@ -1208,9 +1402,8 @@ TEST_CASE("dhcp6: the client's coroutine frames all come from its Frames allocat
                c.current() == dhcp6::state::bound;
       },
       seconds(200), [](auto&, auto&) {}));
-  // Under an optimizing Clang the client's run is awaited at once, so it and every state
-  // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
-  // is allocated at all.
-  CHECK(frames.allocations > 0 || vtr::testing::elides_awaited_frames);
+  // The states' frames at least: an optimizing Clang puts run's in the test's coroutine,
+  // which awaits it at once, but run holds its states' in one block.
+  CHECK(frames.allocations > 0);
   CHECK_EQ(frames.in_use(), 0u);
 }

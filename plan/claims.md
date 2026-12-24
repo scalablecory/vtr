@@ -47,19 +47,19 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-- **PC lead, 12l batch 1** (2026-12-23): only the measured table in `pools`' guide, and
-  corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dhcp-frames`** (2026-12-24, after batch 5's guides of both): the headers, source
-  and tests of `libraries/net/dhcp` and `dhcp6`: `run`'s coroutine frame under Clang, 30 KB
-  in `dhcp6`. Their API does not change.
-- **PC lead, `gate-windows`** (2026-12-24): `tools/gate.py`'s release step and
-  `tools/usage/usage_refresh.py`, which read only the linux-gcc build.
-- **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
-  a second `run()`, which host names are valid, and its coroutine frames.
-- **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
-  headers, source and tests: what a torn directory sector does to synced data.
+- **PC lead, `parse-lookahead`** (2026-12-24): headers, source and tests of
+  `libraries/core/parse`: a parser that looks ahead over a cut panics. Its users only read.
+- **PC lead, `linalg-defects`** (2026-12-24): `libraries/core/linalg`'s headers and
+  tests: `nnls`' false "not converged", and a NaN that passes.
+- **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
+  `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
+  of stops as a testing header.
+- **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
+  `libraries/storage/sd`: their headers, source and tests.
+- **PC lead, `fat-create`** (2026-12-24): headers, source and tests of `libraries/storage/fat`
+  and `exfat`: a new file's first cluster torn into another file's, and the same in exFAT.
 - **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,

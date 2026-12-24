@@ -63,12 +63,19 @@ the one that a real caller has over the one that shows a feature.
   default; a callback that comes again with the same content; a run of days, a start that
   comes late, a stop at every wait. List what you ran.
 - What ends the demo (a time limit, a cancel) stays in `main`, never in a function that
-  people will copy.
+  people will copy. Run a handler, callback or loop on each way that its program can end.
+- A call that erases or overwrites stands behind a person's decision, never behind an error:
+  `fat`'s log once formatted any card that it could not mount. Run it on a medium that
+  another system wrote, on a full one, and with a read that fails once.
+- For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
+  read is not a missing file, and a pause meant for one failure may serve all.
 - Code or a table that names a cause ("no server answers") is checked the other way too:
   for each reading, list every path in the source that gives it. An answer that two causes
   share names both.
 - Write one program that uses the component beside another one, as a real program does. An
   example's peer greets, stays silent, hangs up and resets, each once.
+- An example that must call something "so that it works" before each run names a defect: file
+  it before the guide goes to a reader. A claim from a sweep says which party was watched.
 - A cost section measures the call that the guide recommends, not the cheapest one.
 
 ## 3. Grade it

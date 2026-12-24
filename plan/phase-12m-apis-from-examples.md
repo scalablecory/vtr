@@ -524,18 +524,9 @@ Each batch of 12l appends its components' items under its own heading below.
         program needs it.
       - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
         breaks 4: wanted `dhcp::describe(client.last_trouble())`.
-      - `return "a server offers an address, but does not confirm it";` breaks 2: wanted
-        `client.stats().unusable_acks`; an ACK that `take_lease` refuses is not counted.
-      - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
-        client drops what `send` returns.
       - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
         breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
         destructor clears the hook. The same for dhcp6's `report_router_flags`.
-      - `unbind(); // the client ended by an exception` breaks 2: wanted that `run` calls
-        `unbind` before an exception leaves it. The same for dhcp6.
-      - `client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine`
-        breaks 3: wanted `client.start_over()`, for a machine that is carried to a network
-        whose server is silent to it. dhcp6 has neither.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
         wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
         the client converts to decision 0096 (phase 13j, E9).
@@ -550,27 +541,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
-      address may be used, and why there is none, in the frames that one thing at a time
-      needs. Target example: examples/dhcp6_target.cpp (new): one coffee machine for both
-      families, with its test, in fifty lines, no server or router written.
+      address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
+      (new): one coffee machine for both families, with its test, in fifty lines, no server
+      or router written.
       - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
         breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
         because `bind` misleads: it comes before duplicate address detection has ended.
       - `class trouble_log {` breaks 4: wanted `dhcp6::describe(client.last_trouble())`. No
         counter tells when a question was sent, and the pauses grow to an hour.
-      - `return "a neighbor has the address, or our stack has no room for it";` breaks 2:
-        wanted a count of its own for a full address table, and no Decline sent for it.
-      - `class carried_client {` breaks 4: wanted `client.start_over()`, as for dhcp.
-      - `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2:
-        wanted the states' frames in one place under Clang too (the item in phase 12h).
-      - `return "a server answers, but has no address for us";` breaks 2: wanted
-        `client.stats().no_addresses`.
-      - `news = "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
-        client drops what `send` returns, an empty pool and a short buffer included.
       - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
         breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
-      - `dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception` breaks 2:
-        wanted that `run` calls `unbind` before an exception leaves it.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
@@ -580,10 +560,113 @@ Each batch of 12l appends its components' items under its own heading below.
         Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
         `vtr/dhcp6/dhcp6.hpp config`.
+- [ ] `mdns` ([guide](../libraries/net/mdns/USAGE.md)): a name in one line, and a way to
+      find others. Target example: examples/mdns_target.cpp (new): a coffee machine that
+      gives itself a name, finds the grinder and lists the printers, with its test, in
+      forty lines, no class for the name or the search written.
+      - `class finder {` breaks 4: wanted `mdns::browser`, which also tells when a service
+        comes and goes. First, because half of what people want from such names is to find
+        others, and the example's class asks once and forgets.
+      - `class name_tag {` breaks 1: wanted
+        `mdns::responder names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);`,
+        which binds the one possible port and joins the one possible group.
+      - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
+        breaks 4: wanted `mdns::describe(names.last_trouble())`.
+      - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
+        text; false stands for five mistakes, and a long name shows only in a `run` that
+        returns.
+      - "The configured name again after a rename" breaks 3: wanted
+        `config::reclaim_after`.
+      - Holds 5: no example reaches inside the library.
+      - Held by the release check: `vtr/mdns/responder.hpp config`.
+- [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
+      or one's own, in one object. Target example: examples/linklocal_target.cpp (new):
+      today's hour with a router that comes and goes, in twenty lines, no class written.
+      - `class any_address {` breaks 4: wanted
+        `net::any_address address(machine, card, loop, secret);`, with `address.wait()`.
+        First: `platforms/web-host` has the same thing for its own use
+        (`native_link_local.hpp`, `link_local_dhcp_host`), and the guide wrote it again.
+      - `[[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }`
+        breaks 2: wanted that the client finds out itself that the stack has a link-local
+        address; without the function a server may answer to an address the machine does
+        not have.
+      - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);`
+        breaks 2: wanted that `net::link_local_host_adapter` does it, or that the agent
+        tells of its absence.
+      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted
+        `vtr::net::address_loss_report lost(machine, own_address);`, the type that `dhcp`
+        wants.
+      - Holds 1: the agent alone is an object, a hook and one `run`.
+      - Holds 3: the host, clock, secret and waiting times are the program's to choose.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
 
 ### Batch 6, security
 
 ### Batch 7, storage
+
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
+      or replace a file safely, in one line each, on a volume that needs nothing but its
+      card.
+      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
+      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+      - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
+        breaks 1: wanted `co_await log.append(line);`.
+      - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
+        breaks 1: wanted `fat::volume volume(card);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(fat::first_of(card))`.
+      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
+        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
+        whose `format` was cut short, or another file system.
+      - `volume_type again; // the old one still belongs to the card that went` breaks 2:
+        wanted `volume.abandon();`.
+      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
+        wanted `co_await volume.mount(card, {.repair = true})`.
+      - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
+      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
+        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
+      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
+        and a scan's names are copied from frame to frame, and an optimizing Clang adds the
+        frames of all calls in one.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
+- [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
+      asks for it (`repair_options`); the plain `repair()` does not. The programs and
+      numbers are in `research/fat-torn-sector/` and `libraries/storage/fat/tests/README.md`.
+      - [x] A log whose size was torn (`lost`): `repair_report::tails` and `tail_bytes` count
+            the files whose chain was longer than their size, a `repair_note` names each,
+            and `keep_tails` keeps the bytes. An append that was never synced leaves the
+            same trace, and nothing on the volume tells the two apart.
+      - [x] A new file in a deleted one's slot (`blocked`): the slot's old claim is cleared
+            in a write and flush of its own, only when it has one, whoever deleted the file.
+      - [x] A first cluster that is itself mixed (`mixed`): `shared_clusters::copy` settles
+            every case of the sweep with all older files intact.
+      - [x] A cut during `format` leaves nothing that mounts and is not clean.
+      - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to ask
+            for.
+      - [ ] `mixed` still happens: 70 and 142 of 5000 cuts at the worst write. The plain
+            `repair()` refused 26 of the 70, and of two equal claims it empties the entry
+            found second, which can be the older, synced file. Suggestion: write a new
+            file's first cluster in a sync of its own while the size is still 0, so that a
+            mixed cluster is never a sound claim; it costs each new file a write and a flush.
+      - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
+            at all: the synced bytes past it are hidden and no report counts them.
+      - [ ] A repair that copies counts only the clusters that are free before it: on a
+            nearly full volume it fails with `no_space` though lost clusters would do.
+- [ ] `sd`'s card never reports the lock switch: `geometry()`
+      (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
+      false, so a locked card is written until the card itself refuses. Wanted: the host
+      controller says how the switch stands, and the geometry with it.
 
 ### Batch 8, time
 

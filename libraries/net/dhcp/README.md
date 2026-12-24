@@ -22,8 +22,8 @@ and gives it back. It is not a server, a relay or a DHCPv6 client (`dhcp6` is th
 API, all in `vtr/dhcp/dhcp.hpp`:
 
 - `dhcp::client<Socket, Timers, Host, Store, Frames>`: `run`, `current`, `lease`, `stats`,
-  `link_changed`, `address_lost`, `set_mac`; `config`, `lease_info`, `client_stats`,
-  `state`.
+  `link_changed`, `address_lost`, `start_over`, `set_mac`; `config`, `lease_info`,
+  `client_stats`, `state`.
 - The concepts it asks for: `dhcp_host` (`net::dhcp_host_adapter` is the native stack's),
   `broadcast_host`, `lease_store` (`stored_lease`, `no_lease_store`).
 - The codec: `dhcp::parse`, `dhcp::build`, `message`, `request_fields`,
@@ -84,15 +84,23 @@ canceled; the client must live until it has.
   discovery starts at once. It neither asks with INIT-REBOOT, which a server without a
   record of the client leaves unanswered (RFC 2131 4.3.2), nor wishes for the old address,
   which stays allocated to the old identity (4.3.1).
+- `start_over()`, for a machine that was carried to another network: the address goes,
+  stored copy included, and discovery starts at once, without a wish for the old address.
+  Nothing is released, for the old server may be out of reach.
 - When `run` stops holding a lease, it sends DHCPRELEASE and clears the store (unless
   `release_on_stop` is false), keeps the address for `release_linger` (100 ms) so the
-  unicast can resolve, then unbinds.
+  unicast can resolve, then unbinds. A stop during the probes lets them end first, which
+  takes up to 7 s: a release is a unicast from the address (RFC 2131 4.4.4), and an
+  unchecked address may not be used (RFC 5227 2.1). With `release_on_stop` false it ends
+  at once. A `run` after that starts as the first did.
 
 ### Keeping it over a restart
 A `Store` (`load`, `save`, `clear`) makes the client start with INIT-REBOOT for the stored
 address. It uses the address once the server has confirmed it and the probes are done.
-After `request_attempts` requests without an answer (60 s) it starts from INIT. `save` is
-called at each renewal too. The default `no_lease_store` compiles the path out.
+After `request_attempts` requests without an answer (60 s) it starts from INIT, and asks
+for that address in its DISCOVER (RFC 2131 4.4.1). The stored copy stays until a server
+refuses the address or another is bound. `save` is called at each renewal too. The default
+`no_lease_store` compiles the path out.
 
 ### Options
 Every option is read as the concatenation of its instances, across the options field,
@@ -116,16 +124,16 @@ sized for the old MTU, which the link's router reports to it (RFC 1191).
 ### Errors
 No failure of the network or of a server ends `run`: it goes on trying, and
 `client_stats` counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`),
-a pool of buffers that are too short (`send_short_buffer`) and a failed receive
-(`receive_errors`) each wait out the attempt's time, so none becomes a loop. Two things
-are not counted: a send that the socket refused, and an ACK that was ignored. `ignored`
-also counts what a server broadcasts to other clients while this one waits for an answer.
-`releases` counts the attempt: also a release that found no buffer or was not sent.
-`parse` returns nullopt for what is no DHCP message, and `build` 0 for a buffer that is
-too short: values, because a peer chooses how often they come.
+a pool of buffers that are too short (`send_short_buffer`), a send that the socket refused
+(`send_errors`) and a failed receive (`receive_errors`) each wait out the attempt's time,
+so none becomes a loop. `unusable_acks` counts the ACKs that gave no lease. `ignored` also
+counts what a server broadcasts to other clients while this one waits for an answer.
+`releases` counts those that were sent. `parse` returns nullopt for what is no DHCP
+message, and `build` 0 for a buffer that is too short: values, because a peer chooses how
+often they come.
 
-A refused coroutine frame leaves `run` as `out_of_space` (`no_space`). An address that was
-bound then stays configured: call the host's `unbind`.
+A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the host's
+`unbind` if an address was bound. No release is sent then. `run` can be called again.
 
 ## Limits and frames
 - One lease, one gateway (option 121's default route, else the first router offered,
@@ -137,12 +145,12 @@ bound then stays configured: call the host's `unbind`.
   `max_request_size` (344) octets: `build` writes nothing into a shorter one. The client
   tells servers that it takes messages of 1500 octets.
 - Frames: from the client's `Frames` allocator (a template parameter, the default pool by
-  default; the object a constructor argument), every frame of the client. At most 5 are
-  live at once with GCC 14. Clang 20 -O2 elides every frame the client awaits at once into
-  its caller's (coro's `VTR_CORO_AWAIT_ELIDABLE`): `run` awaited at once takes none from
-  the allocator, all of it in the awaiting frame. `dhcp_test` "the client's coroutine
-  frames all come from its Frames allocator" checks the bound of 5, and
-  `examples/dhcp_cost.cpp` counts the bytes.
+  default; the object a constructor argument), every frame of the client. `run` has a
+  small one, and the states share one block of the largest state's size (decision 0040),
+  with both compilers: 1.6 KB in all with Clang 20 -O2, 2.2 KB in GCC 14's debug build,
+  counted by `examples/dhcp_cost.cpp`. The test `dhcp_frames` holds each to
+  `tests/frames.json`. Clang puts a frame that is awaited at once into its caller's
+  (coro's `VTR_CORO_AWAIT_ELIDABLE`), so `run` awaits each state by name.
 
 ## Known hazards
 - **No lease storage by default.** `load()` of the default store returns nothing, so a
@@ -153,13 +161,11 @@ bound then stays configured: call the host's `unbind`.
   `set_address_lost_hook(nullptr, nullptr)` before the client goes.
 - **A stored address costs a minute in another network.** A server that does not know the
   client says nothing to its request (RFC 2131 4.3.2), and the client waits 60 s for it.
-- **A stored address is erased after a minute of silence.** The store is cleared when no
-  server answers INIT-REBOOT within 60 s, so a power cut that keeps the server away for
-  longer loses the address too.
 - **Silence keeps an address in the wrong network.** A link return without an answer keeps
-  the running lease (RFC 2131 3.2), also where the network is another one. `set_mac` with
-  the same MAC drops it and starts over.
-- **A stop during the probes releases nothing.** The server keeps the lease to its end.
+  the running lease (RFC 2131 3.2), also where the network is another one. A machine that
+  moves calls `start_over()`.
+- **A stopped `run` may take seconds to end.** Up to 7 s, when the stop comes during the
+  probes and a release is due. The client must live until then.
 - **Whoever answers is believed.** DHCP has no authentication: any host on the link can
   give this one an address, a router and a name server.
 
@@ -174,13 +180,14 @@ hostname is sent when an address is asked for or confirmed, and not in a renewal
 `dhcp_test` runs the client against scripted servers on a simulated segment, in four
 files: `tests/dhcp_test.cpp` (53 cases: the codec, binding and renewal, silence, NAK,
 conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frames),
-`tests/dhcp_refusal_test.cpp` (14 cases: a server that refuses once or always, and
-addresses no host may have), `tests/dhcp_lease_times_test.cpp` (8 cases: T1, short leases,
-and that the end of a lease ends its connections) and `tests/dhcp_readdress_test.cpp` (4
-cases: another hardware address). `dhcp_message_fuzz` fuzzes the parser and a build and
-parse round trip. The examples run on the simulated network, each against its expected
-output. The TAP integration test in `examples/web-app` takes a lease from dnsmasq. The
-mutation spec is `tests/mutations.json`.
+`tests/dhcp_refusal_test.cpp` (29 cases: a server that refuses once or always, or is away,
+addresses no host may have, a stored address, stops, reruns and `start_over`),
+`tests/dhcp_lease_times_test.cpp` (8 cases: T1, short leases, and that the end of a lease
+ends its connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware
+address). `dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz`
+fuzzes the parser and a build and parse round trip. The examples run on the simulated
+network, each against its expected output. The TAP integration test in `examples/web-app`
+takes a lease from dnsmasq. The mutation spec is `tests/mutations.json`.
 
 ## Benchmarks
 
