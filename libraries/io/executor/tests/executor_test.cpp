@@ -1,6 +1,7 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -641,6 +642,34 @@ TEST_CASE("executor: pause_until waits out every period, and cancellation ends i
   CHECK_EQ(at.size(), 1u);
   CHECK(e.ex.next_timer() == instant::max());
   CHECK_EQ(e.ex.stats().live_tasks, 0u);
+}
+
+TEST_CASE("executor: within ends a sleep at its limit, and leaves no timer armed") {
+  env e;
+  const auto rest = [](exec::executor& ex, duration nap, io::error& how,
+                       std::int64_t& at) -> task<void> {
+    const auto rested = co_await io::within(
+        ex, milliseconds(100), [&](io::cancel_token stop) { return ex.sleep_for(nap, stop); });
+    how = rested ? io::error{} : rested.error();
+    at = ex.now().ns;
+  };
+  const auto run = [&](duration nap, io::error& how, std::int64_t& at) {
+    e.ex.spawn(rest(e.ex, nap, how, at));
+    CHECK_EQ(e.ex.armed_timers(), 2u); // the sleep's and the limit's
+    while (e.ex.next_timer() != instant::max()) {
+      e.w.wait(e.ex.next_timer());
+      settle(e.ex);
+    }
+    CHECK_EQ(e.ex.stats().live_tasks, 0u);
+  };
+  io::error how{};
+  std::int64_t at = 0;
+  run(seconds(10), how, at);
+  CHECK(how == io::error::timed_out);
+  CHECK_EQ(at, milliseconds(100).ns);
+  run(milliseconds(30), how, at);
+  CHECK(how == io::error{});
+  CHECK_EQ(at, milliseconds(130).ns);
 }
 
 TEST_CASE("executor: raising an interrupt line past max_lines panics") {

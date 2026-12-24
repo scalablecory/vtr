@@ -10,6 +10,7 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   that runs under TSan. Among its cases:
   - "arming never fails: 5000 sleeps and deadlines at once all fire on time";
   - "pause_until waits out every period, and cancellation ends it at once";
+  - "within ends a sleep at its limit, and leaves no timer armed" (async-io's `within`);
   - "drain waits for a scope's children through the spawned task that owns it";
   - "spawn and task_scope::spawn run the task to its first suspension before they return",
     the eager start that `http::serve`'s connection tasks rely on;
