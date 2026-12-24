@@ -77,6 +77,10 @@ Claude's reading, the protocol both leads follow:
   sdhost: a function that ends all requests at once and resumes a waiting program before
   its own state is clear lets that program start the device again and then wipes it. And
   `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
+  Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
+  interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
+  `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
+  readers found.
 - **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
   enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
   `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
