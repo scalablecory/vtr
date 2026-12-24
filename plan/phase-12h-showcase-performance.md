@@ -1013,7 +1013,7 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     (`mdns` is done, below), but each has one call site: `ntp`'s `run` 1,304 bytes and
     `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of which 37,776 are
     the test's own handler.
-  - [ ] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
+  - [x] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
     they run, with Clang too. The most frame memory at once over the simulated hosts, on
     linux-clang: `msc::disk::start` 49,200 bytes to 2,952, a read 9,856 to 1,976;
     `hub_watcher` waiting 14,680 to 1,200; `cdc::supervisor` watching 7,080 to 1,040
@@ -1031,6 +1031,8 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       hot-plug demo +5,540, USB storage +6,892 (over xHCI +5,204), `rpi_3b_sd` +4,712,
       `web_app_rpi_3b` +7,252, `web_app_rpi_3b_lan` +6,168. `.text`, which grows in steps
       of 2 KB: +2,048 to +8,192. An image without USB or SD: +0.
+    - [ ] The supervisor's new counter `no_memory` is not in the statistics that
+      `examples/web-app/rpi_usb.hpp` writes.
     - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`
       13,856, `read_notification` 13,688 (linux-clang).
   - [ ] The same cause is larger in storage, where every call awaited at once lies in the
