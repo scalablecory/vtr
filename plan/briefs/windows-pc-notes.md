@@ -20,6 +20,9 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Guides for `uefi`, `virtio` and `hyperv`** (`usage-firmware`, 12l batch 13c), each with a
+  table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
+  `virtio_first` and others take its place.
 - **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
   its first page where the driver works: QEMU's `virt`; not tried on a PC; not on the Pi 4B
   and 5, whose DMA is not coherent (two items in 13f, for M10 and later). `xhci_example` is

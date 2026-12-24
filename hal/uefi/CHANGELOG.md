@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`) and its program, `examples/uefi_first.cpp`, booted without a
+  platform by `guides_uefi_qemu`; `memory_map_example` is gone. The README has the common
+  shape. It no longer says that unusable memory counts as RAM. Two hazards are new in it:
+  `select_conventional` believes the map, and `read_rtc` ignores the time zone.
 - `rtc.hpp`: GetTime's EFI_TIME as UTC seconds since 1970 (`unix_seconds`, `read_rtc`),
   or why there is none (`rtc_absent`), fuzzed by `uefi_rtc_fuzz`. The component now
   depends on `timebase` for the civil calendar.
