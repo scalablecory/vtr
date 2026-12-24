@@ -216,7 +216,9 @@ private:
     usb::setup_packet setup{};
     usb::testing::bytes response{}, out{};
     std::size_t sent = 0;
-    bool stalled = false;
+    // The function's: an IN's from the SETUP on, an OUT's from the status stage on. While it is
+    // nak the core asks again.
+    usb::testing::reply answer = usb::testing::reply::nak;
     bool data_done = false; // the data stage is over: the status stage is next
     bool toggle = true;     // the data stage's next PID is DATA1
   };
@@ -604,6 +606,16 @@ private:
     return false;
   }
 
+  // A data or status stage that the device did not acknowledge. A TT answers STALL for a
+  // device that it could not hear (11.17.1).
+  bool refuse_stage(unsigned c, usb::testing::reply answer) {
+    if (answer == usb::testing::reply::nak)
+      return refuse_control(c);
+    const bool split = (s.peek(at(c, dwc2::reg::hcsplt)) & bits::hcsplt_spltena) != 0;
+    halt(c, split || answer == usb::testing::reply::stall ? bits::hcint_stall : bits::hcint_xacterr);
+    return true;
+  }
+
   // The device at `addr` did `request`: what that changes outside the function.
   void apply_request(std::uint8_t addr, const usb::setup_packet& request) {
     // CLEAR_FEATURE(ENDPOINT_HALT) restarts the endpoint at DATA0 (9.4.5).
@@ -693,7 +705,7 @@ private:
       cs = control_state{};
       cs.setup = usb::setup_packet::decode(std::span<const std::byte, 8>(mem, 8));
       if (cs.setup.in())
-        cs.stalled = f->control(cs.setup, {}, cs.response) != usb::testing::reply::ack;
+        cs.answer = f->control(cs.setup, {}, cs.response);
       advance(8, false);
       halt(c, bits::hcint_xfercompl);
       return true;
@@ -707,22 +719,21 @@ private:
       if (cs.data_done) { // the status stage: no data, opposite to the data stage
         if (size != 0 || in != (cs.setup.length == 0 || !cs.setup.in()))
           violations.push_back("a control status stage of the wrong direction or size");
-        if (!cs.setup.in() && !cs.stalled) {
-          cs.stalled = f->control(cs.setup, cs.out, cs.response) != usb::testing::reply::ack;
-        }
-        if (cs.stalled) {
-          halt(c, bits::hcint_stall);
-          return true;
-        }
+        if (cs.answer == usb::testing::reply::nak)
+          cs.answer = f->control(cs.setup, cs.out, cs.response);
+        if (cs.answer != usb::testing::reply::ack)
+          return refuse_stage(c, cs.answer);
         f->after_status();
         apply_request(addr, cs.setup);
         advance(0, true);
         halt(c, bits::hcint_xfercompl);
         return true;
       }
-      if (cs.stalled) {
-        halt(c, bits::hcint_stall);
-        return true;
+      if (cs.setup.in()) {
+        if (cs.answer == usb::testing::reply::nak)
+          cs.answer = f->control(cs.setup, {}, cs.response);
+        if (cs.answer != usb::testing::reply::ack)
+          return refuse_stage(c, cs.answer);
       }
       if (in != cs.setup.in())
         violations.push_back("a control data stage of the wrong direction");
