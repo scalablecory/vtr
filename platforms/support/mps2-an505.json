@@ -1,0 +1,31 @@
+{
+ "name": "Arm MPS2+ AN505 (Cortex-M33)",
+ "about": "The constrained profile on a Cortex-M33 with no firmware, no MMU and no network. It stands for that kind of microcontroller, and no phase plans a run on the FPGA board itself.",
+ "directory": "platforms/mps2-an505",
+ "preset": "qemu-cortex-m",
+ "emulator": {
+  "name": "QEMU's `mps2-an505`",
+  "words": [["qemu_run.py", "--arch", "cortex-m"]]
+ },
+ "images": ["cm_constrained_demo"],
+ "hardware": [
+  {"function": "Reset, vector table and memory", "component": ["mps2-an505"]},
+  {"function": "CPU, interrupts (NVIC) and faults", "component": ["cortex_m"]},
+  {"function": "Stack overflow caught by the stack limit", "component": ["cortex_m"]},
+  {"function": "Clock and timer interrupt", "component": ["cortex_m"]},
+  {"function": "Serial console", "component": ["cortex_m"]},
+  {"function": "Random numbers", "not_needed": "the profile has no network and keeps no secrets"},
+  {"function": "Network and storage", "not_needed": "the constrained profile has neither"}
+ ],
+ "exercises": {
+  "cm_constrained_qemu": ["Reset, vector table and memory", "CPU, interrupts (NVIC) and faults",
+   "Clock and timer interrupt", "allocators", "coro", "executor"],
+  "interrupt_hook_qemu": ["CPU, interrupts (NVIC) and faults"],
+  "cm_overflow_qemu": ["Stack overflow caught by the stack limit", "CPU, interrupts (NVIC) and faults"],
+  "clock_contract_qemu": ["Clock and timer interrupt"],
+  "cm_console_stall_qemu": ["Serial console"],
+  "cm_frames_qemu": ["allocators"],
+  "unwind_frames_qemu": ["unwind", "cxxabi"],
+  "coro_exceptions_qemu": ["coro", "executor"]
+ }
+}

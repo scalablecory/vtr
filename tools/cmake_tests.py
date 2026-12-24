@@ -733,12 +733,17 @@ class Interp:
             path = os.path.join(self.dir, path)
         if not path.endswith('.cmake') or not os.path.isfile(path):
             return  # a CMake module (GNUInstallDirs, CMakePackageConfigHelpers)
-        path = os.path.normpath(path)
-        key = '__included__' + path
+        self.run_file(os.path.normpath(path), new_scope=False)
+
+    def c_include_guard(self, a, raw):
+        """include_guard(GLOBAL): the file runs once. Without it a second directory's include
+        runs the file again, and so gets the variables it sets."""
+        if a[:1] != ['GLOBAL']:
+            raise Unsupported('include_guard without GLOBAL')
+        key = '__included__' + self.scope['CMAKE_CURRENT_LIST_FILE']
         if key in self.cache:
-            return  # include_guard(GLOBAL): every cmake/ helper has one
+            raise _Return()
         self.cache[key] = '1'
-        self.run_file(path, new_scope=False)
 
     def c_add_subdirectory(self, a, raw):
         path = a[0] if os.path.isabs(a[0]) else os.path.join(self.dir, a[0])

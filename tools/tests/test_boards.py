@@ -33,10 +33,14 @@ if(BOARD)
   target_link_libraries(app PRIVATE vtr_web vtr_timer_x vtr_warnings)
   add_test(NAME timer_qemu COMMAND python3 /x/qemu_run.py --machine pi --dtb t)
   add_test(NAME web_qemu COMMAND python3 /x/web.py --board pi --dtb t)
+  add_test(NAME app_qemu COMMAND python3 /x/web.py $<TARGET_FILE_DIR:app>/app.img --machine pi)
   add_test(NAME other_qemu COMMAND python3 /x/qemu_run.py --machine virt --name pi)
 else()
   add_subdirectory(libraries/core)
   add_subdirectory(libraries/web-json)
+  add_executable(small_test small.cpp)
+  target_link_libraries(small_test PRIVATE vtr_timer_x)
+  add_test(NAME small_test COMMAND small_test)
   add_test(NAME uart_test COMMAND uart_test)
   add_test(NAME timer_test COMMAND timer_test)
 endif()
@@ -148,7 +152,13 @@ class Levels(Fixture):
 
     def test_a_linked_library_is_emulated_only_when_a_test_exercises_it(self):
         self.assertEqual(self.row('web').level, 'emulated')
-        self.assertEqual(self.row('core').level, 'modeled')
+        r = self.row('core')
+        self.assertEqual((r.level, r.evidence), ('host-tested', 'its own tests'))
+
+    def test_a_library_that_a_model_test_exercises_is_modeled(self):
+        self.m['exercises']['timer_test'] = ['Timer', 'core']
+        r = self.row('core')
+        self.assertEqual((r.level, r.evidence), ('modeled', '`timer_test`'))
 
     def test_a_library_without_tests_is_unfinished(self):
         # web-json's tests, in a directory whose name starts with web's, are not web's.
@@ -187,7 +197,7 @@ class Runs(Fixture):
         self.assertEqual(self.row('Timer').level, 'tested')
         self.put('hal/timer-x/timer.hpp', 'int c;\n')
         self.assertEqual(self.row('Timer').level, 'tested at %s, changed since' % self.rev[:9])
-        self.assertEqual(self.board().counts(self.board().hardware), [1, 0, 1, 0, 1, 1])
+        self.assertEqual(self.board().counts(self.board().hardware), [1, 0, 1, 0, 0, 1, 1])
 
     def test_the_last_run_counts_and_a_failure_shows(self):
         self.runs((self.rev, '2026-12-22', 'passed'), (self.rev, '2026-12-23', 'failed'))
@@ -217,6 +227,29 @@ class Refusals(Fixture):
     def test_a_test_on_another_machine_does_not_count(self):
         self.m['exercises']['other_qemu'] = ['Timer']
         self.error('other_qemu is no test of the board')
+
+    def test_a_test_on_a_machine_the_emulator_excludes_does_not_count(self):
+        self.m['emulator'] = {'name': 'QEMU', 'words': [['qemu_run.py'], ['web.py']],
+                              'not': [['--machine', 'virt']]}
+        self.assertEqual(self.board().errors, [])
+        self.m['exercises']['other_qemu'] = ['Timer']
+        self.error('other_qemu is no test of the board')
+
+    def test_a_program_exercises_nothing_that_it_does_not_link(self):
+        self.m['exercises']['small_test'] = ['Timer']
+        self.assertEqual(self.board().errors, [])
+        self.m['exercises']['small_test'] = ['Timer', 'Console']
+        self.error("small_test exercises 'Console', yet its program links none of its components")
+
+    def test_each_component_of_a_row_needs_a_test_that_links_it(self):
+        self.m['hardware'].append({'function': 'Both', 'component': ['timer-x', 'uart']})
+        self.m['exercises']['small_test'] = ['Both']
+        self.error('Both: no test named for it links uart')
+        self.assertNotIn('timer-x', '\n'.join(self.board().errors))
+
+    def test_an_image_in_a_scripts_words_is_the_program(self):
+        self.m['exercises']['app_qemu'] = ['Timer', 'Console']
+        self.error("app_qemu exercises 'Console', yet its program links none of its components")
 
     def test_an_unregistered_test_does_not_count(self):
         self.m['exercises']['gone_qemu'] = ['Timer']
@@ -285,12 +318,14 @@ class Pages(Fixture):
         self.tool('write')
         text = (self.root / 'platforms/support/pi.md').read_text()
         self.assertIn('**Hardware: 1 emulated, 1 modeled, 1 unstarted, 1 not needed.** '
-                      'Libraries: 1 emulated, 1 modeled.', text)
-        self.assertIn('No run on the board itself is recorded, so nothing here is "tested".', text)
+                      'Libraries: 1 emulated, 1 host-tested.', text)
+        self.assertIn('No run on the board itself is recorded in `hardware-runs.json`, so '
+                      'nothing here is "tested".', text)
+        self.assertIn('What `app` links, by the build files.', text)
         self.assertIn('| Timer | **emulated** | [`timer-x`](../../hal/timer-x/README.md) | '
                       '`timer_qemu` | [15x](../../plan/phase-15x-pi.md): The timer |', text)
         index = (self.root / 'platforms/support/README.md').read_text()
-        self.assertIn('| [Pi](pi.md) | 0 | 1 | 1 | 0 | 1 | 1 |', index)
+        self.assertIn('| [Pi](pi.md) | 0 | 1 | 1 | 0 | 0 | 1 | 1 |', index)
 
     def test_a_planned_board_needs_no_preset(self):
         self.m = {'name': 'New', 'about': 'Planned.', 'hardware': [{'function': 'CPU'}]}

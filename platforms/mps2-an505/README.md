@@ -1,6 +1,7 @@
 # mps2-an505
 
-Status: experimental (0.1.0). Decision 0038.
+Status: experimental (0.1.0). Decision 0038. How far each function of the board has come:
+[its support page](../support/mps2-an505.md).
 
 The constrained profile's platform (phase 8): QEMU's `mps2-an505`, an Arm MPS2+ FPGA image
 with the SSE-200 subsystem and a Cortex-M33 in Secure state. There is no firmware, no

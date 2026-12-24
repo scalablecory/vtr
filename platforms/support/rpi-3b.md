@@ -2,8 +2,8 @@
 
 # Raspberry Pi 3 Model B: support
 
-**Hardware: 26 emulated, 8 modeled, 4 unstarted, 3 not needed.** Libraries: 20 emulated, 25 modeled.
-No run on the board itself is recorded, so nothing here is "tested".
+**Hardware: 26 emulated, 8 modeled, 4 unstarted, 3 not needed.** Libraries: 20 emulated, 2 modeled, 23 host-tested.
+No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web application on the BCM2837 (four Cortex-A53), started by the board's firmware as a Linux kernel is. Emulator: QEMU's `raspi3b`. It has no Ethernet or wireless chip, and its USB hub is not the board's.
 
@@ -71,4 +71,6 @@ What `web_app_rpi_3b` and `web_app_rpi_3b_lan` link, by the build files.
 | **emulated** | [`sd`](../../libraries/storage/sd/README.md) | `m1_rpi_3b`, `rpi_3b_sd_qemu`, `rpi_3b_sdhost_qemu` |
 | **emulated** | [`telemetry`](../../libraries/core/telemetry/README.md) | `m1_rpi_3b` |
 | **emulated** | [`throw-trace`](../../libraries/core/throw-trace/README.md) | `throw_causes_qemu` |
-| **modeled** | [`arena`](../../libraries/core/arena/README.md), [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`i2s`](../../libraries/platform/i2s/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`parse`](../../libraries/core/parse/README.md), [`pci`](../../libraries/platform/pci/README.md), [`phy`](../../libraries/net/phy/README.md), [`pools`](../../libraries/core/pools/README.md), [`pwm`](../../libraries/platform/pwm/README.md), [`random`](../../libraries/core/random/README.md), [`regs`](../../libraries/platform/regs/README.md), [`spi`](../../libraries/platform/spi/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | own tests, on the development machine |
+| **modeled** | [`arena`](../../libraries/core/arena/README.md) | `m1_sim_rpi_3b_exhausted_request_arena` |
+| **modeled** | [`pools`](../../libraries/core/pools/README.md) | `m1_sim_rpi_3b_exhausted_transmit_buffer` |
+| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`crypto`](../../libraries/security/crypto/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`gpio`](../../libraries/platform/gpio/README.md), [`i2c`](../../libraries/platform/i2c/README.md), [`i2s`](../../libraries/platform/i2s/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`ntp`](../../libraries/net/ntp/README.md), [`parse`](../../libraries/core/parse/README.md), [`pci`](../../libraries/platform/pci/README.md), [`phy`](../../libraries/net/phy/README.md), [`pwm`](../../libraries/platform/pwm/README.md), [`random`](../../libraries/core/random/README.md), [`regs`](../../libraries/platform/regs/README.md), [`spi`](../../libraries/platform/spi/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | its own tests |

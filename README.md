@@ -109,7 +109,8 @@ Tested today, all on Linux and QEMU:
 - the microcontroller profiles, Cortex-M33 (`mps2-an505`) and RISC-V (`virt`).
 
 Physical hardware and the clouds are the last phases of the plan. None of it is a
-supported platform yet.
+supported platform yet. [Board support](platforms/support/README.md) shows, for each
+board, what is emulated, modeled, unfinished or not started.
 
 **Status.** Milestones M1 to M4 are declared: the web application on QEMU and Linux;
 multicore; a second architecture; HTTPS on the project's own TLS. The roadmap is in

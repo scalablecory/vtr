@@ -40,6 +40,10 @@ most to least mature; a row takes the highest level its evidence shows:
   not evidence, so a board's network stack is not emulated because its image boots.
 - **modeled:** tested only against a register model or the simulator; no emulated board
   runs it on this board.
+- **host-tested:** a library that the image links, whose own tests pass on the development
+  machine; no test shows it on this board, its emulator or its twin. (Claude's reading,
+  2026-12-23, after the first pages: "modeled" was the wrong word for a library that has no
+  model. The owner's list ends in "etc.".)
 - **unfinished:** code exists for this board, with open plan items or a `partial:` tick.
 - **unstarted:** in the board's plan, no code.
 - **not needed:** listed in the board's manifest as deliberately unused, with the reason.
@@ -47,26 +51,36 @@ most to least mature; a row takes the highest level its evidence shows:
 ## Items
 
 - [ ] Batch 1, the machinery and the pages:
-  - [ ] A manifest per board, platforms/support/BOARD.json (new): the board, its phase,
-        and one row per function (CPU, timer, interrupt controller, console, GPIO,
+  - [x] A manifest per board (`platforms/support/rpi-3b.json` and eleven more): the board, its
+        phase, and one row per function (CPU, timer, interrupt controller, console, GPIO,
         network, storage, USB, clocks, the stack the image links), each naming the
         component and, for a planned one, the plan item. The portable rows come from the
-        image's CMake link graph, not typed in; `tools/check.py list` resolves each name.
-  - [ ] Recorded hardware runs, platforms/support/hardware-runs.json (new): per board and
-        test, the revision, date and result, written by the tool that runs a board's
-        hardware test (`boards.py record`, from the run's log) so a hand edit is never
-        needed; the only input that is not computed from the tree.
-  - [ ] tools/boards.py (new; `write`, `check`): computes each row's level from the
-        manifest, the registered tests (`ctest -N` names, the QEMU tests per image), the
-        plan's open items and the hardware runs, and writes platforms/support/BOARD.md
-        (new): a table of function, component, level and the evidence (test or plan item)
-        per row, a one-line summary (rows per level), and platforms/support/README.md
-        (new), an index with one line per board and its summary. `check` fails when a page
-        is stale; `ci.sh deps` runs it, as for `PLAN.md`'s generated section. Tested in
-        `tools/tests/`, with mutations, like any tool (`.claude/rules/tools.md`).
-  - [ ] Each board's README (`platforms/<board>/README.md`) and the root README link its
+        image's CMake link graph, not typed in; the names are those of the CMake files'
+        own component list, and an unknown one is an error.
+  - [x] Recorded hardware runs, `platforms/support/hardware-runs.json`: per board and
+        test, the revision, date and result, written by `boards.py record` from the run's
+        log, so a hand edit is never needed; the only input that is not computed from the
+        tree.
+    - [ ] It holds no run yet. The Pi 3B's tests are those of 13k's check sheet; Hyper-V
+          has three. Hyper-V's could be run and recorded now, with `tools/hyperv/hv_run.py`
+          on the Windows PC: the runs its README reports kept no log and no revision. Every
+          other board needs its `hardware_tests` written with its bring-up image.
+  - [x] `tools/boards.py` (`write`, `check`): computes each row's level from the manifest,
+        the registered tests and what their images link (read from the CMake files, so no
+        build tree is needed), the plan's open items and the hardware runs, and writes a
+        page per board (`platforms/support/rpi-3b.md`): a table of function, component,
+        level and the evidence (test or plan item) per row, a one-line summary (rows per
+        level), and `platforms/support/README.md`, an index with one line per board and its
+        counts. A manifest that names a test which does not boot the board's emulator, or
+        does not link the component, is refused. `check` fails when a page is stale; `ci.sh
+        deps` runs it, as for `PLAN.md`'s generated section. Tested in
+        `tools/tests/test_boards.py`, with mutations.
+    - [ ] That a named test really exercises its component, beyond linking it, only a
+          reader can tell.
+  - [x] Each board's README (`platforms/<board>/README.md`) and the root README link its
         page; `.claude/skills/add-board/SKILL.md` says a new board adds its manifest in
         the same commit, and the hardware phases (15 to 15h) say a bring-up records its
         runs.
   - [ ] The first pages, every board above, checked by a second reader against the tree
-        (a sample of rows per board, every "tested" and "emulated" row included).
+        (a sample of rows per board, every "tested" and "emulated" row included). The twelve
+        pages are written; the second reader's check is what is left.

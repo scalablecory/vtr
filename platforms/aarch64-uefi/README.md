@@ -1,6 +1,7 @@
 # aarch64-uefi
 
-Status: experimental (0.1.0). Decision 0036.
+Status: experimental (0.1.0). Decision 0036. How far each function of the board has come:
+[its support page](../support/aarch64-uefi.md).
 
 The no-OS platform for AArch64 under UEFI: QEMU's `virt` machine (`acpi=off`,
 `gic-version=2`, `-cpu max`) with AAVMF, run under TCG on the x86-64 development host. The

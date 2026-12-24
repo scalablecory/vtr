@@ -3,7 +3,7 @@
 # ESP32 (ESP32-C3 first): support
 
 **Hardware: 7 unstarted.**
-No run on the board itself is recorded, so nothing here is "tested".
+No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 Planned: a one-core RV32IMC microcontroller with Wi-Fi. No code names this part yet. The RISC-V CPU code in the tree is for a core with atomics, a CLINT and a PLIC, and the ESP32-C3 has none of the three.
 

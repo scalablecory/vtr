@@ -51,6 +51,30 @@ class LinksAndWords(unittest.TestCase):
         self.assertEqual(it.words, {'t': ['python3', 'r.py', '--machine', 'virt', 'a b']})
 
 
+class Includes(unittest.TestCase):
+    """A file that two directories include, as the web app's cmake/common.cmake is."""
+
+    def read(self, common):
+        with tempfile.TemporaryDirectory() as root:
+            for d in ('a', 'b'):
+                Path(root, d).mkdir()
+                Path(root, d, 'CMakeLists.txt').write_text(
+                    'include("${CMAKE_SOURCE_DIR}/common.cmake")\n'
+                    'add_test(NAME %s COMMAND x ${deps})\n' % d)
+            Path(root, 'common.cmake').write_text(common)
+            Path(root, 'CMakeLists.txt').write_text('add_subdirectory(a)\nadd_subdirectory(b)\n')
+            Path(root, 'CMakePresets.json').write_text(
+                json.dumps({'configurePresets': [{'name': 'p'}]}))
+            return ct.interpret('p', root).words
+
+    def test_each_directory_gets_the_variables_of_a_file_without_a_guard(self):
+        self.assertEqual(self.read('set(deps web)\n'), {'a': ['x', 'web'], 'b': ['x', 'web']})
+
+    def test_a_guarded_file_runs_once(self):
+        self.assertEqual(self.read('include_guard(GLOBAL)\nset(deps web)\n'),
+                         {'a': ['x', 'web'], 'b': ['x']})
+
+
 class EmptyListItems(unittest.TestCase):
     def test_list_length_counts_empty_items(self):
         it = run('set(L "" a "" b)\nlist(LENGTH L n)\n')

@@ -6,10 +6,20 @@ How far each board has come, from evidence in the tree: a test, a plan item or a
 run, never a claim. A page lists every function of the board and every library its image
 links. The counts below are the hardware functions.
 
-| Board | tested | emulated | modeled | unfinished | unstarted | not needed |
-|---|---|---|---|---|---|---|
-| [ESP32 (ESP32-C3 first)](esp32.md) | 0 | 0 | 0 | 0 | 7 | 0 |
-| [Raspberry Pi 3 Model B](rpi-3b.md) | 0 | 26 | 8 | 0 | 4 | 3 |
+| Board | tested | emulated | modeled | host-tested | unfinished | unstarted | not needed |
+|---|---|---|---|---|---|---|---|
+| [AArch64 server (UEFI)](aarch64-uefi.md) | 0 | 13 | 0 | 0 | 1 | 1 | 0 |
+| [ESP32 (ESP32-C3 first)](esp32.md) | 0 | 0 | 0 | 0 | 0 | 7 | 0 |
+| [Hyper-V virtual machine (x86-64)](hyperv-x86_64.md) | 0 | 10 | 3 | 0 | 0 | 2 | 0 |
+| [Arm MPS2+ AN505 (Cortex-M33)](mps2-an505.md) | 0 | 5 | 0 | 0 | 0 | 0 | 2 |
+| [RISC-V RV32 (QEMU virt)](riscv32-virt.md) | 0 | 6 | 1 | 0 | 0 | 0 | 3 |
+| [GPSDO HAT (RP2350)](rp2350-gpsdo-hat.md) | 0 | 0 | 12 | 0 | 1 | 7 | 1 |
+| [Raspberry Pi 3 Model B](rpi-3b.md) | 0 | 26 | 8 | 0 | 0 | 4 | 3 |
+| [Raspberry Pi 4 Model B](rpi-4b.md) | 0 | 7 | 0 | 0 | 3 | 9 | 0 |
+| [Raspberry Pi 5](rpi-5.md) | 0 | 0 | 8 | 0 | 5 | 10 | 0 |
+| [Raspberry Pi Zero 2 W](rpi-zero-2w.md) | 0 | 20 | 6 | 0 | 0 | 4 | 3 |
+| [x86-64 PC (UEFI)](x86_64-uefi.md) | 0 | 14 | 1 | 0 | 0 | 1 | 0 |
+| [AMD ZCU102 (Zynq UltraScale+)](zcu102.md) | 0 | 8 | 0 | 0 | 2 | 1 | 2 |
 
 ## The levels
 
@@ -17,8 +27,10 @@ links. The counts below are the hardware functions.
   that run, the row says so.
 - **emulated**: a test boots an image in an emulator of the board and exercises the
   component. A component that a booted image only links is not emulated.
-- **modeled**: tested off the board only: against a register model, in the simulator, or,
-  for a library, by its own tests on the development machine.
+- **modeled**: a test exercises it against a register model, or in the simulator (the
+  board's simulated twin). No emulator test does.
+- **host-tested**: a library whose own tests pass on the development machine; no test
+  shows it on this board or its emulator.
 - **unfinished**: there is code for it, and no test shows it working for the board.
 - **unstarted**: there is no code for it.
 - **not needed**: the board does without it, for the reason given.

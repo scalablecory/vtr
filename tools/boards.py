@@ -11,8 +11,9 @@ A level is never written by hand. A row takes the highest that its evidence show
 
   tested       the last recorded run on the board of a test that exercises it passed
   emulated     a test that boots an image in the board's emulator exercises it
-  modeled      only tests off the board do: on a register model, in the simulator, or, for a
-               library of the software table, its own tests on the development machine
+  modeled      a test on a register model, or in the simulator (the board's twin), does
+  host-tested  a linked library whose own tests run on the development machine, and that no
+               test named here exercises
   unfinished   the row names a component, so there is code, and no test shows it working
   unstarted    the row names no component: there is no code
   not needed   the manifest says why the board does without
@@ -23,9 +24,10 @@ platforms/support/BOARD.json says what the tree cannot tell by itself:
   directory    its directory under platforms/, if it has one
   phase        the phase that brings it up on hardware (its file's id), if there is one
   preset       the preset whose tests and images are the board's, if there is one
-  emulator     {"name", "words", "note"}: what stands in for the board. A test of the preset
-               boots the emulator when its command has one of the word lists in `words` in
-               a row; any other test named here is refused
+  emulator     {"name", "words", "not", "note"}: what stands in for the board. A test of the
+               preset boots the emulator when its command has one of the word lists in
+               `words` in a row, and none of those in `not` (another machine than the
+               default); any other test named here is refused
   modeled_in   presets whose tests run off the board (default: linux-gcc)
   images       the images whose link graph gives the software table
   hardware     rows {"function", "component": [names], "note", "plan": ["15d: SD on real"],
@@ -56,7 +58,8 @@ from plan import items as plan_items  # noqa: E402
 DIR = 'platforms/support'
 RUNS = DIR + '/hardware-runs.json'
 HOST = 'linux-gcc'
-LEVELS = ('tested', 'emulated', 'modeled', 'unfinished', 'unstarted', 'not needed')
+LEVELS = ('tested', 'emulated', 'modeled', 'host-tested', 'unfinished', 'unstarted',
+          'not needed')
 KEYS = {'name', 'about', 'directory', 'phase', 'preset', 'emulator', 'modeled_in', 'images',
         'hardware', 'exercises', 'hardware_tests'}
 ROW_KEYS = {'function', 'component', 'note', 'plan', 'not_needed'}
@@ -89,6 +92,14 @@ class Preset:
                     seen.add(target)
                     todo.append(target)
         return {self._names[t] for t in seen if t in self._names}
+
+    def test_links(self, test):
+        """The components that the programs in a test's command link; None when it names no
+        program of this build."""
+        words = self.words[test]
+        programs = set(re.findall(r'\$<TARGET_FILE(?:_DIR)?:([^>]+)>', ' '.join(words)))
+        programs |= {w for w in words[:1] if w in self.targets}
+        return set().union(*map(self.linked, programs)) if programs else None
 
 
 class Tree:
@@ -192,14 +203,16 @@ class Board:
         self.hardware = [self._hardware(r) for r in self.m['hardware']]
         self.software = self._software()
         self._unnamed()
+        self._unlinked()
 
     def _kind(self, test):
         """The level a passing `test` shows: tested, emulated or modeled; None is an error."""
         if test in self.m.get('hardware_tests', {}):
             return 'tested'
         if self.preset and test in self.preset.words:
-            words = self.preset.words[test]
-            if any(in_a_row(words, w) for w in (self.m.get('emulator') or {}).get('words', ())):
+            words, emulator = self.preset.words[test], self.m.get('emulator') or {}
+            if (any(in_a_row(words, w) for w in emulator.get('words', ()))
+                    and not any(in_a_row(words, w) for w in emulator.get('not', ()))):
                 return 'emulated'
         for name in self.m.get('modeled_in', [HOST]):
             if test in self.tree.preset(name).words:
@@ -278,9 +291,8 @@ class Board:
             if level is None:
                 own = any(d == directory or d.startswith(directory + '/')
                           for d in self.host.dirs.values())
-                level = 'modeled' if own else 'unfinished'
-                evidence = evidence or ('own tests, on the development machine' if own
-                                        else 'linked, no test')
+                level = 'host-tested' if own else 'unfinished'
+                evidence = evidence or ('its own tests' if own else 'linked, no test')
             rows.append(Row(c, [c], level, evidence))
         return rows
 
@@ -297,6 +309,27 @@ class Board:
         for test, names in self.m.get('exercises', {}).items():
             self.errors += ['%s exercises %r, which is no row' % (test, n)
                             for n in names if n not in rows]
+
+    def _unlinked(self):
+        """A test cannot exercise what its program does not link: each test of a row links one
+        of its components, and each component is linked by one of the row's tests."""
+        presets = ([self.preset] if self.preset else []) + [
+            self.tree.preset(n) for n in self.m.get('modeled_in', [HOST])]
+        links = {}  # of the registered tests; one on the board itself is not in the build files
+        for test in set(self.m.get('exercises', {})) - set(self.m.get('hardware_tests', {})):
+            preset = next((p for p in presets if test in p.words), None)
+            links[test] = preset.test_links(test) if preset else None
+        for r in self.hardware + self.software:
+            tests = [t for t, names in self.m.get('exercises', {}).items()
+                     if r.label in names and t in links]
+            known = [t for t in tests if links[t] is not None]
+            self.errors += ['%s exercises %r, yet its program links none of its components'
+                            % (t, r.label) for t in known
+                            if r.components and not links[t] & set(r.components)]
+            if known and known == tests:
+                linked = set().union(*(links[t] for t in known))
+                self.errors += ['%s: no test named for it links %s' % (r.label, c)
+                                for c in r.components if c not in linked]
 
     def counts(self, rows):
         return [sum(r.level.split(' at ')[0] == level for r in rows) for level in LEVELS]
@@ -325,7 +358,8 @@ def on_the_board(board):
     """The sentence about runs on the board itself."""
     runs = [r for r in board.tree.runs if r['board'] == board.id]
     if not runs:
-        return 'No run on the board itself is recorded, so nothing here is "tested".'
+        return ('No run on the board itself is recorded in `hardware-runs.json`, so nothing '
+                'here is "tested".')
     last = runs[-1]
     return 'Last recorded run on the board: `%s`, %s, %s (%s).' % (
         last['test'], last['result'], last['date'], last['rev'][:9])
@@ -360,7 +394,7 @@ def page(board):
         out += ['The board has no image yet, so no library is linked.']
         return '\n'.join(out) + '\n'
     out += ['What %s %s, by the build files.' % (
-        ' and '.join('`%s`' % i for i in m['images']),
+        ' and '.join(', '.join('`%s`' % i for i in m['images']).rsplit(', ', 1)),
         'link' if len(m['images']) > 1 else 'links'), '']
     groups = {}
     for r in board.software:
@@ -386,8 +420,10 @@ links. The counts below are the hardware functions.
   that run, the row says so.
 - **emulated**: a test boots an image in an emulator of the board and exercises the
   component. A component that a booted image only links is not emulated.
-- **modeled**: tested off the board only: against a register model, in the simulator, or,
-  for a library, by its own tests on the development machine.
+- **modeled**: a test exercises it against a register model, or in the simulator (the
+  board's simulated twin). No emulator test does.
+- **host-tested**: a library whose own tests pass on the development machine; no test
+  shows it on this board or its emulator.
 - **unfinished**: there is code for it, and no test shows it working for the board.
 - **unstarted**: there is no code for it.
 - **not needed**: the board does without it, for the reason given.

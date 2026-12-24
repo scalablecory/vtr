@@ -1,6 +1,7 @@
 # rpi-3b
 
-Status: experimental (0.1.0). Decision 0070.
+Status: experimental (0.1.0). Decision 0070. How far each function of the board has come:
+[its support page](../support/rpi-3b.md).
 
 Names: images `web_app_rpi_3b`, `web_app_rpi_3b_test`, `web_app_rpi_3b_lan`, `rpi_3b_bench`,
 `rpi_3b_sd`, `rpi_3b_sdhost`.
