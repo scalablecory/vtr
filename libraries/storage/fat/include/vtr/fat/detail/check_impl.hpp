@@ -243,13 +243,13 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
     if constexpr (fix) {
       if (auto x = co_await settle({p, sn, what}, sound); !x)
         co_return x;
-    } else if (cl != 0) { // what settle() counts, without its repairs
+    } else if (cl != 0 && what.size != 0) { // what settle() counts, without its repairs
       auto n = co_await chain(cl, 0, sound);
       if (!n)
         co_return std::unexpected(n.error());
       r.size_mismatches += !n->broken && n->n != clusters_for(what.size);
     } else {
-      r.size_mismatches += what.size != 0;
+      r.size_mismatches += cl != 0 || what.size != 0; // without a size it claims no cluster
     }
   }
   if (in_lfn)
@@ -283,6 +283,13 @@ task<result<check_report>> checker<V, Job>::run_all()
 {
   for (;;) {
     auto done = co_await run();
+    if (done && extra.empty_left) { // it stopped before it freed anything
+      extra.empty_left = false;
+      extra.yield_count = shared_count_ = 0;
+      shared_ = {};
+      r.files = r.directories = r.bad_dot_entries = 0; // counted again
+      continue;
+    }
     if (!done || extra.waiting_count == 0)
       co_return done;
     for (std::size_t i = 0; i < extra.waiting_count; ++i) // it stopped after its survey
@@ -328,6 +335,16 @@ task<result<check_report>> checker<V, Job>::run() {
     // Unwalked directories would make their clusters look lost: free nothing.
     if (r.too_deep != 0)
       co_return std::unexpected(error::unsupported);
+    if constexpr (settles) {
+      extra.last = true;
+      for (std::size_t i = 0; i < extra.empty_count; ++i)
+        if (auto x = co_await settle(extra.empty[i], false); !x)
+          co_return std::unexpected(x.error());
+      extra.last = false;
+      extra.empty_count = 0;
+      if (extra.empty_left)
+        co_return r;
+    }
     // The entries and chain ends first: once durable, nothing names what is freed next.
     if (auto s = co_await v.sync(); !s)
       co_return std::unexpected(s.error());

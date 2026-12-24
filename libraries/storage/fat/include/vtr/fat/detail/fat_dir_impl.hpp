@@ -168,6 +168,9 @@ template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
   if (f.root)
     co_return result<void>{};
+  if (new_count_ == new_.size()) // first of all: a sync may take the entry's cache slot
+    if (auto r = co_await sync(); !r)
+      co_return r;
   std::byte* s = fast(f.entry.lba, kind::dir, access::write);
   if (s == nullptr) {
     auto r = co_await sector(f.entry.lba, kind::dir, access::write);
@@ -176,6 +179,8 @@ task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
     s = *r;
   }
   std::byte* p = s + f.entry.offset;
+  if (f.first_cluster != 0 && f.first_cluster != first_cluster(p))
+    new_[new_count_++] = {.at = f.entry};
   p[11] = std::byte{f.attributes};
   store_le16(p + 20, static_cast<std::uint16_t>(f.first_cluster >> 16));
   store_le16(p + 22, time_);
@@ -183,6 +188,32 @@ task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
   store_le16(p + 26, static_cast<std::uint16_t>(f.first_cluster));
   store_le32(p + 28, f.is_dir() ? 0 : f.size);
   co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+bool volume<D, CacheSectors>::hide_new_sizes() noexcept {
+  bool any = false;
+  for (new_file& f : std::span(new_).first(new_count_)) {
+    f.hidden = false;
+    for (std::size_t i = 0; i < CacheSectors; ++i) {
+      const cache_entry& e = cache_[i];
+      // A clean one was in a directory's new cluster, written with the data.
+      if (!e.valid || !e.dirty || e.lba != f.at.lba)
+        continue;
+      std::byte* size = memory(i) + f.at.offset + 28;
+      f.size = load_le32(size);
+      store_le32(size, 0);
+      f.hidden = any = true;
+    }
+  }
+  return any;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+void volume<D, CacheSectors>::show_new_sizes() noexcept {
+  for (const new_file& f : std::span(new_).first(new_count_))
+    if (f.hidden) // its sector is still cached: writing sectors back takes no slot
+      store_le32(fast(f.at.lba, kind::dir, access::write) + f.at.offset + 28, f.size);
 }
 
 template <io::block_device D, std::size_t CacheSectors>
@@ -403,8 +434,11 @@ task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<void>> volume<D, CacheSectors>::clear_claims(std::span<const slot_pos> slots) {
-  for (const slot_pos& at : slots) {
+task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos> slots,
+                                                       std::uint32_t cluster, slot_pos end) {
+  for (std::size_t i = 0; i < slots.size() + (end.lba != 0); ++i) {
+    const slot_pos at = i < slots.size() ? slots[i] : end;
+    const std::uint32_t want = i + 1 == slots.size() ? cluster : 0;
     std::byte* s = fast(at.lba, kind::dir, access::read);
     if (s == nullptr) {
       auto r = co_await sector(at.lba, kind::dir, access::read);
@@ -413,20 +447,21 @@ task<result<void>> volume<D, CacheSectors>::clear_claims(std::span<const slot_po
       s = *r;
     }
     std::byte* p = s + at.offset;
-    const std::uint32_t high = l_.type == fat_type::fat32 ? load_le16(p + 20) : 0u;
-    if ((high | load_le16(p + 26)) == 0)
+    if (i < slots.size() && first_cluster(p) == want)
       continue;
     (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there
-    store_le16(p + 20, 0);
-    store_le16(p + 26, 0);
+    if (i == slots.size())
+      p[0] = std::byte{0};
+    store_le16(p + 20, static_cast<std::uint16_t>(want >> 16));
+    store_le16(p + 26, static_cast<std::uint16_t>(want));
     store_le32(p + 28, 0);
-    claims_cleared_ = true;
+    claims_set_ = true;
   }
-  // Also after an earlier sync that failed: the cache shows the slots clear, the device may not.
-  if (claims_cleared_)
+  // Also after an earlier sync that failed: the cache shows the slots set, the device may not.
+  if (claims_set_)
     if (auto r = co_await sync(); !r)
       co_return r;
-  claims_cleared_ = false;
+  claims_set_ = false;
   co_return result<void>{};
 }
 
@@ -461,15 +496,19 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
   entry_info e;
   dir_cursor c = list(dir);
   std::uint32_t run = 0;
+  slot_pos end;       // the slot after them when it becomes the directory's end and is not empty
+  bool ended = false; // the end mark was met: what stands behind it is no entry
   for (;;) {
-    slot_pos p;
+    slot_pos at;
     std::uint64_t m = 0;
-    const step st = dir_step(c, p, m);
+    const step st = dir_step(c, at, m);
     if (st == step::miss) {
       if (auto r = co_await load(m, kind::fat); !r)
         co_return std::unexpected(r.error());
       continue;
     }
+    if (run == total && st != step::ok)
+      break; // the directory's last slot is taken
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
     if (st == step::end)
@@ -479,25 +518,31 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
       if (!a)
         co_return std::unexpected(a.error());
       c.cluster = *a;
-      p = slot_at(c);
+      at = slot_at(c);
     }
-    const std::byte* s = fast(p.lba, kind::dir, access::read);
+    const std::byte* s = fast(at.lba, kind::dir, access::read);
     if (s == nullptr) {
-      auto r = co_await sector(p.lba, kind::dir, access::read);
+      auto r = co_await sector(at.lba, kind::dir, access::read);
       if (!r)
         co_return std::unexpected(r.error());
       s = *r;
     }
-    const auto first = std::to_integer<std::uint8_t>(s[p.offset]);
-    if (first == 0x00 || first == 0xe5) {
-      e.slots[run++] = p;
-      if (run == total)
+    const auto first = std::to_integer<std::uint8_t>(s[at.offset]);
+    if (run == total) {
+      if (first != 0x00)
+        end = at;
+      break;
+    }
+    ended |= first == 0x00;
+    if (ended || first == 0xe5) {
+      e.slots[run++] = at;
+      if (run == total && !ended)
         break;
     } else {
       run = 0;
     }
   }
-  if (auto r = co_await clear_claims({e.slots.data(), total}); !r)
+  if (auto r = co_await set_claims({e.slots.data(), total}, cluster, end); !r)
     co_return std::unexpected(r.error());
   const std::uint8_t sum = short_name_checksum(sn);
   for (std::uint32_t k = 0; k <= lfn_slots; ++k) {

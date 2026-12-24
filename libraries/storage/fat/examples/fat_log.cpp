@@ -74,7 +74,7 @@ vtr::task<bool> begin(storage& on) {
     co_return false;
   if (on.volume.needs_repair()) { // the power went while the card was in use
     std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(on.volume.geometry()));
-    (co_await fat::repair(on.volume, bitmap, {.on_shared = fat::shared_clusters::copy})).value();
+    (co_await fat::repair(on.volume, bitmap)).value();
   }
   const auto made = co_await on.volume.mkdir("/log");
   if (!made && made.error() != fat::error::exists)

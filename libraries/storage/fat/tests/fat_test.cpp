@@ -1280,7 +1280,8 @@ TEST_CASE("fat: interop with mkfs.fat, fsck.fat and mtools") {
 // --- write order --------------------------------------------------------------------------
 
 TEST_CASE("fat: unmount writes metadata in order: data, FAT, directory") {
-  // With flushes counted: a file write then sync makes three groups, each flushed.
+  // With flushes counted: a file write then sync makes three groups, each flushed, and the
+  // directory's twice, the first time without the new file's size.
   disk d(fat16_blocks);
   REQUIRE(format(d));
   fs f(d);
@@ -1288,9 +1289,9 @@ TEST_CASE("fat: unmount writes metadata in order: data, FAT, directory") {
   const auto flushes = d.dev.stats().flushes;
   REQUIRE(f.put("/ordered.bin", pattern(1, 3000)));
   REQUIRE(f.sync());
-  CHECK_EQ(d.dev.stats().flushes - flushes, 3u);
+  CHECK_EQ(d.dev.stats().flushes - flushes, 4u);
   REQUIRE(f.sync()); // nothing dirty: no flush
-  CHECK_EQ(d.dev.stats().flushes - flushes, 3u);
+  CHECK_EQ(d.dev.stats().flushes - flushes, 4u);
 }
 
 namespace {

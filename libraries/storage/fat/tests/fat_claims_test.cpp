@@ -455,16 +455,18 @@ TEST_CASE("fat: a repair names each file whose chain was longer than its size") 
     CHECK_EQ(fixed->tail_bytes, 5u * v.cb);
     CHECK_EQ(fixed->tails_kept, keep ? 2u : 0u);
     CHECK_EQ(fixed->notes, 2u);
-    CHECK(notes[0].name == v.stat("/a").sname);
-    CHECK_EQ(notes[0].size_before, 0u);
-    CHECK_EQ(notes[0].tail_bytes, 3u * v.cb);
-    CHECK(notes[1].name == v.stat("/m").sname);
-    CHECK_EQ(notes[1].size_before, 5u);
-    CHECK_EQ(notes[1].tail_bytes, 2u * v.cb);
-    CHECK_EQ(notes[1].entry.lba, v.stat("/m").where().lba);
+    const auto& of_a = notes[keep ? 1 : 0]; // to be kept, a file of size 0 is settled last
+    const auto& of_m = notes[keep ? 0 : 1];
+    CHECK(of_a.name == v.stat("/a").sname);
+    CHECK_EQ(of_a.size_before, 0u);
+    CHECK_EQ(of_a.tail_bytes, 3u * v.cb);
+    CHECK(of_m.name == v.stat("/m").sname);
+    CHECK_EQ(of_m.size_before, 5u);
+    CHECK_EQ(of_m.tail_bytes, 2u * v.cb);
+    CHECK_EQ(of_m.entry.lba, v.stat("/m").where().lba);
     const auto got = v.read("/m"), first = v.read("/a");
-    CHECK_EQ(notes[0].size_after, first.size());
-    CHECK_EQ(notes[1].size_after, got.size());
+    CHECK_EQ(of_a.size_after, first.size());
+    CHECK_EQ(of_m.size_after, got.size());
     CHECK_EQ(got.size(), keep ? std::size_t{3} * v.cb : 5u);
     CHECK_EQ(first.size(), keep ? std::size_t{3} * v.cb : 0u);
     CHECK(std::equal(got.begin(), got.begin() + 5, whole.begin()));
@@ -473,6 +475,56 @@ TEST_CASE("fat: a repair names each file whose chain was longer than its size") 
       CHECK(std::equal(none.begin(), none.end(), first.begin()));
     }
   }
+}
+
+// What a cut leaves of a new file and an append in one sync: the new entry, without a size yet,
+// names a cluster of the other file, whose size is not the one of its longer chain.
+TEST_CASE("fat: a file without a size takes no cluster of another one's tail") {
+  for (const bool keep : {false, true})
+    for (const std::uint32_t into : {0u, 1u}) { // its first cluster, or a later one
+      volume_under_test v;
+      const auto whole = v.bytes({"/m", 2, 3});
+      const std::uint32_t first = v.first("/m");
+      store_le32(v.entry("/m") + 28, 5);
+      v.claim(v.entry("/a"), into == 0 ? first : v.next(first), 0);
+      {
+        fs f(v.drive);
+        REQUIRE(f.mount({.read_only = true}));
+        CHECK_EQ(f.check().cross_links, 0u); // without a size it has no claim
+        CHECK_EQ(f.check().size_mismatches, 2u);
+      }
+      REQUIRE(v.settle({.keep_tails = keep}));
+      CHECK_EQ(v.stat("/a").size, 0u);
+      const auto got = v.read("/m");
+      CHECK_EQ(got.size(), keep ? std::size_t{3} * v.cb : 5u);
+      CHECK(std::equal(got.begin(), got.begin() + 5, whole.begin()));
+      if (keep)
+        CHECK(std::equal(whole.begin(), whole.end(), got.begin()));
+    }
+}
+
+TEST_CASE("fat: more files without a size than a repair notes all keep their bytes") {
+  volume_under_test v;
+  constexpr int many = 20; // a repair settles eight at a time
+  const auto name = [](int i) { return "/dir/" + std::to_string(i); };
+  const auto bytes = [&](int i) { return pattern(static_cast<std::uint32_t>(i), v.cb); };
+  {
+    fs f(v.drive);
+    REQUIRE(f.mount());
+    for (int i = 0; i < many; ++i)
+      REQUIRE(f.put(name(i), bytes(i)));
+    REQUIRE(f.unmount());
+  }
+  for (int i = 0; i < many; ++i)
+    store_le32(v.entry(name(i)) + 28, 0);
+  const auto fixed = v.settle({.keep_tails = true});
+  REQUIRE(fixed);
+  CHECK_EQ(fixed->tails_kept, static_cast<std::uint32_t>(many));
+  CHECK_EQ(fixed->notes, static_cast<std::uint32_t>(many));
+  CHECK_EQ(fixed->clusters_freed, 0u);
+  v.expect_files("");
+  for (int i = 0; i < many; ++i)
+    CHECK(same(v.read(name(i)), bytes(i)));
 }
 
 TEST_CASE("fat: the plain repair counts the tails that it cuts") {

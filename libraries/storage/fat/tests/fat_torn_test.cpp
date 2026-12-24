@@ -4,6 +4,7 @@
 // without its fix failed at least 20 of them (tests/README.md has the counts).
 #include "harness.hpp"
 
+#include <vtr/block/testing/torn_writes.hpp>
 #include <vtr/core/endian.hpp>
 
 #include <algorithm>
@@ -15,6 +16,8 @@
 using namespace vtr;
 using namespace vtr::fat::testing;
 using block::tear_shape;
+using block::testing::cut_each_write;
+using block::testing::tear_writes;
 
 namespace {
 
@@ -39,41 +42,6 @@ std::vector<std::byte> after(const std::vector<std::byte>& image, F work) {
   work(f);
   REQUIRE(f.unmount());
   return d.media;
-}
-
-// Cuts the power during each write of `work`, `draws` times for each, and gives the disk to
-// `judge` with the power on again; returns the number of cuts.
-template <class Work, class Judge>
-int cut_each_write(const std::vector<std::byte>& image, tear_shape shape, unsigned draws, Work work,
-                   Judge judge) {
-  for (unsigned write = 1, cuts = 0;; ++write)
-    for (unsigned draw = 0; draw < draws; ++draw, ++cuts) {
-      disk d(image);
-      d.dev.cut_power_after_writes(write, {.seed = draw * 1000ull + write, .shape = shape});
-      work(d);
-      if (d.dev.powered())
-        return static_cast<int>(cuts); // it has fewer writes than that
-      d.dev.power_on();
-      judge(d);
-    }
-}
-
-// Tears the last write of `work`, a directory's sector alone, `draws` times.
-template <class Work, class Judge>
-void tear_last_write(const std::vector<std::byte>& image, tear_shape shape, unsigned draws,
-                     Work work, Judge judge) {
-  disk whole(image);
-  work(whole);
-  const std::uint64_t last = whole.dev.stats().writes;
-  for (unsigned draw = 0; draw < draws; ++draw) {
-    disk d(image);
-    d.dev.cut_power_after_writes(last,
-                                 {.seed = draw, .keep = false, .lose = false, .shape = shape});
-    work(d);
-    REQUIRE(!d.dev.powered());
-    d.dev.power_on();
-    judge(d);
-  }
 }
 
 fat::result<fat::check_report> repair(fs<>& f, fat::repair_report* fixed = nullptr) {
@@ -121,7 +89,7 @@ TEST_CASE("fat: a new entry in a deleted one's slot never names the old cluster"
   const auto image = reused_clusters();
   for (const tear_shape shape : shapes) {
     int linked = 0, refused = 0;
-    const int cuts = cut_each_write(
+    const int cuts = cut_each_write<disk>(
         image, shape, shape == tear_shape::any ? 1000u : 100u,
         [](disk& d) {
           fs f(d);
@@ -175,6 +143,101 @@ TEST_CASE("fat: only a create in a slot that names a cluster costs a write and a
   CHECK(of_create("/F") == plain); // both in one write: a create does not sync by itself
 }
 
+TEST_CASE("fat: a file's first bytes and a directory cost a write and a flush more, once") {
+  disk d(formatted(small)); // one sector a cluster, two FATs of one sector
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto expect_cost = [&](const char* what, std::uint64_t writes, std::uint64_t flushes,
+                               auto work) {
+    const auto before = d.dev.stats();
+    REQUIRE(work());
+    REQUIRE(f.sync());
+    const auto now = d.dev.stats();
+    std::printf("%s: %llu writes, %llu flushes\n", what,
+                static_cast<unsigned long long>(now.writes - before.writes),
+                static_cast<unsigned long long>(now.flushes - before.flushes));
+    CHECK_EQ(now.writes - before.writes, writes);
+    CHECK_EQ(now.flushes - before.flushes, flushes);
+  };
+  const auto bytes = pattern(1, 100);
+  // The data, two FATs, and the directory's sector twice.
+  expect_cost("a new file", 5, 4, [&] { return f.put("/A", bytes).has_value(); });
+  auto log = f.open("/A");
+  REQUIRE(log);
+  expect_cost("an append", 2, 2, [&] { return f.write(*log, 100, bytes).has_value(); });
+  expect_cost("an append into the next cluster", 5, 3,
+              [&] { return f.write(*log, 200, pattern(1, 400)).has_value(); });
+  expect_cost("eight new files", 12, 4, [&] {
+    bool made = true;
+    for (int i = 0; i < 8; ++i)
+      made = made && f.put(numbered("/B", i), bytes);
+    return made;
+  });
+  expect_cost("a directory", 5, 4, [&] { return f.mkdir("/D").has_value(); });
+  expect_cost("a file written anew", 6, 5, [&] { return f.put("/B0", bytes).has_value(); });
+}
+
+// A cut can write a directory's second sector and lose its first: the entries there stand
+// behind the end mark, unseen, until new ones before them move it.
+TEST_CASE("fat: an entry behind the directory's end does not come back when the end moves") {
+  constexpr int in_first = 14; // with /d's two slots, the root's first sector
+  for (const tear_shape shape : shapes) {
+    auto image = after(formatted(small), [](fs<>& f) {
+      REQUIRE(f.mkdir("/d"));
+      REQUIRE(f.put("/d/V", victim_bytes(0)));
+    });
+    std::uint64_t root = 0;
+    std::uint32_t victim = 0;
+    {
+      disk d(image, false);
+      fs f(d);
+      REQUIRE(f.mount({.read_only = true}));
+      root = f.vol.geometry().root_start;
+      victim = f.stat("/d/V")->first_cluster;
+    }
+    std::byte* stale = image.data() + (root + 1) * 512;
+    for (int i = 0; i < 16; ++i, stale += 32) { // each names the victim's cluster
+      std::memcpy(stale, "STALE0  BIN", 11);
+      stale[5] = static_cast<std::byte>('A' + i);
+      stale[11] = std::byte{0x20};
+      store_le16(stale + 26, static_cast<std::uint16_t>(victim));
+      store_le32(stale + 28, 400);
+    }
+    const auto fill = [](fs<>& f) {
+      for (int i = 0; i < in_first; ++i)
+        if (!f.create(numbered("/N", i)))
+          return;
+      (void)f.sync();
+    };
+    const auto expect_none = [](fs<>& f) {
+      CHECK(f.list("/").size() <= in_first + 1);
+      expect_clean(f.check());
+      CHECK(same(f.get("/d/V"), victim_bytes(0)));
+    };
+    {
+      disk d(image, false);
+      fs f(d);
+      REQUIRE(f.mount());
+      fill(f);
+      CHECK_EQ(f.list("/").size(), in_first + 1uz);
+      expect_none(f);
+    }
+    cut_each_write<disk>(
+        image, shape, 200,
+        [&](disk& d) {
+          fs f(d);
+          if (f.mount())
+            fill(f);
+        },
+        [&](disk& d) {
+          fs f(d);
+          REQUIRE(f.mount());
+          REQUIRE(repair(f));
+          expect_none(f);
+        });
+  }
+}
+
 TEST_CASE("fat: a slot whose clearing failed is cleared again before it is used") {
   disk d(reused_clusters());
   fs f(d);
@@ -192,56 +255,95 @@ TEST_CASE("fat: a slot whose clearing failed is cleared again before it is used"
   CHECK_EQ(load_le16(slot + 26), 0u);
 }
 
-// A new file's first cluster, past 255, torn between its two bytes names another file's.
-TEST_CASE("fat: repair settles a new file's torn first cluster and keeps every synced file") {
-  constexpr int old_files = 270, new_files = 14;
-  const auto old_bytes = [](int i) { // half make the claim that a new file makes
-    return pattern(static_cast<std::uint32_t>(i), i % 2 == 0 ? 100u : 90u);
-  };
-  const auto image = after(formatted(400), [&](fs<>& f) {
+namespace {
+
+constexpr int old_files = 40, new_files = 8;
+// Half are as long as a new file: with its first cluster too, they make the same claim.
+std::vector<std::byte> old_bytes(int i) {
+  return pattern(static_cast<std::uint32_t>(i), i % 2 == 0 ? 100u : 90u);
+}
+
+// The old files stand on the clusters 3 to 44, and the next one to be had is past 256: its
+// number, torn between the two bytes, is that of an old file. /E are empty, /L have a cluster.
+const std::vector<std::byte>& past_256() {
+  static const auto image = after(formatted(330), [](fs<>& f) {
     REQUIRE(f.mkdir("/d"));
     for (int i = 0; i < old_files; ++i)
       REQUIRE(f.put(numbered("/d/", i), old_bytes(i)));
-    for (int i = 0; i < new_files; ++i)
-      REQUIRE(f.create(numbered("/NEW", i)));
+    REQUIRE(f.put("/FILL", pattern(902, 217uz * 512)));
+    for (int i = 0; i < new_files; ++i) {
+      REQUIRE(f.create(numbered("/E", i)));
+      REQUIRE(f.put(numbered("/L", i), pattern(901, 100)));
+    }
+    CHECK_EQ(f.stat("/d/39")->first_cluster, 44u);
+    CHECK_EQ(f.stat("/L0")->first_cluster, 262u);
   });
+  return image;
+}
+
+// Tears one of the last `of` writes of `work`, done `times` times. The old files must be whole,
+// the plain repair must settle every case, and no two entries may ever claim one cluster.
+template <class Work>
+void expect_no_shared_cluster(const char* what, std::uint64_t of, int times, Work work) {
   for (const tear_shape shape : shapes) {
-    int linked = 0, undecided = 0;
-    tear_last_write(
-        image, shape, 5000,
-        [](disk& d) {
+    int linked = 0, refused = 0, lost = 0;
+    const unsigned cuts = tear_writes<disk>(
+        past_256(), shape, 5000, of,
+        [&](disk& d) {
           fs f(d);
           if (!f.mount())
             return;
-          for (int i = 0; i < new_files; ++i)
-            if (!f.put(numbered("/NEW", i), pattern(900, 100)))
+          for (int i = 0; i < times; ++i)
+            if (!work(f, i))
               return;
           (void)f.sync();
         },
         [&](disk& d) {
           fs f(d);
           REQUIRE(f.mount());
-          if (f.check().cross_links == 0)
+          linked += f.check().cross_links != 0;
+          if (!repair(f)) {
+            ++refused;
             return;
-          ++linked;
-          fat::repair_report fixed;
-          {
-            disk other(d.media);
-            fs plain(other);
-            REQUIRE(plain.mount());
-            undecided += !repair(plain);
           }
-          REQUIRE(repair(f, {.on_shared = fat::shared_clusters::copy}, &fixed));
-          CHECK(fixed.files_copied + fixed.chains_cut + fixed.first_clusters_cleared > 0);
           expect_clean(f.check());
           for (int i = 0; i < old_files; ++i)
-            CHECK(same(f.get(numbered("/d/", i)), old_bytes(i)));
+            lost += !same(f.get(numbered("/d/", i)), old_bytes(i));
         });
-    std::printf("torn first clusters, %s: %d cross-linked, %d undecided\n", name_of(shape), linked,
-                undecided);
-    CHECK(linked >= 20);
-    CHECK(shape != tear_shape::any || undecided >= 20); // they need the option
+    std::printf("%s, %s: of 5000 cuts %d cross-linked, %d refused; %d old files lost\n", what,
+                name_of(shape), linked, refused, lost);
+    CHECK_EQ(cuts, 5000u);
+    CHECK_EQ(linked, 0);
+    CHECK_EQ(refused, 0);
+    CHECK_EQ(lost, 0);
   }
+}
+
+} // namespace
+
+TEST_CASE("fat: a power cut never puts a new file on another one's cluster") {
+  expect_no_shared_cluster("new files", 2, 8, [](fs<>& f, int i) {
+    return f.put(numbered("/NEW", i), pattern(900, 100)).has_value();
+  });
+}
+
+TEST_CASE("fat: a power cut never puts an empty file's first bytes on another one's cluster") {
+  expect_no_shared_cluster("empty files", 2, 8, [](fs<>& f, int i) {
+    return f.put(numbered("/E", i), pattern(900, 100)).has_value();
+  });
+}
+
+TEST_CASE("fat: a power cut never puts a new directory on another entry's cluster") {
+  expect_no_shared_cluster("directories", 2, 1,
+                           [](fs<>& f, int i) { return f.mkdir(numbered("/DIR", i)).has_value(); });
+}
+
+TEST_CASE("fat: a power cut never puts a file written anew on another one's cluster") {
+  expect_no_shared_cluster("files made empty", 4, 1,
+                           [](fs<>& f, int i) { return f.put(numbered("/L", i), {}).has_value(); });
+  expect_no_shared_cluster("files rewritten", 2, 1, [](fs<>& f, int i) {
+    return f.put(numbered("/L", i), pattern(900, 100)).has_value();
+  });
 }
 
 // 240 and 16 more is 256: torn between its two low bytes, the size is 0.
@@ -262,8 +364,8 @@ TEST_CASE("fat: repair keeps the synced bytes of a file whose size was torn, whe
   });
   for (const tear_shape shape : shapes) {
     int torn = 0;
-    tear_last_write(
-        image, shape, 5000,
+    const unsigned cuts = tear_writes<disk>(
+        image, shape, 5000, 1,
         [&](disk& d) {
           fs f(d);
           if (!f.mount())
@@ -314,7 +416,7 @@ TEST_CASE("fat: a copy cut short is finished by the next repair") {
   const auto a = pattern(1, 1500);
   const auto b = std::span<const std::byte>(a).first(1400);
   for (const tear_shape shape : shapes) {
-    const int cuts = cut_each_write(
+    const int cuts = cut_each_write<disk>(
         shared, shape, 100,
         [&](disk& d) {
           fs f(d);
@@ -343,7 +445,7 @@ TEST_CASE("fat: a format cut short leaves nothing that mounts") {
   for (const auto* old : {&zeros, &other, &used})
     for (const tear_shape shape : shapes) {
       int unclean = 0;
-      const int cuts = cut_each_write(
+      const int cuts = cut_each_write<disk>(
           *old, shape, 300, [](disk& d) { (void)format(d); },
           [&](disk& d) {
             fs f(d);

@@ -94,13 +94,18 @@ lost, torn or reordered):
    long-name entries, and, for a file being written, truncated, created or removed when
    power failed, a size that disagrees with its chain or a chain that ends in a free
    cluster; and on FAT32 a FSInfo free count that disagrees with the FAT (`fsinfo_stale`).
-   Never a broken `.` or `..`, and a cross-link only when a sector was torn between the
-   two bytes of a new file's first cluster ("Known hazards"): a deleted entry's old
-   cluster is cleared, in a write and flush of its own, before its slot is used again. The
-   volume's dirty flag is set while mounted for writing and cleared by `unmount()`, so a
-   volume that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it): FAT[1]'s
-   clean-shutdown bit on FAT16 and FAT32, and on FAT12, which has none, bit 0 of the boot
-   sector's `BS_Reserved1` (byte 37), where Windows NT and Linux keep theirs.
+   Never a broken `.` or `..`, and never two entries that claim one cluster, also when a
+   sector was torn between the bytes of a cluster's number. An entry of size 0 claims no
+   cluster, whatever it names, and a number is only ever written into an entry that claims
+   none: a file's first cluster reaches the device before its size does, a file made empty
+   loses its size before its cluster, a new directory's cluster stands in its slot before
+   the name does, and a deleted entry's old one is cleared before its slot is used again.
+   Each is a write and a flush of its own. What stands behind a directory's end never
+   comes back when the end moves. The volume's dirty flag is set while mounted for writing
+   and cleared by `unmount()`, so a volume that was not unmounted says so (`was_dirty()`;
+   `fsck.fat` reports it): FAT[1]'s clean-shutdown bit on FAT16 and FAT32, and on FAT12,
+   which has none, bit 0 of the boot sector's `BS_Reserved1` (byte 37), where Windows NT
+   and Linux keep theirs.
 6. **A volume found dirty is not written until it is repaired.** A chain into a free
    cluster is one allocation away from a cross-link (the next file takes the cluster,
    and the file's next append writes into it), so a writable mount of a dirty volume
@@ -123,7 +128,8 @@ lost, torn or reordered):
    zero never refuses an allocation: the FAT is scanned, and `no_space` comes only from
    a scan that found nothing.
 8. **Repair decides whose a cluster is before it changes anything.** Two entries on one
-   cluster come from damage, or from a torn directory sector ("Known hazards"). A file
+   cluster come from damage or from another system's writes, never from a power cut under
+   this library, after which a repair without options never refuses. A file
    proves its clusters when its chain ends and has as many as its size needs; a directory,
    which has no size, when its first cluster begins with a `.` and a `..` that name itself
    and its parent; and either only in a directory that proves its own. An entry that
@@ -186,6 +192,9 @@ on a directory of a few thousand slots.
   length. A new handle, or a write before the position, walks from the first cluster.
 - Creating a file takes a write and a flush at its `sync()` when its slot in the directory
   is clean. A slot whose deleted entry still names a cluster costs one more of each, once.
+- A file's first bytes, a new directory and a truncation to 0 cost a write and a flush more
+  at their `sync()` than the order of guarantee 1 alone would. Up to eight new files synced
+  together share it, and a ninth makes a `sync()` by itself. An append costs nothing more.
 - Without a cluster size, `format` takes the one that the specification's tables
   (`DskTableFAT16`, `DskTableFAT32`) give for the volume's size, as `mkfs.fat` does, or
   the nearest that fits the type: on a card of 32 GB 16 KiB, two FATs of 8 MB each, and
@@ -214,17 +223,17 @@ on a directory of a few thousand slots.
 ## Known hazards
 
 - **A torn directory sector**: a power cut that leaves one sector part old and part new,
-  which a card may or may not rule out, can mix the bytes of the entry being written. The
-  size: a file that grew or shrank comes back with a wrong one, 0 at worst, and a plain
-  `repair()` frees the clusters past it, those that an earlier `sync()` had made durable
-  too, counting them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them,
-  and the bytes of appends that were never synced with them: nothing on the volume tells
-  the two apart. A size that needs as many clusters as the chain has shows no trace at
-  all. The first cluster: a new file whose cluster number is past 255 may come back with
-  one old byte in it, and so name another file's cluster. When both claims are sound a
-  plain `repair()` empties the one found second or fails with `corrupt`: repair with
-  `shared_clusters::copy` where files must not be lost.
-  `research/fat-torn-sector/torn_sector.cpp` shows both, and how often.
+  which a card may or may not rule out, can mix the bytes of the size being written: a
+  file that grew or shrank comes back with a wrong one, 0 at worst, and a plain `repair()`
+  frees the clusters past it, those that an earlier `sync()` had made durable too, counting
+  them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them, and the bytes
+  of appends that were never synced with them: nothing on the volume tells the two apart.
+  A size that needs as many clusters as the chain has shows no trace at all.
+  `research/fat-torn-sector/torn_sector.cpp` shows it, and how often.
+- **Other systems may believe an entry of size 0.** After a power cut a new file can stand
+  there without a size and name a cluster of another one. This library and a repair take
+  no notice of the name; a system that writes to the card without a check first may append
+  to the other file's cluster. Repair the volume before another system writes to it.
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that
   mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
   whose root chain runs into a free cluster (damage, not a power cut) needs it too.
@@ -257,7 +266,8 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
   each write of one.
 - `fat_torn_test`: torn directory sectors in two shapes, thousands of draws each: reused
-  slots, sizes, first clusters, a repair and a format cut short.
+  slots, new, emptied and rewritten files, directories, sizes, a repair and a format cut
+  short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.

@@ -137,7 +137,9 @@ the case is about the entry.
 | Case | draws | `any` | `new_prefix` |
 |---|---|---|---|
 | 14 new files in deleted slots, 14 victims (1000 and 100 a write) | 14,000 and 1400 cuts | 0 cross-linked | 0 |
-| new files whose clusters pass 255, 270 older ones | 5000 each | 70 cross-linked, 26 undecided by a plain repair | 142, 0 |
+| new files whose clusters pass 256, 40 older ones on the clusters that a torn number names | 5000 each | 0 cross-linked, 0 refused by the plain repair | 0, 0 |
+| the same: the first bytes of empty files; new directories; files made empty; rewritten | 5000 each | 0, 0 | 0, 0 |
+| new files up to a second directory sector full of stale entries (200 a write) | all | none comes back | none |
 | appends that take a size from 240 to 256 | 5000 each | 30 with a file cut short | 153 |
 | a copying repair cut short (100 a write) | over 500 cuts each | all finished by the next | all |
 | a format over zeros, `0x55` and an old volume (300 a write) | 1500 to 1800 cuts each | 0 mount unclean | 0 |

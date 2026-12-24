@@ -6,7 +6,8 @@
 // Errors (check_report::clean() is false with any): a chain that reaches a free, bad or
 // out-of-range cluster (bad_chains), a cluster reached twice (cross_links, which also
 // stops directory loops), a file whose size needs more clusters than its chain has or
-// fewer than it has (size_mismatches), a directory without its "." and ".." entries or
+// fewer than it has (size_mismatches; one of size 0 claims no cluster, whatever it names, so
+// its chain is not walked), a directory without its "." and ".." entries or
 // with wrong clusters in them (bad_dot_entries, once per directory), long-name entries
 // that belong to no short entry or whose checksum or sequence is wrong (orphan_lfns),
 // allocated clusters nothing reaches (lost_clusters), FAT copies that differ
@@ -136,7 +137,7 @@ struct repair_options {
   // durable, or synced bytes whose size a torn directory sector lost: nothing on the volume
   // tells the two apart, and what follows the last byte written is whatever was there before.
   bool keep_tails = false;
-  // Filled in the order found; repair_report::notes counts those that had no room too.
+  // Filled in the order settled; repair_report::notes counts those that had no room too.
   std::span<repair_note> notes{};
 };
 
@@ -289,6 +290,11 @@ struct checker {
     // The files that give way after this survey.
     std::array<found_file, 8> waiting{};
     std::size_t waiting_count = 0;
+    // With keep_tails: entries of size 0 that name a cluster, settled after all others (`last`);
+    // `empty_left`: there were more, which another run finds.
+    std::array<found_file, 8> empty{};
+    std::size_t empty_count = 0;
+    bool last = false, empty_left = false;
 
     bool yields(std::uint32_t cluster) const noexcept {
       return std::find(yielded.begin(), yielded.begin() + yield_count, cluster) !=

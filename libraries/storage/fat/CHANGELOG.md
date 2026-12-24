@@ -7,6 +7,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a
   first log, one that goes on after every start and power cut, a reader for real cards,
   settings that survive a power cut, the errors, and what each operation costs.
+- Fixed: a power cut that tore a directory sector could mix the number of a new file's or
+  directory's first cluster, or of a file being emptied, and so give it another file's; the
+  repair could then empty the older one or refuse the volume. The number now reaches the
+  device while the entry claims nothing, for one write and flush more a sync with such
+  changes; no more for an append. After a power cut the plain `repair()` never refuses.
+- Fixed: entries behind a directory's end, which a power cut or another system can leave,
+  came back when new files moved the end past them. The slot after the new end is cleared
+  first when it is not empty.
+- Fixed: `keep_tails` could give a file of size 0 the clusters of another file whose own
+  size was wrong. Files of size 0 are now settled last. `check()` no longer walks the chain
+  that such an entry names: it counts a size mismatch, and the clusters as lost.
+- New hazard: "Other systems may believe an entry of size 0".
 - Fixed: a new file in a deleted one's slot could, when a power cut tore the directory
   sector, name the old cluster, which another file had by then; `repair()` could refuse
   such a volume. `open` and `mkdir` now clear the old claim first, in a write and flush

@@ -194,10 +194,10 @@ vtr::task<void> erase(card_type& card, std::span<std::byte> sectors) {
 It takes the whole card, partitions included. When the power goes while it runs, there is
 usually no file system left: press the button again.
 
-`fat::repair` is in `<vtr/fat/check.hpp>`. `shared_clusters::copy` says what to do with
-two files that a power cut left in the same place: keep both, each with bytes of its own.
-Without it such a card would take no more writes. A volume whose `mount` failed can be
-mounted again.
+`fat::repair` is in `<vtr/fat/check.hpp>`. It settles whatever a power cut left. Only a card
+that something else has damaged, so that two files stand in the same place, makes it fail
+with `corrupt`. `{.on_shared = fat::shared_clusters::copy}` as a third argument then keeps
+both, each with bytes of its own. A volume whose `mount` failed can be mounted again.
 
 Then the station looks what is there. A list ends with `not_found`, and any other error
 means that the card could not be read. The loop in the first program stops at both alike.
@@ -486,20 +486,16 @@ can count on, with a card that keeps what it was told to flush:
   `needs_repair`. Reading works. `begin` in the log above repairs it.
 
 **There is an exception,** for cards that can leave a single sector half old and half new.
-Makers seldom say whether theirs can. On such a card two rare things happen to the file
-that was being changed. In
+Makers seldom say whether theirs can. On such a card the size of the file that was being
+changed can come out too small, 0 at worst. In
 [our trials](../../../research/fat-torn-sector/torn_sector.cpp), with the cut at the worst
-moment, the first came 1 to 19 times in 20,000 cuts, the second 2 times in 5000.
+moment, that came 1 to 19 times in 20,000 cuts.
 
-- **Its size comes out too small,** 0 at worst. The lines that a `sync` had made safe are
-  still on the card, but the repair cuts them off with the rest.
-  `repair(volume, bitmap, {.keep_tails = true})` keeps them. The file then goes on to the
-  end of its last cluster, with whatever was there before, so read it line by line and
-  stop at the first that makes no sense. It does the same to every file whose last lines
-  were not synced, because the card looks alike in both cases.
-- **A new file names the place of another one.** With `shared_clusters::copy` the repair
-  gives one of the two a place of its own, and nothing is lost: the older file has its
-  bytes, and the new one a copy of them, or part of one.
+The lines that a `sync` had made safe are still on the card, but the repair cuts them off
+with the rest. `repair(volume, bitmap, {.keep_tails = true})` keeps them. The file then
+goes on to the end of its last cluster, with whatever was there before, so read it line by
+line and stop at the first that makes no sense. It does the same to every file whose last
+lines were not synced, because the card looks alike in both cases.
 
 Pass a `repair_report` as the last argument, and `tails` in it says how many files lost
 such an end. With `.notes` in the options, a list tells their names.

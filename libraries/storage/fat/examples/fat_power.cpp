@@ -27,7 +27,7 @@ vtr::task<void> start(volume_type& volume, card_type& card, std::span<std::byte>
   (co_await volume.mount(card, sectors)).value();
   if (volume.needs_repair()) {
     std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    (co_await fat::repair(volume, bitmap, {.on_shared = fat::shared_clusters::copy})).value();
+    (co_await fat::repair(volume, bitmap)).value();
   }
 }
 

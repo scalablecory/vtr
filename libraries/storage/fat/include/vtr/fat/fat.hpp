@@ -543,10 +543,31 @@ private:
   // Splits `path` into its directory (resolved into `dir`) and its last component.
   task<result<void>> walk_to_parent(std::string_view path, file& dir, std::string_view& leaf);
 
-  // Zeroes the first cluster and size in free slots that still hold a deleted entry's, and
-  // makes that durable (a sync, only when there was one): a power cut that tears the entry
-  // written there next must not leave its name on the old cluster, which another file may have.
-  task<result<void>> clear_claims(std::span<const slot_pos> slots);
+  // Puts `cluster` and size 0 into the last of the free slots, 0 and 0 into the others, and
+  // makes that durable (a sync, only when it changes one): a power cut that tears the entry
+  // written there next must not leave its name on a deleted entry's cluster or, for a new
+  // directory's `cluster`, on a number mixed from two. `end` (lba 0: none) is a slot that the
+  // directory now ends at, though something stands there: it becomes the end mark.
+  task<result<void>> set_claims(std::span<const slot_pos> slots, std::uint32_t cluster,
+                                slot_pos end);
+
+  // The first cluster in a short entry.
+  std::uint32_t first_cluster(const std::byte* entry) const noexcept {
+    const std::uint32_t high = l_.type == fat_type::fat32 ? load_le16(entry + 20) : 0u;
+    return (high << 16) | load_le16(entry + 26);
+  }
+
+  // A file whose entry got its first cluster and is not synced yet. sync() writes such an entry
+  // with the size 0 first: a torn write may mix the cluster's number from two, and without a
+  // size it has no claim on what it names.
+  struct new_file {
+    slot_pos at{};
+    std::uint32_t size = 0; // while it is hidden
+    bool hidden = false;
+  };
+  // Takes the sizes of new_ out of the cached directory sectors; false: there are none.
+  bool hide_new_sizes() noexcept;
+  void show_new_sizes() noexcept;
 
   // Makes the entries for `name` in `dir` (long-name slots and the short one).
   task<result<entry_info>> create_entry(const file& dir, std::string_view name,
@@ -563,7 +584,9 @@ private:
   std::uint64_t clock_ = 0;
   bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, needs_repair_ = false;
   bool fsinfo_dirty_ = false, need_flush_ = false;
-  bool claims_cleared_ = false; // clear_claims() changed slots, and no sync since has succeeded
+  bool claims_set_ = false;       // set_claims() changed slots, and no sync since has succeeded
+  std::array<new_file, 8> new_{}; // one more makes a sync
+  std::size_t new_count_ = 0;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
   std::uint16_t date_ = (1 << 5) | 1, time_ = 0;
   volume_stats stats_{};
