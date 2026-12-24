@@ -2,13 +2,15 @@
 
 Status: experimental (0.1.0). Decisions 0025, 0039, 0060.
 
+Names: target `vtr::e1000`, include `<vtr/e1000/...>`, namespace `vtr::e1000`.
+
 Drivers for two Intel gigabit Ethernet controllers, independent of any platform: the
 82574L (QEMU `e1000e`) and the 82576 (QEMU `igb`). One driver, `nic_device<Bus, Dma,
 Chip>`, holds the rings, buffer ownership, the receive awaiter and the statistics; a chip
 type holds what differs: the queue registers, the descriptor formats (legacy on the
 82574L, advanced on the 82576) and the MSI-X wiring. The driver reaches the registers
 through a `regs::bus` (BAR0 mapped, or a register model) and maps buffers through the
-device's `machine::dma_domain` (decision 0039).
+device's `machine::dma_domain` (decision 0039). [USAGE.md](USAGE.md) shows it in use.
 
 - The 82574L (PCI device 0x10d3) and the 82576 (0x10c9), one receive and one transmit
   ring each, receive and link changes on MSI-X vectors or polled.
@@ -27,8 +29,6 @@ layouts and the interrupt routing. An image names one chip, and the other's code
 instantiated: `m1_footprint_uefi_e1000e` and `m1_footprint_uefi_igb` check that each web
 application image holds its own chip alone and no virtio-net.
 
-Example: `examples/e1000_example.cpp` (both drivers over the register models).
-
 Untrusted input: what the device writes back (receive descriptors' status, errors and length; transmit descriptors' done bit), fuzzed by `e1000_writeback_fuzz`
 Footprint gate: `e1000_footprint`, `m1_footprint_uefi_e1000e`, `m1_footprint_uefi_igb`
 
@@ -46,7 +46,8 @@ Header-only.
 - `include/vtr/e1000/pci.hpp`: `pci_function`: BAR0 and the MSI-X table mapped, memory
   decoding and bus mastering enabled.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
+
 Every lease posted to the device stays the driver's until the device completes it (DD
 written back) or until `shutdown()` (also the destructor) resets the device and then
 releases it. Receive swaps the caller's empty lease into the ring for the filled one,
@@ -90,12 +91,14 @@ for a full ring or a lease the DMA domain cannot map. `init()` is not converted:
 returns `std::expected<void, init_error>`. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
-## Cancellation
+### Cancellation
+
 A canceled receive completes with `error::canceled` at the next `poll()`; its lease is
 returned to the caller. One receive waits at a time: a second while one waits completes
 at once with `error::no_buffer_space` and its lease, the first staying the waiter.
 
-## The rings
+### The rings
+
 The receive ring of n descriptors holds n - 1 buffers: the descriptor at RDT is always
 unposted (RDT equal to RDH reads as an empty ring). The driver consumes completed
 descriptors in order from its own index, behind the device's head, and posts spares at
@@ -111,7 +114,8 @@ Each dropped buffer goes back to the ring. The transmit ring of n descriptors ho
 frames, one descriptor each with RS; completed descriptors are reclaimed in order from
 the driver's index while their DD is set, and only those in flight are read.
 
-## Interrupts
+### Interrupts
+
 `nic_config::rx_vector` and `link_vector` are MSI-X entries (`no_vector`: none, the
 composition polls); the composition programs the table (`pci_function::set_msix`).
 Interrupts only wake the core: the run loop polls the driver. Transmit completions raise
@@ -126,7 +130,8 @@ nothing (reclaimed by polling, as in virtio).
   re-armed. `link_changed()` clears ICR.LSC, so the next change raises the other cause
   again.
 
-## Link
+### Link
+
 `link_up()` is STATUS.LU as of init or the last `link_changed()`, which the composition
 calls on the link interrupt; the UEFI web application forwards it to DHCP and mDNS as it
 does for virtio-net. Init sets CTRL.SLU, clears forced speed and duplex, and on the 82576,
@@ -187,7 +192,7 @@ the 82576's legacy descriptors (QEMU's igb does not model them), MSI and INTx in
 - `e1000_writeback_fuzz`: a hostile device; every buffer and mapping comes back.
 - QEMU (`kvm-x86_64`): `m1_uefi_e1000e` and `m1_uefi_igb` run the web application with a
   link flap; the simulated twins `m1_sim_e1000e` and `m1_sim_igb` run its link fault
-  matrix on each chip.
+  matrix on each chip. `guides_e1000_qemu` boots the usage guide's program on both.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
 `e1000_test`, are in `tests/mutations.json`.

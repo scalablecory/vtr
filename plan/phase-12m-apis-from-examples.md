@@ -2423,6 +2423,24 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+- [ ] `e1000` ([guide](../hal/e1000/USAGE.md)): a card that starts in one call, and a
+      cable that a program can wait for.
+      Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
+      the model, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
+        shared items above.
+      - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
+        each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
+        library, with the memory in its object.
+      - `(void)card.link_changed(); // looks, and link_up() has the news` breaks 1: wanted
+        `co_await card.link_change(stop)`, for every packet device.
+      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
+      - A frame that the card drops because no buffer waits is counted by the card and
+        read by nobody: wanted it in `nic_stats`.
+      - Holds 3: the same `check_socket` runs on the model and on both chips.
+      - Holds 4: the same program sleeps until a frame comes, copies none, and names one
+        chip, so its image has the code of one.
 - [ ] `nvme` ([guide](../hal/nvme/USAGE.md)): a drive that starts in one call, has a time
       limit, and lets the processor sleep.
       Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and

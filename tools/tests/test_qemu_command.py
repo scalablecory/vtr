@@ -241,6 +241,11 @@ class BlankDisk(unittest.TestCase):
         self.assertEqual(about.st_size, 3 << 40)
         self.assertLess(about.st_blocks, 100)
 
+    def test_more_networks_come_without_a_card(self):
+        _, cmd = self.started_with(more_netdevs=['user,id=n1', 'user,id=n2'])
+        self.assertEqual(cmd[-4:], ['-netdev', 'user,id=n1', '-netdev', 'user,id=n2'])
+        self.assertNotIn('virtio-net', ' '.join(cmd))
+
     def test_without_the_options_there_is_no_disk(self):
         guest, cmd = self.started_with()
         self.assertNotIn('-drive', cmd)

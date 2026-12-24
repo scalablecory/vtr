@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
+  boots on both chips (`guides_e1000_qemu`).
 - Fixed: `pci_function::probe` of a second function without a usable MSI-X table kept the
   first one's, and `set_msix` then wrote to the wrong device; a refused probe kept the
   first one's registers. Breaking: `probe` is `[[nodiscard]]`.
