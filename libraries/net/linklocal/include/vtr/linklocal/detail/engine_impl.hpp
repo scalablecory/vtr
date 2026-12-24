@@ -65,9 +65,15 @@ inline void engine::next_candidate(time::instant now) noexcept {
   candidate_ = {first_address.value + rng_.below(address_count)};
   state_ = state::waiting;
   sent_ = 0;
-  // 2.2.1: the process repeats with the new address, PROBE_WAIT's random delay first;
-  // from MAX_CONFLICTS on, one new address per RATE_LIMIT_INTERVAL instead.
-  if (stats_.conflicts >= times_.max_conflicts) {
+  // 2.2.1 counts the conflicts of trying to acquire an address: one that was held for
+  // RATE_LIMIT_INTERVAL ends that (and is by itself one address per interval).
+  if (bound_at_ != time::instant::max() && now - bound_at_ >= times_.rate_limit_interval)
+    recent_conflicts_ = 0;
+  bound_at_ = time::instant::max();
+  ++recent_conflicts_;
+  // The process repeats with the new address, PROBE_WAIT's random delay first; from
+  // MAX_CONFLICTS on, one new address per RATE_LIMIT_INTERVAL instead.
+  if (recent_conflicts_ >= times_.max_conflicts) {
     ++stats_.rate_limited;
     at_ = now + times_.rate_limit_interval;
   } else {
@@ -108,6 +114,7 @@ inline action engine::step(time::instant now, bool conflict) noexcept {
     return {action::kind::none, candidate_, at_};
   if (state_ == state::claiming) { // ANNOUNCE_WAIT passed without a conflict
     state_ = state::bound;
+    bound_at_ = now;
     at_ = time::instant::max();
     ++stats_.claimed;
     return {action::kind::bind, candidate_, at_};

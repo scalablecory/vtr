@@ -1,0 +1,8 @@
+nobody tells it
+    60 s: in the house: a server's address
+    93 s: on the laptop's cable: 10.0.0.50, and the laptop does not reach it
+   693 s: ten minutes later: 169.254.195.236, and the laptop reaches it
+with cable_in()
+    60 s: in the house: a server's address
+    90 s: on the laptop's cable: 169.254.195.236, and the laptop reaches it
+   690 s: ten minutes later: 169.254.195.236, and the laptop reaches it

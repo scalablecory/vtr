@@ -30,6 +30,16 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`mdns` and `linklocal`: seven defects, and their guides.** What your paths meet:
+  - `mdns::valid_hostname` takes letters, digits and inner hyphens only (RFC 1123 2.1).
+    `linux_common.hpp` and `mdns_option.hpp` still name only the length when they refuse
+    (12h); the second is yours.
+  - A question from off the subnet is answered to the group, not to its source, which anybody
+    can write (RFC 6762 11). A goodbye goes only from an address the machine still has. A
+    second `run()` probes, announces and says goodbye as the first.
+  - `mdns`'s frames under Clang: 4,568 bytes at once to 2,688 with a service. hello_web's
+    `.text` grows by 3.2 KB, web_app_uefi's by 2.8 KB; `hello_web.efi` was 1,692,160 bytes
+    before `dhcp-frames` was in, so the size in the README and the showcase is due.
 - **`fat` after a power cut that tears a directory sector** (`fat-defects`, and its guide):
   a new file in a deleted one's slot no longer claims the old cluster, a `format` cut short
   no longer mounts, and `repair()` takes options for what it cannot decide: `copy` or `empty`
@@ -191,7 +201,16 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   `plan/upkeep.md`, "Slow and load-sensitive tests"; if you see it, keep dnsmasq's log and
   `/proc/PID/wchan` before you kill it.
 
+- **A list for `rules/protocols.md`, "What a protocol library's tests hold":** eleven cases,
+  as text to paste, in section 9 of `plan/self-reviews/2026-12-24-12l-batch-5-network-services.md`.
+  Sceptical readers found fourteen kinds of defect in four libraries whose gates passed, and
+  the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
+  `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
+  has none for a second `run`.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
+  - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
+    gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside

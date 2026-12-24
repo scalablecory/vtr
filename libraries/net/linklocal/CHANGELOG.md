@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: a usage guide, `USAGE.md`, and its examples: an address on a cable without a
+  server, a class to copy that joins the agent with a DHCP client, neighbors that take
+  the address, the costs.
+- Fixed: the conflicts that lead to the rate limit are counted anew after an address that
+  was held for RATE_LIMIT_INTERVAL. They were counted over the engine's life, so that ten
+  in years made each later loss cost a minute.
+- Hazards that were there before, and that the README now names:
+  "The address-lost hook outlives the agent",
+  "Without the ARP rewrite, a duplicate can stay unseen",
+  "A DHCP client beside the agent needs a host of its own",
+  "One probe series for two" and
+  "The rewrite skips segmented frames".
 - IPv4 link-local address configuration (RFC 3927, decision 0112): the sans-I/O `engine`
   (the address sequence, probing, claiming, conflicts, the rate limit, the loss of a bound
   address) and the `agent` driver over a timer service and a `host`.

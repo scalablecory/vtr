@@ -1,0 +1,23 @@
+all is well
+   1.0 s: we are coffee.local
+  30.0 s: coffee.local is 10.0.0.2
+  33.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
+  60.0 s: somebody asked for us, and we sent an answer
+no address
+  33.0 s: coffee.local is not found
+  36.0 s: nobody offers _http._tcp
+  60.0 s: this machine has no address
+questions do not reach us
+   1.0 s: we are coffee.local
+  33.0 s: coffee.local is not found
+  36.0 s: nobody offers _http._tcp
+  60.0 s: we hear no question
+somebody looks for a printer
+   1.0 s: we are coffee.local
+  33.0 s: nobody offers _ipp._tcp
+  60.0 s: somebody asks, but not for what we have
+another machine has the name
+   7.8 s: we are coffee-2.local
+  30.0 s: coffee.local is 10.0.0.3
+  33.0 s: "Coffee machine" on coffee-2.local, 10.0.0.2:80
+  65.0 s: another machine has our name, or our service's
