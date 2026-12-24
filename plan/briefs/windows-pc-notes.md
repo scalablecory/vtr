@@ -24,8 +24,9 @@ Since a596484f9:
   table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
   `virtio_first` and others take its place.
 - **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
-  its first page where the driver works: QEMU's `virt`; not tried on a PC; not on the Pi 4B
-  and 5, whose DMA is not coherent (two items in 13f, for M10 and later). `xhci_example` is
+  its first page where the driver works: QEMU as a PC and as `virt` (`guides_qemu` boots
+  both since `xhci-pc`); not tried on a real PC; not on the Pi 4B and 5, whose DMA is not
+  coherent (13f, for M10 and later). `xhci_example` is
   gone, `xhci_first` takes its place.
 - **A test can refuse exactly the n-th coroutine frame of an operation**
   (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An

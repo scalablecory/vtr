@@ -12,8 +12,8 @@ Where it works today:
 
 | your machine | |
 | --- | --- |
-| QEMU's `virt`, 64-bit Arm | yes: a test boots it with a stick, a keyboard and a hub |
-| a PC | not tried, in QEMU or for real |
+| QEMU, as a PC (`q35`) or 64-bit Arm (`virt`) | yes: tests boot both with a stick, a keyboard and a hub |
+| a real PC | not tried |
 | Raspberry Pi 4B and 5 | no: their USB chips do not see memory as the processor does |
 | anything behind a USB 3 hub, at USB 3 speed | no; what the hub runs at USB 2 speed, yes |
 
@@ -118,7 +118,39 @@ library.
 
 ## Put it on a board
 
-On a PCI bus the controller is a device like any other. This finds it and turns it on:
+On a PCI bus the controller is a device like any other, and on a PC the firmware has given
+it its address. This finds it, turns it on, and later runs the program on it:
+
+<!-- example: examples/xhci_pc.cpp#pc -->
+```cpp
+namespace pci = vtr::pci;
+
+// Turns the first USB controller on and returns where the firmware has put its registers.
+std::optional<pci::bar> find_usb(vtr::x86_64::pci_config_access config) {
+  std::optional<pci::bar> found;
+  pci::enumerate(config, [&found](auto& device) {
+    if (found || device.class_code() != 0x0c || device.subclass() != 0x03 ||
+        device.read8(pci::reg::revision + 1) != 0x30) // serial bus, USB, xHCI
+      return;
+    const pci::bar registers = device.read_bar(0);
+    if (!registers.present() || registers.base.value == 0)
+      return; // the firmware has left it out
+    device.set_command(pci::cmd::memory | pci::cmd::bus_master);
+    found = registers;
+  });
+  return found;
+}
+
+bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
+  return show_on<vtr::x86_64::identity_dma, vtr::x86_64::tsc_clock>(registers, size, show);
+}
+```
+
+Many PCs have more than one USB controller: this takes the first, and the sockets of the
+others stay dead. It is written for memory that the controller reaches directly, so the
+firmware must not have left an IOMMU on in between.
+
+On a board without such firmware the program gives out the addresses itself:
 
 <!-- example: examples/xhci_board.cpp#find -->
 ```cpp
@@ -139,16 +171,14 @@ std::optional<pci::resource> find_usb(pci::ecam_access config, const pci::resour
 }
 ```
 
-On a PC, firmware has given the devices their addresses, and this function is the wrong
-one: only `assign` fills `found`, so without it nothing is found. Go through the devices
-with `pci::enumerate` there, and read the address with `pci::device::read_bar`.
+Both return an address on the bus. Your start-up asks the board where the processor sees
+it (`pci_bridge().to_phys(...)`), maps those registers as device memory, gives the page
+heap its memory, and calls `show_usb`. The images that our tests boot do that, [on a
+PC](../../platforms/x86_64-uefi/demo/guides_demo.cpp) and [on
+Arm](../../platforms/aarch64-kernel/demo/guides_demo.cpp). What `show_usb` runs is the
+same for both:
 
-What comes back is an address on the bus. Your start-up asks the board where the processor
-sees it (`pci_bridge().to_phys(...)`, as
-[the test's image](../../platforms/aarch64-kernel/demo/guides_demo.cpp) does), maps those
-registers as device memory, gives the page heap its memory, and calls this:
-
-<!-- example: examples/xhci_board.cpp#show -->
+<!-- example: examples/xhci_board.hpp#show -->
 ```cpp
 struct no_sleep { // the loop asks again and again
   bool poll() noexcept { return false; }
@@ -156,13 +186,14 @@ struct no_sleep { // the loop asks again and again
 };
 
 // `registers` is where the image has mapped them, as device memory.
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
+template <class Dma, class Clock>
+bool show_on(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
   using bus = vtr::regs::mmio_bus<>;
   alignas(64) static std::array<std::byte, 4096> memory; // the controller writes here
-  static vtr::aarch64::identity_dma dma;                 // it sees memory as the processor does
-  static vtr::aarch64::counter_clock clock;
+  static Dma dma;                                        // how the controller sees memory
+  static Clock clock;
   static vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static vtr::xhci::host<bus, vtr::aarch64::identity_dma> controller;
+  static vtr::xhci::host<bus, Dma> controller;
 
   if (!controller.init(bus(registers), size, dma, vtr::time::clock_ref(clock)))
     return false;
@@ -173,10 +204,10 @@ bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const p
 }
 ```
 
-QEMU has such a controller, and a test boots these two functions on its `virt` machine with
-a stick, a keyboard and a hub:
+QEMU has such a controller. Tests boot these functions on its PC, `q35`, and on its Arm
+machine, `virt`, with a stick, a keyboard and a hub, and both say:
 
-<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_virt_qemu -->
+<!-- expected: ../../platforms/x86_64-uefi/CMakeLists.txt#guides_qemu -->
 ```text
 guides: usb: port 1, USB 3: 46f4:0001, a stick or a disk
 guides: usb: port 6, USB 2: 0627:0001, a keyboard
@@ -295,8 +326,8 @@ ends it at once, also while a device is being asked.
 **A quick exchange goes unnoticed.** `watch` sees what is in a port when it looks, and the
 driver does not say that something else was there in between. It looks ten times a second,
 but not while it asks a device: that takes about a fifth of a second, and more than 5
-seconds for each try of one that hangs. A request to a device that is gone says `not connected`: call `meet` on
-that port again then.
+seconds for each try of one that hangs. A request to a device that is gone says
+`not connected`: call `meet` on that port again then.
 
 USB has 127 addresses, so with more ports than that give them out by a count of your own.
 
@@ -504,9 +535,9 @@ nothing about cables, power or the habits of a real chip.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-What `usb` can drive works in every port, on the bench and on QEMU's `virt`. Getting from a
-port to a device, and noticing one, takes a page of code that each program writes again,
-and neither a PC nor a real controller has been tried.
+What `usb` can drive works in every port, on the bench and in QEMU. Getting from a port to
+a device, and noticing one, takes a page of code that each program writes again, and no
+real controller has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -516,9 +547,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
   1: the program gives out the addresses, one of the steps that every program repeats.
   Wanted: `const auto device = co_await controller.meet(port);`.
-- `if (!controller.port(port).connected) {` breaks 4: the controller reports each change of
-  a port, and the driver keeps that to itself, so an exchange between two looks is lost.
-  Wanted: `const unsigned port = co_await controller.port_changed(stop);`.
+- `if (!controller.port(port).connected) {` breaks 4: the controller reports each change
+  of a port, and the driver keeps that to itself, so an exchange between two looks is
+  lost. Wanted: `const unsigned port = co_await controller.port_changed(stop);`.
 - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: every program
   that runs for longer needs this watcher, and `usb` has one for a hub's ports only.
   Wanted: `usb::root_watcher`.
