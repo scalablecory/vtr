@@ -508,16 +508,14 @@ parts of the same area, each closed as a batch.
         which failures are values, a time limit for each message, `drain` as the only
         loop) is in the guide now, and so is a trap that its program avoided: a stream
         closed with bytes unread resets the connection, and the answer is lost.
-  - [ ] `iocp`'s `tests/loopback_only.cpp` and `tests/native_helpers.cpp` fail the release
-        check's `test-files`, and `ratchet.json` does not hold them, so `usage.py status`
-        shows its release step as failed. A rename also touches `rio`'s and
-        `tests/windows`' CMake files. `allocators-windows`, `ioring` and
-        `random-windows` have one such file each.
-  - [ ] The gate's release step says `ok` for every component of `hal/windows` without
-        looking at one: `release_check` in `tools/gate.py` reads the build tree of
-        linux-gcc, which has none of them. Read from `windows-clang`, the check fails
-        seven of the eight, all but `log-windows`. Beside the files' names: no CHANGELOG
-        entry for 0.1.0 (`rio`, `ioring`, `allocators-windows`), no benchmark
+  - [x] The test files of `iocp`, `ioring`, `allocators-windows` and `random-windows` are
+        named for their component, as the release check's `test-files` asks. A pure move:
+        every test of the four and of `rio` passes on windows-clang.
+  - [x] The gate's release step and `check_release.py --only` look at the components of
+        `hal/windows`, and `usage.py refresh` runs the examples of the preset that
+        registers them (`plan/tools.md`, C62).
+  - [ ] What the release check then found, each fixed with its component's guide: no
+        CHANGELOG entry for 0.1.0 (`rio`, `ioring`, `allocators-windows`), no benchmark
         (`iphelper`), and a footprint gate that is no registered test
         (`throw-trace-windows`).
   - [ ] `rio`, `ioring`, `iphelper`, `allocators-windows`, `log-windows`,

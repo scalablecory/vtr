@@ -1326,8 +1326,6 @@ Each batch of 12l appends its components' items under its own heading below.
         connections out among the ports of several threads.
       - Holds 2: a failure throws a kind that says what happened, and a cancel is a value.
       - Holds 5: no example reaches inside the library or works around a defect.
-      - Held by the release check: `tests/loopback_only.cpp`, `tests/native_helpers.cpp`.
-
 ### Batch 14, CPUs and SoCs
 
 ### Batch 15, device drivers

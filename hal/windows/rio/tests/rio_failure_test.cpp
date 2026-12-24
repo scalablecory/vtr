@@ -14,7 +14,7 @@ using io::testing::caught_from;
 using io::testing::thrown;
 
 namespace vtr::iocp::testing {
-// The next `count` sockets are refused with `error`: iocp's tests/loopback_only.cpp.
+// The next `count` sockets are refused with `error`: iocp's tests/iocp_loopback_only.cpp.
 void refuse_sockets(int count, int error) noexcept;
 } // namespace vtr::iocp::testing
 

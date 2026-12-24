@@ -16,7 +16,7 @@ function(over_iocp target)
 endfunction()
 function(program_over_iocp name source)
   vtr_example(NAME ${name} SOURCES ${VTR_ROOT}/${source}
-    ${iocp_tests}/loopback_only.cpp DEPS iocp executor pools random-windows ${ARGN}
+    ${iocp_tests}/iocp_loopback_only.cpp DEPS iocp executor pools random-windows ${ARGN}
     RUN ARGS --self-test)
   over_iocp(${name})
 endfunction()
@@ -29,7 +29,7 @@ endif()
 program_over_iocp(iocp_quic_hq libraries/net/quic/examples/hq.cpp quic tls)
 
 vtr_test(NAME iocp_http_failure_test SOURCES
-  ${VTR_ROOT}/tests/integration/http_failure_test.cpp ${iocp_tests}/loopback_only.cpp
+  ${VTR_ROOT}/tests/integration/http_failure_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
   DEPS http netstack executor simulation iocp)
 over_iocp(iocp_http_failure_test)
 
@@ -37,11 +37,11 @@ vtr_test(NAME windows_error_page_test SOURCES error_page_test.cpp DEPS web execu
 if(TARGET windows_error_page_test)
   target_link_libraries(windows_error_page_test PRIVATE vtr::throw-trace-capture)
 endif()
-vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/loopback_only.cpp
+vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
   DEPS dns ntp dhcp executor pools iocp)
-vtr_benchmark(NAME windows_loop_bench SOURCES loop_bench.cpp ${iocp_tests}/loopback_only.cpp
+vtr_benchmark(NAME windows_loop_bench SOURCES loop_bench.cpp ${iocp_tests}/iocp_loopback_only.cpp
   DEPS executor pools iocp)
-vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/loopback_only.cpp
+vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
   DEPS quic tls executor pools iocp)
 if(TARGET iocp_quic_test)
   target_include_directories(iocp_quic_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

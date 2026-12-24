@@ -1,8 +1,8 @@
 # Tests of iocp
 
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loopback.
-`loopback_only.cpp` ends a test program that would bind a UDP socket or listen anywhere
-else, and refuses sockets and binds on demand. Mutations: `mutations.json`.
+`iocp_loopback_only.cpp` ends a test program that would bind a UDP socket or listen
+anywhere else, and refuses sockets and binds on demand. Mutations: `mutations.json`.
 
 - `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
   source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with

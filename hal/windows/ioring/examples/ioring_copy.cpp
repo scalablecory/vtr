@@ -1,7 +1,7 @@
 // Copies a file block by block through a ring, with no executor: the port is the loop. Four
 // tasks copy side by side, and each pass gives Windows all their requests in one call. The
 // program makes its own source file and compares the copy with it.
-#include "../tests/scratch_file.hpp"
+#include "../tests/ioring_scratch_file.hpp"
 
 #include <cstdio>
 #include <utility>

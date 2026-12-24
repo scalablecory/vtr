@@ -2,7 +2,7 @@
 // reads of a pipe through the same operations.
 #pragma once
 
-#include "scratch_file.hpp"
+#include "ioring_scratch_file.hpp"
 
 #include <cstring>
 #include <optional>
