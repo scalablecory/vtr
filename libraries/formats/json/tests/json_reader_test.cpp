@@ -362,6 +362,48 @@ TEST_CASE("json reader: an escape or UTF-8 sequence cut off by the end of the te
   CHECK(failure_of(euro.substr(0, 3)) == error::invalid_utf8);
 }
 
+// Every prefix of each number, in each place inside an array or object. The view ends inside
+// a longer buffer, whose next bytes go on with the number.
+TEST_CASE("json reader: a number that the end of the text may have cut off is not handed out") {
+  struct place {
+    std::string_view before, after;
+    std::size_t numbers; // whole numbers in `before`
+  };
+  constexpr place places[] = {
+      {"[", "]", 0}, {"[7,", "]", 1}, {R"({"t":)", "}", 0}, {R"({"a":[{"t":)", "}]}", 0}};
+  for (const place& at : places)
+    for (const std::string_view number : {"0", "-0", "12", "-3.5", "1e5", "1E+10", "-0.25e-3"}) {
+      const std::string text = std::string(at.before) + std::string(number) + std::string(at.after);
+      for (std::size_t length = 1; length <= number.size(); ++length) {
+        reader r(std::string_view(text).substr(0, at.before.size() + length));
+        std::size_t numbers = 0;
+        while (r.next() != token::error && r.current() != token::end)
+          numbers += r.current() == token::number;
+        CHECK_EQ(numbers, at.numbers);
+        CHECK(r.current() == token::error);
+        const bool whole = detail::scan_number(number.substr(0, length)).end == length;
+        CHECK(r.failure() == (whole ? error::unexpected_end : error::invalid_number));
+        CHECK_EQ(r.offset(), at.before.size() + (whole ? length : 0));
+      }
+      // One byte after the number, a space too, and it is whole.
+      for (const std::string_view next : {at.after.substr(0, 1), " "sv}) {
+        const std::string more = std::string(at.before) + std::string(number) + std::string(next);
+        reader r(more);
+        std::string_view last;
+        while (r.next() != token::error && r.current() != token::end)
+          if (r.current() == token::number)
+            last = r.text();
+        CHECK_EQ(last, number);
+      }
+    }
+}
+
+TEST_CASE("json reader: a number that is the whole text ends where the text ends") {
+  CHECK_EQ(tokens_of("-3.5"sv.substr(0, 2)), "N(-3)$");
+  CHECK_EQ(tokens_of("-3.5"), "N(-3.5)$");
+  CHECK_EQ(tokens_of(" 12"), "N(12)$");
+}
+
 TEST_CASE("json reader: before the first next() there is no token and no failure") {
   reader r("[1]");
   CHECK(r.current() == token::none);

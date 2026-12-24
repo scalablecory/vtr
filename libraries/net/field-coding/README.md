@@ -8,7 +8,7 @@ Names: target `vtr::field-coding`, include `<vtr/field_coding/...>`, namespace
 The primitives HPACK (`http2`) and QPACK (`qpack`) write field sections with: prefix
 integers, string literals, and the Huffman code RFC 7541 defines and RFC 9204 reuses. It
 depends only on `core`, allocates nothing and knows no table or field section: those are
-its callers'.
+its callers'. [USAGE.md](USAGE.md) shows it in use.
 
 - Prefix integers with a 1- to 8-bit prefix, at HPACK's width (32 bits, at most five
   continuation octets) and QPACK's (62 bits, at most nine), refusing longer ones.
@@ -23,17 +23,17 @@ API: `vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `intege
 `read_string`, `decode_string`).
 
 ```cpp
-std::byte out[64];
+std::byte out[64]; // at least string_size(text) octets: encode_string does not check
 const std::size_t n = field_coding::encode_string(out, "www.example.com"); // Huffman
 std::size_t at = 0;
-const auto lit = field_coding::read_string({out, n}, at); // error: truncated; at moves on
-const std::size_t m = field_coding::encode_string<3>(out, "custom-key"); // QPACK's 3-bit
+const auto lit = field_coding::read_string({out, n}, at); // a view into out; at moves on
 char text[64];
-const auto len = field_coding::decode_string(*lit, text); // error: huffman
+const auto len = field_coding::decode_string(*lit, text); // the whole length, or an error
 ```
 
-Example: `examples/field_coding_example.cpp` (a literal written and read back, an
-integer decoded).
+Examples: `examples/field_coding_first.cpp` (a request's headers read from its octets),
+`examples/field_coding_write.cpp` (headers written for HTTP/2 and HTTP/3, one of them at
+compile time).
 
 Standards: RFC 7541 5.1, 5.2 and Appendix B (May 2015); RFC 9204 4.1.1 and 4.1.2 (June
 2022).
@@ -73,8 +73,16 @@ coroutines.
 
 ## Known hazards
 
-None known: every function's output size is given by its size function or by the
-returned length.
+- The encoders write to a pointer and check no room: `integer_size` and `string_size`,
+  with the same prefix and flags, say how much they need.
+- An integer's prefix is the caller's to keep at 1 to 8 bits, with the bits of `high`
+  above it: neither is checked, and a wrong one gives a wrong value, not an error. (A
+  literal's prefix is checked when it compiles.)
+- `encode_integer` writes a 64-bit value past 2^62 - 1, which `decode_integer` refuses.
+- `read_string` returns a view into its input, which has to stay until `decode_string`; it
+  reads the length at the 32-bit width, for QPACK too.
+- `decode_string` returns a length that may be more than `out` holds: compare before use.
+  What it writes may hold any octet, CR, LF and NUL included.
 
 ## Not supported
 
@@ -94,6 +102,8 @@ returned length.
   at both widths re-encode to what they decode, the wider width reads what the narrower
   does.
 - `http2_hpack_test` and the hpack-test-case corpus exercise them through HPACK.
+- The guide's examples, `field_coding_first_runs` and `field_coding_write_runs`: octets of
+  RFC 7541's C.4.1, C.4.3 and C.6.1 read and written.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
@@ -101,6 +111,7 @@ returned length.
 First numbers, from `field_coding_bench` (`tools/bench/collect.py --runs 5`, the fastest
 median of 5 runs): Intel Core i7-4810MQ at 2.80 GHz, 8 hardware threads, Clang 20.1.2,
 optimized, not pinned, under the machine lock with the 1-minute load average 0.01 to 0.35.
+The "72-octet user agent", the benchmark's own name for it, has 70 octets.
 
 | Benchmark | ns/op |
 |---|---|

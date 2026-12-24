@@ -10,6 +10,7 @@ a handler result answered as `application/json` and a handler parameter read fro
 request body. It is an adapter of its own so that `web` never depends on `json`: a program
 that does not include its header links no JSON code. It adds no routing, negotiation or
 schema: Accept is not consulted, and what a body may hold is its type's description.
+[USAGE.md](USAGE.md) shows it in use.
 
 - A described `T` or `std::span<const T>` returned, alone or in `web::result` or
   `web::created`: 200 (or 201) `application/json`, written into the response buffer, and
@@ -30,9 +31,9 @@ schema: Accept is not consulted, and what a body may hold is its type's descript
   Units are in the member names (`offset_s`, `frequency_ppm`, `poll_log2_s`).
 
 API: `vtr/web/json.hpp` (`body_parameter` and `body_writer` for described types,
-`response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and `vtr/json/bind.hpp`.
-`vtr/web/time_json.hpp` (`time_reading`, `reading`, `time_status_json`, and the
-`time_status` result), its shapes in its header comment.
+`response_sink`); the types' side is `json`'s `vtr/json/fields.hpp` and
+`vtr/json/bind.hpp`. `vtr/web/time_json.hpp` (`time_reading`, `reading`,
+`time_status_json`, and the `time_status` result), its shapes in its header comment.
 
 ```cpp
 #include <vtr/web/json.hpp>
@@ -46,8 +47,9 @@ web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db,
 using api = web::routes<web::get<"/items/{id}", find>, web::post<"/items", add>>;
 ```
 
-Example: `examples/web_json_example.cpp` (an item answered, one posted and answered 201,
-a bad body answered as a problem).
+Examples: `examples/web_json_first.cpp` (an API for a house's rooms, in
+`examples/house.hpp`, served on Linux), `examples/web_json_check.cpp` (its tests, without
+a network).
 
 Standards: RFC 8259 (JSON, through `json`); RFC 9457 (problem details, the 400 body);
 RFC 6901 (JSON Pointer, its `pointer` member); RFC 9110 8.3 (Content-Type), 8.4
@@ -71,8 +73,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.m
 
 A parameter read from the body is the handler's for the call: its `std::string_view`
 members borrow the request's body, which the router pulled into the request's arena
-(`web`'s README), or are decoded into that arena, so they live as long as the request; a handler that keeps one copies it (into a
-`json::bounded<char, N>`, which holds its own text). A result is written into the
+(`web`'s README), or are decoded into that arena, so they live as long as the request; a
+handler that keeps one copies it (into a `json::bounded<char, N>`, which holds its own
+text). A result is written into the
 response's buffers while the handler's value is alive; nothing is kept after. Nothing
 suspends, nothing is canceled, and nothing allocates but the decoded strings and, on a
 400, the pointer's text in the arena; the router rewinds the arena after any refusal.
@@ -102,7 +105,14 @@ with no body, not thrown: the handler has returned by then.
 
 ## Known hazards
 
-- A `std::string_view` member of a parameter dangles after the request: copy it to keep it.
+- A `std::string_view` member of a parameter dangles after the request: copy it to keep
+  it.
+- A returned `std::span<const T>` is read after the handler has returned: it must point
+  into the application's state or the request's arena, not into a local variable.
+- A long result holds all of its buffers until it is sent, and all clients share the pool:
+  a few that read slowly can make another's long result a 500 until `write_timeout`.
+- A 500 for a result that cannot be written comes after the handler has run: what it
+  changed stays changed.
 
 ## Not supported
 
@@ -115,27 +125,16 @@ with no body, not thrown: the handler has returned by then.
 
 ## Verification
 
-- `web_json_test` (23 cases): results, spans, a 100 KiB array past the response buffer,
-  201 with Location and without, a body by value and by `const&`, escapes and surrogate
-  pairs, every 415 (content codings and quoted parameters included), 400 and 413 path with
-  its problem body and pointer, a problem too large for the response buffer, the arena
-  rewound, 507, 500 for a result with no buffer left (201 included) or non-finite.
-- `web_json_serve_test` (2 cases): a 100 KiB JSON array from one route table served whole
-  over HTTP/1.1 and HTTP/2, from 4 KiB response buffers.
-- `web_json_time_test` (6 cases): a reading of each quality and a status with every member
-  and with none, the system synchronized as the clock is (from a step, not past the
-  holdover, not on the RTC's time), compared as whole texts (names, units, order, absent
-  members); a status too large for the response or holding a NaN is 500.
-- `web_json_refused_*`: a body on a GET route and two bodies on one handler do not compile.
-- `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
-  and through `json::read`, an accepted value rewritten and reread to the same text.
-- `hello_web_twin` (`sim/twin_json.cpp`): `/items` over HTTP with each refusal and 507;
-  (`sim/twin_test.cpp`) `/now` and `/ntp` as JSON against the clock's status;
-  `hello_web_linux` and `hello_web_qemu`: POST with curl over HTTP/1.1 and HTTP/2.
-- Pay-for-use: `hello_minimal_footprint_no_json` holds a program without the adapter to
-  none of its names, and `hello_web_footprint_json` hello_web to them; the hooks `web`
-  gained for it (`body_parameter`, `body_writer`, `body_answered`) cost such a program
-  nothing (`footprint.py diff --symbols` of `hello_minimal` against main on kvm-x86_64).
+What each test covers is in [tests/README.md](tests/README.md).
+
+- Results, bodies and every refusal at the router: `web_json_test`; a long result over
+  HTTP/1.1 and HTTP/2: `web_json_serve_test`; the clock's reading and status as whole
+  texts: `web_json_time_test`; what must not compile: `web_json_refused_*`.
+- Any body gives 201, 400 or 413, and what is accepted reads back the same:
+  `web_json_fuzz`.
+- Over a network: `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`; the guide's
+  examples: `web_json_first_runs`, `web_json_check_runs`.
+- A program without the adapter holds none of it: `hello_minimal_footprint_no_json`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

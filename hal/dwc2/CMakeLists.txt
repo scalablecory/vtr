@@ -10,15 +10,19 @@ vtr_test(NAME dwc2_split_test SOURCES tests/dwc2_split_test.cpp DEPS dwc2 execut
 vtr_test(NAME dwc2_storage_test SOURCES tests/dwc2_storage_test.cpp DEPS dwc2 executor simulation)
 vtr_test(NAME dwc2_next_port_test SOURCES tests/dwc2_next_port_test.cpp
   DEPS dwc2 executor pools simulation allocators)
-foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test)
+vtr_test(NAME dwc2_root_watch_test SOURCES tests/dwc2_root_watch_test.cpp
+  DEPS dwc2 executor pools simulation allocators)
+foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test dwc2_root_watch_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each channel enable (0095)
     target_compile_definitions(${t} PRIVATE VTR_BARRIER_TRACE)
   endif()
 endforeach()
-if(TARGET dwc2_next_port_test) # a page source of its own (vtr/allocators/testing/refused_frames.hpp)
-  set_target_properties(dwc2_next_port_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
-  target_compile_definitions(dwc2_next_port_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-endif()
+foreach(t dwc2_next_port_test dwc2_root_watch_test)
+  if(TARGET ${t}) # a page source of its own (vtr/allocators/testing/refused_frames.hpp)
+    set_target_properties(${t} PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+    target_compile_definitions(${t} PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+  endif()
+endforeach()
 vtr_fuzz(NAME dwc2_channel_fuzz SOURCES fuzz/channel_fuzz.cpp DEPS dwc2 executor pools
   simulation CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME dwc2_bench SOURCES benchmarks/dwc2_bench.cpp DEPS dwc2 executor pools

@@ -77,6 +77,12 @@ checks that no transfer reports more than it asked for (a control read: wLength)
 input with a byte after its last whole step drives a host with splits, its pipes behind a
 hub.
 
+## dwc2_root_watch_test
+
+`tests/dwc2_root_watch_test.cpp`: `usb::root_watcher`'s contract
+(`vtr/usb/testing/root_watch.hpp`) on the core's one port, with one `run()` and with two.
+The mutation entries are in `libraries/platform/usb/tests/root_watch_mutations.json`.
+
 ## QEMU
 
 On QEMU raspi3b: `kernel_usb_raspi3b_qemu`, a keyboard on the root port and behind a hub

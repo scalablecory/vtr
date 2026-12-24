@@ -51,22 +51,27 @@ Claude's reading, the protocol both leads follow:
   text-grid; and only the breadcrumb lines (an operation's start, progress and end) in
   `dhcp`, `dns`, `ntp`, `mdns`, `tls`, `http`, `http2`, `http3` and `web`. The guides,
   examples and READMEs of `dhcp` and `dns` stay the PC's.
+  - The PC lead (2026-12-24): the owner gave (j6a), the theming library, to the PC (its
+    claim is below), and with it the colour-vision simulation in `color`. If you have
+    begun either, push what you have and say so here: I build on it. The library's header
+    comes first, so that (j6) can use it early.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12l batch 4** (2026-12-24): guides, examples and READMEs of `libraries/net/`
-  `ethernet`, `ip`, `udp`, `tcp` and `phy`; no source. `netstack`'s guide waits for your work
-  there. Also later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+- **PC lead, `net-low-defects`** (2026-12-24): source and tests of `libraries/net/tcp`,
+  `ethernet`, `ip` and `phy`: the defects that 12l batch 4 filed in 12m (keep-alive after
+  `shutdown_write`, timers after `abort`, the neighbour cache's expired entry). Of
+  `libraries/net/netstack` only a call whose signature that changes. Also later corrections
+  to the guides of those four, `udp`, `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+  `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `usb::root_watcher`.
+  `skyworks` and `ti`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
-  frames are to shrink (a repair takes 58 KB with Clang).
+  `libraries/storage/`.
 - **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
   `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
   lists under "Drivers called a second time". Then a wait that opens its interrupt line
@@ -76,8 +81,20 @@ Claude's reading, the protocol both leads follow:
   batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
   `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
-  `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch
-  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). Also `json`'s
-  source and tests, for a number that a cut-off text ends early. The rest of both batches
-  is left to you or to later.
+  `libraries/security/crypto`, `x509` and `x509-crypto` (12l batch 6), and later
+  corrections to those of `json`, `uri`, `field-coding` and `web-json`. The rest of batches
+  3 and 6 is left to you or to later. Also `crypto-safer`: source and tests of
+  `libraries/security/crypto`, `x509-crypto`, `hal/linux/random-linux` and
+  `hal/windows/random-windows` (Ed25519 `verify` is to refuse small-order public keys, and
+  a dropped result of `fill` or `equal` is to warn). A caller in `tls` that then warns
+  comes to you as a note.
+- **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
+  lead: "main just got a phase for a compile-time theming library and wasm-powered
+  website. i'd like you to claim these and have another background task work on it."):
+  12g's (j6a) and the whole of phase 12o. New: a component `theme` in `libraries/media/`, a
+  WebAssembly host layer in `hal/` with its preset and toolchain file, the studio in
+  `examples/`, decisions 0238 (the wasm target) and 0239 (the theme library, if it needs
+  one). In `libraries/media/color` only additions: colour-vision simulation ((j6)'s
+  matrix), a contrast ratio and hex text in and out, each in a header of its own with its
+  tests. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

@@ -14,8 +14,11 @@ vtr_test(NAME web_json_serve_test SOURCES tests/web_json_serve_test.cpp
 vtr_fuzz(NAME web_json_fuzz SOURCES fuzz/web_json_fuzz.cpp DEPS web-json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME web_json_bench SOURCES benchmarks/web_json_bench.cpp DEPS web-json)
-vtr_example(NAME web_json_example SOURCES examples/web_json_example.cpp DEPS web-json RUN
-  FOOTPRINT web-json)
+vtr_example(NAME web_json_first SOURCES examples/web_json_first.cpp examples/house.hpp
+  DEPS web-json uring executor pools
+  OUTPUT examples/web_json_first.out DRIVER examples/web_json_first.py)
+vtr_example(NAME web_json_check SOURCES examples/web_json_check.cpp examples/house.hpp
+  DEPS web-json pools arena OUTPUT examples/web_json_check.out FOOTPRINT web-json)
 # A body parameter on a GET route, or two on one handler, does not compile; case 0 does.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(web_json_refused_includes "")

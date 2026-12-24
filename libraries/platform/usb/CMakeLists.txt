@@ -14,7 +14,9 @@ vtr_test(NAME usb_refused_test SOURCES tests/usb_refused_test.cpp
   DEPS usb executor pools simulation allocators)
 vtr_test(NAME usb_shared_bus_test SOURCES tests/usb_shared_bus_test.cpp
   DEPS usb executor pools simulation allocators)
-foreach(t usb_refused_test usb_shared_bus_test)
+vtr_test(NAME usb_root_watch_test SOURCES tests/usb_root_watch_test.cpp
+  DEPS usb executor pools simulation allocators)
+foreach(t usb_refused_test usb_shared_bus_test usb_root_watch_test)
   if(TARGET ${t})
     # It brings a page source of its own, in place of the build's, and the default pool has to
     # use that one under the sanitizers as well.
@@ -51,6 +53,12 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND usb_frames_key AND TARGET usb_tes
     $<TARGET_FILE:usb_shared_bus_test> ${usb_frames_key})
   set_tests_properties(usb_shared_bus_frames PROPERTIES
     LABELS "build-target:usb_shared_bus_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+  add_test(NAME usb_root_watch_frames COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/root_watch_frames.json
+    $<TARGET_FILE:usb_root_watch_test> ${usb_frames_key})
+  set_tests_properties(usb_root_watch_frames PROPERTIES
+    LABELS "build-target:usb_root_watch_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

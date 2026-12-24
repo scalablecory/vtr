@@ -693,10 +693,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
         breaks 1: wanted `json::fields<settings>()`.
       - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
-      - `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5`
-        breaks 5: wanted a reader that hands a number out only when what ends it is there.
-        One line in `read_number`, with `unexpected_end` when the text ends inside a list or
-        an object; a reader of the guide found it.
+      - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
+        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`). A reader
+        of the guide found it.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
         `in.find("now")`.
       - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
@@ -711,6 +711,66 @@ Each batch of 12l appends its components' items under its own heading below.
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
         through: 9007199254740993 is written as 9007199254740992, with g++-14 and
         clang++-20. `log` has the same (Batch 1).
+- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): it puts an address together as well
+      as it takes one apart, and says what is wrong with a refused one. Target example:
+      examples/uri_target.cpp (new): the way to the login page and back, `next` written
+      with `encode`, read with `text` and compared with `same_origin`, in thirty lines.
+      - "Encoding (the reverse of decoding)" breaks 4: wanted `uri::encode(words, arena)`,
+        and a way to set the parameters of a query. First, because half of every program
+        with links is writing them, and a page that is to come back through `next` has to
+        escape it twice by hand today.
+      - `const auto server = uri::parse_authority(parts->authority);` breaks 1: wanted
+        `parts->host()`; `parse` has looked at the host already.
+      - `std::println(" not an address");` breaks 2: wanted `std::expected` with the place
+        and a text, "a space at 22". Weigh it against the size of a server's image.
+      - `std::byte room[8192];` breaks 1: wanted `uri::normalize(link)`, a `std::string`,
+        where there is a heap.
+      - `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
+        wanted `uri::same_origin(a, b)`. Two readers each found something that the example
+        had forgotten: a name and password before the host, and an address of no site.
+      - `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1:
+        wanted `form.text("user", arena)`, which cannot forget `plus::space`.
+      - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
+        the results is the program's choice.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): writing that
+      cannot leave the buffer, as reading cannot today. Target example:
+      examples/field_coding_target.cpp (new): `write_named` for HTTP/2 and for HTTP/3 with
+      one writer and no pointer. Its users are `hpack` and `qpack`, so `insn.py` and
+      `footprint.py diff` of an image that links them come first; `qpack` is another
+      worker's while phase 11b is open.
+      - `n += fc::encode_string(out.data() + n, value);` breaks 1: wanted a writer over a
+        `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does
+        not fit. First: a forgotten size check writes past the end.
+      - `n += fc::encode_string(out.data() + n, name, true); // true: in small letters`
+        breaks 2: wanted `fc::lowercase`.
+      - `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3:
+        wanted the bits before a text as an argument, as for a number.
+      - `if (!size || *size > sizeof text)` breaks 2: wanted a function that gives the
+        `std::string_view`, or an error.
+      - Holds 4: the three pieces that both RFCs share are here, in both directions.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-json` ([guide](../libraries/net/web-json/USAGE.md)): the API and one line that
+      serves it, an error of your own as readable as the library's, and a test in one line
+      per request. Target example: examples/web_json_target.cpp (new): today's
+      `house.hpp`, a `main` of three lines, and "between 5 and 30" in the answer to 95
+      degrees. Most of it is `web`'s and `platforms/web-host`'s, so it waits for phase 12g
+      or is agreed with the Linux lead.
+      - `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: wanted `web::run`
+        as a library that a program outside this repository can link, and which listens to
+        this machine only unless told otherwise. First, because half of the first program
+        is this.
+      - `return web::unprocessable();` breaks 2: wanted
+        `web::problem(422, "between 5 and 30", "/wanted")`.
+      - `reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {`
+        breaks 1: wanted `web::testing::ask(app, "GET", "/rooms")`.
+      - `json::bounded<room, 8> rooms;` breaks 4: wanted `std::vector` and `std::string`,
+        with `json`'s item above.
+      - `inline std::span<const room> all_rooms(const house& h) { return h.rooms.span(); }`
+        breaks 5: wanted a `json::bounded<room, 8>` as a result, as a span of a local one
+        compiles and dangles. One more `body_writer`, and web-json's alone.
+      - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
+        is noticed, or a `std::string`.
 
 ### Batch 4, the network stack, lower layers
 
@@ -1001,8 +1061,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
         `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
       - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
-        and a scan's names are copied from frame to frame, and an optimizing Clang adds the
-        frames of all calls in one.
+        and a scan's names are copied from frame to frame.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
@@ -1073,10 +1132,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
-        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
-        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
-        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - "An operation takes up to 22 KB of coroutine frames" breaks 4: wanted 8 KB at most.
+        What is left is not Clang's: all 62 coroutines `noinline` give `open` 18 KB, against
+        19 with the nine that are. A lookup's answer (`entry_info`, 1.1 KB) is copied from
+        frame to frame, and `open`, `create_entry` and `search` each hold one or more.
       - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
             a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
             the card's format decides. Find out whether it can go over the volume in parts,
@@ -1100,7 +1159,8 @@ Each batch of 12l appends its components' items under its own heading below.
             stand there, over a card whose old backup in sector 12 is still sound.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
-      - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+      - [x] A repair's coroutine frames fit a board with 64 KB: 14 KB with Clang, which took
+            58 (phase 12h, "The same cause in storage").
       - [x] A `rename`, or a directory's growth, that a device error or a refused frame
             breaks off leaves no file under two names on a volume that takes writes
             (`exfat_step_test`); a `mount()` broken off can be called again.
@@ -2367,26 +2427,29 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `describe(started.error())`.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
-      - `if (!controller.port(port).connected) {` breaks 4: wanted
-        `const unsigned port = co_await controller.port_changed(stop);`. The driver clears
-        each port's change bits and keeps one count for all ports, which its own resets
-        raise too (`host_stats::port_changes`): a stick that took a keyboard's place while
-        another device hung was never reported.
-      - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: wanted
-        `usb::root_watcher`, `hub_watcher`'s twin for root ports: tries again after a
-        contact that broke, with a limit, and hands over one device at a time. With the
-        moment at which a device has its address it could meet the next port while one
-        hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
-      - "The silent stick took 5 of those seconds" breaks 4: every request of
-        `usb::enumerate` gets 5 s, the specification's outer limit for a request with data
-        (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
-        small requests, and a second with the full time, so that a slow stick within the
-        specification is still met.
-      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the
-            frictions above on addresses, ports and tries; not built.
-        - What a program writes. `xhci_watch` on it, whole but for the bench. This text
-          compiles and runs on `xhci`'s model with both compilers, over a stand-in for the
-          watcher; it prints each arrival and loss, "the stick: not connected" once the
+      - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
+        plugged in needs a second sink, of another shape. Wanted `usb::hub_watcher` with
+        this sink: the open item under `usb::root_watcher` below.
+      - [x] `usb::root_watcher` (`vtr/usb/root_watch.hpp`) watches a controller's root
+            ports, gives out the addresses and tries a device twice. It replaces the
+            guide's `watch`, with its table of ports, and its wait of 5 s for each device
+            that hangs. Built as designed below, but for these:
+        - A second try gives way also to a device that was lost, and to another `run` that
+          waits for address 0 while this try has it. Without the second, the bound of two
+          `run`s did not hold.
+        - A device that is gone is told before one that came, so a sink with room for one
+          stick has let go of it when it shows at the other half of its socket.
+        - What `connected` and `failed` throw comes out of `run`; the next `run` goes on.
+        - Two readers had the guide's new part. The newcomer's program, a count of
+          keyboards over two `run`s, compiled and printed what it should at its first
+          run. The second reader found that a throw of `failed` for a lack of memory was
+          taken for the watcher's own, and that a second try gave way to another `run`
+          though its device had an address by then; both are fixed. It also found 17
+          sentences or lines of the example that were wrong for a reader's program.
+        - `sim_host` and the test model of `dwc2` answered a silent or a broken device as
+          one that refuses. Both now tell the three apart.
+        - What a program writes is `hal/xhci/examples/xhci_watch.cpp`, whole but for the
+          bench. It prints each arrival and loss, "the stick: not connected" once the
           stick is pulled out, and "timed out" for a mute device:
 
           ```cpp
@@ -2397,7 +2460,7 @@ Each batch of 12l appends its components' items under its own heading below.
             vtr::io::cancel_token stop;
             usb::msc::disk<bench::driver, vtr::exec::executor> disk{controller, time};
             vtr::exec::task_scope reader{time};
-            usb::device stick;
+            usb::device stick{};
             usb::place where{};
 
             void connected(usb::place at, const usb::device& found,
@@ -2409,8 +2472,12 @@ Each batch of 12l appends its components' items under its own heading below.
                 return;
               stick = found;
               where = at;
-              if (!reader.spawn(read_on(*storage)))
-                std::println("port {}: no memory to read it", at.port);
+              try {
+                if (reader.spawn(read_on(*storage)))
+                  return;
+              } catch (const vtr::out_of_space&) { // for the task itself
+              }
+              std::println("port {}: no memory to read it", at.port);
             }
             vtr::task<void> disconnected(usb::place at) {
               std::println("port {}: gone", at.port);
@@ -2451,17 +2518,17 @@ Each batch of 12l appends its components' items under its own heading below.
           With two devices at a time the call is
           `vtr::when_all(ports.run(one, stop), ports.run(two, stop))`, each `run` with a
           `scratch` of its own. The sink stays as it is.
-        - Is it shorter? Today `watch` and `meet` are 62 lines, and only print. The same
-          on the watcher is about 20: `connected` without the stick, `disconnected`
-          without the join, `failed`, and `watch`. The rest above uses the stick, which
-          today's program does not do. No address, port loop, try or `meet` is left.
+        - Is it shorter? `watch` and `meet` were 62 lines, and only printed. The same on
+          the watcher is about 20: `connected` without the stick, `disconnected` without
+          the join, `failed`, and `watch`. The rest above uses the stick, which the old
+          program did not do. No address, port loop, try or `meet` is left.
         - The sink. `connected` is a plain function, so it cannot keep the watcher from
           the ports: it copies `device`, starts a task and returns. `configuration` lies
           in `scratch` and is good until then. A request to a device that is gone ends
           with `not_connected`, which is how the task learns of it. `disconnected` may
           come while that task still runs, and returns only when nothing uses the `device`
-          any more. Until then nobody gets its address and its port is left alone; the
-          other ports are looked at all the same.
+          any more. Until then nobody gets its address, its port is left alone, and this
+          `run` serves no other port, though it looks at them.
         - `failed(place, why)` comes once the tries are used up: `timed_out` (mute), the
           transfer errors, `io_failure` (a descriptor that does not parse),
           `message_too_long` (a configuration larger than `scratch`, not tried again) and
@@ -2511,10 +2578,10 @@ Each batch of 12l appends its components' items under its own heading below.
           about 32 bytes and a few instructions in every image with xHCI (a bit for each
           of 255 ports; an estimate, not built). Not worth it: a hand is slower, and a
           loose plug that settles has two tries.
-        - The bounds, from plugging in until `connected`, while another device fails;
-          computed, for the contract to check. The device's own part is 0.1 s to settle,
-          0.06 s of reset and 0.01 s of requests. The 163 ms measured before were with a
-          stick that is mute after its address.
+        - The bounds, from plugging in until `connected`, while another device fails; the
+          contract checks them. The device's own part is 0.1 s to settle, 0.06 s of reset
+          and 0.01 s of requests. The 163 ms measured before were with a stick that is
+          mute after its address.
 
           | The other device is mute | one `run` | two `run`s |
           |---|---|---|
@@ -2534,12 +2601,11 @@ Each batch of 12l appends its components' items under its own heading below.
           try; then it is `disconnected` there and `connected` at the other place. If it
           leaves earlier, the sink hears only of the second. A USB 3 hub is two devices,
           one at each, and stays so.
-        - Memory, as aims before the build; the numbers replace them. The object: two
-          bytes for each port that the controller can have (255 on xHCI, 1 on DWC2), the
-          bus and the counts, at most 640 bytes on xHCI and 128 on DWC2, on 64 bits.
-          `run`'s frame while nothing happens: at most 448 bytes with GCC and with Clang;
-          the budget of `hub_watcher::run` is 384 in GCC's debug build. A try takes frames
-          of its own while it lasts, as `enumerate` does. Nothing else is allocated.
+        - Memory. The object: two bytes for each port that the controller can have (255 on
+          xHCI, 1 on DWC2), the bus and the counts, at most 640 bytes on xHCI and 128 on
+          DWC2, on 64 bits (`static_assert`s in the tests). `run`'s frame while nothing
+          happens: 192 bytes with Clang and 248 with GCC. A try takes frames of its own
+          while it lasts, as `enumerate` does. Nothing else is allocated.
         - What `enumerate` has to give for it: a call at the moment its device has an
           address, as a compile-time rule whose default is today's code. An image that
           only enumerates, or has only a hub, stays at +0 bytes.

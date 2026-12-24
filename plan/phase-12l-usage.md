@@ -454,6 +454,33 @@ parts of the same area, each closed as a batch.
         an empty result, a full disk that shows only at `fflush`, the writer's end at the
         65th level, and a check of the whole text that `refuse_unknown` turns into a
         refusal. All corrected.
+  - [x] `uri`: an informed demo. Today: Boost.URL, and ada where a browser's reading
+        counts; both stand at the page's top, because this library cannot encode. Three
+        readers. The newcomer's redirect check, from the page alone, was right on its 26
+        targets after one missing `#include`, which the page now names. The second,
+        against the code, found an arena said to need 3 bytes more and not 76, `normalize`
+        advised for a host alone, IPv6 brackets handed to `getaddrinfo`, and a redirect
+        compared before it was decoded. A third read the corrected page and tried to break
+        its programs: no other host got through, and nothing out of the folder, but an
+        empty folder served the whole disk, `next` could carry a name and password to the
+        own server, and a site address without `https://` made every login a 400. All
+        corrected.
+  - [x] `field-coding`: an informed demo. Today: nghttp2 and nghttp3, which are whole
+        protocols and not this piece. Two readers: the newcomer's response headers were
+        right after one fix (`0u`), which the page now tells; the second found that the
+        README's sample wrote its value over the name, and that a text of "72 characters"
+        has 70. Cut: a claim of millions of broken inputs, which nothing recorded.
+  - [x] `web-json`: an informed demo. Today: Drogon, or cpp-httplib with glaze; the page
+        says so at its top. Two readers. The newcomer's guest list compiled at once and
+        was right in 24 of 26 checks; the other two were the page's omissions (a missing
+        member is a 400, and the words for a long text). The second sent 65 hostile
+        requests: `web::run`, named as the shorter way, listens on every address; "no such
+        limit" for answers was false (about 250 KB for all clients together, and slow
+        readers can use it up); a returned span of a local list reads what is gone;
+        `json_limit` cannot raise the server's limit; a 500 does not undo what the
+        function changed; coroutines do interleave; a web page can reach 127.0.0.1 by DNS
+        rebinding. All corrected. For `web`, the Linux lead's: 409, 415 and 422 go out
+        with the word "Status" as their reason, and 413 and 507 have no text of their own.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
   - [x] `udp`: an informed demo. Today: an operating system's socket, which the page says
