@@ -348,7 +348,7 @@
   "hal/rp2350/include/vtr/rp2350/timer.hpp": ["timer", "timer::source"],
   "hal/sciosense/include/vtr/sciosense/as6500.hpp": ["config", "drain_report", "resolution", "tdc"],
   "hal/sdhci/include/vtr/sdhci/sdhci.hpp": ["host", "host_stats", "init_error", "options"],
-  "hal/skyworks/include/vtr/skyworks/si534x.hpp": ["identity", "n_divider", "options", "reg_write", "status", "synth", "timing"],
+  "hal/skyworks/include/vtr/skyworks/si534x.hpp": ["synth"],
   "hal/ti/include/vtr/ti/dac8830.hpp": ["dac"],
   "hal/ti/include/vtr/ti/tmp117.hpp": ["averaging", "mode", "sensor", "temperature", "timing"],
   "hal/uefi/include/vtr/uefi/console.hpp": ["firmware_console"],
@@ -581,7 +581,6 @@
   "tools/testing/include/vtr/testing/testing.hpp": ["registrar", "test_case"]
  },
  "header-bodies": {
-  "hal/skyworks/include/vtr/skyworks/si534x.hpp": 469,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 987,
   "libraries/core/wide/include/vtr/wide/wide.hpp": 551,
   "libraries/io/async-io/include/vtr/io/testing/block_contract.hpp": 427,
@@ -765,7 +764,7 @@
   "hal/sdhci/tests/sdhci_test.cpp": ["local `f` in `TEST_CASE(\"sdhci: a canceled read resets the DAT line before the next command\")`"],
   "hal/sdhci/tests/sim_sdhci.hpp": ["local `c` in `run_command`", "member `s` of `sim_sdhci`"],
   "hal/skyworks/benchmarks/skyworks_bench.cpp": ["name `l` in `make_list`"],
-  "hal/skyworks/include/vtr/skyworks/si534x.hpp": ["parameter `n` of `dco::open`", "parameter `n` of `n_den`", "parameter `n` of `n_num`", "parameter `n` of `n_update`", "parameter `n` of `synth::check_dco`", "parameter `n` of `synth::read_divider`", "parameter `n` of `synth::write_numerator`", "parameter `o` of `list_writable`", "parameter `o` of `synth::synth`", "parameter `s` of `dco::open`", "parameter `t` of `synth::synth`", "parameter `v` of `synth::write8`", "parameter `y` of `dco::set_offset`"],
+  "hal/skyworks/include/vtr/skyworks/si534x.hpp": ["parameter `n` of `synth::check_dco`", "parameter `n` of `synth::read_divider`", "parameter `n` of `synth::write_numerator`", "parameter `o` of `synth::synth`", "parameter `t` of `synth::synth`", "parameter `v` of `synth::write8`"],
   "hal/ti/benchmarks/ti_bench.cpp": ["member `t` of `fast_i2c`"],
   "hal/ti/include/vtr/ti/tmp117.hpp": ["parameter `a` of `conversions`", "parameter `b` of `decode_temperature`", "parameter `c` of `config_word`", "parameter `c` of `sensor::configure`", "parameter `t` of `sensor::sensor`"],
   "hal/uefi/include/vtr/uefi/console.hpp": ["parameter `s` of `firmware_console::write`"],

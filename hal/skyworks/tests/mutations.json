@@ -72,7 +72,7 @@
   "why": "bring_up checks the whole list before touching the device"
  },
  {
-  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "file": "hal/skyworks/include/vtr/skyworks/si534x_dco.hpp",
   "from": "static_cast<std::int64_t>(nominal_.num) - dn",
   "to": "static_cast<std::int64_t>(nominal_.num) + dn",
   "test": "skyworks_test",
@@ -88,7 +88,7 @@
   "why": "a DCO is refused on a divider whose phase interpolator is bypassed (N_PIBYP)"
  },
  {
-  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "file": "hal/skyworks/include/vtr/skyworks/si534x_dco.hpp",
   "from": "    known_ = false;\n    if (auto r = s_->write_numerator(n_, num); !r)",
   "to": "    if (auto r = s_->write_numerator(n_, num); !r)",
   "test": "skyworks_test",

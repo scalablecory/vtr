@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <span>
 #include <vtr/serial_bus/serial_bus.hpp>
+#include <vtr/skyworks/si534x_dco.hpp>       // IWYU pragma: export
+#include <vtr/skyworks/si534x_registers.hpp> // IWYU pragma: export
 
 namespace vtr::skyworks::si534x {
 
@@ -40,105 +42,6 @@ namespace sb = vtr::serial_bus;
 // 1110 1 A1 A0 (RM Figure 8.3): 0x74 with A1 = A0 = 0, as on the HAT.
 inline constexpr std::uint8_t i2c_address(unsigned a1, unsigned a0) noexcept {
   return static_cast<std::uint8_t>(0x74 | (a1 & 1u) << 1 | (a0 & 1u));
-}
-
-namespace reg {
-inline constexpr std::uint8_t page = 0x01;         // on every page
-inline constexpr std::uint8_t device_ready = 0xFE; // on every page
-inline constexpr std::uint16_t pn_base = 0x0002;   // 2 bytes, one BCD digit per nibble
-inline constexpr std::uint16_t grade = 0x0004;
-inline constexpr std::uint16_t device_rev = 0x0005;
-inline constexpr std::uint16_t status = 0x000C;
-inline constexpr std::uint16_t los_in = 0x000D;
-inline constexpr std::uint16_t status_sticky = 0x0011;
-inline constexpr std::uint16_t los_in_sticky = 0x0012;
-inline constexpr std::uint16_t soft_rst = 0x001C;
-inline constexpr std::uint16_t hard_rst = 0x001E;
-inline constexpr std::uint16_t outall_disable_low = 0x0102;
-inline constexpr std::uint16_t n_update_all = 0x0338;
-inline constexpr std::uint16_t io_vdd_sel = 0x0943;
-inline constexpr std::uint16_t n_pibyp = 0x0A04;
-inline constexpr std::uint16_t preamble_a = 0x0B24;
-inline constexpr std::uint16_t preamble_b = 0x0B25;
-// N divider n (0 to 3 on the Si5340): NUM at 0x0302 + 11n (6 bytes, 44 bits, least
-// significant first), DEN right after it (4 bytes), the update bit at 0x030C + 11n (RM
-// Tables 14.160 to 14.166).
-constexpr std::uint16_t n_num(unsigned n) noexcept {
-  return static_cast<std::uint16_t>(0x0302 + 11 * n);
-}
-constexpr std::uint16_t n_den(unsigned n) noexcept {
-  return static_cast<std::uint16_t>(0x0308 + 11 * n);
-}
-constexpr std::uint16_t n_update(unsigned n) noexcept {
-  return static_cast<std::uint16_t>(0x030C + 11 * n);
-}
-} // namespace reg
-
-namespace status_bit {
-inline constexpr std::uint8_t sysincal = 1u << 0;
-inline constexpr std::uint8_t losxaxb = 1u << 1;
-inline constexpr std::uint8_t losref = 1u << 2;
-inline constexpr std::uint8_t lol = 1u << 3;
-inline constexpr std::uint8_t smb_timeout = 1u << 5;
-} // namespace status_bit
-
-inline constexpr std::uint8_t ready_value = 0x0F;
-inline constexpr unsigned n_dividers = 4; // Si5340: N0 to N3
-inline constexpr std::uint64_t num_max = (std::uint64_t{1} << 44) - 1;
-
-struct reg_write {
-  std::uint16_t address = 0;
-  std::uint8_t value = 0;
-};
-
-struct identity {
-  std::uint16_t part = 0;    // 0x5340 for an Si5340
-  std::uint8_t grade = 0;    // 0 = A, 1 = B, 2 = C, 3 = D
-  std::uint8_t revision = 0; // DEVICE_REV
-  // Grades A and B have fractional output dividers (DCO); C and D are integer only.
-  [[nodiscard]] constexpr bool fractional() const noexcept { return grade <= 1; }
-  [[nodiscard]] constexpr bool new_preamble() const noexcept { return revision >= 2; }
-};
-
-struct status {
-  std::uint8_t flags = 0;  // 0x000C: status_bit
-  std::uint8_t los = 0;    // 0x000D: LOS per input [FB_IN IN2 IN1 IN0]
-  std::uint8_t sticky = 0; // 0x0011: the same bits, latched until cleared
-  std::uint8_t los_sticky = 0;
-  [[nodiscard]] constexpr bool locked() const noexcept {
-    return (flags & (status_bit::sysincal | status_bit::lol)) == 0;
-  }
-};
-
-struct n_divider {
-  std::uint64_t num = 0; // 44 bits
-  std::uint32_t den = 0;
-};
-
-struct timing {
-  std::uint32_t poll_us = 1'000;
-  std::uint32_t ready_max_us = 20'000;      // tRDY: 15 ms after POR (data sheet Table 5.x)
-  std::uint32_t preamble_wait_us = 300'000; // RM 7.1 step 2
-  std::uint32_t lock_max_us = 500'000;      // tSTART 45 ms plus tACQ 150 ms, with margin
-};
-
-struct options {
-  std::uint16_t part = 0x5340;
-  bool io_3v3 = true; // the host's I/O is 3.3 V: IO_VDD_SEL is set and kept set
-};
-
-// Why a register list cannot be loaded as is: the registers bring-up writes itself, or a
-// list that would clear IO_VDD_SEL on a 3.3 V host.
-constexpr bool list_writable(std::span<const reg_write> list, const options& o) noexcept {
-  for (const reg_write& w : list) {
-    const auto lo = static_cast<std::uint8_t>(w.address);
-    if (lo == reg::page || lo == reg::device_ready || w.address == reg::soft_rst ||
-        w.address == reg::hard_rst || w.address == reg::preamble_a || w.address == reg::preamble_b)
-      return false;
-    if (o.io_3v3 && w.address == reg::io_vdd_sel && (w.value & 1u) == 0)
-      return false;
-  }
-  return true;
 }
 
 template <sb::i2c_endpoint I2c, sb::delay Delay>
@@ -435,78 +338,6 @@ private:
   std::uint8_t page_ = 0;
   bool page_known_ = false;
   std::uint64_t timeouts_ = 0, torn_ = 0;
-};
-
-// A fractional output divider used as a DCO: offsets from its nominal numerator.
-template <class Synth>
-class dco {
-public:
-  // Reads divider n's numerator and denominator as the nominal; refuses a divider that
-  // cannot be fractional. `max_offset` bounds every offset set (|y| at most it).
-  static sb::result<dco> open(Synth& s, unsigned n, double max_offset) noexcept {
-    if (!(max_offset > 0 && max_offset < 1e-3))
-      return std::unexpected(sb::device_error::out_of_range);
-    if (auto r = s.check_dco(n); !r)
-      return std::unexpected(r.error());
-    const auto d = s.read_divider(n);
-    if (!d)
-      return std::unexpected(d.error());
-    if (d->den == 0 || d->num < std::uint64_t{10} * d->den || d->num > std::uint64_t{4095} * d->den)
-      return std::unexpected(sb::device_error::bad_value);
-    return dco(s, n, *d, max_offset);
-  }
-
-  // Sets the output to nominal x (1 + y), as near as the numerator's step allows; returns
-  // the offset applied (nominal / numerator - 1). On an error the output may hold either
-  // numerator: known() is false until a later call succeeds.
-  sb::result<double> set_offset(double y) noexcept {
-    if (!(y >= -max_ && y <= max_))
-      return std::unexpected(sb::device_error::out_of_range);
-    const double delta = static_cast<double>(nominal_.num) * y / (1.0 + y);
-    const auto dn = static_cast<std::int64_t>(delta < 0 ? delta - 0.5 : delta + 0.5);
-    return set_numerator(static_cast<std::uint64_t>(static_cast<std::int64_t>(nominal_.num) - dn));
-  }
-
-  sb::result<double> set_numerator(std::uint64_t num) noexcept {
-    if (num == 0 || num > num_max)
-      return std::unexpected(sb::device_error::out_of_range);
-    // The bound, plus the rounding of an offset at the bound to a whole numerator step.
-    const double applied = offset_of(num);
-    const double limit = max_ + 2.0 / static_cast<double>(num);
-    if (!(applied >= -limit && applied <= limit))
-      return std::unexpected(sb::device_error::out_of_range);
-    known_ = false;
-    if (auto r = s_->write_numerator(n_, num); !r)
-      return std::unexpected(r.error());
-    num_ = num;
-    known_ = true;
-    return applied;
-  }
-
-  [[nodiscard]] constexpr const n_divider& nominal() const noexcept { return nominal_; }
-  [[nodiscard]] constexpr std::uint64_t numerator() const noexcept { return num_; }
-  [[nodiscard]] constexpr bool known() const noexcept { return known_; }
-  [[nodiscard]] constexpr double offset() const noexcept { return offset_of(num_); }
-  // The offset of one numerator step at the nominal: about 1 / NUM.
-  [[nodiscard]] constexpr double resolution() const noexcept {
-    return 1.0 / static_cast<double>(nominal_.num);
-  }
-
-private:
-  constexpr dco(Synth& s, unsigned n, n_divider d, double max_offset) noexcept
-      : s_(&s), n_(n), nominal_(d), num_(d.num), max_(max_offset) {}
-  [[nodiscard]] constexpr double offset_of(std::uint64_t num) const noexcept {
-    return static_cast<double>(static_cast<std::int64_t>(nominal_.num) -
-                               static_cast<std::int64_t>(num)) /
-           static_cast<double>(num);
-  }
-
-  Synth* s_;
-  unsigned n_;
-  n_divider nominal_;
-  std::uint64_t num_;
-  double max_;
-  bool known_ = true;
 };
 
 } // namespace vtr::skyworks::si534x

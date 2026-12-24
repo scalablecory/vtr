@@ -35,7 +35,11 @@ Untrusted input: the synthesizer's register bytes (DEVICE_READY, identity, statu
 Footprint gate: `skyworks_footprint`.
 
 ## Files
-- `include/vtr/skyworks/si534x.hpp`: registers, bring-up, status, N dividers and `dco`.
+- `include/vtr/skyworks/si534x.hpp`: `synth`: bring-up, status, N dividers. It includes the
+  next two.
+- `include/vtr/skyworks/si534x_dco.hpp`: `dco`.
+- `include/vtr/skyworks/si534x_registers.hpp`: the registers, the plain types and
+  `list_writable`.
 - `include/vtr/skyworks/testing/si5340_model.hpp`: the Si5340 register model, for the
   tests of programs that use the part.
 
