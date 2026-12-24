@@ -194,9 +194,10 @@ on a directory of a few thousand slots.
   length. A new handle, or a write before the position, walks from the first cluster.
 - Creating a file takes a write and a flush at its `sync()` when its slot in the directory
   is clean. A slot whose deleted entry still names a cluster costs one more of each, once.
-- A file's first bytes, a new directory and a truncation to 0 cost a write and a flush more
-  at their `sync()` than the order of guarantee 1 alone would. Up to eight new files synced
-  together share it, and a ninth makes a `sync()` by itself. An append costs nothing more.
+- A file's first bytes, a new directory and a truncation to 0 cost a write and a flush
+  more at their `sync()` than the order of guarantee 1 alone would. Up to eight new files
+  synced together share it, and a ninth makes a `sync()` by itself. An append costs
+  nothing more.
 - Without a cluster size, `format` takes the one that the specification's tables
   (`DskTableFAT16`, `DskTableFAT32`) give for the volume's size, as `mkfs.fat` does, or
   the nearest that fits the type: on a card of 32 GB 16 KiB, two FATs of 8 MB each, and

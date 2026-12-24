@@ -194,10 +194,11 @@ vtr::task<void> erase(card_type& card, std::span<std::byte> sectors) {
 It takes the whole card, partitions included. When the power goes while it runs, there is
 usually no file system left: press the button again.
 
-`fat::repair` is in `<vtr/fat/check.hpp>`. It settles whatever a power cut left. Only a card
-that something else has damaged, so that two files stand in the same place, makes it fail
-with `corrupt`. `{.on_shared = fat::shared_clusters::copy}` as a third argument then keeps
-both, each with bytes of its own. A volume whose `mount` failed can be mounted again.
+`fat::repair` is in `<vtr/fat/check.hpp>`. It settles whatever a power cut left. Only a
+card that something else has damaged, so that two files stand in the same place, makes it
+fail with `corrupt`. `{.on_shared = fat::shared_clusters::copy}` as a third argument then
+keeps both, each with bytes of its own. A volume whose `mount` failed can be mounted
+again.
 
 Then the station looks what is there. A list ends with `not_found`, and any other error
 means that the card could not be read. The loop in the first program stops at both alike.
