@@ -42,7 +42,14 @@ demo", its 12m item with its target example and the friction list that grade res
   - what goes wrong and how it looks (errors, refusals, exhaustion), and how to test a
     program that uses it (the simulated backends, the twins).
 
-  Every code block in the guide is a tested example, never prose code.
+  Every code block in the guide is a tested example, never prose code. A guide of
+  something one looks at shows a picture, an SVG that an example writes and its test
+  compares.
+
+  A support component, which a program links and never calls, or which only an image can
+  run, has the short form instead: what you get by linking it, led by who should reach
+  for it, and what then works. Its evidence may be the expected output of an image's
+  QEMU test, which the tree holds already; no use is invented for it.
 - **Examples in `examples/`,** each a real-world scenario, not an API tour: a program a
   person would write, registered with `vtr_example`, built and run by a ctest case that
   checks what it prints. The first is the guide's first program. A component that already
@@ -101,6 +108,25 @@ A friction is recorded as the line of example code that shows it and the rubric 
 breaks. Grading is honest: an "informed demo" is the expected grade for most components,
 and it is not a defect of the guide.
 
+Claude's reading, added once from what the pilots' reviews showed (2026-12-23):
+- **Cost counts.** The owner: "For me, when I look at async code I look at these things:
+  Where is it allocating? How large is its coroutine object? Is error handling simple?"
+  (`plan/adhoc/anti-monkeys-paw.md`). The guide of a coroutine, protocol or allocator
+  library answers the three where the reader meets them, with numbers that a test holds.
+  A bad answer is a friction: of point 2 when it is about errors, of point 4 when a real
+  program cannot afford the cost.
+- **A gap that no example line shows** counts as a friction does. It is quoted from the
+  README, which states it, and reaches 12m the same way.
+- **What holds is said too:** the 12m item gives each point that nothing breaks one line,
+  `Holds N: why`, so a reviewer sees that it was looked at. The guide does not carry it.
+- **A guide promises what is shown.** "Never", "every", "nearest" and "the same
+  everywhere" have a header line or a test that proves them, or go. The pilots' wrong
+  statements were mostly these.
+
+Short form (Claude's choice, by what a program does with them; a batch may add one here
+with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uefi`,
+`x86_64`, `aarch64`, `riscv`.
+
 ## Who does it
 
 The Windows PC's lead and its workers, from `plan/briefs/windows-pc-usage.md` (the owner,
@@ -138,6 +164,14 @@ has passed, and a batch closes only when the tool shows all of its components co
    READMEs and grades go through the intent review and a fresh-session review before the
    rest of the batch. The template, the skill and the rubric's wording are revised once
    from what the pilots show, then held for the phase.
+
+   More pilots (Claude's reading of what the first three could not show): the first guide
+   of each new kind goes through the same two reviews before the rest of its batch goes
+   on. The kinds are a coroutine library (`coro`, batch 1), an allocator (`gheap`, batch
+   1), a support component in the short form (`throw-trace`, batch 2) and a protocol
+   (`dns`, batch 5). So does the first guide graded shippable, whichever it is. (`arena`,
+   `pools` and hello-web's path, `http` with it, are being changed on Linux, so they are
+   no pilots and come at the end of their batches.)
 2. **Per component, in this order** (the skill): read the README, the public headers and
    the existing examples and tests; list the real-world tasks a user of the component
    has (from its callers in the tree, hello-web, the collector, and the comparable
@@ -187,8 +221,31 @@ parts of the same area, each closed as a batch.
         the batch's notes entry records it, and the lead checks that when a batch closes.
   - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
         whether its test starts one from WSL.
-- [ ] Batch 1, core: the pilots first (step 1), then `core`, `coro`, `buffer`, `pools`,
-      `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`, `random`, `time`.
+- [ ] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
+      `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
+  - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
+        `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
+        with a 12m item. A fresh agent wrote a program from each guide: `color` and `ti`
+        compiled and ran the first time; `wav` did not (the guide had not named the
+        encodings), and a second fresh agent's did after the guide was fixed. A driver's
+        guide, as `ti` has it (Claude's choice): the first program is a function over the
+        bus and the delay, as it runs on a board, beside a `main` that is a bench with the
+        register model on the simulated bus; the text says what replaces the bench. The
+        alternative, code for a board alone, shows no output that a test can check or a
+        reader without the board can see.
+  - [x] The pilots' intent review ("serves", no findings) and fresh-session review (the
+        grades right, eleven statements wrong, all confirmed and corrected), then the one
+        revision of the template, the skill and the rubric's wording. `usage.py` checks
+        what the revision added: a gap quoted from the README, the `Holds` lines, the
+        short form and its list, a picture that a test compares. `vtr_example` takes an
+        expected exit status (`STATUS`) and an example that is only compiled, for a
+        board's processor (`BOARD`). After the corrections a fresh agent wrote one more
+        program from each guide (an eight-color palette for a dark page, a mono 8-bit
+        converter, two sensors steering the DAC with one failing): all three compiled and
+        ran right the first time, and what each had to guess is now in the guides.
+  - [ ] The phase's other guides of something one looks at have no picture yet:
+        `contour`, `text-grid`, and a waveform in `wav`'s.
+  - [ ] The four other kinds' pilots (step 1, "More pilots") are not written.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

@@ -37,8 +37,19 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     Say here if you want the form before there is a caller.
   - `mailbox_max_polls` is gone; `mailbox` and `firmware` take a `Clock`, with a default.
     `examples/web-app/rpi.cpp` changed in one type.
-- `usage`: **phase 12l's batch 0 is closed.** No guide yet: `usage.py status` counts 136
-  components, 0 done; no grades, no 12m items.
+- `usage`: **phase 12l's batch 0 is closed, and its first three pilots are done:** `color`,
+  `wav` and `hal/ti`, all "informed demo", each with a 12m item; `usage.py status` counts
+  136 components, 3 done. Read `libraries/media/color/USAGE.md` for the shape.
+  - Reviewed twice: the intent review found nothing against them; the other found eleven
+    wrong statements, corrected and rechecked. The template, the skill and the rubric were
+    revised once from that. Added to the rubric, as Claude's reading: a bad cost counts
+    against the grade, and so does a known gap that no example shows.
+  - Decided by the PC's lead: `gheap` is the allocators' pilot and `dns` the protocols', as
+    `arena` and `http` are yours at the moment; support components (`cxxabi`, `unwind` and
+    others, listed in the phase file) get a short form; a guide of something one looks at
+    shows a picture that its example writes.
+  - A defect found in `color`: greys and white get a hue of 90, so a tint passes through
+    peach. An open item in 12m; no code was changed.
   - `ci.sh deps` now runs `usage.py check` (about 1 s). Adding or removing a component needs
     `tools/usage/usage.py index`, which writes `libraries/USAGE.md`; a conflict there is
     settled by running it again.
@@ -104,9 +115,9 @@ Please leave these to it, or say here that they are yours:
     `stability`, `gpsdo`, `hatproto`, `nmea`;
   - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
     `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
-    `contour`, `text-grid`; and `color`, `wav`, `hal/ti`, the first pilots, whose guides are
-    written and twice reviewed and come with the next push.
-- Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
+    `contour`, `text-grid`;
+  - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
+- Phase 12n's open items (a second reader of the "tested" rows, who is at work).
 - `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l and 12n. E9, E10
   and E16 are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start

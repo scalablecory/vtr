@@ -10,6 +10,8 @@ import usage_guide  # noqa: E402
 
 BATCHES = 'phase-12l-usage.md'
 APIS = 'phase-12m-apis-from-examples.md'
+SHORT = re.compile(r'^Short form\b[^:]*:((?:.+\n?)+)', re.M)
+HOLDS = re.compile(r'(?<![\w-])Holds (\d): \w')
 BATCH = re.compile(r'^Batch (\d+)([a-z]?)\b[^:]*:(.*)$', re.S)
 
 
@@ -61,6 +63,16 @@ def batches(text, components):
     return of, problems
 
 
+def short_forms(text, components):
+    """(the components whose guide may have the short form, [problem]): those in backticks
+    in phase 12l's paragraph `Short form ...: `."""
+    m = SHORT.search(text)
+    listed = re.findall(r'`([^`]+)`', m.group(1)) if m else []
+    return {n for n in listed if n in components}, [
+        'the short form is given to `%s`, which is no component' % n
+        for n in listed if n not in components]
+
+
 def in_batch(batch, wanted):
     """Whether `wanted` (13, 13a) names the batch or, without a letter, all its parts."""
     return batch is not None and wanted in (batch, batch.rstrip('abcdefghijklmnopqrstuvwxyz'))
@@ -90,6 +102,14 @@ def api_problems(item, guide, held):
         out += ['its 12m item lacks the friction `%s`' % code
                 for code, _ in usage_guide.frictions(guide)
                 if '`%s`' % usage_guide.squeeze(code) not in has]
+        out += ['its 12m item lacks the gap "%s"' % gap for gap, _ in usage_guide.gaps(guide)
+                if '"%s"' % usage_guide.squeeze(gap) not in has]
+        broken = {p for _, p in usage_guide.frictions(guide) + usage_guide.gaps(guide)}
+        holds = {int(p) for p in HOLDS.findall(item)}
+        out += ['its 12m item says "Holds %d", which the guide\'s frictions break' % p
+                for p in sorted(broken & holds)]
+        out += ['its 12m item does not say why point %d holds: "- Holds %d: why"' % (p, p)
+                for p in range(1, usage_guide.POINTS + 1) if p not in broken | holds]
         if not re.search(r'Target example: `?[\w./-]*examples/[\w.-]+', item):
             out.append('its 12m item has no "Target example: examples/x.cpp"')
     out += ['its 12m item does not list "%s" (held in ratchet.json)' % h for h in held

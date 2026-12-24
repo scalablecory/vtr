@@ -37,6 +37,8 @@ API = '''# Phase 12m
       - `count(o);` breaks 1: wanted `count(1)`.
       - `options
         o;` breaks 3.
+      - Holds 2: its names say it.
+      - Holds 4: all of it. Holds 5: nothing is worked around.
       - Held by the release check: `vtr/x/a.hpp x_config`.
 - [ ] `core-x` ([guide](../more/libraries/core/xx/USAGE.md)).
 '''
@@ -95,6 +97,24 @@ class ApiItems(unittest.TestCase):
         self.assertIn('friction `count(o);`', self.problems(API.replace('(o)', '(9)'))[0])
         self.assertIn('Target example', self.problems(API.replace('Target example', 'X'))[0])
         self.assertIn('does not list "other"', self.problems(held=['other'])[0])
+
+    def test_the_item_says_why_each_other_point_holds(self):
+        self.assertEqual(self.problems(API.replace('Holds 4: all', 'Holds all')),
+                         ['its 12m item does not say why point 4 holds: "- Holds 4: why"'])
+        self.assertEqual(len(self.problems(API.replace('Holds 2: its names say it.',
+                                                       'Holds 2:'))), 1)
+        got = self.problems(API.replace('Holds 4', 'Holds 3: so. Holds 4'))
+        self.assertEqual(len(got), 1)
+        self.assertIn('says "Holds 3", which', got[0])
+
+    def test_a_gap_is_in_the_item_and_breaks_its_point(self):
+        guide = GUIDE + '- "no lookup tables" breaks 4: slow.\n'
+        got = self.problems(guide=guide)
+        self.assertEqual(len(got), 2)
+        self.assertIn('lacks the gap "no lookup tables"', got[0])
+        self.assertIn('Holds 4', got[1])
+        self.assertEqual(self.problems(API.replace(
+            'Holds 4: all of it.', '"no lookup\n        tables" breaks 4.'), guide), [])
 
     def test_a_shippable_component_needs_one_only_for_what_code_must_fix(self):
         guide = GUIDE.split('- `count')[0].replace('informed demo', 'shippable')
@@ -178,7 +198,8 @@ class Status(Tree):
                 ('guide', X + '/USAGE.md', 'You have things and want a number.', '', 'opening'),
                 ('blocks', X + '/USAGE.md', '  count();\n', '  count(1);\n', 'not the text'),
                 ('examples', X + '/examples/task.out', '3 things', '...', 'no word'),
-                ('grade', X + '/USAGE.md', 'breaks 3', 'breaks 9', 'points 1 to 5'),
+                ('grade', X + '/USAGE.md', 'and named.', 'and named.\n- `options o;` breaks 9:',
+                 'points 1 to 5'),
                 ('12m', 'plan/' + plan.APIS, 'Target', 'No', 'Target example'),
                 ('readme', X + '/README.md', '\n\n## Files', '', '')):
             with self.subTest(step):
@@ -218,6 +239,19 @@ class Status(Tree):
         self.assertEqual(self.states(), dict.fromkeys(usage.STEPS, 'ok'))
         self.write('plan/' + plan.APIS, API.replace(HELD, 'x'))
         self.assertEqual(self.states()['12m'], 'FAIL')
+
+    def test_the_short_form_is_for_the_components_the_phase_names(self):
+        self.complete()
+        self.write(X + '/USAGE.md', '# x: y\n\nFor you.\n\n## What you get\n\n## What then '
+                   'works\n\n<!-- output: examples/first.out -->\n```text\n3 things\n```\n\n'
+                   '## Where it stands\n\nGrade: **shippable**.\n')
+        self.assertEqual(self.states()['guide'], 'FAIL')
+        self.assertIn('short form, which plan/', '\n'.join(self.run_status('x')[1]))
+        self.write('plan/' + plan.BATCHES,
+                   PHASE + '\nShort form (a choice): `y-lib`,\n`x`.\n\nNot `gone`.\n')
+        self.assertEqual(self.states(), dict.fromkeys(usage.STEPS, 'ok'))
+        self.assertEqual(plan.short_forms('Short form: `x`, `gone`.\n', DIRS), (
+            {'x'}, ['the short form is given to `gone`, which is no component']))
 
     def test_half_the_examples_tested_is_a_failure(self):
         self.complete()
@@ -331,6 +365,8 @@ class Commands(Tree):
     def test_check_fails_on_a_bad_batch_list_while_the_phase_is_open(self):
         self.index()
         self.write('plan/' + plan.BATCHES, PHASE.replace('`x`', '`gone`'))
+        self.assertEqual(self.call(usage.cmd_check)[0], 1)
+        self.write('plan/' + plan.BATCHES, PHASE + '\nShort form: `gone`.\n')
         self.assertEqual(self.call(usage.cmd_check)[0], 1)
         (self.root / 'plan/done').mkdir()
         (self.root / 'plan' / plan.BATCHES).rename(self.root / 'plan/done' / plan.BATCHES)

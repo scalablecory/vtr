@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `USAGE.md`, the usage guide, with seven examples whose output is tested; they replace
+  the example `palette.cpp`. The README has the common sections, and names the text forms
+  and the contrast ratio under "Not supported"; its hazard on hue is corrected and
+  renamed (a grey has a hue, and `mix` uses it), and one is new (the last digits depend on
+  the compiler's flags).
 - M3 review: `pq_eotf(NaN)` and the HLG OOTFs propagate NaN to every component
   (M3T-18); the README's HLG gamma hazard names the downward step at 400 (M3T-17).
 - Experimental (decision 0033): `color<Space, T>` values; RGB spaces from

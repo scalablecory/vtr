@@ -11,15 +11,18 @@ guides' code blocks.
 steps a component passes. Nothing is kept by hand:
 
   guide     USAGE.md exists, in the template's shape
-            (.claude/skills/new-library/usage-template.md)
-  blocks    each of its code blocks is the text of the example its marker names
+            (.claude/skills/new-library/usage-template.md), or in its short form where phase
+            12l gives the component that
+  blocks    each of its code blocks is the text of the example its marker names, or what an
+            image's test expects; each picture is an example's
   examples  every example is run by a test that compares its output (`vtr_example(...
-            OUTPUT examples/x.out)`), whatever the guide shows
+            OUTPUT examples/x.out)`), whatever the guide shows, or is a BOARD's, compiled
   grade     "Where it stands" says shippable or informed demo, a demo with its frictions,
-            each a line that an example has
+            each a line that an example has or a gap that the README states
   12m       an informed demo has an item in phase 12m that links its guide, with those
-            frictions and the target example; so has a component whose ratchet.json holds
-            what only code can fix, which the guide lists too
+            frictions, why each other point of the rubric holds, and the target example; so
+            has a component whose ratchet.json holds what only code can fix, which the guide
+            lists too
   release   check_release.py finds nothing, and ratchet.json holds nothing of it that a
             README edit fixes
   readme    the README links USAGE.md above its first section
@@ -130,15 +133,23 @@ def readme_problems(d):
     return ['README.md does not link USAGE.md above its first section']
 
 
-def evaluate(comp, root, tested, release, ratchet, apis):
+def form_problems(name, text, short):
+    """A short guide of a component that is not in `short`, phase 12l's list of them."""
+    if guide.is_short(text) and name not in short:
+        return ['it has the short form, which plan/%s does not give it' % plan.BATCHES]
+    return []
+
+
+def evaluate(comp, root, tested, release, ratchet, apis, short=()):
     """Fills comp.steps. `release` is a function from a name to check_release.py's failures,
-    `apis` the text of phase 12m."""
+    `apis` the text of phase 12m, `short` the components that may have the short form."""
     d = root / comp.dir
     there = (d / 'USAGE.md').is_file()
     text = (d / 'USAGE.md').read_text(encoding='utf-8') if there else ''
     none = ['no USAGE.md']
     s = comp.steps
-    s['guide'] = step(guide.shape_problems(comp.name, text) if there else none, there)
+    s['guide'] = step(guide.shape_problems(comp.name, text) +
+                      form_problems(comp.name, text, short) if there else none, there)
     s['blocks'] = step(guide.block_problems(d, text) if there else none, there)
     examples = guide.example_problems(d, tested, text)
     s['examples'] = step(examples, there or not (examples and
@@ -208,8 +219,9 @@ def cmd_status(root, batch, names, loaded=None, release=None, ratchet=None, out=
         ratchet = json.loads(check_release.RATCHET.read_text())
     release = release or Release(presets, ratchet)
     apis, _ = plan.read(root, plan.APIS)
+    short, _ = plan.short_forms(plan.read(root, plan.BATCHES)[0], comps)
     for c in shown:
-        evaluate(c, root, presets.examples, release, ratchet, apis)
+        evaluate(c, root, presets.examples, release, ratchet, apis, short)
     for line in table(shown, bool(batch or names)):
         out(line)
     for p in problems:
@@ -315,7 +327,8 @@ def cmd_check(root, dirs, out=print):
         problems += ['%s: USAGE.md: %s' % (name, p) for p in guide.block_problems(d, text)]
     text, is_open = plan.read(root, plan.BATCHES)
     if is_open:
-        problems += ['plan/%s: %s' % (plan.BATCHES, p) for p in plan.batches(text, dirs)[1]]
+        problems += ['plan/%s: %s' % (plan.BATCHES, p)
+                     for p in plan.batches(text, dirs)[1] + plan.short_forms(text, dirs)[1]]
     for p in problems:
         out('usage: ' + p)
     out('usage: check: %s' % ('%d problems' % len(problems) if problems else 'ok'))
