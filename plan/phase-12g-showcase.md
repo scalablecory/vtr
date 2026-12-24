@@ -1595,12 +1595,18 @@ line), each part's absence still proven by a footprint gate.
           MiB download 153 ms virtual either way (wall median 16.5 ms before, 16.4 ms
           after, 15 runs, load 0.96; measured before the copy path, which the download's
           16 KiB writes do not take).
-          - [ ] Code size: `footprint.py diff --symbols --base 81054aa93 -p kvm-x86_64`:
+          - [x] Closed without the change (the lead, 2026-12-24), the evidence below: the
+            +267 in `hello_minimal` is the copy path's decision, which gives every owned
+            write a bounded hold of its buffer, a behaviour `hello_minimal` uses (before
+            81054aa93 every write was lent); it is not an unselected feature. The
+            alternative, a `stack` option that drops lending, adds a second send path and
+            a test matrix to save it. Code size: `footprint.py diff --symbols --base
+            81054aa93 -p kvm-x86_64`:
             `hello_web` +327 bytes, `hello_minimal` +267 (`connection::owned_room` +234,
             `stack::write_now` +111, the write awaiters -61, `after_change` -17; in
             `hello_web` also the KeyUpdate fix's tls +60). Every program with native TCP
             pays it; `owned_room` out of line is the candidate to shrink.
-            - [ ] partial: tried and reverted. `owned_room` out of line (declared in
+            - [x] Tried and reverted. `owned_room` out of line (declared in
               `tcp.hpp`, defined in `tcp.cpp`): `footprint.py diff --symbols
               hello_minimal,hello_web -p kvm-x86_64` against 611935d6a gave
               `hello_minimal` and `hello_web` each +38 symbol bytes (`.text` +32):
@@ -1613,12 +1619,19 @@ line), each part's absence still proven by a footprint gate.
               ring), or a `stack` option that drops lending for a program with no large
               writes; neither tried. Reason for `hello_minimal` not at +0: it has native
               TCP and the contract is tcp's, for every protocol on the stack.
-          - [ ] partial: a peer that stops acknowledging holds what its window took
-            (large lent writes; up to the 8 send ranges) until the http `write_timeout`
-            or, for a protocol without one, until retransmission gives up (342 s in
-            `netstack_owned_test`). The twin's response pool is a fixed 8 (a simulation);
-            the UEFI host's is a `paged_buffer_pool`, so there it costs pages, not
-            refusals. Not changed in this batch.
+          - [x] Closed without the change for (i) (the lead, 2026-12-24): the dashboard's
+            streams are bounded by http's `write_timeout` (held 30 to 40 s in
+            `hello_web_events_twin`, over HTTP and HTTPS); a protocol without a write
+            timeout of its own stays the netstack's recorded Known hazard. The
+            alternative, RFC 9293's user timeout as a run-time field, would add a field
+            and a check to every native-TCP program for a protocol the showcase does not
+            run; build it when one needs it, as a statically selected option. A peer that
+            stops acknowledging holds what its window took (large lent writes; up to the 8
+            send ranges) until the http `write_timeout` or, for a protocol without one,
+            until retransmission gives up (342 s in `netstack_owned_test`). The twin's
+            response pool is a fixed 8 (a simulation); the UEFI host's is a
+            `paged_buffer_pool`, so there it costs pages, not refusals. Not changed in
+            this batch.
             - [x] Recorded as the netstack's Known hazard ("A peer that stops
               acknowledging holds its lent writes until retransmission gives up", its
               README and CHANGELOG) with the bounds above: http's `write_timeout` (held 30
