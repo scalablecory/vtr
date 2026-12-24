@@ -46,7 +46,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     w[1].buffer = lease::borrow({out.get(), bytes});
     w[1].buffer.append(bytes);
     w[2].cmd = {sd::cmd::send_csd, 0, sd::response_type::r2};
-    w[3].cmd = {sd::cmd::select_card, 0, sd::response_type::r1b};
+    w[3].cmd = {sd::cmd::stop_transmission, 0, sd::response_type::r1b}; // after w[1], a write
     for (auto& r : w) {
       r.on_complete = &mark;
       host.submit(r);

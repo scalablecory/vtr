@@ -96,20 +96,23 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
                           [--error-page] [--image-https (image selects TLS, independent of probes)]
                           [--display DEVICE] [--save-screen PNG]
-                          [--cpu MODEL]   (QEMU's; the tests that import this one take it too)
+                          [--cpu MODEL]   (QEMU's)
                           [--expect TEXT]...   (each on the console once the image is ready)
-                          [--no-rtc WHY]   (the machine takes the time from its host, not the
-                          RTC, and has none for that reason: the log says so, /now never
+                          [--rtc none:WHY]   (the machine takes the time from its host, not
+                          the RTC, and has none for that reason: the log says so, /now never
                           gives a time before NTP's, whose first step is years)
-                          [--now-before-lease DATE]   (QEMU's RTC at DATE, which the clock
-                          refuses, and no DHCP server until /now has answered 503 at the
-                          link-local address; then the lease and NTP's time: nothing else)
+                          [--rtc DATE]   (QEMU's RTC at DATE, which the clock refuses, and no
+                          DHCP server until /now has answered 503 at the link-local address;
+                          then the lease and NTP's time: nothing else)
+                          [--keep-console FILE]   (the console goes to FILE as it comes, and
+                          stays; without, it is a file in the lab's directory, whose path is
+                          printed at the start and which stays unless the test passes)
+The options from --cpu on are hello_lab.py's, which the other tests of its lab take too.
 """
 import http.client
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -117,20 +120,16 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 sys.path.insert(0, HERE)
+import hello_lab  # noqa: E402  (first: it finds the tools' modules)
 import netns  # noqa: E402
 import mdns_rival  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 import self_signed_check  # noqa: E402
 import h3_fetch  # noqa: E402
+from hello_lab import HOST_ADDR, HOST_ADDR6, output, wait_console  # noqa: E402
 
-HOST_ADDR = '192.168.100.1'
-HOST_ADDR6 = 'fd00:76:74::1'  # a unique local prefix (RFC 4193) for the lab's /64
-NET6 = 'fd00:76:74::/64'
 READY = re.compile(r'ready: serving HTTP on http://([0-9.]+)/ at (\d+) ms since power-on')
 MDNS_READY = r'ready: %s\.local serving HTTP(?: and HTTPS)? at (\d+) ms since power-on'
 # The UEFI host's line for each IPv6 address that became usable (host_ipv6.hpp's
@@ -191,7 +190,7 @@ NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run 
 # (log::write_approximate_timestamp: `~HH:MM:SS.cc`).
 NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
                 r' GET /now HTTP/1\.1 200 ')
-# The RTC's time, the line stamped with it (marked), until NTP's; and with --no-rtc.
+# The RTC's time, the line stamped with it (marked), until NTP's; and with --rtc none:WHY.
 RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
             r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
 NO_RTC_LINE = r' W ntp  no time from the host \(%s\): no time until NTP\'s$'
@@ -312,10 +311,10 @@ RTC_SEEN = []
 RTC_SLACK_S = 3.0
 
 
-def check_time(addr, tls, source):
+def check_time(addr, tls, source, rtc=True):
     """GET /now until the image's NTP clock is set (the RTC's time without Date until then,
-    or 503 with Retry-After with none), then NTP's time with Date, and /ntp, whose source is
-    `source` (an address): why it is wrong, or None."""
+    or 503 with Retry-After with none, always so without RTC), then NTP's time with Date,
+    and /ntp, whose source is `source` (an address): why it is wrong, or None."""
     shown = ('[%s]:123' if ':' in source else '%s:123') % source
     name = 'https' if tls else 'http'
     deadline = time.monotonic() + 30
@@ -325,7 +324,7 @@ def check_time(addr, tls, source):
         if status == 200 and quality is not None and quality.startswith('synchronized stratum '):
             break
         if status == 200:
-            if '--no-rtc' in sys.argv:
+            if not rtc:
                 return 'GET /now (%s) before NTP, with the RTC refused: %r' % (name, body)
             # The RTC's: QEMU's, the host's own time to a second, and no Date.
             late = ntp_peer.time_problem(body, slack=RTC_SLACK_S, source='rtc')
@@ -550,19 +549,17 @@ def check_fail(addr, error_page):
 
 def slaac_line(out, wait_s=20):
     """The console's SLAAC line (waiting up to WAIT_S for it), or a RuntimeError."""
-    deadline = time.monotonic() + wait_s
-    while time.monotonic() < deadline:
-        found = SLAAC_LINE.search(output(out))
-        if found:
-            return found
-        time.sleep(0.2)
-    raise RuntimeError('no SLAAC address on the console')
+    found = wait_console(out, SLAAC_LINE, wait_s)
+    if not found:
+        raise RuntimeError('no SLAAC address on the console')
+    return found
 
 
 def wait_reissued(out):
     """Waits until the console printed the certificate reissued for the SLAAC address (its
     lines after the SLAAC line), so the certificate stays the same through the checks."""
-    after = slaac_line(out).end()
+    slaac_line(out)
+    after = SLAAC_LINE.search(output(out)).end()  # its place with the colours, as read below
     deadline = time.monotonic() + 10
     while self_signed_check.identity(output(out)[after:]) is None:
         if time.monotonic() > deadline:
@@ -630,15 +627,6 @@ def dig_mdns(addr, name, qtype):
     return [line for line in run.stdout.splitlines() if line]
 
 
-class Finished(Exception):
-    """A run that checked what its flags ask before the end of main's steps
-    (--dns6-only): its problem, or None."""
-
-    def __init__(self, problem):
-        super().__init__(problem)
-        self.problem = problem
-
-
 # How long after the console's SLAAC line the responder's set must name the address
 # (check_announced_late): its wake is at once, its first probe within 250 ms (RFC 6762 8.1).
 LATE_ANNOUNCE_S = 5.0
@@ -654,38 +642,24 @@ def check_announced_late(out):
     late = re.compile(r' I mdns vtr\.local advertises %s \(\d+ of \d+, added\)\n'
                       r'(?:[^\n]* mdns vtr\.local (?:no longer )?advertises [^\n]*\n)*'
                       r'[^\n]* I mdns vtr\.local probing$' % re.escape(address), re.MULTILINE)
-    deadline = time.monotonic() + LATE_ANNOUNCE_S
-    while time.monotonic() < deadline:
-        if late.search(re.sub(r'\x1b\[[0-9;]*m', '', output(out))):
-            print('hello_qemu: the responder probes for %s, which came after vtr.local was '
-                  'served' % address)
-            return None
-        time.sleep(0.2)
+    if wait_console(out, late, LATE_ANNOUNCE_S):
+        print('hello_qemu: the responder probes for %s, which came after vtr.local was '
+              'served' % address)
+        return None
     return ('the responder was not told of %s, which came after vtr.local was served (no '
             'address set marking it added, then probing, within %.0f s)' % (
                 address, LATE_ANNOUNCE_S))
 
 
-# --now-before-lease DATE: the RTC's line for an implausible DATE (ntp_seeded's), the guest's
+# --rtc DATE: the RTC's line for an implausible DATE (ntp_seeded's), the guest's
 # link-local address (host_ipv6.hpp's console line), and the lease's line.
 IMPLAUSIBLE_LINE = r' W ntp  the RTC\'s %sT[0-9:]+Z is implausible: no time until NTP\'s$'
 LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since power-on')
 LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
 
 
-def wait_console(out, pattern, wait_s):
-    """The first match of PATTERN (a compiled regex) in the console with SGR codes removed,
-    waiting up to WAIT_S for it, or None."""
-    deadline = time.monotonic() + wait_s
-    while True:
-        found = pattern.search(re.sub(r'\x1b\[[0-9;]*m', '', output(out)))
-        if found or time.monotonic() > deadline:
-            return found
-        time.sleep(0.2)
-
-
 def check_before_lease(out, date, start_dhcp):
-    """--now-before-lease's checks, from the ready line on: the image took no time from an
+    """--rtc DATE's checks, from the ready line on: the image took no time from an
     RTC reading DATE (implausible) and has no lease (no DHCP server yet), so nothing can give
     it a time and /now over its link-local address answers 503 with Retry-After, logged as
     a warning; then `start_dhcp()` starts the lease's server, and /now gives NTP's time at
@@ -717,16 +691,6 @@ def check_before_lease(out, date, start_dhcp):
     if problem is None:
         print('hello_qemu: the clock set %.1f s after the lease' % (time.monotonic() - synced))
     return problem
-
-
-class NoServer:
-    """In dnsmasq's place until --now-before-lease starts it: nothing to stop, no log."""
-
-    def stop(self):
-        pass
-
-    def read_log(self):
-        return ''
 
 
 def check_dns6_only(addr, dnsmasq_log):
@@ -779,22 +743,6 @@ def check_dns_sd(addr, name, secure):
             return 'DNS-SD %s SRV: %r, wanted port %d on %s.local' % (instance, srv, port, name)
         print('hello_qemu: DNS-SD %s on port %d' % (instance, port))
     return None
-
-
-def output(out):
-    """What the guest has written to OUT so far, read by position (os.pread) rather than
-    through the file offset the guest shares (qemu_run.output_file): the guest's O_APPEND
-    write between a seek(0) and a read moves that offset to the end, and the read gave ''.
-    Line ends as text mode gave them: '\\r\\n' and a lone '\\r' are '\\n'."""
-    fd = out.fileno()
-    data = bytearray()
-    while True:
-        chunk = os.pread(fd, 1 << 16, len(data))
-        if not chunk:
-            break
-        data += chunk
-    text = data.decode('utf-8', errors='replace')
-    return text.replace('\r\n', '\n').replace('\r', '\n')
 
 
 def check_ready_lines(console, name):
@@ -858,47 +806,6 @@ def check_limits_line(console, secure):
     return None
 
 
-def cpu_model(arch):
-    """--cpu's MODEL, else the host's CPU under KVM and the fullest one elsewhere."""
-    if '--cpu' in sys.argv:
-        return sys.argv[sys.argv.index('--cpu') + 1]
-    return 'host' if arch == 'x86_64' else 'max'
-
-
-def missing_texts(console):
-    """The --expect texts that `console` does not hold."""
-    wanted = [text for flag, text in zip(sys.argv, sys.argv[1:]) if flag == '--expect']
-    return [text for text in wanted if text not in console]
-
-
-def boot_command(image, arch, tmp, display=None):
-    vars_ = os.path.join(tmp, 'vars.fd')
-    shutil.copy(qemu_run.vars_template(arch), vars_)
-    img = os.path.join(tmp, 'esp.img')
-    shutil.copy(image, img)
-    cmd = qemu_run.qemu_command(
-        img, vars_, netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
-        mac='02:76:74:72:00:03', arch=arch, cpu=cpu_model(arch),
-        devices=(display,) if display else ())
-    if display:
-        cmd += ['-monitor', 'unix:%s,server=on,wait=off' % os.path.join(tmp, 'monitor')]
-    return cmd
-
-
-def monitor(tmp, command):
-    """Runs COMMAND on QEMU's monitor (its socket in TMP), waiting for the next prompt."""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(20)
-        s.connect(os.path.join(tmp, 'monitor'))
-        seen = b''
-        while b'(qemu) ' not in seen:
-            seen += s.recv(4096)
-        s.sendall(command.encode() + b'\n')
-        seen = b''
-        while b'(qemu) ' not in seen:
-            seen += s.recv(4096)
-
-
 def save_screen(ppm, target):
     """Keeps the screendump at TARGET as a PNG, and zoomed twice beside it (-x2.png)."""
     st = qemu_run.screen_text_module()
@@ -909,31 +816,16 @@ def save_screen(ppm, target):
     print('hello_qemu: screendump saved as %s and %s' % (target, zoomed))
 
 
-def check_screen(out, tmp, image, display, save, wanted):
+def check_screen(out, tmp, image, display, save, wanted, rtc=True):
     """With the console quiet, the log's lines `wanted` (regular expressions, or functions of
-    the console's text returning why not) are on it and the screendump is their grid: why
-    not, or None."""
+    the console's text returning why not) are on it and the screendump is their grid; the
+    clock moved from the RTC's time, or without RTC was set by one large step: why not, or
+    None."""
     st = qemu_run.screen_text_module()
     ppm = os.path.join(tmp, 'screen.ppm')
-    seen = output(out)
-    for _ in range(5):
-        # Past the drain's last line and a status refresh: the paint task reads the status
-        # line once per text_grid::status_period (1 s, log_sink.hpp), so a step just before
-        # the quiet shows only at the next refresh. Quiet for the whole wait, not only
-        # during the screendump: the display draws a line after the console has printed
-        # it (the drain writes the sinks in turn) and paints it up to
-        # text_grid::paint_interval later, so a line that has just reached the console
-        # may not be on the screen yet.
-        time.sleep(1.2)
-        before = output(out)
-        if before != seen:
-            seen = before
-            continue
-        monitor(tmp, 'screendump ' + ppm)
-        if output(out) == before:
-            break
-        seen = output(out)
-    else:
+    before = qemu_run.screendump_when_quiet(
+        lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
+    if before is None:
         return 'the console never went quiet for a screendump'
     plain = st.SGR.sub('', before)
     for want in wanted:
@@ -945,7 +837,7 @@ def check_screen(out, tmp, image, display, save, wanted):
             return 'no log line matching %r on the console' % want
     moves = re.findall(MOVED_LINE + r'.*$', plain, re.MULTILINE)
     steps = re.findall(r' I ntp  clock stepped by .*$', plain, re.MULTILINE)
-    if '--no-rtc' in sys.argv:
+    if not rtc:
         # No time to move from: a first step from where the clock's own scale starts.
         if moves or not steps or SMALL_STEP.search(steps[0]):
             return 'not one large step to NTP\'s time first: %r' % (moves + steps)
@@ -1056,239 +948,305 @@ def check_memory(addr):
     return None
 
 
+def parse_args(argv=None):
+    """The options (the docstring says what each asks), refused where one lacks another."""
+    ap = hello_lab.arguments(__doc__)
+    ap.add_argument('--https', action='store_true')
+    ap.add_argument('--h3', action='store_true')
+    ap.add_argument('--image-https', action='store_true')
+    ap.add_argument('--mdns', metavar='NAME')
+    ap.add_argument('--ipv6', action='store_true')
+    ap.add_argument('--error-page', action='store_true')
+    ap.add_argument('--display', metavar='DEVICE')
+    ap.add_argument('--save-screen', metavar='PNG')
+    ap.add_argument('--memory', action='store_true')
+    one = ap.add_mutually_exclusive_group()
+    for flag in ('--dns6-only', '--dns6-late', '--dns4-only', '--mdns-conflict'):
+        one.add_argument(flag, action='store_true')
+    args = ap.parse_args(argv)
+    for rule, broken in (('--h3 needs --https', args.h3 and not args.https),
+                         ('--save-screen needs --display', args.save_screen and not args.display),
+                         ('--dns6-only and --dns6-late need --ipv6',
+                          (args.dns6_only or args.dns6_late) and not args.ipv6),
+                         ('--dns4-only is for a lab without --ipv6', args.dns4_only and args.ipv6),
+                         ('--mdns-conflict needs --mdns and --https, without --ipv6',
+                          args.mdns_conflict and
+                          not (args.mdns and args.https and not args.ipv6))):
+        if broken:
+            ap.error(rule)
+    return args
+
+
+def must(problem):
+    """A check's answer, why not or None: raises RuntimeError with the first."""
+    if problem:
+        raise RuntimeError(problem)
+
+
+def say(text):
+    print('hello_qemu: ' + text)
+
+
+CHECKS = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
+          ('/items/9', 404, None)]
+
+
+class Run:
+    """One boot of the image in its lab, and the steps the scenarios share."""
+
+    def __init__(self, args, lab, curl_h3=None):
+        self.args = args
+        self.lab = lab
+        self.curl_h3 = curl_h3
+        self.out = lab.console(args.keep_console)
+        self.source = HOST_ADDR6 if args.ipv6 else HOST_ADDR
+        # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762
+        # 9). A ready line comes at the first serving state, by NAME while the image has only
+        # its IPv6 link-local address, and a fresh one when the rename to NAME-2 is served:
+        # wait_ready() waits for that one.
+        self.served = args.mdns + '-2' if args.mdns_conflict else args.mdns
+        self.rival = None
+        self.guest = None
+        self.started = None
+        self.ready = None
+        self.addr = None
+        self.schemes = [None]  # what get() takes: plain HTTP, then HTTPS's context
+
+    def console(self):
+        return hello_lab.output(self.out)
+
+    def has_rtc(self):
+        """Whether the image takes the time from an RTC (not with --rtc none:WHY)."""
+        return self.args.rtc is None or self.args.rtc[0] != 'none'
+
+    def boot(self):
+        args = self.args
+        if args.mdns_conflict:
+            # Holding the name's A record before the image is up (mdns_rival.py says why that
+            # alone).
+            self.rival = mdns_rival.Rival('tap0', args.mdns, HOST_ADDR)
+        date = args.rtc[1] if args.rtc and args.rtc[0] == 'date' else None
+        self.guest = subprocess.Popen(
+            hello_lab.boot_command(args.image, args.arch, self.lab.tmp, args.display, args.cpu,
+                                   date), stdout=self.out, stderr=subprocess.STDOUT)
+        self.started = time.monotonic()
+
+    def stop(self):
+        if self.guest:
+            self.guest.kill()
+            self.guest.wait()
+        if self.rival:
+            self.rival.stop()
+        self.lab.stop()
+
+    def wait_ready(self):
+        """Waits for the ready line, with every --expect text by then."""
+        pattern = re.compile(MDNS_READY % re.escape(self.served)) if self.served else READY
+        self.ready = hello_lab.wait_console(self.out, pattern,
+                                            60 if self.args.arch == 'x86_64' else 180, self.guest)
+        if not self.ready:
+            raise RuntimeError('no ready line on the console')
+        absent = hello_lab.missing_texts(self.args.expect, self.console())
+        if absent:
+            raise RuntimeError('not on the console: %r' % absent)
+
+    def find(self):
+        """wait_ready(), then the image's address and the console's limits line."""
+        self.wait_ready()
+        if self.served:
+            # Found by name: a multicast query, confirmed by dig sent to the responder.
+            boot_ms = int(self.ready.group(1))
+            self.addr = netns.resolve(self.served, time.time() + 20)
+            if not self.addr.startswith('192.168.100.') or self.addr == HOST_ADDR:
+                raise RuntimeError('%s.local resolved to %s, not the lease' % (self.served,
+                                                                               self.addr))
+            say('%s.local resolves to %s' % (self.served, self.addr))
+        else:
+            self.addr, boot_ms = self.ready.group(1), int(self.ready.group(2))
+        say('ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
+            (self.addr, boot_ms, time.monotonic() - self.started))
+        must(check_limits_line(self.console(), self.args.image_https))
+
+    def check_https(self):
+        """--https's certificate, and --h3's HTTP/3."""
+        if self.args.ipv6:
+            wait_reissued(self.out)
+        tls, pem, pin = check_self_signed(self.addr, self.out, self.lab.tmp, CHECKS)
+        self.schemes.append(tls)
+        if not self.args.h3:
+            return
+        # With --ipv6, HTTP/3 at the SLAAC address too, on the one dual-stack socket
+        # (decision 0108 items 14 and 29), and the same Alt-Svc on IPv6 TCP.
+        hosts = [self.addr] + ([slaac_line(self.out).group(1)] if self.args.ipv6 else [])
+        announced = [tuple(get(host, '/', scheme, ('Alt-Svc',))[2]['Alt-Svc']
+                           for scheme in self.schemes) for host in hosts]
+        if announced[-1] != announced[0]:
+            raise RuntimeError('Alt-Svc over IPv6 TCP %r, over IPv4 %r' % (announced[-1],
+                                                                           announced[0]))
+        if self.args.ipv6:
+            say('Alt-Svc over IPv6 TCP as over IPv4')
+        must(h3_fetch.check_host(hosts, 443, CHECKS, pem, pin, announced[0], say))
+        if self.curl_h3:  # curl, on hello-web's HTTP/3 (0222)
+            must(h3_fetch.check_curl(self.curl_h3, hosts, 443, CHECKS, pem, pin, say,
+                                     tempfile.mkdtemp(dir=self.lab.tmp)))
+
+    def check_routes(self):
+        """Step 1 without /fail: the image found, its names, its certificate, its routes."""
+        self.find()
+        if self.args.mdns:
+            must(check_dns_sd(self.addr, self.args.mdns, self.args.https))
+        if self.args.https:
+            self.check_https()
+        for scheme in self.schemes:
+            name = 'https' if scheme else 'http'
+            for path, status, body in CHECKS:
+                got = get(self.addr, path, scheme)
+                if got[0] != status or (body is not None and got[1] != body):
+                    raise RuntimeError('GET %s (%s): %r, wanted %r %r' % (path, name, got,
+                                                                          status, body))
+                say('GET %s %d (%s)' % (path, status, name))
+
+
+# The scenarios, each a run from the guest's start on: why it failed, or None (or a
+# RuntimeError saying so).
+
+def scenario_before_lease(run):
+    """--rtc DATE."""
+    run.wait_ready()
+    return check_before_lease(run.out, run.args.rtc[1], run.lab.start_dnsmasq)
+
+
+def scenario_mdns_conflict(run):
+    """--mdns-conflict."""
+    run.find()
+    return mdns_rival.check_renamed(run.args.mdns, run.addr, 443, run.console, run.lab.tmp,
+                                    run.rival, run.addr, say) or \
+        check_ready_lines(run.console(), run.args.mdns)
+
+
+def scenario_dns6_only(run):
+    """--dns6-only."""
+    run.check_routes()
+    return check_dns6_only(run.addr, run.lab.dnsmasq_log())
+
+
+def scenario_dns6_late(run):
+    """--dns6-late: the lease is bound and the IPv4 hook has run when RAs and DHCPv6 start, so
+    only the IPv6 hook can tell the image that a DNS server has come."""
+    run.check_routes()
+    if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', run.lab.dnsmasq_log()):
+        return 'dnsmasq sent an RA or answered DHCPv6 before the routes'
+    run.lab.start_dnsmasq(ipv6=True)
+    # The image is judged from the first RA on: dnsmasq picks its moment.
+    began = time.monotonic()
+    if not run.lab.wait_first_ra():
+        return 'dnsmasq sent no RA in %.0f s' % hello_lab.FIRST_RA_S
+    say('RAs and DHCPv6 start after the routes, the first RA %.1f s after dnsmasq' %
+        (time.monotonic() - began))
+    return check_announced_late(run.out) or check_dns6_only(run.addr, run.lab.dnsmasq_log())
+
+
+def scenario_dns4_only(run):
+    """--dns4-only."""
+    run.check_routes()
+    return check_dns4_only(run.addr, run.lab.dnsmasq_log())
+
+
+def scenario_whole(run):
+    """Every step of the docstring, with what the other options add to them."""
+    args = run.args
+    run.check_routes()
+    must(check_fail(run.addr, args.error_page))
+    synced = time.monotonic()
+    for scheme in run.schemes:
+        must(check_time(run.addr, scheme, run.source, run.has_rtc()) or
+             check_dashboard(run.addr, scheme))
+    say('the clock set %.1f s after the routes' % (time.monotonic() - synced))
+    # After /now's 503: these take seconds, in which the clock would be set.
+    if args.ipv6:
+        must(check_ipv6(run.out, args.mdns, run.addr, args.https, run.lab.tmp))
+    run.lab.stop()
+    got = get(run.addr, '/now')
+    # offset_s is what the last adjustment left, never the step off the RTC's seed
+    # (decision 0108 amendment A5), as in the synchronized check above.
+    late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
+    if late:
+        return 'with the NTP server and DNS gone: ' + late
+    say('GET /now 200 with the NTP server and DNS gone (holdover)')
+    # One ready line, by the name: no rename, and any probe after the first serving state (an
+    # address that came after it) names the same name.
+    ready_names = re.findall(r'^ready: (\S+)\.local serving', run.console(), re.M)
+    if args.mdns and ready_names != [args.mdns]:
+        return 'ready lines by %r, wanted one, by %s' % (ready_names, args.mdns)
+    if args.display:
+        must(check_screen(run.out, run.lab.tmp, args.image, args.display, args.save_screen,
+                          wanted_lines(run), run.has_rtc()))
+    return check_memory(run.addr) if args.memory else None
+
+
+def wanted_lines(run):
+    """The log lines the console must hold after scenario_whole's requests."""
+    args = run.args
+    wanted = [line % {'source': re.escape(run.source)} for line in LOG_LINES]
+    if not run.has_rtc():
+        wanted[wanted.index(RTC_LINE)] = NO_RTC_LINE % re.escape(args.rtc[1])
+    wanted += (MDNS_LOG_LINES if args.mdns else []) + (IPV6_LOG_LINES if args.ipv6 else [])
+    wanted += HTTPS_LOG_LINES if args.https else []
+    if not UNSYNCED_SEEN:
+        wanted.remove(NOW_503_LINE)
+    if not RTC_SEEN:
+        wanted.remove(NOW_RTC_LINE)
+        say('the clock was set before the first GET /now (no RTC line)')
+    return wanted
+
+
+def scenario_of(args):
+    """The scenario the options ask for."""
+    if args.rtc and args.rtc[0] == 'date':
+        return scenario_before_lease
+    for asked, scenario in ((args.mdns_conflict, scenario_mdns_conflict),
+                            (args.dns6_only, scenario_dns6_only),
+                            (args.dns6_late, scenario_dns6_late),
+                            (args.dns4_only, scenario_dns4_only)):
+        if asked:
+            return scenario
+    return scenario_whole
+
+
 def main():
-    image = sys.argv[1]
-    arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
-    tls = None
-    secure = '--https' in sys.argv
-    h3 = secure and '--h3' in sys.argv
-    mdns = sys.argv[sys.argv.index('--mdns') + 1] if '--mdns' in sys.argv else None
-    display = sys.argv[sys.argv.index('--display') + 1] if '--display' in sys.argv else None
-    save = sys.argv[sys.argv.index('--save-screen') + 1] if '--save-screen' in sys.argv else None
-    ipv6 = '--ipv6' in sys.argv
-    dns6_late = ipv6 and '--dns6-late' in sys.argv
-    dns6_only = ipv6 and ('--dns6-only' in sys.argv or dns6_late)
-    dns4_only = not ipv6 and '--dns4-only' in sys.argv
-    error_page = '--error-page' in sys.argv
-    memory = '--memory' in sys.argv
-    early = (sys.argv[sys.argv.index('--now-before-lease') + 1]
-             if '--now-before-lease' in sys.argv else None)
-    conflict = mdns is not None and secure and '--mdns-conflict' in sys.argv
-    # The name the image ends up answering for: NAME-2 when the rival holds NAME (RFC 6762 9).
-    # A ready line comes at the first serving state, by NAME while the image has only its
-    # IPv6 link-local address, and a fresh one when the rename to NAME-2 is served: step 1
-    # waits for that one.
-    served = mdns + '-2' if conflict else mdns
-    ready_line = re.compile(MDNS_READY % re.escape(served)) if mdns else READY
-    source = HOST_ADDR6 if ipv6 else HOST_ADDR
-    wanted = [line % {'source': re.escape(source)} for line in LOG_LINES]
-    if '--no-rtc' in sys.argv:
-        why = sys.argv[sys.argv.index('--no-rtc') + 1]
-        wanted[wanted.index(RTC_LINE)] = NO_RTC_LINE % re.escape(why)
-    wanted += (MDNS_LOG_LINES if mdns else []) + (IPV6_LOG_LINES if ipv6 else [])
-    wanted += HTTPS_LOG_LINES if secure else []
+    args = parse_args()
     if not ntp_peer.available():
         print('SKIP: chronyd not installed')
         sys.exit(77)
-    curl_h3 = h3_fetch.curl_h3() if h3 else None
-    # Without that curl every other check still runs; the test exits 77 at the end, as
-    # hello_linux_test.py does, so a skip is never a pass.
-    skipped = []
-    if h3 and curl_h3 is None:
-        skipped.append('curl with HTTP/3 is not built (tools/interop/fetch-curl-h3.sh, '
-                       'decision 0222)')
-    netns.reexec_in_netns(mount=True)
-    netns.setup_tap('tap0', HOST_ADDR + '/24')
-    six = []
-    if ipv6:
-        # nodad: the address is usable at once (no other node on the link can hold it).
-        netns.sh('ip', '-6', 'addr', 'add', HOST_ADDR6 + '/64', 'dev', 'tap0', 'nodad')
-        # RAs for SLAAC with the Other flag, stateless DHCPv6 naming the host's DNS server
-        # (RFC 4861, 4862, 8415 18.3.6), and pool.ntp.org's AAAA record.
-        six = ['--enable-ra', '--dhcp-range=::,constructor:tap0,ra-stateless,64,10m',
-               '--dhcp-option=option6:dns-server,[%s]' % HOST_ADDR6,
-               '--address=/pool.ntp.org/' + HOST_ADDR6]
-    ntp_peer.own_run_chrony()
-    peer = ntp_peer.Chronyd(HOST_ADDR, '192.168.100.0/24', *(
-        (HOST_ADDR6, NET6) if ipv6 else ()))
-    # DHCP as the other tests have it, and DNS on the same address: pool.ntp.org is the
-    # host, and nothing is forwarded. With --dns6-only the lease names no DNS server (an
-    # option without a value: dnsmasq sends none).
-    v4 = ['--no-resolv', '--no-hosts', '--address=/pool.ntp.org/' + HOST_ADDR,
-          '--dhcp-option=option:dns-server' + ('' if dns6_only else ',' + HOST_ADDR),
-          '--log-queries']
-    # With --dns6-late, no RA or DHCPv6 until the image serves its routes (dns6_late below).
-    # With --now-before-lease, none until /now has answered 503 (check_before_lease).
-    dns = NoServer() if early else netns.Dnsmasq('tap0', dns_port=53,
-                                                 extra=v4 + ([] if dns6_late else six))
-    tmp = tempfile.mkdtemp(prefix='vtr-hello-')
-    # Holding the name's A record before the image is up (mdns_rival.py says why that alone).
-    rival = mdns_rival.Rival('tap0', mdns, HOST_ADDR) if conflict else None
-    out = qemu_run.output_file()
-    command = boot_command(image, arch, tmp, display)
-    if early:
-        command += ['-rtc', 'base=%s' % early]  # an RTC the clock refuses as implausible
-    guest = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
-    started = time.monotonic()
-    problem = None
+    curl_h3 = h3_fetch.curl_h3() if args.h3 else None
+    scenario = scenario_of(args)
+    # With --dns6-only the lease names no DNS server.
+    lab = hello_lab.Lab(ipv6=args.ipv6, lease_dns=not (args.dns6_only or args.dns6_late))
+    # With --dns6-late, no RA or DHCPv6 until the image serves its routes; with --rtc DATE, no
+    # dnsmasq at all until /now has answered 503.
+    if scenario is not scenario_before_lease:
+        lab.start_dnsmasq(ipv6=args.ipv6 and not args.dns6_late)
+    run = Run(args, lab, curl_h3)
     try:
-        deadline = started + (60 if arch == 'x86_64' else 180)
-        ready = None
-        while time.monotonic() < deadline and guest.poll() is None:
-            ready = ready_line.search(output(out))
-            if ready:
-                break
-            time.sleep(0.2)
-        if not ready:
-            raise RuntimeError('no ready line on the console')
-        absent = missing_texts(output(out))
-        if absent:
-            raise RuntimeError('not on the console: %r' % absent)
-        if early:
-            def start_dhcp():
-                nonlocal dns
-                # --no-ping: the offer at once, not after dnsmasq's 3 s address check, so
-                # the client's next DISCOVER, already backed off, is answered at once.
-                dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + ['--no-ping'])
-            raise Finished(check_before_lease(out, early, start_dhcp))
-        if mdns:
-            # Found by name: a multicast query, confirmed by dig sent to the responder.
-            boot_ms = int(ready.group(1))
-            addr = netns.resolve(served, time.time() + 20)
-            if not addr.startswith('192.168.100.') or addr == HOST_ADDR:
-                raise RuntimeError('%s.local resolved to %s, not the lease' % (served, addr))
-            print('hello_qemu: %s.local resolves to %s' % (served, addr))
-        else:
-            addr, boot_ms = ready.group(1), int(ready.group(2))
-        print('hello_qemu: ready at %s, %d ms since power-on (%.1f s after QEMU started)' %
-              (addr, boot_ms, time.monotonic() - started))
-        limits_problem = check_limits_line(output(out), '--image-https' in sys.argv)
-        if limits_problem:
-            raise RuntimeError(limits_problem)
-        if conflict:
-            raise Finished(mdns_rival.check_renamed(
-                mdns, addr, 443, lambda: output(out), tmp, rival, addr,
-                lambda s: print('hello_qemu: ' + s)) or check_ready_lines(output(out), mdns))
-        checks = [('/', 200, 'Hello from vtr!\n'), ('/items/1', 200, '{"id":1,"name":"serve"}'),
-                  ('/items/9', 404, None)]
-        if mdns:
-            sd_problem = check_dns_sd(addr, mdns, secure)
-            if sd_problem:
-                raise RuntimeError(sd_problem)
-        if secure:
-            if ipv6:
-                wait_reissued(out)
-            tls, pem, pin = check_self_signed(addr, out, tmp, checks)
-            if h3:
-                announced = (get(addr, '/', None, ('Alt-Svc',))[2]['Alt-Svc'],
-                             get(addr, '/', tls, ('Alt-Svc',))[2]['Alt-Svc'])
-                # With --ipv6, HTTP/3 at the SLAAC address too, on the one dual-stack socket
-                # (decision 0108 items 14 and 29), and the same Alt-Svc on IPv6 TCP.
-                hosts = [addr]
-                if ipv6:
-                    slaac = slaac_line(out).group(1)
-                    announced6 = (get(slaac, '/', None, ('Alt-Svc',))[2]['Alt-Svc'],
-                                  get(slaac, '/', tls, ('Alt-Svc',))[2]['Alt-Svc'])
-                    if announced6 != announced:
-                        raise RuntimeError('Alt-Svc over IPv6 TCP %r, over IPv4 %r' % (
-                            announced6, announced))
-                    print('hello_qemu: Alt-Svc over IPv6 TCP as over IPv4')
-                    hosts.append(slaac)
-                h3_problem = h3_fetch.check_host(hosts, 443, checks, pem, pin, announced,
-                                                 lambda s: print('hello_qemu: ' + s))
-                if h3_problem is None and curl_h3:  # curl, on hello-web's HTTP/3 (0222)
-                    h3_problem = h3_fetch.check_curl(curl_h3, hosts, 443, checks, pem, pin,
-                                                     lambda s: print('hello_qemu: ' + s),
-                                                     tempfile.mkdtemp(prefix='vtr-hello-'))
-                if h3_problem:
-                    raise RuntimeError(h3_problem)
-        schemes = [None] if tls is None else [None, tls]
-        for scheme in schemes:
-            name = 'https' if scheme else 'http'
-            for path, status, body in checks:
-                got = get(addr, path, scheme)
-                if got[0] != status or (body is not None and got[1] != body):
-                    raise RuntimeError('GET %s (%s): %r, wanted %r %r' %
-                                       (path, name, got, status, body))
-                print('hello_qemu: GET %s %d (%s)' % (path, status, name))
-        if dns6_late:
-            # The lease is bound and the IPv4 hook has run: now RAs and DHCPv6 start, so
-            # only the IPv6 hook can tell the image that a DNS server has come.
-            log = dns.read_log()
-            dns.stop()
-            dns = netns.Dnsmasq('tap0', dns_port=53, extra=v4 + six)
-            if re.search(r'DHCP(REPLY|ADVERTISE)|RTR-ADVERT', log):
-                raise RuntimeError('dnsmasq sent an RA or answered DHCPv6 before the routes')
-            print('hello_qemu: RAs and DHCPv6 start after the routes')
-            late_problem = check_announced_late(out)
-            if late_problem:
-                raise RuntimeError(late_problem)
-        if dns6_only:
-            raise Finished(check_dns6_only(addr, log + dns.read_log() if dns6_late else
-                                           dns.read_log()))
-        if dns4_only:
-            raise Finished(check_dns4_only(addr, dns.read_log()))
-        fail_problem = check_fail(addr, error_page)
-        if fail_problem:
-            raise RuntimeError(fail_problem)
-        synced = time.monotonic()
-        for scheme in schemes:
-            time_problem = check_time(addr, scheme, source) or check_dashboard(addr, scheme)
-            if time_problem:
-                raise RuntimeError(time_problem)
-        print('hello_qemu: the clock set %.1f s after the routes' % (time.monotonic() - synced))
-        # After /now's 503: these take seconds, in which the clock would be set.
-        if ipv6:
-            six_problem = check_ipv6(out, mdns, addr, secure, tmp)
-            if six_problem:
-                raise RuntimeError(six_problem)
-        peer.stop()
-        dns.stop()
-        got = get(addr, '/now')
-        # offset_s is what the last adjustment left, never the step off the RTC's seed
-        # (decision 0108 amendment A5), as in the synchronized check above.
-        late = ntp_peer.time_problem(got[1]) if got[0] == 200 else 'GET /now: %r' % (got,)
-        if late:
-            raise RuntimeError('with the NTP server and DNS gone: ' + late)
-        print('hello_qemu: GET /now 200 with the NTP server and DNS gone (holdover)')
-        # One ready line, by the name: no rename, and any probe after the first serving state
-        # (an address that came after it) names the same name.
-        ready_names = re.findall(r'^ready: (\S+)\.local serving', output(out), re.M)
-        if mdns and ready_names != [mdns]:
-            raise RuntimeError('ready lines by %r, wanted one, by %s' % (ready_names, mdns))
-        if display:
-            if not UNSYNCED_SEEN:
-                wanted.remove(NOW_503_LINE)
-            if 'http' not in RTC_SEEN and 'https' not in RTC_SEEN:
-                wanted.remove(NOW_RTC_LINE)
-                print('hello_qemu: the clock was set before the first GET /now (no RTC line)')
-            screen_problem = check_screen(out, tmp, image, display, save, wanted)
-            if screen_problem:
-                raise RuntimeError(screen_problem)
-        if memory:
-            memory_problem = check_memory(addr)
-            if memory_problem:
-                raise RuntimeError(memory_problem)
-    except Finished as e:
-        problem = e.problem
+        run.boot()
+        problem = scenario(run)
     except RuntimeError as e:
         problem = str(e)
     finally:
-        guest.kill()
-        guest.wait()
-        if rival:
-            rival.stop()
-        dns.stop()
-        peer.stop()
+        run.stop()
     if problem:
         # The whole console: a failure's cause may be at boot, long before its last lines.
-        sys.stdout.write(output(out))
-        sys.stdout.write(dns.read_log()[-2000:])
+        sys.stdout.write(run.console())
+        sys.stdout.write(lab.dnsmasq_log()[-2000:])
         sys.exit('hello_qemu FAILED: ' + problem)
-    if skipped:
-        print('SKIP: every other check passed; not run: ' + '; '.join(skipped))
+    lab.done()
+    if args.h3 and curl_h3 is None:
+        # Every other check has run; exit 77 as hello_linux_test.py does, so a skip is never
+        # a pass.
+        print('SKIP: every other check passed; not run: curl with HTTP/3 is not built '
+              '(tools/interop/fetch-curl-h3.sh, decision 0222)')
         sys.exit(77)
-    print('hello_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
+    print('hello_qemu ok: %s, %.1f s' % (args.arch, time.monotonic() - run.started))
 
 
 if __name__ == '__main__':

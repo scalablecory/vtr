@@ -443,6 +443,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
   0108 item 17); a live-log stream over HTTP/2 logged when the connection's end stops it,
   from the client's address.
+- The QEMU tests below share a lab, `tests/hello_lab.py`: a namespace with tap0, dnsmasq
+  and chronyd, the image's boot command, and its console, a file whose path each test
+  prints first and which stays when the test fails or is killed at its time limit. Each
+  script takes `--keep-console FILE`, which keeps a passing run's console too, `--cpu`,
+  `--expect TEXT` and `--rtc`: `none:WHY` for a machine whose time comes from its host
+  and which has none (platforms/hyperv-x86_64), or a DATE for QEMU's RTC. Checked
+  without QEMU: `tools/tests/test_hello_lab.py`, its mutations beside it.
 - `hello_web_link_local_qemu` (`tests/link_local_qemu_test.py`, labels netns and qemu):
   the image with no DHCP server, its console's and event log's link-local lines, the
   address as vtr.local by the in-tree mDNS querier and GET / on it; then dnsmasq, whose
@@ -491,20 +498,21 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   host and service pool listed in order (none unlisted) with its buffers held and leased,
   printed, and the request arenas back to their spare.
 - `hello_web_qemu_no_rtc` (kvm-x86_64, 25 s): QEMU's RTC at 2000-01-01, which the clock
-  refuses as implausible, and no DHCP server until `/now` at the link-local address has
-  answered 503 with Retry-After and no Date, and the console has its warning; then the
-  lease and NTP's time.
+  refuses as implausible (`--rtc`), and no DHCP server until `/now` at the link-local
+  address has answered 503 with Retry-After and no Date, and the console has its
+  warning; then the lease and NTP's time.
 - `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the same lab with a lease that names no DNS
   server, so the image finds pool.ntp.org through DHCPv6's alone: the routes, then `/now`
   NTP's time from the IPv6 source.
-- `hello_web_qemu_dns6_late` (kvm-x86_64, 22 s): as `hello_web_qemu_dns6`, but dnsmasq
-  sends no RA and answers no DHCPv6 until the routes have answered, so only the host's
-  IPv6 hook tells the NTP part of the server, and the responder, waiting with nothing due,
-  of the SLAAC address: its set marks it added and it probes again within 5 s.
-- `hello_web_qemu_dns4` (kvm-x86_64, 22 s): an IPv4-only lab (no RA, no DHCPv6), so only
+- `hello_web_qemu_dns6_late` (kvm-x86_64, 18 s): as `hello_web_qemu_dns6`, but
+  dnsmasq sends no RA and answers no DHCPv6 until the routes have answered, so only the
+  host's IPv6 hook tells the NTP part of the server, and the responder, waiting with
+  nothing due, of the SLAAC address: its set marks it added and it probes again within
+  5 s of dnsmasq's first RA, which the test waits 15 s for at most.
+- `hello_web_qemu_dns4` (kvm-x86_64, 14 s): an IPv4-only lab (no RA, no DHCPv6), so only
   the host's address hook tells the NTP part of the lease's DNS server: the routes, then
   `/now` NTP's time from the IPv4 source.
-- `hello_web_qemu_mdns_conflict` (kvm-x86_64 19 s, qemu-aarch64 23 s): an IPv4-only lab
+- `hello_web_qemu_mdns_conflict` (kvm-x86_64 14 s, qemu-aarch64 23 s): an IPv4-only lab
   where another responder (`tests/mdns_rival.py`) holds vtr.local's A record first, so
   once leased the image takes vtr-2.local (RFC 6762 9): a fresh ready line by vtr-2.local,
   after the one by vtr.local when the image served that first, one per name; vtr-2.local
@@ -513,7 +521,7 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   that name and GET /cert serves its fingerprint; TLS asking for vtr.local is refused, and
   vtr.local is the rival's (hello_web_twin's conflict case, end to end).
 - `hello_web_serve_uefi`: `tools/run.py hello-web` in serve mode, GET /, Ctrl-C.
-- `hello_web_serial_stall_qemu` (`tests/serial_stall_qemu_test.py`, kvm-x86_64, 16 s):
+- `hello_web_serial_stall_qemu` (`tests/serial_stall_qemu_test.py`, kvm-x86_64, 12 s):
   the serial port on a one-page pipe whose reader stops; once QEMU's 16550 has filled it,
   GETs are answered as fast as with the reader running (the event log's paced console;
   the console that polled the UART per byte answered nothing for 20 s), and after the
@@ -534,6 +542,9 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   the source added and the step among the lines, and mDNS's no-default-route notice),
   coloured on a pty, plain on a pty with `NO_COLOR`. Early failures report the client
   operation phase and the remaining server event log (last 4000 characters).
+  With `--keep` it makes no checks: the host stays up in its namespace until Ctrl-C, and
+  the script prints the commands that run curl and `tests/h3_client.py` beside it, to
+  repeat one request (`tools/tests/test_hello_linux_keep.py`).
   `host_https_diagnostics` checks these diagnostics with forced failures; its fixtures and
   mutations live in `examples/web-app/tests/host_https_diagnostics_test.py` and
   `examples/web-app/tests/host_https_diagnostics_mutations.json`.

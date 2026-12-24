@@ -450,6 +450,34 @@ TEST_CASE("exfat: repair changes nothing when it cannot tell whose a cluster is"
   }
 }
 
+// Two directories at one cluster are one that grew only when they have one name in one place.
+// /spacer comes before /dir in the root, so a repair that took them for one deleted /dir, and
+// with it the files past /spacer's length.
+TEST_CASE("exfat: repair deletes no directory for a shorter one damaged to start where it does") {
+  damaged v;
+  {
+    fs f(v.drive);
+    REQUIRE(f.mount());
+    for (char c = 'a'; c < 'a' + 8; ++c)
+      REQUIRE(f.put(std::string("/dir/") + c, text("in the second cluster too")));
+    REQUIRE(f.unmount());
+  }
+  const auto dir = stat(v, "/dir"), spacer = stat(v, "/spacer");
+  REQUIRE(dir.size == 2 * v.cb);
+  store_le16(v.drive.media.data() + entry_offset(spacer) + 4, exfat::attr::directory);
+  claim(v, spacer, dir.first_cluster, v.cb);
+  exfat::repair_report fixed;
+  const auto r = repair_in_place(v, fixed);
+  REQUIRE(!r);
+  CHECK(r.error() == exfat::error::corrupt);
+  CHECK(fixed.undecided >= 1);
+  CHECK(!fixed.changed());
+  disk copy(v.drive.media);
+  fs f(copy);
+  REQUIRE(f.mount({.read_only = true}));
+  CHECK_EQ(f.list("/dir").size(), 9u);
+}
+
 TEST_CASE("exfat: repair ends a chain that loops and a directory that holds itself") {
   { // /chain's third cluster points back at its second: the length holds, the end does not
     damaged v;
@@ -679,6 +707,12 @@ TEST_CASE("exfat: a critical primary other than a file makes a subdirectory inva
     exfat::repair_report fixed;
     expect_clean(v.repaired(&fixed));
     CHECK_EQ(fixed.broken_removed, 3u);
+  }
+  { // type 80h, which without its in-use bit would end the directory before what follows
+    damaged v;
+    const std::size_t at = put_after_inner(v, {{0x80, 0}, {0xa1, 0}});
+    expect_clean(v.repaired());
+    CHECK_EQ(std::to_integer<int>(repaired_entries(v, at, 1)[0]), 0x01);
   }
 }
 

@@ -8,9 +8,10 @@
 // was asked (a firmware clamps a size it cannot show: the caller's drawing would then run past the
 // lines), that the buffer is not empty, that the pitch holds a line and the size holds every line
 // of the virtual screen, that the buffer lies in the VideoCore's 1 GiB at the alignment asked for,
-// and that it does not overlap the ARM's memory (the platform's own RAM). A framebuffer the
-// firmware allocated but that fails a check, or whose message has another tag unanswered, is
-// released before the error is returned.
+// and that it overlaps neither the ARM's memory (the platform's own RAM) nor the peripherals,
+// whose registers cover the end of that 1 GiB on a BCM2835 to BCM2837 (`fb_window`). A
+// framebuffer the firmware allocated but that fails a check, or whose message has another tag
+// unanswered, is released before the error is returned.
 //
 // Addresses: the firmware answers a bus address, whose bits 31:30 choose the VideoCore's
 // cache alias of the same SDRAM (BCM2835 ARM Peripherals 1.2.4); the ARM's physical
@@ -32,6 +33,14 @@ struct fb_request {
   std::uint32_t depth = 32;                            // bits a pixel: 8, 16, 24 or 32
   pixel_order order = pixel_order::rgb;
   std::uint32_t alignment = 4096; // of the buffer, in bytes (a power of two)
+};
+
+// Where a framebuffer may lie, as the ARM's physical addresses: from the end of the ARM's
+// memory to the first peripheral register. Both depend on the board and have no default: the
+// device tree has them (the /memory node, and /soc's `ranges`: 0x3f000000 on a BCM2837).
+struct fb_window {
+  std::uint64_t arm_memory_end;
+  std::uint64_t peripherals;
 };
 
 struct fb_info {
@@ -74,6 +83,7 @@ enum class fb_error : std::uint8_t {
   bad_layout,          // the pitch or size cannot hold the screen, it lies past 1 GiB, or
                        // it is not aligned as asked
   overlaps_arm_memory, // the buffer lies in the ARM's memory
+  overlaps_registers,  // it reaches into the peripherals
 };
 
 struct fb_failure {
@@ -109,12 +119,11 @@ inline bool add_framebuffer_tags(property_buffer& b, const fb_request& q) noexce
 }
 
 // The firmware's answer (the property buffer's words after the call) to the tags
-// add_framebuffer_tags wrote for `q`, checked as the top of this file says. `arm_memory_end`:
-// the end of the ARM's memory as a physical address (the buffer must lie at or above it).
-// Only `words` is read.
+// add_framebuffer_tags wrote for `q`, checked as the top of this file says; the buffer must
+// lie inside `window`. Only `words` is read.
 inline std::expected<fb_info, fb_failure> parse_framebuffer(std::span<const std::uint32_t> words,
                                                             const fb_request& q,
-                                                            std::uint64_t arm_memory_end) noexcept {
+                                                            const fb_window& window) noexcept {
   const auto fail = [](fb_error e) { return std::unexpected(fb_failure{e, {}}); };
   const auto get = [&](std::uint32_t id, std::size_t n) {
     return property_buffer::find_in(words, id, n);
@@ -149,8 +158,10 @@ inline std::expected<fb_info, fb_failure> parse_framebuffer(std::span<const std:
   if (i.pitch < line || std::uint64_t{i.pitch} * i.virtual_height > i.size ||
       i.phys + i.size > (std::uint64_t{1} << 30) || (i.phys & (q.alignment - 1)) != 0)
     return fail(fb_error::bad_layout);
-  if (i.phys < arm_memory_end)
+  if (i.phys < window.arm_memory_end)
     return fail(fb_error::overlaps_arm_memory);
+  if (i.phys + i.size > window.peripherals)
+    return fail(fb_error::overlaps_registers);
   return i;
 }
 
@@ -161,12 +172,12 @@ std::expected<void, firmware_error> release_framebuffer(firmware<B, Memory>& fw)
 }
 
 // Asks the firmware for a framebuffer as `q` describes (one message), and checks its
-// answer. `arm_memory_end` as parse_framebuffer's. The buffer is the VideoCore's memory:
-// the caller maps fb_info::phys (fb_info::size bytes) to draw.
+// answer. `window` as parse_framebuffer's. The buffer is the VideoCore's memory: the caller
+// maps fb_info::phys (fb_info::size bytes) to draw.
 template <regs::bus B, class Memory>
 std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
                                                         const fb_request& q,
-                                                        std::uint64_t arm_memory_end) noexcept {
+                                                        const fb_window& window) noexcept {
   if (!valid_request(q))
     return std::unexpected(fb_failure{fb_error::invalid_argument, {}});
   auto b = fw.begin();
@@ -177,7 +188,7 @@ std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
         fb_failure{fb_error::firmware, firmware_error::of(property_error::no_room)});
   if (auto s = fw.send(); !s)
     return std::unexpected(fb_failure{fb_error::firmware, s.error()});
-  auto i = parse_framebuffer(fw.buffer().answer(), q, arm_memory_end);
+  auto i = parse_framebuffer(fw.buffer().answer(), q, window);
   // Whatever failed, the firmware may hold a buffer if it answered the allocation: give it
   // back. (Its answer to the release does not change the error.)
   if (!i && fw.buffer().find(tag::fb_allocate, 2))

@@ -35,6 +35,9 @@ import sys
 import tempfile
 import threading
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from mutate import held  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "linux-fuzz"
 WORK = ROOT / "build" / "fuzz-campaigns"
@@ -66,7 +69,8 @@ def refuse_unknown(names):
 
 def configure_and_build(names):
     """Configures linux-fuzz and builds the targets `names`, or every one when empty. An
-    unknown name stops it before the build."""
+    unknown name stops it before the build, and so does a mutation run in this checkout."""
+    held.stop_if_held(str(ROOT))
     subprocess.run(["cmake", "--preset", "linux-fuzz"], cwd=ROOT, check=True,
                    stdout=subprocess.DEVNULL)
     refuse_unknown(names)

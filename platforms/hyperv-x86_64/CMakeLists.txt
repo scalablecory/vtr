@@ -84,7 +84,7 @@ hyperv_m1_test(m1_hyperv_no_bus web_app_hyperv --shipped)
 # which it found. `hello_web_hyperv_qemu` is hello_web_qemu's. QEMU has no time service, and on
 # Hyper-V the image does not take the RTC for UTC (decision 0209).
 set(on_hyperv --cpu ${cpu} --expect "machine: Hyper-V's clock and timer"
-  --no-rtc "Hyper-V offers no time service")
+  --rtc "none:Hyper-V offers no time service")
 set(on_kvm --cpu host --expect "machine: the CPU's clock and timer")
 set(hello_image $<TARGET_FILE_DIR:hello_web_hyperv>/hello_web_hyperv.img)
 function(hello_hyperv_test suffix script)

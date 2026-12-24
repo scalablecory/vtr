@@ -12,8 +12,8 @@
 
 namespace vtr::exfat {
 
-template <class V>
-task<result<std::uint32_t>> checker<V>::fat_next(std::uint32_t cluster) {
+template <class V, bool Fix>
+task<result<std::uint32_t>> checker<V, Fix>::fat_next(std::uint32_t cluster) {
   std::uint32_t next = 0;
   std::uint64_t m = 0;
   while (!v.fat_peek(cluster, next, m))
@@ -24,8 +24,8 @@ task<result<std::uint32_t>> checker<V>::fat_next(std::uint32_t cluster) {
 
 // Brent's cycle search runs along a chain, so that a loop is counted once: `anchor` is a
 // cluster behind the walk, moved up to it each time the walk is `power` steps past it.
-template <class V>
-auto checker<V>::measure(std::uint32_t first, std::uint64_t count, bool contiguous)
+template <class V, bool Fix>
+auto checker<V, Fix>::measure(std::uint32_t first, std::uint64_t count, bool contiguous)
     -> task<result<extent>> {
   extent out;
   out.proven = true;
@@ -82,8 +82,9 @@ auto checker<V>::measure(std::uint32_t first, std::uint64_t count, bool contiguo
   co_return out;
 }
 
-template <class V>
-task<result<void>> checker<V>::survey(std::uint32_t first, std::uint32_t count, bool contiguous) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::survey(std::uint32_t first, std::uint32_t count,
+                                           bool contiguous) {
   std::uint32_t cluster = first;
   for (std::uint32_t i = 0; i < count; ++i) {
     if (marked(cluster))
@@ -104,21 +105,25 @@ task<result<void>> checker<V>::survey(std::uint32_t first, std::uint32_t count, 
   co_return result<void>{};
 }
 
-template <class V>
-bool checker<V>::second_name(const entry_info& set) noexcept {
+template <class V, bool Fix>
+bool checker<V, Fix>::second_name(const entry_info& set, const frame& where) noexcept {
   for (std::size_t i = 0; i < shared_count_; ++i) {
     shared_start& start = shared_[i];
     if (start.first != set.first_cluster)
       continue;
+    std::uint64_t name = 0xcbf29ce484222325ull ^ where.first; // FNV-1a
+    for (const char c : set.name_view())
+      name = (name ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
     if (!start.seen) {
       start.seen = true;
+      start.name = name;
       start.size = set.size;
       start.valid = set.valid;
       start.contiguous = set.contiguous;
       start.directory = set.is_dir();
       return false;
     }
-    if (start.directory && set.is_dir())
+    if (start.directory && set.is_dir() && start.name == name) // it grew: two lengths
       return true;
     return start.directory == set.is_dir() && start.size == set.size && start.valid == set.valid &&
            start.contiguous == set.contiguous;
@@ -126,8 +131,8 @@ bool checker<V>::second_name(const entry_info& set) noexcept {
   return false;
 }
 
-template <class V>
-bool checker<V>::enter(std::uint32_t first, bool reached) noexcept {
+template <class V, bool Fix>
+bool checker<V, Fix>::enter(std::uint32_t first, bool reached) noexcept {
   if (!reached)
     return true;
   if (first == v.root_.first_cluster)
@@ -139,16 +144,16 @@ bool checker<V>::enter(std::uint32_t first, bool reached) noexcept {
   return false;
 }
 
-template <class V>
-std::uint32_t checker<V>::unclaimed() const noexcept {
+template <class V, bool Fix>
+std::uint32_t checker<V, Fix>::unclaimed() const noexcept {
   std::uint32_t count = 0;
   for (std::uint32_t c = 2; c < v.l_.cluster_count + 2; ++c)
     count += contested(c) && !marked(c);
   return count;
 }
 
-template <class V>
-void checker<V>::begin(pass which) noexcept {
+template <class V, bool Fix>
+void checker<V, Fix>::begin(pass which) noexcept {
   at = which;
   const std::uint32_t boot = r.bad_boot_regions;
   r = {};

@@ -125,7 +125,8 @@ class LoadTimeout(unittest.TestCase):
             bin_dir.mkdir()
             (bin_dir / 'cmake').write_text('#!/bin/sh\nexit 0\n')
             (bin_dir / 'python3').write_text(
-                '#!/bin/sh\necho "run.py ctest: fake: 3 tests"\n'
+                '#!/bin/sh\ncase "$1" in *run.py) ;; *) exit 0 ;; esac\n'
+                'echo "run.py ctest: fake: 3 tests"\n'
                 'echo "run.py ctest: load timeout (passed alone in 41 s): rpi_3b_sd_qemu"\n')
             for f in bin_dir.iterdir():
                 f.chmod(0o755)

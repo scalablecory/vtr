@@ -67,15 +67,16 @@ one round, and once with a side missing: it has to fail. Build the optimized pre
 tools/check.py build -p linux-clang <name>_bench
 tools/bench/collect.py --runs 5 <name>_bench      # under the lock; fastest median per benchmark
 tools/bench/collect.py --ab SAVED/<name>_bench <name>_bench   # a saved base copy against the build
+tools/bench/collect.py --filter TEXT <name>_bench  # only the benchmarks whose name holds TEXT
 ```
 
 Rows are keyed by binary and benchmark, so a saved copy (a path) and the build (a name)
 stay apart; `--ab A B` alternates their runs and prints both columns and B/A.
 
-It prints a markdown table with the machine and load, for the README's benchmark
-section. `--filter TEXT` and `--cpu K` pass through to the binary
-(`tools/bench/include/vtr/bench/bench.hpp`). The `_bench_smoke` ctest run only proves the
-benchmark runs; its timings are not numbers.
+It prints a markdown table with the machine and load, for the README's benchmark section.
+`--filter TEXT` refuses a TEXT that selects nothing; `--cpu K` is the binary's own option
+(`tools/bench/include/vtr/bench/bench.hpp`), which `collect.py` does not take. The
+`_bench_smoke` ctest run only proves the benchmark runs; its timings are not numbers.
 
 ## 3. Before and after a change
 
@@ -88,28 +89,28 @@ A fast path that rose: read its disassembly's prologue first. A slow-path call s
 the function makes it save registers on every call; moving that call out of line
 (`noinline`) is the usual fix, before any structural change.
 
-For a ratio or a before/after of a micro-benchmark, count instructions first: they do
-not depend on the machine's load. `tools/perf/insn.py BENCH [--filter T] [--by-function K]
-[--base OTHER]` gives callgrind instructions per operation (start-up subtracted), per
-function, and against another build. Wall time then confirms it under the lock. For a
-gap against a hand-written baseline, first give the baseline the same duties, or the gap
-measures the duties it skips. Before building stream comparators, fix the handler
-category, transfer direction, payload generation, complete-body oracle and copy duties.
-State producer identity, full consumer work, the resource whose pressure is tested,
-pending-operation preconditions and timer lifetime before writing benchmark loops.
-Keep fragmented input, output representation and primitive slop experiments distinct.
-Observe constructed descriptors so optimization cannot remove the measured work;
-modeled reset costs are separate from actual allocator release.
-For split parsers, match completion at both endpoint cuts; do not feed a completed
-prefix again. Verify compiled fixture size, actual selected cut or moving mode,
-comparator identity and iteration counts before counting operations, including zero/N
-profiles. Compare pointwise deltas as well as independent maxima and means.
-Collect idle work separately when exit handlers would add it to instruction or wall
-counts; a large upload/echo does not measure a tiny request's large response throughput.
-An estimate for a lookup path names how many lookups and
-probes per operation it assumes; a per-probe cost times a chain length is the number.
-A hot-path change to how memory is taken or given runs `insn.py --by-function --base` at
-its first benchmark build.
+For a ratio or a before/after of a micro-benchmark, count instructions first: they do not
+depend on the machine's load.
+`tools/perf/insn.py BENCH [--filter T | --exact NAME] [--by-function K] [--base OTHER]`
+gives callgrind instructions per operation (start-up subtracted), per function, and
+against another build. Wall time then confirms it under the lock. For a gap against a
+hand-written baseline, first give the baseline the same duties, or the gap measures the
+duties it skips. Before building stream comparators, fix the handler category, transfer
+direction, payload generation, complete-body oracle and copy duties. State producer
+identity, full consumer work, the resource whose pressure is tested, pending-operation
+preconditions and timer lifetime before writing benchmark loops. Keep fragmented input,
+output representation and primitive slop experiments distinct. Observe constructed
+descriptors so optimization cannot remove the measured work; modeled reset costs are
+separate from actual allocator release. For split parsers, match completion at both
+endpoint cuts; do not feed a completed prefix again. Verify compiled fixture size, actual
+selected cut or moving mode, comparator identity and iteration counts before counting
+operations, including zero/N profiles. Compare pointwise deltas as well as independent
+maxima and means. Collect idle work separately when exit handlers would add it to
+instruction or wall counts; a large upload/echo does not measure a tiny request's large
+response throughput. An estimate for a lookup path names how many lookups and probes per
+operation it assumes; a per-probe cost times a chain length is the number. A hot-path
+change to how memory is taken or given runs `insn.py --by-function --base` at its first
+benchmark build.
 
 End to end, over the web-app compositions:
 

@@ -108,21 +108,13 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
-Texts for `.claude/`, each in section 7 of a self-review of 2026-12-23. By a grep of main
-at 7cf9a4810, those of batches 5 to 7 are not filed yet.
-
-- `tools` batch 9, tools-mutate-verdicts: `rules/tests.md`, "Running".
-- `tools` batch 8, tools-hello-web-labs: the worker brief, `rules/tests.md` twice,
-  `rules/plan.md` on the request numbers, `merge-worker`.
-- `tools` batch 7, tools-side-by-side-and-stale-programs: the rule for tool tests that run
-  side by side (`rules/tools.md`), and `tools/commit_checks.py` in the skill and the worker
-  brief.
-- `tools` batch 6, tools-reach-and-deps-skip: `rules/tests.md` line 95 names
-  `tools/check.py` for the gate's standalone step, which is in `tools/gate.py` now; and
-  `rules/tools.md` needs a line on `DOCUMENT_TESTS`.
-- `tools` batch 5, tools-entries-estimates-names: `rules/tests.md` ("The spec"),
-  `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
-  and `measure`'s section 3.
+The section 7 texts of the `tools` batches 5 to 9 self-reviews are filed (the Linux lead,
+2026-12-23, in the commit "File the section 7 texts of the PC's tools batches 5 to 9").
+Skipped: batch 6's word for a ratchet that begins to see old code (its worker put it in
+`record_files`' docstring and `tools/README.md`); batch 7's remark that the tool suite
+takes 18 s (no instruction changes: a second full run is still duplicate evidence); batch
+9's note that a hang is invalid (the rule already says so); batch 9's note on the
+shell-edit hook (a hook, which no session edits; the Write tool is the rule's way).
 
 ## Known gaps
 

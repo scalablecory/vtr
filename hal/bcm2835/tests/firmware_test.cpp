@@ -220,13 +220,13 @@ TEST_CASE("bcm2835 firmware: temperature, its limit, and the throttling state") 
 // --- the framebuffer ------------------------------------------------------------------------
 
 namespace {
-constexpr std::uint64_t arm_end = 0x3c000000;
+constexpr fb_window window{.arm_memory_end = 0x3c000000, .peripherals = 0x3f000000}; // BCM2837
 }
 
 TEST_CASE("bcm2835 framebuffer: allocated in one message as asked, and its layout") {
   rig r;
   auto fw = r.fw();
-  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
+  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, window);
   REQUIRE(i.has_value());
   CHECK_EQ(r.vc.messages, 1u);
   CHECK_EQ(i->width, 640u);
@@ -270,7 +270,7 @@ TEST_CASE("bcm2835 framebuffer: a double-height screen pans; a pan past it is re
   rig r;
   auto fw = r.fw();
   const auto i = allocate_framebuffer(
-      fw, {.width = 320, .height = 240, .virtual_height = 480, .depth = 16}, arm_end);
+      fw, {.width = 320, .height = 240, .virtual_height = 480, .depth = 16}, window);
   REQUIRE(i.has_value());
   CHECK_EQ(i->size, 320u * 2 * 480);
   REQUIRE(pan_framebuffer(fw, *i, 0, 240).has_value());
@@ -301,7 +301,7 @@ TEST_CASE("bcm2835 framebuffer: what the firmware did not do as asked is refused
     auto fw = r.fw();
     f.set(r.vc);
     r.vc.fb.x = 3; // an offset left from before: a firmware that ignores the pan keeps it
-    const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
+    const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, window);
     REQUIRE(!i.has_value());
     CHECK(i.error().what == f.expect);
     CHECK(!r.vc.fb_allocated); // given back
@@ -321,7 +321,7 @@ TEST_CASE("bcm2835 framebuffer: one allocated by an answer that lacks another ta
       if (w[at] == tag::fb_pitch)
         w[at + 2] = 0; // the pitch tag, left unanswered
   };
-  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
+  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, window);
   REQUIRE(!i.has_value());
   CHECK(i.error() == fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)});
   CHECK_EQ(r.vc.fb_allocations, 1u);
@@ -339,14 +339,14 @@ TEST_CASE("bcm2835 framebuffer: the alignment asked for reaches the firmware") {
         asked = w[at + 3];
     r.vc(w, n);
   };
-  REQUIRE(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 65'536}, arm_end)
+  REQUIRE(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 65'536}, window)
               .has_value());
   CHECK_EQ(asked, 65'536u);
   // The model's buffer is 1 MiB into the VideoCore's memory: aligned to that and no further.
-  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 20}, arm_end)
+  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 20}, window)
             .has_value());
   const auto coarse =
-      allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 21}, arm_end);
+      allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 21}, window);
   REQUIRE(!coarse.has_value());
   CHECK(coarse.error().what == fb_error::bad_layout);
   CHECK(!r.vc.fb_allocated);
@@ -368,7 +368,7 @@ TEST_CASE("bcm2835 framebuffer: requests refused before anything is sent") {
       {.width = 640, .height = 480, .order = static_cast<pixel_order>(2)},
   };
   for (const auto& q : bad)
-    CHECK(allocate_framebuffer(fw, q, arm_end).error().what == fb_error::invalid_argument);
+    CHECK(allocate_framebuffer(fw, q, window).error().what == fb_error::invalid_argument);
   CHECK_EQ(r.vc.messages, 0u);
   CHECK_EQ(r.hw.calls, 0u);
 }
@@ -377,20 +377,20 @@ TEST_CASE("bcm2835 framebuffer: a firmware or mailbox failure is reported as suc
   rig r;
   auto fw = r.fw();
   r.vc.unknown_tags = true;
-  const auto i = allocate_framebuffer(fw, {.width = 64, .height = 64}, arm_end);
+  const auto i = allocate_framebuffer(fw, {.width = 64, .height = 64}, window);
   CHECK(i.error() == fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)});
   CHECK_EQ(r.vc.messages, 1u); // nothing to give back, so no release
   r.vc.unknown_tags = false;
   r.hw.answer = false;
-  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64}, arm_end).error() ==
+  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64}, window).error() ==
         (fb_failure{fb_error::firmware, firmware_error::of(mailbox_error::no_answer)}));
   // The buffer is the VideoCore's until it answers: refused without sending.
-  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64}, arm_end).error() ==
+  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64}, window).error() ==
         (fb_failure{fb_error::firmware, firmware_error::of(mailbox_error::abandoned)}));
   // A property buffer too small for the message.
   rig small;
   firmware<m::bus, m::test_memory> tiny{small.hw.s.bus(), small.buffer.first(16), 0xc0000000};
-  CHECK(allocate_framebuffer(tiny, {.width = 64, .height = 64}, arm_end).error() ==
+  CHECK(allocate_framebuffer(tiny, {.width = 64, .height = 64}, window).error() ==
         (fb_failure{fb_error::firmware, prop(property_error::no_room)}));
 }
 
@@ -401,7 +401,7 @@ TEST_CASE("bcm2835 framebuffer: blank, release and the palette") {
   CHECK(r.vc.blanked);
   REQUIRE(blank_framebuffer(fw, false).has_value());
   CHECK(!r.vc.blanked);
-  REQUIRE(allocate_framebuffer(fw, {.width = 64, .height = 64, .depth = 8}, arm_end).has_value());
+  REQUIRE(allocate_framebuffer(fw, {.width = 64, .height = 64, .depth = 8}, window).has_value());
   const std::uint32_t colors[] = {0x0000ff, 0x00ff00, 0xff0000};
   REQUIRE(set_palette(fw, 253, colors).has_value());
   CHECK_EQ(r.vc.palette[253], 0x0000ffu);
@@ -463,27 +463,34 @@ TEST_CASE("bcm2835 framebuffer: the answer's checks, on words written by hand") 
                                          pitch, //
                                          0};
   };
-  auto ok = answer(16, 0xc0000000u | 0x3f000000u, 32);
-  const auto i = parse_framebuffer(ok, q, arm_end);
+  auto ok = answer(16, 0xc0000000u | 0x3e000000u, 32);
+  const auto i = parse_framebuffer(ok, q, window);
   REQUIRE(i.has_value());
-  CHECK_EQ(i->phys, 0x3f000000u);
-  CHECK(parse_framebuffer(answer(15, 0x3f000000u, 32), q, arm_end).error().what ==
+  CHECK_EQ(i->phys, 0x3e000000u);
+  CHECK(parse_framebuffer(answer(15, 0x3e000000u, 32), q, window).error().what ==
         fb_error::bad_layout); // a line does not fit the pitch
-  CHECK(parse_framebuffer(answer(16, 0x3f000000u, 31), q, arm_end).error().what ==
+  CHECK(parse_framebuffer(answer(16, 0x3e000000u, 31), q, window).error().what ==
         fb_error::bad_layout); // the lines do not fit the size
-  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1000), q, arm_end).has_value());
-  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1001), q, arm_end).error().what ==
-        fb_error::bad_layout); // past the VideoCore's 1 GiB
-  CHECK(parse_framebuffer(answer(16, 0x3f000800u, 32), q, arm_end).error().what ==
+  CHECK(parse_framebuffer(answer(16, 0x3efff000u, 0x1000), q, window).has_value());
+  CHECK(parse_framebuffer(answer(16, 0x3efff000u, 0x1001), q, window).error().what ==
+        fb_error::overlaps_registers); // its last byte
+  CHECK(parse_framebuffer(answer(16, 0x3f000000u, 32), q, window).error().what ==
+        fb_error::overlaps_registers);
+  // A board whose registers lie elsewhere (a BCM2711): the VideoCore's 1 GiB is the limit.
+  const fb_window elsewhere{.arm_memory_end = 0x3c000000, .peripherals = 0xfe000000};
+  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1000), q, elsewhere).has_value());
+  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1001), q, elsewhere).error().what ==
+        fb_error::bad_layout);
+  CHECK(parse_framebuffer(answer(16, 0x3e000800u, 32), q, window).error().what ==
         fb_error::bad_layout); // not at a multiple of 4096, the request's alignment
-  CHECK(parse_framebuffer(answer(16, 0x3bfff000u, 0x2000), q, arm_end).error().what ==
+  CHECK(parse_framebuffer(answer(16, 0x3bfff000u, 0x2000), q, window).error().what ==
         fb_error::overlaps_arm_memory);
-  CHECK(parse_framebuffer(answer(16, 0, 32), q, arm_end).error().what == fb_error::no_memory);
+  CHECK(parse_framebuffer(answer(16, 0, 32), q, window).error().what == fb_error::no_memory);
   auto unanswered = ok;
   unanswered[32] = 0x00000000u; // the pitch tag's code: not answered
-  CHECK(parse_framebuffer(unanswered, q, arm_end).error() ==
+  CHECK(parse_framebuffer(unanswered, q, window).error() ==
         (fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)}));
   auto order = ok;
   order[19] = 0; // BGR answered for RGB
-  CHECK(parse_framebuffer(order, q, arm_end).error().what == fb_error::not_as_asked);
+  CHECK(parse_framebuffer(order, q, window).error().what == fb_error::not_as_asked);
 }

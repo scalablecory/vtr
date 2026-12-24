@@ -7,6 +7,7 @@ and keeps its files in /run/chrony, which the caller mounts as the namespace's o
 import datetime
 import json
 import os
+import socket
 import subprocess
 import time
 
@@ -26,6 +27,20 @@ def own_run_chrony():
                    check=True)
 
 
+def serves(addr, port=123):
+    """Whether an NTP server on ADDR answers a client's request as synchronized (RFC 5905
+    7.3: a leap indicator of 3 says it is not)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(0.2)
+        try:
+            s.connect((addr, port))
+            s.send(b'\x23' + bytes(47))  # version 4, mode 3 (client)
+            answer = s.recv(512)
+        except OSError:  # nobody there yet
+            return False
+    return len(answer) >= 48 and answer[0] & 7 == 4 and answer[0] >> 6 != 3
+
+
 class Chronyd:
     """chronyd serving NTP on `addr` port 123 to `allow`, and with `addr6` on that IPv6
     address too, to `allow6`, until stop()."""
@@ -38,9 +53,15 @@ class Chronyd:
                                         'bindcmdaddress ' + CONTROL,
                                         'pidfile /run/chrony/hello.pid'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(1.0)  # chronyd selects its local reference before it answers
-        if self.proc.poll() is not None:
-            raise RuntimeError('chronyd failed to start (status %d)' % self.proc.returncode)
+        # `addr` is one of its clients too (the callers' ALLOW holds it).
+        deadline = time.monotonic() + 10
+        while not serves(addr):
+            if self.proc.poll() is not None:
+                raise RuntimeError('chronyd failed to start (status %d)' % self.proc.returncode)
+            if time.monotonic() > deadline:
+                self.stop()
+                raise RuntimeError('chronyd on %s gives no synchronized time after 10 s' % addr)
+            time.sleep(0.01)
 
     def stop(self):
         if self.proc.poll() is None:

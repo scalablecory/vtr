@@ -17,7 +17,8 @@ descriptor DMA.
   rest queued in order per pipe.
 - Data toggles from the packets each stage moved; cancellation by channel halt.
 - Every buffer mapped through the DMA domain for its stage (cache maintenance on a
-  non-coherent domain); a per-channel bounce buffer for unaligned stages.
+  non-coherent domain); a per-channel bounce buffer for unaligned stages, and for a read
+  into cache lines that the lease does not own.
 - As an option, split transactions: full- and low-speed devices behind a high-speed hub.
 
 API: `vtr/dwc2/dwc2.hpp` (`host`, `host_stats`, `init_error`) and `vtr/dwc2/splits.hpp`
@@ -39,6 +40,8 @@ Footprint gate: `dwc2_footprint`
 - `tests/sim_dwc2.hpp`: the register model (host mode, buffer DMA) over
   `regs::sim_space` with `usb::testing` functions on its port, and `host_dma`, a DMA
   domain with 32-bit bus addresses that checks every device access against live mappings.
+- `tests/line_dma.hpp`: `host_dma` as a domain that is not coherent, which loses what the
+  device writes into a cache line shared with a neighbour.
 - `tests/sim_tt.hpp`: the model of a high-speed hub's transaction translator.
 - `tests/dwc2_test.cpp`, `tests/dwc2_split_test.cpp`: the driver without and with splits.
 
@@ -57,8 +60,9 @@ buffer (SETUP packet, zero-length stages) and a 2048-byte bounce buffer inside t
 - At most 16 channels (the core reports its count in GHWCFG2; the BCM283x has 8).
 - A transfer of at most 2^19 - 1 bytes and 1023 packets: a bulk or interrupt IN asks
   for at most that (65472 bytes at 64-byte packets) whatever its lease's room; an OUT
-  longer fails with `invalid_argument`. An unaligned stage at most 2048 bytes (else
-  `invalid_argument`).
+  longer fails with `invalid_argument`. A stage through the bounce buffer moves at most
+  2048 bytes: a bulk or interrupt IN asks for no more, an OUT or a control data stage that
+  is longer fails with `invalid_argument`.
 - A control IN's data stage is programmed as whole packets; a device that sends past
   wLength inside the last one is cut to wLength (`control_overruns`).
 - DMA addresses are 32 bits; a domain that maps above 4 GiB is refused at `init`
@@ -122,9 +126,9 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
 - `dwc2_split_test` (the same presets): CDC-ECM and a boot keyboard behind a high-speed
   hub, a hub that is slow, busy, silent or unplugged, seven keyboards on one hub, and the
   packets a hub is told to drop.
-- `dwc2_storage_test` (the same presets): 4 cases of a USB stick (`usb::msc::disk`): the
-  block contract, requests of more than one channel program, a stick pulled out, a lost
-  status.
+- `dwc2_storage_test` (the same presets), 8 cases: a USB stick (`usb::msc::disk`): the block
+  contract, requests of more than one channel program, a stick pulled out, a lost status;
+  and reads into shared and whole cache lines without coherence.
 - `dwc2_channel_fuzz`: hostile halt status (HCINT, HCTSIZ) for running channels, with
   splits and without; no transfer reports more than it asked for.
 - QEMU raspi3b: `kernel_usb_raspi3b_qemu`, `kernel_usb_kbd_raspi3b_qemu`,
