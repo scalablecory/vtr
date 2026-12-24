@@ -49,7 +49,7 @@ struct firmware_model {
   std::uint32_t throttle_now = 0, throttle_sticky = 0; // sticky: bits 16 to 19
   std::array<std::uint32_t, 8> otp{};
   // The framebuffer: its settings, where the VideoCore keeps it, whether it is allocated.
-  struct fb_config {
+  struct fb_state {
     std::uint32_t w = 640, h = 480, vw = 640, vh = 480, depth = 16, order = 1, x = 0, y = 0;
   } fb;
   std::uint32_t vc_base = 0x3c000000u, vc_size = 0x04000000u, bus_alias = 0xc0000000u;
@@ -85,7 +85,7 @@ struct firmware_model {
   // --- the firmware's side ----------------------------------------------------------------
   void operator()(std::uint32_t* w, std::uint32_t n) {
     ++messages;
-    fb_config pending = fb;
+    fb_state pending = fb;
     std::uint32_t at = 2;
     while (at + 3 <= n && w[at] != 0) {
       const std::uint32_t id = w[at], room = w[at + 1] / 4;
@@ -105,7 +105,7 @@ private:
   static constexpr std::uint32_t unknown = 0xffffffffu;
   std::uint32_t echo(std::uint32_t id) const { return wrong_id ? id + 1 : id; }
   // A tag's answer into v (room words); its length in bytes, `unknown` when unknown.
-  std::uint32_t answer(std::uint32_t id, std::uint32_t* v, std::uint32_t room, fb_config& p) {
+  std::uint32_t answer(std::uint32_t id, std::uint32_t* v, std::uint32_t room, fb_state& p) {
     switch (id) {
     case tag::board_revision:
       v[0] = revision;
@@ -199,7 +199,7 @@ private:
     }
     return 8;
   }
-  std::uint32_t fb_tag(std::uint32_t id, std::uint32_t* v, std::uint32_t room, fb_config& p) {
+  std::uint32_t fb_tag(std::uint32_t id, std::uint32_t* v, std::uint32_t room, fb_state& p) {
     const auto clamp = [&](std::uint32_t x) { return x > fb_max ? fb_max : x; };
     switch (id) {
     case tag::fb_set_physical_size:
