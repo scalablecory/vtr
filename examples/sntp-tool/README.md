@@ -6,7 +6,15 @@
 sntp_tool query 192.0.2.1 [123]   # offset, delay, stratum and leap indicator of one query
 sntp_tool serve 12301 60          # answer on 0.0.0.0:12301 for 60 s, then print the counters
 sntp_tool poll-name time.test 127.0.0.1 53 123 2   # poll a server by name until 2 samples
+sntp_tool sync 60 0 6 192.0.2.1:123 192.0.2.2:123  # the full client for 60 s, polls 1 to 64 s
 ```
+
+`sync` runs `ntp::full_client` on a software-steered copy of the system's clock, which it
+does not change, and prints a line for each adjustment and, for each reply, a `sample`
+line with its four times and the filter's and the discipline's state after it
+(`sync_trace.hpp` gives the fields): what a run that went wrong needs to be worked out
+afterwards. `xleave` before the servers asks for interleaved mode, and after `serve`'s
+address answers in it.
 
 `poll-name` resolves the name with `dns::resolver` (a fresh kernel socket per query,
 `uring::udp_socket_source`) through `dns::named_endpoint`, and polls it with
