@@ -166,7 +166,7 @@ set per profile, the same in every translation unit of an image.
   the core as an explicit handle, and pays for that with bounded rings and an explicit
   `flush`/`collect` at the idle point. It stays a separate library with no users in the
   tree until a composition needs a bounded or per-node heap; its README says when to
-  choose it.
+  choose it. (Withdrawn on 2026-12-24: the second amendment below.)
 - Revisit if a measured workload needs page coalescing, pool memory returned to pages, or
   bounded per-CPU memory.
 
@@ -194,3 +194,22 @@ made a question of `alloc::arena` (decision 0114), which has no `deallocate`, wh
   alignment, which it refuses today. It is a few lines, and right for a coroutine that
   makes a known, small number of frames. Revisit when a program shows such a need that
   `single_instance_pool` does not meet.
+
+## Amendment (auto-accepted, 2026-12-24): `core-cache` is removed
+The Consequences kept `core-cache` as a library with no users until a composition needs a
+bounded or per-node heap. None has. Writing its usage guide showed what it is worth beside
+`default_pool`: a block that one thread takes and another frees cost 33 to 37 ns with it
+and 39 to 44 ns with the pool, on a loaded machine
+(`research/core-cache/results-2026-12-24.txt`), and its user has to call `flush` and
+`collect` and to end them in the right order.
+
+- **Decided:** the library is removed, with its tests, benchmark, examples and guide.
+  `default_pool` is what a program with several cores takes, and `gheap` for sizes and
+  lifetimes of every kind. Two remote-free protocols are left to keep correct.
+- **Given up:** a fixed part of the memory for each core, so that one core cannot take
+  what another needs, and a place for each part that the program chooses (a NUMA node's
+  memory: items 11 and 12 of [0029](0029-multicore-execution.md) as a library of their
+  own).
+- **The alternative:** keep it, unused, and make its interface one that a program would
+  want. Git has the library as it was: its last commit on main is 4cfa97f17. Revisit when a
+  composition needs one of the two things given up.

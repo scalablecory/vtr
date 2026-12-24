@@ -25,8 +25,7 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
 2. The Linux `malloc` shim is built, as a test and benchmark vehicle only, never a
    default, and last.
 3. Remote frees use mimalloc-style per-page lists with rpmalloc's sender chain. This
-   amends decision 0029 point 11 for this heap only; `core-cache` keeps its batched
-   queues.
+   amends decision 0029 point 11 for this heap only.
 4. The hardened policy (encoded links keyed from entropy, double-free and foreign-pointer
    checks) is the default; `none` is the opt-in. Natively it uses canaries, not guard
    pages, so huge mappings stay whole.

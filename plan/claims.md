@@ -52,22 +52,20 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dhcp6-release`** (2026-12-24): source and tests of `libraries/net/dhcp6`: a
-  Release is sent again until it is answered (RFC 8415 18.2.7).
 - **PC lead, 12l batch 13c** (2026-12-24): guides, examples and READMEs of `hal/uefi`,
   `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also `xhci-defects`: headers and tests of `hal/xhci`, `hal/dwc2` and
-  `libraries/platform/usb`, where after a failed device the next port's requests reach it.
-- **PC lead, `exfat-backup`** (2026-12-24): headers and tests of `libraries/storage/exfat`:
-  `mount` takes the backup boot region of an old volume over which another file system was
-  written. Later corrections to `fat`.
-- **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
-  `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
-  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With
-  it: the removal of `libraries/core/core-cache` (`plan/upkeep.md`, WR-C6) and of its
-  mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
+  `skyworks` and `ti`.
+- **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
+  and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
+  waits for ever without memory for its first task, a world that spins when nothing can
+  happen, timers held up by a task that yields.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`.
+  `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-refusals`, where
+  a coroutine frame refused inside a `rename` leaves two names for one file, and
+  `exfat-frames`, whose frames are to shrink (a repair takes 58 KB with Clang).
+- **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
+  `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+  Also `libraries/core/gheap/USAGE.md`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

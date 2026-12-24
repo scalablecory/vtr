@@ -1,13 +1,14 @@
 # 0029: Multicore execution, shared state, locality and heap topology
 
 - Status: accepted (by the owner, 2026-12-08); item 11's remote return amended, for the
-  general heap only, by [0205](0205-general-heap.md)
+  general heap only, by [0205](0205-general-heap.md); its library for items 11 and 12
+  removed on 2026-12-24 ([0040](0040-allocator-family-and-frame-allocation.md), second
+  amendment)
 - Date: 2026-12-08
 - Phase: 7
 - Governs: `examples/multicore-http/`, `examples/multiqueue-http/`,
   `hal/linux/topology-linux/`, `hal/linux/uring/`, `hal/windows/iocp/`,
-  `libraries/core/allocators/`,
-  `libraries/core/core-cache/`, `libraries/core/sync/`, `libraries/core/telemetry/`,
+  `libraries/core/allocators/`, `libraries/core/sync/`, `libraries/core/telemetry/`,
   `libraries/io/executor/`, `libraries/net/netstack/`
 
 ## Context

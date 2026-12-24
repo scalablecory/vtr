@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and three examples in place of `exact_sums.cpp`; the README in
+  the common shape.
 - Fixed: `add_overflow(total, x, total)` on `Int` never returned true, nor did
   `sub_overflow` with the result in its first operand: the sign was read after the result
   was written. The three functions, and `divmod`, may write into their operands.

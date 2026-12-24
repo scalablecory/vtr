@@ -83,7 +83,9 @@ vtr_example(NAME <name>_first SOURCES examples/first.cpp DEPS <name>
 - A driver for a device runs on its register model, as its tests do. Beside that bench,
   the guide shows the board's side: `vtr_example(NAME <name>_board ... BOARD arm)`
   compiles it for a no-OS preset of that processor and never runs it, and the guide says
-  so (`hal/ti/examples/ti_board.cpp`).
+  so (`hal/ti/examples/ti_board.cpp`). Where QEMU has the device, better: a test in
+  `platforms/` links the file into an image and boots it (`kernel_guides_demo`), and its
+  lines, in an `expected:` block, are the example's output.
 - The example that carries the footprint gate keeps its `FOOTPRINT <name>`.
 
 ## The skeleton

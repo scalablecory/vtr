@@ -42,15 +42,26 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME tick_demo_qemu IMAGE tick_demo TIMEOUT 60
     EXPECT "tick fast 5 at" "tick slow 2 at" "ticks done in" "boot: firmware"
            "interrupt handoff: 10 of 10 delivered" "device irqs 10")
-  # The board code of the usage guides of acpi and x86_64, booted: their example files
+  # The image code of the usage guides of acpi, cxxabi and x86_64, booted: their example files
   # themselves.
   vtr_uefi_image(NAME guides_demo SOURCES demo/guides_demo.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform/acpi/examples/acpi_image.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/cxxabi/examples/cxxabi_image.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../hal/x86_64/examples/x86_64_strobe.cpp
     DEPS x86_64-uefi)
   vtr_qemu_test(NAME guides_qemu IMAGE guides_demo TIMEOUT 60
-    EXPECT "guides: acpi: [1-9][0-9]* processors" "strobe: 100 flashes, 0 too early"
-    "strobe: the latest was [0-9]+ us late" "guides demo ok")
+    EXPECT "guides: acpi: [1-9][0-9]* processors"
+           "valve open[^a-z]*coffee[^a-z]*valve closed"
+           "valve open[^a-z]*valve closed[^a-z]*the pump does not turn"
+           "strobe: 100 flashes, 0 too early" "strobe: the latest was [0-9]+ us late"
+           "guides demo ok")
+  # The panic of unwind's usage guide: the way to it, by function.
+  vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/unwind/examples/unwind_image.cpp
+    DEPS x86_64-uefi)
+  vtr_qemu_test(NAME guides_panic_qemu IMAGE guides_panic_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "vtr panic: the tank is empty"
+    SYMBOLIZED "fill_tank\\(\\)" "pump_water\\(int\\)" "make_coffee\\(int\\)" "app_main\\(\\)")
   # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60

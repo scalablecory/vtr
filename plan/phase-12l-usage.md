@@ -345,8 +345,7 @@ parts of the same area, each closed as a batch.
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
-      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
-      `core-cache`.
+      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`.
   - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
         programs, for a throw that is caught, one that nobody catches and one in a
         coroutine; Windows and images are only linked to. Cut: "only your application's
@@ -374,6 +373,66 @@ parts of the same area, each closed as a batch.
           a test that it does not have.
     - [ ] That test only configures. No test builds and runs a project for Windows; `iocp`'s
           first program did as one, by hand (RelWithDebInfo and Debug).
+  - [x] `unwind` and `cxxabi`: informed demos, in the short form. One image shows a throw,
+        its destructors and its `what()`, another a panic two calls deep with its
+        functions named; both boot in tests (`guides_qemu`, `guides_panic_qemu`). Cut: a
+        backtrace on microcontroller boards. A fresh agent wrote a greenhouse's sensor
+        errors (compiled, not booted). It had to guess how `symbolize.py` is called, that
+        an uncaught exception does not show its `what()`, and which boards print a trace;
+        the guides say so now.
+  - [x] `core-cache`: no guide, since the library is removed. Its guide had two programs
+        and a measurement (`research/core-cache/`), and what these showed was that a
+        reader should take `default_pool`: about as fast, and nothing to flush (decision
+        0040's second amendment).
+  - [x] `executor`: an informed demo. A rocket in seven programs: a countdown, a valve with
+        a time limit, a beacon that runs until it is stopped, engines of which one fails,
+        what a thousand tasks cost, one that lets nobody in, and a test. Cut: `yield` as the
+        whole cure for a task that computes, since timers still wait for 64 of them. A fresh
+        agent's coffee machine was right as soon as it compiled; it had to guess three
+        headers, now named. Its sceptical pass found the race's "go" when nobody had
+        answered, a `catch` that missed `std::bad_alloc`, and that `exec::when_all` was not
+        shown at all, though it is the easier tool.
+  - [x] `simulation`: an informed demo. A pizza ordered over a radio that loses messages: a
+        search over a thousand seeds finds the evening with two pizzas and shows the cure
+        in foul weather; memory that runs out; text in pieces. The same code orders over
+        `uring::udp_socket` (run by hand). Writing it found that a receive with an empty
+        lease loses a message (12m). A fresh agent's collector of readings was right after
+        three compiles; the guide had not named the settings of the network, now a table.
+        Its sceptical pass found the check that a storm breaks, a shop that remembered one
+        order, and that an allocator which refuses in the middle of a run changes nothing.
+        Cut: "Every network test runs on it".
+  - [ ] `async-io`, the last of the batch, waits for the branches that change it
+        (`plan/claims.md`).
+  - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
+        clock without floating point, and the shortest text of a `double`. Also run: odd
+        inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
+        agent's reader of `name=temperature` lines was right at once. Changed: what
+        `to_double` accepts, and a limit for text from strangers.
+  - [x] `parse`: an informed demo. The text of a mail over pieces, from a reused read
+        buffer and in a test of every cut; 400,000 random mails in random pieces gave what
+        a plain parser over the whole text gives. A sceptical reader ran the class that it
+        first told people to copy: a second message in one read waited for the next, and
+        after a refusal it kept all that came. That class is now `feeder`, in the library.
+        A fresh
+        agent's remover of C comments was right however it is cut, once it had
+        `check_splits`' header, which the guide did not name. It would write a loop over
+        the bytes instead, and the guide now says when that is better. Its doubts led to
+        a defect: a parser that looked further ahead than two bytes ended the program on
+        some cuts (fixed).
+  - [x] `wide`: an informed demo. Clock ticks, a standard deviation without rounding and a
+        factorial that stops in time; the results were checked in Python. A fresh agent's
+        largest Fibonacci number in 192 bits was right at once. Changed: what an
+        overflow leaves behind, and the types of `low64` and `isqrt`.
+  - [x] `fmath`: an informed demo. A dimmer's table made by the compiler, a die, a poll.
+        Measured against `<cmath>`: `pow` takes ten times as long, and the guide says to
+        use `<cmath>` where there is one. A fresh agent's sine table and load balancer
+        check compiled and ran. Cut: "works for anything that you can count", and errors
+        by weekday, which are not independent.
+  - [x] `linalg`: an informed demo. A scale's calibration and the ingredients of a granola.
+        Writing it showed that `nnls` called right answers not converged, and that both
+        functions let a NaN pass; a reader found more, now fixed (12m). A fresh agent's
+        thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
+        lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

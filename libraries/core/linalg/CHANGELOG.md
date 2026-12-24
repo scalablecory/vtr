@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and two examples in place of `fit_line.cpp`; the README in the
+  common shape, with a hazard that was there and not named: "`converged` does not mean that
+  there is one answer.".
 - Fixed: `lstsq` compared what was left of a column with the largest column, so a column
   of ones after one of seconds since 1970 was "dependent" and before it was not. It
   compares with the column's own norm: neither a unit nor the order of the columns

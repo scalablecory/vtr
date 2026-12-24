@@ -4,6 +4,9 @@ Status: preview (0.4.0). Single core per executor; multicore runs one per core (
 
 Names: target `vtr::executor`, include `<vtr/exec/...>`, namespace `vtr::exec` (decision 0035).
 
+**[How to use it](USAGE.md)**: a first program, time limits, services that run until they
+are stopped, what a task costs, and what to do when one fails.
+
 Cooperative coroutine execution for one core. The executor runs ready tasks and timers
 and does no I/O itself; an event loop drives it together with I/O sources (an io_uring
 ring, a platform's devices, the simulator) and idles in the one blocking source. No
@@ -15,6 +18,9 @@ atomics or locks, except the interrupt handoff.
 - the run loop with bounded budgets and race-free idle;
 - structured concurrency: task scopes and races;
 - the interrupt-safe completion handoff from handlers to tasks.
+
+Header-only and portable: hosted, freestanding (compiled in the native probe) and
+simulated.
 
 Untrusted input: none
 Footprint gate: `executor_footprint`
@@ -30,29 +36,32 @@ Footprint gate: `executor_footprint`
 - `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics.
-- `tests/executor_test.cpp`: the executor's tests; `tests/timer_owner_test.cpp`: the
-  timer ownership checks, built with `VTR_DEBUG_CHECKS`;
-  `tests/executor_exception_test.cpp`: exceptions through scopes, races and spawned
-  tasks, and the frames `when_all` and `when_any` elide.
 
-## Targets and profiles
-Header-only, portable: hosted, freestanding (compiled in the native probe) and simulated.
+## Ownership, cancellation, allocation
 
-## Public API
-API: `vtr/exec/executor.hpp` (`executor`, its sleeps, `deadline` and `spawn`) and
-`vtr/exec/event_loop.hpp` (`run`, `drain`); the headers in `## Files` state each
-contract. A sleep never fails: it succeeds at its instant or ends `canceled` on its
-token. `drain` counts only `executor::spawn`'s tasks: a `task_scope`'s children end
-through a spawned owner that joins them. Example: `examples/ticker.cpp`. Benchmark:
-`benchmarks/executor_bench.cpp`.
-
-## Ownership and lifetime
-Schedule nodes and timers live in the awaiting frames (a sleep's node in the sleeping
-frame, a deadline's in the deadline object), so the heap's links are there too and the
-executor holds only the heap's root. Destroying a sleeping task disarms
-its timer. Destroying a task that was woken but has not yet run takes its node back out of
-the ready queue (`executor::unpost`). A schedule node destroyed while queued, or posted
-twice, panics. Spawned tasks own themselves; scopes must be joined before they are destroyed.
+- **Nodes live in the awaiting frames.** A sleep's schedule node and timer are in the
+  sleeping frame, a deadline's in the deadline object, and the executor holds only the
+  heap's root. Destroying a sleeping task disarms its timer. Destroying a task that was
+  woken but has not yet run takes its node back out of the ready queue
+  (`executor::unpost`). A schedule node destroyed while queued, or posted twice, panics.
+- **Spawned tasks own themselves;** scopes must be joined before they are destroyed.
+  `drain` counts only `executor::spawn`'s tasks: a `task_scope`'s children end through a
+  spawned owner that joins them.
+- **Cancellation:** sleeps, interrupt waits and scope members take `io::cancel_token`s
+  and return `error::canceled`. A sleep never fails: it succeeds at its instant or ends
+  `canceled` on its token. Cancellation callbacks post; they never resume inline.
+- **One core:** an executor is never touched from another thread. Only
+  `interrupt_source::raise` may be called from interrupt context (or another thread); it
+  is the only atomic. A timer is armed and disarmed only by its own executor, on that
+  executor's core (decision 0093): another core cancels through a cancel source or a
+  posted message. Arming a timer already armed anywhere panics, and so does disarming
+  another executor's earliest timer; disarming any other timer of another executor panics
+  under `VTR_DEBUG_CHECKS` (the check climbs the heap). The owner's own `arm` called from
+  the wrong core is not checked: the executor knows no core identity.
+- **Allocation:** none by the executor. Coroutine frames, `spawn`'s included, follow
+  decisions 0013 and 0016.
+- **What is not used costs nothing** but one branch per resumption for stall detection
+  when it is off. `when_any`, `when_all`, scopes and interrupts are separate headers.
 
 ### Errors
 The executor throws nothing of its own (decision 0096 items 6 and 16):
@@ -83,46 +92,21 @@ The executor throws nothing of its own (decision 0096 items 6 and 16):
 - Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
   cores: an executor resumes its tasks only on its own core.
 
-## Cancellation
-Sleeps, interrupt waits and scope members take `io::cancel_token`s and return
-`error::canceled`. Cancellation callbacks post; they never resume inline.
-
-## Locality and concurrency
-One executor per core, never touched from another thread. Only `interrupt_source::raise`
-may be called from interrupt context (or another thread); it is the only atomic.
-A timer is armed and disarmed only by its own executor, on that executor's core
-(decision 0093): another core cancels through a cancel source or a posted message.
-Arming a timer already armed anywhere panics, and so does disarming another executor's
-earliest timer; disarming any other timer of another executor panics under
-`VTR_DEBUG_CHECKS` (the check climbs the heap). The owner's own `arm` called from the
-wrong core is not checked: the executor knows no core identity.
-
-## Allocation
-None. Timers need no capacity (their nodes are in their waiters); frames follow decision
-0013/0016.
-
-## Pay-for-use
-Stall detection costs one branch per resumption when off. `when_any`, `when_all`, scopes
-and interrupts are separate headers.
-
-## Not supported
-
-- More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
-- Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
-- Preemption: a task runs until it awaits.
-
 ## Limits and frames
+
 - Fixed limits: the timer heap and the ready queue are intrusive (their nodes live in
-  the awaiting frames), so neither has a capacity; `interrupt_source::max_lines` interrupt lines, one per bit of the widest
-  always-lock-free word (64 on 64-bit targets, 32 on Cortex-M; decision 0038).
-- Frames: `spawn` takes over the task's frame (freed when it ends). `when_any` and
-  `exec::when_all` take one frame of their own plus two per entry (the entry's wrapper
-  and `vtr::when_all`'s), besides the entries' own frames. Awaited at once under an
-  optimizing Clang, the entry's wrapper and the entry's own frame are elided, and so is
-  `exec::when_all`'s frame: one per entry remains (`coro`'s README, "Limits and
-  frames"). Sleeping, yielding and deadlines take none.
+  the awaiting frames), so neither has a capacity; `interrupt_source::max_lines`
+  interrupt lines, one per bit of the widest always-lock-free word (64 on 64-bit targets,
+  32 on Cortex-M; decision 0038).
+- Frames: `spawn` takes over the task's frame (freed when it ends) and adds a starter's.
+  `when_any` and `exec::when_all` take one frame of their own plus two per entry (the
+  entry's wrapper and `vtr::when_all`'s), besides the entries' own frames. Awaited at
+  once under an optimizing Clang, the entry's wrapper and the entry's own frame are
+  elided, and so is `exec::when_all`'s frame: one per entry remains (`coro`'s README,
+  "Limits and frames"). Sleeping, yielding and deadlines take none.
 
 ## Known hazards
+
 - **Timer operations are amortized O(log n), not worst-case.** The pairing heap's
   `pop_expired` and `erase` restructure the children of the removed node; one of them
   can take time linear in the live timers after many inserts with no removal (amortized
@@ -136,30 +120,26 @@ and interrupts are separate headers.
   destroyed with children live, which it asserts. The call that makes a second child is
   enough: `scope.spawn(g())` throws `out_of_space` when `g`'s frame is refused. Make the
   tasks before the first spawn, or catch, cancel and join.
+- **A task that only yields can hold up timers and I/O.** `yield` goes to the back of the
+  ready queue, and a pass resumes up to `loop_config::ready_budget` tasks (64) before it
+  looks at the clock and the sources. A lone task that yields every 5 ms makes a timer
+  late by up to 320 ms; a budget of 1 looks after every step.
+- **`run` over `sim::world` never returns when every task waits for something that
+  cannot happen:** the world has no event to go to, so the loop spins.
+
+## Not supported
+
+- More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
+- Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
+- Preemption: a task runs until it awaits.
 
 ## Verification
-`tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test
-under TSan), benchmark smoke test. Arming never fails: "arming never fails: 5000
-sleeps and deadlines at once all fire on time" (more than the 256 the bounded heap
-held), and "pause_until waits out every period, and cancellation ends it at once".
-"drain waits for a scope's children through the spawned task that owns it"; "spawn and
-task_scope::spawn run the task to its first suspension before they return", the
-eager start `http::serve`'s connection tasks rely on.
-`tests/executor_exception_test.cpp`: a scope whose child throws cancels the sibling on
-its token, joins the one without it, rethrows the first and counts the second; a join
-after a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the
-others on the first throw and requests nothing when all return; under an optimizing
-Clang, its and `when_any`'s entries take no frames of their own; cancellation stays a
-value through three frames; the panics of a spawned and a run task, with their names;
-`static_assert`s that the loop's entries are `noexcept`. `coro_exceptions_qemu` (the
-`coro` README) runs the scope and `exec::when_all` on the in-tree runtime.
-`tests/timer_owner_test.cpp` (built with `VTR_DEBUG_CHECKS`, its own binary): disarming
-another executor's timer panics, root or not; arming a timer another executor holds
-panics; the owner's own disarm of the same shapes passes.
-The mutation specs, each killed, are in `tests/mutations.json`; the one of
-`timer_heap::erase`'s debug check that `timer_owner_test` kills is in `time`'s
-`tests/mutations.json` (weakening the always-on root check survives this binary, whose
-debug climb catches the root too; `time_test` kills that one).
+
+Deterministic tests under `simulation` of the queue, the timers, spawning, draining,
+scopes and races, a threaded interrupt test under TSan, and the ways an exception leaves a
+task, with the panics' names. The timer ownership checks have a binary of their own, built
+with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too. What each file covers and
+where its mutations are is in `tests/README.md`.
 
 ## Benchmarks
 

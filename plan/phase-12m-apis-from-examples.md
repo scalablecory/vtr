@@ -278,6 +278,12 @@ Each batch of 12l appends its components' items under its own heading below.
         from each of two threads that both say 0. Check the range (one compare, in
         programs with `cores` above 1 only), and in a debug build remember which thread
         uses which ring. The guide's example checks the range itself.
+  - [ ] Whether a `__float128` is a field depends on the compiler's options (found with the
+        `__int128` fix, 2026-12-24). `std::floating_point<std::remove_cvref_t<T>> ||` in
+        `field_arg` holds for it with `-std=gnu++23`, where `out.real` rounds it, and not
+        with `-std=c++23`, where the call does not compile. Wanted: one answer. `json` has
+        the same (Batch 3); a concept that names `float`, `double` and `long double` may
+        serve both.
 - [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
       where they are named, a page into a string, and how long things took. Target
       example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
@@ -442,6 +448,83 @@ Each batch of 12l appends its components' items under its own heading below.
         `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
+- [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
+      starting, ending and limiting them takes a line each. Target example:
+      examples/executor_target.cpp (new): the valve and the beacon with `exec::run(task)`,
+      `exec::within` and no machine of their own.
+      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on Windows
+        and on a board.
+      - `exec::executor ex{time::clock_ref(machine)};` breaks 1: wanted
+        `exec::executor ex(machine);`.
+      - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: wanted
+        `co_await exec::within(ex, seconds(5), [&](auto stop) { ... })`.
+      - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks
+        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with results, which gives the winner's.
+      - `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
+        breaks 1: wanted a `run` that returns what the task returns.
+      - `exec::drain(ex, world);                   // returns when the beacon is off, too`
+        breaks 2: wanted an executor that names the tasks still running when it is
+        destroyed, in place of an assertion about `timers_`.
+      - `} catch (...) { // no memory for one more` breaks 5: wanted a
+        `task_scope` that stops its tasks and waits for them, however it is left.
+      - `co_await ex.yield(); // whoever is ready goes first` breaks 5: wanted a `yield`
+        that lets timers and sockets in with the usual budget, too.
+      - `world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends`
+        breaks 5: wanted a `run` that reports a world in which nothing can happen.
+      - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
+        the machine under them changes.
+      - Holds 4: time limits, races, scopes and services on one thread, with no allocation
+        after a task's start, and no lock.
+      - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
+      - Held by the release check: `tests/timer_owner_test.cpp`.
+  - [ ] `exec::run` over `sim::world` spins for ever when every task waits for something
+        that cannot happen (found with this guide, 2026-12-24): `world::wait(until)` with
+        no event and `until == instant::max()` returns at once. Shown by a task that
+        awaits an awaiter nobody resumes; the program was stopped after 6 s. Likely fix:
+        `world::wait` panics there, "nothing can happen any more", as a real source would
+        sleep for good.
+  - [ ] `exec::run` with no memory for its starter's frame never runs the task and waits
+        for ever (found by this guide's reader, 2026-12-24): `run` ignores what
+        `start_detached` returns, so `hook.done` stays false. With a sleeper of the
+        program's own it ends in "every task waits for something that cannot happen"; over
+        a ring it would block. Likely fix: panic there, "no memory to start exec::run".
+  - [ ] The stall threshold does not see what a task does before its first wait, since
+        `run` and `spawn` start it outside a timed pass: a first step of 300 ms with a
+        threshold of 150 ms counts no stall (2026-12-24). Likely fix: time `spawn`'s
+        start, or say so in `set_stall_threshold`'s comment.
+  - [ ] A lone task that computes and yields holds up timers: with 5 ms between its
+        yields and the default `ready_budget` of 64, a 1 ms sleep woke 324 ms late (GCC 14,
+        -O2, 2026-12-24), and 9 ms late with a budget of 1. Likely fix: count a pass by the
+        length of the ready queue when it began, so that what is yielded in a pass runs in
+        the next; it costs a clock reading per pass (27 of 46 instructions), so measure.
+- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
+      true and gets the seed that breaks it, with its story. Target example:
+      examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
+      `sim::search`, and no printing of its own.
+      - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
+        with the world, the clock, the devices, a network and an executor in it.
+      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed) {` breaks 1: wanted
+        `sim::search(1000, evening_is_good)`.
+      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person can
+        read; today no datagram's loss is in it (only `udp.send`).
+      - `sim::datagram_network air(devices, weather);` breaks 4: wanted a live `config()`,
+        as `ethernet_segment` has.
+      - `memory.fail_after = 0; // the pool finds none for its first message` breaks 2:
+        wanted a pool for tests that lends nothing from now on. A pool that has a page
+        lends its other buffers, so an outage in the middle of a run is none (the guide's
+        reader had 0 refusals from 25 s to 55 s).
+      - `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
+        `receive_from` that answers `no_buffer_space` for an empty lease. Today it waits,
+        and the next datagram comes truncated to nothing, a success of size 0; the
+        guide's own shop baked a pizza for one. The `datagram_socket` concept does not
+        say what an empty lease does, so the cure is async-io's, for every backend.
+      - Holds 3: the code under test is the same over `uring::udp_socket` (run).
+      - Holds 5: a thousand runs take a few milliseconds.
+      - Held by the release check: `vtr/sim/stream.hpp stream_config`.
+      - Held by the release check: `vtr/sim/devices.hpp datagram_config`.
+      - Held by the release check: `vtr/sim/devices.hpp link_config`.
+      - Held by the release check: `tests/contracts_test.cpp`.
+      - Held by the release check: `tests/lifetime_test.cpp`.
 - [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
@@ -483,7 +566,116 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
         `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
+- [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
+      handler reaches the code that was interrupted, on every target. Target example:
+      examples/unwind_target.cpp (new): an image whose timer interrupt prints which
+      function the program was in.
+      - "the interrupted code is not reported" breaks 4: wanted the interrupted code on
+        x86-64, 64-bit Arm and RISC-V too, as on Cortex-M.
+      - "may report wrong callers" breaks 4: wanted a walk that knows, in a function's
+        first and last instructions, where the return address is.
+      - `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;`
+        breaks 5: wanted `vtr::platform::print_trace()`, for the 30 lines of
+        `unwind_image.cpp`.
+      - Holds 1: an image has it without a line of code.
+      - Holds 2: there is no call that anybody could forget or get wrong.
+      - Holds 3: a program that wants more takes the same walk, or the readers alone.
+  - [ ] Defect: `tools/symbolize/symbolize.py` ends in a Python traceback (`KeyError:
+        'Address'`) when a frame's address lies before the image, such as `#3 0x0` in a
+        log. `guides_panic_qemu` shows it when `unwind_image.cpp` does not stop at 0.
+- [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
+      image, and an exception that is too large found by the build. Target example:
+      examples/cxxabi_target.cpp (new): the coffee machine without exception classes of
+      its own.
+      - `const char* what() const noexcept override { return "the pump does not turn"; }`
+        breaks 4: wanted `throw std::runtime_error("the pump does not turn");`. libstdc++
+        keeps its text in a counted string from the heap.
+      - "Throwing an object larger than" breaks 4: wanted a build that fails. The size is
+        an argument of `__cxa_allocate_exception`, a constant in the object code.
+      - "`slots_per_core` exceptions in flight" breaks 3: wanted a setting of the image.
+      - Holds 1: it is the language; nothing of vtr's is in the example.
+      - Holds 2: a limit that is passed ends the program with its name.
+      - Holds 5: the example includes only `<exception>`.
+- [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
+      call. Target example: examples/charconv_target.cpp (new): the form's sum and the
+      clock with no array, length or cast.
+      - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
+        `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
+      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
+        that the compiler does not let you drop.
+      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
+      - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
+        depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
+        them against an image's size.
+      - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
+        around.
+- [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
+      bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
+      a `run` that decides one thing and returns. `http`'s request head is its only user in
+      the tree and pays for each instruction: measure there first.
+      - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
+        decision, which `run_segments` calls again.
+      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
+        says what is missing.
+      - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
+        compiler or the library keeps, so that only a wrong grammar is a wrong parser.
+      - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
+        breaks 2: wanted the kernel to say it, or the library to find it.
+      - Holds 3: one `run` serves a whole text, pieces and a stream.
+      - Holds 4: a list of buffers, a buffer that is used again, and a test of every cut.
+      - Holds 5: nothing is worked around.
+- [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
+      built-in types. Target example: examples/wide_target.cpp (new): the factorial
+      printed with `std::format`, and a number of 60 digits read from the command line.
+      - `const char* end = to_chars(digits, digits + sizeof digits, value);` breaks 1:
+        wanted `std::format("{}", value)`, or a call that returns the text.
+      - "skips non-digit characters" breaks 2: wanted `from_text<uint256>(text)`, which
+        refuses as `charconv`'s `to_integer` does.
+      - `return (uint128(ticks) * 1'000'000'000u / ticks_per_second).low64();` breaks 2:
+        wanted `to<std::uint64_t>(value)`, which gives nothing when it does not fit.
+      - Holds 3: any width, on any processor and in constants.
+      - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
+      - Holds 5: nothing is worked around.
+- [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
+      from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
+      the die and the poll, each in one call.
+      - `return vtr::fmath::chi2_sf(unevenness, 5); // one less than there are numbers`
+        breaks 2: wanted `chi2_test(came_up)`.
+      - `const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);`
+        breaks 1: wanted `share_interval(52, 100)`.
+      - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
+        the option along, as an interface option of its target.
+      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
+        wanted the same functions for `float`.
+      - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
+        nothing is worked around.
+- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
+      that say when they are none. Target example: examples/linalg_target.cpp (new): the
+      scale with `fit_line`, an optional and a limit in grams.
+      - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
+        `fit_polynomial<2>`.
+      - `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: wanted a
+        `std::optional`, and a `typical_miss()` in the unit of the measurements.
+      - "`converged` does not mean that there is one answer." breaks 2: wanted a
+        `full_rank` in the result of `nnls`, too.
+      - Holds 3: any small shape, constants included.
+      - Holds 4: amounts that cannot be negative, solvers and a Kalman filter's update are
+        more than a reader expects of one header.
+      - Holds 5: nothing is worked around.
+  - [x] `nnls` ends where the data fit, and `lstsq`'s rank test ignores the columns' units
+        and order. Of 199,998 exact problems 20,279 were reported as not converged and 12
+        were wrong (branch `math-defects`, 2026-12-24; `linalg_test`).
+  - [x] A NaN, an infinity and an overflow give `finite` false in both results
+        (`linalg_test`).
+
 ### Batch 3, the web stack
+
+- [ ] `json`: one answer for each number type, whatever the compiler's options.
+  - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
+        `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
+        fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
+        through: 9007199254740993 is written as 9007199254740992, with g++-14 and
+        clang++-20. `log` has the same (Batch 1).
 
 ### Batch 4, the network stack, lower layers
 
@@ -698,11 +890,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] A length damaged otherwise than by a torn write can be too short, and a file
             without a chain then loses what lies past it in `repair()`; before, the whole
             file went. Nothing on the volume tells the two apart.
-      - [ ] `mount()` takes the backup boot region also when sector 0 is another file
-            system's sound boot sector: a card that some other tool formatted with FAT over
-            exFAT, and that kept sector 12, mounts as the old volume, for writing too. Found
-            by reading; which tools leave it is not known. A fix must still take the backup
-            when sector 0 is damaged.
+      - [x] `mount()` takes the backup boot region only while sector 0 has exFAT's name, as
+            `fsck.exfat` does: not when another file system, a partition table or zeros
+            stand there, over a card whose old backup in sector 12 is still sound.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
@@ -1434,6 +1624,12 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
+- [ ] Defect: `hal/linux/uring/examples/tcp_echo.cpp` accepts again at once after every
+      failure (`if (!s) continue;`). `connection_aborted` is right that way; at the limit
+      of open files `accept` gives `no_descriptors` at once, again and again, so the loop
+      spins on the one thread that serves the connections too. The comment above it says
+      that such a failure ends the program. Found by reading, not run. Take
+      `io::accept_loop`, or its gate. The Linux lead's claim covers part of `uring`.
 - [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
       sent as text, a time limit in one object, and names instead of addresses. Most of it
       belongs to `async-io` and `executor`, and `uring` gains the same.
@@ -1543,6 +1739,8 @@ Each batch of 12l appends its components' items under its own heading below.
         block's size, and who freed it. In `gheap`, so for every program on it.
       - "The C library's other calls about its heap (tuning, statistics)" breaks 4: wanted
         this heap's numbers from `mallinfo2`.
+      - [ ] `malloc_shim_bench` has one thread only. With eight, a loop that is not in the
+        tree gave 14.7 ns a pair against glibc's 12.3: put it in the benchmark, then see why.
       - Holds 1: the program changes in nothing, and one variable starts it.
       - Holds 3: preloaded or linked, it is the same heap.
       - Holds 5: no example reaches inside the library or works around a defect.

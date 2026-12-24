@@ -55,7 +55,9 @@ endif()
 if(WIN32)
   return()
 endif()
-set(not_here vtr/throw_trace/microsoft_abi.hpp) # Microsoft's C++ library
+set(not_here
+  vtr/throw_trace/microsoft_abi.hpp         # Microsoft's C++ library
+  vtr/allocators/testing/refuse_nth.hpp)    # only in a vtr_test(... REFUSES_NTH)
 set(includes "")
 set(text "")
 foreach(kind portable driver hosted)

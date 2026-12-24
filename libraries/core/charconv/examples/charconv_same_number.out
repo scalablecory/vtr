@@ -1,0 +1,6 @@
+15 digits 0.1                    the same
+17 digits 0.10000000000000001    the same
+shortest  0.1                    the same
+15 digits 0.3                    ANOTHER NUMBER
+17 digits 0.30000000000000004    the same
+shortest  0.30000000000000004    the same

@@ -1,0 +1,9 @@
+knob   0: on for    0 of 4096 
+knob  32: on for   43 of 4096 
+knob  64: on for  196 of 4096 #
+knob  96: on for  477 of 4096 ###
+knob 128: on for  899 of 4096 #######
+knob 160: on for 1469 of 4096 ###########
+knob 192: on for 2193 of 4096 #################
+knob 224: on for 3079 of 4096 ########################
+knob 255: on for 4095 of 4096 ###############################
