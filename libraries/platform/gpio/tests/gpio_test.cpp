@@ -291,6 +291,36 @@ TEST_CASE("gpio: giving a pin back ends its level wait with disarmed; a cancel w
   CHECK(got.has_value());
 }
 
+TEST_CASE("gpio: the next owner of a pin given back while waited for may wait before the poll") {
+  for (const bool old_task_destroyed : {false, true}) {
+    bank64 b;
+    gpio::result<void> old{std::unexpected(error::fault)}, next = old;
+    task<void> first;
+    {
+      auto in = b.take_input(6, gpio::pull::down);
+      REQUIRE(in.has_value());
+      first = level_into(*in, true, old);
+      first.handle().resume();
+    }
+    auto again = b.take_input(6, gpio::pull::down);
+    REQUIRE(again.has_value());
+    start_detached(level_into(*again, true, next));
+    CHECK_EQ(next.error_or(error::canceled), error::fault); // not busy: it waits
+    if (old_task_destroyed) {
+      first = {};
+    } else {
+      CHECK(b.poll());
+      CHECK_EQ(old.error_or(error::fault), error::disarmed);
+    }
+    CHECK(b.state(6).level_watched); // the old wait's end left the new one's interrupt on
+    b.drive(6, true);
+    CHECK(b.poll());
+    CHECK(next.has_value());
+    CHECK(!b.state(6).level_watched);
+    CHECK(!b.poll());
+  }
+}
+
 TEST_CASE("gpio: a level waiter destroyed while suspended leaves the pin free, interrupt off") {
   bank64 b;
   auto in = b.take_input(4, gpio::pull::down), other = b.take_input(3, gpio::pull::down);

@@ -476,6 +476,30 @@ TEST_CASE("bcm2835 gpio: a level wait ends with its pin or its task, its detecto
   CHECK_EQ(m.s.faults(), 0u);
 }
 
+TEST_CASE("bcm2835 gpio: a pin given back while waited for can be waited for by its next owner") {
+  model_t m;
+  level_bank bank{m.s.bus()};
+  gpio::result<void> old = waiting, next = waiting;
+  {
+    auto in = bank.take_input(9, gpio::pull::down);
+    REQUIRE(in.has_value());
+    start_detached(level_into(*in, true, old));
+  }
+  auto in = bank.take_input(9, gpio::pull::down);
+  REQUIRE(in.has_value());
+  start_detached(level_into(*in, true, next)); // before the poll that reports the old wait
+  CHECK_EQ(next.error_or(no_gpio_error), gpio::error::fault); // not busy: it waits
+  CHECK(bank.poll());
+  CHECK_EQ(old.error_or(no_gpio_error), gpio::error::disarmed);
+  CHECK(level_detector_on(m, 9)); // the old wait's end left the new one's detector on
+  m.drive(9, true);
+  CHECK(bank.poll());
+  CHECK(next.has_value());
+  CHECK(!level_detector_on(m, 9));
+  CHECK_EQ(bank.stray(), 0u);
+  CHECK_EQ(m.s.faults(), 0u);
+}
+
 TEST_CASE("bcm2835 gpio: a status bit nobody armed is cleared and counted") {
   bcm2835::model::gpio_model m;
   bank_t bank{m.s.bus()};
@@ -495,6 +519,59 @@ TEST_CASE("bcm2835 gpio: a status bit nobody armed is cleared and counted") {
   CHECK(ev.has_value() && ev->seen == edge::rising);
   CHECK_EQ(bank.stray(), 2u);
   CHECK_EQ(m.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 gpio: a detector nobody owns is turned off, so it cannot hold the line") {
+  // Each of the six detectors, left on for pin 9 (and 41, the second word) by firmware.
+  for (const std::uint32_t enable :
+       {gpio_regs::rising, gpio_regs::falling, gpio_regs::high, gpio_regs::low,
+        gpio_regs::async_rising, gpio_regs::async_falling}) {
+    model_t m;
+    bank_t bank{m.s.bus()};
+    for (const std::uint32_t n : {9u, 41u}) {
+      auto regs = m.s.bus(); // as firmware's own store, so the model sees it
+      const std::uint32_t at = enable + (n / 32) * 4, bit = 1u << (n % 32);
+      const bool rises = enable != gpio_regs::falling && enable != gpio_regs::low &&
+                         enable != gpio_regs::async_falling;
+      m.drive(n, !rises);
+      regs.template write<std::uint32_t>(at, bit | 2u); // bit 1: a pin that stays quiet
+      m.drive(n, rises);
+      REQUIRE(m.status(n));
+      const auto counted = bank.stray();
+      CHECK(!bank.poll());
+      CHECK_EQ(bank.stray(), counted + (enable == gpio_regs::low ? 2u : 1u));
+      CHECK(!m.status(n));
+      CHECK_EQ(m.s.peek(at), enable == gpio_regs::low ? 0u : 2u); // only the pins that fired
+      CHECK(!bank.poll());
+      CHECK_EQ(bank.stray(), counted + (enable == gpio_regs::low ? 2u : 1u));
+    }
+    CHECK_EQ(m.s.faults(), 0u);
+  }
+}
+
+TEST_CASE("bcm2835 gpio: a pin armed over a detector firmware left on reports its own edges only") {
+  for (const std::uint32_t enable :
+       {gpio_regs::high, gpio_regs::low, gpio_regs::async_rising, gpio_regs::async_falling}) {
+    model_t m;
+    bank_t bank{m.s.bus()};
+    m.s.bus().template write<std::uint32_t>(enable, 1u << 5);
+    auto in = bank.take_input(5, gpio::pull::down);
+    REQUIRE(in.has_value());
+    const bool fires_high = enable == gpio_regs::high || enable == gpio_regs::async_rising;
+    m.drive(5, !fires_high);
+    REQUIRE(in->arm(fires_high ? edge::falling : edge::rising).has_value());
+    CHECK(!m.enabled(enable, 5));
+    m.drive(5, fires_high); // the edge the pin is not armed for
+    CHECK(!m.status(5));
+    CHECK(!bank.poll());
+    gpio::result<gpio::edge_event> ev{std::unexpected(gpio::error::fault)};
+    auto t = wait_into(*in, ev);
+    t.handle().resume();
+    CHECK(!ev.has_value());
+    CHECK(!t.handle().done());
+    CHECK_EQ(bank.stray(), 0u);
+    CHECK_EQ(m.s.faults(), 0u);
+  }
 }
 
 TEST_CASE("bcm2835 gpio: giving back an armed pin disarms it and clears its status") {

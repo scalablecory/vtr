@@ -19,6 +19,8 @@ gpio::result<void> gpio_bank<B, Edges, Levels>::arm(std::uint32_t n, gpio::edge 
   e_.rising[w] &= ~bit;
   e_.falling[w] &= ~bit;
   write_enables(w);
+  if (e != gpio::edge::none)
+    silence(w, bit); // a detector firmware left on would report edges of its own
   bus_.template write<std::uint32_t>(gpio_regs::event + off, bit);
   if (e == gpio::edge::none) {
     e_.latches[n].disarm();
@@ -31,6 +33,20 @@ gpio::result<void> gpio_bank<B, Edges, Levels>::arm(std::uint32_t n, gpio::edge 
   write_enables(w);
   e_.latches[n].arm(e);
   return {};
+}
+
+// Every detector of the pins `bits` of word w off, whoever turned it on. Written before their
+// status is cleared: GPHEN and GPLEN set it again while the level holds (6.1).
+template <regs::bus B, bool Edges, bool Levels>
+void gpio_bank<B, Edges, Levels>::silence(std::uint32_t w, std::uint32_t bits) noexcept
+  requires Edges
+{
+  using namespace gpio_regs;
+  for (const std::uint32_t enable : {rising, falling, high, low, async_rising, async_falling}) {
+    const std::uint32_t on = bus_.template read<std::uint32_t>(enable + w * 4);
+    if ((on & bits) != 0)
+      bus_.template write<std::uint32_t>(enable + w * 4, on & ~bits);
+  }
 }
 
 // The levels the pins of `both` had when their status, just read, was cleared: an edge after
@@ -67,15 +83,18 @@ bool gpio_bank<B, Edges, Levels>::poll() noexcept
       continue;
     const std::uint32_t armed = e_.rising[w] | e_.falling[w];
     const std::uint32_t both = status & e_.rising[w] & e_.falling[w];
-    const std::uint32_t level = clear_status(off, status, both);
     std::uint32_t owned = armed;
-    if constexpr (Levels) {
+    if constexpr (Levels)
       owned |= watched(w);
+    if (const std::uint32_t others = status & ~owned; others != 0) {
+      silence(w, others);
+      for (std::uint32_t m = others; m != 0; m &= m - 1)
+        ++e_.stray;
+    }
+    const std::uint32_t level = clear_status(off, status, both);
+    if constexpr (Levels)
       if ((status & watched(w)) != 0)
         settle_levels(w, status & watched(w));
-    }
-    for (std::uint32_t m = status & ~owned; m != 0; m &= m - 1)
-      ++e_.stray;
     for (std::uint32_t m = status & armed; m != 0; m &= m - 1) {
       const std::uint32_t bit = m & (~m + 1);
       const std::uint32_t n = w * 32 + static_cast<std::uint32_t>(__builtin_ctz(bit));

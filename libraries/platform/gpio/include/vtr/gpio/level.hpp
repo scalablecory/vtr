@@ -20,8 +20,10 @@
 //   void end_level_wait(pin);             // disables it and clears what it left
 // The waiter is in the list before begin_level_wait and out of it before end_level_wait.
 // Its poll() settles the waiters whose level it finds, with the interrupt off before its
-// line is rearmed, then calls service(). Single core: the interrupt handler touches none of
-// this.
+// line is rearmed, then calls service(). A pin given back while a task waits: the driver
+// settles the waiter with `disarmed` and calls end_level_wait then, since the pin's next
+// owner may wait before the next poll(), and that wait's interrupt is left alone when the
+// settled waiter goes. Single core: the interrupt handler touches none of this.
 #pragma once
 
 #include <coroutine>
@@ -48,7 +50,7 @@ public:
   ~level_awaiter() {
     unregister();
     if (bank_->level_waits().remove(*this))
-      bank_->end_level_wait(pin_);
+      end();
   }
 
   bool await_ready() noexcept {
@@ -89,6 +91,11 @@ private:
   static void on_cancel(io::cancel_registration* r) noexcept {
     static_cast<level_awaiter*>(r)->cancel_requested_ = true;
   }
+  // Out of the list: the interrupt off, unless the pin's next owner waits with it.
+  void end() noexcept {
+    if (bank_->level_waits().find(pin_) == nullptr)
+      bank_->end_level_wait(pin_);
+  }
 
   Bank* bank_;
   level_awaiter* next_ = nullptr; // the next waiter in the bank's list, while in it
@@ -101,7 +108,7 @@ private:
   result<void> result_{std::unexpected(error::fault)};
 };
 
-// The bank's suspended level waits, at most one a pin.
+// The bank's suspended level waits: at most one a pin that is not settled.
 template <class Bank>
 class level_waiters {
 public:
@@ -110,10 +117,10 @@ public:
   level_waiters& operator=(const level_waiters&) = delete;
 
   [[nodiscard]] bool empty() const noexcept { return head_ == nullptr; }
-  // The pin's waiter, or null.
+  // The pin's waiter whose outcome is still open, or null.
   [[nodiscard]] level_awaiter<Bank>* find(std::uint32_t pin) const noexcept {
     level_awaiter<Bank>* w = head_;
-    while (w != nullptr && w->pin_ != pin)
+    while (w != nullptr && (w->pin_ != pin || w->settled_))
       w = w->next_;
     return w;
   }
@@ -130,7 +137,7 @@ public:
       if (w->cancel_requested_)
         w->result_ = std::unexpected(error::canceled);
       (void)remove(*w);
-      w->bank_->end_level_wait(w->pin_);
+      w->end();
       w->waiter_.resume();
       any = true;
       w = head_;

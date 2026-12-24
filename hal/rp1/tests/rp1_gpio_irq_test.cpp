@@ -329,6 +329,33 @@ TEST_CASE("rp1 gpio irq: a level wait is canceled, refused while busy, and ended
   CHECK(r.clean());
 }
 
+TEST_CASE("rp1 gpio irq: a pin given back while waited for can be waited for by its next owner") {
+  irq_rig r;
+  REQUIRE(r.ready());
+  gpio::result<void> old{std::unexpected(gpio::error::fault)}, next = old;
+  const std::uint32_t n = r.a->index().value(); // NOLINT(value-call)
+  start_detached(wait_level_into(*r.a, true, old));
+  {
+    auto drop = std::move(*r.a);
+  }
+  // Off at the give-back, not at the poll that reports it.
+  CHECK_EQ(r.gm.state(n).ctrl & 0x0ff0'0000u, 0u);
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  auto again = r.bank.take_input(n, gpio::pull::down);
+  REQUIRE(again.has_value());
+  start_detached(wait_level_into(*again, true, next));
+  CHECK_EQ(next.error_or(no_gpio_error), gpio::error::fault); // not busy: it waits
+  (void)r.bank.poll();
+  CHECK_EQ(old.error_or(no_gpio_error), gpio::error::disarmed);
+  CHECK_EQ(r.gm.pcie_inte(), 1u << n); // the old wait's end left the new one's interrupt on
+  r.gm.drive(n, true);
+  CHECK_EQ(r.msis(), 1u);
+  (void)r.bank.poll();
+  CHECK(next.has_value());
+  CHECK_EQ(r.gm.pcie_inte(), 0u);
+  CHECK(r.clean());
+}
+
 TEST_CASE("rp1 gpio irq: a destroyed level waiter turns its interrupt off") {
   irq_rig r;
   REQUIRE(r.ready());

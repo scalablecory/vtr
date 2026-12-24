@@ -50,8 +50,10 @@ template <window W, bool Edges>
 void gpio_bank<W, Edges>::give_back(std::uint32_t n) noexcept {
   if constexpr (Edges) {
     (void)arm(n, gpio::edge::none);
-    if (level_awaiter* w = e_.levels.find(n); w != nullptr)
+    if (level_awaiter* w = e_.levels.find(n); w != nullptr) {
       w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll
+      end_level_wait(n); // now: the pin's next owner may wait before that poll
+    }
   }
   rio_.template write<std::uint32_t>(gpio_regs::clr_alias + gpio_regs::rio_oe, 1u << n);
   claims_.release(n);

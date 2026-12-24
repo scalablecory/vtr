@@ -41,8 +41,14 @@
 // not count (decision 0088's `count` is observations). An edge just after the acknowledge
 // sets the status again and is the next poll's: for a pin armed for both, poll reads the level
 // before the acknowledge and after it, and if they differ the status says which side of it
-// the edge was on. A status bit set on a pin nobody armed (left armed by firmware, say) is
-// cleared and counted (stray()), so the level interrupt cannot stay raised.
+// the edge was on. A status bit set on a pin nobody armed (firmware left a detector on, say) is
+// counted (stray()), all six of the pin's detectors are turned off and the bit is cleared, in
+// that order: a level detector would set it again, and the line would stay raised.
+//
+// The lines: the BCM2835's device tree in Linux says a pin of word 0 raises GPU interrupts 49
+// and 52, one of word 1 raises 50, 51 and 52. Linux's driver takes 49 for pins 0 to 27 and 50
+// for 28 to 45 instead. poll() reads both words, so a composition that binds 49 and 50 to it
+// is right either way.
 //
 // Levels (Levels = true, with Edges): a pin is a level_input (gpio/level.hpp). wait_level()
 // enables the pin's level detector (GPHEN or GPLEN) while a task waits; the status it sets
@@ -282,7 +288,7 @@ public:
   // resumed one.
   bool poll() noexcept
     requires Edges;
-  // Status bits found on pins nobody armed, cleared.
+  // Status bits found on pins nobody armed: cleared, and the pins' detectors turned off.
   [[nodiscard]] std::uint64_t stray() const noexcept
     requires Edges
   {
@@ -335,6 +341,8 @@ private:
   gpio::result<void> arm(std::uint32_t n, gpio::edge e) noexcept
     requires Edges;
   std::uint32_t clear_status(std::uint32_t off, std::uint32_t status, std::uint32_t both) noexcept
+    requires Edges;
+  void silence(std::uint32_t w, std::uint32_t bits) noexcept
     requires Edges;
   // What gpio/level.hpp's awaiter calls.
   gpio::level_waiters<gpio_bank>& level_waits() noexcept
