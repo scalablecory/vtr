@@ -9,6 +9,7 @@ DAC (the coarse and fine control-voltage DACs) and the TMP117 temperature sensor
 at the OCXO, the TCXO and the reference). Header-only drivers over `serial-bus`
 endpoints: a board's SPI and I2C controllers or the simulated ones in the tests. Nothing
 here knows a board: chip selects, addresses and the bus clock come from the composition.
+[USAGE.md](USAGE.md) shows it in use.
 
 - DAC8830: one 16-bit write per update; the code kept, and forgotten when a write fails.
 - TMP117: identity and EEPROM-load checks, configuration checked by `valid()` and read
@@ -30,8 +31,12 @@ API:
   (one-shot, waited for), `soft_reset()`. `decode_temperature(bytes)` is the parser,
   `temperature::celsius()` and `millicelsius()` the units (7.8125 m°C per LSB).
 
-Untrusted input: the TMP117's register bytes (identity, configuration, temperature), fuzzed by `ti_tmp117_fuzz`; the DAC8830 has no output
-Footprint gate: `ti_footprint`
+Examples: `examples/ti_thermometer.cpp` (a TMP117 read, waiting), `examples/ti_loop.cpp`
+(read from a program's own loop), `examples/ti_voltage.cpp` (the DAC8830 set in volts),
+`examples/ti_faults.cpp` (each failure and what to do about it).
+
+Untrusted input: the TMP117's register bytes, fuzzed by `ti_tmp117_fuzz`.
+Footprint gate: `ti_footprint`.
 
 ## Files
 - `include/vtr/ti/dac8830.hpp`: the DAC8830 driver.
@@ -95,15 +100,10 @@ wait at once (no retry). No coroutines.
 - The DAC8831 (bipolar output, LDAC).
 
 ## Verification
-- `ti_test`: DAC writes MSB first in mode 0, the full code range, a cut write (latch
-  holds a mix; `code()` forgotten; a rewrite restores it), a failure after the word;
-  TMP117 identity (another part refused, another revision accepted), absence, the
-  EEPROM load waited for and its bound, configuration read-back and a write during the
-  POR load caught, a configuration `valid()` refuses rejected before the bus (a cycle
-  over 7, a mode or averaging past its enumerators), one-shot and continuous
-  conversions, negative temperatures, conversions that never finish (bounded), the reset
-  value and implausible readings, Data_Ready clearing, the three sensors on one bus, bus
-  errors from every operation, no spin on a failing bus, soft reset.
+- `ti_test`: the DAC's word, its full range and what a cut write leaves; the TMP117's
+  identity, start-up load, configuration, conversions and readings, each with its bound
+  and its refusals; bus errors from every operation. Case by case:
+  [tests/README.md](tests/README.md).
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
 - Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by

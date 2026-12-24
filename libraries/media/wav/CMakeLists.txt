@@ -4,5 +4,17 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME wav KIND portable HEADER_ONLY DEPS core audio-sample)
 vtr_test(NAME wav_test SOURCES tests/test.cpp DEPS wav)
 vtr_benchmark(NAME wav_bench SOURCES benchmarks/bench.cpp DEPS wav)
-vtr_example(NAME wav_example SOURCES examples/example.cpp DEPS wav RUN FOOTPRINT wav)
+vtr_example(NAME wav_chime SOURCES examples/wav_chime.cpp DEPS wav
+  OUTPUT examples/wav_chime.out FOOTPRINT wav)
+vtr_example(NAME wav_record SOURCES examples/wav_record.cpp DEPS wav
+  OUTPUT examples/wav_record.out)
+# The meter reads what the recorder wrote, in the directory both tests run in.
+vtr_example(NAME wav_meter SOURCES examples/wav_meter.cpp DEPS wav
+  OUTPUT examples/wav_meter.out ARGS take.wav)
+vtr_example(NAME wav_refused SOURCES examples/wav_meter.cpp DEPS wav
+  OUTPUT examples/wav_refused.out DRIVER examples/wav_refused.py)
+if(TEST wav_meter_runs)
+  set_tests_properties(wav_record_runs PROPERTIES FIXTURES_SETUP wav_take)
+  set_tests_properties(wav_meter_runs PROPERTIES FIXTURES_REQUIRED wav_take)
+endif()
 vtr_fuzz(NAME wav_fuzz SOURCES fuzz/fuzz.cpp DEPS wav CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

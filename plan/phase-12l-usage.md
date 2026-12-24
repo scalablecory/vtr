@@ -189,6 +189,13 @@ parts of the same area, each closed as a batch.
         whether its test starts one from WSL.
 - [ ] Batch 1, core: the pilots first (step 1), then `core`, `coro`, `buffer`, `pools`,
       `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`, `random`, `time`.
+  - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
+        `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
+        with a 12m item. A fresh agent wrote a program from each guide: `color` and `ti`
+        compiled and ran the first time; `wav` did not (the guide had not named the
+        encodings), and a second fresh agent's did after the guide was fixed.
+  - [ ] The pilots' intent review and fresh-session review (step 1), then the one revision
+        of the template, the skill and the rubric's wording.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

@@ -2,57 +2,83 @@
 
 Status: experimental (0.1.0).
 
-Target `vtr::wav`, include `<vtr/wav/wav.hpp>`.
+Names: target `vtr::wav`, include `<vtr/wav/...>`, namespace `vtr::wav`.
 
-Untrusted input: yes
-Footprint gate: `wav_footprint`
+The RIFF/WAVE container: an incremental, checking reader of the chunks around the sound,
+and a writer of the header. Portable, header-only and without allocation. It is not a
+codec and does no I/O: `audio-sample` converts the samples, and the caller moves the
+bytes. [USAGE.md](USAGE.md) shows it in use.
 
-Portable RIFF/WAVE container reader and header writer, separate from sample
-conversion and file I/O. Depends on core and audio-sample. Entry points:
-`reader::window/feed/ready/info/data_bytes/resume_after_data/complete`,
-`header_bytes`, `write_header`, `validate`.
+- PCM of 8, 16, 24 and 32 bits and IEEE float of 32 and 64, little-endian, in the classic
+  `fmt ` chunk or WAVEFORMATEXTENSIBLE (valid bits equal to the container's, PCM or float
+  GUID).
+- Reading in pieces of any size, a stream or a whole file; unknown chunks skipped in
+  bounded windows, before and after the sound.
+- Every extent checked: RIFF and chunk sizes, padding, channels, rate, byte rate, block
+  alignment, channel mask, a duplicate `fmt ` or `data`, whole frames.
+- Files other programs write loosely are read: a float `fmt ` of 16 bytes, a missing
+  `fact`. The writer emits the full forms: `fact` and an extended `fmt ` for float,
+  extensible for more than two channels, PCM above 16 bits or a channel mask.
 
-Supports little-endian PCM8/16/24/32 and IEEE float32/64, classic fmt and
-WAVEFORMATEXTENSIBLE with matching valid/container bit counts and PCM/float GUID.
-Checks channels, rate, byte rate, alignment, channel mask, RIFF/chunk extents,
-padding, duplicate fmt/data and integral frames. Unknown metadata is skipped in
-bounded windows, before and after data. Reader stops at the first data header;
-caller reads exactly the declared payload, then calls resume_after_data and feeds
-pad/trailer windows until complete. finish accepts a complete preamble or trailer;
-it cannot verify payload bytes the caller has not actually read.
+API: `vtr/wav/wav.hpp` (`description`, `validate`, `header_bytes`, `write_header`,
+`reader`, `error`).
 
-Writer emits extensible fmt for >2 channels, PCM24/32 or a channel mask; float
-includes an extended fmt and fact count. Frame count is known in advance. Caller
-writes the payload and a final pad byte if its size is odd. Classic float fmt16
-and missing fact are tolerated on input for interoperability; writer uses the
-specified extended fmt/fact. No compression, RIFX, RF64/BW64, wavl, valid-bit
-packing, multi-data concatenation or metadata preservation.
+- Reading: `reader::window` and `feed` until `ready`; `info` and `data_bytes`; the caller
+  reads exactly that payload; then, to check the rest of the file, `resume_after_data`
+  and `feed` until `complete`, and `finish` at the end of the input.
+- Writing: `write_header` takes the number of frames; the caller writes the payload, and
+  one pad byte when its size is odd.
 
-## Ownership
+Examples: `examples/wav_chime.cpp` (a sound to a file), `examples/wav_record.cpp` (a
+stream whose length is not known in advance), `examples/wav_meter.cpp` (a file read in
+bounded memory).
 
-Synchronous; input/output views are not retained after a call.
-All library storage belongs to the caller. No heap allocation, exceptions,
-coroutines, OS API, global mutable state or background work. Cancellation is
-returning from the synchronous call; there is no in-flight operation to reclaim.
+Untrusted input: the file's header and chunks; fuzzed by `wav_fuzz`.
+Footprint gate: `wav_footprint`.
+
+## Ownership, cancellation, allocation
+
+Synchronous; views are not retained after a call, and all storage is the caller's: a
+`reader` is the only object, and holds one header or `fmt ` body (at most 40 bytes).
+Nothing allocates or throws. Every call is bounded and leaves nothing in flight, so there
+is nothing to cancel.
+
+### Errors
+
+Every failure is a value, since a file is a peer's input: `feed`, `finish`,
+`resume_after_data`, `validate` and `write_header` return `error`. A reader's failure is
+sticky: each later `feed` and `finish` returns it, except that `resume_after_data` before
+`ready` refuses and changes nothing. `write_header` writes nothing when it refuses.
 
 ## Limits and frames
 
-Classic RIFF 32-bit byte lengths; fixed 40-byte fmt/header accumulator in the caller-owned reader object, at most 4096 requested skip bytes. No payload buffering.
+- Classic RIFF: 32-bit lengths, so a file under 4 GiB (`size_overflow` when writing).
+- `window` asks for at most 40 bytes of a header and 4096 of a chunk being skipped.
+- A frame of at most 65535 bytes, a byte rate that fits 32 bits.
+- No coroutine frames.
 
 ## Known hazards
 
-The reader validates container geometry; it cannot check payload bytes managed by
-the caller. Consume exactly the declared payload before resuming trailer
-validation, then verify actual EOF separately. The writer needs the final frame
-count in advance and cannot emit files exceeding classic RIFF's 32-bit lengths.
+- **The payload is the caller's.** The reader checks the container, not whether the
+  payload was there: read exactly `data_bytes` before `resume_after_data`, and check for
+  bytes after the RIFF body yourself.
+- **The writer needs the frame count first.** A stream of unknown length writes the
+  header twice (`examples/wav_record.cpp`): its size depends on the format only.
+- **An odd payload needs a pad byte**, which the caller writes. The header's sizes count
+  it already.
 
 ## Not supported
 
-Compressed WAV, 64-bit RIFF variants, arbitrary metadata roundtrip and sample-rate conversion.
+Compressed formats, RIFX, RF64 and BW64, `wavl`, fewer valid bits than the container
+holds, more than one `data` chunk, keeping or writing metadata, sample-rate conversion.
 
 ## Verification
 
 `wav_test` covers every header split and independently derived trailer combinations.
-Example `wav_example`; benchmark `wav_bench`, with no numbers recorded yet: its first
-baseline needs a quiet machine. Per-test evidence and the composition spec that holds
-this library's mutations are in `tests/README.md`.
+Mutations are in the spec of the composition that uses it
+(`examples/contour-wav/mutations.json`); `tests/README.md` has the evidence per test.
+
+## Benchmarks
+
+`benchmarks/bench.cpp` (`wav_bench`). No numbers recorded yet: the first baseline needs a
+quiet machine.

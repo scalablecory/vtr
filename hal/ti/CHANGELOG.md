@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, with four examples whose output is tested; they replace
+  `ti_example.cpp`.
 - `tmp117::cfg::eeprom_busy` (configuration bit 12), never used, is removed; the busy bit
   the driver polls is named `tmp117::unlock_eeprom_busy` (unlock register bit 14).
 - `tmp117::config::valid()`: refuses a cycle over 7 and a mode or averaging past its

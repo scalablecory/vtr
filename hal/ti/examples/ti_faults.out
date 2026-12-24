@@ -1,0 +1,5 @@
+healthy:     a temperature
+unplugged:   nothing at this address: check the wiring and the address pin
+other part:  another part answers at this address
+stuck:       the sensor answers but never finishes a conversion
+bus glitch:  the bus failed: try again
