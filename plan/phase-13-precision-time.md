@@ -89,6 +89,10 @@ shows (M5) have landed.
         polling interval". `plan/briefs/windows-pc-patches/ntp-rate-kiss.patch` repairs it
         and changes hello-web's twin, which expects that request; it waits for the Linux
         lead. `rfc5905.md` row 5 is partial until then.
+  - [ ] The repair costs hello_web on kvm-x86_64 912 bytes of .text and 16 of .rodata
+        (.data and .bss +0; `footprint.py` against 4ebc309fd). `full_client::handle` went
+        from 310 to 807 bytes, `clock_filter::miss` is a function of its own (356) and
+        `engine::request` lost 222. Why `handle` more than doubled is not looked into.
   - [ ] A burst that ends with one to three answers still waits a poll: network up at
         10 s after polling starts, the clock is set at 78 s (README, "Known hazards").
   - [ ] `ntp::pool` waits `min_retry` (64 s, decision 0108) after a failed first lookup:
