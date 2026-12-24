@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`drivers-again`: a driver that is started a second time means the new device, or refuses.**
+  The probes of `e1000` and `nvme`, `bcm2835`'s `dma_channel::init`, `rp2350`'s
+  `spi_master::open` (now a bool) and `start` of every `designware` and `rp1` block are
+  `[[nodiscard]]`, and refuse during a transfer. `hello_web` is +0 bytes from it.
+  `readme_image.py measure --check` on this PC says that `README.md` and
+  `showcases/hello-web.md` have drifted (1,700,352 bytes here), at least in part from the
+  `virtio` change below: yours to remeasure.
 - **`cpu-defects` changes four APIs;** every caller in the tree is converted. A `cortex_m`
   program calls `enable_line` after it has served a device, since the handler now shuts the
   line it takes, and `mps2-an505`'s eight lines are interrupts 5 to 12 instead of 80 to 87.
