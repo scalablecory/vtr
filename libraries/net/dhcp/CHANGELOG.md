@@ -17,8 +17,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   every host: INIT-REBOOT's REQUEST after the link returns also left from the lease it
   confirms on a host that is not a `broadcast_host`. A renewal still leaves from the
   lease. `unspecified_source` is now a concept of the socket alone
-  (`unspecified_source<Socket>`).
-  Usage guide unchanged: no call it shows changes.
+  (`unspecified_source<Socket>`). The usage guide's cost example now takes at most 1696
+  bytes of frames at once with Clang (1616 before: the send's awaiter of either source),
+  2328 with GCC as before; no call it shows changes.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
   the address kept over a power cut, what can go wrong with it, a program's test on a

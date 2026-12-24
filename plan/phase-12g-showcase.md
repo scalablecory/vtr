@@ -1111,6 +1111,10 @@ line), each part's absence still proven by a footprint gate.
                 broadcast host, INIT-REBOOT's REQUEST after the link returns leaves from
                 0.0.0.0"), its mutation in `libraries/net/dhcp/tests/mutations.json`;
                 `research/protocols/compliance/rfc2131.md` row 32.
+                - [ ] The client's frames grow with it for a host that is not a
+                      `broadcast_host`: `dhcp_cost`'s peak is 1696 bytes with Clang
+                      (1616 before, +80), 2328 with GCC as before. Not looked into: the
+                      send's awaiter is one type either way.
         - [x] The event-log GIF at the head of the showcase is retaken with the full
               address set: vtr.local's "advertises" lines name each address (the lease's
               IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
