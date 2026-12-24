@@ -96,9 +96,10 @@ path and one of its tasks changed a little:
 > <a variation of a task>, to `<scratch path>`. Then list each point where you had to
 > guess, and what you guessed.
 
-Compile what it wrote with `tools/probe.py FILE --link <name>`. What stopped it is fixed
-in the guide, or becomes a friction when the API is the cause. Record in the batch's
-notes: the component, the task, whether it compiled and what changed.
+Compile and run what it wrote with `tools/probe.py FILE` (`--link <name>` when the
+component has a `src/`). What stopped it, and each guess it had to make, is fixed in the
+guide, or becomes a friction when the API is the cause. Record in the batch's notes: the
+component, the task, whether it compiled and what changed.
 
 ## 6. Close the component, then the batch
 

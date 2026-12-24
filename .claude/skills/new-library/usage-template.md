@@ -35,8 +35,9 @@ which, and `tools/usage/usage.py sync NAME` writes the text, so leave a new bloc
 | `<!-- output: examples/first.out -->` | what the program prints, whole |
 
 - The first program is shown whole, so that nothing a newcomer needs is out of sight.
-  Later ones show the part that is new; a name in it that the reader has not met (an
-  alias, the object it is called on) is shown or said.
+  Later ones show the part that is new. A name in it that the reader has not met is shown
+  or said: an alias, the header a new type comes from, how the object it is called on was
+  made and its result unwrapped, the setting that changes the behaviour.
 - Shell commands and CMake calls are said in the text (`vtr::<name>`), not in a block.
 - One example for each task, `examples/<name>_<task>.cpp`. It opens with a line saying
   what it does, handles its errors as a real program would, and prints to standard output.
