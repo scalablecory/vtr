@@ -239,6 +239,7 @@ public:
       return {std::unexpected(why == io::error::no_buffer_space ? spi::error::no_buffer_space
                               : why == io::error::canceled      ? spi::error::canceled
                               : why == io::error::unsupported   ? spi::error::unsupported
+                              : why == io::error::io_failure    ? spi::error::fault
                                                                 : spi::error::invalid_argument),
               0, std::move(buffer)};
     }
@@ -297,8 +298,10 @@ public:
   // Disables the block, masks its interrupts and finds its FIFO depths and word-size field
   // (see the header comment): invalid_argument for a config valid() refuses; fault when a
   // register reads all ones or neither word-size field takes a write, or a FIFO is below 2.
-  // attach() refuses (fault) until it succeeds.
-  spi::result<void> start() noexcept;
+  // attach() and transfers refuse (fault) until it succeeds. It may be called again: in_use,
+  // with nothing touched, while a transfer is queued or running; otherwise bound devices stay
+  // bound, and work again once it succeeds.
+  [[nodiscard]] spi::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return tx_depth_ != 0; }
   [[nodiscard]] std::uint32_t tx_depth() const noexcept { return tx_depth_; }
   [[nodiscard]] std::uint32_t rx_depth() const noexcept { return rx_depth_; }

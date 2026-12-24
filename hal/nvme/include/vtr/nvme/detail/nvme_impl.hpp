@@ -492,6 +492,10 @@ template <class Map>
   requires machine::mmio_mapper<std::remove_cvref_t<Map>>
 bool pci_registers<C>::probe(pci::device<C>& dev, const pci::host_bridge& bridge,
                              Map&& map) noexcept {
+  VTR_ASSERT(!dma_on_);
+  dev_.reset();
+  base_ = nullptr;
+  len_ = 0;
   if (!is_nvme(dev))
     return false;
   const pci::bar b = dev.read_bar(0);

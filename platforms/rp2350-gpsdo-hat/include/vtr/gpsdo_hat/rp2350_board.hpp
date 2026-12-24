@@ -193,7 +193,7 @@ public:
     ok = ok && cs_open() && gpio_.configure(pin::spi1_miso, rp2350::function::spi) &&
          gpio_.configure(pin::spi1_sck, rp2350::function::spi) &&
          gpio_.configure(pin::spi1_mosi, rp2350::function::spi);
-    spi1_.open();
+    ok = spi1_.open() && ok;
     ok = ok && i2c1_.open();
     // The receiver's UART behind its switch (UART_SEL low: the Pi's UART is ours), and the
     // Pi's UART.

@@ -177,6 +177,46 @@ TEST_CASE("designware ssi: start finds the FIFO depths and the word-size field")
   CHECK(!designware::ssi_config{.clock_hz = 1, .native_selects = 17}.valid());
 }
 
+TEST_CASE("designware ssi: start during a transfer is refused and the transfer completes") {
+  fixture<gpio_t> f;
+  echo_target t;
+  f.model.connect_gpio(0, t);
+  auto d = f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000});
+  REQUIRE(d.has_value());
+  spi::completion running, after;
+  start_detached(send(*d, filled(f, 4), message::write(4), running));
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::in_use); // queued
+  f.ctl.poll();
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::in_use); // on the wire
+  CHECK(f.ctl.started());
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), after)));
+  CHECK(running.status.has_value());
+  CHECK(after.status.has_value());
+  CHECK_EQ(t.words, 5u);
+  CHECK_EQ(t.got[3], 3u * 7 + 1);
+  CHECK(f.ctl.start().has_value()); // nothing in flight
+  CHECK_EQ(f.model.violations(), 0u);
+}
+
+TEST_CASE("designware ssi: after a refused restart a bound device's transfers fail at once") {
+  fixture<gpio_t> f;
+  auto d = f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000});
+  REQUIRE(d.has_value());
+  f.model.gone = true;
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::fault);
+  CHECK(!f.ctl.started());
+  f.model.gone = false;
+  const time::instant before = f.model.clock.at;
+  spi::completion c;
+  CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+  CHECK_EQ(c.status.error_or(no_error), error::fault);
+  CHECK_EQ(c.buffer.size(), 4u);
+  CHECK(f.model.clock.at == before);
+  REQUIRE(f.ctl.start().has_value());
+  CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+  CHECK(c.status.has_value());
+}
+
 TEST_CASE("designware ssi: the divider is the smallest even one at or below the device's rate") {
   static_assert(designware::ssi_divider(200'000'000, 1'000'000) == 200);
   CHECK_EQ(designware::ssi_divider(200'000'000, 3'000'000), 68u); // 67 is odd: up
