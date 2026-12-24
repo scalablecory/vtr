@@ -3,7 +3,8 @@
 // empty root directory (with a volume label entry when one is given). A power cut at any time
 // leaves the old volume as it was, no volume (mount() fails with not_fat), or the new one: the
 // old boot sector's signature goes first and the new one's comes last, each in a write that
-// changes only it, and the device is flushed around them.
+// changes only it, and the device is flushed around them. An old exFAT volume's backup boot
+// sector loses its signature too, so that nothing mounts that volume over the new one.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
 // FAT32 above. The cluster size, unless asked for, is the one that the specification's tables
@@ -198,6 +199,25 @@ task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte>
     co_return std::unexpected(error::io);
   co_return result<void>{};
 }
+
+// Makes what is on the device no volume before anything of it is erased: its boot sector loses
+// its signature, and nothing else, so a torn write leaves the old volume or none. An exFAT
+// volume has a second boot sector in sector 12, which alone makes it a volume. A FAT volume has
+// tables or data there: so that one goes second, when no FAT volume is left to be damaged.
+// Mirrored in libraries/storage/exfat/include/vtr/exfat/format.hpp: change both.
+template <io::block_device D>
+task<result<void>> retire(D& dev, std::span<std::byte> block) {
+  for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
+    auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(block));
+    // One that cannot be read, or is past the device's end, is no boot sector either.
+    if (!old.status || (block[510] == std::byte{0} && block[511] == std::byte{0}))
+      continue;
+    block[510] = block[511] = std::byte{0};
+    if (auto done = co_await write_flushed(dev, boot, block); !done)
+      co_return done;
+  }
+  co_return result<void>{};
+}
 } // namespace detail
 
 // Formats `dev` (all of it: pass a block::slice for a partition). `scratch`: memory of at
@@ -224,17 +244,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const layout& l = p.l;
   if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
     co_return std::unexpected(error::invalid_argument);
-  // The old volume stops being one before anything of it is erased: its boot sector loses its
-  // signature, and nothing else, so a torn write leaves the old volume or none.
-  std::byte* const block = scratch.data();
-  vtr::lease old = vtr::lease::borrow(scratch.first(bps));
-  auto found = co_await dev.read_blocks(0, 1, std::move(old));
-  // One that cannot be read is no volume either, and is written below.
-  if (found.status && (block[510] != std::byte{0} || block[511] != std::byte{0})) {
-    block[510] = block[511] = std::byte{0};
-    if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
-      co_return std::unexpected(done.error());
-  }
+  if (auto done = co_await detail::retire(dev, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
   // Zero the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);

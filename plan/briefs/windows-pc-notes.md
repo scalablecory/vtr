@@ -109,8 +109,11 @@ Since a596484f9:
     `dir_cursor::damaged` counts it: code that creates a file on `not_found` is affected.
   - A file marked read-only refuses writes, `set_time()` holds over a mount and refuses a
     year that exFAT cannot write, and `format` cut short leaves nothing unclean that mounts.
-  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`. Open in 12m:
-    `fat::format` cut short over an exFAT volume; the PC takes it next.
+  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`.
+  - **One card could hold two volumes** (`fat-over-exfat`): after a `fat::format` with one FAT
+    and a small root, `exfat` still mounted the old volume from its backup boot sector. Both
+    formats now clear the signatures in sectors 0 and 12 first; the new root test
+    `fat_exfat_format_test` (about 30 s) holds both libraries to it.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at

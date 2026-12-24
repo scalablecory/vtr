@@ -392,6 +392,8 @@ if(TARGET contour_model_test)
     -s ${VTR_ROOT}/tools/audio-artifacts -p "test_*.py")
   set_tests_properties(audio_artifact_calibration PROPERTIES TIMEOUT 60 LABELS "tools;build-target:contour_model_test")
 endif()
+vtr_test(NAME fat_exfat_format_test SOURCES tests/interoperability/fat_exfat_format.cpp
+  DEPS fat exfat block)
 vtr_test(NAME tcp_differential_test SOURCES tests/interoperability/tcp_differential.cpp
   DEPS netstack executor simulation)
 if(TARGET tcp_differential_test)

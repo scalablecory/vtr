@@ -6,7 +6,7 @@
 //
 // A format cut short leaves the old volume whole, no volume, or the new one: first both old
 // boot sectors lose their signature, and the new regions follow when everything they
-// describe is durable. So the device is flushed three times.
+// describe is durable. The device is flushed twice, and once for each old boot sector.
 //
 // The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
@@ -128,10 +128,11 @@ task<result<void>> flush(D& dev) {
   co_return result<void>{};
 }
 
-// Makes what is on the device no volume: the main boot sector and the backup's lose their
-// signature, and nothing else, so a torn write leaves the old volume or none. `one`: a sector.
-// Sector 0 loses it whatever it says; sector 12 only as an exFAT boot sector, since another
-// file system has data there (a small FAT volume its FAT), and may still be whole after a cut.
+// Makes what is on the device no volume: the main boot sector and the backup's (sector 12) lose
+// their signature, and nothing else, so a torn write leaves the old volume or none. `one`: a
+// sector. A FAT volume has tables or data in sector 12: so that one goes second, when no FAT
+// volume is left to be damaged.
+// Mirrored in libraries/storage/fat/include/vtr/fat/format.hpp: change both.
 template <class D>
 task<result<void>> retire(D& dev, std::span<std::byte> one) {
   for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
@@ -139,13 +140,13 @@ task<result<void>> retire(D& dev, std::span<std::byte> one) {
     // One that cannot be read is no boot sector either, and is written later.
     if (!old.status || (one[510] == std::byte{0} && one[511] == std::byte{0}))
       continue;
-    if (boot != 0 && std::memcmp(one.data() + 3, "EXFAT   ", 8) != 0)
-      continue;
     one[510] = one[511] = std::byte{0};
     if (auto r = co_await put(dev, boot, one); !r)
       co_return r;
+    if (auto r = co_await flush(dev); !r)
+      co_return r;
   }
-  co_return co_await flush(dev);
+  co_return result<void>{};
 }
 
 // Writes `count` zero sectors from `lba`, as many a request as the scratch and the
