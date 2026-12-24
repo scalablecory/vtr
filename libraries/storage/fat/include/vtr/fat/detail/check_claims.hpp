@@ -94,11 +94,7 @@ void checker<V, Job>::second_name(const claim& what) noexcept {
 
 template <class V, check_job Job>
 task<result<void>> checker<V, Job>::survey_dir(const frame& in, pending& stack) {
-  file dir;
-  dir.root = in.root;
-  dir.first_cluster = in.first;
-  dir.attributes = attr::directory;
-  dir_cursor at = v.list(dir);
+  dir_cursor at = slots_of(in);
   for (;;) {
     slot_pos p;
     std::uint64_t m = 0;

@@ -42,18 +42,19 @@ void checker<V, Job>::note(const found_file& at, std::uint32_t size, std::uint32
 }
 
 template <class V, check_job Job>
-task<result<void>> checker<V, Job>::settle(found_file at, bool sound) {
+task<result<void>> checker<V, Job>::settle(found_file at, bool sound)
+  requires fix
+{
   const layout& geo = v.l_;
   const claim& what = at.what;
-  ++r.files;
   bool keep = false; // the clusters past the size
   if constexpr (settles)
     keep = extra.how.keep_tails;
-  const std::uint64_t need = (std::uint64_t{what.size} + geo.cluster_bytes - 1) / geo.cluster_bytes;
-  if (what.first == 0 || (fix && need == 0 && !keep)) {
+  const std::uint64_t need = clusters_for(what.size);
+  if (what.first == 0 || (need == 0 && !keep)) {
     if ((what.first == 0) != (what.size == 0))
       ++r.size_mismatches;
-    if (fix && (what.first != 0 || what.size != 0)) { // a chain with no size, or the reverse
+    if (what.first != 0 || what.size != 0) { // a chain with no size, or the reverse
       auto tail = co_await length(what.first);
       if (!tail)
         co_return std::unexpected(tail.error());
@@ -69,8 +70,6 @@ task<result<void>> checker<V, Job>::settle(found_file at, bool sound) {
     co_return std::unexpected(n.error());
   if (!n->broken && (n->n != need || n->tail != 0))
     ++r.size_mismatches;
-  if (!fix)
-    co_return result<void>{};
   if (n->n == 0) { // the first cluster is unusable: an empty file
     note(at, 0, 0);
     if (auto x = co_await set_entry(at.entry, 0, 0); !x)

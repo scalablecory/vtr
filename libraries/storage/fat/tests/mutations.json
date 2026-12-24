@@ -90,9 +90,9 @@
   "why": "the checker counts lost clusters"
  },
  {
-  "file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp",
-  "from": "else if (dotdot && index == 1 && cl == d.parent)",
-  "to": "else if (dotdot && index == 1)",
+  "file": "libraries/storage/fat/include/vtr/fat/check.hpp",
+  "from": "else if (!one_dot && index == 1 && cluster == in.parent)",
+  "to": "else if (!one_dot && index == 1)",
   "test": "fat_test",
   "why": "the checker compares a directory's `..` cluster with its parent"
  },
@@ -154,8 +154,8 @@
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_claims.hpp", "from": "      if (!what.directory && extra.how.on_shared != shared_clusters::refuse)", "to": "      if (!what.directory)", "test": "fat_claims_test", "filter": "refuses shared clusters is the plain one", "why": "options that refuse shared clusters change nothing"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_claims.hpp", "from": "      else if (what.directory && reserved(what.first) && extra.yield(what.first))", "to": "      else if (false)", "test": "fat_claims_test", "filter": "asked to copy keeps both", "why": "of a file and a directory found after it the file gives way"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_claims.hpp", "from": "      if (reserved(c) && extra.yield(c))", "to": "      if (false)", "test": "fat_claims_test", "filter": "a directory that runs into it", "why": "a file gives way to a directory whose chain runs into its own"},
- {"file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp", "from": "  if constexpr (settles)\n    if (extra.waiting_count != 0)\n      co_return result<void>{};", "to": "", "test": "fat_claims_test", "filter": "a directory that runs into it", "why": "the files are copied before the pass repairs a directory in their clusters"},
- {"file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp", "from": "        continue; // the clusters those files had alone are lost ones now", "to": "        break;", "test": "fat_claims_test", "filter": "more files than a repair copies", "why": "the files past the eight of a round are copied in the next"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp", "from": "  if constexpr (settles)\n    if (extra.waiting_count != 0)\n      co_return r;", "to": "", "test": "fat_claims_test", "filter": "a directory that runs into it", "why": "the files are copied before the pass repairs a directory in their clusters"},
+ {"file": "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp", "from": "    shared_ = {}; // the clusters those files had alone are lost ones now", "to": "    co_return done;", "test": "fat_claims_test", "filter": "more files than a repair copies", "why": "the files past the eight of a round are copied in the next"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_settle.hpp", "from": "        (void)co_await v.free_chain(first);", "to": "        (void)first;", "test": "fat_claims_test", "filter": "for which there is no room", "why": "a copy without room gives back what it took"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_settle.hpp", "from": "  if (extra.how.on_shared == shared_clusters::empty) {", "to": "  if (false) {", "test": "fat_claims_test", "filter": "asked to empty", "why": "a file is emptied when the caller asked for that"},
  {"file": "libraries/storage/fat/include/vtr/fat/detail/check_settle.hpp", "from": "        std::memcpy(*out, in, geo.sector_size);", "to": "        std::memcpy(*out, in, geo.sector_size / 2);", "test": "fat_claims_test", "filter": "asked to copy keeps both", "why": "the copy has every byte"},

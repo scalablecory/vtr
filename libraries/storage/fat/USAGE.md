@@ -358,7 +358,7 @@ write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
 the next name in a list    5808       1      0       0
 remove the file           11824       3      1       1
-repair                     6528      38      0       0
+repair                     6176      38      0       0
 the volume: 416 bytes, and 4096 for its sectors
 ```
 

@@ -1,5 +1,5 @@
 // The bodies of fat::checker's walk: erase and set_entry, chain, scan (one directory's
-// slots), pass (the tree, the FAT, its copies and FSInfo) and run. Their declarations and
+// slots), run (the tree, the FAT, its copies and FSInfo) and run_all. Their declarations and
 // contracts are in `../check.hpp`, which includes this file at its end; included first,
 // it includes check.hpp, which then finishes this file's definitions.
 #pragma once
@@ -68,16 +68,17 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
     ++w.n;
     if (geo.is_eoc(next))
       co_return w;
-    if (fix && limit != 0 && w.n == limit) {
-      auto rest = co_await length(next);
-      if (!rest)
-        co_return std::unexpected(rest.error());
-      w.tail = *rest;
-      if (auto x = co_await v.fat_put(c, geo.eoc()); !x)
-        co_return std::unexpected(x.error());
-      ++fixed.chains_cut;
-      co_return w;
-    }
+    if constexpr (fix)
+      if (limit != 0 && w.n == limit) {
+        auto rest = co_await length(next);
+        if (!rest)
+          co_return std::unexpected(rest.error());
+        w.tail = *rest;
+        if (auto x = co_await v.fat_put(c, geo.eoc()); !x)
+          co_return std::unexpected(x.error());
+        ++fixed.chains_cut;
+        co_return w;
+      }
     prev = c;
     c = next;
   }
@@ -86,20 +87,16 @@ auto checker<V, Job>::chain(std::uint32_t first, std::uint32_t limit, bool sound
 template <class V, check_job Job>
 task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
   const layout& geo = v.l_;
-  file dir;
-  dir.root = d.root;
-  dir.first_cluster = d.first;
-  dir.attributes = attr::directory;
-  dir_cursor c = v.list(dir);
+  dir_cursor c = slots_of(d);
   std::uint8_t expect = 0, checksum = 0;
-  bool in_lfn = false, saw_dot = false, saw_dotdot = false, dots_wrong = false;
+  bool in_lfn = false;
+  dot_entries dots;
   // The slots of the long-name sequence being read (deleted when it proves an orphan).
   std::array<slot_pos, 20> run{};
   std::size_t run_n = 0;
   const auto orphan_run = [&]() -> std::span<const slot_pos> {
     ++r.orphan_lfns;
-    const std::size_t n = run_n;
-    run_n = 0;
+    const std::size_t n = std::exchange(run_n, 0);
     in_lfn = false;
     if (!fix)
       return {};
@@ -197,15 +194,9 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
       continue;
     const std::uint32_t cl = first_cluster(e.data());
     if (is_dot(e.data())) {
-      const bool dot = sn[1] == ' ', dotdot = !dot;
       if (d.root) // the root has none
         ++r.bad_dot_entries;
-      else if (dot && index == 0 && cl == d.first)
-        saw_dot = true;
-      else if (dotdot && index == 1 && cl == d.parent)
-        saw_dotdot = true;
-      else
-        dots_wrong = true;
+      dots.see(d, sn[1] == ' ', index, cl);
       continue;
     }
     const claim what = claim_of(d, e.data());
@@ -248,13 +239,23 @@ task<result<void>> checker<V, Job>::scan(const frame& d, pending& stack) {
         ++r.too_deep;
       continue;
     }
-    if (auto x = co_await settle({p, sn, what}, sound); !x)
-      co_return x;
+    ++r.files;
+    if constexpr (fix) {
+      if (auto x = co_await settle({p, sn, what}, sound); !x)
+        co_return x;
+    } else if (cl != 0) { // what settle() counts, without its repairs
+      auto n = co_await chain(cl, 0, sound);
+      if (!n)
+        co_return std::unexpected(n.error());
+      r.size_mismatches += !n->broken && n->n != clusters_for(what.size);
+    } else {
+      r.size_mismatches += what.size != 0;
+    }
   }
   if (in_lfn)
     if (auto x = co_await erase(orphan_run()); !x)
       co_return x;
-  if (!d.root && (!saw_dot || !saw_dotdot || dots_wrong))
+  if (!d.root && !dots.good())
     ++r.bad_dot_entries;
   co_return result<void>{};
 }
@@ -277,29 +278,24 @@ task<result<void>> checker<V, Job>::walk(const frame& root, bool surveying) {
 }
 
 template <class V, check_job Job>
-task<result<check_report>> checker<V, Job>::run() {
+task<result<check_report>> checker<V, Job>::run_all()
+  requires settles
+{
   for (;;) {
-    if (auto x = co_await pass(); !x)
-      co_return std::unexpected(x.error());
-    if constexpr (settles) {
-      if (extra.waiting_count != 0) { // the pass stopped after its survey
-        for (std::size_t i = 0; i < extra.waiting_count; ++i)
-          if (auto x = co_await give_way(extra.waiting[i]); !x)
-            co_return std::unexpected(x.error());
-        r.cross_links += static_cast<std::uint32_t>(extra.waiting_count);
-        extra.waiting_count = extra.yield_count = shared_count_ = 0;
-        shared_ = {};
-        continue; // the clusters those files had alone are lost ones now
-      }
-    }
-    if (fix)
-      v.repaired();
-    co_return r;
+    auto done = co_await run();
+    if (!done || extra.waiting_count == 0)
+      co_return done;
+    for (std::size_t i = 0; i < extra.waiting_count; ++i) // it stopped after its survey
+      if (auto x = co_await give_way(extra.waiting[i]); !x)
+        co_return std::unexpected(x.error());
+    r.cross_links += static_cast<std::uint32_t>(extra.waiting_count);
+    extra.waiting_count = extra.yield_count = shared_count_ = 0;
+    shared_ = {}; // the clusters those files had alone are lost ones now
   }
 }
 
 template <class V, check_job Job>
-task<result<void>> checker<V, Job>::pass() {
+task<result<check_report>> checker<V, Job>::run() {
   const layout& geo = v.l_;
   if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);
@@ -316,7 +312,7 @@ task<result<void>> checker<V, Job>::pass() {
       co_return std::unexpected(s.error());
   if constexpr (settles)
     if (extra.waiting_count != 0)
-      co_return result<void>{};
+      co_return r;
   frame root{.root = true, .sound = true};
   if (geo.type == fat_type::fat32) {
     root.first = geo.root_cluster;
@@ -404,8 +400,9 @@ task<result<void>> checker<V, Job>::pass() {
     v.fsinfo_dirty_ = true;
     if (auto s = co_await v.sync(); !s)
       co_return std::unexpected(s.error());
+    v.repaired();
   }
-  co_return result<void>{};
+  co_return r;
 }
 
 } // namespace vtr::fat

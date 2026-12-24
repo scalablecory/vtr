@@ -38,13 +38,19 @@
 - Two of 33 mutants survived at first. One test's directory ended before the file's bytes
   that the case was about, so the case passed for the wrong reason; the other compared a
   cost at a moment when nothing was dirty. Cause: I had not traced the input to the line.
+- The first footprint diff came after the gate, though the worker file asks for it at the
+  first build. It showed that programs that only check paid for the options of a repair:
+  `run()` split in two, a file's settling moved into a coroutine of its own, and a field in
+  what `chain()` returns. That rework (the loop in `run_all()`, the counting inline, the
+  field conditional) cost a second round of tests, mutations and gate. `checker` for a
+  check is now 200 to 400 bytes smaller than before the batch.
 - The new default cluster size broke tests which relied on one-sector clusters by leaving
   the option out. The harness now says it.
 
 ## 5. The work product
 
 - `checker` has three jobs in one template, and the options' state is a member that is
-  empty for the others. It is as small as it can be for a program that does not use it, but
+  empty for the others. A program that does not use them has none of their code, but
   `check_impl.hpp`, `check_claims.hpp` and `check_settle.hpp` have to be read together. A
   survey that gives a list of decisions, and a pass that carries them out, would read
   better. Not worth doing now.

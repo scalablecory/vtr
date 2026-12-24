@@ -50,6 +50,7 @@
 #include <cstring>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vtr/fat/fat.hpp>
 
 namespace vtr::fat {
@@ -180,10 +181,12 @@ struct checker {
   // A short entry's first cluster and size.
   task<result<void>> set_entry(slot_pos p, std::uint32_t first, std::uint32_t size);
 
+  struct nothing {};
   struct walked {
-    std::uint32_t n = 0;    // clusters marked
-    bool broken = false;    // it reached a free, bad, out-of-range or already reached cluster
-    std::uint32_t tail = 0; // clusters past `limit` that no other entry had, cut off
+    std::uint32_t n = 0; // clusters marked
+    bool broken = false; // it reached a free, bad, out-of-range or already reached cluster
+    // Repairing: clusters past `limit` that no other entry had, cut off.
+    [[no_unique_address]] std::conditional_t<fix, std::uint32_t, nothing> tail{};
   };
   // Marks the chain from `first` (counting what is wrong). Repairing, a broken chain is
   // ended at its last good cluster, and one longer than `limit` clusters (0: no limit) at
@@ -197,6 +200,14 @@ struct checker {
     bool sound = false; // repairing: the root, or its entry and every one above it proved theirs
     std::uint32_t depth = 0;
   };
+  // The slots of the directory `in`, from the first.
+  dir_cursor slots_of(const frame& in) const noexcept {
+    file dir;
+    dir.root = in.root;
+    dir.first_cluster = in.first;
+    dir.attributes = attr::directory;
+    return v.list(dir);
+  }
   // The directories still to be walked.
   struct pending {
     std::array<frame, max_check_depth> frames{};
@@ -260,8 +271,9 @@ struct checker {
   // Reports a change: the file's new size, and the clusters it had past the old one.
   void note(const found_file& at, std::uint32_t size, std::uint32_t tail,
             bool copied = false) noexcept;
-  // Marks the file's chain, and repairing makes its size and its chain agree.
-  task<result<void>> settle(found_file at, bool sound);
+  // Repairing: marks the file's chain, and makes its size and its chain agree.
+  task<result<void>> settle(found_file at, bool sound)
+    requires fix;
   // With options: copies or empties a file that proves a cluster another entry proves.
   task<result<void>> give_way(const found_file& at)
     requires settles;
@@ -290,11 +302,28 @@ struct checker {
       return yield_added = true;
     }
   };
-  struct nothing {};
   [[no_unique_address]] std::conditional_t<settles, settling, nothing> extra{};
 
   // The tree from `root`, depth first: survey_dir() or scan() for each directory.
   task<result<void>> walk(const frame& root, bool surveying);
+
+  std::uint64_t clusters_for(std::uint32_t size) const noexcept {
+    return (std::uint64_t{size} + v.l_.cluster_bytes - 1) / v.l_.cluster_bytes;
+  }
+
+  // The "." and ".." a directory was seen to have.
+  struct dot_entries {
+    bool self = false, parent = false, wrong = false;
+    void see(const frame& in, bool one_dot, std::uint64_t index, std::uint32_t cluster) noexcept {
+      if (one_dot && index == 0 && cluster == in.first)
+        self = true;
+      else if (!one_dot && index == 1 && cluster == in.parent)
+        parent = true;
+      else
+        wrong = true;
+    }
+    bool good() const noexcept { return self && parent && !wrong; }
+  };
 
   // One directory's raw slots: long-name sequences, the entries, "." and ".."; its
   // subdirectories go on `stack`.
@@ -302,9 +331,10 @@ struct checker {
 
   // The volume once: the survey and, unless it found files that give way, the tree, the FAT,
   // its copies and FSInfo.
-  task<result<void>> pass();
-  // Passes until no file gives way.
   task<result<check_report>> run();
+  // With options: until no file gives way.
+  task<result<check_report>> run_all()
+    requires settles;
 
   static std::uint64_t hash(std::span<const std::byte> s) noexcept {
     std::uint64_t h = 0xcbf29ce484222325ull; // FNV-1a
@@ -344,7 +374,7 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap, repai
                                   repair_report* out = nullptr) {
   checker<V, check_job::settle> c{vol, bitmap};
   c.extra.how = how;
-  auto r = co_await c.run();
+  auto r = co_await c.run_all();
   if (out != nullptr)
     *out = c.fixed;
   co_return r;
