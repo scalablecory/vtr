@@ -582,13 +582,26 @@ line), each part's absence still proven by a footprint gate.
             `http2_streaming_test`'s four trailer cases, eight mutations killed. Sent for
             every handler, as HTTP/1.1 sends them (decided without the owner, the lead's
             choice of sending always over an opt-in trait).
-            - [ ] hello_web (kvm-x86_64, against the merge base b24fee319) grows .text
-              +512 with no handler adding a trailer: the hot paths `take_posts` +53,
-              `fill_output` +32 and `take_head` +9, the cold out-of-line `end_with_more`
-              393 and `keep_trailers` 21. hello_minimal +0.
-            - [ ] A streaming response on HTTP/2 refuses `add_field` past
-              `inline_fields` (its `response_more` has no memory until a trailer is
-              added); seen while testing trailers, not changed.
+            - [x] The trailers' hot-path cost is gone: a response holding more than its
+              buffer (further buffers or trailers) is written by one cold `write_more`,
+              so `fill_output` tests one pointer for it, and `take_posts` hands the end to
+              `keep_trailers`, which tests the writer's memory. hello_web (kvm-x86_64,
+              against b24fee319, `footprint.py diff --symbols --base b24fee319 --match`):
+              `fill_output` 1124 -> 1016 (-108, below the pre-trailer base),
+              `take_posts` 916 -> 953 (+37, was +53), `take_head` +9 (unchanged), cold
+              `write_more` 603 and `keep_trailers` 34 for `end_with_more` 393 and
+              `keep_trailers` 21. hello_minimal +0.
+              - [ ] The trailer code in all still costs hello_web +575 bytes against
+                b24fee319 (+508 when it landed): the hot paths' share went from +94 to
+                -62, the cold part from +414 to +637 (`write_more` takes the further
+                buffers' handling `fill_output` had, about 140 bytes of it). Tried: one
+                `write_data` call site in `write_more` (626 -> 603), the `holds()` test
+                moved into `keep_trailers` (take_posts +53 -> +37, the total -3).
+            - [x] A streaming response on HTTP/2 takes `add_field` past `inline_fields`:
+              `response_stream` is built over the response's memory (resp_pool's
+              buffers, the stream's arena memory), as `http::response` is
+              (`http2_streaming_test` "a streamed response takes more added fields than
+              inline_fields", twelve fields and a trailer; its mutation killed).
           - [x] Buffered and awaited handlers get a body past the connection buffer
             gathered into the stream's arena, bounded by `limits.max_body` alone (11b's
             L4: `gather`; `http2_bodies_test`'s 60 KiB body through 16 KiB buffers to a

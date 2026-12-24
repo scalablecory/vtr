@@ -205,15 +205,14 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
       c_->set_pending(id, 0, false);
       continue;
     }
-    if (!c->fwd && c->resp.size() == 0 && c->more.holds()) [[unlikely]] // the next buffer
-      c->resp = c->more.take(http::response_more::part::body);
-    std::span<const std::byte> rest =
-        c->fwd ? c->fwd.bytes().subspan(c->fwd_sent) : std::span<const std::byte>(c->resp.bytes());
-    // END_STREAM goes with the last of the response's buffers, or with its trailers.
-    const bool last = !c->more.holds() || c->more.size(http::response_more::part::body) == 0;
-    const bool end = ends_after(*c) && last;
-    const data_written w = end && c->more.holds() ? end_with_more(*c, rest) // trailers?
-                                                  : c_->write_data(id, rest, end, out_.spare());
+    data_written w;
+    if (c->more.holds()) [[unlikely]] { // more buffers, or trailers, past `resp`
+      w = write_more(*c);
+    } else {
+      const std::span<const std::byte> rest = c->fwd ? c->fwd.bytes().subspan(c->fwd_sent)
+                                                     : std::span<const std::byte>(c->resp.bytes());
+      w = c_->write_data(id, rest, ends_after(*c), out_.spare());
+    }
     if (w.written == 0 && !w.ended) // no room until the flush
       break;
     out_.commit(static_cast<std::uint32_t>(w.written));
@@ -227,19 +226,28 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
   out_.commit(static_cast<std::uint32_t>(c_->write_control(out_.spare())));
 }
 
-// The last of a response that holds more than its buffer (fill_output writes the result as
-// write_data's): with no trailers, `rest` as DATA with END_STREAM; with trailers, `rest`
-// without it, and once the body is out the trailers in one HEADERS frame with END_STREAM
-// (RFC 9113 8.1), or nothing until out_ is flushed. A section over response_room, or one
-// write_headers refuses (a field HTTP/2 cannot carry), resets the stream instead
-// (INTERNAL_ERROR, counted in oversized_heads; ended, nothing written): its body is out, so
-// no status can answer it.
+// A response that holds more than its buffer (fill_output writes the result as write_data's;
+// a forwarded body holds no more: answer drops it). `resp` is refilled from the next
+// buffer once empty. Before its last buffer, `resp` as DATA; then, with no trailers, `rest`
+// as DATA with END_STREAM; with trailers, `rest` without it, and once the body is out the
+// trailers in one HEADERS frame with END_STREAM (RFC 9113 8.1), or nothing until out_ is
+// flushed. A section over response_room, or one write_headers refuses (a field HTTP/2
+// cannot carry), resets the stream instead (INTERNAL_ERROR, counted in oversized_heads;
+// ended, nothing written): its body is out, so no status can answer it.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-data_written server_connection<Stream, Timers, Handler, Storage>::end_with_more(
-    stream_ctx& c, std::span<const std::byte> rest) noexcept {
-  const header_list hl{{}, {}, c.more.fields(http::response_more::list::trailers)};
+data_written
+server_connection<Stream, Timers, Handler, Storage>::write_more(stream_ctx& c) noexcept {
+  if (c.resp.size() == 0) // the next buffer
+    c.resp = c.more.take(http::response_more::part::body);
+  const std::span<const std::byte> rest = c.resp.bytes();
+  // END_STREAM goes with the last of the response's buffers, or with its trailers.
+  const bool last = ends_after(c) && c.more.size(http::response_more::part::body) == 0;
+  const header_list hl{{},
+                       {},
+                       last ? c.more.fields(http::response_more::list::trailers)
+                            : std::span<const http::field>{}};
   if (hl.fields.empty() || !rest.empty())
-    return c_->write_data(c.id, rest, hl.fields.empty(), out_.spare());
+    return c_->write_data(c.id, rest, last && hl.fields.empty(), out_.spare());
   const std::size_t bound = c_->headers_bound(hl);
   if (bound <= response_room) {
     if (out_.tailroom() < bound)
