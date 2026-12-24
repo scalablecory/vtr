@@ -565,7 +565,8 @@ struct quic_secrets {
     // refusal in server_app is a guard, not the normal path.
     c.max_streams_bidi = streams_per_connection;
     // The pool's buffers take any datagram this size: a peer may then probe the path for
-    // larger ones (DPLPMTUD), as ngtcp2's client does.
+    // larger ones (DPLPMTUD), as ngtcp2's client does. The server's endpoint gets it from
+    // its driver too (endpoint::limit_receive); the client's fetch needs it here.
     c.max_udp_payload_size = datagram_buffer_bytes;
     return c;
   }
