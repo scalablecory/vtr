@@ -495,6 +495,7 @@ struct hub_ports : bed {
   void plug(int which, usb::testing::named_device& f) { hub.plug(numbers[which], &f); }
   void unplug(int which) { hub.unplug(numbers[which]); }
   bool enabled(int which) { return hub.port_[numbers[which]].enabled; }
+  auto& first_hub() { return hub; }
   lease buffer() { return pool.try_acquire(); }
 };
 

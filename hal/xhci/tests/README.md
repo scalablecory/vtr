@@ -64,7 +64,7 @@ a page still held once the driver is gone.
   stall, an error, silence or a lost answer, of the device or the hub, and at each turn by a
   device pulled out, a cancel or a refused frame; then the other port and the same one
   give their own devices, with one device at address 0 at a time. After a refused frame
-  behind a hub, one may stay there while a root port's is enumerated.
+  behind a hub, or a hub that breaks, one may stay there while a root port's is enumerated.
 - A slot that the memory or the controller refuses.
 - A root port whose reset another port's overtakes, or whose own second one does as its
   device gets its address; a USB 3 port, which is left alone.
@@ -105,5 +105,5 @@ a read, and a status that never comes, with the recovery after it.
 
 ## Mutations
 
-All 75 entries of `mutations.json` are killed, by `xhci_test` but for one that
-`xhci_caps_fuzz_replay` kills.
+Every entry of `mutations.json` is killed, by `xhci_test`, by `xhci_next_port_test` for
+address 0, and one by `xhci_caps_fuzz_replay`.

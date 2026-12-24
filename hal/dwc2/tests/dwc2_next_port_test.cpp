@@ -102,6 +102,7 @@ struct hub_ports {
   }
   void unplug(int which) { hub.unplug(numbers[which]); }
   bool enabled(int which) { return hub.port_[numbers[which]].enabled; }
+  auto& first_hub() { return hub; }
   lease buffer() { return pool.try_acquire(); }
 };
 

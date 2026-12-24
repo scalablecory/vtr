@@ -102,6 +102,7 @@ struct hub_ports : with_hub {
   void plug(int which, named_device& f) { dev.plug(hub, numbers[which], &f); }
   void unplug(int which) { hub.unplug(numbers[which]); }
   bool enabled(int which) { return hub.port_[numbers[which]].enabled; }
+  auto& first_hub() { return hub; }
 };
 
 // Port 2 of the hub and the root port beside it: `HubFirst` says which is enumerated first.
@@ -128,12 +129,17 @@ struct hub_and_root : with_hub {
   bool enabled(int which) {
     return which == on_hub ? hub.port_[2].enabled : dev.port_enabled(second_port);
   }
+  auto& first_hub()
+    requires HubFirst
+  {
+    return hub;
+  }
 };
 
 template <class Bed>
-std::string holds(bool frame_leaves_one = false) {
+std::string holds(bool leaves_one = false) {
   return usb::testing::next_port_contract<refused_frames::emptied_pool>(
-      [] { return std::make_unique<Bed>(); }, frame_leaves_one);
+      [] { return std::make_unique<Bed>(); }, leaves_one);
 }
 
 // A transfer whose end a test looks at: an enumeration's first read, or a hub's port reset.
@@ -274,16 +280,16 @@ TEST_CASE("xhci: a port reset again as its device gets its address is still left
 }
 
 TEST_CASE("xhci: a port six hubs deep, out of reach, is not another port's device") {
-  counted f;
+  counted bed;
   std::array<hub_model, 6> hubs{hub_model(2), hub_model(2), hub_model(2),
                                 hub_model(2), hub_model(2), hub_model(2)};
   std::array<usb::device, 6> found;
   std::array<std::unique_ptr<hub_dev>, 6> drivers;
-  named_device beside(1), last(2);
-  f.dev.attach(second_port, &beside);
-  f.dev.attach(first_port, hubs.data());
+  named_device beside(1);
+  bed.dev.attach(second_port, &beside);
+  bed.dev.attach(first_port, hubs.data());
   for (std::size_t i = 0; i + 1 < hubs.size(); ++i)
-    f.dev.plug(hubs[i], 1, &hubs[i + 1]);
+    bed.dev.plug(hubs[i], 1, &hubs[i + 1]);
   const auto climb = [](counted& at, auto& all, auto& devices, bool& out_ok) -> task<void> {
     lease scratch = at.buffer();
     auto up = co_await at.at_root(first_port, 1, scratch, devices[0], {});
@@ -297,14 +303,14 @@ TEST_CASE("xhci: a port six hubs deep, out of reach, is not another port's devic
     out_ok = up.has_value();
   };
   bool ok = false;
-  REQUIRE(f.run(climb(f, drivers, found, ok)));
+  REQUIRE(bed.run(climb(bed, drivers, found, ok)));
   REQUIRE(ok);
-  f.drv.root_port(second_port).set_port_reset(true);
-  f.spin();
-  REQUIRE(first_read(f)->status.has_value());
-  REQUIRE(request(f, found[5].ep0, usb::set_port_feature(1, usb::hub_feature::port_reset), {})
+  bed.drv.root_port(second_port).set_port_reset(true);
+  bed.spin();
+  REQUIRE(first_read(bed)->status.has_value());
+  REQUIRE(request(bed, found[5].ep0, usb::set_port_feature(1, usb::hub_feature::port_reset), {})
               .status.has_value());
-  CHECK_EQ(f.drv.stats().no_route, 1u);
-  CHECK(first_read(f)->refused());
+  CHECK_EQ(bed.drv.stats().no_route, 1u);
+  CHECK(first_read(bed)->refused());
   CHECK_EQ(beside.seen, 1u);
 }

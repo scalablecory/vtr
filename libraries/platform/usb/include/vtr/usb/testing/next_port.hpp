@@ -18,7 +18,7 @@
 //     `which` (0 or 1) and enumerates its device at `address`;
 //   plug(which, device), unplug(which), enabled(which): the port as the model has it;
 //   buffer(): a lease for `scratch`;
-//   hub (optional): the breaking<hub_model> that port 0 is on.
+//   first_hub() (optional): the breaking<hub_model> that port 0 is on.
 #pragma once
 
 #include <array>
@@ -55,16 +55,14 @@ public:
   breaks how = breaks::never;
   unsigned at = 0, seen = 0; // `seen`: the requests that it got
 
-  reply control(const setup_packet& s, std::span<const std::byte> out, bytes& in) override {
+  reply control(const setup_packet& setup, std::span<const std::byte> out, bytes& in) override {
     if (how == breaks::silent && seen > at)
       return reply::nak;
     const bool now = how != breaks::never && seen == at;
     ++seen;
     if (now && how != breaks::lost_answer)
-      return how == breaks::stall   ? reply::stall
-             : how == breaks::error ? reply::error
-                                    : reply::nak;
-    const reply answer = Function::control(s, out, in);
+      return how == breaks::stall ? reply::stall : how == breaks::error ? reply::error : reply::nak;
+    const reply answer = Function::control(setup, out, in);
     if (!now)
       return answer;
     this->after_status();
@@ -83,10 +81,10 @@ public:
   std::function<bool()> other_at_zero; // whether another device would answer at address 0
   unsigned collisions = 0;             // the requests at address 0 while one would
 
-  reply control(const setup_packet& s, std::span<const std::byte> out, bytes& in) override {
+  reply control(const setup_packet& setup, std::span<const std::byte> out, bytes& in) override {
     if (address == 0 && other_at_zero && other_at_zero())
       ++collisions;
-    return breaking<ecm_model>::control(s, out, in);
+    return breaking<ecm_model>::control(setup, out, in);
   }
 };
 
@@ -114,8 +112,8 @@ struct next_port_case {
     out_ok = false;
     lease scratch = self.bed->buffer();
     try {
-      const auto done = co_await self.bed->bring_up(which, self.next_address, scratch,
-                                                    self.found[which], stop);
+      const auto done =
+          co_await self.bed->bring_up(which, self.next_address, scratch, self.found[which], stop);
       out_ok = done.has_value();
     } catch (const vtr::out_of_space&) {
     }
@@ -211,7 +209,7 @@ std::string device_breaks(Make& make, bool other_first) {
 
 // The hub breaks at each of its requests, while the device answers or breaks as well.
 template <class Bed, class Make>
-std::string hub_breaks(Make& make, bool other_first, breaks device) {
+std::string hub_breaks(Make& make, bool other_first, breaks device, bool leaves_one) {
   for (const auto& [how, name] : ways) {
     bool reached = true;
     int at = 0;
@@ -219,14 +217,15 @@ std::string hub_breaks(Make& make, bool other_first, breaks device) {
       const auto bed = make();
       next_port_case<Bed> x(*bed);
       x.devices[0].how = device;
-      const unsigned before = bed->hub.seen;
-      bed->hub.at = before + static_cast<unsigned>(at);
-      bed->hub.how = how;
+      auto& hub = bed->first_hub();
+      hub.at = hub.seen + static_cast<unsigned>(at);
+      hub.how = how;
       (void)x.first(-1, {}, {});
-      reached = bed->hub.seen > bed->hub.at;
-      bed->hub.how = x.devices[0].how = breaks::never;
+      reached = hub.seen > hub.at;
+      hub.how = x.devices[0].how = breaks::never;
       x.reaches_both(other_first);
-      x.expect(x.collisions() == 0, one_at_zero);
+      if (!leaves_one)
+        x.expect(x.collisions() == 0, one_at_zero);
       if (!x.failed.empty())
         return told(x.failed + ", the hub's", name, at, other_first);
     }
@@ -238,7 +237,7 @@ std::string hub_breaks(Make& make, bool other_first, breaks device) {
 
 // Something ends the enumeration at each turn of the loop.
 template <class Bed, class Empty, class Make>
-std::string ends_at_a_turn(Make& make, bool other_first, bool frame_leaves_one) {
+std::string ends_at_a_turn(Make& make, bool other_first, bool leaves_one) {
   constexpr int most = 5000; // more turns than any enumeration takes
   for (const auto& [what, name] :
        {std::pair{ending::pulled_out, "the device pulled out"},
@@ -262,7 +261,7 @@ std::string ends_at_a_turn(Make& make, bool other_first, bool frame_leaves_one) 
       empty.reset();
       reached = bed->turns > at;
       x.reaches_both(other_first, what == ending::pulled_out && reached);
-      if (what != ending::no_frame || !frame_leaves_one)
+      if (what != ending::no_frame || !leaves_one)
         x.expect(x.collisions() == 0, one_at_zero);
       if (x.failed.empty() && at == most)
         x.failed = "no end";
@@ -277,23 +276,24 @@ std::string ends_at_a_turn(Make& make, bool other_first, bool frame_leaves_one) 
 
 } // namespace detail
 
-// `frame_leaves_one`: after a refused frame port 0's device may still be at address 0 while
-// port 1's is enumerated, for two ports that no single object knows (a hub's, then a root port).
+// `leaves_one`: after a refused frame, or a hub that breaks, port 0's device may still be at
+// address 0 while port 1's is enumerated, for two ports that no single object knows (a hub's,
+// then a root port). Each port has to give its own device all the same.
 template <class Empty, class Make>
-std::string next_port_contract(Make make, bool frame_leaves_one = false) {
+std::string next_port_contract(Make make, bool leaves_one = false) {
   using bed_type = typename std::invoke_result_t<Make&>::element_type;
   std::string failed;
   for (const bool other_first : {true, false}) {
     if (failed.empty())
       failed = detail::device_breaks<bed_type>(make, other_first);
-    if constexpr (requires(bed_type& bed) { bed.hub.how; }) {
+    if constexpr (requires(bed_type& bed) { bed.first_hub(); }) {
       if (failed.empty())
-        failed = detail::hub_breaks<bed_type>(make, other_first, breaks::never);
+        failed = detail::hub_breaks<bed_type>(make, other_first, breaks::never, leaves_one);
       if (failed.empty())
-        failed = detail::hub_breaks<bed_type>(make, other_first, breaks::stall);
+        failed = detail::hub_breaks<bed_type>(make, other_first, breaks::stall, leaves_one);
     }
     if (failed.empty())
-      failed = detail::ends_at_a_turn<bed_type, Empty>(make, other_first, frame_leaves_one);
+      failed = detail::ends_at_a_turn<bed_type, Empty>(make, other_first, leaves_one);
   }
   return failed;
 }
