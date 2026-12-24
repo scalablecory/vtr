@@ -13,6 +13,7 @@
 #include <vtr/sdhci/adma2.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 #include <vtr/usb/mass_storage.hpp>
+#include <vtr/usb/root_watch.hpp>
 #include <vtr/usb/shared_bus.hpp>
 
 // (Not an unnamed namespace: the instantiations would be local, and unused functions.)
@@ -58,6 +59,11 @@ template class vtr::usb::msc::disk<
 namespace driver_options {
 using usb_host = vtr::dwc2::host<register_bus, direct_domain>;
 using usb_buffers = vtr::fixed_buffer_pool<64, 2>;
+struct ports_sink {
+  void connected(vtr::usb::place, const vtr::usb::device&, std::span<const std::byte>) {}
+  vtr::task<void> disconnected(vtr::usb::place) { co_return; }
+  void failed(vtr::usb::place, vtr::io::error) {}
+};
 } // namespace driver_options
 
 template class vtr::usb::shared_bus<driver_options::usb_host>;
@@ -67,3 +73,5 @@ template vtr::task<vtr::io::result<void>>
 vtr::usb::enumerate_root(vtr::usb::shared_bus<driver_options::usb_host>&, driver_options::usb_host&,
                          vtr::exec::executor&, std::uint8_t, vtr::lease&, vtr::usb::device&,
                          vtr::io::cancel_token, vtr::time::duration);
+template class vtr::usb::root_watcher<driver_options::usb_host, vtr::exec::executor,
+                                      driver_options::ports_sink>;

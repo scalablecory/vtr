@@ -2,8 +2,7 @@
 // (vtr/usb/testing/next_port.hpp). The controller has one root port, whose reset resets every
 // device, so only a hub's ports can leave two devices at address 0: a high-speed hub with
 // full-speed devices, reached in splits by the port that was reset last, and with high-speed
-// ones, which nothing but their address tells apart. The model answers a request that a device
-// or hub does not answer at all with a STALL.
+// ones, which nothing but their address tells apart.
 #include "sim_dwc2.hpp"
 
 #include <array>
@@ -57,7 +56,7 @@ struct hub_ports {
   }
   ~hub_ports() {
     drv.shutdown();
-    CHECK(dev.violations.empty());
+    CHECK_EQ(dev.violations.empty() ? std::string() : dev.violations.front(), std::string());
     CHECK_EQ(dev.s.faults(), 0u);
     CHECK_EQ(dma.live, 0);
   }
@@ -80,7 +79,7 @@ struct hub_ports {
     } hook;
     hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
     start_detached(std::move(t), &hook);
-    for (turns = 0; !hook.done && turns < 80'000; ++turns) {
+    for (turns = 0; !hook.done && turns < 400'000; ++turns) { // 50 s
       if (turns == at)
         disturb();
       world.wait(world.now() + time::microseconds(125));

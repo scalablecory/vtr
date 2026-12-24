@@ -69,8 +69,7 @@ Claude's reading, the protocol both leads follow:
   `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `usb::root_watcher`.
+  `skyworks` and `ti`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
