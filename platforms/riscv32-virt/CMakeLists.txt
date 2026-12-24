@@ -30,7 +30,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
   vtr_mcu_image(NAME rv_guides_demo SOURCES demo/guides_demo.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../hal/riscv/examples/riscv_paint.cpp DEPS riscv32-virt)
   vtr_qemu_test(NAME rv_guides_qemu IMAGE rv_guides_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "robot: a room of 64 tiles"
+    ARGS --expect-status 35 EXPECT "robot: a room of 64 tiles" "robot: it is dry"
     "vtr exception 7: stack overflow \\(stack guard\\)" "vtr panic: cpu exception")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME rv_overflow_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)

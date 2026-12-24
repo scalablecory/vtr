@@ -635,6 +635,22 @@ parts of the same area, each closed as a batch.
         the board turns itself off, where the coroutines' memory comes from, and which
         page has the files for a Pi's SD card. The example which printed a page table is
         gone: `aarch64_drivers_test` has the same.
+  - [x] `x86_64`, `cortex_m` and `riscv`, in the short form: informed demos. `today:` Linux
+        with `SCHED_FIFO` and `isolcpus`; the maker's SDK or Embassy; the maker's SDK. The
+        guides advise these, since none of the three has run on a real machine. A fresh
+        agent wrote a metronome, a house with a door and a window, and the paint robot with
+        a list of its tiles. All three compiled as written and ran on QEMU. It could write
+        the coroutines of `riscv` only from the other two guides, so its example has one
+        now. The guides say now how long an interrupt is kept, where the whole path of the
+        image is, what a complete program looks like, and that nobody has measured the
+        strobe light on a PC.
+  - [x] `barrier` and `sifive`, in the short form: informed demos. `today:` a fence of C++
+        or the processor's own instruction; Linux's driver. A fresh agent wrote a driver
+        that receives packets, and a thermometer on chip select 1. Both compiled and ran as
+        written. The guide of `barrier` had no line for giving a buffer back after reading
+        it, and named only one of the two barriers that its test cannot miss; it has both
+        now. That of `sifive` says now what a full queue does, that `flash_interface` does
+        not depend on the device, and why a sleeping processor makes a transfer late.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

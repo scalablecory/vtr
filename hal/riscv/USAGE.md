@@ -1,34 +1,35 @@
-# riscv: a stack overflow is reported, not found days later
+# riscv: a small chip that sleeps, and reports a stack overflow
 
 A microcontroller has a few kilobytes of stack, and nothing at its end. A function that
 calls itself once too often writes over other variables, and the robot does something odd
 an hour later. With this component a 32-bit RISC-V chip stops at that moment and says
-"stack overflow".
+"stack overflow". And while your coroutines wait, it sleeps.
 
 **It runs in QEMU so far:** on the board called `virt`, and one program of ours on
 SiFive's `sifive_u`. The platform [`riscv32-virt`](../../platforms/riscv32-virt/README.md)
 brings it; you do not link it yourself. It is meant for the RISC-V cores of the RP2350,
 which have another interrupt controller and serial port, and does not run there yet. So
-**for a chip that you can buy, take its maker's SDK.**
+**for a chip that you can buy, take its maker's SDK.** The chip's memory protection can
+guard the stack there, too, if the SDK sets it up or you do.
 
 ## What you get
 
 - **A stack with a guard.** The processor itself refuses every access to the 512 bytes
-  below the stack (its "physical memory protection"), so the check costs no time. One
-  function with more than 512 bytes of its own variables can step over the guard.
+  below the stack (its "physical memory protection"), without an instruction in your
+  functions. A function with more than 512 bytes of its own variables can step over the
+  guard: the compiler's `-Wframe-larger-than=512` finds those.
 - **A report for other faults:** an access where there is no memory, a null pointer
   included, and an instruction that is none. A division by zero is no fault on RISC-V:
   it gives a number.
 - **Coroutines, and a processor that sleeps** (`WFI`) while they all wait:
   `riscv::idle_source` with `vtr::exec::run`.
-- **A clock and the serial port:** `riscv::timer_clock`, `riscv::print`. A board with
-  another kind of serial port gives a function of its own, `VTR_RISCV_CONSOLE(function)`.
+- **A clock and the serial port:** `riscv::timer_clock`, `riscv::print`.
 - **Interrupts of devices** through the usual controller, the PLIC, for coroutines to wait
-  for.
+  for. [`cortex_m`](../cortex_m/USAGE.md)'s program waits for one in the same way.
 
 Everything runs on one core, and no interrupt interrupts another. It allocates nothing
-itself; the memory for your coroutines comes from the platform. The program below, with
-all that it needs, is 24 KB of code.
+itself; the memory for your coroutines comes from the platform, out of the board's
+512 KiB. The program below, with all that it needs, is 37 KB of code.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -39,7 +40,10 @@ library.
 ```cpp
 // A robot that paints a floor: from each tile it goes on to the four beside it. That needs a
 // little of the stack for every tile, and a hall has too many.
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/event_loop.hpp>
 #include <vtr/riscv/riscv.hpp>
+#include <vtr/time/time.hpp>
 
 namespace {
 
@@ -60,8 +64,19 @@ int paint(int row, int column, int size) { // NOLINT(misc-no-recursion): the bug
 
 } // namespace
 
+vtr::task<void> dry(vtr::exec::executor& executor) {
+  co_await executor.sleep_for(vtr::time::seconds(1));
+  vtr::riscv::print("robot: it is dry\n");
+}
+
 void paint_floors() {
   vtr::riscv::print("robot: a room of %d tiles\n", paint(0, 0, 8));
+
+  vtr::riscv::timer_clock clock;
+  vtr::exec::executor executor{vtr::time::clock_ref(clock)};
+  vtr::riscv::idle_source idle; // stops the processor until the next interrupt
+  vtr::exec::run(executor, dry(executor), idle);
+
   for (auto& row : painted)
     for (bool& tile : row)
       tile = false;
@@ -76,33 +91,46 @@ A program starts in `int vtr::platform::app_main() noexcept`, which
 <!-- expected: ../../platforms/riscv32-virt/CMakeLists.txt#rv_guides_qemu -->
 ```text
 robot: a room of 64 tiles
+robot: it is dry
 vtr exception 7: stack overflow (stack guard)
 vtr panic: cpu exception
 ```
 
-This runs it: `tools/check.py test --show "robot|vtr" -p qemu-riscv32 rv_guides_qemu`. It
-needs a compiler for these chips, `riscv-none-elf-g++`, whose place `VTR_RISCV_NONE_ELF`
-gives.
+This runs it: `tools/check.py test --show "robot|vtr" -p qemu-riscv32 rv_guides_qemu`.
 
-**The report has the place, too,** as a number: `mepc 8000004e` in one run, and
-`llvm-addr2line-20 -Cfe rv_guides_demo.elf 0x8000004e` turned it into `paint`. The cure is
-a list of tiles still to do, in memory whose size you choose, in place of the calls.
+**The report has the place, too,** in its next line, as a number: `mepc 8000005c` in one
+run. In `build/qemu-riscv32/vtr/riscv32-virt`,
+`llvm-addr2line-20 -Cfe rv_guides_demo.elf 0x8000005c` turned it into `paint`.
+
+The cure is a list of the tiles still to do, in place of the calls. Mark a tile when it
+goes on the list, not when it comes off; then each is on it at most once, and 4096 places
+are enough for the hall.
 
 ### A program of your own
 
-1. Write `demo/mine.cpp` in `platforms/riscv32-virt`, with an `app_main`.
-2. Beside `rv_guides_demo` in that directory's `CMakeLists.txt`, add
-   `vtr_mcu_image(NAME mine SOURCES demo/mine.cpp DEPS riscv32-virt)`.
-3. `tools/check.py build -p qemu-riscv32 mine` makes `mine.elf`, in
-   `build/qemu-riscv32/vtr/riscv32-virt`.
-4. `tools/test-runner/qemu_run.py --arch riscv32 --timeout 60 --image mine.elf` runs it.
+It needs a compiler for these chips, `riscv-none-elf-g++`. The variable
+`VTR_RISCV_NONE_ELF`, for CMake, is the directory that has its `bin`; without it, xPack's
+version 15.2.0-1 in `~/.local/opt/xpack` is taken.
+
+1. Write `demo/mine.cpp` in `platforms/riscv32-virt`: the example above, and below it an
+   `app_main` as in
+   [`guides_demo.cpp`](../../platforms/riscv32-virt/demo/guides_demo.cpp), with its
+   `#include`. It returns 0 when all went well, and QEMU ends.
+2. In `platforms/riscv32-virt/CMakeLists.txt`, after the lines of `rv_guides_demo`, add
+   `vtr_mcu_image(NAME mine SOURCES demo/mine.cpp DEPS riscv32-virt)`. That brings
+   everything the example includes.
+3. `tools/check.py build -p qemu-riscv32 mine` builds it.
+4. `tools/test-runner/qemu_run.py --arch riscv32 --timeout 60 --image
+   build/qemu-riscv32/vtr/riscv32-virt/mine.elf` runs it.
 
 ### For another chip
 
 `riscv::setup(board)` takes the address and the rate of the machine timer, the address of
-the software interrupt, the serial port, and where the guard lies. A whole start, for two
-boards, is [`startup.cpp`](../../platforms/riscv32-virt/src/startup.cpp). The README lists
-[what the RP2350 has instead](README.md#rp2350-differences).
+the software interrupt, the serial port, and where the guard lies. For another kind of
+serial port, [`console_hook.hpp`](include/vtr/riscv/console_hook.hpp) says how you give a
+function of your own. A whole start, for two boards, is
+[`startup.cpp`](../../platforms/riscv32-virt/src/startup.cpp). The README lists [what the
+RP2350 has instead](README.md#rp2350-differences).
 
 ## Where it stands
 

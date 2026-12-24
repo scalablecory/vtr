@@ -2,8 +2,8 @@
 
 A network card reads packets from memory by itself. The driver writes a packet, writes
 "this one is yours", and rings the card's doorbell. An Arm or RISC-V processor may let
-those three arrive in another order, and then, once in a million packets, the card sends
-what was in that memory before. One line between them forbids it.
+those three arrive in another order, and then, now and again, the card sends what was in
+that memory before. One line between them forbids it.
 
 **You need this only if you write a driver** for a device that reads or writes memory by
 itself (DMA). The drivers of this repository have their barriers inside. Between two
@@ -13,17 +13,22 @@ caches the device does not see, the memory has to be mapped for it too, which is
 
 ## What you get
 
-Three functions in one header, without state, each one instruction or none:
+Three functions in one header, without state:
 
 | Between | and | call |
 |---|---|---|
-| what the device will read | the word or the doorbell that gives it to the device | `dma_wmb()` |
-| the word that says "done" | what the device wrote | `dma_rmb()` |
-| a write | a read that decides what to do next | `dma_mb()` |
+| writing what the device will read | writing the word or the doorbell that gives it away | `dma_wmb()` |
+| reading the word that says "done" | reading what the device wrote | `dma_rmb()` |
+| reading a buffer | writing the word that gives it back to the device | `dma_rmb()` |
+| writing "wake me for the next one" | looking once more whether there is one | `dma_mb()` |
 
-**A C++ fence is not the same.** `std::atomic_thread_fence` puts the processor's cores in
-order. On a 64-bit Arm chip a device is outside that circle, and the instruction is
-another one.
+Each is one instruction. On x86-64 the first two are none, because that processor keeps
+these orders by itself. The compiler could still change them, and all three forbid that
+too, so the packet's own bytes need no `volatile`.
+
+**A C++ fence is not the same.** On 64-bit Arm `std::atomic_thread_fence` orders memory
+only for the processor's cores, not for a device; that takes another instruction.
+`volatile` alone keeps the compiler in order, and not the processor.
 
 They work on 64-bit Arm, x86-64, RISC-V and 32-bit Arm, with GCC and Clang.
 
@@ -99,9 +104,13 @@ driver: on the wire for 12 us
 driver: on the wire for 7 us
 ```
 
+To receive, give the card empty buffers in the same way, and take them back as `collect`
+does. Before a buffer that you have read goes to the card again, call `dma_rmb()` once
+more. `collect` needs none there: its slot goes back to the driver, not to the card.
+
 This program would print the same without its barriers: the card is a function here, and
-nothing is out of order. That is the trouble with a forgotten barrier, and on a PC it is
-nearly always so. So there is a way to find some of them.
+nothing is out of order. That is the trouble with a forgotten barrier: a test on a PC
+passes without it. So there is a way to find some of them.
 
 ### A test that finds a forgotten barrier
 
@@ -150,16 +159,16 @@ doorbell: in order
 doorbell: a barrier is missing
 ```
 
-It finds a doorbell with no `dma_wmb()` or `dma_mb()` at all before it. It does not find a
-missing `dma_rmb()`, nor the first of two `dma_wmb()` before one doorbell: read those
-places twice.
+Call `ordered()` once for each doorbell: it says whether a `dma_wmb()` or a `dma_mb()` ran
+anywhere since the call before. So it does not find that one of two is missing, as in the
+first program's `send`, and never a missing `dma_rmb()`. Read those places twice.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 Nine drivers here use it, and a test reads the instructions that Clang makes of the
-barriers. No real board has run them yet, and QEMU cannot show a wrong one.
+barriers. No real board has run the barriers yet, and QEMU cannot show a wrong one.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

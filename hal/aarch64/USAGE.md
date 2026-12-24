@@ -117,7 +117,7 @@ x30, among the registers below it, is where the jump came from.
    starts, and `mine.elf`, which `llvm-addr2line-20` reads. Both are in
    `build/qemu-aarch64-kernel/vtr/aarch64-kernel`.
 4. `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt --timeout 60
-   --image mine.img` runs it.
+   --image build/qemu-aarch64-kernel/vtr/aarch64-kernel/mine.img` runs it.
 
 The same file is for every board in the table's first row, since it reads from the board's
 device tree what is there. For a Raspberry Pi 3 it is `kernel8.img` on the SD card; [the

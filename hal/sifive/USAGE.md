@@ -2,10 +2,11 @@
 
 A HiFive Unleashed keeps its firmware in a flash chip, which hangs on the SPI block of
 its FU540 processor. With this driver a program without an operating system talks to that
-chip, or to a sensor or a display on one of the board's other two such blocks.
+chip, or to a sensor or a display on one of the processor's three such blocks.
 
 **It has run on QEMU's `sifive_u` board and on a model of the block,** and on no real
-board. Under Linux you do not need it: the kernel has a driver.
+board. If the board has to work next week, take Linux, whose kernel has a driver, or
+SiFive's own code for programs without a system.
 
 This is one of the drivers behind [`spi`](../../libraries/platform/spi/USAGE.md), whose
 guide shows how a chip is described and spoken to. All of it works here unchanged; this
@@ -17,10 +18,13 @@ page has only what is SiFive's.
   chip selects, and the clock divided by 2 to 8192.
 - **Every transfer ends,** also when the block does not answer: then it is `timeout`,
   after twice the time that the bytes take and 2 ms more. The next transfer begins clean.
-- **A refusal when you attach a device** that the block cannot serve, not a failure later.
+- **A refusal when you attach a device** that the block cannot serve, not a failure later:
+  `flash.error()` says `unsupported`, for example. A clock that it cannot hit exactly is
+  no refusal; it takes the next slower one, and `clock_hz()` tells which.
 - **A model of the block,** `sifive::testing::spi_model`, for tests on a PC.
 
-It allocates nothing. It has one job at a time and a queue of eight.
+It allocates nothing. Several devices share it: one transfer runs, seven more can wait,
+and one too many ends at once with `no_buffer_space`.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -88,25 +92,33 @@ int main() {
 maker 9d, type 60, 32 MiB
 ```
 
+`write_read(1, 3)` sends one byte and reads three; they arrive in the same buffer, behind
+the one that was sent. The program ends with the task because `in_flight()` is 0 then. A
+task that also waits for the time, a reading each second, runs on
+`vtr::exec::run(executor, ..., idle, controller)`, as in the demo below.
+
 For what is in the flash chip, take
 [`spi-nor`](../../libraries/storage/spi-nor/README.md): it reads, erases and writes, over
 any `spi` controller.
 
 ### On a board
 
-[`spi_nor_demo.cpp`](../../platforms/riscv32-virt/demo/spi_nor_demo.cpp) is a whole program
-for `sifive_u`, and this boots it:
-`tools/check.py test -p qemu-riscv32 rv_spi_nor_sifive_u_qemu`. Three things differ from the
-program above:
+A whole program for `sifive_u` is
+[`spi_nor_demo.cpp`](../../platforms/riscv32-virt/demo/spi_nor_demo.cpp). This boots it:
+`tools/check.py test -p qemu-riscv32 rv_spi_nor_sifive_u_qemu`. Three things differ from
+the program above:
 
 - **The registers** are `vtr::regs::mmio_bus<>(0x10040000)`, the address of the first
   block.
-- **`flash_interface`** is true for the first two blocks of the FU540, which read a flash
-  chip by themselves after a reset, and false for the third. If you say false of a block
-  that has it, every transfer is `timeout`.
+- **`flash_interface`** is true for the first two blocks of the FU540, whatever hangs on
+  them, and false for the third. These two read a flash chip by themselves after a reset,
+  and the driver turns that off. If you say false of one of them, every transfer is
+  `timeout`.
 - **The program must not sleep during a transfer.** The block raises no interrupt here, so
-  a processor that sleeps wakes when the transfer's time has run out. The demo has an idle
-  source of ten lines, which sleeps only when `in_flight()` is 0.
+  a processor that sleeps wakes when the transfer's time has run out. The block has sent
+  up to 8 bytes by itself then: a short transfer is only late, by some 2 ms, and a longer
+  one is `timeout`. The demo has an idle source of ten lines, which sleeps only when
+  `in_flight()` is 0.
 
 ## Where it stands
 

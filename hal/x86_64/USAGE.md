@@ -2,8 +2,9 @@
 
 A strobe light flashes every 10 ms, and a flash that comes late is a flash you see. On
 Linux, other programs and the kernel's own work take turns with yours. With this component
-and a platform, your program is the only one on a PC or a virtual machine: nothing else is
-there to take the processor.
+and a platform, your program is the only one on a PC or in a virtual machine: there is no
+other program and no kernel to take the processor. What is left can still take it for a
+moment: the PC's firmware, or the host of a virtual machine.
 
 **You get it with a platform, and do not link it yourself:**
 
@@ -14,16 +15,17 @@ there to take the processor.
 
 **It has run in virtual machines only.** In QEMU all of it is tested, on KVM; in a real
 Hyper-V the processor, several cores and the serial port are. No PC has started from it
-yet. [The support pages](../../platforms/support/README.md) have the details. If the
-machine has to work next week, take Linux: with `SCHED_FIFO` and a processor kept free by
-`isolcpus` it is on time for most purposes.
+yet, and nobody has measured whether it is more punctual than Linux. [The support
+pages](../../platforms/support/README.md) have the details. If the machine has to work
+next week, take Linux: with `SCHED_FIFO` and a processor kept free by `isolcpus` it is on
+time for most purposes. [Zephyr](https://zephyrproject.org), a small real-time system,
+runs on some x86 boards.
 
 ## What you get
 
 - **Four mistakes are caught when they happen, and named on the serial port:** a null
   pointer, a write to the program's own code, a jump into data, and a stack that
-  overflows. The main stack has 256 KiB. Then the platform ends the program: it asks the
-  firmware to turn the machine off, which no test in QEMU shows.
+  overflows. The main stack has 256 KiB. Then the platform ends the program.
 - **The processor sleeps when there is nothing to do.** `x86_64::idle_source` stops it
   until the next interrupt or deadline, and `vtr::exec::run` runs your coroutines on it.
 - **A clock in nanoseconds, and the serial port:** `x86_64::tsc_clock`, `x86_64::print`.
@@ -103,21 +105,28 @@ This runs it:
 
 ### A program of your own
 
-1. Write `demo/mine.cpp` in `platforms/x86_64-uefi`, with an `app_main`. The machine turns
-   itself off when it returns; 0 means that all went well.
-2. Beside `guides_demo` in that directory's `CMakeLists.txt`, add
-   `vtr_uefi_image(NAME mine SOURCES demo/mine.cpp DEPS x86_64-uefi)`.
+1. Write `demo/mine.cpp` in `platforms/x86_64-uefi`: the example above, and below it an
+   `app_main` as in [`guides_demo.cpp`](../../platforms/x86_64-uefi/demo/guides_demo.cpp),
+   with its `#include`. It returns 0 when all went well; the serial port says it.
+2. In `platforms/x86_64-uefi/CMakeLists.txt`, after the lines of `guides_demo`, add
+   `vtr_uefi_image(NAME mine SOURCES demo/mine.cpp DEPS x86_64-uefi)`. That brings
+   everything the example includes.
 3. `tools/check.py build -p kvm-x86_64 mine` makes `mine.img`, a disk, and `mine.efi`, the
-   program alone. Both are in `build/kvm-x86_64/vtr/x86_64-uefi`.
-4. `tools/test-runner/qemu_run.py --arch x86_64 --timeout 60 --image mine.img` runs it.
+   program alone, both in `build/kvm-x86_64/vtr/x86_64-uefi`.
+4. `tools/test-runner/qemu_run.py --arch x86_64 --timeout 60 --image
+   build/kvm-x86_64/vtr/x86_64-uefi/mine.img` runs it, and ends when the program does.
+
+After `app_main` the platform asks the firmware to turn the machine off. In QEMU the
+program stops QEMU itself, so no test there shows that a machine goes off.
 
 A PC starts what it finds as `EFI\BOOT\BOOTX64.EFI` on a USB stick with a FAT file system,
 if Secure Boot is off: the program is not signed. That is untried here.
 
 ### Several cores
 
-`platform::start_cores(n, function)` starts them, and each runs `function` with an
-executor of its own; a coroutine stays on the core that started it. A whole program is
+`platform::start_cores(n, function)`, in `<vtr/platform/platform.hpp>`, makes it `n` cores
+with the first one, and each new one runs `function` with an executor of its own; a
+coroutine stays on the core that started it. A whole program is
 [`smp_demo.cpp`](../../platforms/uefi-common/demo/smp_demo.cpp).
 
 ## Where it stands

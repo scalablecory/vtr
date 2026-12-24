@@ -10,21 +10,25 @@ in QEMU. The platform [`mps2-an505`](../../platforms/mps2-an505/README.md) bring
 do not link it yourself. The clock and the serial port are written for that board's kind,
 Arm's CMSDK, and the chips in the shops have others. So **for a chip that you can buy,
 take its maker's SDK,** or [Embassy](https://embassy.dev), which does the same with Rust's
-`async` on real STM32, nRF and RP2350 chips. Use this one to try the idea without a board.
+`async` on real STM32, nRF and RP2350 chips. Use this one to try the idea in C++, without
+a board.
 
 ## What you get
 
 - **Interrupts as something to wait for.** The handler itself sets one bit; your code runs
-  afterwards, outside the handler, and may do what it likes.
+  afterwards, outside the handler. An interrupt that comes while nobody waits is kept for
+  the next `wait`; two of them count as one.
 - **A chip that sleeps** (`WFI`) until the next interrupt or deadline, by
   `cortex_m::idle_source`. An interrupt just before it falls asleep is not lost.
 - **A clock and the serial port:** `cortex_m::timer_clock`, `cortex_m::print`.
 - **A report for a stack that overflows, a division by zero and an instruction that is
   none.** The main stack has 16 KiB, and the processor checks its end.
-- **No null pointers caught:** address 0 is memory on this chip. A read there gives a
-  number, and a write changes the program.
+
+**What you do not get:** a report for a null pointer. Address 0 is memory on this chip: a
+read there gives a number, and a write changes the program.
 
 Everything runs on one core, with the interrupts at one priority: none interrupts another.
+A coroutine runs until it waits, so a long calculation in one holds up all the others.
 It allocates nothing itself; the memory for your coroutines comes from the platform. The
 program below, with all that it needs, is 30 KB of code.
 
@@ -94,24 +98,36 @@ door: opened 3
 door: 3 interrupts of the clock, 3 of the switch
 ```
 
-Six interrupts in three seconds, and in between the chip slept. This runs it:
-`tools/check.py test --show door -p qemu-cortex-m cm_guides_qemu`. It needs a compiler for
-these chips, `arm-none-eabi-g++`, whose place `VTR_ARM_NONE_EABI` gives.
+Six interrupts in three seconds: the clock's come when a coroutine wants to go on, not at
+a fixed rate. This runs it:
+`tools/check.py test --show door -p qemu-cortex-m cm_guides_qemu`.
 
-`interrupts` has to live as long as an interrupt can come. Before it goes, in a program
-that goes on without it, call `cm::set_interrupt_sink(nullptr)`.
+There are eight lines, 0 to 7, ready to use. Each may have one coroutine that waits for
+it; a second one on the same line stops the program.
+
+`interrupts` has to live as long as an interrupt can come. Here the program ends with it.
+In a program that goes on, call `cm::set_interrupt_sink(nullptr)` before it goes.
 
 ### A program of your own
 
-1. Write `demo/mine.cpp` in `platforms/mps2-an505`, with an `app_main`.
-2. Beside `cm_guides_demo` in that directory's `CMakeLists.txt`, add
-   `vtr_mcu_image(NAME mine SOURCES demo/mine.cpp DEPS mps2-an505)`.
-3. `tools/check.py build -p qemu-cortex-m mine` makes `mine.elf`, in
-   `build/qemu-cortex-m/vtr/mps2-an505`.
-4. `tools/test-runner/qemu_run.py --arch cortex-m --timeout 60 --image mine.elf` runs it.
+It needs a compiler for these chips, `arm-none-eabi-g++`. The variable
+`VTR_ARM_NONE_EABI`, for CMake, is the directory that has its `bin`; without it
+`/opt/devkitpro/devkitARM` is taken.
 
-The interrupt lines are 0 to 7. On this board each is a real input of the interrupt
-controller, 80 to 87, to which QEMU connects nothing; `self_interrupt` raises one.
+1. Write `demo/mine.cpp` in `platforms/mps2-an505`: the example above, and below it an
+   `app_main` as in [`guides_demo.cpp`](../../platforms/mps2-an505/demo/guides_demo.cpp),
+   with its `#include`. It returns 0 when all went well, and QEMU ends.
+2. In `platforms/mps2-an505/CMakeLists.txt`, after the lines of `cm_guides_demo`, add
+   `vtr_mcu_image(NAME mine SOURCES demo/mine.cpp DEPS mps2-an505)`. That brings
+   everything the example includes.
+3. `tools/check.py build -p qemu-cortex-m mine` builds it.
+4. `tools/test-runner/qemu_run.py --arch cortex-m --timeout 60 --image
+   build/qemu-cortex-m/vtr/mps2-an505/mine.elf` runs it.
+
+**There is no real switch in this program.** The lines are inputs of the board's interrupt
+controller, 80 to 87, to which QEMU connects nothing, and `self_interrupt` raises one.
+With a real switch, its pin has to be set up to raise the interrupt, and your code has to
+tell the pin that it was seen; there is no driver for the board's pins here.
 
 ### For another chip
 
