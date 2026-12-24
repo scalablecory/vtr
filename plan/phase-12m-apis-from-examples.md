@@ -1541,6 +1541,8 @@ Each batch of 12l appends its components' items under its own heading below.
         block's size, and who freed it. In `gheap`, so for every program on it.
       - "The C library's other calls about its heap (tuning, statistics)" breaks 4: wanted
         this heap's numbers from `mallinfo2`.
+      - [ ] `malloc_shim_bench` has one thread only. With eight, a loop that is not in the
+        tree gave 14.7 ns a pair against glibc's 12.3: put it in the benchmark, then see why.
       - Holds 1: the program changes in nothing, and one variable starts it.
       - Holds 3: preloaded or linked, it is the same heap.
       - Holds 5: no example reaches inside the library or works around a defect.

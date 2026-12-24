@@ -1656,7 +1656,11 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G65.** `usage.py sync` names every block without a marker, not only the first. (From
+  the usage-linux self-review, 2026-12-24.)
 - [ ] **G5.** `rewrap.py` fixes:
+  - [ ] `--check` takes several files, and a mode refills every paragraph that it finds (the
+    usage-linux self-review, 2026-12-24);
   - [ ] it keeps the one-line fields `check_release.py` reads (`Untrusted input:`,
     `Footprint gate:`) on their own lines (the Windows PC's NetVSC, VMBus, heap and shim
     self-reviews, 2026-12-22);
@@ -1839,7 +1843,7 @@ Done:
 - [ ] **H7.** `lock.py run -- tools/bench/collect.py` waits on itself (collect.py takes
   the lock its parent holds) until the wait runs out: a tool that takes the lock inside
   `lock.py run` is told so at once, or is admitted as its holder's child. (From the QPACK
-  batch, 2026-12-22.)
+  batch, 2026-12-22; met again by usage-linux, 2026-12-24.)
 - [ ] **H8.** Lock and collect limits labelled as maximum admission load, with admission,
   sampled range and release load apart; median-of-process-medians apart from collect's
   fastest median; idle exit work out of counters; bounded parameter selections and
@@ -1876,7 +1880,9 @@ Done:
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From
-  the usage-windows self-review, 2026-12-24.)
+  the usage-windows self-review, 2026-12-24.) An entry has an environment of its own
+  (`LD_PRELOAD`, `GLIBC_TUNABLES`), and any number in a line can be taken, not only
+  `ns/op`. (From the usage-linux self-review, 2026-12-24.)
 - [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
   splits the program's arguments, the benchmark prints its usage, and the tool says only
   "the benchmark did not finish under uProf". It should quote the argument, or refuse the
