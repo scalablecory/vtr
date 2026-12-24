@@ -1,12 +1,12 @@
 -- a bit changed in the first copy
-     first      blocks  type     name
-        64         960  Linux    data
+type          first      blocks  name
+Linux            64         960  data
 the first copy of the table is damaged
 -- and one in the second
 the table is damaged, and there is no good copy in the last block
 -- copied to a larger disk
-     first      blocks  type     name
-        64         960  Linux    data
+type          first      blocks  name
+Linux            64         960  data
 -- and then the first copy damaged
 the table is damaged, and there is no good copy in the last block
 -- copied to a smaller disk

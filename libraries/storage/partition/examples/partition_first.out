@@ -1,10 +1,10 @@
-     first      blocks  type     name
-      2048        2048  EFI      start
-      4096       10240  Linux    system
-     14336        2015  Windows  photos
+type          first      blocks  name
+EFI            2048        2048  start
+Linux          4096       10240  system
+Windows       14336        2015  photos
 
-     first      blocks  type     name
-      2048        2048  EFI      start
-      4096       10240  Linux    system
-     14336        2015  Windows  photos
+type          first      blocks  name
+EFI            2048        2048  start
+Linux          4096       10240  system
+Windows       14336        2015  photos
 the first copy of the table is damaged

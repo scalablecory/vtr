@@ -68,10 +68,13 @@ vtr::task<void> show(Disk& disk) {
     std::puts("no table is found: do not take that for an empty disk");
     co_return;
   }
-  std::puts("     first      blocks  type     name");
-  for (const partition::partition_info& part : table->partitions())
-    std::printf("%10llu  %10llu  %-7s  %s\n", static_cast<unsigned long long>(part.first),
-                static_cast<unsigned long long>(part.count), type_of(part), name_of(part).c_str());
+  std::puts("type          first      blocks  name");
+  for (const partition::partition_info& part : table->partitions()) {
+    const std::string name = name_of(part);
+    std::printf("%-7s  %10llu  %10llu  %s\n", type_of(part),
+                static_cast<unsigned long long>(part.first),
+                static_cast<unsigned long long>(part.count), name.empty() ? "-" : name.c_str());
+  }
   if (table->dropped != 0)
     std::printf("and %zu more\n", table->dropped);
   if (table->k == partition::kind::gpt && !(table->primary_ok && table->backup_ok))
