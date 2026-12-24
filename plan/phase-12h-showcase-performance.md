@@ -957,6 +957,33 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     line. Measure first: receive on virtio with a cache-cold pool. On x86 the device
     writes into the cache, so the miss may not exist; move the node out of the buffer or
     add a batch call only if the number shows it.
+- From phase 12l, dhcp6's guide (2026-12-24):
+  - [ ] Clang's optimized build gives `dhcp6::client::run` a frame of 30,648 bytes
+    (linux-clang; 30,608 in `hello_web_twin`; `tools/frames/frames.py list`), where GCC's
+    debug build has at most 7,064 bytes of frames at once (`dhcp6_cost`).
+    `dhcp::client::run` has the same shape at 4,920 bytes. The images were not measured.
+    - Measured with `tools/check.py build -p linux-clang dhcp6_cost`, then
+      `tools/frames/frames.py list build/linux-clang/vtr/dhcp6/dhcp6_cost
+      'dhcp6::client' --nested` (the tree of frames inside frames). In `run`: `do_bound`
+      14,240, `do_acquire` 9,736, `do_information` 3,408, `do_confirm` 2,992. Below them
+      is one `transact` (2,832, of which `receive` 1,280) for each call site: nine in
+      `run`'s frame, four of them in `do_bound`, whose two calls of `refresh` have 7,032
+      each.
+    - Cause, read from the code and not proved by a changed build: `vtr::task` is marked
+      `coro_await_elidable` (`VTR_CORO_AWAIT_ELIDABLE`, `vtr/coro/task.hpp`), and `run`
+      (`detail/dhcp6_impl.hpp`) awaits each `do_*` call at once. Clang then places the
+      callee's frame in the caller's and never asks the promise's `operator new`, so the
+      `state_frames` argument (decision 0040's block, `single_instance_over`) has no
+      effect. The four are in different branches, yet their frames do not overlap. GCC has
+      no such attribute and uses the block.
+    - Two ways that keep a call out of the caller's frame are in the tree: a task made in
+      a variable and then awaited (`examples/dhcp6_cost.cpp` does so to count frames), and
+      a task type without the mark (`web::handler_task`, for the same reason). With the
+      four sharing the block, `do_bound`'s 14,240 is the largest that is left; one call of
+      `refresh` in place of two would halve that.
+    - To check in the same work: `http`'s `request_frames`, `mdns`'s `handle_frames` and
+      `ntp`'s client pass the same block to a call awaited at once, so it is probably
+      unused under Clang there too, though a single call site costs no more bytes.
 
 ## Code size
 

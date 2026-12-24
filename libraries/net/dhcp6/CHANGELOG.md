@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a usage guide, `USAGE.md`, and its examples: a first address, the name servers
+  alone, why there is no address, what can go wrong with one, a program's test on a
+  simulated network, and the memory that the client takes. The README has the common shape.
+
+- Hazards that were there before, and that the README now names:
+  "A bound address is not yet a usable one",
+  "The router-flags hook outlives the client",
+  "Silence keeps an address in the wrong network",
+  "Another address in a renewal is bound unchecked",
+  "Clang's frame is 30 KB" and
+  "Whoever answers is believed".
+
 - Fixed: the client configured `::1` or an IPv4-mapped address if a server gave it one.
   `parse` passes over such an address, and over the unspecified, multicast and link-local
   ones the client refused already, for the next in the IA; an Advertise with no other

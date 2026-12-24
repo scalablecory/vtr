@@ -1,0 +1,6 @@
+    6 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
+ 1746 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
+ 3639 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
+ 5532 s: 10.0.0.50/24 for 3600 s, router 10.0.0.1, name server 10.0.0.1
+ 7200 s: no address
+addresses given back: 1
