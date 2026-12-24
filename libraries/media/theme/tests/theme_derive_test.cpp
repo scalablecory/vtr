@@ -80,8 +80,8 @@ TEST_CASE("the partner lies where the harmony says, unless that is the red of da
   CHECK(std::fabs(off(theme::harmony::complement) - 180) < 4);
   CHECK_EQ(theme::degrees_of(theme::harmony::triad), 120.0);
   // A third of the way round from this blue is a red: it is kept 32 degrees from danger's.
-  const hex third = color(theme::derive(theme::from(seed).partner(theme::harmony::triad), light),
-                          partner);
+  const hex third =
+      color(theme::derive(theme::from(seed).partner(theme::harmony::triad), light), partner);
   const double red = std::fabs(theme::tone_of(third)[2] - 26);
   CHECK(std::fmin(red, 360 - red) > 29);
 }
@@ -115,7 +115,8 @@ TEST_CASE("the accent moves only when the brand would not stand out or carries n
     CHECK(theme::difference(moved, derived(0x20103a, behind, dark)) >= 0.19);
 }
 
-TEST_CASE("hover and active go on from the fill, darker in a light theme and lighter in a dark one") {
+TEST_CASE(
+    "hover and active go on from the fill, darker in a light theme and lighter in a dark one") {
   const auto day = theme::derive(theme::from(0x2a6f97), light);
   CHECK(lightness(color(day, accent_hover)) < lightness(color(day, accent)) - 0.03);
   CHECK(lightness(color(day, accent_active)) < lightness(color(day, accent_hover)) - 0.03);
@@ -160,16 +161,16 @@ TEST_CASE("an overridden role has the color given and the rules that read it fol
 }
 
 TEST_CASE("an override of a role that nothing reads changes that role alone") {
-  CHECK_EQ(differing(theme::derive(look, dark), theme::derive(look.with(text_soft, 0xc0c0c0), dark)),
-           1);
+  CHECK_EQ(
+      differing(theme::derive(look, dark), theme::derive(look.with(text_soft, 0xc0c0c0), dark)), 1);
 }
 
 TEST_CASE("an override for one mode leaves the other, and wins over one for both") {
   const auto one = look.with(dark, text_soft, 0xc0c0c0);
   CHECK_EQ(color(theme::derive(one, dark), text_soft).code, 0xc0c0c0u);
   CHECK_EQ(differing(theme::derive(one, light), theme::derive(look, light)), 0);
-  for (const auto& both : {one.with(text_soft, 0x505050), look.with(text_soft, 0x505050)
-                                                              .with(dark, text_soft, 0xc0c0c0)}) {
+  for (const auto& both : {one.with(text_soft, 0x505050),
+                           look.with(text_soft, 0x505050).with(dark, text_soft, 0xc0c0c0)}) {
     CHECK_EQ(color(theme::derive(both, dark), text_soft).code, 0xc0c0c0u);
     CHECK_EQ(color(theme::derive(both, light), text_soft).code, 0x505050u);
   }
@@ -216,16 +217,16 @@ TEST_CASE("a set of categories is readable on its ground as one, with one lightn
 }
 
 TEST_CASE("each builder of a rule makes the color it says") {
-  const auto colors = theme::derive(
-      theme::from(0x1e88e5)
-          .add(theme::role{"same"}, theme::fixed(0x112233))
-          .add(theme::role{"two"}, theme::fixed(0x112233, 0x445566))
-          .add(theme::role{"copy"}, theme::like(warning))
-          .add(theme::role{"ink"}, theme::ink_on(warning))
-          .add(theme::role{"pressed"}, theme::step(info, on_info, 0.05))
-          .add(theme::role{"plain"}, theme::like(warning).readable_on(surface))
-          .add(theme::role{"apart"}, theme::like(warning).apart_from(warning, 0.1)),
-      dark);
+  const auto colors =
+      theme::derive(theme::from(0x1e88e5)
+                        .add(theme::role{"same"}, theme::fixed(0x112233))
+                        .add(theme::role{"two"}, theme::fixed(0x112233, 0x445566))
+                        .add(theme::role{"copy"}, theme::like(warning))
+                        .add(theme::role{"ink"}, theme::ink_on(warning))
+                        .add(theme::role{"pressed"}, theme::step(info, on_info, 0.05))
+                        .add(theme::role{"plain"}, theme::like(warning).readable_on(surface))
+                        .add(theme::role{"apart"}, theme::like(warning).apart_from(warning, 0.1)),
+                    dark);
   CHECK_EQ(color(colors, theme::role{"same"}).code, 0x112233u);
   CHECK_EQ(color(colors, theme::role{"two"}).code, 0x445566u);
   CHECK_EQ(color(colors, theme::role{"copy"}).code, color(colors, warning).code);
@@ -233,7 +234,8 @@ TEST_CASE("each builder of a rule makes the color it says") {
   CHECK(color(colors, theme::role{"pressed"}) != color(colors, info));
   CHECK_EQ(color(colors, theme::role{"plain"}).code,
            theme::readable(color(colors, warning), color(colors, surface)).code);
-  CHECK(theme::least_difference(color(colors, theme::role{"apart"}), color(colors, warning)) >= 0.1);
+  CHECK(theme::least_difference(color(colors, theme::role{"apart"}), color(colors, warning)) >=
+        0.1);
 }
 
 TEST_CASE("the compiler and the running program derive the same colors") {
@@ -256,8 +258,8 @@ TEST_CASE("the colors of one brand are the ones this version of the library give
     theme::role who;
     std::uint32_t in_light, in_dark;
   } want[] = {
-      {ground, 0xf6f5fa, 0x0e0d14},  {text_soft, 0x4b4955, 0xbab9c0}, {partner, 0xc79200, 0xc79200},
-      {danger, 0xae0718, 0xd7272c},  {lane[0], 0x816dc3, 0xae9af5},   {lane[5], 0x9c7800, 0xc1ab3c},
+      {ground, 0xf6f5fa, 0x0e0d14}, {text_soft, 0x4b4955, 0xbab9c0}, {partner, 0xc79200, 0xc79200},
+      {danger, 0xae0718, 0xd7272c}, {lane[0], 0x816dc3, 0xae9af5},   {lane[5], 0x9c7800, 0xc1ab3c},
   };
   for (const auto& each : want) {
     CHECK_EQ(color(day, each.who).css().view(), hex(each.in_light).css().view());
@@ -299,9 +301,8 @@ TEST_CASE("more colors than a palette holds are dropped and the ones before them
   CHECK_EQ(colors.count, theme::palette::most);
   CHECK(colors.find(theme::role{"a", 49}).has_value());
   CHECK(!colors.find(theme::role{"d", 49}).has_value());
-  CHECK_EQ(theme::derive(theme::from(0x6d28d9)
-                             .add(theme::role_set{"all", 1000}, theme::categories()),
-                         light)
+  CHECK_EQ(theme::derive(
+               theme::from(0x6d28d9).add(theme::role_set{"all", 1000}, theme::categories()), light)
                .count,
            theme::palette::most);
 }
@@ -357,7 +358,8 @@ TEST_CASE("sets of two to eight are readable and distinct whatever the brand col
         const auto recipe =
             theme::from(seed_of(i * 7))
                 .add(track, theme::mix(surface, text, 0.08))
-                .add(level, theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
+                .add(level,
+                     theme::categories().clear_of(danger).readable_on(track, theme::for_marks))
                 .add(spread, theme::distinct().readable_on(surface, theme::for_marks));
         with_findings += !theme::check(recipe, theme::derive(recipe, shown)).ok();
       }

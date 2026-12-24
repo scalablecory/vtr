@@ -13,7 +13,6 @@ constexpr auto look = theme::from(0x6d28d9)
                           .partner(0xffb300)                    // the second color of the logo
                           .with(danger, 0xb00020)               // the red of our warning labels
                           .with(theme::dark, ground, 0x000000); // black, for an OLED screen
-constexpr theme::checked<look, theme::light> day;
 constexpr theme::checked<look, theme::dark> night;
 // guide: end
 

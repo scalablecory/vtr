@@ -15,8 +15,8 @@ void box(int x, int y, int width, int height, int round, theme::hex fill, theme:
               x, y, width, height, round, fill.css().c_str(), edge.css().c_str());
 }
 void say(int x, int y, const char* words, theme::hex color, const char* style = "") {
-  std::printf("<text x=\"%d\" y=\"%d\" fill=\"%s\"%s>%s</text>\n", x, y, color.css().c_str(),
-              style, words);
+  std::printf("<text x=\"%d\" y=\"%d\" fill=\"%s\"%s>%s</text>\n", x, y, color.css().c_str(), style,
+              words);
 }
 
 // One theme, with its left edge at x.

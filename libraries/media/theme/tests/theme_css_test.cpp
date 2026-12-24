@@ -55,29 +55,29 @@ TEST_CASE("a set brings all its members, and a member itself") {
   CHECK_EQ(times(all, "--lane-"), std::size_t{24});
   CHECK_EQ(times(all, "--lane-11:"), std::size_t{2});
   const theme::role one[] = {lane[1]};
-  const auto text = in_room(200, [&](std::span<char> out) {
-    return theme::write_css_properties(out, day.colors, one);
-  });
-  CHECK_EQ(text, "--lane-1:" + std::string(day[lane[1]].css().c_str()) + ";");
+  const auto written = in_room(
+      200, [&](std::span<char> out) { return theme::write_css_properties(out, day.colors, one); });
+  CHECK_EQ(written, "--lane-1:" + std::string(day[lane[1]].css().c_str()) + ";");
 }
 
 TEST_CASE("the running program writes the sheet that the compiler wrote") {
   const std::string_view known = theme::css_sheet<day, night>;
-  const auto text = in_room(known.size(), [](std::span<char> out) {
+  const auto written = in_room(known.size(), [](std::span<char> out) {
     return theme::write_css(out, day.colors, night.colors);
   });
-  CHECK(text == known);
+  CHECK(written == known);
 }
 
 TEST_CASE("a buffer that is too small holds the beginning, and the length is of the whole") {
   const std::string_view known = theme::css_sheet<day, night>;
-  for (const std::size_t size : {std::size_t{0}, std::size_t{1}, std::size_t{40}, known.size() - 1}) {
+  for (const std::size_t size :
+       {std::size_t{0}, std::size_t{1}, std::size_t{40}, known.size() - 1}) {
     std::size_t length = 0;
-    const auto text = in_room(size, [&](std::span<char> out) {
+    const auto written = in_room(size, [&](std::span<char> out) {
       return length = theme::write_css(out, day.colors, night.colors);
     });
     CHECK_EQ(length, known.size());
-    CHECK(text == known.substr(0, size));
+    CHECK(written == known.substr(0, size));
   }
 }
 

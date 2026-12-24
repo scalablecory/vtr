@@ -1,0 +1,48 @@
+# theme tests
+
+The evidence behind the Verification summary in `../README.md`. Mutations are in
+`mutations.json`.
+
+## theme_pieces_test
+
+- Colors: the 24 bits in a pixel, in CSS and in Oklch; numbers above 0xffffff and numbers
+  that are not finite; greys without a hue; chroma cut to what sRGB has.
+- Harmonies: each turn measured in Oklch; mixes; ramps with even steps and one hue; the
+  two exceptions, yellow towards amber and pastels gaining chroma.
+- Readable shades: the contrast on every ground, that a shade a little nearer would not
+  have it, the direction on a middling grey, and the fallback when no shade has it.
+- Sets: one lightness; the least distance of 2 to 4 for every vision and of 8 for normal
+  vision; that `distinct` keeps eight apart for everyone and `categories` does not.
+- Terminal colors: each of the 240 finds itself.
+
+## theme_derive_test
+
+- The seeds unchanged; where each harmony puts the partner; a grey brand; the accent's
+  three reasons to move; hover and active in both modes; the red of danger beside a red
+  brand.
+- Overrides: what follows and what stays, one mode over both, any order.
+- Additions: each rule builder, sets of sets, categories on a ground.
+- The colors of `#6d28d9`, all 42 in both modes, and the fingerprints of three recipes.
+  These change when derivation does: then the CHANGELOG says so.
+- 1600 themes over the cube of brand colors, each harmony, and sets of two to eight,
+  without a finding.
+
+## theme_check_test
+
+- Each kind of finding from a recipe that breaks one thing, and its line of text;
+  exemptions by role, set and member; what a rule promised, checked of an override.
+- Each remark, and when it is left out.
+- `repair`: past a nearer shade that breaks another pair, and refused when every shade
+  does.
+
+## theme_css_test
+
+- The text for two roles; every role once for each mode; sets and members; buffers of 0
+  bytes to one too few, each a heap block of exactly that size; the compiler's text and
+  the program's.
+
+## theme_refused_0 to theme_refused_6
+
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 6. 0 compiles; the others are an
+unreadable override, an override against a rule of the program's own, a role the theme
+lacks, a member past the end of a set, seeds that changed, and a color of seven digits.

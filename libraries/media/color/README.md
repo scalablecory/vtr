@@ -65,8 +65,8 @@ colors of one strength, and what gamut mapping does), `examples/color_text.cpp`
 `examples/color_panel.cpp` (a custom RGB space, a table of pixels at compile time),
 `examples/color_lab.cpp` (chromatic adaptation).
 
-Untrusted input: color text (`parse_hex`), fuzzed by `color_hex_fuzz`; `load` and `decode` accept every bit pattern.
-Footprint gate: `color_footprint`.
+Untrusted input: color text (`parse_hex`), fuzzed by `color_hex_fuzz`; `load` and `decode`
+accept every bit pattern. Footprint gate: `color_footprint`.
 
 ## Files
 

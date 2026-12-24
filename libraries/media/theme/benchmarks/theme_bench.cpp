@@ -39,10 +39,9 @@ BENCHMARK("theme: check, one mode", n) {
 BENCHMARK("theme: derive with a track and 8 categories, one mode", n) {
   std::uint32_t code = 0x6d28d9;
   for (std::uint64_t i = 0; i < n; ++i) {
-    const auto look =
-        theme::from(theme::hex(code))
-            .add(track, theme::mix(surface, text, 0.08))
-            .add(lane, theme::categories().readable_on(track, theme::for_marks));
+    const auto look = theme::from(theme::hex(code))
+                          .add(track, theme::mix(surface, text, 0.08))
+                          .add(lane, theme::categories().readable_on(track, theme::for_marks));
     const auto colors = theme::derive(look, theme::dark);
     vtr::bench::do_not_optimize(colors);
     code = next(code);

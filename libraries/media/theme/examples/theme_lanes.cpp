@@ -22,7 +22,7 @@ constexpr theme::checked<look, theme::dark> night;
 struct meeting {
   int in, from, to; // the room, and hours
 };
-constexpr meeting meetings[] = {{0, 8, 10},  {0, 13, 15}, {1, 9, 12}, {2, 8, 9},   {2, 11, 14},
+constexpr meeting meetings[] = {{0, 8, 10},  {0, 13, 15}, {1, 9, 12},  {2, 8, 9},  {2, 11, 14},
                                 {3, 10, 13}, {4, 8, 11},  {4, 14, 16}, {5, 9, 10}, {5, 12, 16}};
 
 // A bar in the row of a room, from one hour to another.

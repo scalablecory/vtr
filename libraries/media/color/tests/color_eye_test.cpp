@@ -46,8 +46,8 @@ TEST_CASE("the contrast of two colors does not depend on their order or their sp
   const auto dark = hex(0x6d28d9), light = hex(0xffb300);
   const double ratio = c::contrast(dark, light);
   CHECK(near(c::contrast(light, dark), ratio, 1e-12));
-  CHECK(near(c::contrast(c::convert<c::oklch>(dark), c::convert<c::display_p3>(light)), ratio,
-             1e-9));
+  CHECK(
+      near(c::contrast(c::convert<c::oklch>(dark), c::convert<c::display_p3>(light)), ratio, 1e-9));
   constexpr double known = c::contrast(c::color<c::srgb>{0, 0, 0}, c::color<c::srgb>{1, 1, 1});
   CHECK(near(known, 21, 1e-6));
 }

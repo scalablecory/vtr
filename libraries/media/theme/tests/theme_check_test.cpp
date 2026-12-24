@@ -78,8 +78,8 @@ TEST_CASE("a contrast finding is one line with the roles, the colors and both nu
 }
 
 TEST_CASE("a ratio just below what is needed does not read as if it had it") {
-  theme::finding near_miss{.what = kind::contrast, .first = text, .second = ground, .got = 4.4999,
-                           .needed = 4.5};
+  theme::finding near_miss{
+      .what = kind::contrast, .first = text, .second = ground, .got = 4.4999, .needed = 4.5};
   CHECK(says(near_miss, "contrast 4.49, needs 4.5"));
 }
 
@@ -121,11 +121,11 @@ TEST_CASE("a color that sRGB does not have is refused, with the nearest it has")
 
 TEST_CASE("a name that is no role is reported wherever a recipe names it") {
   for (const auto& look :
-       {plain.with(stranger, 0x112233), plain.exempt(stranger, text),
-        plain.exempt(text, stranger), plain.require(theme::contrast(stranger, surface)),
+       {plain.with(stranger, 0x112233), plain.exempt(stranger, text), plain.exempt(text, stranger),
+        plain.require(theme::contrast(stranger, surface)),
         plain.require(theme::contrast(text, stranger)),
-        plain.require(theme::in_order({text, stranger})),
-        plain.add(badge, theme::like(stranger)), plain.add(badge, theme::mix(text, stranger, 0.5)),
+        plain.require(theme::in_order({text, stranger})), plain.add(badge, theme::like(stranger)),
+        plain.add(badge, theme::mix(text, stranger, 0.5)),
         plain.add(badge, theme::like(text).readable_on(stranger)),
         plain.add(badge, theme::like(text).apart_from(stranger, 0.1)),
         plain.add(lane, theme::categories().clear_of(stranger))}) {
@@ -318,9 +318,9 @@ TEST_CASE("a repair is refused when every shade would bring a finding somewhere 
   const theme::role behind{"behind"};
   const auto stuck = plain.add(behind, theme::fixed(0x808080))
                          .add(badge, theme::fixed(0x606060))
-                         .require(theme::contrast(badge, behind, 5.0))   // nearly black
-                         .require(theme::contrast(badge, ground, 4.5))   // and not white
-                         .require(theme::contrast(badge, text, 2.0));    // and not nearly black
+                         .require(theme::contrast(badge, behind, 5.0)) // nearly black
+                         .require(theme::contrast(badge, ground, 4.5)) // and not white
+                         .require(theme::contrast(badge, text, 2.0));  // and not nearly black
   REQUIRE(found(stuck).count == 1);
   CHECK(!theme::repair(stuck, light, badge).has_value());
 }

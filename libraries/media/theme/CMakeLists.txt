@@ -21,7 +21,8 @@ vtr_example(NAME theme_picker SOURCES examples/theme_picker.cpp DEPS theme
   OUTPUT examples/theme_picker.out)
 vtr_example(NAME theme_repair SOURCES examples/theme_repair.cpp DEPS theme
   OUTPUT examples/theme_repair.out)
-vtr_example(NAME theme_app SOURCES examples/theme_app.cpp examples/app_colors.cpp DEPS theme
+vtr_example(NAME theme_app DEPS theme
+  SOURCES examples/theme_app.cpp examples/app_colors.cpp examples/app_colors.hpp
   OUTPUT examples/theme_app.out FOOTPRINT theme)
 
 # A program that reads a checked theme holds the colors it reads and nothing else of the

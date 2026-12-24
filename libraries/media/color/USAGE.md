@@ -176,8 +176,8 @@ tries 648 more pairs of a color and a background.
 
 `simulate(color, vision::deutan)`, from `<vtr/color/vision.hpp>`, gives a color as someone
 without green cones sees it: two colors that meet there want a label too. For a whole page
-or a display, with a light and a dark mode, [`theme`](../theme/USAGE.md) derives the colors
-from one and checks all of this when the program compiles.
+or a display, with a light and a dark mode, [`theme`](../theme/USAGE.md) derives the
+colors from one and checks all of this when the program compiles.
 
 ## When it goes wrong
 

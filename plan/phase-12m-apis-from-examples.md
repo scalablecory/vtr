@@ -1710,6 +1710,18 @@ Each batch of 12l appends its components' items under its own heading below.
         `color<srgb>{0.9f, 0.1f, 0.2f}` peach (`#f4a971` halfway to white) instead of pink
         (`#fd9e99` with the hue missing). A test of greys in every polar space would show
         it. CSS Color 4 treats a chroma this small as a missing hue.
+- [ ] `theme` ([guide](../libraries/media/theme/USAGE.md)): one object for both modes, and a
+      theme that costs a large program nothing to compile. Target example:
+      examples/theme_target.cpp (new): two files that share a theme, with no struct filled
+      by hand.
+      - `consteval app_colors pick()` breaks 1: wanted `struct app_colors :
+        theme::table<ground, text, accent, lane> {};`, filled by the library.
+      - `constexpr theme::checked<look, theme::dark> night;` breaks 2: wanted
+        `constexpr theme::checked<look> colors;` and `colors(dark)[accent]`.
+      - "Compiling a theme takes seconds" breaks 4: wanted under half a second. Most of it
+        is Oklch arithmetic in `fmath`, step by step in the compiler's interpreter.
+      - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is one
+        more call on the recipe. Holds 5: no example works around anything.
 - [ ] `wav` ([guide](../libraries/media/wav/USAGE.md)): a sound and a file, instead of a
       header and bytes. Target example: examples/wav_target.cpp (new): the chime written
       in one call, and the meter's file read with one loop over blocks of samples, both

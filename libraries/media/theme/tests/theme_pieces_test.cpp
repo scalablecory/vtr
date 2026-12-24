@@ -86,8 +86,8 @@ TEST_CASE("the difference of two colors is Oklab's, and black and white are 1 ap
 TEST_CASE("the least difference is that of the vision that tells the two apart worst") {
   const hex red = 0xc05a4a, olive = 0x7f7f2f;
   double least = 2;
-  for (const theme::vision who : {theme::vision::normal, theme::vision::protan,
-                                  theme::vision::deutan, theme::vision::tritan})
+  for (const theme::vision who :
+       {theme::vision::normal, theme::vision::protan, theme::vision::deutan, theme::vision::tritan})
     least = std::fmin(least, theme::difference(red, olive, who));
   CHECK(near(theme::least_difference(red, olive), least, 1e-12));
   CHECK(least < theme::difference(red, olive) / 2);
@@ -173,7 +173,8 @@ TEST_CASE("on a middling ground the text goes whichever way is nearer") {
         lightness(ground));
 }
 
-TEST_CASE("when no shade has the contrast the result is white or black, whichever is closer to it") {
+TEST_CASE(
+    "when no shade has the contrast the result is white or black, whichever is closer to it") {
   CHECK_EQ(theme::readable(0x808080, 0x808080, 10).code, 0x000000u);
   CHECK_EQ(theme::readable(0x404040, 0x606060, 10).code, 0xffffffu);
 }

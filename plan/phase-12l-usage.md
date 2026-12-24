@@ -668,8 +668,9 @@ parts of the same area, each closed as a batch.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
-      `contour`, `text-grid`, `wav`. With batch 11, eleven new guides, all informed demos:
-      most have the reader set up arrays or keep a state that only the library uses.
+      `contour`, `text-grid`, `wav`, and later `theme`. With batch 11, eleven new guides,
+      all informed demos: most have the reader set up arrays or keep a state that only the
+      library uses.
       - A fresh agent wrote a program from each of the eleven guides. Ten compiled as
         written; `text-grid`'s guessed the name of a cell's member, which the guide shows
         now. What the others had to guess (array sizes for stereo, what a refusal
@@ -680,6 +681,7 @@ parts of the same area, each closed as a batch.
       - Claude's choice: the examples write the sounds (a WAV that the reader plays), and
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
+      - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
 - [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
       informed demos, each tried by a fresh reader.
   - [ ] `uring`: left, because its datagram path is on the Linux lead's claim. It has the
