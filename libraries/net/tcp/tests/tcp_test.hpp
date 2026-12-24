@@ -18,6 +18,8 @@
 //   tcp_test_rfc9293.cpp      RFC 9293 MUSTs; RFC 9293 Appendix B rows
 //   tcp_test_peers.cpp        peer behaviour, exchange by exchange; the deviations of
 //                             decision 0022; the phase 7 review
+//   tcp_test_ending.cpp       keep-alive in the half-closed states; no timer and at most one
+//                             reset left once a connection ends
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 
@@ -235,7 +237,7 @@ struct harness {
     return false;
   }
   void connect(std::uint32_t iss0 = 1000, std::uint32_t iss1 = 5000) {
-    c[0].open_active({iss0}, now);
+    c[0].open_active({iss0}, now, 0);
     flush(0);
     // Deliver the SYN to a "listener": open_passive on side 1.
     packet p = std::move(w.q.front());
@@ -243,7 +245,7 @@ struct harness {
     now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     VTR_ASSERT(syn && syn->has(tcp::flag::syn));
-    c[1].open_passive(*syn, {iss1}, now);
+    c[1].open_passive(*syn, {iss1}, now, 0);
     VTR_ASSERT(run_until([&] {
       return c[0].current() == tcp::state::established && c[1].current() == tcp::state::established;
     }));

@@ -7,8 +7,9 @@ The summary is in the component's [README](../README.md#verification).
 - `json_conformance_test`: JSONTestSuite's categories written from its file names (72 y_,
   128 n_, 23 i_), each read from an exact-size heap copy.
 - `json_reader_test`: tokens, offsets, the state before `next()`, Table 3-7's UTF-8, texts
-  cut off inside longer buffers, strings, `skip`, depth and paths (after an error where a
-  `,` or close is due: the container's).
+  cut off inside longer buffers (every prefix of each form of number, in arrays and
+  objects), strings, `skip`, depth and paths (after an error where a `,` or close is due:
+  the container's).
 - `json_writer_test`: structure, escapes, numbers, characters refused, a full sink at
   every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
 - `json_gnu_test`, whose one case `json_writer_test` runs too: with the compiler's

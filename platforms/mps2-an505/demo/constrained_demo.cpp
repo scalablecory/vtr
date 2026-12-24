@@ -27,7 +27,7 @@ task<void> ticker(exec::executor& ex, const char* name, time::duration every, in
 }
 
 int irq_got = 0;
-task<void> irq_waiter(exec::interrupt_source& irq, int n) {
+task<void> irq_waiter(platform::interrupt_source& irq, int n) {
   for (int i = 0; i < n; ++i)
     if (co_await irq.wait(3))
       ++irq_got;
@@ -83,7 +83,7 @@ task<void> chain(exec::executor& ex, int depth) {
 }
 #endif
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
 #ifdef VTR_DEMO_FRAMES
   // Before the scope: an exception may not leave a scope with children still running.
   const auto depth = static_cast<int>(platform::frame_pool_bytes() / 64);
@@ -124,7 +124,7 @@ int vtr::platform::app_main() noexcept {
 #endif
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
   platform::idle_source idle;

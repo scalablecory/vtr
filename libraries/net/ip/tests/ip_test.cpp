@@ -92,6 +92,19 @@ TEST_CASE("ip: routing decision for one interface") {
   CHECK(!none.configured());
 }
 
+TEST_CASE("ip: a /31 and a /32 have no subnet broadcast, so neither host is taken for one") {
+  for (const std::uint8_t last : {std::uint8_t{0}, std::uint8_t{1}}) { // a /31 (RFC 3021)
+    const std::uint8_t other = last == 0 ? 1 : 0;
+    const ip::interface_config c{io::ipv4_address::from_octets(10, 0, 0, last), 31, {}};
+    CHECK(c.subnet_broadcast().is_broadcast());
+    CHECK(c.on_link(io::ipv4_address::from_octets(10, 0, 0, other)));
+  }
+  const ip::interface_config alone{io::ipv4_address::from_octets(10, 0, 0, 1), 32, {}};
+  CHECK(alone.subnet_broadcast().is_broadcast());
+  const ip::interface_config four{io::ipv4_address::from_octets(10, 0, 0, 1), 30, {}};
+  CHECK(four.subnet_broadcast() == io::ipv4_address::from_octets(10, 0, 0, 3));
+}
+
 #include <vtr/ip/reassembly.hpp>
 
 namespace {

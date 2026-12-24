@@ -14,5 +14,6 @@
  {"file": "hal/windows/random-windows/include/vtr/random/bcrypt.hpp", "preset": "windows-clang", "test": "random_windows_test",
   "from": "std::size_t{1} << 30;", "to": "std::size_t{1} << 32;",
   "filter": "random-windows: a request over 4 GiB is asked for in parts that fit 32 bits",
-  "why": "4 GiB is asked for as no bytes, and reported as filled"}
+  "why": "4 GiB is asked for as no bytes, and reported as filled"},
+ {"file": "hal/windows/random-windows/include/vtr/random/bcrypt.hpp", "from": "[[nodiscard]] bool fill(", "to": "bool fill(", "test": "random_windows_dropped_1", "why": "a fill whose failure nobody looks at compiles without a word", "preset": "windows-clang"}
 ]

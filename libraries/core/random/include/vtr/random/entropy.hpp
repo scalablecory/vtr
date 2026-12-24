@@ -59,7 +59,7 @@ class seeded_source {
 public:
   explicit constexpr seeded_source(std::uint64_t seed) noexcept
       : k_(derive(key{seed, ~seed}, 0x656e74726f7079ull)) {}
-  bool fill(std::span<std::byte> out) noexcept {
+  [[nodiscard]] bool fill(std::span<std::byte> out) noexcept {
     for (std::size_t i = 0; i < out.size(); i += 8) {
       const std::uint64_t w[1] = {counter_++};
       const std::uint64_t v = siphash24_words(k_, w);

@@ -217,8 +217,11 @@ struct interface_config {
   [[nodiscard]] bool on_link(io::ipv4_address a) const noexcept {
     return (a.value & mask()) == (address.value & mask());
   }
+  // The address that reaches every host of the subnet. A /31 has none (RFC 3021 2.2: both of
+  // its addresses are hosts), nor has a /32: there it is 255.255.255.255, a broadcast on
+  // every link, so a comparison with it never takes a host for one.
   [[nodiscard]] io::ipv4_address subnet_broadcast() const noexcept {
-    return {address.value | ~mask()};
+    return {prefix_length >= 31 ? ~std::uint32_t{0} : address.value | ~mask()};
   }
   // The neighbor to send to for `dst`, or any() if unreachable (no route).
   [[nodiscard]] io::ipv4_address next_hop(io::ipv4_address dst) const noexcept {

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `basic_interrupt_source<Gate>`: an interrupt source whose `wait` opens its line when it
+  goes to sleep, for a machine whose handler shuts lines (decision 0237).
+  `interrupt_source` is the one that opens nothing, and is as it was. `interrupt_sink` is
+  the part that a handler needs. New hazards: "A driver that waits for its line without
+  serving the device never lets the core sleep", which panics under `VTR_DEBUG_CHECKS`,
+  and "An interrupt may come with nothing to serve".
 - `USAGE.md`, a guide with seven programs that ctest runs; `ticker` is gone, and
   `executor_launch` takes its place in the footprint gate.
 - `run` throws `out_of_space` when there is no memory to start its task, and is no longer

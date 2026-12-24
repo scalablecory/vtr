@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`: what card it is, a weather station's file, and a card that
+  comes and goes. Its examples replace `sd_example`.
 - With Clang a read or write holds 1.9 KB of coroutine frames, not 5.9 KB (2.1 KB, not
   10.5 KB, with `high_speed_card`): the search for a lost card has a frame of its own,
   taken only then. Images grow by up to 4 KB.

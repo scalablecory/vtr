@@ -45,12 +45,11 @@ task<io::completion<std::size_t>> receive(lease buffer) {
   return demo::receive("gem", nic, std::move(buffer));
 }
 
-// The line (level): read and clear the causes, then unmask it; the work is in poll().
-task<void> service(exec::interrupt_source& irq, io::cancel_token stop) {
-  while (co_await irq.wait(gem_line, stop)) {
+// The line (level): read and clear the causes, before the next wait opens it again; the work
+// is in poll().
+task<void> service(platform::interrupt_source& irq, io::cancel_token stop) {
+  while (co_await irq.wait(gem_line, stop))
     (void)nic.acknowledge();
-    platform::rearm_irq(gem_line);
-  }
 }
 
 task<void> deadline(exec::executor& ex, bool& expired, io::cancel_token stop) {
@@ -64,7 +63,7 @@ struct fixture {
   // register model (gem_test).
   static constexpr bool no_fault_switch = true;
   exec::executor& ex;
-  exec::interrupt_source& irq;
+  platform::interrupt_source& irq;
   platform::idle_source& idle;
   nic_type& device() { return nic; }
   task<void> inject(std::span<const std::byte> f) {
@@ -166,10 +165,10 @@ int vtr::platform::app_main() noexcept {
   const auto& spec = g->irq;
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, gem_line)) {
+  if (!platform::bind_irq(irq, *spec, gem_line)) {
     platform::print("gem: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }

@@ -55,14 +55,14 @@ pci::resources pci_resources() noexcept {
   return pci::resources_of(host->bridge, host->first_bus, host->last_bus);
 }
 
-bool pci_bind_intx(const pci::intx_route& r, unsigned line) noexcept {
+bool pci_bind_intx(interrupt_source& sink, const pci::intx_route& r, unsigned line) noexcept {
   first_use();
   if (!host || r.pin < 1 || r.pin > 4)
     return false;
   const auto unit = board::pci_unit(r.root);
   const std::uint32_t pin[1] = {r.pin};
   const auto s = tree().map_interrupt(host->node, unit, pin);
-  return s && bind_irq(*s, line);
+  return s && bind_irq(sink, *s, line);
 }
 
 std::optional<identity_dma> pci_dma() noexcept {

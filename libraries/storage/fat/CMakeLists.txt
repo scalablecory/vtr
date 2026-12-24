@@ -14,6 +14,24 @@ vtr_test(NAME fat_claims_test SOURCES tests/fat_claims_test.cpp DEPS fat block)
 vtr_test(NAME fat_torn_test SOURCES tests/fat_torn_test.cpp DEPS fat block)
 vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block REFUSES_NTH)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
+# The coroutine frames in fat_test, as linux-gcc and linux-clang build it, against
+# tests/frames.json. Mirrored in libraries/storage/exfat/CMakeLists.txt: change both.
+set(fat_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(fat_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(fat_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND fat_frames_key AND TARGET fat_test)
+  add_test(NAME fat_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py
+    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:fat_test>
+    ${fat_frames_key})
+  set_tests_properties(fat_frames PROPERTIES LABELS "build-target:fat_test"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME fat_fuzz SOURCES fuzz/fat_fuzz.cpp DEPS fat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME fat_repair_fuzz SOURCES fuzz/fat_repair_fuzz.cpp DEPS fat block

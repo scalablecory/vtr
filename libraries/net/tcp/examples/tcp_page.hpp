@@ -108,7 +108,7 @@ private:
   bool is_a_machine(ipv4_address from) const {
     const auto first = from.octet(0);
     return first != 0 && first != 127 && first < 224 && from != net_.address &&
-           (net_.prefix_length >= 31 || from != net_.subnet_broadcast());
+           from != net_.subnet_broadcast();
   }
 
   // The first segment of a connection. The two other marks say that it knows about `ecn`.

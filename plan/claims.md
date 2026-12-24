@@ -61,42 +61,58 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `net-low-defects`** (2026-12-24): source and tests of `libraries/net/tcp`,
-  `ethernet`, `ip` and `phy`: the defects that 12l batch 4 filed in 12m (keep-alive after
-  `shutdown_write`, timers after `abort`, the neighbour cache's expired entry). Of
-  `libraries/net/netstack` only a call whose signature that changes. Also later corrections
-  to the guides of those four, `udp`, `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+- **PC lead, 12m batch 4** (2026-12-24): `libraries/net/udp`, `ip`, `ethernet`, `tcp` and
+  `phy`: the calls that their guides ask for (a whole packet written in one call, endpoints
+  in place of four numbers, a refusal, a line to test on). Only additions as far as
+  `netstack` is concerned: its calls stay as they are, and turning them to the new ones is
+  yours. Also `examples/web-app/gem_link.hpp`, which is to follow its PHY by the library's
+  class, a `format` for MAC addresses in async-io's `address.hpp` (nothing else there), the
+  include line of `hal/cadence/tests/sim_gem.hpp`, decision 0240, and later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
   `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `usb::root_watcher`.
-- **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
-  frames are to shrink (a repair takes 58 KB with Clang).
-- **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
-  `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
-  lists under "Drivers called a second time". Then a wait that opens its interrupt line
-  (12m, decision 0237): `libraries/io/executor`'s interrupt source, `hal/riscv`,
-  `hal/aarch64`, the demos of `platforms/`, `examples/web-app/kernel.cpp` and `rpi.cpp`;
-  `exec::interrupt_source` keeps its name and its uses. Also later corrections to the guides of 12l
-  batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
-  `rp1`, `rp2350`, `sifive`).
-- **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
-  `libraries/security/crypto`, `x509` and `x509-crypto` (12l batch 6), and later
-  corrections to those of `json`, `uri`, `field-coding` and `web-json`. The rest of batches
-  3 and 6 is left to you or to later. Also `crypto-safer`: source and tests of
-  `libraries/security/crypto`, `x509-crypto`, `hal/linux/random-linux` and
-  `hal/windows/random-windows` (Ed25519 `verify` is to refuse small-order public keys, and
-  a dropped result of `fill` or `equal` is to warn). A caller in `tls` that then warns
-  comes to you as a note.
+  `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
+  after a few milliseconds) and `hal/e1000` (a card taken out makes `shutdown` panic),
+  `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
+  sdhost: a function that ends all requests at once and resumes a waiting program before
+  its own state is clear lets that program start the device again and then wipes it. And
+  `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
+  Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
+  interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
+  `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
+  readers found.
+- **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
+  enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
+  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
+  `acpi`, `regs`, `devicetree` and `machine`, `libraries/time/nmea` and `timebase`, `hal/ti`
+  and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
+  and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
+  `virtio` follow when the work on them has landed.
+- **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
+  `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
+  another operation first); then what a volume of `fat` or `exfat` says after a failed flush
+  (decision 0241): today a second `sync` can report success for a file that is lost. Also a
+  testing header in `libraries/core/allocators`, `write_protected()` in `hal/sdhci`, and a
+  draft in `bug-reports/gcc/` on `alignas` in coroutines.
+- **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
+  `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+- **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
+  `x509-crypto`, and one name for the system's source in `libraries/core/random` with
+  `hal/linux/random-linux` and `hal/windows/random-windows`: the calls that their guides ask
+  for (a file locked in one line, a message checked in one line, PEM files, a chain checked
+  with its name and moment). Decision 0242; two new components, `x509-linux` and
+  `x509-windows`, with their lines in `cmake/registry.json`, and in `cmake/vtr.cmake` the
+  names `random-system` and `x509-system`. Only additions as far as `tls`, `quic` and `web` are concerned.
+  Also later corrections to the guides of `json`, `uri`, `field-coding` and `web-json`. The
+  guides of `tls`, `tls-stream` and the rest of batch 3 are left to you or to later.
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
   lead: "main just got a phase for a compile-time theming library and wasm-powered
   website. i'd like you to claim these and have another background task work on it."):
   12g's (j6a) and the whole of phase 12o. New: a component `theme` in `libraries/media/`, a
   WebAssembly host layer in `hal/` with its preset and toolchain file, the studio in
-  `examples/`,
-  decisions 0238 (the wasm target) and 0239 (the theme library, if it needs one). In
-  `libraries/media/color` only additions: a new header for colour-vision simulation
-  ((j6)'s matrix) with its tests. (j6) itself, hello-web's theme, stays yours.
+  `examples/`, decisions 0238 (the wasm target) and 0239 (the theme library, if it needs
+  one). In `libraries/media/color` only additions: colour-vision simulation ((j6)'s
+  matrix), a contrast ratio and hex text in and out, each in a header of its own with its
+  tests; the hex text calls a new header in `libraries/core/charconv` (integers in base
+  16), where nothing else changes. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

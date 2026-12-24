@@ -17,6 +17,24 @@ vtr_test(NAME exfat_step_test SOURCES tests/exfat_step_test.cpp DEPS exfat block
 # The guide's programs on cards that show why each of their steps is there.
 vtr_test(NAME exfat_records_test SOURCES tests/exfat_records_test.cpp DEPS exfat block partition)
 vtr_test(NAME exfat_clips_test SOURCES tests/exfat_clips_test.cpp DEPS exfat block)
+# The coroutine frames in exfat_test, as linux-gcc and linux-clang build it, against
+# tests/frames.json. Mirrored in libraries/storage/fat/CMakeLists.txt: change both.
+set(exfat_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(exfat_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(exfat_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND exfat_frames_key AND TARGET exfat_test)
+  add_test(NAME exfat_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py
+    check ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:exfat_test>
+    ${exfat_frames_key})
+  set_tests_properties(exfat_frames PROPERTIES LABELS "build-target:exfat_test"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME exfat_fuzz SOURCES fuzz/exfat_fuzz.cpp DEPS exfat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME exfat_repair_fuzz SOURCES fuzz/exfat_repair_fuzz.cpp DEPS exfat block

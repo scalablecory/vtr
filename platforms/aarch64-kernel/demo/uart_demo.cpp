@@ -79,8 +79,8 @@ task<void> guard(exec::executor& ex) {
   }
 }
 
-// The Cadence UART's receive interrupt: acknowledge and drain (receive), rearm the line.
-task<void> cadence_line(exec::interrupt_source& irq, cadence::uart<bus>& u) {
+// The Cadence UART's receive interrupt: acknowledge and drain (receive).
+task<void> cadence_line(platform::interrupt_source& irq, cadence::uart<bus>& u) {
   bool end = false;
   while (!end && line_len < sizeof line_in - 1) {
     (void)co_await irq.wait(uart_line);
@@ -91,12 +91,11 @@ task<void> cadence_line(exec::interrupt_source& irq, cadence::uart<bus>& u) {
       else if (!end && line_len < sizeof line_in - 1)
         line_in[line_len++] = c;
     });
-    platform::rearm_irq(uart_line);
   }
   line_in[line_len] = 0;
   done = true;
 }
-task<void> cadence_app(exec::executor& ex, exec::interrupt_source& irq, cadence::uart<bus>& u) {
+task<void> cadence_app(exec::executor& ex, platform::interrupt_source& irq, cadence::uart<bus>& u) {
   exec::task_scope scope(ex);
   scope.spawn(guard(ex));
   scope.spawn(cadence_line(irq, u));
@@ -110,10 +109,10 @@ int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
     return 1;
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, uart_line)) {
+  if (!platform::bind_irq(irq, *spec, uart_line)) {
     platform::print("uart: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }
@@ -132,12 +131,11 @@ int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
   return ok ? 0 : 1;
 }
 
-// Services the UART whenever its line fires (and on a kick), then rearms it.
-task<void> poller(exec::interrupt_source& irq, port_t& p) {
+// Services the UART whenever its line fires (and on a kick).
+task<void> poller(platform::interrupt_source& irq, port_t& p) {
   while (!done) {
     (void)co_await irq.wait(uart_line);
     p.poll();
-    platform::rearm_irq(uart_line);
   }
 }
 
@@ -271,7 +269,7 @@ task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
   platform::self_interrupt(uart_line);
 }
 
-task<void> app(exec::executor& ex, exec::interrupt_source& irq, port_t& p, port_t::stream& s) {
+task<void> app(exec::executor& ex, platform::interrupt_source& irq, port_t& p, port_t::stream& s) {
   exec::task_scope scope(ex);
   scope.spawn(poller(irq, p));
   if (!bulk_mode)
@@ -308,10 +306,10 @@ int vtr::platform::app_main() noexcept {
   }
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, uart_line)) {
+  if (!platform::bind_irq(irq, *spec, uart_line)) {
     platform::print("uart: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }

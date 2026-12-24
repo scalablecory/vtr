@@ -205,7 +205,8 @@ MCFG's other windows), power management.
   (the line itself on a modelled UART: `machine_serial_line_test` in
   `libraries/platform/machine`). A missing x2APIC or TSC-deadline timer: `no_x2apic_qemu`
   and `no_tsc_deadline_qemu` (the panics); the memory-mapped APIC, and the leaves behind
-  Hyper-V's: `hal/hyperv`'s booted tests.
+  Hyper-V's: `hal/hyperv`'s booted tests; the APIC set up again in the other mode:
+  `setup_x2apic_qemu`, and refused: `setup_xapic_qemu`.
 - The mutation specs are in `tests/mutations.json`, and the one recorded without a
   spec in `tests/README.md`.
 

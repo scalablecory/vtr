@@ -1,0 +1,11 @@
+$ block_file game.img 700
+the score was 0
+$ block_file game.img 900
+the score was 700
+$ block_file game.img 1200
+the score was 900
+$ block_file small.img 5
+this needs a file of 52,224 bytes or more, and no real disk
+$ block_file nowhere.img 5
+nowhere.img: I/O failure
+blocks of game.img that changed: 100 101

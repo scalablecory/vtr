@@ -49,8 +49,8 @@ is nothing to cancel.
 
 ### Errors
 Every operation is `noexcept` and returns a `std::expected`: `bus` when an access failed
-(the bus's own `mdio_error` is not passed on), `absent` (from `identify` and `find_c22`
-alone), `reset_timeout`, `unsupported`.
+(the bus's own `mdio_error` is not passed on), `absent` when no PHY answers (from every
+operation but the raw `read` and `write`), `reset_timeout`, `unsupported`.
 They are values because a caller that polls a link goes on after each of them. After an
 error in `start_autoneg` or `force`, some of the PHY's registers may be written and others
 not: call it again. A bus whose `read` or `write` throws ends the program.
@@ -63,15 +63,8 @@ not: call it again. A bus whose `read` or `write` throws ends the program.
 - No coroutine frames.
 
 ## Known hazards
-- **A vanished PHY reads as a link.** A PHY that never answers is a bus failure only if
-  the bus says so; a bus that returns all ones for an absent PHY reads as `absent` from
-  `identify`, but `status` of a vanished PHY reads 0xffff as "every bit set".
-  `link_changed` then reports what the bits say (a link of the highest common mode); the
-  fuzz target checks only that the state is consistent. `start_autoneg`, `force` and
-  `set_loopback` succeed there too. A composition that must notice a vanished PHY calls
-  `identify` before and after it reads the link.
-- **A PHY that lost its power has lost its settings.** It comes back with its defaults,
-  and nothing here notices: call `start_autoneg` again after an `absent`.
+- **A PHY that lost its power has lost its settings.** It comes back with its defaults:
+  call `start_autoneg` again after an `absent`. An outage between two calls is not noticed.
 - **A failed read can swallow a drop.** The PHY forgets a drop once it is read. If that
   read's answer is lost between the PHY and the caller (the MAC's port timed out, say),
   `link_changed` never reports it.
@@ -90,12 +83,13 @@ not: call it again. A bus whose `read` or `write` throws ends the program.
   1000BASE-T), next pages, clause 45 vendor MMDs.
 
 ## Verification
-`tests/phy_test.cpp` against the register model `tests/sim_phy.hpp`: both drivers'
-identification, reset, negotiation, forced modes, loopback, status and latched drops, the
-priority and pause tables row by row, and a bus failure at every access of every
-operation. The `cadence` tests drive these drivers over the GEM's MDIO port, and
-`kernel_validate_zcu102_qemu` prints QEMU's PHY ID through them. The cases and the
-mutations tried are in `tests/README.md`. No physical PHY has been tried.
+`tests/phy_test.cpp` (35 cases) against the register model `tests/sim_phy.hpp`: both
+drivers' identification, reset, negotiation, forced modes, loopback, status and latched
+drops, the priority and pause tables row by row, and a bus failure, or the PHY's
+disappearance, at every access of every operation. The `cadence` tests drive these drivers
+over the GEM's MDIO port, and `kernel_validate_zcu102_qemu` prints QEMU's PHY ID through
+them. The cases and the mutations tried are in `tests/README.md`. No physical PHY has been
+tried.
 
 ## Benchmarks
 `benchmarks/phy_bench.cpp` (a status poll and a `link_changed` poll over the model). Not

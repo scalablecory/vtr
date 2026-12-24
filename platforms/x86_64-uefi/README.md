@@ -52,6 +52,8 @@ takes about 11 ms.
   three emulated network cards (`guides_e1000_qemu`).
 - `demo/guides_nvme_demo.cpp`: the PC example of `nvme`'s usage guide, booted on two
   emulated drives (`guides_nvme_qemu`).
+- `demo/setup_demo.cpp`: the local APIC set up a second time, in the other mode
+  (`setup_x2apic_qemu`) and refused (`setup_xapic_qemu`).
 - `demo/guides_panic_demo.cpp`: the panic that `unwind`'s usage guide shows, its trace
   named by function (`guides_panic_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under

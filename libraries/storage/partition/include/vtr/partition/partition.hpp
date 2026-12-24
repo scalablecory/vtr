@@ -102,6 +102,34 @@ enum class error : std::uint8_t {
   loop,         // an EBR chain longer than max_logical (a loop)
   io,           // the device failed a read
 };
+// What happened, for the person who runs the program. read_table() gives the error of the
+// first copy that it tried, and one changed bit can make a table look like another kind: the
+// text says what was seen, not why.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::too_short:
+    return "too few bytes were read to hold a partition table";
+  case error::no_signature:
+    return "the partition table is damaged or gone: the mark that it starts or ends with is "
+           "missing";
+  case error::bad_revision:
+    return "the partition table is damaged, or of a newer kind than this program knows";
+  case error::bad_size:
+    return "the partition table gives a wrong size for itself, or one that is not supported";
+  case error::bad_crc:
+    return "the partition table is damaged: its checksum does not match";
+  case error::bad_lba:
+    return "the partition table does not fit this disk: it may be a copy of a larger one";
+  case error::bad_entry:
+    return "a partition overlaps another or ends outside the disk, which may be a copy of a "
+           "larger one";
+  case error::loop:
+    return "the partition table is damaged: its list of partitions does not end";
+  case error::io:
+    return "the disk could not be read: check it and its connection";
+  }
+  return "unknown error";
+}
 
 // --- MBR -----------------------------------------------------------------------------------
 struct mbr_entry {
