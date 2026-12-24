@@ -189,9 +189,10 @@ inline constexpr bool leads_with_allocator_arg<First, Rest...> =
 
 template <class T>
 concept gives_frame_allocator = requires(T& t) { t.coroutine_frame_allocator(); };
-// Whether T has a member of that name that cannot be called so: a private one, or one with
-// arguments. Access hides it from a call but not from the lookup of its name, which finds two
-// in a class derived from T and from another with such a member, and so fails.
+// Whether T has a member of that name that cannot be called so: a private one, one with
+// arguments, or one whose constraints T does not meet (nothing tells these apart). They hide
+// it from a call but not from the lookup of its name, which finds two in a class derived from
+// T and from another with such a member, and so fails.
 struct also_named {
   int coroutine_frame_allocator;
 };
@@ -245,7 +246,8 @@ template <class Owner>
 consteval void check_frame_allocator_owner() {
   static_assert(gives_frame_allocator<Owner>,
                 "a coroutine's promise cannot call coroutine_frame_allocator(): it is not "
-                "public, or takes arguments");
+                "public, takes arguments, or has constraints that are not met (return an "
+                "alloc::default_pool where the class has no allocator of its own)");
   if constexpr (gives_frame_allocator<Owner>) {
     using returned = decltype(std::declval<Owner&>().coroutine_frame_allocator());
     check_frame_allocator<returned>();

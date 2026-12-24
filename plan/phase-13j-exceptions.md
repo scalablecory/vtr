@@ -274,12 +274,14 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         `uart_demo` spawn so. Wanted: a scope that a throw can leave, for example a
         function that is given the scope, and joins it whatever happens.
   - [x] An object passed after `std::allocator_arg`, or returned by
-        `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error that
-        names what it lacks (`coro_frames_refused_1` to `_10`), at no cost in an image; a
-        private `coroutine_frame_allocator()` too, but in a final class (README). It was
-        ignored, and the frame came from the default pool. `alloc::arena` stays such an
-        object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment has
-        the reasons and the alternative. Nothing in the tree passed one.
+        `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error
+        that names what it lacks (`coro_frames_refused_1` to `_11`), at no cost in an
+        image; a private `coroutine_frame_allocator()` too, but in a final class (README),
+        and one whose constraints are not met, which nothing tells from a private one:
+        `dns`'s IPv4 `connector` had such a one, and now returns the default pool. All
+        were ignored, and the frame came from the default pool. `alloc::arena` stays such an
+        object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment
+        has the reasons and the alternative. Nothing in the tree passed one.
 - [ ] Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw
       that shows the `co_await` chain, through coroutines, with nothing at throw or call
       sites, and an exception model that is the best available). Research:

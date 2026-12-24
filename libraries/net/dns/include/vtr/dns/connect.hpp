@@ -105,10 +105,11 @@ public:
   [[nodiscard]] const connector_stats& stats() const noexcept { return stats_; }
   // The dual-stack connect's frames, and its children's: `Frames` (frame.hpp's
   // frame_allocator_owner). The IPv4 connect's frame comes from the default pool.
-  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept
-    requires dual
-  {
-    return frames_.get();
+  [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept {
+    if constexpr (dual)
+      return frames_.get();
+    else
+      return vtr::alloc::default_pool{};
   }
 
   // Resolves `host` and connects to its addresses' `port`, in the order the answer gave

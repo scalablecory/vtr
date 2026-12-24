@@ -66,6 +66,16 @@ struct owner_with_argument {
   A& coroutine_frame_allocator(int) const noexcept { return *frames; }
   vtr::task<int> member() { co_return 1; }
 };
+template <class A>
+struct owner_with_constraint {
+  A* frames;
+  A& coroutine_frame_allocator() const noexcept
+    requires(sizeof(A) > 1024)
+  {
+    return *frames;
+  }
+  vtr::task<int> member() { co_return 1; }
+};
 
 // Objects that name no allocator, of every kind of class that the search for the name could
 // trip over: their coroutines compile, and take the default pool.
@@ -122,7 +132,7 @@ int main() {
   (void)&kept::member;
   (void)&of_unfinished;
   (void)of_number(1);
-  (void)[x = 1]()->vtr::task<int> { co_return x; }
+  (void)[]()->vtr::task<int> { co_return 1; }
   ();
 #elif VTR_CASE == 1
   run_free<no_deallocate>();
@@ -144,8 +154,11 @@ int main() {
 #elif VTR_CASE == 9
   good a;
   (void)private_owner<good>(a).member();
-#else
+#elif VTR_CASE == 10
   good a;
   (void)owner_with_argument<good>{&a}.member();
+#else
+  good a;
+  (void)owner_with_constraint<good>{&a}.member();
 #endif
 }

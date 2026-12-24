@@ -155,10 +155,12 @@ nothing walks it in a program without throw-trace's capture.
 ## Known hazards
 
 - **A private `coroutine_frame_allocator()` in a final class is not seen.** Its coroutines
-  take the default pool without a word. In other classes one that is private or takes
-  arguments is a compile error, found by deriving from the class: so it is also missed in a
-  union and where the virtual destructor is private, and a class that is not final but
-  whose virtual destructor is does not compile (make the class final).
+  take the default pool without a word. In other classes one that is private, takes
+  arguments or has constraints that are not met is a compile error, found by deriving from
+  the class: so it is also missed in a union and where the virtual destructor is private,
+  and a class that is not final but whose virtual destructor is does not compile (make the
+  class final). A class template whose allocator is there only for some arguments returns an
+  `alloc::default_pool` for the others, under `if constexpr`, in place of a `requires`.
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
   with one compiler does not hold for the other (`counting_frames` measures either).
@@ -201,7 +203,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
-- `coro_frames_refused_0` to `_10`: what is no allocator does not compile, and why is said.
+- `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is said.
 - `coro_refused_test`: the default pool empty under `when_all` and a detached start.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.

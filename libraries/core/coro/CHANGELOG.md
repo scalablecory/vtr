@@ -10,8 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `alloc::allocator` is a compile error that names what it lacks (breaking for code that
   passed one: it was ignored, and the frame came from the default pool). An `alloc::arena`
   is such an object: it holds no frames (decision 0040, the amendment). So is a
-  `coroutine_frame_allocator()` that is private or takes arguments. Known hazard (README):
-  A private `coroutine_frame_allocator()` in a final class is not seen.
+  `coroutine_frame_allocator()` that is private, takes arguments or has constraints that
+  are not met. Known hazard (README): A private `coroutine_frame_allocator()` in a final
+  class is not seen.
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
   `coro_example` (rewritten: a page that waits for two answers at once), `coro_cost` (frame
   bytes and allocations, held for GCC and for Clang), `coro_memory`, `coro_errors`,
