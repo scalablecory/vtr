@@ -1,11 +1,9 @@
 // What a refused coroutine frame does to run, spawn, scopes, joins and races: each frame that a
 // small program takes is refused in turn, and each time the program ends, with every child that
 // was started also ended. A program that waited instead would panic in sim::world::stalled.
-#include <array>
 #include <cstddef>
-#include <optional>
 #include <utility>
-#include <vtr/allocators/testing/refused_frames.hpp>
+#include <vtr/allocators/testing/refuse_nth.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -16,7 +14,7 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
-namespace buckets = vtr::alloc::buckets;
+using refused_frames::refuse_nth;
 
 namespace {
 
@@ -24,49 +22,6 @@ struct env {
   sim::world world{1};
   sim::virtual_clock clock{world};
   exec::executor ex{time::clock_ref(clock)};
-};
-
-// The default pool with a counted number of blocks of each size: `plenty`, or fewer of one.
-class rationed_pool {
-public:
-  static constexpr std::size_t plenty = 12;
-  static constexpr std::size_t sizes = buckets::index(2048) + 1; // no frame here is larger
-  rationed_pool() {
-    take();
-    rest_.emplace();
-  }
-  rationed_pool(const rationed_pool&) = delete;
-  rationed_pool& operator=(const rationed_pool&) = delete;
-  ~rationed_pool() {
-    give(0, plenty);
-    rest_.reset();
-  }
-
-  // Lends `count` blocks of bucket `scarce`, and plenty of every other.
-  void give(std::size_t scarce, std::size_t count) {
-    for (std::size_t b = 0; b < held_.size(); ++b)
-      for (std::size_t i = 0; i < (b == scarce ? count : plenty); ++i)
-        alloc::default_pool::deallocate(std::exchange(held_[b][i], nullptr), buckets::size(b),
-                                        buckets::block_align(b));
-  }
-  // Takes every block back. False if one is missing: a frame was leaked.
-  bool take() {
-    bool all = true;
-    for (std::size_t b = 0; b < held_.size(); ++b)
-      for (void*& block : held_[b])
-        if (block == nullptr) {
-          // With its own alignment: a size alone may go to the next larger bucket.
-          block = alloc::default_pool::allocate(buckets::size(b), buckets::block_align(b));
-          all &= block != nullptr;
-        }
-    return all;
-  }
-
-private:
-  // By bucket; null while lent. Less than a chunk in all: a chunk that is lent whole would be
-  // free for blocks of any size.
-  std::array<std::array<void*, plenty>, sizes> held_{};
-  std::optional<refused_frames::emptied_pool> rest_;
 };
 
 struct counts {
@@ -127,31 +82,33 @@ task<void> caught(program p, exec::executor& ex, counts& c) {
   }
 }
 
-// Runs `p` once for each block that it may be refused: the first of a size, the second, and so
-// on. How many of the runs met a refusal.
-int refused_in_turn(program p) {
-  rationed_pool pool;
-  int refusals = 0;
-  for (std::size_t scarce = 0; scarce < rationed_pool::sizes; ++scarce) {
-    for (std::size_t lent = 0; lent < rationed_pool::plenty; ++lent) {
-      env e;
-      counts c;
-      pool.give(scarce, lent);
-      try {
-        exec::run(e.ex, caught(p, e.ex, c), e.world);
-      } catch (const out_of_space& refused) {
-        CHECK(refused.code() == errc::no_space);
-        ++c.refused;
-      }
-      exec::drain(e.ex, e.world);
-      CHECK_EQ(c.started, c.ended);
-      CHECK_EQ(e.ex.stats().live_tasks, 0u);
-      CHECK(pool.take());
-      CHECK(e.world.now() < time::instant{time::seconds(1).ns}); // nothing slept out its hour
-      refusals += c.refused != 0;
+// Runs `p` once for each frame that it takes, with that frame refused, and `count` - 1 after
+// it. How many frames that were.
+std::size_t refused_in_turn(program p, std::size_t count) {
+  for (std::size_t n = 1;; ++n) {
+    REQUIRE(n < 100); // a program that takes ever more frames
+    env e;
+    counts c;
+    const refuse_nth refusal(n, count);
+    try {
+      exec::run(e.ex, caught(p, e.ex, c), e.world);
+    } catch (const out_of_space& refused) {
+      CHECK(refused.code() == errc::no_space);
+      ++c.refused;
     }
+    exec::drain(e.ex, e.world);
+    CHECK_EQ(c.started, c.ended);
+    CHECK_EQ(e.ex.stats().live_tasks, 0u);
+    CHECK(e.world.now() < time::instant{time::seconds(1).ns}); // nothing slept out its hour
+    CHECK_EQ(c.refused != 0, refusal.refused() != 0);          // the program was told
+    if (refusal.refused() == 0)
+      return n - 1;
   }
-  return refusals;
+}
+// The same with that one frame refused, and with every frame from it on.
+void check_each_refused(program p, std::size_t frames) {
+  CHECK(refused_in_turn(p, 1) >= frames);
+  CHECK(refused_in_turn(p, refuse_nth::every_later) >= frames);
 }
 
 } // namespace
@@ -164,7 +121,7 @@ TEST_CASE("executor: run without memory for its starter throws out_of_space, and
   bool thrown = false;
   auto t = child(e.ex, c, 1);
   {
-    const refused_frames::emptied_pool none;
+    const refuse_nth starter(1);
     try {
       run(e.ex, std::move(t), e.world);
     } catch (const out_of_space& refused) {
@@ -178,20 +135,20 @@ TEST_CASE("executor: run without memory for its starter throws out_of_space, and
   CHECK_EQ(c.ended, 1);
 }
 
-// The numbers are the frames that each program takes, main's two and its starter's included:
-// fewer where the compiler puts awaited children in their parent's frame.
+// The numbers are the frames that each program takes at least, main's two and its starter's
+// included: fewer where the compiler puts awaited children in their parent's frame.
 TEST_CASE("executor: a when_all ends whichever of its frames is refused") {
-  CHECK(refused_in_turn(&joins) >= (testing::elides_awaited_frames ? 6 : 9));
+  check_each_refused(&joins, testing::elides_awaited_frames ? 6 : 9);
 }
 TEST_CASE("executor: a when_all with a cancel source ends whichever of its frames is refused") {
-  CHECK(refused_in_turn(&joins_with_source) >= (testing::elides_awaited_frames ? 5 : 10));
+  check_each_refused(&joins_with_source, testing::elides_awaited_frames ? 5 : 10);
 }
 TEST_CASE("executor: a when_any ends whichever of its frames is refused") {
-  CHECK(refused_in_turn(&races) >= (testing::elides_awaited_frames ? 5 : 10));
+  check_each_refused(&races, testing::elides_awaited_frames ? 6 : 10);
 }
 TEST_CASE("executor: a scope ends whichever of its frames is refused") {
-  CHECK(refused_in_turn(&scopes) >= 7);
+  check_each_refused(&scopes, 9);
 }
 TEST_CASE("executor: run and drain end whichever frame of a spawned task is refused") {
-  CHECK(refused_in_turn(&spawns) >= 7);
+  check_each_refused(&spawns, 9);
 }

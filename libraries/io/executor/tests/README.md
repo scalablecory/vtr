@@ -18,8 +18,9 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
     moves.
 - `executor_refused_test.cpp`: `run` without memory for its starter throws, starts nothing
   and works again after. Programs over `run`, `spawn`, `task_scope`, `when_all` and
-  `when_any` run once for each block they take, which is refused: each program ends, each
-  task that began has ended, and the pool has all its blocks back.
+  `when_any` run once for each frame they take, with that frame refused, and once more
+  with every later one refused too: each program is told and ends, and each task that
+  began has ended.
 - `executor_exception_test.cpp`: a scope whose child throws cancels the sibling on its
   token, joins the one without it, rethrows the first and counts the second; a join after
   a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the others on

@@ -11,7 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `yield` ends the pass once the tasks that were ready before it have run, so timers and
   sources are looked at before its task's next turn. A 1 ms sleep beside one task that
   yields every 5 ms wakes after 9 ms, not 324. A lone task's yield costs a pass of the
-  loop.
+  loop, and an executor is 8 bytes larger.
 - The loop calls `stalled(live_tasks)` of a blocking source that has it when nothing is
   ready, no timer is armed and no source has a deadline. `sim::world` panics there.
 - `set_stall_threshold` says that a task's first step is not timed.

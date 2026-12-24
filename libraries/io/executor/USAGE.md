@@ -309,14 +309,14 @@ With GCC 14 in this repository's debug build, and with Clang 20 in its optimized
 ```text
 to start 1000 tasks:   2000 allocations, 232 bytes for each task
 to wake them 100 times: 0 allocations
-the executor itself:   168 bytes
+the executor itself:   176 bytes
 ```
 
 <!-- output: examples/executor_cost.clang.out -->
 ```text
 to start 1000 tasks:   2000 allocations, 176 bytes for each task
 to wake them 100 times: 0 allocations
-the executor itself:   168 bytes
+the executor itself:   176 bytes
 ```
 
 - **Where does it allocate?** Where a task starts, twice: the frame of your coroutine and
