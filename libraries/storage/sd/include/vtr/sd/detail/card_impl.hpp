@@ -18,6 +18,8 @@ io::block_geometry card<H, T>::geometry() const noexcept {
   g.queue_depth = 1;
   g.volatile_cache = false;
   g.native_fua = true;
+  if constexpr (requires { typename H::asks_lock_switch; })
+    g.read_only = h_->write_protected();
   return g;
 }
 

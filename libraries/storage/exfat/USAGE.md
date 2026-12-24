@@ -572,6 +572,9 @@ const char* in_words(exfat::error code) {
   them with what they should hold, and format.
 - **`no_space`** changes nothing in the file. But the file was opened, so an empty one stays
   behind, and if `.truncate` emptied an old one, that is gone.
+- **After a `sync` that failed, do not trust the next one.** It may succeed although the
+  card has lost what the first one sent. Mount again, repair if it asks for that, and write
+  again what you had not saved. This is a fault of the library, and is on our list.
 - **After a `rename` that failed with `io`, ask `volume.needs_repair()`.** The card may
   hold the file under both names then, and the volume takes no more writes, because
   removing one of them would free the other's bytes. Call `exfat::repair` as `start` does,

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/devicetree/devicetree.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 namespace dt = vtr::devicetree;
@@ -669,4 +670,8 @@ TEST_CASE("devicetree: dma-ranges on two bus levels compose") {
   CHECK(b->dma_address(*emmc, 0x1000) == 0xc0001000u);
   CHECK(!b->dma_address(*emmc, 0x50000000)); // past scb's window
   CHECK(b->dma_address(*b->find_path("/plain/dev"), 0x1234) == 0x1234u);
+}
+
+TEST_CASE("devicetree: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(dt::error::too_short, dt::error::unbalanced), "");
 }

@@ -48,5 +48,6 @@
   "from": "  if (active_->payload.cancel || q_.any_canceled())",
   "to": "  if (active_->payload.cancel)",
   "test": "adc_test", "filter": "the cancel of a queued capture",
-  "why": "a queued capture's cancel waits for the running one"}
+  "why": "a queued capture's cancel waits for the running one"},
+ {"file": "libraries/platform/adc/include/vtr/adc/adc.hpp", "from": "\"the converter does not answer\"", "to": "\"canceled\"", "test": "adc_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

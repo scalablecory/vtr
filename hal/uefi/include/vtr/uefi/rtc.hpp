@@ -13,7 +13,6 @@
 
 #include <cstdint>
 #include <expected>
-#include <string_view>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/uefi/uefi.hpp>
 
@@ -46,8 +45,8 @@ enum class rtc_absent : std::uint8_t {
   invalid_time, // a field out of its range (a clock never set, or a corrupt one)
 };
 
-// A reason as the event log shows it.
-[[nodiscard]] constexpr std::string_view describe(rtc_absent why) noexcept {
+// `why` in words for the person who runs the program, as the event log shows it.
+[[nodiscard]] constexpr const char* describe(rtc_absent why) noexcept {
   switch (why) {
   case rtc_absent::no_clock:
     return "no real-time clock";
@@ -56,7 +55,7 @@ enum class rtc_absent : std::uint8_t {
   case rtc_absent::invalid_time:
     return "the real-time clock's time is not a date";
   }
-  return "unknown";
+  return "unknown error";
 }
 
 // `when` as UTC seconds since 1970 (the time zone, daylight flags and nanoseconds ignored:

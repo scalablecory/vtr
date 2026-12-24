@@ -2,6 +2,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uefi/console.hpp>
 #include <vtr/uefi/memory_map.hpp>
@@ -91,7 +92,10 @@ TEST_CASE("uefi: a malformed map or descriptor is refused") {
   CHECK(validate(map_builder{}.add(loader_data, ~0xfffull - 4096, 1).map()).has_value());
   CHECK(validate(map_builder{}.add(loader_data, ~0xfffull - 4096, 3).map()).error() ==
         map_error::wraps);
-  CHECK(std::string(describe(map_error::wraps)) == "malformed UEFI memory descriptor");
+}
+
+TEST_CASE("uefi: each fault of a memory map has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(map_error::descriptor_too_small, map_error::overlaps), "");
 }
 
 TEST_CASE("uefi: an empty map is valid and has no RAM") {

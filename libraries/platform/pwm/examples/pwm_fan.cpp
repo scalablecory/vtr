@@ -6,21 +6,6 @@
 
 namespace pwm = vtr::pwm;
 
-const char* say(pwm::error why) {
-  switch (why) {
-  case pwm::error::superseded:
-    return "a newer one came";
-  case pwm::error::unsupported:
-    return "this channel cannot do that";
-  case pwm::error::timeout:
-    return "the counter stands still";
-  case pwm::error::fault:
-    return "the controller did not take it";
-  default:
-    return "refused";
-  }
-}
-
 // guide: speed
 // A fan with four wires takes 25 kHz, and `percent` of each period high.
 pwm::waveform speed(unsigned percent) {
@@ -33,7 +18,7 @@ vtr::task<void> set(pwm::channel auto& fan, pwm::waveform wanted) {
   if (got)
     std::printf("%u of %u ns\n", got->duty_ns, got->period_ns);
   else
-    std::puts(say(got.error()));
+    std::puts(describe(got.error()));
 }
 // guide: end
 

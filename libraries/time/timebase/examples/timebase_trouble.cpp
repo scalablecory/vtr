@@ -10,7 +10,7 @@ namespace timebase = vtr::timebase;
 namespace {
 void show(const char* what, const timebase::time_result<timebase::utc_time>& utc) {
   if (!utc) {
-    std::printf("%-26s no such time in UTC\n", what);
+    std::printf("%-26s %s\n", what, describe(utc.error()));
     return;
   }
   const auto date = timebase::civil_from_days(utc->posix / 86400);

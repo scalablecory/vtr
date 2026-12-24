@@ -171,4 +171,14 @@ constexpr failure_flags flags_of(const jedec_id& id) noexcept {
   }
 }
 
+// Whether `bits`, the status register's protection bits that are set, protect any of this
+// part's array. Any of them does, but for bit 5 alone on the Winbond W25Q128JV, where it says
+// at which end the range of bits 2 to 4 begins (its data sheet, revision I). Other parts, and
+// larger ones of the same maker, may have a fourth protection bit there.
+constexpr bool protects(const jedec_id& id, std::uint8_t bits) noexcept {
+  constexpr std::uint8_t which_end = 0x20;
+  const bool w25q128jv = id == jedec_id{0xef, {0x40, 0x18}} || id == jedec_id{0xef, {0x70, 0x18}};
+  return bits != 0 && !(w25q128jv && bits == which_end);
+}
+
 } // namespace vtr::spi_nor

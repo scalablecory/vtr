@@ -1,0 +1,11 @@
+not there:      another part answers here, or nothing is connected: check the wiring
+deaf:           the device did not keep what was written to it
+connected:      it measures
+three edges:    3 edges
+fifty at once:  16 edges, and more may be lost
+right after:    0 edges
+bus trouble:    1 edges, then: the transfer did not finish in time: on I2C, a device may hold the clock line
+once more:      1 edges
+power back:     0 edges
+started again:  it measures
+short circuit:  68 edges, and more may be lost

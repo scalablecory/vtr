@@ -77,9 +77,13 @@ from the default pool.
   larger one it is no longer in the last block. `backup_ok` is true as long as the first
   copy, which says where it is, can be read. After that there is an error, or the table
   that the larger disk had before.
-- **The second copy may be an old one.** Only the disk's GUID and the usable range of the
-  two are compared, not the partitions. With `primary_ok` false, which one failed read is
-  enough for, the partitions may be those of an earlier table: do not write by them.
+- **The second copy may be an old one.** `copies_differ` says so while both can be read.
+  With `primary_ok` false, which one failed read is enough for, there is nothing to compare
+  with, and the partitions may be those of an earlier table: do not write by them.
+- **A new table over an old disk can leave two owners.** A power cut within the writes can
+  leave a part of the old disk beside the new table, and both are found. Write zeros over
+  block 0 and flush before anything of the table goes on the disk (`build.hpp` gives the
+  whole order).
 - **A disk whose failed reads throw** (`io::block_device` as it is today) compiles, and
   the exception then leaves `read_table` before the second copy is tried. Wrap it in
   `io::legacy_block_device`.
@@ -95,11 +99,14 @@ addressing (LBA fields only), GPT revisions 2 and later.
 - `partition_test`: GPT at 512- and 4096-byte blocks, the backup taken for a damaged
   primary, every header field and entry rule refused when wrong, MBR primary and logical
   partitions, EBR chains outside their partition or looping refused, FAT and exFAT boot
-  sectors read as unpartitioned, a failing device, and interop with sgdisk and sfdisk
-  (a skip without the tools).
+  sectors read as unpartitioned, a failing device, copies that differ, what the builders
+  refuse and clear, and interop with sgdisk and sfdisk (a skip without the tools).
+- `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
+  exFAT volume, each written over each other, whole and cut at every write; at most one
+  owner is found.
 - `partition_fuzz`: random disks; every partition returned lies inside the disk.
-- Per-test evidence: `tests/README.md`; mutation specs, each killed by
-  `partition_test`: `tests/mutations.json`.
+- Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
+  `tests/mutations.json`.
 
 ## Benchmarks
 

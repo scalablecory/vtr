@@ -22,9 +22,10 @@ Portable, header-only and without allocation. It does not write or edit trees.
 - The memory reservation block.
 
 API: `vtr/devicetree/devicetree.hpp` (`blob`, `node`, `property`, `reg_entry`,
-`range_entry`, `error`, `describe`, `max_depth`).
+`range_entry`, `max_depth`), which includes `vtr/devicetree/error.hpp` (`error`,
+`describe`).
 
-- `blob::parse(bytes)` returns a `blob` or an `error`; `describe(e)` names it.
+- `blob::parse(bytes)` returns a `blob` or an `error`; `describe(error)` says it in words.
 - `blob`: `root`, `find_path("/cpus/cpu@0")` (a component without a unit address matches
   the first sibling with one), `resolve` (a path or an alias, up to a `stdout-path`'s
   options), `each_node`, `each_compatible`, `by_phandle`, `parent`, `lineage`;

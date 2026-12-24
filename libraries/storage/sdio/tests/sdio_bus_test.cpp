@@ -365,6 +365,28 @@ TEST_CASE("a canceled operation that waits for its turn has sent nothing") {
   CHECK_EQ(f.host.commands.size(), 1u);
 }
 
+TEST_CASE("an operation whose token has stopped sends nothing, also when the bus is free") {
+  fixture f;
+  auto one = f.enabled(1);
+  auto two = f.bus().function(2);
+  io::cancel_source stop;
+  stop.request_cancel();
+  const io::cancel_token token = stop.token();
+  CHECK(f.run(one.write_byte(1, 9, token)) == was_canceled);
+  CHECK(f.run(one.read_byte(1, token)).end == was_canceled);
+  CHECK(f.run(f.bus().write_common(sdio::cccr::vendor, 1, token)) == was_canceled);
+  CHECK(f.run(f.bus().read_common(0, token)).end == was_canceled);
+  const auto wrote = f.run(one.write(0, counting, f.pattern(10, 0xf0), token));
+  CHECK(wrote.end == was_canceled);
+  CHECK_EQ(wrote.buffer.size(), 10u);
+  CHECK(f.run(one.read(0, counting, 4, f.buffer(), token)).end == was_canceled);
+  CHECK(f.run(two.enable({}, token)) == was_canceled);
+  CHECK(f.run(one.disable(token)) == was_canceled);
+  CHECK(f.run(f.bus().wait_interrupt(0b10, token)).end == was_canceled);
+  CHECK(f.host.commands.empty());
+  CHECK(f.run(one.write_byte(1, 9)) == good); // the function still runs
+}
+
 TEST_CASE("a canceled transfer stops between two commands, with its lease as it came") {
   for (const bool write : {false, true}) {
     fixture f({.max_block_size = {0, 64, 128}});

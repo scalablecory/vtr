@@ -39,6 +39,17 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **Errors say what happened:** `describe(error)`, `const char*`, beside the error
+  enumerations of 15 small libraries, `uefi` and `devicetree` (12m's shared item has the
+  form). `acpi::tables::init` returns `std::expected<void, error>` now. In the images:
+  hello_web +16 `.text` and +192 `.rodata` on kvm-x86_64, 0 and +376 on qemu-aarch64. The
+  README's and the showcase's sizes are left to you: `hello_web.efi` measured 1,695,744
+  bytes on this branch, less than before, by 6 KB in mDNS that this branch did not touch.
+- **`block::memory_device` is as unkind as a disk now:** a failed flush loses some of what it
+  covered, a flush covers only completed writes, and a power cut can tear a write in flight.
+  A test of yours that repeats a failed flush may fail for a good reason;
+  `.failed_flush_loses = false` gives the first of the three back. `partition::build_gpt`
+  refuses partitions that overlap or leave the usable range.
 - **`web`: a route's `pulled_response` that is dropped answers 200 and runs nothing**
   (one coroutine in the route table is enough): it wants `[[nodiscard]]`. Found while writing
   the security guides.
@@ -47,7 +58,10 @@ Since a596484f9:
   from configuring at all, and no tier saw it (E63).
 - **For `.claude/agents/vtr-worker.md`** (12l usage-formats self-review): the strings of an
   edit do not end in a space, which broke every preset's configuring twice; and a command
-  that has printed nothing for five minutes is looked at, not waited for.
+  that has printed nothing for five minutes is looked at, not waited for. (12m
+  errors-and-models self-review) A failure's log is read to its end before "cause unknown" is
+  written; and image sizes are written into the README and the showcase only by the lead who
+  claims them.
 - **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
   the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
   this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on

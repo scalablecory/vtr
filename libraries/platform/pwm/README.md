@@ -16,6 +16,7 @@ suite on their register models. [USAGE.md](USAGE.md) shows it in use.
 - `update_slot`, `apply_awaiter`: the requested, loaded and in-effect waveforms of one
   channel and the applies waiting on them, which every driver shares.
 - `channel` (`quantize`, `apply`, `current`) and `controller` (`attach`) concepts.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<Channels>`: counters, double-buffered registers, an output level to
   sample, virtual time and faults.
 - `testing::run_case`: the contract suite.

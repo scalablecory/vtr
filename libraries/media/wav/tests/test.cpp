@@ -1,5 +1,6 @@
 #include <array>
 #include <vector>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wav/wav.hpp>
 using namespace vtr::wav;
@@ -185,4 +186,7 @@ TEST_CASE("wav: independent trailer search covers 2160 split and chunk cases") {
             CHECK(failed);
         }
       }
+}
+TEST_CASE("wav: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::signature, error::short_output), "");
 }

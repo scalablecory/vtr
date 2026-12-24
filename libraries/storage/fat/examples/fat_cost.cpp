@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <utility>
 #include <vector>
-#include <vtr/allocators/pool.hpp>
+#include <vtr/allocators/testing/free_blocks.hpp>
 #include <vtr/block/legacy.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
@@ -15,27 +15,12 @@
 
 namespace fat = vtr::fat;
 namespace buckets = vtr::alloc::buckets;
-using vtr::alloc::default_pool;
+using vtr::alloc::testing::take_free_blocks;
 using vtr::testing::counting_frames;
 using card_type = vtr::block::legacy::memory_device<>;
 using volume_type = fat::volume<card_type>;
 
 namespace {
-
-// Empties the free lists of the default pool, and returns the bytes that were in them. After
-// an operation those are the blocks it used, at most so many at once.
-std::size_t take_free_blocks() {
-  std::size_t bytes = 0;
-  for (std::size_t bucket = 0; bucket < buckets::count; ++bucket)
-    for (;;) {
-      const auto made = default_pool::stats().carved;
-      if (default_pool::allocate(buckets::size(bucket)) == nullptr ||
-          default_pool::stats().carved != made) // a new block: the list was empty
-        break;
-      bytes += buckets::size(bucket);
-    }
-  return bytes;
-}
 
 struct bench {
   std::vector<std::byte> memory = std::vector<std::byte>(8 << 20);

@@ -27,6 +27,21 @@ enum class time_error : std::uint8_t {
   table_full,
 };
 
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(time_error why) noexcept {
+  switch (why) {
+  case time_error::before_1972:
+    return "the time is before 1972, when leap seconds began";
+  case time_error::out_of_range:
+    return "the time is too early or too late for this format";
+  case time_error::bad_entry:
+    return "there is no such leap second: its time or its step is wrong";
+  case time_error::table_full:
+    return "there is no room for another leap second";
+  }
+  return "unknown error";
+}
+
 template <class T>
 using time_result = std::expected<T, time_error>;
 

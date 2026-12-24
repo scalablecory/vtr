@@ -104,7 +104,7 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
     say(vtr::x86_64::format(text, sizeof text, "clock:  %lld seconds since 1970\n",
                             static_cast<long long>(*now)));
   else
-    say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error()).data()));
+    say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error())));
 
   if (const auto picture = uefi::locate_framebuffer(*firmware->boot)) {
     say(vtr::x86_64::format(text, sizeof text, "screen: %u x %u\n", picture->width,
@@ -245,8 +245,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   answer to one call is put together by hand. Wanted: `taken.memory`.
 - `if (taken.failure) {` breaks 2: whoever forgets this line goes on with a map of
   nothing. Wanted: a `std::expected`, as `validate` returns.
-- `describe(now.error()).data()));` breaks 2: this `describe` returns a `string_view`, and
-  the two others a `const char*`. Wanted: one kind for all three.
 - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5: a
   program that has no platform under it writes these functions itself. Wanted: a small
   library that has them.

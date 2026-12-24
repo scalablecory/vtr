@@ -1,18 +1,18 @@
-// The Si534x driver against the Si5340 register model (tests/si5340_model.hpp) at 0x74,
+// The Si534x driver against the Si5340 register model (testing/si5340_model.hpp) at 0x74,
 // as on the HAT: bring-up in the device's order, the register list in pages and bursts,
 // and phase-continuous frequency steps through N0's numerator.
-#include "si5340_model.hpp"
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/skyworks/si534x.hpp>
+#include <vtr/skyworks/testing/si5340_model.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 namespace sb = vtr::serial_bus;
 namespace s = vtr::skyworks::si534x;
-namespace m = vtr::skyworks::model;
+namespace m = vtr::skyworks::testing;
 
 namespace {
 
@@ -23,7 +23,7 @@ using driver = s::synth<i2c_dev, sb::sim::clock>;
 struct rig {
   sb::sim::clock clock;
   i2c_bus bus;
-  m::si5340 hw{clock};
+  m::si5340_model hw{clock};
   i2c_dev dev{bus, s::i2c_address(0, 0)};
   driver syn{dev, clock};
   rig() { (void)bus.attach(0x74, hw); }
@@ -227,38 +227,54 @@ TEST_CASE("si534x: read_divider gives the numerator and denominator") {
   REQUIRE(r.syn.bring_up({}));
   const auto d = r.syn.read_divider(0);
   REQUIRE(d);
-  CHECK_EQ(d->num, m::si5340::nominal_num);
-  CHECK_EQ(d->den, m::si5340::nominal_den);
+  CHECK_EQ(d->num, m::si5340_model::nominal_num);
+  CHECK_EQ(d->den, m::si5340_model::nominal_den);
   CHECK(r.syn.read_divider(4).error() == sb::device_error::out_of_range);
 }
 
 TEST_CASE("si534x: a numerator write takes effect at its update, whole") {
   rig r;
   REQUIRE(r.syn.bring_up({}));
-  const std::uint64_t num = m::si5340::nominal_num - 12345;
+  const std::uint64_t num = m::si5340_model::nominal_num - 12345;
   REQUIRE(r.syn.write_numerator(0, num));
   CHECK_EQ(r.hw.active_num(0), num);
   CHECK_EQ(r.hw.n0_updates, 2u); // the power-on value, then this one
-  CHECK_EQ(r.hw.active_num(1), m::si5340::nominal_num);
+  CHECK_EQ(r.hw.active_num(1), m::si5340_model::nominal_num);
   CHECK(r.syn.write_numerator(0, 0).error() == sb::device_error::out_of_range);
   CHECK(r.syn.write_numerator(0, s::num_max + 1).error() == sb::device_error::out_of_range);
   CHECK(r.syn.write_numerator(4, num).error() == sb::device_error::out_of_range);
+}
+
+TEST_CASE("si534x: a chip that lost its power after a DCO step is brought up again") {
+  rig r;
+  REQUIRE(r.syn.bring_up({}));
+  auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
+  REQUIRE(output);
+  REQUIRE(output->set_offset(5e-7)); // the driver believes page 3
+  r.hw.power_on();                   // the chip is on page 0
+  r.clock.advance(20'000);
+  CHECK(output->set_offset(-5e-7).has_value()); // nothing refuses it, and it changes nothing
+  CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
+  const auto status = r.syn.read_status();
+  REQUIRE(status);
+  CHECK(!status->locked());
+  CHECK(r.syn.bring_up({}).has_value());
 }
 
 TEST_CASE("si534x: a numerator write cut short is never made active") {
   for (std::size_t at = 1; at <= 7; ++at) {
     rig r;
     REQUIRE(r.syn.bring_up({}));
-    REQUIRE(r.syn.write_numerator(0, m::si5340::nominal_num)); // page 3 selected
+    REQUIRE(r.syn.write_numerator(0, m::si5340_model::nominal_num)); // page 3 selected
     const std::uint64_t updates = r.hw.n0_updates;
     r.bus.inject(
         {.transaction = r.bus.transactions(), .at_byte = at, .error = sb::bus_error::nak_data});
-    const auto e = r.syn.write_numerator(0, m::si5340::nominal_num + 0x0101'0101'01ull);
+    const auto e = r.syn.write_numerator(0, m::si5340_model::nominal_num + 0x0101'0101'01ull);
     REQUIRE(!e);
     // A refused byte, or (at 7, every byte sent) a STOP that failed: arbitration.
     CHECK(e.error() == (at < 7 ? sb::device_error::nak_data : sb::device_error::arbitration));
     CHECK_EQ(r.hw.n0_updates, updates); // no update after a torn numerator
-    CHECK_EQ(r.hw.active_num(0), m::si5340::nominal_num);
+    CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
     CHECK_EQ(r.syn.torn_writes(), 1u);
   }
 }
@@ -279,18 +295,18 @@ TEST_CASE("si534x: a DCO offset sets the frequency, and its phase moves continuo
   CHECK(std::fabs(r.hw.frequency() / f0 - 1.0 - *y) < 1e-15);
   r.clock.advance(1'000'000);
   REQUIRE(d->set_offset(0.0));
-  CHECK_EQ(r.hw.active_num(0), m::si5340::nominal_num);
+  CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
   r.clock.advance(1'000'000);
   const long double gained = r.hw.phase_cycles() - p0 - 2e7L;
   CHECK(std::fabs(static_cast<double>(gained) - 1e7 * *y) < 1e-6); // about one cycle
   CHECK(std::fabs(static_cast<double>(gained) - 1.0) < 1e-5);
   // Every numerator made active was one the driver meant: nominal, stepped, nominal.
   REQUIRE(r.hw.n0_updates >= 3);
-  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 3], m::si5340::nominal_num);
+  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 3], m::si5340_model::nominal_num);
   CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 2],
            d->nominal().num - static_cast<std::uint64_t>(std::llround(
                                   static_cast<double>(d->nominal().num) * 1e-7 / (1 + 1e-7))));
-  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 1], m::si5340::nominal_num);
+  CHECK_EQ(r.hw.n0_history[r.hw.n0_updates - 1], m::si5340_model::nominal_num);
 }
 
 TEST_CASE("si534x: negative offsets, and offsets past the bound refused") {
@@ -300,12 +316,13 @@ TEST_CASE("si534x: negative offsets, and offsets past the bound refused") {
   REQUIRE(d);
   const auto y = d->set_offset(-2e-8);
   REQUIRE(y);
-  CHECK(r.hw.active_num(0) > m::si5340::nominal_num);
+  CHECK(r.hw.active_num(0) > m::si5340_model::nominal_num);
   CHECK(r.hw.frequency() < 10e6);
   const auto before = r.hw.n0_updates;
   CHECK(d->set_offset(2.1e-8).error() == sb::device_error::out_of_range);
   CHECK(d->set_offset(std::nan("")).error() == sb::device_error::out_of_range);
-  CHECK(d->set_numerator(m::si5340::nominal_num / 2).error() == sb::device_error::out_of_range);
+  CHECK(d->set_numerator(m::si5340_model::nominal_num / 2).error() ==
+        sb::device_error::out_of_range);
   CHECK_EQ(r.hw.n0_updates, before);
   CHECK(std::fabs(d->offset() - *y) < 1e-18);
 }

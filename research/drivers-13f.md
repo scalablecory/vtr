@@ -299,8 +299,8 @@ ADMA Error Status and the address rules above; reads and writes through a host-m
 that refuses addresses outside it; violations for a misaligned descriptor or data address,
 a table total other than blocks × size, and a DMA Select the capabilities do not offer. It
 runs with `machine::linear_dma_domain` over a cache model: reuse
-`hal/bcm2835/tests/dma_model.hpp`'s or lift it into `regs` or `machine` testing (a copy
-needs a "mirrored in" note).
+`vtr/bcm2835/testing/coherence_model.hpp`'s or lift it into `regs` or `machine` testing (a
+copy needs a "mirrored in" note).
 
 **Builds on.** `regs`, `machine` (`dma_domain`), `barrier`, `pci` (the composition), `sd`.
 It implements `sd::host_controller` unchanged; DMA is a `host<B, Domain>` parameter whose
@@ -806,7 +806,7 @@ Shared facts:
   `examples/web-app/rpi.cpp:259`. The handler only raises an `exec::interrupt_source`
   line; completions come from `poll()` (as `libraries/platform/gpio/include/vtr/gpio/edge.hpp` says).
 - **Model pattern:** event-driven register models in virtual time, driven by
-  `hal/bcm2835/tests/bus_drive.hpp` (poll until no progress, then advance the model to its
+  `vtr/bcm2835/testing/bus_drive.hpp` (poll until no progress, then advance the model to its
   next event or the driver's bound); `violations` (rules the driver broke) and `faults()`
   (injected misbehaviour), checked at zero (`spi0_model.hpp`, `bsc_model.hpp`,
   `dma_model.hpp`).
@@ -1503,7 +1503,7 @@ Facts every RP1 item shares:
   mainline) writes MSIX_CFG through +0x800 (set) and +0xc00 (clear) (`rp1_pci.c:21-22`,
   `rp1.c:52-54`). Recommendation: plain stores to MSIX_CFG (the endpoint layer is its only
   writer; IACK self-clears), so neither reading is relied on. Non-atomic blocks (UART, SPI,
-  I²C, I²S, DMA, ETH) take plain read-modify-write. `hal/rp2350/tests/model_bus.hpp`
+  I²C, I²S, DMA, ETH) take plain read-modify-write. `vtr/rp2350/testing/model_bus.hpp`
   already implements the three aliases over a `regs::sim_space` (it faults alias reads,
   which RP1 must allow at +0x1000): reuse or extract it.
 - **Ordering** (decision 0095). Host register writes are posted PCIe writes; [RP1] 3.3.1.2
@@ -1647,8 +1647,8 @@ status (link down) not delivered as 28 edges; a bank 1 pin refused; a function n
 Table 4 refused. Exhaustion: the claims. The status decoder goes into `rp1_fuzz`.
 
 **Builds on** the endpoint layer and `libraries/platform/gpio`; model patterns from
-`hal/bcm2835/tests/gpio_model.hpp` and `hal/rp2350/tests` (same IO_BANK0 shape and
-override encodings; IRQOVER moves from 29:28 on the RP2350 to 31:30 here).
+`vtr/bcm2835/testing/gpio_model.hpp` and `vtr/rp2350/testing/models.hpp` (same IO_BANK0
+shape and override encodings; IRQOVER moves from 29:28 on the RP2350 to 31:30 here).
 
 **Size M.** After the endpoint layer.
 
@@ -1689,7 +1689,7 @@ more; `hal/rp2350`'s `i2c.hpp` `max_polls` would scale wrongly).
 **Models.** SSI: configuration writes gated by enable (violations), FIFOs with thresholds,
 TMOD modes, SS asserted only while the TX FIFO is non-empty (so a dropped chip select
 between refills is caught), under-run, RXOI when the host is late. I²C:
-`hal/rp2350/tests/i2c_model.hpp` already models DW_apb_i2c as a master (NAK, arbitration,
+`vtr/rp2350/testing/i2c_model.hpp` already models DW_apb_i2c as a master (NAK, arbitration,
 stretch, SDA stuck, TX_ABRT flushing until IC_CLR_TX_ABRT is read): adapt it (32-entry
 FIFOs, interrupts, virtual time) rather than write a second; the lead decides whether to
 extract a shared `dw_apb_i2c` model.
@@ -1822,7 +1822,7 @@ BAR2 before CHEN. The decision record picks; the model supports both.
 disable), LLI fetch with LLI_VALID checks and write-back, block counts, per-handshake DREQ
 from the peripheral models (I²C/SSI/PWM FIFOs, DMA_TICK), interrupt bits (block done,
 transfer done, decode, slave, LLI-invalid errors). It sits on the cache model
-`hal/bcm2835/tests/dma_model.hpp` uses, with the window offset, so a missing clean or
+`vtr/bcm2835/testing/dma_model.hpp` uses, with the window offset, so a missing clean or
 invalidate is caught; it records a CHEN write with no `dma_wmb` since the LLI writes
 (`VTR_BARRIER_TRACE`).
 

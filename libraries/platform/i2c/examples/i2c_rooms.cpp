@@ -12,8 +12,7 @@ vtr::task<void> show_room(const char* room, i2c::device auto& sensor, vtr::lease
   buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds
   const auto done = co_await sensor.transfer(std::move(buffer), i2c::message::write_read(1, 2));
   if (!done.status) {
-    const bool missing = done.status.error() == i2c::error::nack_address;
-    std::printf("%s: %s\n", room, missing ? "no answer" : "the bus failed");
+    std::printf("%s: %s\n", room, describe(done.status.error()));
     co_return;
   }
   const auto bytes = done.buffer.bytes();

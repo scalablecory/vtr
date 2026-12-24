@@ -357,7 +357,9 @@ Later:
 
 - **`read-only`**: a protection bit is set. The driver never changes it, and refuses to
   write anywhere, although the bit may protect only a part. Reading works.
-- **`closed`**: the last `open` did not succeed.
+  `chip.protection()` gives the bits. If your chip's data sheet says that one of them
+  protects nothing, leave it out of `protection_bits` in the configuration.
+- **`closed`**: the last `open` did not succeed, or it came while this was under way.
 - **`I/O failure`** and **`timed out`** from an erase or a write: that range is now
   undefined. Erase it again before you use it. A busy chip may need a while until it takes
   that.
@@ -373,9 +375,9 @@ an empty socket, and from an erased chip. A write or an erase to it fails. But w
 power only blinks in the middle of an erase, the chip looks ready, and the erase may be
 reported as good. The reading back finds that too.
 
-**If the chip lost its power alone, call `open` again, and only when nothing else is under
-way.** An `open` in the middle of a write sends the rest of that write to a wrong place,
-and no error says so. This is a fault of the driver, and is on our list.
+**If the chip lost its power alone, call `open` again.** Whatever was under way in another
+task then ends with the text for `closed`. A first part of such a write or erase is done,
+and nobody knows how much: erase the range and write it again.
 
 Some chips correct errors over 16 bytes, and must be written in such pieces. Their table
 does not say so. Look in the data sheet for "ECC", and set `{.program_unit = 16}`.
@@ -394,7 +396,7 @@ open               3616       117
 erase 4 KiB        2272     48001
 program 4 KiB      2544      7124
 read 4 KiB          944       668
-the driver: 312 bytes, and a buffer of 270 for each operation under way
+the driver: 320 bytes, and a buffer of 270 for each operation under way
 ```
 
 <!-- output: examples/spi_nor_cost.clang.out -->
@@ -406,7 +408,7 @@ open               1872       117
 erase 4 KiB        1872     48001
 program 4 KiB      2128      7124
 read 4 KiB         1360       668
-the driver: 312 bytes, and a buffer of 270 for each operation under way
+the driver: 320 bytes, and a buffer of 270 for each operation under way
 ```
 
 The first line is what any task costs in this loop. The memory is free again after each

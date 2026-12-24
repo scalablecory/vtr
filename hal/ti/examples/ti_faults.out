@@ -1,6 +1,6 @@
 healthy:     a temperature
-unplugged:   nothing at this address: check the wiring and the address pin
-other part:  another part answers at this address
-stuck:       the sensor answers but does not get ready
-nonsense:    a temperature that no TMP117 measures: check the wiring
-bus glitch:  the bus failed: try again
+unplugged:   nobody answers at this address: check the wiring and the address pins
+other part:  another part answers here, or nothing is connected: check the wiring
+stuck:       the device did not get ready in time
+nonsense:    the device gave a value that it never gives: check the wiring
+bus glitch:  another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device

@@ -31,12 +31,12 @@ This runs on your PC. Models play the Pi: its firmware, and the block that resta
 // block that restarts the board.
 #include "bcm2835_mast.hpp"
 
-#include "../tests/firmware_model.hpp" // the models: only this file needs them
-#include "../tests/models.hpp"
 #include <array>
 #include <cstdio>
+#include <vtr/bcm2835/testing/firmware_model.hpp> // the models: only this file needs them
+#include <vtr/bcm2835/testing/models.hpp>
 
-namespace model = vtr::bcm2835::model;
+namespace model = vtr::bcm2835::testing;
 
 void show(const std::expected<mast::health, mast::pi::firmware_error>& now) {
   if (!now) {
@@ -344,20 +344,19 @@ library has only the older ones.
 ## Testing your program
 
 Write the part that decides something against `auto&`, as `ask` does, and give it an
-object of yours with the same functions. Or take this library's own models from its tests,
-as the first program does:
+object of yours with the same functions. Or take this library's own models, as the first
+program does. They are in `vtr/bcm2835/testing/`, in the namespace `testing`:
 
-- **`firmware_model`**, in `tests/firmware_model.hpp`. `revision` is the board's code,
+- **`firmware_model`**, in `testing/firmware_model.hpp`. `revision` is the board's code,
   `throttle_now` and `throttle_sticky` are the troubles of now and of earlier,
   `set_clock(...)` sets a clock, and `unknown_tags` makes it know no question.
-- **`mailbox_model`** and **`pm_model`**, in `tests/models.hpp`. With `answer = false` the
-  first gives no answer. `run(ticks)` lets the time of the second go by, and `resets`
+- **`mailbox_model`** and **`pm_model`**, in `testing/models.hpp`. With `answer = false`
+  the first gives no answer. `run(ticks)` lets the time of the second go by, and `resets`
   counts the restarts.
-- **`thermal_model`**, in `tests/clock_models.hpp`: the sensor of a Pi 3, with
+- **`thermal_model`**, in `testing/clock_models.hpp`: the sensor of a Pi 3, with
   `temperature_mc`.
 
-They may change without notice. Only `testing/sdhost_model.hpp` is meant for other
-programs.
+The other blocks have models there too: the README lists them under "Files".
 
 ## Where it stands
 
@@ -372,9 +371,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   it takes a duration.
 - `mast::work_guarded(power, work);` breaks 4: it brings the board back after a hang, and
   not after a crash. Wanted: a program can choose that it starts again.
-- `#include "../tests/firmware_model.hpp" // the models: only this file needs them` breaks
-  3: a program of yours cannot test itself like this. Wanted: the models are part of the
-  library.
 - "Firmware calls beside live work" breaks 4: a program that serves a network cannot ask
   whether the supply is weak. Wanted: a question that is awaited.
 - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,

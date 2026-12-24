@@ -61,7 +61,9 @@ a read gives back the failure's code and the borrowed buffer. A card exchanged a
 first write of a sync: `sync` and `unmount` fail as `io` each time, the destroyed volume
 leaves the second card as it was, and that card, opened and mounted over the same cache
 memory, has its own files, takes another and passes `fat::check`. The same card, reset
-there, takes the rest at the next sync.
+there, takes the rest at the next sync. A locked card behind an `sd::obeys_lock` host, at
+either speed, is mounted and read, and a write is refused with nothing sent; behind a plain
+host it is written.
 
 ## Other runs of the card driver
 

@@ -311,6 +311,10 @@ task<std::expected<table<MaxPartitions>, error>> read_table(D& d, vtr::lease& sc
                 (!primary || (backup->disk_guid == primary->disk_guid &&
                               backup->first_usable == primary->first_usable &&
                               backup->last_usable == primary->last_usable));
+  t.copies_differ =
+      primary && backup &&
+      !(t.backup_ok && backup->entries_crc == primary->entries_crc &&
+        backup->entry_count == primary->entry_count && backup->entry_size == primary->entry_size);
   if (!t.primary_ok && !t.backup_ok)
     co_return std::unexpected(primary.error());
   t.disk_guid = primary ? primary->disk_guid : backup->disk_guid;

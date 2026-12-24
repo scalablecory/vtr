@@ -1,6 +1,7 @@
 #include <cstring>
 #include <vector>
 #include <vtr/acpi/acpi.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -259,4 +260,32 @@ TEST_CASE("acpi: the MCFG gives each segment's ECAM window; malformed entries gi
   fix_checksum(0x200, 44 + 16 + 8, 9);
   CHECK_EQ(t.mcfg().base, 0u);
   CHECK_EQ(t.mcfg(1).base, 0xc000'0000u);
+}
+
+TEST_CASE("acpi: a refused start tells no pointer, a damaged pointer and a damaged list apart") {
+  std::fill(mem.begin(), mem.end(), std::byte{0});
+  acpi::tables t;
+  using refused = std::expected<void, acpi::error>;
+  const refused no_pointer = std::unexpected(acpi::error::no_root_pointer);
+  const refused bad_pointer = std::unexpected(acpi::error::bad_root_pointer);
+  const refused bad_list = std::unexpected(acpi::error::bad_table_list);
+  CHECK(t.init(mem.size(), &translate) == no_pointer); // no memory there
+  CHECK(t.init(0x10, &translate) == no_pointer);       // no signature
+  put(0x10, "RSD PTR ", 8);
+  CHECK(t.init(0x10, &translate) == bad_pointer);
+  fix_checksum(0x10, 20, 8);
+  CHECK(t.init(0x10, &translate) == bad_list); // it points to address 0
+  put<std::uint32_t>(0x10 + 16, 0x100);
+  fix_checksum(0x10, 20, 8);
+  header(0x100, "XSDT", 36); // the list of a newer pointer
+  fix_checksum(0x100, 36, 9);
+  CHECK(t.init(0x10, &translate) == bad_list);
+  header(0x100, "RSDT", 36);
+  fix_checksum(0x100, 36, 9);
+  CHECK(t.init(0x10, &translate).has_value());
+}
+
+TEST_CASE("acpi: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(acpi::error::no_root_pointer, acpi::error::bad_table_list),
+           "");
 }

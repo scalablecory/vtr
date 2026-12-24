@@ -642,6 +642,9 @@ a small file, elsewhere:   saved
 - **`io` and `corrupt` are about the card.** `io` means that it did not do what it was
   told: try it in another slot, then throw it away. `corrupt` means that it answered, with
   nonsense.
+- **After a `sync` that failed, do not trust the next one.** It may succeed although the
+  card has lost what the first one sent. Mount again, repair if it asks for that, and write
+  again what you had not saved. This is a fault of the library, and is on our list.
 - **`no_space` is about you.** A write that does not fit changes nothing. But the file was
   opened, so an empty one stays behind, and if `.truncate` emptied an old one, that is
   gone.

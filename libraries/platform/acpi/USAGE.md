@@ -53,8 +53,9 @@ int main(int argc, char** argv) {
   }
 
   acpi::tables pc;
-  if (memory.empty() || !pc.init(memory.front().address, look)) {
-    std::println("no ACPI tables here");
+  const auto found = pc.init(memory.empty() ? 0 : memory.front().address, look);
+  if (!found) {
+    std::println("{}", describe(found.error()));
     return 1;
   }
 
@@ -242,7 +243,7 @@ const std::byte* mapped(std::uint64_t address, std::size_t size) noexcept {
 // `rsdp` is the pointer from UEFI's configuration table, or 0 on a machine without UEFI.
 bool find_tables(acpi::tables& pc, std::uint64_t rsdp) {
   if (rsdp != 0)
-    return pc.init(rsdp, mapped);
+    return pc.init(rsdp, mapped).has_value(); // `describe(error)` says what is wrong
   for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it
     if (pc.init(at, mapped))
       return true;
@@ -299,5 +300,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: a kernel that
   uses a legacy interrupt, a serial port's, cannot route it. Wanted:
   `pc.interrupt_input(4)`.
-- `std::println("no ACPI tables here");` breaks 2: the program cannot say what was wrong.
-  Wanted: `acpi::describe(tables.error())`.

@@ -105,11 +105,10 @@ void scan(sb::i2c_controller auto& bus) {
     if (answer) {
       std::printf("0x%02x answers\n", address);
       ++found;
-    } else if (answer.error() == sb::bus_error::arbitration) {
-      std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");
-      return;
     } else if (answer.error() != sb::bus_error::nak_address) {
-      std::printf("0x%02x: the controller gave up\n", address);
+      std::printf("0x%02x: %s\n", address, describe(answer.error()));
+      if (answer.error() == sb::bus_error::arbitration)
+        return; // and it would be so at every other address
     }
   }
   std::printf("%d found\n", found);
@@ -123,7 +122,7 @@ Two chips, and then the same bus with a line held low:
 0x57 answers
 0x68 answers
 2 found
-a line is held low: look for a short, a missing pull-up or a stuck chip
+0x57: another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device
 ```
 
 `sb` is short for `vtr::serial_bus`. The addresses below `0x08` and above `0x77` are
@@ -221,8 +220,8 @@ sb::spi_device oven(bus, {.chip_select = 0, .mode = sb::spi_mode::mode0, .max_hz
 // The chip takes no command: it sends 32 bits, the temperature in the upper 14.
 void show_oven(sb::spi_endpoint auto& chip) {
   std::array<std::uint8_t, 4> in{};
-  if (!chip.transfer({}, in)) {
-    std::puts("the bus failed");
+  if (const auto done = chip.transfer({}, in); !done) {
+    std::puts(describe(done.error()));
     return;
   }
   const std::uint32_t bits = std::uint32_t{in[0]} << 24 | in[1] << 16 | in[2] << 8 | in[3];
@@ -335,7 +334,8 @@ result. It owes its callers a limit on every wait, since a chip can hold the clo
 ## When it goes wrong
 
 No call throws, and nothing warns you when you ignore a result. Each `bus_result` holds a
-`bus_error` when the transfer failed:
+`bus_error` when the transfer failed. `describe` has a text for each of them to show, and
+they mean:
 
 - `nak_address`: nothing answers at this address, or a chip that is busy. Check the wires
   and the address; some data sheets print it shifted left by one, with the direction bit.
@@ -429,12 +429,12 @@ std::printf("gave up twice in %d ms\n", static_cast<int>((clock.now_us() - befor
 ```text
 write: ok
 read:  a text that goes on in the next page
-write: the bus failed
+write: the transfer did not finish in time: on I2C, a device may hold the clock line
 read:  A TEXT THAT GOES ON IN the next page
-write: does not fit
-read:  does not fit
-write: no answer
-read:  no answer
+write: the device does not accept this value
+read:  the device does not accept this value
+write: nobody answers at this address: check the wiring and the address pins
+read:  nobody answers at this address: check the wiring and the address pins
 gave up twice in 20 ms
 ```
 
@@ -451,7 +451,7 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 Drivers of four real chips in this repository are built on it, and tested the way this
 page shows. What most of them write again is missing here: a register read, a wait with a
-limit. No error has a text.
+limit.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -459,8 +459,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   needs an array of its own. Wanted: `chip.read_registers(0x00, r)`.
 - `return done.transform_error(sb::to_device_error);` breaks 1: every driver turns the
   bus's error into its own by hand. Wanted: `return done;`.
-- `return "the bus failed";` breaks 2: the errors have names in the source and no text.
-  Wanted: `describe(wrote.error())`.
 - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
   breaks 2: a caller who drops the result hears nothing, as with the library's own calls.
   Wanted: a compiler warning, from a result that is `[[nodiscard]]`.
@@ -472,10 +470,10 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: a controller
   may refuse an empty write, and the concept does not say so. Wanted:
   `bus.probe(address)`.
-- `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
-  breaks 4: a program cannot ask a controller to free the bus. Wanted: `bus.recover()`.
-- `if (!chip.transfer({}, in)) {` breaks 4: what arrives during the write is dropped.
-  Wanted: a third form, `chip.exchange(out, in)`.
+- `return; // and it would be so at every other address` breaks 4: a program cannot ask a
+  controller to free the bus. Wanted: `bus.recover()`.
+- `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: what arrives during
+  the write is dropped. Wanted: a third form, `chip.exchange(out, in)`.
 - `pins_.select(true);` breaks 4: a controller on pins is left for each board to write.
   Wanted: `sb::pin_spi bus(clock, out, in, select);`, on `gpio` pins.
 - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.

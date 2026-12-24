@@ -1,17 +1,17 @@
-// The BCM2835-family drivers against their register models (tests/models.hpp). Each
+// The BCM2835-family drivers against their register models (testing/models.hpp). Each
 // test also checks the model recorded no fault: the driver touched only registers the
 // block has, at their width, with the access they allow.
-#include "models.hpp"
 #include <array>
 #include <cstring>
 #include <functional>
 #include <optional>
 #include <utility>
+#include <vtr/bcm2835/testing/models.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace vtr::bcm2835;
-namespace m = vtr::bcm2835::model;
+namespace m = vtr::bcm2835::testing;
 
 // --- interrupt controllers -----------------------------------------------------------------
 

@@ -4,6 +4,7 @@
 
 #include "helpers.hpp"
 #include <vtr/nmea/fields.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::nmea;
@@ -268,4 +269,8 @@ TEST_CASE("field_reader: the first error is kept with its field index") {
   REQUIRE(!r.ok());
   CHECK(*r.error() == (decode_error{errc::bad_value, 1}));
   CHECK(!r.result(0).has_value());
+}
+
+TEST_CASE("fields: each decoding error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(errc::bad_address, errc::out_of_range), "");
 }

@@ -1,6 +1,7 @@
 // Host tests of the real-time clock's firmware side (rtc.hpp): EFI_TIME as Unix seconds,
 // each field's range refused, and GetTime's statuses against a scripted runtime table.
 #include <cstdint>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uefi/rtc.hpp>
 
@@ -94,7 +95,5 @@ TEST_CASE("uefi rtc: GetTime's time, EFI_UNSUPPORTED as no clock, another error 
 }
 
 TEST_CASE("uefi rtc: each reason has its own description") {
-  CHECK(describe(rtc_absent::no_clock) == "no real-time clock");
-  CHECK(describe(rtc_absent::device_error) == "the real-time clock failed");
-  CHECK(describe(rtc_absent::invalid_time) == "the real-time clock's time is not a date");
+  CHECK_EQ(testing::error_text_fault(rtc_absent::no_clock, rtc_absent::invalid_time), "");
 }

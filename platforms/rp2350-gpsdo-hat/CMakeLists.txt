@@ -18,13 +18,6 @@ vtr_test(NAME gpsdo_hat_twin_test SOURCES tests/twin_test.cpp
   DEPS rp2350-gpsdo-hat clocksim)
 vtr_benchmark(NAME gpsdo_hat_bench SOURCES benchmarks/second_bench.cpp
   DEPS rp2350-gpsdo-hat clocksim)
-# The drivers' register models are those of their own tests (hal/sciosense, hal/ti).
-foreach(t gpsdo_hat_twin_test gpsdo_hat_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE
-      ${VTR_ROOT}/hal/sciosense/tests ${VTR_ROOT}/hal/ti/tests)
-  endif()
-endforeach()
 # The twin runs the loop for simulated hours through header-only code: optimized in every
 # preset, as gpsdo_test is (-ffp-contract=off keeps the arithmetic as written). 288 s at
 # -O0 under the outer tier's load, 21 s at -O2 alone at load 4 (2026-12-13).
@@ -50,7 +43,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     # simulated buses, another machine or a heap, and no static constructors.
     add_test(NAME gpsdo_hat_fw_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:gpsdo_hat_fw>
-      --forbid "vtr::clocksim::" --forbid "vtr::serial_bus::sim::" --forbid "model::"
+      --forbid "vtr::clocksim::" --forbid "vtr::serial_bus::sim::" --forbid "::testing::"
       --forbid "vtr::cortex_m::" --forbid "vtr::x86_64::" --forbid "vtr::platform::"
       --forbid "vtr::alloc::" --forbid "malloc" --no-init-array
       --require "vtr::gpsdo_hat::" --require "vtr::gpsdo::discipline::"

@@ -6,5 +6,9 @@
   "test": "acpi_test",
   "filter": "processor_ids lists each enabled id once",
   "why": "a span with room for the boot core alone is not written past"
- }
+ },
+ {"file": "libraries/platform/acpi/include/vtr/acpi/acpi.hpp", "from": "\"the pointer to the ACPI tables is damaged\"", "to": "\"no ACPI tables at this address\"", "test": "acpi_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "libraries/platform/acpi/include/vtr/acpi/acpi.hpp", "from": "      return std::unexpected(error::no_root_pointer);", "to": "      return std::unexpected(error::bad_root_pointer);", "test": "acpi_test", "filter": "a refused start", "why": "a missing root pointer is called a damaged one"},
+ {"file": "libraries/platform/acpi/include/vtr/acpi/acpi.hpp", "from": "    if (!checksum_ok(r, 20))", "to": "    if (!checksum_ok(r, 20) && false)", "test": "acpi_test", "filter": "a refused start", "why": "a root pointer whose checksum is wrong is followed"},
+ {"file": "libraries/platform/acpi/include/vtr/acpi/acpi.hpp", "from": "    if (!h || std::memcmp(h, entry_size_ == 8 ? \"XSDT\" : \"RSDT\", 4) != 0)", "to": "    if (!h)", "test": "acpi_test", "filter": "a refused start", "why": "an old root pointer's list may have the new one's signature"}
 ]

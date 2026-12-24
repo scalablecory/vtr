@@ -6,9 +6,13 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: an `open` between two pieces of another operation sent the rest of it to a wrong
+  place, and the operation reported success. It now ends with `state_conflict` (`closed`).
+  `sizeof(device)` grows by 8 bytes.
+- Status bit 5 alone no longer makes a Winbond W25Q128JV read-only: there it protects
+  nothing. New: `protection()`, the protection bits that `open` found set.
 - A usage guide, `USAGE.md`: what chip it is, and a new program written and checked. Its
-  examples replace `spi_nor_example`. Hazard named: "`open` during another operation writes
-  to the wrong place".
+  examples replace `spi_nor_example`.
 - New: serial NOR flash parts over any `spi::device` as a `flash::device` (decision 0218):
   the SFDP reader, the commands, the driver, and a register model of a part for tests.
   Hazards: the README's "Parts that correct errors need 16-byte units", "Success is the

@@ -11,21 +11,6 @@
 namespace audio = vtr::audio_sample;
 namespace wav = vtr::wav;
 
-// guide: why
-const char* why(wav::error e) {
-  switch (e) {
-  case wav::error::signature:
-    return "not a WAV file";
-  case wav::error::unsupported:
-    return "a WAV this program cannot play (compressed, perhaps)";
-  case wav::error::truncated:
-    return "the file ends too early";
-  default:
-    return "a damaged WAV file";
-  }
-}
-// guide: end
-
 int main(int argc, char** argv) {
   std::FILE* file = argc == 2 ? std::fopen(argv[1], "rb") : nullptr;
   if (!file) {
@@ -40,7 +25,7 @@ int main(int argc, char** argv) {
     const auto got = std::fread(bytes.data(), 1, reader.window(), file);
     const auto used = reader.feed(std::span(bytes).first(got));
     if (!used || got == 0) {
-      std::printf("cannot read it: %s\n", why(used ? wav::error::truncated : used.error()));
+      std::printf("cannot read it: %s\n", describe(used ? wav::error::truncated : used.error()));
       return 1;
     }
   }

@@ -21,7 +21,8 @@ nothing and holds no barrier instruction. [USAGE.md](USAGE.md) shows it in use.
 
 API: `vtr/regs/regs.hpp` (`access`, `reg`, `field`, `field_list`, `value`, `block`; the
 buses `mmio_bus`, `fixed_mmio_bus`, `traced_bus` and the concept `regs::bus`),
-`vtr/regs/sim.hpp` (`sim_space`, `sim_fault`, `fault_kind`).
+`vtr/regs/sim.hpp` (`sim_space`, `sim_fault`, `fault_kind` and its text,
+`describe(kind)`).
 
 | Access | Allowed | Refused (does not compile) |
 |---|---|---|
