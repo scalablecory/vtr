@@ -11,4 +11,13 @@ vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cp
 vtr_test(NAME simulation_lifetime_test SOURCES tests/lifetime_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_stop_sweep_test SOURCES tests/simulation_stop_sweep_test.cpp DEPS simulation executor netstack)
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)
-vtr_example(NAME simulation_example SOURCES examples/simulation_example.cpp DEPS simulation executor RUN FOOTPRINT simulation)
+vtr_example(NAME simulation_pizza
+  SOURCES examples/simulation_pizza.cpp examples/evening.hpp examples/pizza.hpp
+  DEPS simulation executor pools OUTPUT examples/simulation_pizza.out FOOTPRINT simulation)
+vtr_example(NAME simulation_search
+  SOURCES examples/simulation_search.cpp examples/evening.hpp examples/pizza.hpp
+  DEPS simulation executor pools OUTPUT examples/simulation_search.out)
+vtr_example(NAME simulation_memory SOURCES examples/simulation_memory.cpp examples/pizza.hpp
+  DEPS simulation executor pools OUTPUT examples/simulation_memory.out)
+vtr_example(NAME simulation_pieces SOURCES examples/simulation_pieces.cpp
+  DEPS simulation executor pools OUTPUT examples/simulation_pieces.out)

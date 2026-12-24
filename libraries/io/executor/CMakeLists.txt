@@ -17,4 +17,28 @@ if(TARGET timer_owner_test)
   target_compile_definitions(timer_owner_test PRIVATE VTR_DEBUG_CHECKS)
 endif()
 vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)
-vtr_example(NAME ticker SOURCES examples/ticker.cpp DEPS executor RUN FOOTPRINT executor)
+vtr_example(NAME executor_launch SOURCES examples/executor_launch.cpp examples/this_machine.hpp
+  DEPS executor OUTPUT examples/executor_launch.out FOOTPRINT executor)
+vtr_example(NAME executor_stall SOURCES examples/executor_stall.cpp examples/this_machine.hpp
+  DEPS executor OUTPUT examples/executor_stall.out)
+# These run on the simulator's clock, so that their times are the same in each run.
+vtr_example(NAME executor_limit SOURCES examples/executor_limit.cpp examples/valve.hpp
+  DEPS executor simulation OUTPUT examples/executor_limit.out)
+vtr_example(NAME executor_valve_test SOURCES examples/executor_valve_test.cpp examples/valve.hpp
+  DEPS executor simulation OUTPUT examples/executor_valve_test.out)
+vtr_example(NAME executor_beacon SOURCES examples/executor_beacon.cpp DEPS executor simulation
+  OUTPUT examples/executor_beacon.out)
+vtr_example(NAME executor_engines SOURCES examples/executor_engines.cpp DEPS executor simulation
+  OUTPUT examples/executor_engines.out)
+# The guide shows the bytes and allocations of two builds; the others only run it.
+set(executor_cost_output RUN)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_CXX_FLAGS)
+  if(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(executor_cost_output OUTPUT examples/executor_cost.gcc.out)
+  elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+         CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+    set(executor_cost_output OUTPUT examples/executor_cost.clang.out)
+  endif()
+endif()
+vtr_example(NAME executor_cost SOURCES examples/executor_cost.cpp DEPS executor simulation
+  ${executor_cost_output})

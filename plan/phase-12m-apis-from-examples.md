@@ -435,6 +435,79 @@ Each batch of 12l appends its components' items under its own heading below.
         `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
+- [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
+      starting, ending and limiting them takes a line each. Target example:
+      examples/executor_target.cpp (new): the valve and the beacon with `exec::run(task)`,
+      `exec::within` and no machine of their own.
+      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on Windows
+        and on a board.
+      - `exec::executor ex{time::clock_ref(machine)};` breaks 1: wanted
+        `exec::executor ex(machine);`.
+      - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: wanted
+        `co_await exec::within(ex, seconds(5), [&](auto stop) { ... })`.
+      - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks
+        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with results, which gives the winner's.
+      - `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
+        breaks 1: wanted a `run` that returns what the task returns.
+      - `exec::drain(ex, world);                   // returns when the beacon is off, too`
+        breaks 2: wanted an executor that names the tasks still running when it is
+        destroyed, in place of an assertion about `timers_`.
+      - `} catch (...) { // no memory for one more` breaks 5: wanted a
+        `task_scope` that stops its tasks and waits for them, however it is left.
+      - `co_await ex.yield(); // whoever is ready goes first` breaks 5: wanted a `yield`
+        that lets timers and sockets in with the usual budget, too.
+      - `world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends`
+        breaks 5: wanted a `run` that reports a world in which nothing can happen.
+      - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
+        the machine under them changes.
+      - Holds 4: time limits, races, scopes and services on one thread, with no allocation
+        after a task's start, and no lock.
+      - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
+      - Held by the release check: `tests/timer_owner_test.cpp`.
+  - [ ] `exec::run` over `sim::world` spins for ever when every task waits for something
+        that cannot happen (found with this guide, 2026-12-24): `world::wait(until)` with
+        no event and `until == instant::max()` returns at once. Shown by a task that
+        awaits an awaiter nobody resumes; the program was stopped after 6 s. Likely fix:
+        `world::wait` panics there, "nothing can happen any more", as a real source would
+        sleep for good.
+  - [ ] `exec::run` with no memory for its starter's frame never runs the task and waits
+        for ever (found by this guide's reader, 2026-12-24): `run` ignores what
+        `start_detached` returns, so `hook.done` stays false. With a sleeper of the
+        program's own it ends in "every task waits for something that cannot happen"; over
+        a ring it would block. Likely fix: panic there, "no memory to start exec::run".
+  - [ ] The stall threshold does not see what a task does before its first wait, since
+        `run` and `spawn` start it outside a timed pass: a first step of 300 ms with a
+        threshold of 150 ms counts no stall (2026-12-24). Likely fix: time `spawn`'s
+        start, or say so in `set_stall_threshold`'s comment.
+  - [ ] A lone task that computes and yields holds up timers: with 5 ms between its
+        yields and the default `ready_budget` of 64, a 1 ms sleep woke 324 ms late (GCC 14,
+        -O2, 2026-12-24), and 9 ms late with a budget of 1. Likely fix: count a pass by the
+        length of the ready queue when it began, so that what is yielded in a pass runs in
+        the next; it costs a clock reading per pass (27 of 46 instructions), so measure.
+- [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
+      true and gets the seed that breaks it, with its story. Target example:
+      examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
+      `sim::search`, and no printing of its own.
+      - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
+        with the world, the clock, the devices, a network and an executor in it.
+      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed)` breaks 1: wanted
+        `sim::search(1000, evening_is_good)`.
+      - `tell(ex, "customer: a pizza, please, for order 17");` breaks 4: wanted a trace
+        that a person can read; today no datagram's loss is in it (only `udp.send`).
+      - `sim::datagram_network air(devices, {.latency = time::milliseconds(80), .loss = loss});`
+        breaks 4: wanted a live `config()`, as `ethernet_segment` has.
+      - `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
+        `receive_from` that answers `no_buffer_space` for an empty lease. Today it waits,
+        and the next datagram comes truncated to nothing, a success of size 0; the
+        guide's own shop baked a pizza for one. The `datagram_socket` concept does not
+        say what an empty lease does, so the cure is async-io's, for every backend.
+      - Holds 3: the code under test is the same over `uring::udp_socket` (run).
+      - Holds 5: a thousand runs take a few milliseconds.
+      - Held by the release check: `vtr/sim/stream.hpp stream_config`.
+      - Held by the release check: `vtr/sim/devices.hpp datagram_config`.
+      - Held by the release check: `vtr/sim/devices.hpp link_config`.
+      - Held by the release check: `tests/contracts_test.cpp`.
+      - Held by the release check: `tests/lifetime_test.cpp`.
 - [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each

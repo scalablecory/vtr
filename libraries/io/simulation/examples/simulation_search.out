@@ -1,0 +1,8 @@
+evening 45 goes wrong. Once more, aloud:
+ 0.00 s  customer: a pizza, please, for order 17
+ 0.08 s  shop:     it is on its way
+ 1.00 s  customer: a pizza, please, for order 17
+ 1.08 s  shop:     it is on its way
+ 1.16 s  customer: thank you
+pizzas: 2
+a careful shop: 1000 good evenings

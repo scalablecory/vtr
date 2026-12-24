@@ -379,6 +379,14 @@ parts of the same area, each closed as a batch.
         and a measurement (`research/core-cache/`), and what these showed was that a
         reader should take `default_pool`: about as fast, and nothing to flush (decision
         0040's second amendment).
+  - [x] `executor`: an informed demo. A rocket in seven programs: a countdown, a valve with
+        a time limit, a beacon that runs until it is stopped, engines of which one fails,
+        what a thousand tasks cost, one that lets nobody in, and a test. Cut: `yield` as the
+        whole cure for a task that computes, since timers still wait for 64 of them. A fresh
+        agent's coffee machine was right as soon as it compiled; it had to guess three
+        headers, now named. Its sceptical pass found the race's "go" when nobody had
+        answered, a `catch` that missed `std::bad_alloc`, and that `exec::when_all` was not
+        shown at all, though it is the easier tool.
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh

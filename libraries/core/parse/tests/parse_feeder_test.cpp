@@ -98,9 +98,9 @@ TEST_CASE("parse: a feeder over every two cuts keeps what the rule keeps") {
       std::string got;
       auto append = [&](std::span<const char> part) { got.append(part.data(), part.size()); };
       parse::feeder<parse::testing::code_kernel, 4> feeder;
-      for (const std::string& part : {std::string(text.substr(0, a)),
-                                     std::string(text.substr(a, b - a)),
-                                     std::string(text.substr(b))}) {
+      for (const std::string& part :
+           {std::string(text.substr(0, a)), std::string(text.substr(a, b - a)),
+            std::string(text.substr(b))}) {
         std::span<const char> piece = part;
         CHECK(feeder.feed(piece, append) == status::need_more);
       }
