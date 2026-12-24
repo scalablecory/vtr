@@ -1617,6 +1617,14 @@ Done:
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
   uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
+- [ ] **J22.** `tools/tests/test_hello_linux_keep.py`'s SIGTERM case failed in `ci.sh
+  deps` on main at a1492216f under a load of about 5 ("kept: no exit 10 s after SIGTERM"),
+  and passed three times alone at a load under 3: the 10 s wait for the kept host's exit
+  is load-sensitive, a defect in a test the tiers run (`plan/rules.md`). Find what the
+  host does between the signal and its exit that takes seconds under load (the
+  namespace's teardown, a QEMU-free host should take well under 1 s) and bound the
+  test on the event, not on time. (The Linux lead, from the merge of tools batch 9,
+  2026-12-23.)
 - [ ] **J60.** A hello-web test that is killed leaves its temporary directory: 70
   `/tmp/vtr-hello-*` on the PC (504 MB), 60 of them the QEMU lab's. The lab's name now holds
   its worktree (`vtr-hello-WORKTREE-*`), so its owner can delete them; nothing does yet, and
