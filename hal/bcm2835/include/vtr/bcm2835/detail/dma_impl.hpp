@@ -146,6 +146,8 @@ bool dma_channel<B, Domain, Clock, Depth, Interrupts>::poll() noexcept {
 template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,
           bool Interrupts>
 time::instant dma_channel<B, Domain, Clock, Depth, Interrupts>::next_due() const noexcept {
+  if (q_.any_canceled() || (active_ != nullptr && !wedged_ && stop_requested_))
+    return time::instant::min(); // a cancel for poll() to finish
   if (active_ != nullptr && (!wedged_ || q_.empty()))
     return deadline_;
   return q_.empty() ? time::instant::max() : time::instant::min();
@@ -190,6 +192,9 @@ dma_channel<B, Domain, Clock, Depth, Interrupts>::submit(slot& s,
       (copying && (reinterpret_cast<std::uintptr_t>(p.second->bytes().data()) & 3u) != 0) ||
       (!copying && ((p.peripheral.address.value & 3u) != 0 || p.peripheral.dreq > 31)))
     return std::unexpected(io::error::unsupported);
+  if constexpr (!Domain::coherent)
+    if (p.kind != detail::dma_kind::to_peripheral && !owns_lines(copying ? *p.second : s.buffer))
+      return std::unexpected(io::error::unsupported);
   s.payload.p = p;
   s.payload.p.second = nullptr;
   if (copying)
@@ -213,6 +218,16 @@ template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_
 bool dma_channel<B, Domain, Clock, Depth, Interrupts>::fits(
     const std::expected<dma_addr, machine::dma_error>& a, std::uint64_t n) noexcept {
   return a && a->value + n <= 0x1'0000'0000ull;
+}
+
+template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,
+          bool Interrupts>
+bool dma_channel<B, Domain, Clock, Depth, Interrupts>::owns_lines(
+    const vtr::lease& written) noexcept {
+  const auto first = reinterpret_cast<std::uintptr_t>(written.bytes().data());
+  const std::uintptr_t before = first % dma_line_bytes,
+                       after = (0 - (first + written.size())) % dma_line_bytes;
+  return before <= written.headroom() && after <= written.tailroom();
 }
 
 template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,
@@ -358,7 +373,11 @@ bool dma_channel<B, Domain, Clock, Depth, Interrupts>::step() noexcept {
     engine_.clear_errors();
     return stop_with(moved_bytes, dma_error::fault);
   }
-  if ((cs & dma_regs::cs_end) != 0 && (cs & dma_regs::cs_active) == 0) {
+  // In a chain END is set by the first block, and the channel may clear ACTIVE while the
+  // last write is still on its way (the manual, CS bit 28): then it is not done, and only
+  // the bound below ends the wait.
+  if ((cs & dma_regs::cs_end) != 0 &&
+      (cs & (dma_regs::cs_active | dma_regs::cs_waiting_writes)) == 0) {
     engine_.acknowledge();
     unmap_all();
     return complete(total_, dma_error{});

@@ -37,9 +37,10 @@
 // close() (the port's stop()), an engine error and a ring that filled stop a channel, which waits a
 // bounded time for the writes it launched (dma_engine.hpp). An engine error loses what its channel
 // held, the ring's unread characters or one transmission (`faults`). If the writes do not land the
-// channel is wedged: it stays paused and its memory is not touched; poll() looks again every
-// pl011_wedged_recheck, and it goes on once they have landed. Destroying a wedged device waits no
-// longer: it leaks the lease of the channel's memory, never calling its release, so what the lease
+// channel is wedged: it stays paused and its memory is not touched. While the port is open, poll()
+// looks again every pl011_wedged_recheck, and it goes on once they have landed; closed, nothing is
+// due (next_due() is instant::max()), and the next open() or the destructor looks. Destroying a
+// wedged device waits no longer: it leaks the lease of the channel's memory, never calling its release, so what the lease
 // came from must live as long as the program. A paused channel fetches no control block, and a new
 // device on it is refused (`stuck`) until its writes have landed.
 //
@@ -62,7 +63,6 @@
 
 namespace vtr::bcm2835 {
 
-inline constexpr std::size_t dma_line_bytes = 64; // the cache line: a line has one owner
 // How often a wedged channel's outstanding writes are looked at again.
 inline constexpr time::duration pl011_wedged_recheck = time::milliseconds(1);
 

@@ -85,11 +85,11 @@ inline constexpr std::uint32_t s_clkt = 1u << 9, s_err = 1u << 8, s_rxf = 1u << 
 } // namespace bsc_regs
 
 inline constexpr std::uint32_t bsc_fifo_depth = 16;
-inline constexpr std::uint32_t bsc_max_cdiv = 32768;
+inline constexpr std::uint32_t bsc_max_cdiv = 0xfffe; // CDIV's 16 bits, even
 inline constexpr std::uint32_t bsc_max_segment = 0xffff; // DLEN's width
 
 // The divider for a device whose highest rate is max_hz: the smallest even CDIV with
-// core_hz / CDIV <= max_hz, or 0 when even 32768 is too fast.
+// core_hz / CDIV <= max_hz, or 0 when even bsc_max_cdiv is too fast.
 constexpr std::uint32_t bsc_divider(std::uint32_t core_hz, std::uint32_t max_hz) noexcept {
   if (max_hz == 0)
     return 0;
@@ -210,7 +210,7 @@ public:
   bsc& operator=(const bsc&) = delete;
 
   // Binds an address: invalid_argument for a malformed one, unsupported for a 10-bit
-  // address or a rate below core_hz / 32768 (or no core clock), in_use when bound.
+  // address or a rate below core_hz / bsc_max_cdiv (or no core clock), in_use when bound.
   [[nodiscard]] i2c::result<device> attach(const i2c::device_config& cfg) noexcept {
     if (auto r = i2c::check_config(cfg); !r)
       return std::unexpected(r.error());
@@ -251,8 +251,11 @@ public:
     return any;
   }
   // When poll() must run again at the latest: the active transaction's bound, or with
-  // interrupts the time to queue a repeated START.
+  // interrupts the time to queue a repeated START. At once while a queued transaction's
+  // cancel waits for poll().
   [[nodiscard]] time::instant next_due() const noexcept {
+    if (q_.any_canceled())
+      return time::instant::min();
     if constexpr (Interrupts)
       if (active_ != nullptr && wake_.at < deadline_)
         return wake_.at;
