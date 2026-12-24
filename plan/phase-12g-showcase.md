@@ -1666,7 +1666,11 @@ line), each part's absence still proven by a footprint gate.
               connection (a field the connection fills at accept, passed by reference),
               so no address temporary lives in `stream_request`; not tried, as it adds a
               field to every HTTP/1.1 connection of a program with a peer handler.
-        - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock).
+        - [x] Closed without the change (the lead, 2026-12-24): the line's time is the
+          console's (uptime, then UTC once NTP sets the clock), which is what the page
+          should show; `log_feed_sink.hpp` prints records as `console_sink` does and
+          takes the host's UTC offsets, so nothing is missing. The alternative, a time of
+          the feed's own, would make the page disagree with the console.
           - [x] Each `/log` event has `id:`, the line's sequence number in the feed, and a
             client that reconnects resumes after its Last-Event-ID
             (`live_detail::resume_from`): from the next line while the ring holds it, past
