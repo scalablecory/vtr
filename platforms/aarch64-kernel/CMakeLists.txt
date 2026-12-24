@@ -362,6 +362,14 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     "guides: i2c: start number 1" "guides: i2c: start number 2"
     "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
     "guides: usb: vtr was typed" "guides pi demo ok")
+  # The image code of sdhci's usage guide, with a card of 4 MiB in the slot and without one.
+  vtr_kernel_image(NAME kernel_guides_sd_demo SOURCES demo/guides_sd_demo.cpp
+    ${hal_guides}/sdhci/examples/sdhci_pi.cpp DEPS aarch64-kernel aarch64 bcm2835 executor sd sdhci)
+  vtr_qemu_test(NAME kernel_guides_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
+    ARGS ${raspi3b} --sd-pattern 4
+    EXPECT "QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz" "guides sd demo ok")
+  vtr_qemu_test(NAME kernel_guides_no_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
+    ARGS ${raspi3b} --expect-status 35 EXPECT "no SD card answers: the slot is empty")
 
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
   # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.

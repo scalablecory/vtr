@@ -1,0 +1,7 @@
+at first:            read from card 12345678
+pulled out:          not connected
+put back:            read from card 12345678
+another one:         timed out
+and again:           not found: it is another card, or none
+a bad contact:       I/O failure
+and again:           read from card 0000cafe

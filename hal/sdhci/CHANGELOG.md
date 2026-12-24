@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`, `sdhci_log`,
+  `sdhci_faults`, and `sdhci_pi`, booted on QEMU's Pi 3. They replace `sdhci_example`.
 - Fixed: `shutdown()` told the running request before the host's state was final, so a
   program that called `init` or submitted from there had its new start undone, or its new
   request ended. It ends what was submitted before it, and nothing else.

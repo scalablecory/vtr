@@ -2,13 +2,15 @@
 
 Status: experimental (0.1.0). Decision 0080.
 
+Names: target `vtr::sdhci`, include `<vtr/sdhci/...>`, namespace `vtr::sdhci`.
+
 A driver for an SD Host Controller (SD Host Controller Simplified Specification 4.20) as
 an `sd::host_controller` (`libraries/storage/sd`): the Arasan controller of the
 BCM2835/6/7 (the "EMMC" block of the Raspberry Pi 1 to 3, Zero and Zero 2 W), QEMU's
 `raspi3b`, and QEMU's `sdhci-pci`. `sd::card` runs over it as a block device, and with its
 SDIO option `sdio::bus` (`libraries/storage/sdio`, decision 0219). It uses programmed I/O
 through the buffer data port, or ADMA2 where the composition selects it; it is not an SDMA
-driver and does not do UHS signalling.
+driver and does not do UHS signalling. [USAGE.md](USAGE.md) shows it in use.
 
 - Software reset, 3.3 V bus power, the version 3 10-bit and version 2 power-of-two clock
   dividers, 1- and 4-bit bus; every wait bounded.
@@ -34,8 +36,8 @@ in their comments. The composition binds the controller's interrupt and calls `p
 when it fires (all status enables and signal enables are on, so a level line asserts while
 anything is pending).
 
-Untrusted input: the controller's interrupt status while a request runs, fuzzed by `sdhci_status_fuzz`
-Footprint gate: `sdhci_footprint`
+Untrusted input: the controller's interrupt status while a request runs, fuzzed by
+`sdhci_status_fuzz` Footprint gate: `sdhci_footprint`
 
 ## Files
 
@@ -149,8 +151,9 @@ stay on programmed I/O.
 - `sdhci_sdio_test` (the same presets): the SDIO bus over the driver and the same model.
 - `sdhci_status_fuzz`: hostile status bits and controller faults while requests run, for a
   memory card and an SDIO card, each by the data port and by ADMA2.
-- QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O;
-  `kernel_sd_pci_virt_qemu`, an `sdhci-pci`, by ADMA2.
+- QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O, the guide's code by
+  `kernel_guides_sd_qemu` and `kernel_guides_no_sd_qemu`; `kernel_sd_pci_virt_qemu`, an
+  `sdhci-pci`, by ADMA2.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

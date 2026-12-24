@@ -2467,6 +2467,24 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `block::load(disk, first, into)`, for every block device.
       - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
       - Holds 3: the same functions run on the model and on a PC.
+- [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
+      the card in one type.
+      Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
+      public headers, with one card type.
+      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
+        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+        `describe(met.error())`, the shared item on errors.
+      - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
+        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag.
+      - `struct no_sleep { // the loop asks the slot again and again` breaks 4: wanted the
+        interrupt in `init`, as `virtio` has it.
+      - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
+        breaks 4: gone when `fat` takes a converted device (13j's E9).
+      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
+        wanted `co_await log.append(line)`, in `fat`.
+      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - Holds 3: the same `report` runs on the model and on QEMU's Pi.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
