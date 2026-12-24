@@ -67,13 +67,14 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Verification
 
-- `gheap_linux_test` (8 cases): `/proc/self/smaps` shows every mapping of segments and
+- `gheap_linux_test` (9 cases): `/proc/self/smaps` shows every mapping of segments and
   large blocks advised to take huge pages (`hg`), what huge pages the kernel gave staying
-  whole while blocks come and go, and gone once they are (how many it gives depends on the
-  machine's free memory, so no count is asserted); free pages returned
-  above a memory target; the one-second delay; threads that come and go; children forked
-  while four threads allocate; the reserved-pool heap on whatever pool there is. **Not
-  run: a pool with pages in it**, which needs `nr_hugepages` set.
+  whole while more of the heap is used than free, and gone once its blocks are (how many
+  it gives depends on the machine's free memory, so no count is asserted); no page of a
+  segment returned, and none of its huge pages split, in 30,000 steps of a steady load;
+  free pages returned above a memory target; the one-second delay; threads that come and
+  go; children forked while four threads allocate; the reserved-pool heap on whatever pool
+  there is. **Not run: a pool with pages in it**, which needs `nr_hugepages` set.
 - The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
@@ -190,3 +191,41 @@ with small ones. That is an inference; the host's side cannot be seen from here.
 | frames | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc | default_pool |
 |---|---|---|---|---|---|---|
 | frames, ns | 9.3 | 5.7 | 10.1 | 9.4 | 5.2 | 10.4 |
+
+### A load that swings
+
+`gheap_compare`'s `swing`: of 2,000 blocks of 1 to 300 kB, nine of ten go and are allocated
+and written again, over and over. 2026-12-24, the same machine and build, at a 1-minute load
+average of 1.14 to 1.33; median of 3 rounds
+(`hal/linux/gheap-linux/benchmarks/compare.py --workload swing --rounds 3`):
+
+| swing | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
+|---|---|---|---|---|---|
+| at the peak, MiB | 340 | 340 | 291 | 293 | 294 |
+| a tenth left, MiB | 126 | 126 | 80 | 293 | 294 |
+| rounds 1 to 20, each, us | 20512.8 | 20275.9 | 21506.2 | 18684.5 | 17712.7 |
+| rounds 21 to 200, each, us | 17555.6 | 17458.0 | 17699.6 | 17300.2 | 17281.3 |
+| a tenth left after them, MiB | 274 | 274 | 289 | 352 | 310 |
+| all freed, us | 1798.5 | 1558.3~ | 6889.6 | 262.4 | 219.1 |
+
+What giving memory back by itself costs, against the same heap without its bound on free
+pages (a program of its own). Two runs that day, each the median of 5 rounds: the first at a
+load of 2.48 before and 2.25 after, the second at 2.06 and 1.33.
+
+| first run, second run | with the bound | without | glibc |
+|---|---|---|---|
+| nine of ten freed, MiB resident | 115, 115 | 276, 276 | 78, 78 |
+| the same on 8 threads | 705, 703 | 1904, 1904 | 741, 720 |
+| 20 rounds of the swing, ms | 440, 543 | 369, 441 | 575, 603 |
+| 200 rounds, ms | 3540, 3660 | 3389, 3369 | 3729, 3716 |
+| down to half and back, 20 rounds, ms | 203, 185 | 212, 181 | 457, 413 |
+| one block replaced at a time, 40,000 times, ms | 369, 343 | 363, 339 | 668, 603 |
+| all freed, ms | 29, 29 | 28, 26 | 154, 140 |
+
+In 20 rounds the swing loses 19% in the first run and 23% in the second to the heap without a
+bound, and takes 23% and 10% less than glibc. The loss goes with page faults: 44,489 against
+806, nearly all in the first rounds, before the heap has learned to keep what is soon wanted
+again. Both runs had the same faults and the same 211 returns, so the difference between them
+is time for each, not their number; it is unexplained. Over 200 rounds the loss is 4% and
+9%, and there the code differed too: since the first run what was learned fades by half
+each second as it should, which took the returns from 334 to 554.

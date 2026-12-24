@@ -61,6 +61,10 @@ struct store_options {
   // Above this many bytes from the provider the cache keeps nothing, and heaps return the free
   // pages inside segments still in use, which breaks their huge pages.
   std::size_t memory_target = SIZE_MAX;
+  // The most free memory each heap keeps inside segments still in use, or as much as it has in
+  // use when that is more (heap.hpp). For each thread's heap, so less than the cache's. Without
+  // effect over a provider that never takes pages (alloc::may_take_pages).
+  std::size_t heap_free_bytes = std::size_t{8} << 20;
 };
 
 // What is left to do after a step of giving memory back; the greater asks for the sooner call.
@@ -94,11 +98,15 @@ public:
   using classes = size_classes<Policy::shape>;
   using seed = typename Policy::hardening::seed;
   static constexpr std::size_t segment_bytes = Policy::shape.segment_bytes;
+  // Whether free pages of a segment in use can go back to the provider at all.
+  static constexpr bool returns_pages = alloc::may_take_pages<Provider>;
 
   // `keys`: what every page's key is drawn from, so from the host's entropy source. Takes no
   // memory yet.
   segment_store(Provider& provider, seed keys, store_options options = {}) noexcept
-      : provider_(&provider), options_(options), keys_(keys) {
+      : provider_(&provider),
+        options_{options.purge_delay_ms, options.cache_bytes, options.memory_target},
+        heap_free_(options.heap_free_bytes), keys_(keys) {
     VTR_ASSERT(provider.page_size() > 63 && segment_bytes % provider.page_size() == 0);
   }
   segment_store(const segment_store&) = delete;
@@ -160,6 +168,28 @@ public:
     return options_.memory_target != SIZE_MAX &&
            held_.load(std::memory_order_relaxed) - returned_.load(std::memory_order_relaxed) >
                options_.memory_target;
+  }
+  [[nodiscard]] std::size_t heap_free_bytes() const noexcept
+    requires(returns_pages)
+  {
+    return heap_free_.bytes;
+  }
+  // When something happened, by the policy's clock: nothing without one.
+  struct no_moment {};
+  using moment = std::conditional_t<purge_clock<typename Policy::clock>, std::uint64_t, no_moment>;
+  [[nodiscard]] static moment now() noexcept {
+    if constexpr (purge_clock<typename Policy::clock>)
+      return Policy::clock::now_ms();
+    else
+      return {};
+  }
+  static constexpr bool has_clock = purge_clock<typename Policy::clock>;
+  // How many times purge_delay_ms has passed since then: 0 without a clock.
+  [[nodiscard]] std::uint64_t delays_since([[maybe_unused]] moment then) const noexcept {
+    if constexpr (has_clock)
+      return options_.purge_delay_ms == 0 ? UINT64_MAX : (now() - then) / options_.purge_delay_ms;
+    else
+      return 0;
   }
   // Offers the system free pages of a segment that is out; false when they stay. A provider
   // that has kept some, as one without an operating system does, is not asked again.
@@ -261,8 +291,23 @@ private:
   run uncache(std::size_t index) noexcept;
   bool record(run got, std::uintptr_t word) noexcept;
 
+  // store_options, but for heap_free_bytes, which only a store that returns pages keeps.
+  struct common_options {
+    std::uint32_t purge_delay_ms;
+    std::size_t cache_bytes;
+    std::size_t memory_target;
+  };
+  struct free_option {
+    std::size_t bytes;
+    constexpr explicit free_option(std::size_t most) noexcept : bytes(most) {}
+  };
+  struct no_free_option {
+    constexpr explicit no_free_option(std::size_t /*most*/) noexcept {}
+  };
+
   Provider* provider_;
-  store_options options_;
+  common_options options_;
+  [[no_unique_address]] std::conditional_t<returns_pages, free_option, no_free_option> heap_free_;
   [[no_unique_address]] seed keys_;
   [[no_unique_address]] typename Policy::hardening::key_sources key_sources_{};
   // The provider's calls are under provider_lock_, all the rest under lock_. The second is held

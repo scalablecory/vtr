@@ -282,6 +282,58 @@ void burst(const allocator& from) {
   do_not_optimize(left);
 }
 
+// 2,000 blocks of 1 to 300 kB, of which nine of ten go by chance and are allocated and written
+// again, over and over: what giving memory back by itself saves, and what taking it again costs.
+// Then all go, in random order.
+void swing(const allocator& from) {
+  pin(0);
+  struct place {
+    void* block;
+  };
+  table<place> places(quick ? 64 : 2000);
+  random_source random(1);
+  const memory_use before = memory_now();
+  const auto grown = [&] { return memory_now().resident - before.resident; };
+  const auto fill = [&] {
+    for (place& one : places)
+      if (one.block == nullptr) {
+        const std::size_t bytes = 1000 + random.next() % 300'000;
+        one.block = must_allocate(from, bytes);
+        std::memset(one.block, 1, bytes);
+      }
+  };
+  const auto thin = [&] {
+    for (place& one : places)
+      if (one.block != nullptr && random.next() % 10 != 0) {
+        from.deallocate(one.block);
+        one.block = nullptr;
+      }
+  };
+  fill();
+  report("at the peak", grown(), "MiB");
+  thin();
+  report("a tenth left", grown(), "MiB");
+  int done = 0;
+  for (const int rounds : {20, 200}) {
+    const double start = seconds();
+    const int first = done;
+    for (; done < (quick ? first + 1 : rounds); ++done) {
+      fill();
+      thin();
+    }
+    report("rounds " + std::to_string(first + 1) + " to " + std::to_string(rounds) + ", each",
+           (seconds() - start) * 1e6 / (done - first), "us");
+  }
+  report("a tenth left after them", grown(), "MiB");
+  fill();
+  for (std::size_t i = places.size(); i > 1; --i)
+    std::swap(places[i - 1], places[random.next() % i]);
+  const double start = seconds();
+  for (const place& one : places)
+    from.deallocate(one.block);
+  report("all freed", (seconds() - start) * 1e6, "us");
+}
+
 // 64 MiB of 64-byte blocks, visited in random order: how well the allocator's memory suits the
 // TLB, and whether the blocks lie close.
 void walk(const allocator& from) {
@@ -364,6 +416,7 @@ constexpr workload workloads[] = {
          exchange(from, n);
      }},
     {"burst", burst},
+    {"swing", swing},
     {"walk", walk},
     {"frames", frames, false},
 };

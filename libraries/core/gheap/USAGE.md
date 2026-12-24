@@ -113,7 +113,7 @@ show("the viewer closes:", cache);
 <!-- output: examples/gheap_cache.out -->
 ```text
 a long evening:       2000 pictures, 290 MiB, in 344 MiB of memory
-nine of ten gone:      200 pictures,  29 MiB, in 322 MiB of memory
+nine of ten gone:      200 pictures,  29 MiB, in 127 MiB of memory
 given back:            200 pictures,  29 MiB, in  50 MiB of memory
 the viewer closes:       0 pictures,   0 MiB, in   0 MiB of memory
 ```
@@ -122,14 +122,20 @@ The same program with `std::allocator`, seen from outside (MiB resident, same ma
 
 | | full | nine of ten gone | given back |
 |---|---|---|---|
-| this heap | 348 | 326 | 54, by `give_back()` |
+| this heap | 347 | 129, by itself | 54, by `give_back()` |
 | glibc's malloc | 296 | 83, by itself | 34, by `malloc_trim(0)` |
 
 glibc gives each large block memory of its own, which goes back when it is freed. This
 heap packs blocks into pieces of 2 MiB. A piece that is wholly free goes back by itself,
-about a second later, as the program goes on allocating. A freed block in a piece with
-others waits for the next one until you call `give_back()`, which returns the pages of
-64 KiB on which every block is freed.
+about a second later, as the program goes on allocating. Of a piece with blocks left, the
+pages of 64 KiB on which every block is freed can go back too. The heap keeps about as many
+of those as it has in use, or 8 MiB, for the next allocations, and sends back the rest as
+you free. `give_back()` returns them all.
+
+A program that empties and fills its cache again and again would pay for each page twice, so
+the heap learns to keep what is soon wanted again. The first rounds cost time all the same.
+And the heap acts only when you call it: a program that has gone idle keeps what it has
+until the next `collect()` or `give_back()`.
 
 ## Free on another thread
 
