@@ -325,9 +325,8 @@ forgotten_page: still waiting, given up
   latest. `vtr::executor` has time limits, but they end only what listens to its cancel
   token. Its sleeps do, and a `question` of your own does not until you write that.
 
-The hook has to outlive the coroutine. When
-the machine is out of memory, calling a coroutine throws `vtr::out_of_space`, and
-`make_detached` returns an empty handle.
+The hook has to outlive the coroutine. When the machine is out of memory, calling a
+coroutine throws `vtr::out_of_space`, and `make_detached` returns an empty handle.
 
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and

@@ -1,11 +1,23 @@
 """Starts gheap_misuse, whose command is this script's arguments, once for each mistake and
-heap, and prints what each said before it ended the program, or that it said nothing."""
+heap, and prints which mistakes ended the program, and with what complaint.
+
+glibc's column is what GLIBC's version answers, checked where that version runs. Another
+version may find more or say it in other words: a difference there is a note on standard
+error, and no failure."""
+import platform
 import re
 import subprocess
 import sys
 
-MISTAKES = ('freed twice', 'freed in the middle', 'written to after its free',
-            'the same, 50 bytes in', 'written past its end')
+GLIBC = '2.39'
+NOTHING = 'nothing noticed'
+MISTAKES = {  # and glibc's answers
+    'freed twice': 'double free',
+    'freed in the middle': 'invalid pointer',
+    'written to after its free': NOTHING,
+    'the same, 50 bytes in': NOTHING,
+    'written past its end': NOTHING,
+}
 
 
 def answer(heap, mistake):
@@ -14,9 +26,15 @@ def answer(heap, mistake):
     said = re.sub(r'^vtr panic: gheap: | \(\S+:\d+\)$', '', ran.stderr.strip())
     if bool(said) != (ran.returncode != 0):
         sys.exit('%s, %s: status %d and %r' % (heap, mistake, ran.returncode, said))
-    return said or 'nothing noticed'
+    return said or NOTHING
 
 
-print('%-27s %-30s %s' % ('', 'this heap', "glibc's malloc"))
-for mistake in MISTAKES:
-    print('%-27s %-30s %s' % (mistake, answer('this heap', mistake), answer('malloc', mistake)))
+print('%-27s %-30s %s' % ('', 'this heap', 'malloc of glibc ' + GLIBC))
+for mistake, known in MISTAKES.items():
+    here = answer('malloc', mistake)
+    if known not in here:
+        found = '%s: malloc here answers %r, and glibc %s %r' % (mistake, here, GLIBC, known)
+        if platform.libc_ver() == ('glibc', GLIBC):
+            sys.exit(found)
+        print(found, file=sys.stderr)
+    print('%-27s %-30s %s' % (mistake, answer('this heap', mistake), known))
