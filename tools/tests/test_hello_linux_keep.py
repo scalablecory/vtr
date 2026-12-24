@@ -33,17 +33,23 @@ print('kept: %s' % problem, flush=True)
 '''
 
 
+# What the stand-in does until its SIGTERM, which is blocked from its start, so one that comes
+# early waits for this. A handler and signal.pause() lose one that comes between the
+# interpreter's last look for signals and the system call: 13 of 9,842 on a busy processor.
+UNTIL_TERM = 'signal.sigwait([signal.SIGTERM])'
+
+
 class KeepTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.host = os.path.join(tmp.name, 'host.py')
 
-    def start(self, lines, *, then='signal.pause()', secure=False, h3=False, ipv6=False):
+    def start(self, lines, *, then=UNTIL_TERM, secure=False, h3=False, ipv6=False):
         """keep() in a process of its own over a host that prints LINES and runs THEN."""
         Path(self.host).write_text(textwrap.dedent('''
             import os, signal, sys
-            signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(0))
+            signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
             for line in %r:
                 print(line, flush=True)
             %s
@@ -102,7 +108,7 @@ class KeepTest(unittest.TestCase):
 
     def test_a_host_that_does_not_serve_all_it_should_is_stopped(self):
         # Its output ends, but the process does not: left behind, it would hold this pipe.
-        caller = self.start(PLAIN, then='os.close(1); signal.pause()', secure=True)
+        caller = self.start(PLAIN, then='os.close(1); ' + UNTIL_TERM, secure=True)
         self.assertIn('kept: output ', caller.stdout.read())
         caller.wait()
         with self.assertRaises(ProcessLookupError):  # nobody is left in its group

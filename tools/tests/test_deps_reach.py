@@ -202,6 +202,29 @@ class UnitTests(unittest.TestCase):
         self.assertIn('Ran 1 tests of 1 files', out)
         self.assertEqual(self.run_it(listed=['test_a.py'])[0], 1)
 
+    def test_of_runs_the_tests_that_import_or_name_a_file(self):
+        fails = 'self.fail("ran")  # '
+        for text in ('import contain', 'from mutate import contain', 'from x.contain import a',
+                     'tools/mutate/contain.py', "load('contain')", 'import a, contain'):
+            self.write_test('test_a.py', fails + text)
+            self.write_test('test_b.py')
+            status, out = self.run_it('--of', 'README.md', 'tools/mutate/contain.py')
+            self.assertEqual(status, 1, text)
+            self.assertIn('Ran 1 tests of 1 files', out)
+        for text in ('it contains one', 'import contains', 'contain', 'tools/mutate/contain.pyc'):
+            self.write_test('test_a.py', fails + text)
+            self.assertEqual(self.run_it('--of', 'tools/mutate/contain.py')[0], 0, text)
+
+    def test_of_runs_a_changed_test_and_one_that_names_a_script(self):
+        self.write_test('test_a.py', 'self.fail("ran")')
+        self.write_test('test_b.py')
+        self.assertIn('[FAIL] unit_tests: test_a.py\n',
+                      self.run_it('--of', 'tools/tests/test_a.py')[1])
+        self.write_test('test_a.py', 'self.fail("ran")  # tools/ci.sh')
+        self.assertEqual(self.run_it('--of', 'tools/ci.sh')[0], 1)
+        self.assertEqual(self.run_it('--of', 'examples/a/tests/test_a.py')[0], 0)
+        self.assertEqual(self.run_it('--of')[0], 2)
+
     def test_a_listed_file_that_is_gone_fails(self):
         self.write_test('test_a.py')
         status, out = self.run_it('--documents', listed=['test_a.py', 'test_gone.py'])

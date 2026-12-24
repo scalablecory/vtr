@@ -137,7 +137,7 @@ class ServersTest(unittest.TestCase):
                 (hello_lab.netns, 'Dnsmasq', dnsmasq),
                 (hello_lab.ntp_peer, 'own_run_chrony', mock.DEFAULT),
                 (hello_lab.ntp_peer, 'Chronyd', mock.DEFAULT),
-                (hello_lab.tempfile, 'mkdtemp', lambda prefix: self.tmp.name)):
+                (hello_lab.run_dir, 'make', lambda name: self.tmp.name)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

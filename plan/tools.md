@@ -976,13 +976,15 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
-- [ ] **E60.** `tools/commit_checks.py` names the test files under `tools/tests/` that
-  import or start a changed tool, with the command that runs them: 8ed073262 changed the
-  arguments of `tools/mutate/contain.py`, and `test_mutate_held.py`, which starts it by
-  hand, failed until the next commit. (From the Windows PC's tools batch 10 self-review,
-  2026-12-23.)
 
 Done:
+
+- [x] **E60.** `tools/commit_checks.py` runs the test files under `tools/tests/` that
+  import or name a changed tool (`tools/ci/unit_tests.py --of FILE...`), beside its other
+  checks: 8ed073262 changed the arguments of `tools/mutate/contain.py`, and
+  `test_mutate_held.py`, which starts it by hand, failed until the next commit. A test
+  that reaches the tool through another one runs only in `ci.sh deps`. (The Windows PC's
+  tools batch 11, 2026-12-23; from its batch 10 self-review.)
 
 - [x] **E20.** Three tool tests that failed under load (12, a `ci.sh deps` of 1,487 s) no
   longer time a stand-in oracle by the wall clock: `test_mutate_proven`'s cases of the
@@ -1631,22 +1633,28 @@ Done:
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
   uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
-- [ ] **J22.** `tools/tests/test_hello_linux_keep.py`'s SIGTERM case failed in `ci.sh
-  deps` on main at a1492216f under a load of about 5 ("kept: no exit 10 s after SIGTERM"),
-  and passed three times alone at a load under 3: the 10 s wait for the kept host's exit
-  is load-sensitive, a defect in a test the tiers run (`plan/rules.md`). Find what the
-  host does between the signal and its exit that takes seconds under load (the
-  namespace's teardown, a QEMU-free host should take well under 1 s) and bound the
-  test on the event, not on time. (The Linux lead, from the merge of tools batch 9,
-  2026-12-23.)
-- [ ] **J60.** A hello-web test that is killed leaves its temporary directory: 70
-  `/tmp/vtr-hello-*` on the PC (504 MB), 60 of them the QEMU lab's. The lab's name now holds
-  its worktree (`vtr-hello-WORKTREE-*`), so its owner can delete them; nothing does yet, and
-  `hello_linux_test.py`, `hello_mdns_linux_test.py` and `hello_routed6_test.py` still
-  name none. One helper for all: a directory below `build/`, or the leftovers of dead runs
-  of this worktree deleted at the start. (From the Windows PC's tools batch 9, 2026-12-23.)
+- [ ] **J61.** The other tests that leave a `mkdtemp` directory on every run use
+  `tools/netns/run_dir.py` too: `git grep mkdtemp` names nine under `examples/` (https,
+  sntp-tool, storage-demo, web-app), `libraries/net/quic/tests/interop_test.py`,
+  `libraries/security/tls/tests/interop_test.py`, `tools/test-runner/qemu_run.py` (when it
+  is killed), and `examples/hello-web/tests/`'s link-local and serial-stall tests. (From
+  the Windows PC's tools batch 11, 2026-12-23.)
 
 Done:
+
+- [x] **J22.** `tools/tests/test_hello_linux_keep.py`'s stand-in for the host no longer
+  loses its SIGTERM. No host ran, and nothing took seconds: the stand-in waited in
+  Python's `signal.pause()`, and a signal between the interpreter's last look for one and
+  the system call set a flag that nobody read, so it never ended ("kept: no exit 10 s
+  after SIGTERM"). On a processor shared with a busy loop 13 of 9,842 were lost; with
+  the signal blocked and `sigwait`, 0 of 3,238. A library that holds `pause()` up for 50 ms
+  makes the old test fail each time with that message, and the new one pass. (The Windows
+  PC's tools batch 11, 2026-12-23; from the Linux lead's merge of batch 9.)
+- [x] **J60.** hello-web's network tests and `netns.py`'s servers delete their temporary
+  directory when they end, and those that a killed run of the same checkout left
+  (`tools/netns/run_dir.py`: a lock held while the process lives). Most were left by runs
+  that passed: 173 of the 282 `/tmp/vtr-*` on the PC were `netns.Dnsmasq`'s, which nothing
+  deleted. Those of before stay, for they name no owner. (The same batch; from batch 9.)
 
 - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD`
   (`tools/tests/test_kernel_vm.py`; 2026-12-21).
