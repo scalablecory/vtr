@@ -164,6 +164,7 @@ class CaseListTest(unittest.TestCase):
         want = [(('quic_runner_%s_%s' % (p, c)).replace('-', '_'), c, p)
                 for p in runner.PEERS for c, tests in runner.CASES.items() if tests == 'quic']
         self.assertEqual(got, want)
+        self.assertEqual(run.stderr.count('NAME;'), len(want))  # none the pattern passes over
 
 
 class EndpointTest(unittest.TestCase):

@@ -11,11 +11,11 @@ read while the guest writes it.
                                                     cpu=args.cpu), stdout=out, ...)
 
 The lab's dnsmasq offers an address at once (NO_PING): by default it first pings the address
-for 3 s. With RAs and DHCPv6 it still pings, for the image cannot yet do without the delay:
-it learns DHCPv6's DNS server while duplicate address detection still holds its SLAAC address
-(1 s), sends NTP's first request from its link-local address, which chronyd here refuses, and
-with one reply of the first four missing has no time until the next poll, 64 s later
-(plan/tools.md, J20).
+for 3 s. With RAs and DHCPv6 it still pings, for until vtr::ntp's start is repaired the image
+needs the delay: it learns DHCPv6's DNS server while duplicate address detection still holds
+its SLAAC address (1 s), sends NTP's first request from its link-local address, which chronyd
+here refuses, and with one reply of the first four missing has no time until the next poll,
+64 s later. NO_PING there is that repair's regression test (plan/tools.md, J20).
 """
 import argparse
 import os

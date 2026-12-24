@@ -20,6 +20,21 @@ def run(src):
     return it
 
 
+class ThisTree(unittest.TestCase):
+    def test_the_trees_cmake_files_are_followed(self):
+        """A command the reader lacks leaves every spec's test names on that preset unchecked
+        with a note only (mutate.py --check-spec): the file must use another, or the reader
+        learn it. Reads the checkout, writes nothing."""
+        for preset in ('linux-gcc', 'kvm-x86_64'):
+            with self.subTest(preset=preset):
+                try:
+                    names = ct.test_names(preset)
+                except ct.Unsupported as e:
+                    self.fail(str(e))
+                self.assertIn({'linux-gcc': 'quic_runner_quic_go_retry',
+                               'kvm-x86_64': 'hello_web_qemu'}[preset], names)
+
+
 class GlobalProperties(unittest.TestCase):
     def test_a_global_property_reads_back_what_was_set(self):
         it = run('get_property(a GLOBAL PROPERTY P)\nset_property(GLOBAL PROPERTY P TRUE)\n'

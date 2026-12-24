@@ -1355,24 +1355,34 @@ Done:
   its paths moved and its servers stand-ins.
   - [ ] Not run: the image has not been built with the list in it, nor a case run on it
     (the PC has no Docker). `ctest -R quic_runner_quic_go_retry` covers both.
-- [ ] **J3.** hello-web's QEMU script takes one `--rtc` option in place of
+- [x] **J3.** hello-web's QEMU scripts take one `--rtc none:WHY|DATE` option in place of
   `--no-rtc` and `--now-before-lease`. (From the mDNS and IPv6 self-review, 2026-12-23.)
-- [ ] **J4.** `hello_linux_test.py --keep`, to rerun one fetch against a running
-  host. (From the web::h3 batch self-review, 2026-12-22.)
-- [ ] **J5.** `hello_qemu_test.py` streams its console to a file and keeps a passing
-  run's console (`--keep-console FILE`). (From tools batch 5, 2026-12-15: the mDNS
-  conflict work had none to check the ready line against, asked again by the ready-line
-  rename work; also console cut, 2026-12-18: two aarch64 timeouts left nothing.)
-- [ ] **J6.** The hello-web QEMU lab (netns, dnsmasq, chronyd) and its console
-  helpers as a module that `examples/hello-web/tests/hello_qemu_test.py`,
-  `link_local_qemu_test.py` and `tools/screenshots/` import; the QMP screendump and "wait
-  for the console to go quiet" code move from `hello_qemu_test.py` into `qemu_run.py`;
-  its scenario modes (`--mdns`, `--ipv6`, `--dns6-only`, ...) split into scenario
-  functions or scripts. (From the 12g screenshots self-review, 2026-12-15; also 12g
-  event-log, 2026-12-15; link-local loose-ends and 12g IPv6 coverage, 2026-12-16.)
-- [ ] **J7.** `--dns6-late` waits, with a bound, for dnsmasq's first RA instead of a
-  fixed restart point. (From the 12g https shared-pool and NTP loose-ends self-reviews,
-  2026-12-16.)
+  Done 2026-12-23 (`examples/hello-web/tests/hello_lab.py`).
+  - [ ] The two older names stay as hidden aliases until the CMake files stop passing
+    them: `plan/briefs/windows-pc-patches/hello-lab-options.patch` changes both files,
+    drops the aliases and describes the lab in `examples/hello-web/README.md`.
+- [x] **J4.** `hello_linux_test.py --keep` leaves the host running in its namespace and
+  prints the commands that repeat one fetch against it. (From the web::h3 batch
+  self-review, 2026-12-22.) Done 2026-12-23 (`tools/tests/test_hello_linux_keep.py`; run
+  once on the built program with curl and `h3_client.py`).
+- [x] **J5.** hello-web's QEMU tests stream their console to a file whose path they print
+  first, and keep a passing run's (`--keep-console FILE`). (From tools batch 5,
+  2026-12-15: the mDNS conflict work had none to check the ready line against, asked again
+  by the ready-line rename work; also console cut, 2026-12-18: two aarch64 timeouts left
+  nothing.) Done 2026-12-23.
+- [x] **J6.** The hello-web QEMU lab (netns, dnsmasq, chronyd) and its console helpers are
+  `examples/hello-web/tests/hello_lab.py`, which the four QEMU scripts and
+  `tools/screenshots/` import; the monitor, screendump and "wait for the console to go
+  quiet" code is in `qemu_run.py`; `hello_qemu_test.py`'s modes are scenario functions.
+  (From the 12g screenshots self-review, 2026-12-15; also 12g event-log, 2026-12-15;
+  link-local loose-ends and 12g IPv6 coverage, 2026-12-16.) Done 2026-12-23
+  (`tools/tests/test_hello_lab.py`).
+  - [ ] Not run: `tools/screenshots/screenshots.py` has taken no picture since the move
+    (the PC has no headless Chromium shell); its unit tests pass. The next capture shows
+    it.
+- [x] **J7.** `--dns6-late` waits, 15 s at most, for dnsmasq's first RA, and the image is
+  judged from there on, not from dnsmasq's start. (From the 12g https shared-pool and NTP
+  loose-ends self-reviews, 2026-12-16.) Done 2026-12-23.
 - [ ] **J8.** `qemu_run.py` stops as soon as every `--expect` matches, where the run does
   not also need the guest to go quiet (a 13 s boot took 32 s of wall time). (From the web
   minimal-API research self-review, 2026-12-13.)
@@ -1417,6 +1427,17 @@ Done:
   self-review, 2026-12-19; also nginx startup.)
 - [ ] **J19.** An inventory of the tests that run an external suite or peer. (From the
   test-suites research self-review, 2026-12-22.)
+- [ ] **J20.** `--no-ping` in hello-web's IPv6 labs too (`hello_lab.py`'s
+  `dnsmasq_options`), once `libraries/net/ntp` recovers from a first request without a
+  reply: as that repair's regression test, and 3 s a boot. Until then the ping stays: with
+  `--no-ping`, 5 of 8 boots had no time 30 s after the routes. DHCPv6's DNS server was
+  known before the SLAAC address was usable, so NTP's first request left from the
+  link-local address and got no reply; a source needs all four of its first burst, and the
+  next poll is 64 s later. (From tools batch 8, 2026-12-23.)
+- [ ] **J21.** `--no-ping` as `netns.Dnsmasq`'s default, for the other labs that boot an
+  image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
+  3 s to ping the address. Run each test five times after it: an earlier lease can
+  uncover a race, as in J20. (From tools batch 8, 2026-12-23.)
 
 Done:
 
