@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
+import listing  # noqa: E402
 
 LABELLED = (['/usr/bin/python3', 'a.py'], {'LABELS': ['build-target:app']})
 UNLABELLED = (['/usr/bin/python3', 'b.py'], {})
@@ -192,18 +193,18 @@ class Marks(unittest.TestCase):
         def test(name, command, *labels):
             return {'name': name, 'command': command,
                     'properties': [{'name': 'LABELS', 'value': list(labels)}]}
-        listing = json.dumps({'tests': [
+        listed = json.dumps({'tests': [
             test('unit', [build + 'unit']), test('tree', ['python3', 'x.py']),
             test('boot', ['python3', 'q.py', '--image', build + 'a.img'], 'build-target:a'),
             test('source', ['python3', 'a.img'], 'build-nothing'), {'name': 'unbuilt'}]})
-        done = subprocess.CompletedProcess([], 0, listing, '')
-        with patch.object(check.subprocess, 'run', return_value=done), \
+        done = subprocess.CompletedProcess([], 0, listed, '')
+        with patch.object(listing.subprocess, 'run', return_value=done), \
                 patch.object(check, 'configured_here', return_value=True):
-            self.assertEqual(check.test_marks('p'), {
+            self.assertEqual(listing.test_marks('p'), {
                 'tree': '  (builds the whole tree: it names no target)',
                 'boot': '  (builds an image)'})
         with patch.object(check, 'configured_here', return_value=False):
-            self.assertEqual(check.test_marks('p'), {})
+            self.assertEqual(listing.test_marks('p'), {})
 
 
 if __name__ == '__main__':

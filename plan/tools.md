@@ -538,6 +538,9 @@ Done:
   (From the 13j E7 self-review, 2026-12-14; also request bodies stream and tools batch 5,
   2026-12-15; io-prototype step 4, 2026-12-16; `default_pool` give-back, 2026-12-17;
   buffer ring growth, 2026-12-18; the host HTTPS handshake self-review, 2026-12-21.)
+- [x] **B28.** `check.py list` is `tools/listing.py`, a pure move out of `tools/check.py`
+  (1,861 lines, 1,681 after it), as `gate.py` and `reach.py` were; its options and output
+  stay. (The Windows PC's tools batch 12, 2026-12-24.)
 - [x] **B25.** A test that `tools/check.py` runs past its time limit ends with all it
   started, as does what a finished one left behind (Linux: `tools/mutate/contain.py`, for
   every run with a limit; builds have none). Before, only ctest ended and the test ran

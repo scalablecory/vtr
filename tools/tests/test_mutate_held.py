@@ -144,10 +144,12 @@ class Callers(Checkout):
             with patch.object(check, 'ROOT', str(self.root)), \
                     patch.object(sys, 'argv', ['check.py', *args]):
                 self.refused(check.main)
-        for args, runs in ((['test', '--plan', 'x'], 'cmd_test'), (['list', 'x'], 'cmd_list'),
-                           (['build', '--at', 'HEAD', '--out', 'o', 'x'], 'cmd_build')):
+        for args, module, runs in (
+                (['test', '--plan', 'x'], check, 'cmd_test'),
+                (['list', 'x'], check.listing, 'cmd_list'),
+                (['build', '--at', 'HEAD', '--out', 'o', 'x'], check, 'cmd_build')):
             with patch.object(check, 'ROOT', str(self.root)), \
-                    patch.object(check, runs, return_value=7), \
+                    patch.object(module, runs, return_value=7), \
                     contextlib.redirect_stdout(io.StringIO()), \
                     patch.object(sys, 'argv', ['check.py', *args]):
                 self.assertEqual(check.main(), 7, args)
