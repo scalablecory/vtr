@@ -19,7 +19,9 @@ controller asks and devices come, from the allocator (the page heap by default).
   its reset; port changes acknowledged.
 - The USB core's addressing mapped onto slots: the first transfer to address 0 after a
   port's reset is Enable Slot and Address Device with BSR=1, SET_ADDRESS is Address
-  Device with BSR=0, and the core's address then names the slot.
+  Device with BSR=0, and the core's address then names the slot. One device is at address 0
+  at a time: a reset of another port takes the slot of one that got no address, and
+  disables its root port if that is a USB 2 one.
 - Endpoints configured on first use (Configure Endpoint), and dropped and added when the
   device reset their data toggles (SET_CONFIGURATION, SET_INTERFACE,
   CLEAR_FEATURE(ENDPOINT_HALT)) or the pipe changed; EP0's packet size by Evaluate
@@ -156,6 +158,9 @@ devices go on, and a later attempt may succeed.
   QEMU's `qemu-xhci` (`kernel_xhci_*_virt_qemu`) is the independent check, the Pi 4 and 5
   in phase 15. QEMU does not model scratchpads, 64-byte contexts, port power switching,
   legacy support or several event ring segments: those paths have the model only.
+- A USB 2 port left with a device at address 0 is disabled by writing PED. QEMU ignores
+  that write (its devices answer by slot, so nothing is mixed up there): that a real port
+  goes off has the model only.
 - A TD canceled while the controller does not answer the stop holds its lease until the
   command limit halts the controller (5 s), then completes with `closed`.
 - A controller that never halts keeps its buffers and pages for good: a pool is short by
@@ -198,6 +203,8 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
   Disable Slot and Stop Endpoint failing; `xhci_restart_test.cpp` has an endpoint that
   starts late, or never, under Stop Endpoint; `xhci_caps_test.cpp` puts each register set
   and extended capability at and past the end of the register window.
+- `xhci_next_port_test`: 10 cases of an enumeration that ends early, in every way, and
+  what the next port gives: root ports, a hub's, and one after the other.
 - `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model: the
   block contract, a stick pulled out during a read, a lost status.
 - `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.

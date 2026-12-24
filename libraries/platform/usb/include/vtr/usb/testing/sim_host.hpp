@@ -66,7 +66,7 @@ public:
   std::uint16_t max_packet0 = 64;
   // A control transfer: `s`, then (OUT) the data stage's bytes in `out`, or (IN) the
   // bytes the function answers with appended to `in` (the controller sends at most
-  // s.length of them). ack or stall.
+  // s.length of them). nak: it does not answer, and is asked again.
   virtual reply control(const setup_packet& s, std::span<const std::byte> out, bytes& in) = 0;
   // Called after a control transfer's status stage (SET_ADDRESS takes effect then).
   virtual void after_status() {}

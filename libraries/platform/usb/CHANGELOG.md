@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `hub_device::enumerate_port` could give the next port's caller the device of the
+  port before, which still answered at address 0: after a cancel, after a port reset whose
+  answer was lost, and when the hub refused to disable the port. The port is now disabled
+  after each of those, or first thing in the next call, which fails if it cannot. Hazard:
+  a canceled call sends that request too, and waits for it (`request_limit`, 5 s, for a hub
+  that is silent). `vtr/usb/testing/next_port.hpp` is the test of it for any controller.
+  Usage guide unchanged: it has no hub, and says nothing of an enumeration that fails.
 - With Clang the coroutine frames are far smaller, since each step of a bring-up, a
   recovery or a look at a port takes its own while it runs: `msc::disk::start` holds 3.0
   KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.3 KB while it waits,

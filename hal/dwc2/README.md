@@ -132,6 +132,8 @@ mode, device mode, OTG role switching (HNP, SRP), suspend and resume, the core's
 - `dwc2_split_test` (the same presets): CDC-ECM and a boot keyboard behind a high-speed
   hub, a hub that is slow, busy, silent or unplugged, seven keyboards on one hub, and the
   packets a hub is told to drop.
+- `dwc2_next_port_test` (the same presets): an enumeration behind a hub that ends early in
+  every way, then the next port's.
 - `dwc2_storage_test` (the same presets), 8 cases: a USB stick (`usb::msc::disk`): the block
   contract, requests of more than one channel program, a stick pulled out, a lost status;
   and reads into shared and whole cache lines without coherence.

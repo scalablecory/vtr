@@ -224,6 +224,12 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `simulation_stop_sweep_test` has not run on windows-clang since `dns-failures` changed
+      it (2026-12-24): Windows Defender took the fresh program for
+      `Trojan:Win64/Disdroth.EM!MTB`, a guess of its machine learning, and deleted it at its
+      start. ctest says "Invalid argument" and the file is gone. Nothing of ours is changed
+      to please it, and its settings are the owner's. It passes on Linux with both compilers
+      and ASan. Close this when it has run on Windows.
 - [ ] Local `dies()` panic checkers in `pools_test.cpp`, `time_test.cpp`,
       `timer_owner_test.cpp`, `executor_test.cpp`, `steering_test.cpp` and
       `http2_streaming_test.cpp` (grep `dies(`) move onto `vtr/testing/panics.hpp`.

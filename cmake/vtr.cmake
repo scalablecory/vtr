@@ -359,10 +359,39 @@ function(_vtr_build_target test target)
   set_property(TEST ${test} APPEND PROPERTY LABELS "build-target:${target}")
 endfunction()
 
+# Builds TEST so that vtr/allocators/testing/refuse_nth.hpp can refuse a request to the
+# default pool. The macro changes inline functions, which must be the same in the whole
+# program, so the sources of the static libraries linked (LIBRARIES and what they link) are
+# compiled into the test with it; the linker then takes nothing from the archives. The
+# system's page source keeps its archive: it does not include the pool.
+function(_vtr_refuses_nth test)
+  target_compile_definitions(${test} PRIVATE VTR_ALLOC_TEST_REFUSES)
+  _vtr_compile_in(${test} ${ARGN})
+endfunction()
+# The sources of LIBRARIES and of what they link, each library's once: the property
+# VTR_COMPILED_IN of TEST lists those done.
+function(_vtr_compile_in test)
+  foreach(t IN LISTS ARGN)
+    get_property(done TARGET ${test} PROPERTY VTR_COMPILED_IN)
+    if(TARGET ${t} AND NOT t IN_LIST done)
+      set_property(TARGET ${test} APPEND PROPERTY VTR_COMPILED_IN ${t})
+      get_property(type TARGET ${t} PROPERTY TYPE)
+      if(type STREQUAL "STATIC_LIBRARY")
+        get_property(dir TARGET ${t} PROPERTY SOURCE_DIR)
+        get_property(sources TARGET ${t} PROPERTY SOURCES)
+        list(TRANSFORM sources PREPEND "${dir}/" REGEX "^[^/$]")
+        target_sources(${test} PRIVATE ${sources})
+      endif()
+      get_property(links TARGET ${t} PROPERTY INTERFACE_LINK_LIBRARIES)
+      _vtr_compile_in(${test} ${links})
+    endif()
+  endforeach()
+endfunction()
+
 # Hosted test executable registered with ctest. Skipped in freestanding builds. ARGS are
-# passed to the test (a test-case filter, for instance).
+# passed to the test (a test-case filter, for instance). REFUSES_NTH: _vtr_refuses_nth.
 function(vtr_test)
-  cmake_parse_arguments(A "" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
+  cmake_parse_arguments(A "REFUSES_NTH" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(WIN32 AND NOT unavailable)
     # A test program that does not compile there (the registry gives the reason).
@@ -385,6 +414,9 @@ function(vtr_test)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_testing vtr_testing_main)
   _vtr_link_common(${A_NAME})
+  if(A_REFUSES_NTH)
+    _vtr_refuses_nth(${A_NAME} ${deps} vtr_testing vtr_testing_main)
+  endif()
   if(uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS)
     return()
   endif()

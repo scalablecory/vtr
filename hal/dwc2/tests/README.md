@@ -51,6 +51,14 @@ an OUT's with data, and an interrupt split outside its microframes.
 
 Only this model covers splits: QEMU's DWC2 ignores HCSPLT.
 
+## dwc2_next_port_test
+
+`tests/dwc2_next_port_test.cpp`, two cases (linux-gcc, linux-clang, linux-asan): `usb`'s
+next-port contract (`vtr/usb/testing/next_port.hpp`) for two ports of a high-speed hub, with
+full-speed devices in splits and with high-speed ones. The controller itself has one root
+port, whose reset resets every device. The driver keeps nothing that a failed enumeration
+leaves behind but the hub's port that was reset last, which the next reset replaces.
+
 ## dwc2_storage_test
 
 `tests/dwc2_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on

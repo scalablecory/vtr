@@ -405,7 +405,7 @@
   "libraries/media/color/include/vtr/color/signal.hpp": ["rec2020_display_definition", "signal_bits", "ycbcr", "ycbcr_space"],
   "libraries/media/color/include/vtr/color/space.hpp": ["color_space", "d50", "lab", "lch", "luv", "mat3", "oklab", "oklch", "rgb", "rgb_linear", "transfer_function", "white_point", "xyy", "xyz"],
   "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp": ["client_stats", "config", "lease_info", "message", "message_type", "no_lease_store", "state"],
-  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["client_stats", "config", "duid", "message_type", "other_config", "state", "status"],
+  "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp": ["config", "duid", "message_type", "other_config", "state", "status"],
   "libraries/net/dns/include/vtr/dns/message.hpp": ["header", "reader", "reader::question", "reader::record"],
   "libraries/net/dns/include/vtr/dns/resolver.hpp": ["config", "rcode", "result"],
   "libraries/net/ethernet/include/vtr/ethernet/ethernet.hpp": ["arp_op", "arp_packet", "header", "neighbor_cache::config", "neighbor_cache::entry"],
