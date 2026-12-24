@@ -3,8 +3,8 @@
 A note is deleted, and the autosave still writes to it. With `malloc` the program goes on,
 and next week some other note is garbage, or the program crashes in a function that did
 nothing wrong. This heap stops the program with a message that says what happened, in the
-program you ship and not only in a debug build, and on most sizes it is still faster than
-glibc's `malloc`. It takes blocks of any size and frees them in any order, from any
+program you ship and not only in a debug build, and with one thread it is still faster
+than glibc's `malloc`. It takes blocks of any size and frees them in any order, from any
 thread. For what a request allocates and drops together, take an arena (`vtr::arena`)
 instead; for many things of one size, a pool (`vtr::pools`).
 
@@ -50,8 +50,10 @@ vtr panic: gheap: a freed block was written to (page.hpp:...)
 The heap looked at the freed note when it was about to hand it out again, and somebody had
 written there. `malloc` would have handed it out. Link `vtr::gheap-linux`.
 
-`heap` has only static functions, so any part of the program uses the same one. A standard
-container does through an adapter from `<vtr/allocators/std_adapter.hpp>`:
+`heap` has only static functions, so any part of the program uses the same one. In place
+of `new` and `delete`, with `heap h;` there are `vtr::alloc::create<contact>(h, "Ann")`,
+which returns `nullptr` when there is no memory, and `vtr::alloc::destroy(h, ann)`. A
+standard container takes an adapter from `<vtr/allocators/std_adapter.hpp>`:
 `std::vector<int, vtr::alloc::std_allocator<int, heap>>`.
 
 ## Decide whether it is the right one
@@ -75,7 +77,8 @@ has the whole table and how it was measured.
 - **Take this heap** where a mistake with memory must not go unnoticed, for things whose
   size or lifetime you cannot foresee: documents, what a user opens, what a plug-in asks
   for.
-- **Take tcmalloc** where speed is all that counts: it is faster in every row here.
+- **Take tcmalloc** where speed is all that counts: it is the fastest in every row of
+  times, or as fast as the fastest.
 - **Stay with `malloc`** when it is fast enough, and when most of your blocks go and some
   stay.
 - To put this heap under a whole program's `malloc` without changing the program, there is
@@ -83,8 +86,10 @@ has the whole table and how it was measured.
 
 An interrupt handler cannot use it.
 
-That last case is where it loses. Here is a photo viewer that throws out nine pictures of
-ten, each a `std::vector` on this heap:
+When most blocks go and some stay, this heap keeps more memory than `malloc` does. Here is
+a photo viewer that throws out nine pictures of ten, each a `std::vector` on this heap.
+The memory it prints is `held - returned` of `heap::stats().store`, in bytes and for all
+threads: what came from the system, less what went back from between blocks.
 
 <!-- example: examples/gheap_cache.cpp#cache -->
 ```cpp
@@ -121,9 +126,10 @@ The same program with `std::allocator`, seen from outside (MiB resident, same ma
 | glibc's malloc | 296 | 83, by itself | 34, by `malloc_trim(0)` |
 
 glibc gives each large block memory of its own, which goes back when it is freed. This
-heap packs blocks into pieces of 2 MiB, and a freed one waits there for the next until you
-call `give_back()`. That returns what lies free in whole pages of 64 KiB, and a page goes
-only when every block on it is freed.
+heap packs blocks into pieces of 2 MiB. A piece that is wholly free goes back by itself,
+about a second later, as the program goes on allocating. A freed block in a piece with
+others waits for the next one until you call `give_back()`, which returns the pages of
+64 KiB on which every block is freed.
 
 ## Free on another thread
 
@@ -160,8 +166,9 @@ the receiver gives back:             0 MiB from the system
 
 Each thread has a heap of its own, and a block goes back to the heap it came from, not to
 the one of the thread that frees it. So the thread that allocates is the one that has to
-give back. When a thread ends, its heap waits for the next new thread. Until one takes it,
-any thread's `give_back()` reaches it, with what was freed to it later too.
+give back; one that is blocked elsewhere for long should do it before it blocks. When a
+thread has ended, any other thread's `give_back()` does it for its heap, until a new
+thread takes that heap over as its own.
 
 `give_back()` goes through all of a thread's heap. For a thread that is idle now and then
 there is `heap::collect()`, a small step at a time: it takes back what others have freed,
@@ -261,10 +268,10 @@ written past its end        nothing noticed                nothing noticed
 glibc (2.39 here) finds the wrong frees too. What it does not find is the write, and that
 is the one that is hard to track down. This heap sees one in a freed block's first 16
 bytes, where a stale object's first members are, and sees it when the block is handed out
-again. It does not see one further in, in a freed block of more than 1 MiB, or past the
-end of a block, nor a second free that comes when the block already has a new owner. These
-are checks for bugs, and no wall against an attacker. To look for the rest, run your tests
-under AddressSanitizer with the default `malloc`.
+again, so never if it is not. It does not see one further in, in a freed block of more
+than 1 MiB, or past the end of a block, nor a second free that comes when the block
+already has a new owner. These are checks for bugs, and no wall against an attacker. To
+look for the rest, run your tests under AddressSanitizer with the default `malloc`.
 
 **There is no memory.** `allocate` and `reallocate` return `nullptr`, and a block that
 could not grow stays as it was. A container on `std_allocator` ends the program, with the
@@ -321,10 +328,12 @@ not freed: 0 bytes
 no memory left: refused, and the text is whole
 ```
 
-`held` is what the heap has from the system. It is 0 when every block is back, the other
-threads have ended and `give_back()` was called. The last line is the same note on a heap
-that refuses: [`gheap_note_test.cpp`](examples/gheap_note_test.cpp) shows how to make one,
-with `vtr::simulation`.
+`held` is 0 when every block is back, the other threads have ended and `give_back()` was
+called. Otherwise something leaks, but the number does not say how much: one lost note
+holds a whole piece of 2 MiB. AddressSanitizer's leak check names the line, with the
+default `malloc`. The last line is the same note on a heap that refuses:
+[`gheap_note_test.cpp`](examples/gheap_note_test.cpp) shows how to make one, with
+`vtr::simulation`.
 
 ## Where it stands
 

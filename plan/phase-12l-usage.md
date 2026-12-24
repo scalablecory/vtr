@@ -266,7 +266,9 @@ parts of the same area, each closed as a batch.
         freed block a write is found, that Linux overcommits, which time limits
         `vtr::executor` has, an `on_failure` that lets an exception out, a buffer in a
         scope. Both test ordinary behaviour first. The wish for a limit on the heap is
-        gone: a limit belongs to the work let in (`INTENT.md`, "Limits").
+        gone: a limit belongs to the work let in (`INTENT.md`, "Limits"). A fresh agent
+        wrote an address book from `gheap`'s new guide, with a bug on request: it compiled,
+        ran right and was caught the first time.
   - [ ] The other two, `throw-trace` and `dns`, are not written.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
