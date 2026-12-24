@@ -16,9 +16,9 @@ using image_type = std::vector<std::byte>;
 image_type good_disk() {
   using partition::guid;
   image_type image(1 << 20); // 2048 blocks
-  const std::array parts{partition::gpt_spec{
-      partition::type_guid::linux_data, guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D21"), 64,
-      1023, 0, "data"}};
+  const std::array parts{partition::gpt_spec{partition::type_guid::linux_data,
+                                             guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D21"),
+                                             64, 1023, 0, "data"}};
   if (!partition::build_gpt(image, 512, guid::parse("7D3B0A5C-6E61-4C0B-9A51-0F6E2B7C1D20"), parts))
     image.clear();
   return image;

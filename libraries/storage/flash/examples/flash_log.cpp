@@ -133,7 +133,8 @@ int main() {
   static std::array<vtr::flash::unit_state, cells.size() / 16> states{};
   memory_device flash(loop, cells, states, {.program_unit = 16});
   // Each ride takes two steps, and an erase two more.
-  for (const auto& [rides, cut] : {std::pair{200u, 90u}, {200u, 91u}, {300u, 9999u}, {600u, 700u}}) {
+  for (const auto& [rides, cut] :
+       {std::pair{200u, 90u}, {200u, 91u}, {300u, 9999u}, {600u, 700u}}) {
     flash.cut_at(cut);
     vtr::exec::run(loop, a_day(flash, rides), world);
     flash.power_on();

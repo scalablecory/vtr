@@ -30,8 +30,8 @@ int main() {
   vtr::sim::virtual_clock clock{world};
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   int step = 0;
-  for (const char* when : {"cut while it erases:", "cut when that is done:", "cut while it programs:",
-                           "cut when that is done:", "no cut:"}) {
+  for (const char* when : {"cut while it erases:", "cut when that is done:",
+                           "cut while it programs:", "cut when that is done:", "no cut:"}) {
     std::array<std::byte, 8192> cells{}; // two erase units of 4096 bytes
     std::array<vtr::flash::unit_state, cells.size()> states{};
     memory_device flash(loop, cells, states);

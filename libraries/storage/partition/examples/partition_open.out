@@ -1,0 +1,6 @@
+256 blocks
+block 0: written
+block 256: invalid argument
+no such partition, or two
+changed: block 4096 yes, block 4352 no
+cannot read the table: error 8

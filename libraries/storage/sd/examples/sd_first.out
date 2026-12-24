@@ -1,0 +1,7 @@
+card SDSIM, maker 02, number 12345678
+33 MB, 12 MB a second at most
+it has a partition table or a file system
+card SDSIM, maker 02, number 12345678
+33 MB, 25 MB a second at most
+it has a partition table or a file system
+no use of a card here: unsupported

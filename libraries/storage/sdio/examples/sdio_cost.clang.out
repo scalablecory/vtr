@@ -1,0 +1,9 @@
+                       bytes of  commands
+                       frames
+nothing                   128         0
+start                    8272       110
+enable a function        3664         5
+read a register           976         1
+read 1536 bytes          1104         1
+wait for the interrupt    976         2
+the bus: 536 bytes

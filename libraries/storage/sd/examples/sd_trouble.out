@@ -1,0 +1,13 @@
+before init():             closed
+a good card:               read
+a bit lost on the way:     I/O failure
+again:                     read
+pulled and put back:       timed out
+again:                     read
+another card:              timed out
+again:                     not found
+  so init():               a card
+and then:                  read
+no card:                   timed out
+again:                     not found
+  so init():               unsupported

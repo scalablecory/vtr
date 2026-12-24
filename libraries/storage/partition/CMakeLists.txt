@@ -15,4 +15,16 @@ vtr_example(NAME partition_open SOURCES examples/partition_open.cpp DEPS partiti
   OUTPUT examples/partition_open.out)
 vtr_example(NAME partition_trouble SOURCES examples/partition_trouble.cpp
   examples/partition_list.hpp DEPS partition block OUTPUT examples/partition_trouble.out)
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(partition_cost_output "")
+if(CMAKE_CXX_FLAGS OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # other frames: a sanitizer's, or another target's
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(partition_cost_output OUTPUT examples/partition_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(partition_cost_output OUTPUT examples/partition_cost.clang.out)
+endif()
+vtr_example(NAME partition_cost SOURCES examples/partition_cost.cpp DEPS partition block
+  ${partition_cost_output})
 vtr_benchmark(NAME partition_bench SOURCES benchmarks/partition_bench.cpp DEPS partition block)
