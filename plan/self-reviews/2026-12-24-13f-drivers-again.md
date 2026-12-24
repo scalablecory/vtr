@@ -35,8 +35,9 @@ worth more than the item.
 
 ## The work product
 
-- `rp1_bench` read +0, and I did not check that it holds the changed ADC and PWM code. The
-  rule says to `nm` a program first. `rp1_adc_test` would have been the honest program.
+- `rp1_bench` read +0 because it holds only `rp1`'s pins: `nm`, run after the report, finds
+  no ADC or PWM block in it. So the bytes of `rp1`'s change are not measured. The rule says
+  to `nm` a program first. `rp1_adc_test` would have been the honest program.
 - `rp1`'s I²C, SPI and I²S wrappers refuse some restarts (no known clock) before they reach
   the controller, which then stays started. No defect was shown; nobody has looked at what a
   bound device does then.
