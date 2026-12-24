@@ -72,10 +72,11 @@ TEST_CASE("a reset that never clears times out after a bounded number of reads")
   b.c22p[qemu_addr].reset_sticks = true;
   phy::c22_phy p(b, qemu_addr);
   CHECK(p.reset().error() == phy::error::reset_timeout);
-  // Bounded: one write and reset_polls reads; the read after them would fail the bus.
+  // Bounded: a read (is a PHY there?), the write and reset_polls reads; the read after them
+  // would fail the bus.
   sim_mdio c = with_c22();
   c.c22p[qemu_addr].reset_sticks = true;
-  c.fail_from = static_cast<long>(phy::reset_polls) + 1; // one write, then every read
+  c.fail_from = static_cast<long>(phy::reset_polls) + 2;
   phy::c22_phy q(c, qemu_addr);
   CHECK(q.reset().error() == phy::error::reset_timeout);
 }
@@ -356,6 +357,108 @@ TEST_CASE("a bus failure at any access is reported as a bus error, never as a st
     const auto rs = p.reset();
     CHECK(rs || rs.error() == phy::error::bus);
   }
+}
+
+// --- a PHY that is gone -------------------------------------------------------------------
+
+namespace {
+// Runs `call` on a PHY that leaves at each of the call's accesses in turn, made ready by
+// `start` before. Every such call answers absent; only one whose last access is a write that
+// is lost cannot know.
+template <class Start, class Call>
+void leaves_during(bool ends_in_a_write, Start start, Call call) {
+  sim_mdio whole;
+  auto p = start(whole);
+  whole.accesses = 0;
+  REQUIRE(call(p).has_value());
+  const long told = whole.accesses - (ends_in_a_write ? 1 : 0);
+  REQUIRE(told > 0);
+  for (long n = 0; n < told; ++n) {
+    sim_mdio b;
+    auto q = start(b);
+    b.accesses = 0;
+    b.gone_from = n;
+    const auto r = call(q);
+    REQUIRE(!r.has_value());
+    CHECK(r.error() == phy::error::absent);
+  }
+}
+auto negotiated_c22(sim_mdio& b) {
+  b.add_c22(qemu_addr);
+  phy::c22_phy p(b, qemu_addr);
+  REQUIRE(p.start_autoneg().has_value());
+  (void)p.status(); // releases the latched link bit
+  REQUIRE((*p.link_changed())->up);
+  return p;
+}
+auto linked_c45(sim_mdio& b) {
+  b.add_c45(2);
+  phy::c45_phy p(b, 2);
+  REQUIRE(p.identify().has_value());
+  REQUIRE((*p.link_changed())->up);
+  return p;
+}
+} // namespace
+
+TEST_CASE("a clause 22 PHY that leaves, at any access of any call, is absent") {
+  leaves_during(false, negotiated_c22, [](auto& p) { return p.identify(); });
+  leaves_during(false, negotiated_c22, [](auto& p) { return p.reset(); });
+  leaves_during(true, negotiated_c22, [](auto& p) { return p.start_autoneg(); });
+  leaves_during(true, negotiated_c22, [](auto& p) { return p.force(100, true); });
+  leaves_during(true, negotiated_c22, [](auto& p) { return p.set_loopback(true); });
+  leaves_during(false, negotiated_c22, [](auto& p) { return p.status(); });
+  leaves_during(false, negotiated_c22, [](auto& p) { return p.link_changed(); });
+}
+
+TEST_CASE("a clause 45 PHY that leaves, at any access of any call, is absent") {
+  leaves_during(false, linked_c45, [](auto& p) { return p.identify(); });
+  leaves_during(false, linked_c45, [](auto& p) { return p.reset(); });
+  leaves_during(true, linked_c45, [](auto& p) { return p.restart_autoneg(); });
+  leaves_during(true, linked_c45, [](auto& p) { return p.set_loopback(true); });
+  leaves_during(false, linked_c45, [](auto& p) { return p.status(); });
+  leaves_during(false, linked_c45, [](auto& p) { return p.link_changed(); });
+}
+
+TEST_CASE("a reset where no PHY answers is absent after two reads, not after the wait") {
+  sim_mdio b;
+  phy::c22_phy p(b, 9);
+  CHECK(p.reset().error() == phy::error::absent);
+  CHECK_EQ(b.accesses, 2);
+  b.accesses = 0;
+  phy::c45_phy q(b, 9);
+  CHECK(q.reset().error() == phy::error::absent);
+  CHECK_EQ(b.accesses, 2);
+}
+
+TEST_CASE("a register of all ones from a PHY that is there keeps its meaning") {
+  // The link partner fills ANLPAR: nothing says that it leaves a bit clear.
+  sim_mdio b;
+  auto p = negotiated_c22(b);
+  b.c22p[qemu_addr].regs[phy::c22::anlpar] = 0xffff;
+  const auto s = p.status();
+  REQUIRE(s.has_value());
+  CHECK(s->up);
+  // A bus that fails as the PHY is asked whether it is there.
+  b.accesses = 0;
+  b.fail_from = 5; // BMSR twice, BMCR, ANAR, ANLPAR, and then BMCR again
+  const auto f = p.status();
+  REQUIRE(!f.has_value());
+  CHECK(f.error() == phy::error::bus);
+}
+
+TEST_CASE("a PHY that comes back is read as before, its last reported link kept meanwhile") {
+  sim_mdio b;
+  auto p = negotiated_c22(b);
+  b.gone_from = 0;
+  const auto gone = p.link_changed();
+  REQUIRE(!gone.has_value());
+  CHECK(gone.error() == phy::error::absent);
+  b.gone_from = -1;
+  const auto same = p.link_changed();
+  REQUIRE(same.has_value());
+  CHECK(!same->has_value());
+  b.set_cable(qemu_addr, false);
+  CHECK(!(*p.link_changed())->up);
 }
 
 // --- MMD access through clause 22 ---------------------------------------------------------

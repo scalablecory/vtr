@@ -34,7 +34,7 @@ public:
   };
   explicit line(const settings& s)
       : client(s.buffer, s.options), server(s.buffer, s.options), settings_(s), chance_(s.seed) {
-    client.tcp.open_active(tcp::seq{1000}, now); // a fixed number: only for a simulation
+    client.tcp.open_active(tcp::seq{1000}, now, 0); // fixed numbers: only for a simulation
   }
 
   // Goes on to the next thing that happens. False: nothing ever will.
@@ -92,7 +92,7 @@ private:
       client.tcp.on_segment(no, now);
     } else if (mail.to == &server && !opened_) {
       opened_ = true;
-      server.tcp.open_passive(arrived, tcp::seq{5000}, now);
+      server.tcp.open_passive(arrived, tcp::seq{5000}, now, 0);
     } else {
       mail.to->tcp.on_segment(arrived, now);
     }

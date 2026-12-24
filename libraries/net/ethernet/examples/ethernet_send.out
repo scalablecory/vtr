@@ -7,6 +7,6 @@
  2002 ms  asks for 192.168.1.99
  3002 ms  asks for 192.168.1.99
 192.168.1.99 does not answer
-64002 ms  sends 64 bytes to ..:01
-64002 ms  asks for 192.168.1.1
-the second packet has to wait
+64003 ms  asks for 192.168.1.1
+64003 ms  sends 64 bytes to ..:01
+64004 ms  sends 64 bytes to ..:01

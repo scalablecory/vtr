@@ -24,11 +24,21 @@ void connection::rtt_sample(time::duration r) noexcept {
 
 void connection::note_activity(time::instant now) noexcept {
   keepalive_sent_ = 0;
-  // Armed from the handshake on (callers may run before the move to ESTABLISHED); the
-  // timer only probes in ESTABLISHED and CLOSE-WAIT.
-  if (cfg_.keepalive && (state_ == state::established || state_ == state::close_wait ||
-                         state_ == state::syn_received || state_ == state::syn_sent))
+  // In every state from the handshake to the last ACK, but not where another limit ends the
+  // connection: TIME-WAIT, and an orphan's FIN-WAIT-2 (both run time_wait_deadline_).
+  if (cfg_.keepalive && state_ != state::closed && time_wait_deadline_ == time::instant::max())
     keepalive_deadline_ = now + cfg_.keepalive_idle;
+}
+
+void connection::stop_timers() noexcept {
+  rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
+  delack_deadline_ = keepalive_deadline_ = time::instant::max();
+#if VTR_TCP_PACING
+  pace_deadline_ = time::instant::max();
+#endif
+#if VTR_TCP_RACK
+  rack_deadline_ = tlp_deadline_ = time::instant::max();
+#endif
 }
 
 void connection::set_keepalive(bool on, time::instant now) noexcept {
@@ -51,16 +61,18 @@ void connection::on_timer(time::instant now) noexcept {
     pace_deadline_ = time::instant::max();
 #endif
   if (now >= keepalive_deadline_) {
-    if (keepalive_sent_ >= cfg_.keepalive_probes) {
+    // Only an idle connection is probed (RFC 9293 3.8.4), and only it ends here: what is
+    // sent or waits to be has the retransmission and persist timers to decide.
+    if (!idle()) {
+      keepalive_deadline_ = now + cfg_.keepalive_idle;
+    } else if (keepalive_sent_ >= cfg_.keepalive_probes) {
       rst_now_ = true;
       enter_closed(io::error::timed_out);
       return;
+    } else {
+      keepalive_now_ = true; // next_output counts it once it goes
+      keepalive_deadline_ = now + cfg_.keepalive_interval;
     }
-    if (flight() == 0) { // only probe an idle connection
-      keepalive_now_ = true;
-      ++keepalive_sent_;
-    }
-    keepalive_deadline_ = now + cfg_.keepalive_interval;
   }
 #if VTR_TCP_RACK
   if (now >= tlp_deadline_) {
@@ -145,7 +157,11 @@ void connection::on_timer(time::instant now) noexcept {
     }
   }
 #endif
-  if (now >= persist_deadline_) {
+  if (now >= persist_deadline_ && idle()) {
+    // The window closed behind the last of what was sent: nothing is left to probe with.
+    persist_deadline_ = time::instant::max();
+    persist_backoff_ = 0;
+  } else if (now >= persist_deadline_) {
     // RFC 1122 4.2.2.17 keeps the window open only while the receiver answers the probes.
     // A peer that stops answering is gone: after as many unanswered probes as
     // retransmissions (R2), the connection is reset, as Linux does (tcp_retries2).

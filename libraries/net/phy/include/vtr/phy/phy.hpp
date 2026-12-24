@@ -18,6 +18,12 @@
 // reports the link now; link_changed() reads once more while the link was up, so a drop
 // since the last call is reported even when the link is back. A PHY has no interrupt here: the
 // MAC's driver or the composition polls. Every wait on the PHY is bounded by a count of reads.
+//
+// A PHY that is gone (unplugged, unpowered, held in reset) reads all ones, which taken for
+// register values is the best of links. Every call here except the raw read and write
+// answers `absent` instead: a register that reads all ones is believed only if the control
+// register, which never does, reads otherwise. A bus held low (all zeros) is `absent` to
+// identify(), and no link to status().
 #pragma once
 
 #include <cstdint>
@@ -29,7 +35,7 @@ namespace vtr::phy {
 
 enum class error : std::uint8_t {
   bus,           // the MDIO bus failed an access (mdio_error)
-  absent,        // no PHY answers at the address (its identifier reads all ones or zero)
+  absent,        // no PHY answers (all ones, or an identifier of zero), now or any more
   reset_timeout, // the reset bit did not clear within reset_polls reads
   unsupported,   // a mode the PHY does not have (forced 1000 Mb/s, or a speed it lacks)
 };
@@ -130,6 +136,7 @@ template <class T>
 std::expected<T, error> bus_failed() noexcept {
   return std::unexpected(error::bus);
 }
+inline constexpr std::uint16_t nobody = 0xffff; // what the bus reads when no PHY drives it
 } // namespace detail
 
 // The member functions' bodies are in detail/phy_impl.hpp, included at the end.
@@ -146,7 +153,8 @@ public:
   std::expected<phy_id, error> identify() noexcept;
 
   // BMCR.RESET, then a bounded wait for it to clear; the registers are at their defaults
-  // after (auto-negotiation enabled on most PHYs).
+  // after (auto-negotiation enabled on most PHYs). `absent` at once if no PHY answers, and
+  // after the wait if it left during it.
   std::expected<void, error> reset() noexcept;
 
   // Advertises the modes of `a` the PHY has (BMSR, and extended status for 1000BASE-T),
@@ -170,12 +178,18 @@ public:
   // The new state if it differs from the last one this returned. While the link was up,
   // BMSR is read once first: a drop latched since the last call is reported as down
   // (and the link's return at the next call), so a flap between two polls is not missed.
+  // An error leaves the last state as it is: the caller decides what a PHY that is `absent`
+  // does to the link.
   std::expected<std::optional<link_status>, error> link_changed() noexcept;
 
+  // One register as the bus has it: all ones from a PHY that is not there.
   std::expected<std::uint16_t, error> read(std::uint8_t reg) noexcept;
   std::expected<void, error> write(std::uint8_t reg, std::uint16_t v) noexcept;
 
 private:
+  // read(), or `absent` if the PHY is gone (BMCR too reads all ones).
+  std::expected<std::uint16_t, error> answered(std::uint8_t reg) noexcept;
+
   B* bus_;
   std::uint8_t addr_;
   link_status last_{};
@@ -226,6 +240,8 @@ public:
   std::expected<void, error> write(std::uint8_t devad, std::uint16_t reg, std::uint16_t v) noexcept;
 
 private:
+  // read(), or `absent` if the MMD is gone (its control 1 too reads all ones).
+  std::expected<std::uint16_t, error> answered(std::uint8_t devad, std::uint16_t reg) noexcept;
   std::expected<bool, error> latched(std::uint8_t devad) noexcept;
 
   B* bus_;

@@ -20,7 +20,7 @@ struct visit {
   visit(page_server& p, instant& clock, std::uint16_t port)
       : page(p), now(clock), me{browser, port} {
     connection.reset(received, sending, {});
-    connection.open_active(tcp::seq{1000}, now); // no secret: this is a simulation
+    connection.open_active(tcp::seq{1000}, now, 0); // no secrets: this is a simulation
   }
 
   void on_packet(std::span<const std::byte> packet) {

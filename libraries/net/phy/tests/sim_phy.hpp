@@ -68,7 +68,8 @@ public:
   c22_model c22p[32]{};
   c45_model c45p[32]{};
   long fail_from = -1; // accesses (from 0) from which every one fails
-  long accesses = 0;
+  long gone_from = -1; // and from which every PHY is gone: reads all ones, writes lost
+  long accesses = 0;   // made so far; a test may set it back
 
   void add_c22(std::uint8_t a) {
     c22p[a].present = true;
@@ -106,7 +107,7 @@ public:
     if (a > max_address || reg > max_c22_register)
       return std::unexpected(mdio_error::bad_frame);
     c22_model& p = c22p[a];
-    if (!p.present)
+    if (gone_ || !p.present)
       return std::uint16_t{0xffff};
     switch (reg) {
     case c22::bmsr: {
@@ -130,7 +131,7 @@ public:
     if (a > max_address || reg > max_c22_register)
       return std::unexpected(mdio_error::bad_frame);
     c22_model& p = c22p[a];
-    if (!p.present)
+    if (gone_ || !p.present)
       return {};
     switch (reg) {
     case c22::bmcr:
@@ -164,7 +165,7 @@ public:
     if (a > max_address || devad > max_address)
       return std::unexpected(mdio_error::bad_frame);
     c45_model& p = c45p[a];
-    if (!p.present || !(p.devices & (1u << devad)))
+    if (gone_ || !p.present || !(p.devices & (1u << devad)))
       return std::uint16_t{0xffff};
     if (reg == c45::devs1)
       return static_cast<std::uint16_t>(p.devices);
@@ -200,7 +201,7 @@ public:
     if (a > max_address || devad > max_address)
       return std::unexpected(mdio_error::bad_frame);
     c45_model& p = c45p[a];
-    if (!p.present || !(p.devices & (1u << devad)))
+    if (gone_ || !p.present || !(p.devices & (1u << devad)))
       return {};
     if (devad == mmd::pma_pmd && reg == c45::ctrl1) {
       if (v & c45::ctrl1_reset) {
@@ -225,7 +226,12 @@ public:
   }
 
 private:
-  bool failing() { return fail_from >= 0 && accesses++ >= fail_from; }
+  bool gone_ = false; // at this access
+  bool failing() {
+    const long n = accesses++;
+    gone_ = gone_from >= 0 && n >= gone_from;
+    return fail_from >= 0 && n >= fail_from;
+  }
   static bool link22(const c22_model& p) {
     // Powered down or isolated (a strapped PHY): no link (22.2.4.1.5, 22.2.4.1.6).
     if (!p.cable || (p.regs[c22::bmcr] & (c22::bmcr_power_down | c22::bmcr_isolate)))

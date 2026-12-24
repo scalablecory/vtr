@@ -535,20 +535,12 @@ void connection::enter_closed(std::optional<io::error> e) noexcept {
   state_ = state::closed;
   if (e && !error_)
     error_ = e;
-  rto_deadline_ = persist_deadline_ = time_wait_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = time::instant::max();
-#if VTR_TCP_PACING
-  pace_deadline_ = time::instant::max();
-#endif
+  stop_timers();
 }
 
 void connection::enter_time_wait(time::instant now) noexcept {
   state_ = state::time_wait;
-  rto_deadline_ = persist_deadline_ = time::instant::max();
-  delack_deadline_ = keepalive_deadline_ = time::instant::max();
-#if VTR_TCP_PACING
-  pace_deadline_ = time::instant::max();
-#endif
+  stop_timers();
   time_wait_deadline_ = now + cfg_.time_wait;
 }
 
@@ -649,14 +641,20 @@ void connection::orphan(time::instant now) noexcept {
   }
   orphaned_ = true;
   if (state_ == state::fin_wait_2 && time_wait_deadline_ == time::instant::max())
-    time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
+    enter_orphan_wait(now);
+}
+
+void connection::enter_orphan_wait(time::instant now) noexcept {
+  time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
+  keepalive_deadline_ = time::instant::max(); // this limit ends it; it is not probed
 }
 
 void connection::abort() noexcept {
   const bool synchronized =
       state_ != state::closed && state_ != state::syn_sent && state_ != state::time_wait;
   enter_closed(io::error::connection_aborted);
-  rst_now_ = synchronized;
+  if (synchronized) // else a reset already owed (a timeout's, an earlier abort's) still goes
+    rst_now_ = true;
   rx_.clear();
   tx_.clear();
   sink_ = {};
