@@ -908,6 +908,10 @@ Done:
 
 Done:
 
+- [x] **E21.** `tools/commit_checks.py`: the six checks before a commit at the same time,
+  with one exit status, only those that read a changed file. Typed one after the other,
+  with their output cut by `tail`, a failure was missed twice. E13, which also runs a
+  component's gates, stays open. (The Windows PC's tools batch 6 self-review, 2026-12-23.)
 - [x] **E20.** The tool tests of `ci.sh deps` run several files at a time, each in a
   process of its own, at most 8 and no more than the cores to use: 131 s before, 18 s now
   (8 at a time), 35 s on 4 cores, 69 s on 2 (the PC, load 1 to 3). What they share was
@@ -916,7 +920,10 @@ Done:
   writes to the checkout or to a path of another. Two suites side by side on 4 cores then
   found two faults of the tests themselves, repaired: `test_wait.py` matched the sleeps of
   another run, and a stop in `test_build_at.py` needs SIGINT, which a shell's background
-  job ignores. (The Windows PC's tools batch 7, 2026-12-23.)
+  job ignores. And the check of `DOCUMENT_TESTS` no longer fails on a tree with an
+  uncommitted document: mutate.py's own tests ran in the checkout, whose every edited file
+  it hashes, and now run in a repository of their own (`tools/tests/mutate_tree.py`). (The
+  Windows PC's tools batch 7, 2026-12-23.)
 - [x] **E17.** test_ci_sh's `DepsLogs` cases run `ci.sh` in a repository of their own. In
   the checkout, a CMake file newer than `build/linux-gcc/vtr-manifest.json` (a merge) put
   the reconfigure note in the fixture's log and failed two of them; with a file made

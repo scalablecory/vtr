@@ -1,7 +1,8 @@
 """tools/mutate/cli.py: the tool run as a command. The runs use `--cmd` oracles (grep, true)
-on files of the test's own and a private save directory (VTR_MUTATE_SAVE), so they never
-touch a real run's originals; `--at` runs in a repository of the test's own."""
+on files of the test's own, in a repository of the test's own (mutate_tree.py) and with a
+private save directory (VTR_MUTATE_SAVE), so they never touch a real run's originals."""
 import contextlib
+import functools
 import gc
 import importlib
 import importlib.util
@@ -10,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,9 +19,19 @@ import unittest
 from unittest import mock
 import warnings
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mutate_tree  # noqa: E402
+
 TOOLS = Path(__file__).resolve().parents[1]
-TOOL = TOOLS / 'mutate.py'
-ROOT = TOOLS.parent
+ROOT = TOOL = None  # the repository of these tests and its mutate.py
+
+
+def setUpModule():
+    global ROOT, TOOL
+    d = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(d.cleanup)
+    ROOT = Path(d.name).resolve()
+    TOOL = mutate_tree.make(ROOT)
 
 
 def load(name):
@@ -228,16 +238,27 @@ class CommandLine(unittest.TestCase):
         p = self.run_tool('--spec', self.spec, '--test', 'nothing', '--list')
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn("no selected entry's oracle is nothing", p.stdout)
+        self.track('one', 'test_one.py')  # else the lack of a spec would refuse it too
         p = self.run_tool(self.file, '--from', 'alpha', '--to', 'omega', '--cmd', 'true',
                           '--test', 'x')
         self.assertEqual(p.returncode, 2)
 
+    def track(self, name, test):
+        """A spec of one entry, whose oracle is `test`, tracked until the test ends."""
+        path = ROOT / (name + '_mutations.json')
+        path.write_text(json.dumps([
+            {'file': self.file, 'from': 'alpha', 'to': 'omega', 'why': 'w',
+             'cmd': 'python3 -m unittest tools/tests/' + test}]))
+        self.addCleanup(mutate_tree.git, ROOT, 'rm', '-q', '-f', path.name)
+        mutate_tree.git(ROOT, 'add', path.name)
+
     def test_test_without_a_spec_selects_from_every_tracked_spec(self):
-        # Read only: --indices runs and writes nothing in the checkout.
-        p = self.run_tool('--test', 'tools/tests/test_mutate_cli.py', '--indices')
+        self.track('one', 'test_one.py')
+        self.track('other', 'test_other.py')
+        p = self.run_tool('--test', 'tools/tests/test_one.py', '--indices')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertTrue(re.search(r'^mutate_mutations\.json: \d', p.stdout, re.M), p.stdout)
-        self.assertNotIn('wait_mutations.json', p.stdout)  # its oracle is another test
+        self.assertTrue(re.search(r'^one_mutations\.json: 0', p.stdout, re.M), p.stdout)
+        self.assertNotIn('other_mutations.json', p.stdout)  # its oracle is another test
 
     def test_check_flags_a_stale_spec_without_running_it(self):
         Path(self.spec).write_text(json.dumps([
@@ -721,16 +742,8 @@ class At(unittest.TestCase):
 
     def test_a_mutation_runs_against_the_older_tree(self):
         with tempfile.TemporaryDirectory() as d:
-            def git(*args):
-                return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t',
-                                       *args], cwd=d, capture_output=True, text=True,
-                                      check=True).stdout.strip()
-            git('init', '-q')
-            Path(d, 'tools', 'size').mkdir(parents=True)
-            for f in ('mutate.py', 'cmake_tests.py', 'merge_base.py', 'size/size_check.py'):
-                Path(d, 'tools', f).write_text((TOOLS / f).read_text())
-            shutil.copytree(TOOLS / 'mutate', Path(d, 'tools', 'mutate'),
-                            ignore=shutil.ignore_patterns('__pycache__'))
+            git = functools.partial(mutate_tree.git, d)
+            mutate_tree.make(d)
             Path(d, 'f.txt').write_text('alpha\n')
             git('add', '-A')
             git('commit', '-q', '-m', 'old')
