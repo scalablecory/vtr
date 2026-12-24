@@ -34,13 +34,15 @@ bool on_the_network(vm_machine& m, vtr::machine::msi_message interrupt) {
   random::key stack_secret{0, 0}, dhcp_secret{0, 0};
   if (!random::make_key(entropy, stack_secret) || !random::make_key(entropy, dhcp_secret))
     return false;
-  bool ran = false;
+  bool found = false, ran = false;
   pci::enumerate(m.config, [&](pci_device& device) {
     const bool is_card = device.vendor() == virtio::pci_vendor &&
                          (device.device_id() == virtio::pci_device_net_modern ||
                           device.device_id() == virtio::pci_device_net_transitional);
-    if (is_card && !ran)
+    if (is_card && !found) {
+      found = true;
       ran = run_on(device, m, interrupt, stack_secret, dhcp_secret, &tell);
+    }
   });
   return ran && has_address;
 }

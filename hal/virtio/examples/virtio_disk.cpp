@@ -37,7 +37,8 @@ vtr::task<void> count_on(vm_disk& vm, vtr::lease buffer, unsigned& starts) {
   }
 }
 
-// The number of this start, from the first disk that says "starts: "; 0 when none does.
+// The number of this start, from the first disk that says "starts: ". 0 when there is none, or
+// when it fails.
 unsigned count_start_of(vm_machine& m, vtr::machine::msi_message interrupt) {
   static std::array<std::byte, 4096> storage;
   unsigned starts = 0;

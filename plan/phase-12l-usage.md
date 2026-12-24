@@ -680,6 +680,18 @@ parts of the same area, each closed as a batch.
         in its comparison.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
+  - [x] The pilot, `virtio`, in the full form, since a program calls the driver itself: an
+        informed demo. `today:` under Linux the kernel's drivers, `pread` and a socket;
+        without an operating system the firmware's disk service until it is sent away. A
+        fresh agent wrote a copier from one disk to another from the guide. It guessed three
+        names wrong (`max_blocks`, `capacity`), so it did not compile; the guide has them
+        now, and an example of bare frames, which it could not sketch. A sceptical reader
+        ran the examples on other input and found that the guard switched off a healthy
+        disk after 30 s, that a buffer read into twice shows the old block, and that the
+        image left its card running. All three are put right, and tried.
+    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
+          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
+          README; wanted: `probe` starts from nothing, with a test of two functions.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,

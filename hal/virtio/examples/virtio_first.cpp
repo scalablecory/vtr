@@ -16,7 +16,7 @@ namespace {
 using hardware = virtio::testing::sim_blk_device;
 using driver = virtio::blk_device<hardware, virtio::testing::host_dma>;
 
-// The simulated disk answers at once: no time passes, and there is nothing to sleep for.
+// The simulated disk answers at once, so nobody sleeps here, and the clock stands still.
 struct no_wait {
   vtr::time::instant now() const noexcept { return {}; }
   bool poll() noexcept { return false; }
@@ -36,7 +36,7 @@ bool switch_on(hardware& device) {
     std::puts("the disk does not start");
     return false;
   }
-  std::array<std::byte, 4096> storage; // the largest block that disks have
+  std::array<std::byte, 4096> storage; // room for one block
   no_wait machine;
   vtr::exec::executor loop{vtr::time::clock_ref(machine)};
   vtr::exec::run(loop, machine_life(disk, vtr::lease::borrow(storage)), machine, disk);

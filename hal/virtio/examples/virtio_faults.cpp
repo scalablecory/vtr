@@ -16,13 +16,16 @@ namespace {
 using hardware = virtio::testing::sim_blk_device;
 using driver = virtio::blk_device<hardware, virtio::testing::host_dma>;
 
-// Time on the bench: a wait is over at once, and it is later.
+// guide: bench
+// Time on the bench. The loop calls `wait` when there is nothing to do until the next timer,
+// and it is that late at once.
 struct bench {
   vtr::time::instant time{};
   vtr::time::instant now() const noexcept { return time; }
   bool poll() noexcept { return false; }
   void wait(vtr::time::instant until) noexcept { time = until; }
 };
+// guide: end
 
 // guide: why
 const char* why(virtio::blk_init_error e) {
@@ -45,15 +48,21 @@ const char* why(virtio::blk_init_error e) {
 // guide: end
 
 // guide: guard
-// Beside every program that waits for the disk. Once a second it asks a device whether it has
-// given up. After `limit` it switches the disk off, so that nobody waits for it any longer.
+// Beside a program that waits for the disk. Once a second it asks the device whether it has given
+// up. A disk that has work and finishes none of it for `limit` is switched off, so that nobody
+// waits for it any longer.
 template <class Disk>
 vtr::task<void> guard(Disk& disk, vtr::exec::executor& loop, vtr::time::duration limit,
                       vtr::io::cancel_token stop) {
-  const auto end = loop.now() + limit;
-  while (loop.now() < end && !disk.check_device())
+  auto well = loop.now(); // when the disk last finished something, or had nothing to do
+  std::size_t finished = disk.table_stats().completed;
+  while (!disk.check_device() && loop.now() - well < limit) {
     if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
       co_return; // the program is done
+    if (disk.in_flight() == 0 || disk.table_stats().completed != finished)
+      well = loop.now();
+    finished = disk.table_stats().completed;
+  }
   disk.shutdown();
 }
 // guide: end

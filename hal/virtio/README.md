@@ -258,6 +258,8 @@ partition reader.
   `poll()`, which another event (a timer, a send) must bring.
 - **A disk that gives up tells nobody.** DEVICE_NEEDS_RESET on virtio-blk is seen only by
   `check_device()`, which the composition calls (USAGE.md, "When it goes wrong").
+- **A `pci_transport` is for one device.** `probe` of a second device on the same object is
+  true and keeps the first one's registers.
 - **Little-endian CPUs only.** Ring fields are stored in native order (checked at compile
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly with

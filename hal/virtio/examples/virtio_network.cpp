@@ -76,7 +76,8 @@ vtr::task<void> machine_life(net::stack& stack, vm_card& vm, vtr::exec::executor
                                net::receive_loop(stack, vm.card, vm.buffers, unplug.token()));
 }
 
-// False when the card does not start. The two secrets come from the machine's entropy.
+// Call it once, with the machine's one card: `vm` keeps the registers that it found first. False
+// when the card does not start. The two secrets come from the machine's entropy.
 bool run_on(pci_device& device, vm_machine& m, vtr::machine::msi_message interrupt,
             vtr::random::key stack_secret, vtr::random::key dhcp_secret,
             void (*tell)(vtr::io::ipv4_address)) {
@@ -88,6 +89,7 @@ bool run_on(pci_device& device, vm_machine& m, vtr::machine::msi_message interru
       vtr::time::clock_ref(m.clock), vm.buffers, {});
   vtr::exec::run(m.loop, machine_life(stack, vm, m.loop, dhcp_secret, tell), m.idle, m.interrupts,
                  vm.card, stack);
+  vm.card.shutdown(); // or the card goes on writing into the buffers
   return true;
 }
 // guide: end
