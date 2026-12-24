@@ -552,6 +552,13 @@ Done:
 - [x] `check.py test --plan`: the build steps each named test adds (2026-12-15).
 - [x] `check.py test` keeps a failed run's log as `NAME.failed-YYYYMMDD-HHMMSS.log`
   (8ddaca90b).
+- [ ] **B27.** After a merge that added example targets (12l's, `vtr_example ... OUTPUT`),
+  `check.py test --component-set ...` on linux-gcc failed at once with "ninja: error:
+  unknown target 'acpi_example'": it asked ninja for the new targets before CMake had
+  regenerated, though "configures the preset if needed". A build of an existing target
+  regenerated it and the same command then passed. Regenerate (or run ninja's
+  `build.ninja` rule) whenever a CMake file is newer than the tree's `build.ninja`, before
+  naming targets. (The Linux lead, 2026-12-24.)
 
 ## C. check.py gate and lint
 
