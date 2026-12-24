@@ -312,7 +312,7 @@
   "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp": ["fb_error", "fb_failure", "fb_info", "fb_request", "pixel_order"],
   "hal/bcm2835/include/vtr/bcm2835/gpio.hpp": ["gpio_bank", "pads"],
   "hal/bcm2835/include/vtr/bcm2835/intc.hpp": ["local_intc"],
-  "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp": ["mailbox", "mailbox_error", "property_error"],
+  "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp": ["mailbox_error", "property_error"],
   "hal/bcm2835/include/vtr/bcm2835/pins.hpp": ["pin_function"],
   "hal/bcm2835/include/vtr/bcm2835/pm.hpp": ["pm"],
   "hal/bcm2835/include/vtr/bcm2835/revision.hpp": ["board_match", "board_revision", "manufacturer", "soc"],

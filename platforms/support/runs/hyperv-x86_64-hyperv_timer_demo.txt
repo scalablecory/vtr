@@ -1,0 +1,25 @@
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+timer: by vector
+timer: kept 1, nearer deadline met 1, 26 us late
+timer: early wake 1, 2 interrupts, 27 us late
+timer: early shot 1
+timer: 100 past deadlines in 286 us
+timer: a destroyed idle source leaves nothing armed 1
+timer: a new idle source starts unarmed 1, deadline met 1
+timer: without a deadline it sleeps 1
+cost: a write of the timer's count: 529 ns
+cost: a wait whose deadline moved later: 16 ns
+cost: a wait whose deadline moved nearer: 550 ns
+hyperv timer demo ok
+vtr: finished with status 0 (timer irqs 107, device irqs 0)
+
+--- Hyper-V's log
+22:15:49 18609 'vtr-test' properties were successfully initialized. (Virtual machine ID <id>)
+22:15:49 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:15:50 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:15:50 18508 'vtr-test' was shut down by the guest operating system. (Virtual machine ID <id>)
+22:15:48 18304 The virtual machine 'vtr-test' was realized. (VMID <id>).
+--- {"ok": true, "ended": "console said: hyperv timer demo", "error": "", "seconds": 0.2, "events": []}

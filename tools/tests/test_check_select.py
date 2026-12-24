@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
 import gate  # noqa: E402
 
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic',
          'x_test']
 DIRS = {'tls_test': 'libraries/security/tls', 'tls_fuzz_replay': 'libraries/security/tls',
@@ -167,7 +168,8 @@ class LintChanged(unittest.TestCase):
 class GateFailedSteps(unittest.TestCase):
     def test_a_component_s_failed_steps_are_named(self):
         failed = []
-        with patch.object(gate, 'gate_tests_on', side_effect=lambda p, *_: p != 'linux-clang'), \
+        with patch.object(gate, 'gate_tests_on', side_effect=lambda p, *_, **__:
+                          p != 'linux-clang'), \
                 patch.object(gate, 'gate_script', return_value=False), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(gate, 'standalone_skip', return_value=None), \
@@ -219,7 +221,8 @@ class GateFailedSteps(unittest.TestCase):
                          ['gheap_system_test', 'http_test', 'vtr_malloc_shim_preload'])
 
     def test_the_gate_s_line_per_component_names_them(self):
-        def component(n, cdir, presets, steps, force, failed, slowest):
+        def component(n, cdir, presets, steps, force, failed, slowest,
+                      progress):
             if n == 'tcp':
                 failed += ['tests linux-asan', 'release']
             return n != 'tcp'

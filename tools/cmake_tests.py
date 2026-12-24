@@ -238,7 +238,11 @@ class Interp:
         self.targets = {}  # name -> type
         self.sources = {}  # executable name -> absolute source paths
         self.commands = {}  # test name -> its COMMAND's first word
+        self.words = {}  # test name -> its COMMAND's words
         self.wrapped = {}  # test name -> the targets whose files its later words name
+        self.words = {}  # test name -> its COMMAND's words
+        self.links = {}  # target -> what target_link_libraries names for it
+        self.disabled = set()  # tests registered and never run: the property DISABLED
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -731,12 +735,17 @@ class Interp:
             path = os.path.join(self.dir, path)
         if not path.endswith('.cmake') or not os.path.isfile(path):
             return  # a CMake module (GNUInstallDirs, CMakePackageConfigHelpers)
-        path = os.path.normpath(path)
-        key = '__included__' + path
+        self.run_file(os.path.normpath(path), new_scope=False)
+
+    def c_include_guard(self, a, raw):
+        """include_guard(GLOBAL): the file runs once. Without it a second directory's include
+        runs the file again, and so gets the variables it sets."""
+        if a[:1] != ['GLOBAL']:
+            raise Unsupported('include_guard without GLOBAL')
+        key = '__included__' + self.scope['CMAKE_CURRENT_LIST_FILE']
         if key in self.cache:
-            return  # include_guard(GLOBAL): every cmake/ helper has one
+            raise _Return()
         self.cache[key] = '1'
-        self.run_file(path, new_scope=False)
 
     def c_add_subdirectory(self, a, raw):
         path = a[0] if os.path.isabs(a[0]) else os.path.join(self.dir, a[0])
@@ -796,6 +805,10 @@ class Interp:
             kind = self.targets.get(a[2], kind)
         self._target(a[0], kind)
 
+    def c_target_link_libraries(self, a, raw):
+        named = [x for x in a[1:] if x not in ('PRIVATE', 'PUBLIC', 'INTERFACE')]
+        self.links.setdefault(a[0], []).extend(named)
+
     def c_add_custom_target(self, a, raw):
         self._target(a[0], 'UTILITY')
 
@@ -808,10 +821,17 @@ class Interp:
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
         self.commands[name] = rest[0] if rest else ''
+        self.words[name] = rest
         self.wrapped[name] = re.findall(r'\$<TARGET_FILE:([^>]+)>', ' '.join(rest[1:]))
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
         self.test_names.add(name)
+
+    def c_set_tests_properties(self, a, raw):
+        at = a.index('PROPERTIES')
+        properties = dict(zip(a[at + 1::2], a[at + 2::2]))
+        if _truthy(properties.get('DISABLED', 'OFF')):
+            self.disabled |= set(a[:at])
 
     def c_enable_testing(self, a, raw):
         pass
@@ -884,6 +904,13 @@ def wraps_of(it):
     """{ctest name: whether it is a script run on a binary the preset builds} for every test
     (a TAP or namespace wrapper of a test binary), from an interpreter that ran."""
     return {name: any(t in it.sources for t in it.wrapped[name]) for name in it.tests}
+
+
+def manifest_of(it):
+    """What the configure would write to vtr-manifest.json: [{name, kind, dir, deps}] of the
+    components it defines, from an interpreter that ran."""
+    entries = split_list(it.global_properties.get('VTR_MANIFEST_ENTRIES', ''))
+    return [json.loads(e) for e in entries]
 
 
 CASE_RX = re.compile(r'^\s*TEST_CASE\(\s*((?:"(?:[^"\\\n]|\\.)*"\s*)+)\)', re.M)

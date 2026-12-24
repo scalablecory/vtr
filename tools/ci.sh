@@ -94,7 +94,15 @@ refresh_linux_gcc() {
   fi
 }
 
+# A pass is noted with the state of the files it read, for `check.py gate`
+# (tools/ci/deps_passed.py). A failure ends the stage before that: `set -e` holds here.
 stage_deps() {
+  tree=$(python3 tools/ci/deps_passed.py tree) || tree=
+  deps_checks "$@"
+  [ -z "$tree" ] || python3 tools/ci/deps_passed.py record "$tree" || true
+}
+
+deps_checks() {
   # A change of documents alone leaves out what reads no document, each with its reason
   # (tools/ci/deps_reach.py, whose status 10 no crash gives); --full runs everything.
   whole=1
@@ -111,6 +119,12 @@ stage_deps() {
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
     python3 tools/plan.py check &&
+    # The usage guides' index, their code blocks (each its example's text), and phase
+    # 12l's batch lists (tools/usage/usage.py index and sync write the first two).
+    python3 tools/usage/usage.py check &&
+    # Each board's support page is what its manifest, tests and plan items give
+    # (tools/boards.py write).
+    python3 tools/boards.py check &&
     # Each decision record's Governs line covers the files that cite it (2 s; moved here
     # from `compliance`, which runs after deps in every tier, so a citation outside a
     # Governs line fails in the first stage and in every gate).

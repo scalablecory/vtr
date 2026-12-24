@@ -34,7 +34,6 @@ import socket
 import ssl
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -43,6 +42,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 from hello_linux_test import date_problem, get  # noqa: E402
 
 LIMIT = 8  # events_app.cpp's web::connection_limit: change both
@@ -224,7 +224,7 @@ def main():
     tls.minimum_version = ssl.TLSVersion.TLSv1_3
     netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
-    tmp = tempfile.mkdtemp(prefix='vtr-events-linux-')
+    tmp = run_dir.make('events-linux')
     dns, dns_log = own_resolver(tmp)
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

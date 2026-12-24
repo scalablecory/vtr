@@ -1,6 +1,8 @@
 # rp2350-gpsdo-hat
 
 Status: experimental (0.1.0). Plan: `plan/adhoc/gpsdo-hat.md`, items F3 and F4.
+How far each function of the board has come:
+[its support page](../support/rp2350-gpsdo-hat.md).
 
 The GPSDO HAT's firmware: a vtr image for the HAT's RP2350 (Cortex-M33, Secure), with no
 vendor SDK and no RTOS, on the constrained profile's compiler and the single-core rule.

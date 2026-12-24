@@ -1,0 +1,81 @@
+{
+ "runs": [
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_smp_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "f115fbf8d993271442917553a31cae3964c1c683b8d87e90ec9c5e3d08004401"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_timer_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "a6a7e9ce9ea8ac6ff3742a524a94e5390af6c54adc43f6eddc29e3a05fc83927"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_display_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "374573b6fac3be49fa77833bd515226afe6e7c45a6c7a0a2e635f1a6d4da2c1c",
+   "picture_sha256": "b8a4a93a8963f97baff704ec4600b33c2b42ff3c923a8e0cd8a883a96d270386"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_devices_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "2cc0259937c7de9ee5aedad216f3b375603fe764f321896ba5a9f1dbe7a949f6"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hyperv_reset_demo",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "fca0b36a0f56de96a5bf2815477f2fb2545e2bd863cd79206882a6b517ae8a5b"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "1ba06fecfbcfe6ccd35fc0d054c9c55cfb8e7448",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "30aa857d366ff336543fd43940f6a7b40e94d6ff42e2e65e185a1c2b883c4e33"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "web_app_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "5a743fa45edba15aa3314c8053e10b92acc2ebe37534b12c809a56446b400666"
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "failed",
+   "log_sha256": "0efb0fd1f8eb307fa125b225274540a705c48ff38d191f5f9289b73d37920a91",
+   "why": [
+    "not in the log: \\[ok\\] by name",
+    "in the log: [FAIL] by name (2.0 s): http://vtr.local/ leads to '' (curl 28), not to the image"
+   ]
+  },
+  {
+   "board": "hyperv-x86_64",
+   "test": "hello_web_hyperv",
+   "rev": "dd95dec6d91e0fabd92eb493a03dd95bac0a3ddc",
+   "date": "2026-12-23",
+   "result": "passed",
+   "log_sha256": "66e8916da6cde824c77a74d5384514a30faab936403360f729eaba58affb0c33"
+  }
+ ]
+}

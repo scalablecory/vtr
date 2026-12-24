@@ -77,12 +77,10 @@ import json
 import os
 import re
 import resource
-import shutil
 import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -92,6 +90,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import listener_options  # noqa: E402
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 import tcp_control  # noqa: E402
 import ntp_peer  # noqa: E402
 import self_signed_check  # noqa: E402
@@ -722,7 +721,7 @@ def main():
     netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
     ntp_peer.own_run_chrony()
-    tmp = tempfile.mkdtemp(prefix='vtr-hello-linux-')
+    tmp = run_dir.make('hello-linux')
     dns = own_resolver(tmp)
     peer = ntp_peer.Chronyd('127.0.0.1', '127.0.0.1')
     # Pages twice the default size (the twin measures what a page size changes).
@@ -734,7 +733,6 @@ def main():
         peer.stop()
         dns.terminate()
         dns.wait(timeout=10)
-        shutil.rmtree(tmp, ignore_errors=True)
         sys.exit('hello_linux FAILED: ' + problem if problem else 0)
     page_problem = check_page_option(binary) or check_descriptor_limit(binary)
     if page_problem:
@@ -757,7 +755,7 @@ def main():
         if secure:
             fingerprint, pin = self_signed_check.identity(shown)
             trusted = self_signed_check.trust('127.0.0.1', 8443, fingerprint,
-                                              tempfile.mkdtemp(prefix='vtr-hello-'))
+                                              run_dir.make('hello-linux'))
             if isinstance(trusted, str):
                 raise RuntimeError(trusted)
             pem, tls = trusted
@@ -783,7 +781,7 @@ def main():
                     problem = h3_fetch.check_curl(
                         curl_h3, hosts, 8443, CHECKS, pem, pin,
                         lambda s: print('hello_linux: ' + s),
-                        tempfile.mkdtemp(prefix='vtr-hello-'))
+                        run_dir.make('hello-linux'))
             if problem:
                 raise RuntimeError(problem)
         ports = [(8080, None)] + ([] if tls is None else [(8443, tls)])

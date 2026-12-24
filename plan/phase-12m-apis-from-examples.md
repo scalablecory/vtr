@@ -40,3 +40,111 @@ stack) go together.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
+- [ ] Shared: the errors of a small library say what happened. Several components give an
+      `enum class error` and no text, so each program writes the same `switch`. Components
+      whose guides show it cite this item instead of asking for it alone: `wav`
+      ([guide](../libraries/media/wav/USAGE.md)) and `serial-bus`'s `device_error`, by way
+      of `ti` ([guide](../hal/ti/USAGE.md)). Wanted: `describe(error)` beside each
+      `enum class error`, the function that a decision 0096 domain has already
+      (`.claude/rules/errors.md`, "Throwing"), linked only when it is called.
+      - `return "a damaged WAV file";` breaks 2: wanted `describe(used.error())`.
+      - `return "nothing at this address: check the wiring and the address pin";` breaks
+        2: wanted `describe(reading.error())`.
+- [ ] Shared: register models where a user can include them. A model in a driver's
+      `tests/` cannot be included by a program outside the repository, so nobody can test
+      a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
+      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`.
+      Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
+      rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
+      GPSDO HAT's twin is that second user for some
+      (`platforms/rp2350-gpsdo-hat/CMakeLists.txt`, held in
+      `tools/check-deps/foreign-includes.json`).
+      - `#include "../tests/tmp117_model.hpp"` breaks 5: wanted
+        `#include <vtr/ti/testing/tmp117_model.hpp>`.
+
+Each batch of 12l appends its components' items under its own heading below.
+
+### Batch 1, core
+
+### Batch 2, I/O and the runtime's corners
+
+### Batch 3, the web stack
+
+### Batch 4, the network stack, lower layers
+
+### Batch 5, the network services
+
+### Batch 6, security
+
+### Batch 7, storage
+
+### Batch 8, time
+
+### Batch 9, platform, the machine
+
+### Batch 10, platform, the buses
+
+### Batches 11 and 12, audio, signals and pictures
+
+- [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
+      blend that names its space once. Target example: examples/color_target.cpp (new):
+      the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
+      to hex, with no pixel format and no hue set by hand.
+      - `encode<b8g8r8x8>(flat)` breaks 2: wanted `to_hex(flat)`, and a hex literal or
+        parser on the way in.
+      - `white[2] = std::numeric_limits<float>::quiet_NaN();` breaks 5: wanted no line.
+      - `mix(convert<oklch>(blue), convert<oklch>(yellow), t)` breaks 1: wanted
+        `mix<oklch>(blue, yellow, t)`.
+      - `(std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05)` breaks 4: wanted
+        `contrast(a, b)`.
+      - `shade[0] += step; // lightness` breaks 2: wanted a name for each coordinate.
+      - "wants lookup tables for 8- and 10-bit inputs, which the library does not build
+        yet" breaks 4: wanted a table that the library builds for a pixel format; a
+        `gamut_map` takes about 20 us for a color that does not fit.
+      - Holds 3: another space, white, number type or pixel format is another template
+        argument or a struct of the user's own, and no call changes.
+  - [ ] Defect: greys and white converted to Oklch come out with a chroma of 1e-8 to 4e-8
+        and hue 89.88, not hue 0 as the README had it, so `mix` turns a tint of
+        `color<srgb>{0.9f, 0.1f, 0.2f}` peach (`#f4a971` halfway to white) instead of pink
+        (`#fd9e99` with the hue missing). A test of greys in every polar space would show
+        it. CSS Color 4 treats a chroma this small as a missing hue.
+- [ ] `wav` ([guide](../libraries/media/wav/USAGE.md)): a sound and a file, instead of a
+      header and bytes. Target example: examples/wav_target.cpp (new): the chime written
+      in one call, and the meter's file read with one loop over blocks of samples, both
+      over a file the caller opened, or memory.
+      - `vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header))`
+        breaks 1: wanted `wav::write(file, format, sound)`.
+      - `std::array<std::byte, 80> header; // the longest there is` breaks 1: wanted no
+        header in the program, or a named size.
+      - `const auto used = reader.feed(std::span(bytes).first(got));` breaks 1: wanted
+        `wav::reader reader(source);`.
+      - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: wanted
+        `for (auto block : reader.samples())`.
+      - Texts for its errors: the shared item above.
+      - `wav::write_header(format, frames + samples.size() / format.channels, header)`
+        breaks 4: wanted a writer whose `finish()` puts the length in.
+      - "An odd payload needs a pad byte" breaks 4: wanted a writer that adds it.
+      - "a length of 0xFFFFFFFF, which programs that write to a pipe leave" breaks 4:
+        wanted a reader that then reads to the end of the file, and one that accepts a
+        RIFF length without the last pad byte.
+      - Holds 3: files, memory and streams are all fed the same way, and a new encoding or
+        channel count is a field of `description`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/test.cpp`.
+
+### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
+
+### Batch 14, CPUs and SoCs
+
+### Batch 15, device drivers
+
+- [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include
+      them, and a DAC that takes volts.
+      Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
+      the bench from public headers.
+      - Its two models, and texts for its errors: the shared items above.
+      - `std::round(volts / reference * 65536)` breaks 4: wanted `dac.write_volts(3.3)`.
+      - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
+        breaks 1: wanted `dac8830::dac dac(controller, 0);`.
+      - Holds 3: the bus and the delay are types that the caller gives, so the same
+        program runs on the model and on a board.

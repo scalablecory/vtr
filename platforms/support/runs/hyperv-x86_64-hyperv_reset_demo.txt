@@ -1,0 +1,46 @@
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+reset demo: resetting
+
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+reset demo: resetting
+
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+reset demo: resetting
+
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+reset demo: resetting
+
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+
+--- Hyper-V's log
+22:17:30 18609 'vtr-test' properties were successfully initialized. (Virtual machine ID <id>)
+22:17:30 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:17:31 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:36 18514 'vtr-test' was reset by the guest operating system. (Virtual machine ID <id>)
+22:17:36 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:41 18514 'vtr-test' was reset by the guest operating system. (Virtual machine ID <id>)
+22:17:41 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:46 18514 'vtr-test' was reset by the guest operating system. (Virtual machine ID <id>)
+22:17:46 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:51 18514 'vtr-test' was reset by the guest operating system. (Virtual machine ID <id>)
+22:17:51 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:56 18502 'vtr-test' was turned off. (Virtual machine ID <id>)
+22:17:29 18304 The virtual machine 'vtr-test' was realized. (VMID <id>).
+22:17:30 18018 Checkpoints have been disabled for 'vtr-test'. (Virtual machine ID <id>).
+22:17:30 18012 Checkpoint operation for 'vtr-test' failed. (Virtual machine ID <id>)
+--- {"ok": true, "ended": "time was up", "error": "", "seconds": 25, "events": []}

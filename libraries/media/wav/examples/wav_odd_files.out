@@ -1,0 +1,5 @@
+an MP3, misnamed: 1  cannot read it: not a WAV file
+compressed:       1  cannot read it: a WAV this program cannot play (compressed, perhaps)
+header cut off:   1  cannot read it: the file ends too early
+sound cut off:    1  cannot read it: the sound is cut short or damaged
+nothing in it:    0  silence

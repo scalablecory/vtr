@@ -11,6 +11,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   (`mailbox_error::bad_answer` is gone): it is dropped and counted, and so is what an
   earlier stage left there before the call. A boot loader's leftover answer made the first
   call fail.
+- A firmware request waits at most 1 s in all (`mailbox_wait`), where a late answer, a full
+  mailbox and the request's own answer could each take that long. `mailbox` and `firmware`
+  take the clock that measures it as their last template and constructor argument; without
+  one they count looks at the status register (`poll_clock`), as before. `mailbox_max_polls`
+  is gone.
 - `aux_uart::overruns()` counts receive overruns.
 - `sdhost` no longer waits for the end of busy after CMD7 and after a read's CMD12, as Linux
   does not: on a block that reports none, each would have failed at `wait_limit`.
@@ -49,7 +54,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   stream's format, not in the next one's.
 - Fixed: SDHOST's data flag, which is a state and no event, no longer keeps an idle host's
   `poll()` returning true.
-- The mailbox is waited for up to about 1 s (`mailbox_max_polls`), as Linux does, not 100 ms.
+- The mailbox is waited for up to 1 s, as Linux does, not 100 ms.
 - Known hazards, new: "An empty SD slot may answer" and "A canceled PWM apply can still take
   effect".
 - `bsc` takes rates down to core clock / 65534 (`bsc_max_cdiv`, was 32768); `aux_spi` takes a

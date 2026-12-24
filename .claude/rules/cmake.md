@@ -21,6 +21,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
   from a target instead: a response file `file(GENERATE)` writes from the target's
   include directories and definitions, as `hello_web_events_refused` does in
   `examples/hello-web/CMakeLists.txt`.
+- An example a usage guide shows is `vtr_example(... OUTPUT examples/x.out)`: its test
+  compares what it prints with the file (`...` matches any text); `DRIVER script.py`
+  starts the program and compares what the script prints (`cmake/README.md`).
 - A component's `CMakeLists.txt` is a project of its own (`tools/ci.sh standalone`
   builds it alone; `check_release.py` checks it).
 - Targets using test-only dependencies share their test guard. Check a proportional

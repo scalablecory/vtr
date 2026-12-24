@@ -34,6 +34,7 @@ skill, which applies too.
 | `platforms/<board>/CHANGELOG.md` | `0.1.0`, experimental |
 | `cmake/registry.json` | the board under `components.native`, and in its preset's `freestanding.<profile>.components` |
 | `platforms/README.md` | one row |
+| `platforms/support/<board>.json` | the board's support manifest, in the same commit as the board: its functions, their components, and what each test exercises (`tools/boards.py`'s docstring has the keys); then `tools/boards.py write`, and link the page it makes from the board's README |
 | `examples/<app>/<board or family>.cpp` | the image's entry, sharing one composition class with the twin (`examples/web-app/rpi_app.hpp`); a new board of a family reuses the family's file with its board macro |
 | `examples/<app>/README.md` | the build's row: preset, platform, the board macro and what it selects, its tests |
 | `examples/<app>/sim/board_<x>.{hpp,cpp}` and `examples/<app>/CMakeLists.txt` | the twin (step 3) |

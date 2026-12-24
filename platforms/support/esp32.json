@@ -1,0 +1,14 @@
+{
+ "name": "ESP32 (ESP32-C3 first)",
+ "about": "Planned: a one-core RV32IMC microcontroller with Wi-Fi. No code names this part yet. The RISC-V CPU code in the tree is for a core with atomics, a CLINT and a PLIC, and the ESP32-C3 has none of the three.",
+ "phase": "15c",
+ "hardware": [
+  {"function": "Start and CPU (RV32IMC, no atomics)", "plan": ["13k: 22. ESP32"]},
+  {"function": "Clock and timer (SYSTIMER)", "plan": ["13k: 22. ESP32"]},
+  {"function": "Interrupt matrix", "plan": ["13k: 22. ESP32"]},
+  {"function": "Serial console", "plan": ["13k: 22. ESP32"]},
+  {"function": "GPIO pins", "plan": ["13k: 22. ESP32"]},
+  {"function": "Wi-Fi and Bluetooth", "note": "In no plan item"},
+  {"function": "Flash storage", "note": "In no plan item"}
+ ]
+}

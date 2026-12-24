@@ -45,12 +45,13 @@ instead of only at reviews.
 ## 1. The brief
 
 Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
-worker at a time (documents-only workers don't count). The prompt is the task and what the
-repository does not hold. A brief is a batch (`plan/rules.md`, "Batch the work"): several
-related items in one area or feature slice, ordered by feature value, with one gate,
-repeat-count, mutation and footprint pass and one self-review for the whole batch; never
-brief a single small item alone. A brief's scope is fixed when the worker starts: findings
-that land under a running worker's plan section go to a new worker, under another anchor.
+worker at a time (documents-only workers don't count). A brief gives its base as a commit
+id. The prompt is the task and what the repository does not hold. A brief is a batch
+(`plan/rules.md`, "Batch the work"): several related items in one area or feature slice,
+ordered by feature value, with one gate, repeat-count, mutation and footprint pass and one
+self-review for the whole batch; never brief a single small item alone. A brief's scope is
+fixed when the worker starts: findings that land under a running worker's plan section go
+to a new worker, under another anchor.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a
 worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,
@@ -103,6 +104,10 @@ design choice in it skips this.
   brief says that a priority list is an order, not scope, and what to record when a
   primary source cannot be reached (the source tried and "not checked"); it names every
   phase that may need a new item, not only those with one.
+- A change to a component that has a `USAGE.md` updates the guide and its examples in the
+  same commit and keeps them its best showcase. `check_release.py` fails a branch that
+  changes the component's public headers and leaves both alone, unless the branch adds
+  `Usage guide unchanged: <why>` to the CHANGELOG: read that reason at the merge.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not

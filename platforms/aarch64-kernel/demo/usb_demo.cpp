@@ -383,8 +383,8 @@ void power_usb() {
     platform::print("usb: no firmware mailbox; the USB power domain is left as it is\n");
     return;
   }
-  bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(board.mailbox), words,
-                                                         board.mailbox_dma_offset);
+  bcm2835::firmware<bus, aarch64::noncoherent_memory, platform::clock> fw(bus(board.mailbox), words,
+                                                                          board.mailbox_dma_offset);
   if (const auto r = fw.set_power_domain(bcm2835::power_device::usb_hcd, true); !r)
     platform::print("usb: the firmware did not power the USB domain (%d)\n",
                     static_cast<int>(r.error().what));

@@ -16,6 +16,9 @@ import time
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mutate_tree  # noqa: E402
+
 TOOLS = Path(__file__).resolve().parents[1]
 
 
@@ -55,11 +58,11 @@ def limit_ends_when(pids):
     return mock.patch.object(subprocess.Popen, 'communicate', wait)
 
 
-def tool_with_limit(pids, *args):
-    """mutate.py with `args` under limit_ends_when, in a process of its own."""
-    sys.argv = [str(TOOLS / 'mutate.py'), *args]
+def tool_with_limit(pids, tool, *args):
+    """The mutate.py `tool` with `args` under limit_ends_when, in a process of its own."""
+    sys.argv = [tool, *args]
     with limit_ends_when(Path(pids)):
-        runpy.run_path(sys.argv[0], run_name='__main__')
+        runpy.run_path(tool, run_name='__main__')
 
 
 def alive(pid):
@@ -145,7 +148,13 @@ class Run(Processes):
 
 
 class StoppedRun(Processes):
-    """mutate.py itself, on a file of the test's own."""
+    """mutate.py itself, in a repository and on a file of the test's own."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.dir / 'repo'
+        self.repo.mkdir()
+        self.tool = mutate_tree.make(self.repo)
 
     def start(self, before='', limit=None):
         """A run of three entries; the second's oracle is `before` and the script, with the
@@ -159,12 +168,12 @@ class StoppedRun(Processes):
             dict(entry, cmd=before + self.script(), why='second',
                  **({'timeout': LIMIT} if limit else {})),
             dict(entry, cmd='true', why='third')]))
-        tool = [str(TOOLS / 'mutate.py')] if not limit else [
+        tool = [str(self.tool)] if not limit else [
             '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import test_mutate_contain; '
             'test_mutate_contain.tool_with_limit(*sys.argv[2:])',
-            str(Path(__file__).resolve().parent), str(self.pids)]
+            str(Path(__file__).resolve().parent), str(self.pids), str(self.tool)]
         p = subprocess.Popen(
-            [sys.executable, *tool, '--spec', str(spec), '--no-baseline'], cwd=TOOLS.parent,
+            [sys.executable, *tool, '--spec', str(spec), '--no-baseline'], cwd=self.repo,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             env=dict(os.environ, VTR_MUTATE_SAVE=str(self.dir / 'save')))
         self.addCleanup(p.wait)
