@@ -1,6 +1,6 @@
 # 0234: A D-SACK for what fast recovery resent shows reordering, and TCP goes on sending while it waits
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13g
 - Governs: `libraries/net/tcp/`, `platforms/hyperv-x86_64/tests/`

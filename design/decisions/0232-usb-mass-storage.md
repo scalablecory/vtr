@@ -1,6 +1,6 @@
 # 0232: USB mass storage as a block device
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
 - Governs: `libraries/platform/usb/`, `hal/dwc2/`, `hal/xhci/`,

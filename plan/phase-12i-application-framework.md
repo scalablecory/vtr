@@ -119,3 +119,20 @@ accepted").
 
 B3, what many services need, stays in M18 in the phases that hold it (11e, 12b, 12d);
 its order is recorded in 12d.
+
+## From the whole-repository review (placed by the lead, 2026-12-23)
+
+Each waits until the items above have settled the file it changes.
+
+- [ ] JSON strings are read by the octet and keys one by one (WR-A3, S): `read_string`
+      (`libraries/formats/json/include/vtr/json/detail/reader_impl.hpp`) tests each
+      octet four times. Phase 12k left it out because these files change here first.
+- [ ] Body routes are matched twice (WR-N13, S): documented at
+      `libraries/net/web/include/vtr/web/router.hpp`, line 399 at the review. Phase 12k
+      left it out because this phase changes the file.
+- [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
+      left it out because this phase changes the file.
+- [ ] The host wiring is written once per host, and the Linux host runs on one thread
+      (WR-H10, M; not checked line by line). Items 4 and 7 redraw the hosts; after them,
+      read the hosts again for what is still repeated and whether the Linux host needs
+      more than one thread.

@@ -1,6 +1,6 @@
 # 0208: One image for Hyper-V and KVM: the machine is found at boot, once
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `examples/hello-web/`, `platforms/hyperv-x86_64/`, `platforms/web-host/`

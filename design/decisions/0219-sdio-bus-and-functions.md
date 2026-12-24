@@ -1,6 +1,6 @@
 # 0219: SDIO: what a card's functions and their bus promise
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
 - Governs: `libraries/storage/sdio/`, `libraries/storage/sd/`, `hal/sdhci/`
