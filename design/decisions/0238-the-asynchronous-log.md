@@ -191,4 +191,7 @@ operations anywhere but in the operation's own frame.
   1, 4 or 8 requests at once 14, 14 and 18 records; the events app with 1, 4 or 8
   fetching requests at once 3, 12 and 18; log's 64-record ring kept, the tests holding
   the peak to half of it.
-- log_bench's ns per operation: to be measured in a quiet window.
+- `log_bench` (2026-12-24, i7-4810MQ, linux-clang, under the lock at a load of 0.96 to
+  0.99, fastest median of five): an operation (start and done, a field each) 12.6 ns
+  drained to a null sink, 0.4 ns with its category off at run time, 0.3 ns compiled out;
+  an event 5.9 ns, 7.3 ns through a logger with run-time levels, 0.4 ns off at run time.

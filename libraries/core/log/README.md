@@ -229,17 +229,27 @@ the wait, and unregistered however the wait ends.
 `tests/mutations.json`.
 
 ## Benchmarks
-`log_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
-linux-clang (clang 20, optimized), under the measurement lock at a 1-minute load of 0.92
-to 1.06, `tools/bench/collect.py --runs 5 log_bench`, fastest median of five:
+`log_bench`, 2026-12-24, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
+linux-clang (clang 20.1.2, optimized), under the measurement lock at a 1-minute load of
+0.96 to 0.99, `tools/bench/collect.py --runs 5 log_bench`, fastest median of five:
 
 | Benchmark | ns/op |
 |---|---|
-| an enabled call (clock, two fields into the ring), drained to a null sink | 8.3 |
-| the same call with its level compiled out | 0.4 |
-| a call and its console line (fields formatted, a request path escaped) | 376.5 |
+| an enabled call (clock, two fields into the ring), drained to a null sink | 5.9 |
+| the same call with its level compiled out | 0.3 |
+| a call and its console line (fields formatted, a request path escaped) | 279.3 |
+| the same console line into an out-of-line output | 338.8 |
+| the same console line through a `text_target` | 334.8 |
+| an operation (start with a field, done with a field), drained to a null sink | 12.6 |
+| the same operation with its category off at run time | 0.4 |
+| the same operation with its level compiled out | 0.3 |
+| an enabled call through a logger with run-time levels, drained to a null sink | 7.3 |
+| the same call with its category off at run time | 0.4 |
+
+An operation is two records, so about twice an event; a run-time level costs an enabled
+call 1.4 ns (a load and a compare) and turns an off one into 0.4 ns.
 
 Instructions per operation (`tools/perf/insn.py`, linux-clang, 2026-12-18; a count, not a
 time): a call and its console line 3,024.4; the same line into an output called out of
 line (the paced console's window) 3,548.5; through a `text_target` over that output
-3,550.5. Wall-clock numbers for the last two are not taken yet.
+3,550.5.
