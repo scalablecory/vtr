@@ -72,6 +72,21 @@
   "why": "the responder answers with an invalid config"
  },
  {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "    r.transmit = *t3;",
+  "to": "    r.transmit = *t2;",
+  "test": "ntp_test",
+  "filter": "a reply echoes the request and gives the time",
+  "why": "a basic reply's transmit timestamp is the clock at the answer, not at the arrival"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "      if (r.transmit == r.receive)",
+  "to": "      if (r.transmit == r.receive && false)",
+  "test": "ntp_full_test",
+  "why": "in interleaved mode a basic reply's transmit differs from its receive"
+ },
+ {
   "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
   "from": "           panic_threshold >= step_threshold && positive_finite(max_frequency) &&",
   "to": "           positive_finite(max_frequency) &&",

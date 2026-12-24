@@ -156,6 +156,50 @@ TEST_CASE("timebase: binary fixed point round trips and rounds to nearest") {
   CHECK_EQ(unwrap(static_cast<std::uint32_t>(s), 32, (std::int64_t{1} << 32) - 1000), s);
 }
 
+TEST_CASE("timebase: a rounded shift is the rounded division by the power of two") {
+  using W = Int<256>;
+  rng r{9};
+  for (int i = 0; i < 20000; ++i) {
+    // Of every width up to 255 bits and both signs; one in four on a tie or next to one.
+    UInt<256> m = UInt<256>(r.next()) << 192 | UInt<256>(r.next()) << 128 |
+                  UInt<256>(r.next()) << 64 | UInt<256>(r.next());
+    m = m >> static_cast<std::size_t>(1 + r.next() % 255);
+    const auto check = [&]<std::size_t Bits>() {
+      UInt<256> n = m;
+      if (i % 4 == 0)
+        n = ((m >> Bits) << Bits) + (UInt<256>(1u) << (Bits - 1)) - UInt<256>(r.next() % 2);
+      const W value = r.next() % 2 == 0 ? W(n) : -W(n);
+      REQUIRE(detail::shift_nearest<Bits>(value) == detail::div_nearest(value, W(1) << Bits));
+      REQUIRE((value >> Bits) == detail::div_floor(value, W(1) << Bits));
+    };
+    check.template operator()<1>();
+    check.template operator()<64>();
+    check.template operator()<96>();
+  }
+  // The ends of the type: the half added to the largest magnitude carries into no lost bit.
+  const q64 lowest = q64(UInt<128>(1u) << 127);
+  CHECK(detail::shift_nearest<64>(lowest) == -(q64(1) << 63));
+  CHECK(detail::shift_nearest<64>(-(lowest + q64(1))) == (q64(1) << 63));
+}
+
+TEST_CASE("timebase: whole nanoseconds round down, or to nearest with ties away from zero") {
+  for (const std::int64_t whole : {std::int64_t{0}, std::int64_t{7}, std::int64_t{-7},
+                                   std::int64_t{1'800'000'000'123'456'789}}) {
+    const duration exact = duration::nanoseconds(whole); // within 2^-65 s of it
+    const duration third = duration::ratio(1, 3'000'000'000);
+    CHECK_EQ((exact + third).ns_floor(), whole);
+    CHECK_EQ((exact - third).ns_floor(), whole - 1);
+    CHECK_EQ((exact + third).ns_nearest(), whole);
+    CHECK_EQ((exact - third).ns_nearest(), whole);
+    CHECK_EQ((exact + third + third).ns_nearest(), whole + 1);
+    CHECK_EQ((exact - third - third).ns_nearest(), whole - 1);
+  }
+  const duration tie = duration::from_q64(q64(std::int64_t{1} << 54)); // 976,562.5 ns
+  CHECK_EQ(tie.ns_nearest(), 976'563);
+  CHECK_EQ((-tie).ns_nearest(), -976'563);
+  CHECK_EQ((-tie).ns_floor(), -976'563);
+}
+
 TEST_CASE("timebase: decimal splits carry exactly (nanoseconds and 2^-16 ns)") {
   rng r{5};
   for (int i = 0; i < 20000; ++i) {

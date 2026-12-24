@@ -279,4 +279,11 @@ lock on a quiet machine (1-minute load 0.77 to 1.08, no other work),
 | client judges a reply (offset and delay) | 119.3 |
 | full client takes a reply (4 sources: filter, selection, discipline) | 5,001 |
 
+The code has changed since those times, which have no newer run. In instructions per
+operation (`tools/perf/insn.py`, linux-clang, 2,000 iterations): the server's answer is
+2,714.2, from 4,121.2 (its transmit time was converted twice, and each conversion divided
+by a power of two; 3,431.8 on 2026-12-09, before interleaved mode), and the full client's
+reply 7,907.7, from 24,051.6 (the square root instruction). The client's judging is
+1,437.6 as before.
+
 The timestamp path's latency (from the packet's arrival to its stamp) has no benchmark.

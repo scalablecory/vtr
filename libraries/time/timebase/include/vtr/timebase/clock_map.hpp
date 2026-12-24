@@ -97,7 +97,7 @@ public:
   [[nodiscard]] constexpr instant apply(std::int64_t count) const noexcept {
     using W = wide::Int<256>;
     const W prod = W(count - n0_) * W(wide::UInt<256>(period_)); // seconds * 2^128
-    return t0_ + duration::from_q64(q64(detail::div_nearest(prod, W(1) << 64)));
+    return t0_ + duration::from_q64(q64(detail::shift_nearest<64>(prod)));
   }
 
   // The count at which time t falls: the largest count with apply(count) <= t (so
@@ -109,7 +109,7 @@ public:
     using W = wide::Int<256>;
     const W num = W((t - t0_).v) << 128;                             // seconds * 2^192
     const W q = detail::div_floor(num, W(wide::UInt<256>(period_))); // counts * 2^64
-    const W whole = detail::div_floor(q, W(1) << 64);
+    const W whole = q >> 64;
     const std::int64_t n = n0_ + whole.low64();
     // A count is far longer than 2^-64 s, so the floor is off by at most one.
     if (apply(n + 1) <= t)
@@ -160,7 +160,7 @@ public:
   [[nodiscard]] constexpr instant apply(instant t) const noexcept {
     using W = wide::Int<256>;
     const q64 d = (t - in0_).v;
-    const W extra = detail::div_nearest(W(d) * W(y_), W(1) << 96);
+    const W extra = detail::shift_nearest<96>(W(d) * W(y_));
     return out0_ + duration::from_q64(d + q64(extra));
   }
   // The input time mapping to t (to 2^-64 s).
@@ -173,7 +173,7 @@ public:
   // this after first: t -> this(first(t)).
   [[nodiscard]] constexpr rate_map after(const rate_map& first) const noexcept {
     using W = wide::Int<256>;
-    const W yy = detail::div_nearest(W(y_) * W(first.y_), W(1) << 96);
+    const W yy = detail::shift_nearest<96>(W(y_) * W(first.y_));
     return {first.in0_, apply(first.out0_), fraction96(W(y_) + W(first.y_) + yy)};
   }
   // A new rate from input time t on, continuous there.
@@ -204,7 +204,7 @@ public:
     if (t <= start_)
       return {};
     using W = wide::Int<256>;
-    const W ramp = detail::div_floor(W((t - start_).v) * W(rate_), W(1) << 96); // >= 0
+    const W ramp = (W((t - start_).v) * W(rate_)) >> 96; // >= 0
     const q64 mag = offset_.v.negative() ? -offset_.v : offset_.v;
     if (W(mag) <= ramp)
       return offset_;

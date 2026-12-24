@@ -136,8 +136,13 @@ shows (M5) have landed.
             client 5.0 µs a reply) under the lock at load 0.77 to 1.08 (2026-12-16), in
             the README.
       - [ ] The timestamp path latency benchmark: not written.
-      - [ ] The server's answer reads 616.7 ns where the run of 2026-12-09 (load 1.0 to
-            1.2) gave 516.5: find what changed.
+      - [x] The server's answer took 616.7 ns on 2026-12-16 where 2026-12-09 gave 516.5:
+            our code, not the machine. In instructions, 3,432 at 8404848ab and 4,119 at
+            f468e1bb9: interleaved mode (44a4a5d55) converted the transmit time a second
+            time in `finish`. Now once, and `timebase`'s divisions by a power of two are
+            shifts: 2,714. That also takes `counter_map::apply` from 521 to 99, and the
+            division out of every reading of a steered clock (`rate_map::apply`). No time
+            was measured.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10)... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 8's `ntp-math`... (done: plan/done/phase-13-precision-time.md)
