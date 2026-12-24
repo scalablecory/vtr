@@ -4,5 +4,5 @@ block 256: invalid argument
 safe from a power cut: yes
 no such partition, or two
 changed: block 4096 yes, block 4352 no
-cannot read the table: error 8
+cannot tell: the disk could not be read: check it and its connection
 cannot tell: no table is found

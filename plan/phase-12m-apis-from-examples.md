@@ -1045,7 +1045,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `co_await disk.write(block, next);`.
       - `std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);` breaks 1:
         wanted `block::simulated_disk disk({.blocks = 16});`.
-      - `written.status.value();` breaks 2: wanted a write that waits for its turn.
+      - `written.status.value();` breaks 2: wanted a queue that grows (decision 0124:
+        no compile-time size that load can reach, and no wait for room), and a result that
+        the compiler does not let a program drop.
       - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
         breaks 4: wanted `disk.run(play(disk))`.
       - `for (unsigned write = 1; write <= 10; ++write)` breaks 4: wanted
@@ -1160,7 +1162,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
-      - `programmed.status.value();` breaks 2: wanted a throw for a request without memory.
+      - `programmed.status.value();` breaks 2: wanted a result that the compiler does
+        not let a program drop. A request without memory stays a value (decision 0124).
       - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: wanted
         `flash::simulated_chip chip({.units = 2});`.
       - "A filesystem, wear levelling" breaks 4: wanted a store that spreads the erases.

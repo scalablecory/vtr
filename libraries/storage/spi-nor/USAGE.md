@@ -44,7 +44,7 @@ The question itself is in `chip_facts.hpp`, beside it, and works for any chip an
 
 <!-- example: examples/chip_facts.hpp -->
 ```cpp
-// Asks an SPI flash chip what it is, and shows the beginning of what it holds. It only reads.
+// Asks an SPI flash chip what it is, and shows the beginning of what it holds. It writes nothing.
 #pragma once
 
 #include <array>

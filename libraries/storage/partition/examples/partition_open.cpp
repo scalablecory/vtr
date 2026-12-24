@@ -76,7 +76,7 @@ vtr::task<void> report(vtr::task<void> work) {
   try {
     co_await std::move(work);
   } catch (const std::bad_expected_access<partition::error>& e) {
-    std::printf("cannot read the table: error %d\n", static_cast<int>(e.error()));
+    std::printf("cannot tell: %s\n", partition::describe(e.error()));
   } catch (const std::runtime_error& e) {
     std::printf("cannot tell: %s\n", e.what());
   }

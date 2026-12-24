@@ -242,7 +242,7 @@ block 256: invalid argument
 safe from a power cut: yes
 no such partition, or two
 changed: block 4096 yes, block 4352 no
-cannot read the table: error 8
+cannot tell: the disk could not be read: check it and its connection
 cannot tell: no table is found
 ```
 
@@ -252,7 +252,6 @@ none. Two of one name are possible, since nothing in a table forbids that.
 
 **The last two lines are another case.** The partition is still there, and only the way to
 it is not. A program that takes them for "no such partition", and makes one, destroys it.
-Error 8 is `partition::error::io`, a failed read.
 
 A partition in an MBR has no name. There, look at `mbr_type`: 0x0c is FAT32, 0x83 is
 Linux, and 0x07 is NTFS or exFAT.

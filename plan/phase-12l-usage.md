@@ -587,8 +587,13 @@ parts of the same area, each closed as a batch.
         came; `block` told a program to go on after a failed flush, which loses data on
         Linux. The examples are corrected, and what is the library's is in 12m.
   - [ ] What the guides say of real chips and cards beyond the sources in the tree is from
-        general knowledge: 100,000 erases of a W25Q128JV, seconds for an erase of 64 KiB,
-        a cell that reads differently a day later, the volts of the chips. Not looked up.
+        general knowledge: seconds for an erase of 64 KiB, a cell that reads differently a
+        day later, the volts of the chips. Not looked up.
+  - [x] Intent review of the last six: "serves", no findings. It proposed three corrections,
+        which are made: no wish waits for room (decision 0124), `partition`'s second example
+        prints the error's text and not its number, and `flash`'s guide sends the reader to
+        the data sheet for a unit's erases. `partition::describe` was added within this
+        phase, by the lead's order, as 12m's shared item on errors.
   - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
         code. Alternatives today: the system's own exFAT driver and plain files, or `fat`
         for cards of up to 32 GB, and FatFs on a small controller; none was measured:

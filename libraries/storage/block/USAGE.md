@@ -369,8 +369,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   disk's insides are the caller's to size. Wanted: `block::simulated_disk disk({.blocks =
   16});`.
 - `written.status.value();` breaks 2: a write that found no room is a value, and dropping
-  the result compiles without a word on it. Wanted: `co_await disk.write(...)` that waits
-  for its turn.
+  the result compiles without a word on it. Wanted: a queue that grows, and a result that
+  the compiler does not let you drop.
 - `while (disk.poll()) { // brings each answer of the disk to the task that waits for it`
   breaks 4: each program writes the loop that runs the disk. Wanted:
   `disk.run(play(disk))`.

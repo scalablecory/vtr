@@ -198,9 +198,9 @@ lost everything. The opposite can happen as well: one wrong reading makes good s
 look broken. If you cannot live with that, take three units in turn, so that a save never
 erases one of the two newest copies.
 
-A save erases one of the two units. Winbond gives its W25Q128JV 100,000 erases a unit.
-With a save every hour, two units last for more than 20 years. With one every minute, they
-last 139 days.
+A save erases one of the two units, and a unit wears out. Look in your chip's data sheet
+for how many erases it stands. With 100,000, for example, two units last for more than 20
+years with a save every hour, and 139 days with one every minute.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -464,7 +464,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: one write takes a vector, a
   lease and a count. Wanted: the same line as above.
 - `programmed.status.value();` breaks 2: a request without memory comes back as a value,
-  and a program that drops the result goes on as if it had been written. Wanted: a throw.
+  and a program that drops the result goes on as if it had been written. Wanted: a result
+  that the compiler does not let you drop.
 - `std::array<vtr::flash::unit_state, cells.size()> states{};` breaks 1: the chip in
   memory asks its user for its notebook, in the right size. Wanted:
   `flash::simulated_chip chip({.units = 2});`.

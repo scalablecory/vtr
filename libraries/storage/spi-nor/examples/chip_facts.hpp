@@ -1,4 +1,4 @@
-// Asks an SPI flash chip what it is, and shows the beginning of what it holds. It only reads.
+// Asks an SPI flash chip what it is, and shows the beginning of what it holds. It writes nothing.
 #pragma once
 
 #include <array>
