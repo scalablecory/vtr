@@ -1,0 +1,9 @@
+00:00.0  8086:29c0  bridge
+00:02.0  1234:1111  display
+00:03.0  1b36:000c  bridge to bus 1, x1 at 2.5 GT/s, interrupts: 1
+01:00.0  1b36:0010  storage, x1 at 2.5 GT/s, interrupts: 65
+00:03.1  1b36:000c  bridge to bus 2, x1 at 2.5 GT/s, interrupts: 1
+02:00.0  8086:10d3  network, x1 at 2.5 GT/s, interrupts: 5
+00:1f.0  8086:2918  bridge
+00:1f.2  8086:2922  storage
+00:1f.3  8086:2930  other

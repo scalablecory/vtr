@@ -1,0 +1,7 @@
+'0-3,8': 5 processors, 0 ignored
+'': 0 processors, 0 ignored
+'0-511': 256 processors, 256 ignored
+'3-1': not a list
+'0-3,': not a list
+'0,x': not a list
+256 processors on 1 node, 44 ignored, a guess: true

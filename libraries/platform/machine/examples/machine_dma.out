@@ -1,0 +1,5 @@
+buffer at 1024: sector 7
+buffer at 1032: shares a cache line with other data
+buffer at 4096: out of the disk's reach
+by hand at 2048: --------
+on the disk: xxxxxxxx

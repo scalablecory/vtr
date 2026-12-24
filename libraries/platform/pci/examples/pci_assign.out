@@ -1,0 +1,4 @@
+4 functions, 2 of them bridges; 1 without an address
+  01:00.0 1b36:0010 wants 16 KiB: it has them
+  02:00.0 1002:67df wants 1048576 KiB: no room, leave it off
+the disk: registers at 0x600000000, interrupt 0 writes 48 to 0xfee00000
