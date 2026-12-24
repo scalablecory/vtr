@@ -9,7 +9,12 @@ ring mutations use all three shards of `sync_rings_test` as their oracle.
 `tests/sync_test.cpp`: a multi-producer channel pipeline with timers run deterministically
 under simulation (identical trace hashes for a seed), mutex exclusion across suspensions,
 cancellation of event and semaphore waits, channel handoff against a barging sender and a
-barging receiver, and queued senders failing on cancel and close.
+barging receiver, and queued senders failing on cancel and close. For each primitive: a
+grant that is then canceled is kept, and a cancel that is then granted takes nothing; and
+the primitive, on the heap, is destroyed after it woke its waiters (granted, canceled and
+closed), of which some then run and some are destroyed first. Only linux-asan sees the
+reads of a freed primitive, so their mutants name that preset. A mutex destroyed while a
+guard holds it panics.
 
 ## sync_rings_test
 

@@ -228,19 +228,19 @@ Each batch of 12l appends its components' items under its own heading below.
         between two executors.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/rings_test.cpp`.
-  - [ ] A primitive destroyed after it woke a task, and before that task ran, is used
-        after it is freed (found by a reader, 2026-12-24): `wait_list::abandon` reads
-        `w.owner->ex_`, and the destructor's assertion looks only at tasks still queued.
-        The program: a task awaits `e->wait()` of a `std::unique_ptr<sync::event> e`;
-        another calls `e->set(); e.reset();` and joins it. AddressSanitizer:
-        "heap-use-after-free", a read of 8 bytes in `abandon`. Either make it safe (the
-        waiter keeps the executor, not the list) or panic there too, for every primitive;
-        then change the guide ("It is destroyed while someone waits") and the hazard.
-  - [ ] `co_await m.lock();` without a name unlocks in the same statement, with no
-        warning (two tasks that print their letter three times gave `ababab`). A
-        `[[nodiscard]]` on `mutex::guard` makes clang-20 warn and not GCC 14, tried on a
-        small awaiter (2026-12-24); GCC needs another way, such as a lock that is not an
-        awaiter of a droppable value.
+  - [x] A primitive may be destroyed after it woke a task and before that task runs (found
+        by a reader, 2026-12-24, as a use after free). The waiter keeps the executor, not
+        the list; units and values that were handed over stay linked to their owner until
+        they are taken, so an owner that goes first cuts them loose (16 bytes more in a
+        `semaphore`, `mutex` and `channel`). A canceled event wait says `canceled` also
+        when the event is set before it runs, a mutex destroyed under a guard panics, and
+        `channel::lost()` counts a value that could not go back into a full channel. The
+        alternative for the last, a place kept free for each value handed over, would
+        make senders wait for a receiver that has yet to run.
+  - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
+        print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
+        so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
+        not an awaiter of a droppable value.
   - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
         value either way, so a loop that tries until it is `true` never ends on a closed
         channel. Wanted: an answer with three values, and the value left with the caller.

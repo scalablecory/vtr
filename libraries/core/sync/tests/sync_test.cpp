@@ -4,6 +4,7 @@
 #include <vtr/exec/scope.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/sync/sync.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <coroutine>
@@ -298,14 +299,27 @@ TEST_CASE("sync: an event wait with a token already canceled fails without suspe
   CHECK(!e.ex.has_ready());
 }
 
-TEST_CASE("sync: a canceled event waiter that resumes after set succeeds") {
+TEST_CASE("sync: a canceled event wait says canceled, also when the event is set after") {
   env e;
   sync::event ev(e.ex);
   io::cancel_source c;
   io::result<void> r = pending;
   auto a = waits(ev, c.token(), &r);
   c.request_cancel(); // woken as canceled ...
-  ev.set();           // ... but the event is set before it runs
+  ev.set();           // ... and the event is set before it runs
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(!r && r.error() == io::error::canceled);
+  CHECK(ev.is_set());
+}
+
+TEST_CASE("sync: an event wait that was woken and then canceled succeeds") {
+  env e;
+  sync::event ev(e.ex);
+  io::cancel_source c;
+  io::result<void> r = pending;
+  auto a = waits(ev, c.token(), &r);
+  ev.set();
+  c.request_cancel();
   CHECK_EQ(e.ex.run_ready(8), 1u);
   CHECK(r.has_value());
 }
@@ -678,9 +692,17 @@ TEST_CASE("sync: a value given back to a channel that filled since is destroyed"
     CHECK(ch.try_send(counted(&live, 2)));
     CHECK(ch.try_send(counted(&live, 3))); // full
     CHECK_EQ(live, 3);
+    CHECK_EQ(ch.lost(), 0u);
     z.destroy(); // no room to give 1 back
     CHECK_EQ(live, 2);
+    CHECK_EQ(ch.lost(), 1u);
     CHECK(ch.try_receive()->value == 2);
+    auto y = receives(ch, {}, &r); // 3
+    auto x = receives(ch, {}, &r);
+    CHECK(ch.try_send(counted(&live, 4))); // handed to x
+    x.destroy();                           // room: 4 goes back
+    CHECK_EQ(ch.size(), 1u);
+    CHECK_EQ(ch.lost(), 1u);
   }
   CHECK_EQ(live, 0);
 }
@@ -711,4 +733,195 @@ TEST_CASE("sync: channels carry move-only values") {
   auto w = ch.try_receive();
   REQUIRE(w.has_value());
   CHECK_EQ(**w, 6);
+}
+
+// What was granted and then canceled is not lost: the wait succeeds.
+
+TEST_CASE("sync: a semaphore unit granted and then canceled is the waiter's") {
+  env e;
+  sync::semaphore s(e.ex, 0);
+  io::cancel_source c;
+  io::result<void> r = pending;
+  auto a = acquires(s, c.token(), &r);
+  s.release();
+  c.request_cancel();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(r.has_value());
+  CHECK_EQ(s.available(), 0u);
+}
+
+TEST_CASE("sync: a semaphore of one unit canceled before the release keeps the unit") {
+  env e;
+  sync::semaphore s(e.ex, 0);
+  io::cancel_source c;
+  io::result<void> r = pending;
+  auto a = acquires(s, c.token(), &r);
+  c.request_cancel();
+  s.release(); // before the canceled waiter runs
+  CHECK_EQ(s.available(), 1u);
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(!r && r.error() == io::error::canceled);
+  CHECK_EQ(s.available(), 1u);
+}
+
+TEST_CASE("sync: a value handed to a receiver that is then canceled is received") {
+  env e;
+  sync::channel<int, 1> ch(e.ex);
+  io::cancel_source c;
+  std::optional<int> r;
+  auto a = receives(ch, c.token(), &r);
+  CHECK(ch.try_send(5));
+  c.request_cancel();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(r == 5);
+}
+
+TEST_CASE("sync: a send whose value moved in succeeds when it is then canceled") {
+  env e;
+  sync::channel<int, 1> ch(e.ex);
+  io::cancel_source c;
+  io::result<void> s = pending;
+  CHECK(ch.try_send(1));
+  auto a = sends(ch, 2, c.token(), &s);
+  CHECK(ch.try_receive() == 1);
+  c.request_cancel();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(s.has_value());
+  CHECK(ch.try_receive() == 2);
+}
+
+// The primitive is destroyed after it woke a task and before that task runs. It lies on the
+// heap, where AddressSanitizer sees a task that reads it.
+
+TEST_CASE("sync: an event may be set and destroyed before the tasks it woke run") {
+  env e;
+  auto ev = std::make_unique<sync::event>(e.ex);
+  io::result<void> r1 = pending, r2 = pending;
+  auto a = waits(*ev, {}, &r1);
+  auto b = waits(*ev, {}, &r2);
+  ev->set();
+  ev.reset();
+  b.destroy(); // one of them never runs
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(r1.has_value());
+}
+
+TEST_CASE("sync: an event may be destroyed after its waits were canceled") {
+  env e;
+  auto ev = std::make_unique<sync::event>(e.ex);
+  io::cancel_source c;
+  io::result<void> r1 = pending, r2 = pending;
+  auto a = waits(*ev, c.token(), &r1);
+  auto b = waits(*ev, c.token(), &r2);
+  c.request_cancel();
+  ev.reset();
+  b.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(!r1 && r1.error() == io::error::canceled);
+}
+
+TEST_CASE("sync: a semaphore destroyed after a release leaves the units with their waiters") {
+  env e;
+  auto s = std::make_unique<sync::semaphore>(e.ex, 0);
+  io::cancel_source c;
+  io::result<void> r1 = pending, r2 = pending, r3 = pending, r4 = pending;
+  auto a = acquires(*s, {}, &r1);
+  auto b = acquires(*s, {}, &r2);
+  auto canceled = acquires(*s, c.token(), &r3);
+  auto canceled_too = acquires(*s, c.token(), &r4);
+  s->release(2);
+  c.request_cancel();
+  s.reset();
+  b.destroy(); // its unit goes with the semaphore
+  canceled_too.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 2u);
+  CHECK(r1.has_value());
+  CHECK(!r3 && r3.error() == io::error::canceled);
+}
+
+TEST_CASE("sync: a mutex destroyed after it was handed on gives a guard that holds nothing") {
+  env e;
+  auto m = std::make_unique<sync::mutex>(e.ex);
+  sync::mutex::guard g[3];
+  std::vector<int> log;
+  auto a = locks(*m, &g[0], &log, 1);
+  auto b = locks(*m, &g[1], &log, 2);
+  g[0].unlock();
+  m.reset();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(log == std::vector<int>{1, 2});
+  CHECK(!g[1].owns_lock());
+
+  m = std::make_unique<sync::mutex>(e.ex);
+  auto c = locks(*m, &g[0], &log, 3);
+  auto d = locks(*m, &g[2], &log, 4);
+  g[0].unlock();
+  m.reset();
+  d.destroy(); // before it ran
+  CHECK(!e.ex.has_ready());
+}
+
+TEST_CASE("sync: a mutex destroyed while a guard holds it panics") {
+  const auto [panicked, text] = testing::panics_with([] {
+    env e;
+    sync::mutex::guard g;
+    std::vector<int> log;
+    auto m = std::make_unique<sync::mutex>(e.ex);
+    auto a = locks(*m, &g, &log, 1);
+    m.reset();
+    testing::exit_child(0); // not on to g, which would read the mutex
+  });
+  CHECK(panicked);
+  CHECK(text.contains("a sync::mutex was destroyed while it was locked"));
+}
+
+TEST_CASE("sync: a channel destroyed after it handed a value over leaves it with the receiver") {
+  env e;
+  int live = 0;
+  auto ch = std::make_unique<sync::channel<counted, 2>>(e.ex);
+  io::cancel_source c;
+  std::optional<counted> r1, r2, r3, r4;
+  auto a = receives(*ch, {}, &r1);
+  auto b = receives(*ch, {}, &r2);
+  auto canceled = receives(*ch, c.token(), &r3);
+  auto canceled_too = receives(*ch, c.token(), &r4);
+  CHECK(ch->try_send(counted(&live, 1)));
+  CHECK(ch->try_send(counted(&live, 2)));
+  c.request_cancel();
+  ch.reset();
+  CHECK_EQ(live, 2);
+  b.destroy(); // its value goes with it
+  canceled_too.destroy();
+  CHECK_EQ(live, 1);
+  CHECK_EQ(e.ex.run_ready(8), 2u);
+  REQUIRE(r1.has_value());
+  CHECK_EQ(r1->value, 1);
+  CHECK(!r3.has_value());
+}
+
+TEST_CASE("sync: a channel may be closed and destroyed before the tasks it woke run") {
+  env e;
+  auto ch = std::make_unique<sync::channel<int, 1>>(e.ex);
+  io::result<void> s1 = pending, s2 = pending, s3 = pending;
+  CHECK(ch->try_send(1));
+  auto a = sends(*ch, 2, {}, &s1);
+  auto b = sends(*ch, 3, {}, &s2);
+  auto d = sends(*ch, 4, {}, &s3);
+  CHECK(ch->try_receive() == 1); // 2 moves in
+  ch->close();
+  ch.reset();
+  d.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 2u);
+  CHECK(s1.has_value());
+  CHECK(!s2 && s2.error() == io::error::closed);
+
+  ch = std::make_unique<sync::channel<int, 1>>(e.ex);
+  std::optional<int> r1{-1}, r2{-1};
+  auto x = receives(*ch, {}, &r1);
+  auto y = receives(*ch, {}, &r2);
+  ch->close();
+  ch.reset();
+  y.destroy();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(!r1.has_value());
 }

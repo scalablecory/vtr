@@ -384,7 +384,7 @@
   "libraries/core/random/include/vtr/random/generator.hpp": ["generator"],
   "libraries/core/random/include/vtr/random/hardware.hpp": ["hardware_source", "hardware_stats"],
   "libraries/core/sync/include/vtr/sync/rings.hpp": ["mpsc_ring", "spsc_ring", "std_atomics"],
-  "libraries/core/sync/include/vtr/sync/sync.hpp": ["channel::receive_awaiter", "event::awaiter", "mutex::awaiter", "mutex::guard", "semaphore::awaiter"],
+  "libraries/core/sync/include/vtr/sync/sync.hpp": ["channel::receive_awaiter", "event::awaiter", "mutex::awaiter", "semaphore::awaiter"],
   "libraries/core/telemetry/include/vtr/telemetry/counters.hpp": ["kind", "metric"],
   "libraries/core/time/include/vtr/time/tick_scale.hpp": ["tick_scale"],
   "libraries/core/time/include/vtr/time/timer_heap.hpp": ["timer_heap"],
