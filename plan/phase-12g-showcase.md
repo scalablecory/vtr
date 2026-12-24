@@ -356,9 +356,11 @@ line), each part's absence still proven by a footprint gate.
       `/now` against it.
     - The upstream-HTTP example it replaces (`web::fetcher`) stays tested in `web`'s
       own tests and the web-app; hello.cpp no longer uses it.
-  - [ ] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
-    HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC
-    on UDP 443 (ALPN `h3`).
+  - [x] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
+    HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC on
+    UDP 443 (ALPN `h3`). Ticked by the lead (2026-12-24): every sub-item below is done or
+    closed. HTTP/2's run-time memory moved to 12h (M6), and the HTTP/2 client's request
+    API is phase 11's open item.
     - A handler is the same function whichever version carries the request: the
       router's request and response types are version-neutral, and a handler that
       names a version doesn't compile.
@@ -591,7 +593,13 @@ line), each part's absence still proven by a footprint gate.
               `take_posts` 916 -> 953 (+37, was +53), `take_head` +9 (unchanged), cold
               `write_more` 603 and `keep_trailers` 34 for `end_with_more` 393 and
               `keep_trailers` 21. hello_minimal +0.
-              - [ ] The trailer code in all still costs hello_web +575 bytes against
+              - [x] Closed without the change (the lead, 2026-12-24): the hot paths are
+                below the pre-trailer base, and what is left is cold code that a response
+                of more than one buffer or with trailers needs, which any hello_web
+                handler can return. The owner: "Not paying for what you don't use is more
+                about CPU usage". The alternative was a per-handler opt-in trait for
+                trailers, against the earlier choice to send them always, as HTTP/1.1
+                does. The trailer code in all still costs hello_web +575 bytes against
                 b24fee319 (+508 when it landed): the hot paths' share went from +94 to
                 -62, the cold part from +414 to +637 (`write_more` takes the further
                 buffers' handling `fill_output` had, about 140 bytes of it). Tried: one
