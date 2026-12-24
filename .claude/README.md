@@ -55,7 +55,8 @@ Where each check runs: hooks on every Bash call (`.claude/settings.json`);
 (lint, deps, which stops it on failure, then tests on three presets, the link probe,
 standalone, release; lint, deps and the probe once for several); `tools/ci.sh deps`,
 `compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer tier
-runs format, deps, compliance and the tidy of what changed; the last line all of them).
+runs format, deps, compliance, the changed components' linux-gcc tests and the tidy of
+what changed; the last line all of them, and linux-gcc's whole tree).
 
 ## The inventory
 

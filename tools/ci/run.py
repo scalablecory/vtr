@@ -4,15 +4,18 @@
   inner COMPONENT   under 5 minutes, while developing: one module's files formatted, its
                     test targets built on linux-gcc, all its tests run
   outer             under 20 minutes, before a feature is called done: format, deps,
-                    compliance, one compiler (linux-gcc: the whole tree built, its tests
-                    run) and clang-tidy on what changed since the last completed tidy
-                    (tidy-changed). The libraries are tested alone to a degree that one
-                    compiler gives confidence in a change (the owner, 2026-12-23)
+                    compliance, one compiler (linux-gcc-changed: the tests of the
+                    components changed, and only their targets; every test after a
+                    TREE_WIDE change, none for documents) and clang-tidy on what
+                    changed since the last completed tidy (tidy-changed). The libraries
+                    are tested alone to a degree that one compiler gives confidence in
+                    a change (the owner, 2026-12-23)
   last-line         under 60 minutes, before a milestone is declared: the outer stages
-                    (with the full tidy in tidy-changed's place) and every other
-                    compiler and preset: linux-clang, TSan (the threaded tests), FMA
-                    (the numeric tests), ASan, the kvm-x86_64 and QEMU images, cross
-                    targets, fuzzing, standalone libraries, release and package checks
+                    in their whole-tree forms (linux-gcc's whole tree and tests, the
+                    full tidy) and every other compiler and preset: linux-clang, TSan
+                    (the threaded tests), FMA (the numeric tests), ASan, the kvm-x86_64
+                    and QEMU images, cross targets, fuzzing, standalone libraries,
+                    release and package checks
 
 A full sweep of every preset took hours, almost all of it rerunning tests whose inputs
 had not changed. So outer and last-line keep a ledger per stage (build/ci-state/) of the
@@ -32,10 +35,11 @@ units that passed and the fingerprint of what each executed:
   boot-netns
 
 A run builds what changed (ninja is incremental; ccache is shared by every checkout),
-then runs only the units whose fingerprint differs from their last pass. linux-gcc and
-linux-clang build the whole tree (examples, benchmarks and fuzz replays compile on both
-compilers); every other preset builds only the targets its selected tests name in their
-build-target labels, and a selected test that names none fails the stage.
+then runs only the units whose fingerprint differs from their last pass. In the last
+line linux-gcc and linux-clang build the whole tree (examples, benchmarks and fuzz
+replays compile on both compilers); every other stage builds only the targets its
+selected tests name in their build-target labels, and a selected test that names none
+fails the stage.
 
 A tier's budget is one run's length (the owner, 2026-12-23): a run that reaches it stops
 starting work, lets ctest stop (--stop-time), and fails as over budget. Each ledger entry

@@ -872,10 +872,35 @@ Done:
   449 s and tests 211 s, linux-clang 811 s and 452 s, tidy 573 s and 413 s, linux-tsan
   609 s still building, linux-fma and kvm-x86_64 never started (the lead's numbers).
   Landed in `tools/ci/run.py`:
-  - [x] Outer is format, regenerate, deps, compliance, linux-gcc (its whole tree and
-    tests) and `tidy-changed`; linux-clang, linux-tsan, linux-fma, kvm-x86_64 and the full
-    tidy are the last line's, which keeps every stage (`Tiers` in
+  - [x] Outer is format, regenerate, deps, compliance, `linux-gcc-changed` and
+    `tidy-changed`; linux-gcc's whole tree and tests, linux-clang, linux-tsan, linux-fma,
+    kvm-x86_64 and the full tidy are the last line's, which keeps every stage (`Tiers` in
     `tools/tests/test_ci_run_select.py`).
+  - [x] `linux-gcc-changed` runs the linux-gcc tests defined under the components changed
+    since its last completed run (else the merge base with main; a file maps to the
+    deepest manifest component holding it, else its nearest directory with a
+    `CMakeLists.txt`), and builds only the targets those tests name; not the dependents
+    (decided by the lead under the owner's "the different libraries should be
+    independently testable to a high degree", 2026-12-23). Tree-wide files select every
+    test: the root `CMakeLists.txt` and `CMakePresets.json`, `cmake/` (test registration
+    and labels, toolchains, `registry.json`) and `tools/ci/` (the selection itself).
+    Documents alone (`*.md`, `plan/`, `design/`, `research/`, `bug-reports/`,
+    `showcases/`) build nothing, nor does a file in no CMake directory (a tool's script,
+    whose tests deps runs). It shares linux-gcc's test ledger, so the last line reruns
+    only what outer did not pass (`ChangeDirs` and `Changed` in
+    `tools/tests/test_ci_run_select.py`).
+  - [x] One cold outer run passes after a header change, measured under `lock.py`
+    (`CCACHE_DISABLE=1`, linux-gcc's objects removed with `ninja -t clean`, the last
+    completed base at HEAD):
+    - `failure.hpp` (core): 203 s of 1,200 s, lock load 0.75 at the start and 1.00 at
+      the end. Format 18 s (every file: no counting format ledger yet), regenerate 3 s,
+      deps 163 s, compliance 3 s, linux-gcc-changed 6 s (6 tests of
+      `libraries/core/core`, 16 build steps), tidy-changed 10 s. Deps failed in that run
+      on a test fake of the changed `test_units` signature, since fixed.
+    - `http2/connection.hpp`: 229 s of 1,200 s, every stage passed, lock load 0.53 at
+      the start and 4.77 at the end. Format 0 s, regenerate 3 s, deps 169 s, compliance
+      3 s, linux-gcc-changed 43 s (26 tests of `libraries/net/http2`, 111 build steps),
+      tidy-changed 12 s.
   - [x] A stage builds what its selection runs: every preset but linux-gcc and
     linux-clang builds the targets its selected tests' `build-target:` labels name, and a
     selected test naming none fails the stage. On main's trees: linux-tsan 64 of 2,121
@@ -890,11 +915,12 @@ Done:
     sources: 237 are configuration variants (different macros: different code, so kept),
     26 identical commands (2 %, left), and the headers' share is parse work that
     `HeaderFilterRegex` does not reduce.
-  - [x] linux-gcc compiles with `-fno-var-tracking`: one compile alone, quiet (load 1.0),
-    26.6 s to 20.4 s for `connection_test.cpp`, 15.3 s to 12.2 s for
-    `web_serve_test.cpp`; all 1,312 tests pass on it. `-O0` would save 13 % more but
-    made the test run nearly four times longer (F6, 2026-12-13: 619 s against 167 s);
-    no `-g` saves 5 % more.
+  - [x] `-fno-var-tracking` was measured and not kept: one compile alone, quiet (load
+    1.0), 26.6 s to 20.4 s for `connection_test.cpp`, 15.3 s to 12.2 s for
+    `web_serve_test.cpp`; but it costs every developer's debugger at `-Og`, and the
+    change-scoped outer tier fits without it, so the linux-gcc preset keeps `-Og -g`.
+    `-O0` would save 13 % more but made the test run nearly four times longer (F6,
+    2026-12-13: 619 s against 167 s).
   - [x] A run that stops at the budget fails ("the tier FAILED: over its 1200 s budget",
     exit 3); each ledger entry names its run, and an entry counts only for that run or
     once it completed inside the budget (`build/ci-state/runs.json`), so a later run
@@ -906,17 +932,23 @@ Done:
     count as not done: the first runs after the merge redo everything.
   - [x] Every preset stage and `regenerate` configure from the preset each run (seconds),
     so a flag a preset gains reaches an existing tree.
-  - [ ] **A cold outer run does not fit.** Measured in a worktree (load 0.94 when the lock
-    admitted it, 13.50 at the end; `CCACHE_DISABLE=1`, a comment added to `failure.hpp`):
-    format 18 s, regenerate 3 s, deps 21 s, compliance 3 s, then linux-gcc's build was
-    at step 2,122 of 2,199 when the budget stopped it (1,156 s). Its tests alone: 1,312
-    in 246 s (user 885 s, sys 120 s; load 2.34 to 5.76); at `-j12` 243 s. So a cold pass
-    is about 1,480 s, a quarter over. The build is CPU-bound on this machine's four cores
-    (eight threads) throughout; the tests are too (1,005 CPU-seconds in 246 s), so running
-    them beside the build (item 4) gains nothing and was not built. What would: CMake's
-    unity build, whose first probe failed on file-local names defined twice (charconv,
-    http, web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
-    `m1_sim_https`); targets of several sources hold 38 % of the compile time.
+  - [ ] **A cold outer run after a tree-wide change does not fit.** A change to `cmake/`,
+    `tools/ci/` or the root CMake files tests every component, so linux-gcc builds and
+    tests the whole tree: measured with the whole tree in outer (load 0.94 when the lock
+    admitted it, 13.50 at the end; `CCACHE_DISABLE=1`, a comment added to `failure.hpp`,
+    `-fno-var-tracking`), linux-gcc's build was at step 2,122 of 2,199 when the budget
+    stopped it (1,156 s); its tests alone: 1,312 in 246 s (user 885 s, sys 120 s; load
+    2.34 to 5.76). With `-Og -g` the cold build alone took 1,589 s. The build and the
+    tests are both CPU-bound on this machine's four cores (eight threads), so running
+    them side by side (item 4) gains nothing and was not built. What would: CMake's unity
+    build, whose first probe failed on file-local names defined twice (charconv, http,
+    web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
+    `m1_sim_https`); targets of several sources hold 38 % of the compile time. Or a
+    narrower tree-wide list (a `cmake/` file only some components include).
+  - [ ] Deps is now most of a change-scoped outer run (163 s and 169 s of 203 s and
+    229 s): its tool-test discovery runs in full every time.
+  - [ ] A component with no test defined under it (a hal driver tested from elsewhere)
+    builds nothing in outer: its compile is the last line's.
   - [ ] **The last line's one-run worst case is not measured.** Estimated from the stages'
     cold builds (gcc about 1,190 s, clang and asan each longer, linux-aarch64's whole
     tree, linux-fuzz about 30 minutes, the full tidy about 1,000 s): several hours, not

@@ -182,10 +182,13 @@ hardware is brought up one target per milestone (M10 to M17).
   within its budget, cold builds after a header-wide change included; resuming a run that
   stopped at the budget is not a pass but a defect in the tier (what it builds, checks and
   runs) to fix. The runner enforces it: a run's ledger entries count only once that run
-  completed inside the budget (`tools/ci/run.py`). The outer tier runs one compiler
-  (linux-gcc, its whole tree and tests) with format, deps, compliance and clang-tidy of
-  the changed files; every other compiler and preset, and the full tidy, are the last
-  line's.
+  completed inside the budget (`tools/ci/run.py`). The outer tier runs the changed
+  components' own tests on one compiler (linux-gcc, only the targets those tests need),
+  with format, deps, compliance and clang-tidy of the changed files, and not their
+  dependents; a change to a tree-wide file (`cmake/`, `tools/ci/`, the root
+  `CMakeLists.txt` and `CMakePresets.json`) tests every component. linux-gcc's whole tree
+  and tests, every other compiler and preset (kvm-x86_64 among them: an image is another
+  compiler), and the full tidy are the last line's.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.

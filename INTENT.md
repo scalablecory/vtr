@@ -117,7 +117,9 @@ Things are made actually usable by people, and the hello-web showcase should shi
   budget is a defect of the tier to fix, never a reason for a second run.
 - Each library is tested alone well enough that a change needs no end-to-end run across
   half a dozen compilers to be trusted; every compiler belongs in the longest run, the
-  last line (2026-12-23).
+  last line (2026-12-23). Unconfirmed reading: the outer tier runs the changed
+  components' own tests on one compiler; their dependents, every compiler and the images
+  are the last line's.
 
 ## Turned down
 
