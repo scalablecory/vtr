@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `vtr/net/testing/stop_sweep.hpp`, sweeps that stop a protocol's `run`, or let
+  something happen to it, at every moment of a scenario on `sim_network`.
+
 - `sim::faulty_provider` over a `paging_provider` is one too (decision 0205 item 11): it
   refuses huge pages with a seeded probability (the run comes in the smallest pages) and,
   on request, every decommit, and counts both. Its draws for `allocate` are unchanged.

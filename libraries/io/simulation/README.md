@@ -38,6 +38,9 @@ the same op-table ownership machinery as the io_uring backend.
   netstack). Each host's frame, receive and TCP pools are `paged_buffer_pool`s over its
   own `faulty_allocator` (`basic_sim_host::pages`), so a test refuses a host pages, and
   `basic_sim_network::page_limit` starts new hosts with a page limit.
+- `include/vtr/net/testing/stop_sweep.hpp`: `sweep_stops` and `sweep_events`, which stop a
+  protocol's `run`, or let something happen to it, at every moment of a scenario on
+  `sim_network`, and look at what it leaves and whether it runs again.
 
 API: `vtr/sim/world.hpp` (`world`, an `io::blocking_event_source` an executor can be
 driven by; `rng`; `virtual_clock`), `vtr/sim/devices.hpp` (`stream` pairs,
@@ -152,6 +155,8 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue
   bound stopping a writer, an empty source holding deliveries, replay from a seed, and
   `io::reader` finding a head's end across buffers cut at random; `exchange_config::valid`.
+- `tests/stop_sweep_test.cpp` (`simulation_stop_sweep_test`, 7 cases): the sweeps find each
+  fault of a toy run, at its moment.
 - Every network test in the repository runs on it, including the simulated M1
   composition (`m1_sim*`).
 

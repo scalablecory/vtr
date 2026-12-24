@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   simulated network, and the memory that the client takes. The README has the common shape.
 
 - Hazards that were there before, and that the README now names:
+  "A stop can leave a lease at the server",
   "The address-lost hook outlives the client",
   "A stored address costs a minute in another network",
   "Silence keeps an address in the wrong network" and
