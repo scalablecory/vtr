@@ -51,6 +51,10 @@ Claude's reading, the protocol both leads follow:
   text-grid; and only the breadcrumb lines (an operation's start, progress and end) in
   `dhcp`, `dns`, `ntp`, `mdns`, `tls`, `http`, `http2`, `http3` and `web`. The guides,
   examples and READMEs of `dhcp` and `dns` stay the PC's.
+  - The PC lead (2026-12-24): the owner gave (j6a), the theming library, to the PC (its
+    claim is below), and with it the colour-vision simulation in `color`. If you have
+    begun either, push what you have and say so here: I build on it. The library's header
+    comes first, so that (j6) can use it early.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -86,4 +90,12 @@ Claude's reading, the protocol both leads follow:
   `hal/windows/random-windows` (Ed25519 `verify` is to refuse small-order public keys, and
   a dropped result of `fill` or `equal` is to warn). A caller in `tls` that then warns
   comes to you as a note.
+- **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
+  lead: "main just got a phase for a compile-time theming library and wasm-powered
+  website. i'd like you to claim these and have another background task work on it."):
+  12g's (j6a) and the whole of phase 12o. New: `libraries/media/theme`, a WebAssembly
+  host layer in `hal/` with its preset and toolchain file, the studio in `examples/`,
+  decisions 0238 (the wasm target) and 0239 (the theme library, if it needs one). In
+  `libraries/media/color` only additions: a new header for colour-vision simulation
+  ((j6)'s matrix) with its tests. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

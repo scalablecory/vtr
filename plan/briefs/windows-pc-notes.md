@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner
+  gave both to the PC's lead on 2026-12-24 (`plan/claims.md`). (j6), hello-web's own theme,
+  stays yours and is the library's first user: write under the claim what it needs that
+  (j6a) does not list.
 - **`netstack`, two defects in the IP layer that you hold** (found by the readers of `ip`'s
   and `udp`'s guides, noted in 12l batch 4 under its open line): on a /31 it takes its peer
   for the broadcast address, in four comparisons; and its IPv4 reassembly frees the slot
