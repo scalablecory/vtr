@@ -104,6 +104,8 @@ public:
 
 private:
   T* cell(std::size_t i) noexcept {
+    // T may be a pointer: its own size is the one meant.
+    // NOLINTNEXTLINE(bugprone-sizeof-expression)
     return std::launder(reinterpret_cast<T*>(&cells_[(i & (N - 1)) * sizeof(T)]));
   }
   // Producer's line: its index and its stale view of the consumer's.
@@ -111,6 +113,8 @@ private:
   std::size_t head_cache_ = 0;
   // Consumer's line.
   alignas(cache_line) typename A::template atomic<std::size_t> head_{0};
+  // Sized for T itself, also when T is a pointer.
+  // NOLINTNEXTLINE(bugprone-sizeof-expression)
   alignas(cache_line) alignas(T) std::byte cells_[N * sizeof(T)];
 };
 

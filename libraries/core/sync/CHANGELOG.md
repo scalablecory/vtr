@@ -38,6 +38,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (15% less per message with two contending producers; README); `packed`, the default,
   is the layout as before. `wake_flag`'s fences are proved by the model's TSO mode, and
   the threaded tests run on linux-aarch64.
+- `spsc_ring` of pointers passes clang-tidy (two comments in `rings.hpp`, no code).
+  Usage guide unchanged: nothing that a caller sees is different.
 
 ## 0.4.0 (2026-12-09, milestone M2)
 
