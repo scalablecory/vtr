@@ -52,6 +52,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- A change with a budget (time, bytes, cycles): compute the floor of the chosen scope
+  first (cold CPU-seconds from `.ninja_log` over the cores, bytes of what must link).
+  When the floor is over the budget, the scope is wrong; no tuning closes it. A preset
+  a developer uses is never changed to fit a tier.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -162,7 +166,12 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its
   targets. Compile and test the first unit before writing the second. Never run
-  `tools/ci.sh outer` or `last-line`: the lead runs them on main.
+  `tools/ci.sh outer` or `last-line`: the lead runs them on main. Outer builds and tests
+  the changed components' own tests on one compiler (linux-gcc), not their dependents;
+  the gate's presets are your evidence for the others, so a change whose risk is
+  compiler-specific (a builtin, an intrinsic, a sanitizer or image path) or reaches
+  dependents (a changed interface or output) names those presets' and dependents' test
+  runs in the report.
 - Before the first named script-test run, configure its metadata and inspect
   `check.py test --plan` in a separate tool invocation before launching execution.
   Resolve an unlabelled default-target fallback before

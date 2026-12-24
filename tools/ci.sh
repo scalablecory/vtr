@@ -1,12 +1,16 @@
 #!/bin/sh
 # CI entry point. Three tiers, each under its time limit (tools/ci/run.py, CLAUDE.md):
 #   inner <component>     under 5 minutes, while developing: one module on linux-gcc
-#   outer                 under 20 minutes, before a feature is called done
-#   last-line             under 60 minutes, before a milestone: ASan, fuzz, every preset
-#   status [tier]         what a tier has left at this tree
+#   outer                 under 20 minutes, before a feature is called done: the
+#                         changed components' tests on linux-gcc, format, deps,
+#                         compliance, changed tidy
+#   last-line             under 60 minutes, before a milestone: linux-gcc's whole tree,
+#                         every compiler and preset, ASan, TSan, fuzz, the full tidy
+#   status [tier]         what a tier has left at this tree, and its last run's time
 #   --scope full|m5       explicit scope for tiers/status or build-test (default full)
-# Outer and last line run only what changed since it last passed, and carry work left at
-# their deadline over to the next run. The GitHub workflow runs single stages in full:
+# Outer and last line run only what changed since it last passed. A run that its budget
+# stops fails, and the next run redoes its work. The GitHub workflow runs single stages
+# in full:
 # Stages:
 #   build-test [--keep-going] <preset>...  configure, build, ctest for each preset in
 #                         turn; the first failure stops, unless --keep-going. A QEMU
@@ -54,7 +58,7 @@ stage_build_test() {
   cmake --preset "$preset"
   cmake --build --preset "$preset"
   # Which tests each preset runs (TSan the threaded ones, FMA the numeric ones, long and
-  # quiet ones left out) is PRESETS in tools/ci/run.py, the outer tier's own list; a
+  # quiet ones left out) is PRESETS in tools/ci/run.py, the tiers' own list; a
   # selection that matches no test fails.
   python3 tools/ci/run.py ctest "$preset" --scope "${validation_scope:-full}"
 }

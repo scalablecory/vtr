@@ -4,11 +4,18 @@
   inner COMPONENT   under 5 minutes, while developing: one module's files formatted, its
                     test targets built on linux-gcc, all its tests run
   outer             under 20 minutes, before a feature is called done: format, deps,
-                    compliance, tidy, and linux-gcc, linux-clang, TSan (the threaded
-                    tests), FMA (the numeric tests) and the kvm-x86_64 images
+                    compliance, one compiler (linux-gcc-changed: the tests of the
+                    components changed, and only their targets; every test after a
+                    TREE_WIDE change, none for documents) and clang-tidy on what
+                    changed since the last completed tidy (tidy-changed). The libraries
+                    are tested alone to a degree that one compiler gives confidence in
+                    a change (the owner, 2026-12-23)
   last-line         under 60 minutes, before a milestone is declared: the outer stages
-                    and ASan, fuzzing, every other preset (QEMU and cross targets),
-                    standalone libraries, release and package checks
+                    in their whole-tree forms (linux-gcc's whole tree and tests, the
+                    full tidy) and every other compiler and preset: linux-clang, TSan
+                    (the threaded tests), FMA (the numeric tests), ASan, the kvm-x86_64
+                    and QEMU images, cross targets, fuzzing, standalone libraries,
+                    release and package checks
 
 A full sweep of every preset took hours, almost all of it rerunning tests whose inputs
 had not changed. So outer and last-line keep a ledger per stage (build/ci-state/) of the
@@ -28,14 +35,26 @@ units that passed and the fingerprint of what each executed:
   boot-netns
 
 A run builds what changed (ninja is incremental; ccache is shared by every checkout),
-then runs only the units whose fingerprint differs from their last pass. At the deadline
-it stops starting work, lets ctest stop (--stop-time), and reports what is left; the next
-run picks it up from the ledger. A failed or unfinished unit is never recorded, so it
-runs again. A skipped test is recorded as skipped (and listed), not as passed.
+then runs only the units whose fingerprint differs from their last pass. In the last
+line linux-gcc and linux-clang build the whole tree (examples, benchmarks and fuzz
+replays compile on both compilers); every other stage builds only the targets its
+selected tests name in their build-target labels, and a selected test that names none
+fails the stage.
+
+A tier's budget is one run's length (the owner, 2026-12-23): a run that reaches it stops
+starting work, lets ctest stop (--stop-time), and fails as over budget. Each ledger entry
+names the run that recorded it, and an entry counts only for that run itself or once its
+run completed inside the tier's budget (build/ci-state/runs.json): resuming a run the
+budget stopped redoes its work, so a pass is always one run's. A failed or unfinished
+unit is never recorded, so it runs again. A skipped test is recorded as skipped (and
+listed), not as passed; the interop-runner stage fails when none of its cases ran.
 
 usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
-       run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s)
-       run.py status [outer|last-line] [--only STAGE,...]    what is left at this tree
+       run.py outer|last-line [--budget S] [--only STAGE,...]   (1200 s, 3600 s; a run
+                               longer than the tier's own budget, under a larger
+                               --budget, finishes but never counts for a later run)
+       run.py status [outer|last-line] [--only STAGE,...]    what is left at this tree,
+                               and the tier's last run: its time against the budget
        run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
                                and not only what changed: `ci.sh build-test`'s test run.
                                Fails when the selection matches no test. A test whose
@@ -47,7 +66,8 @@ usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
                                does.
        run.py --help           this text (an unknown option or stage starts nothing)
 Exit: 0 everything in the tier has passed at this tree; 1 a unit failed; 2 a usage
-error; 3 work is left (the deadline came first; run again).
+error; 3 over budget: the deadline came first, a failure of the tier whose passes no
+later run counts (status: work is left).
 """
 import argparse
 import concurrent.futures
@@ -190,6 +210,26 @@ def tree_fingerprint():
                [(f, stat_of(os.path.join(ROOT, f))) for f in untracked])
 
 
+# The tier run in progress (main sets it): the run every ledger entry it records names.
+RUN = None
+# How many completed runs runs.json remembers; an entry of an older run runs again.
+KEEP_RUNS = 500
+
+
+def runs_path():
+    return os.path.join(scope.state_dir(STATE), 'runs.json')
+
+
+def load_runs():
+    """runs.json: {'completed': [run ids], 'last': {tier: the last run's record}}."""
+    try:
+        with open(runs_path()) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 class Ledger:
     def __init__(self, name):
         self.path = os.path.join(scope.state_dir(STATE), name + '.json')
@@ -197,14 +237,21 @@ class Ledger:
             self.data = json.load(open(self.path))
         except (OSError, ValueError):
             self.data = {}
+        self.completed = set(load_runs().get('completed', []))
+
+    def counts(self, v):
+        """Whether entry v counts: recorded by this run, or by one that completed inside
+        its tier's budget. One with no run predates the record, so nothing says it did."""
+        run = v.get('run')
+        return run is not None and (run == RUN or run in self.completed)
 
     def done(self, key, fp):
-        """Passed (or, for tests, skipped) with this fingerprint."""
+        """Passed (or, for tests, skipped) with this fingerprint, in a run that counts."""
         v = self.data.get(key)
-        return v is not None and v['fp'] == fp
+        return v is not None and v['fp'] == fp and self.counts(v)
 
     def record(self, key, fp, outcome='passed'):
-        self.data[key] = {'fp': fp, 'outcome': outcome}
+        self.data[key] = {'fp': fp, 'outcome': outcome, 'run': RUN}
 
     def save(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -339,22 +386,96 @@ def configured(preset):
     return os.path.exists(os.path.join(ROOT, 'build', preset, 'build.ninja'))
 
 
-def stage_build(preset, dl, dry, log=None):
-    """Configure if needed, then build. Returns None when built, else a Result."""
+# The presets that build their whole tree: every target compiles on both compilers.
+# The others build what their selected tests run (selected_targets).
+WHOLE_TREE = ('linux-gcc', 'linux-clang')
+
+
+def selected_targets(bdir, select, only=None):
+    """(targets, unnamed) of the tests `select` chooses in the configured tree bdir (of
+    them, those named in ONLY when given): the targets their build-target labels name (or,
+    with none, the program the command runs from the tree), and the tests that name
+    nothing to build, which is a registration defect (cmake/README.md, "Test labels"). A
+    test labelled build-nothing needs nothing. None when ctest cannot list them."""
+    p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir, capture_output=True,
+                       text=True)
+    if p.returncode:
+        return None
+    targets, unnamed = set(), []
+    for t in json.loads(p.stdout).get('tests', []):
+        if only is not None and t['name'] not in only:
+            continue
+        labels = next((q['value'] for q in t.get('properties', []) if q['name'] == 'LABELS'), [])
+        if 'build-nothing' in labels:
+            continue
+        named = [lb[len('build-target:'):] for lb in labels if lb.startswith('build-target:')]
+        exe = (t.get('command') or [''])[0]
+        if not named and exe.startswith(bdir + '/') and not exe.endswith('.py'):
+            named = [os.path.basename(exe)]
+        if named:
+            targets.update(named)
+        else:
+            unnamed.append(t['name'])
+    return sorted(targets), unnamed
+
+
+def stage_build(preset, dl, dry, log=None, select=None, only=None):
+    """Configure, then build: the whole tree for a WHOLE_TREE preset or with no SELECT,
+    else the targets SELECT's tests need (of them, those ONLY names: the outer tier's
+    changed components, on any preset). None when built, else a Result (or, dry, a
+    string)."""
     bdir = os.path.join(ROOT, 'build', preset)
+    whole = select is None or (preset in WHOLE_TREE and only is None)
     if dry:
         if not configured(preset):
             return 'not configured'
-        p = subprocess.run(['ninja', '-C', bdir, '-n'], capture_output=True, text=True)
+        targets = []
+        if not whole:
+            found = selected_targets(bdir, select, only)
+            if found is None:
+                return 'ctest failed to list'
+            targets, unnamed = found
+            if unnamed:
+                return '%d tests name no target to build' % len(unnamed)
+            if not targets:
+                return None
+        p = subprocess.run(['ninja', '-C', bdir, '-n'] + targets, capture_output=True, text=True)
         return None if 'no work to do' in p.stdout else 'build out of date'
     log = log or fresh_log(preset)
-    if not configured(preset):
-        rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
-        if late:
-            return Result('left', 'configure', log)
-        if rc:
-            return Result('FAIL', 'configure', log, excerpt(log))
-    rc, late = run_cmd(['cmake', '--build', '--preset', preset], log, dl.left())
+    # Configured from the preset every time (seconds): ninja's own regeneration keeps the
+    # cache, so a flag or variable the preset gained since the tree was configured would
+    # never reach it.
+    rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
+    if late:
+        return Result('left', 'configure', log)
+    if rc:
+        return Result('FAIL', 'configure', log, excerpt(log))
+    def build():
+        if whole:
+            return run_cmd(['cmake', '--build', '--preset', preset], log, dl.left()), None
+        # The test list is read from an up-to-date configure: regenerate first.
+        rc, late = run_cmd(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
+                           log, dl.left())
+        if rc or late:
+            return (rc, late), None
+        found = selected_targets(bdir, select, only)
+        if found is None:
+            return (1, False), Result('FAIL', 'ctest -N', log, excerpt(log))
+        targets, unnamed = found
+        if unnamed:
+            return (1, False), Result(
+                'FAIL', '%d selected tests name no target to build (a build-target label, '
+                'cmake/README.md): %s' % (len(unnamed), ', '.join(unnamed[:10])), log)
+        with open(log, 'a') as out:
+            out.write('ci: %s builds the %d targets its selected tests name\n'
+                      % (preset, len(targets)))
+        if not targets:
+            return (0, False), None
+        return run_cmd(['cmake', '--build', '--preset', preset, '--target'] + targets, log,
+                       dl.left()), None
+    (rc, late), refused = build()
+    if refused:
+        return refused
     if rc and not late and \
             "rebuilding 'build.ninja': subcommand failed" in open(log, errors='replace').read():
         # ninja's regeneration keeps the old cache, so a cache variable a preset gained
@@ -362,7 +483,9 @@ def stage_build(preset, dl, dry, log=None):
         # VTR_WEB_APP_TLS_THROWAWAY_CREDENTIALS, 2026-12-13): configure from the preset.
         rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
         if not rc and not late:
-            rc, late = run_cmd(['cmake', '--build', '--preset', preset], log, dl.left())
+            (rc, late), refused = build()
+            if refused:
+                return refused
     if late:
         return Result('left', 'build unfinished', log)
     if rc:
@@ -388,7 +511,8 @@ def tools_python_fp():
     return _py_fp
 
 
-def test_units(preset, select):
+def test_units(preset, select, only=None):
+    """(name, fingerprint) of the tests SELECT chooses (of them, those ONLY names)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     from ci.tidy_contracts import dependency_fingerprint  # noqa: E402
     bdir = os.path.join(ROOT, 'build', preset)
@@ -401,6 +525,8 @@ def test_units(preset, select):
     nodes, files = graph.get('nodes', []), graph.get('files', [])
     units = []
     for t in j['tests']:
+        if only is not None and t['name'] not in only:
+            continue
         # The directory whose CMakeLists.txt defined the test: the first file up the
         # backtrace that is not one of cmake/'s helpers.
         definer = None
@@ -514,34 +640,43 @@ def failed_tests(out):
     return FAILED_LINE.findall(tail[1]) if len(tail) == 2 else []
 
 
-def stage_preset(preset, select, dl, dry):
+def stage_preset(preset, select, dl, dry, must_run=False, only=None):
+    """The preset's selected tests whose fingerprint changed since they last passed (or
+    were skipped); of them, those ONLY names when given (the changed components', whose
+    targets alone are built). MUST_RUN: the stage fails unless at least one of them has
+    passed, at their current fingerprints, rather than been skipped (the interop runner's
+    cases skip without their Docker images)."""
     ledger = Ledger('test-' + preset)
     if dry:
-        b = stage_build(preset, dl, True)
+        b = stage_build(preset, dl, True, select=select, only=only)
         if b:
             return b
-        units = test_units(preset, select)
+        units = test_units(preset, select, only)
         if units is None:
             return 'ctest failed to list'
         if not units:
             return no_tests_note(select)
         pending = [n for n, fp in units if not ledger.done(n, fp)]
+        if not pending and must_run and not passed_now(ledger, units):
+            return 'no case ran: all %d tests skipped' % len(units)
         return len(pending)
     log = fresh_log(preset)
-    b = stage_build(preset, dl, False, log)
+    b = stage_build(preset, dl, False, log, select=select, only=only)
     if b:
         return b
-    units = test_units(preset, select)
+    units = test_units(preset, select, only)
     if units is None:
         return Result('FAIL', 'ctest -N', log, excerpt(log))
     if not units:
         return Result('FAIL', no_tests_note(select), log)
     fps = dict(units)
-    scope.evidence(STATE, preset, fps)
+    scope.evidence(STATE, preset if only is None else preset + '-changed', fps)
     pending = [n for n, fp in units if not ledger.done(n, fp)]
     skipped_before = sorted(n for n, fp in units if ledger.done(n, fp) and
                             ledger.data[n]['outcome'] == 'skipped')
     if not pending:
+        if must_run and not passed_now(ledger, units):
+            return none_ran(units, skipped_before, log)
         return Result('clean', '%d tests unchanged%s' % (len(units), skipped_note(skipped_before)))
     if dl.left() < MIN_START:
         return Result('left', '%d tests not started' % len(pending))
@@ -589,11 +724,25 @@ def stage_preset(preset, select, dl, dry):
         return Result('FAIL', note + '; failed: ' + ', '.join(failed[:10]), log, excerpt(log))
     if left:
         return Result('left', note + '; %d left' % len(left), log)
+    if must_run and not passed_now(ledger, units):
+        return none_ran(units, sorted(set(skipped) | set(skipped_before)), log)
     return Result('ok', note, log)
 
 
 def skipped_note(names):
     return '; skipped: %s' % ', '.join(names[:5]) if names else ''
+
+
+def passed_now(ledger, units):
+    """How many of (name, fingerprint) units have passed, not been skipped, at that
+    fingerprint in a run that counts."""
+    return sum(1 for n, fp in units
+               if ledger.done(n, fp) and ledger.data[n]['outcome'] == 'passed')
+
+
+def none_ran(units, skipped, log):
+    return Result('FAIL', 'no case ran: all %d tests skipped (%s): a stage whose every case '
+                  'skips tests nothing' % (len(units), ', '.join(skipped[:5])), log)
 
 
 def tidy_units(bdir, files, args=()):
@@ -634,20 +783,305 @@ def cross_tidy_args(preset):
     return check.gcc_cross_tidy_args(preset)
 
 
-def stage_tidy(dl, dry):
-    """Analyze each source with the same supported profile as component lint."""
-    srcs = [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
-    if not srcs:
-        return 'no sources listed' if dry else Result('FAIL', 'no sources listed by git ls-files')
+def tidy_sources():
+    return [f for f in sources() if f.endswith('.cpp') and re.match(r'(libraries|hal)/', f)]
+
+
+def tidy_groups(srcs):
+    """{preset: sources} by the profile each source is analyzed with (component lint's)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import check  # noqa: E402
-    from ci.tidy_contracts import ast_sources  # noqa: E402
     groups = {}
     profiles = check.TIDY_CROSS | check.TIDY_MACHINE
     for f in srcs:
         preset = next((p for pre, p in profiles.items() if f.startswith(pre)),
                       'linux-clang')
         groups.setdefault(preset, []).append(f)
+    return groups
+
+
+def git_out(*args):
+    p = subprocess.run(['git'] + list(args), cwd=ROOT, capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+TIDY_BASES = 'tidy-bases'  # the stages ledger's list of {commit, run} a tidy completed at
+
+
+CHANGED_BASES = 'changed-bases'  # the same for linux-gcc-changed's tests
+
+
+def tidy_base(ledger, key=TIDY_BASES, what='tidy'):
+    """The commit the last completed tidy (full or of the changes; or with KEY, WHAT) left
+    the tree clean at: the newest in the ledger's list whose run counts. Else the branch's
+    merge base with main; on main itself (or with no main), HEAD's first parent."""
+    for b in reversed(ledger.data.get(key, [])):
+        if ledger.counts(b) and git_out('cat-file', '-e', b['commit'] + '^{commit}') is not None:
+            return b['commit'], 'the last completed ' + what
+    head = git_out('rev-parse', 'HEAD')
+    base = git_out('merge-base', 'HEAD', 'main')
+    if base and base != head:
+        return base, "the branch's merge base with main"
+    return git_out('rev-parse', 'HEAD^1'), "HEAD's first parent"
+
+
+def record_tidy_base(ledger, key=TIDY_BASES):
+    head = git_out('rev-parse', 'HEAD')
+    if head:
+        bases = ledger.data.setdefault(key, [])
+        bases.append({'commit': head, 'run': RUN})
+        del bases[:-20]
+        ledger.save()
+
+
+def changed_since(base):
+    """The files (repository-relative) that differ between commit BASE and the working
+    tree, untracked ones included; None when git cannot say."""
+    diff = git_out('diff', '--name-only', base, '--') if base else None
+    if diff is None:
+        return None
+    untracked = git_out('ls-files', '-o', '--exclude-standard') or ''
+    return sorted(set(diff.split()) | set(untracked.split()))
+
+
+# The outer tier tests the components a change touches, on linux-gcc, and not their
+# dependents (the owner, 2026-12-23: "the different libraries should be independently
+# testable to a high degree"); the last line's linux-gcc stage runs the whole tree. These
+# files select every component, because every build and every selection reads them: the
+# root CMake files, cmake/ (vtr.cmake's test registration and labels, the toolchains,
+# registry.json) and the runner itself (tools/ci/, which chooses what runs).
+TREE_WIDE = ('CMakeLists.txt', 'CMakePresets.json', 'cmake/', 'tools/ci/')
+# Documents: a change to these alone builds nothing (deps, compliance and format read them).
+DOC_DIRS = ('plan/', 'design/', 'research/', 'bug-reports/', 'showcases/')
+
+
+def change_dirs(changed, components, has_cmake):
+    """What a change to the files CHANGED (repository-relative) tests: None for every
+    component, when one of them is TREE_WIDE; else the sorted directories owning the rest
+    that are not documents: the deepest of COMPONENTS (repository-relative directories)
+    holding the file, else its deepest ancestor below the root for which HAS_CMAKE (a
+    predicate) is true. A file under neither (a tool's script, whose tests deps runs; a
+    root dot-file) selects nothing."""
+    dirs = set()
+    for f in changed:
+        if f in TREE_WIDE or f.startswith(tuple(t for t in TREE_WIDE if t.endswith('/'))):
+            return None
+        if f.endswith('.md') or f.startswith(DOC_DIRS):
+            continue
+        owner = max((c for c in components if f.startswith(c.rstrip('/') + '/')), key=len,
+                    default=None)
+        d = os.path.dirname(f)
+        while owner is None and d:
+            if has_cmake(d):
+                owner = d
+            d = os.path.dirname(d)
+        if owner:
+            dirs.add(owner.rstrip('/'))
+    return sorted(dirs)
+
+
+def tests_under(listing, dirs):
+    """The names of the tests in a `ctest --show-only=json-v1` LISTING whose definition's
+    backtrace passes through a file under one of DIRS (absolute)."""
+    graph = listing.get('backtraceGraph', {})
+    nodes, files = graph.get('nodes', []), graph.get('files', [])
+    prefixes = tuple(d.rstrip('/') + '/' for d in dirs)
+    names = []
+    for t in listing.get('tests', []):
+        n = t.get('backtrace')
+        while n is not None and n < len(nodes):
+            if files[nodes[n]['file']].startswith(prefixes):
+                names.append(t['name'])
+                break
+            n = nodes[n].get('parent')
+    return names
+
+
+def stage_changed(dl, dry):
+    """The outer tier's linux-gcc stage: the tests of the components changed since the
+    last completed run of it (else the merge base with main), and only the targets they
+    name; every test when a TREE_WIDE file changed, none for documents alone. Recorded in
+    linux-gcc's test ledger, so the last line's whole-tree stage reruns only what this did
+    not pass."""
+    preset, select = 'linux-gcc', selection('linux-gcc')
+    stages = Ledger('stages')
+    base, why = tidy_base(stages, CHANGED_BASES, 'linux-gcc-changed')
+    changed = changed_since(base)
+    if changed is None:
+        return 'git cannot diff' if dry else Result('FAIL', 'git cannot diff against %s (%s)'
+                                                    % (base, why))
+    bdir = os.path.join(ROOT, 'build', preset)
+    if not configured(preset):
+        if dry:
+            return 'not configured'
+        rc, late = run_cmd(['cmake', '--preset', preset], fresh_log(preset + '-configure'),
+                           dl.left())
+        if rc or late:
+            return Result('left' if late else 'FAIL', 'configure')
+    try:
+        with open(os.path.join(bdir, 'vtr-manifest.json')) as stream:
+            components = [os.path.relpath(c['dir'], ROOT) for c in json.load(stream)]
+    except (OSError, ValueError):
+        return 'no manifest' if dry else Result('FAIL', 'no vtr-manifest.json in ' + bdir)
+    dirs = change_dirs(changed, components,
+                       lambda d: os.path.exists(os.path.join(ROOT, d, 'CMakeLists.txt')))
+    head = '%d files changed since %s (%s)' % (len(changed), (base or '')[:10], why)
+    only = None
+    if dirs is not None:
+        if not dirs:
+            if not dry:
+                record_tidy_base(stages, CHANGED_BASES)
+            return 0 if dry else Result('clean', head + ': no component changed')
+        p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir,
+                           capture_output=True, text=True)
+        if p.returncode:
+            return 'ctest failed to list' if dry else Result('FAIL', 'ctest -N')
+        only = set(tests_under(json.loads(p.stdout), [os.path.join(ROOT, d) for d in dirs]))
+        head += ': %d tests of %s' % (len(only), ', '.join(dirs[:6]) +
+                                      (' and %d more' % (len(dirs) - 6) if len(dirs) > 6 else ''))
+        if not only:
+            if not dry:
+                record_tidy_base(stages, CHANGED_BASES)
+            return 0 if dry else Result('clean', head + ' (no test is defined there; the last '
+                                        "line's linux-gcc builds them)")
+    else:
+        head += ': a tree-wide file, every test'
+    r = stage_preset(preset, select, dl, dry, only=only)
+    if dry:
+        return r
+    if r.state in ('ok', 'clean'):
+        record_tidy_base(stages, CHANGED_BASES)
+    r.note = head + '; ' + r.note
+    return r
+
+
+def object_headers(bdir):
+    """{source (real path): set of header real paths} from the tree's compile database
+    and ninja's recorded dependencies, over every object compiled from the source."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    from ci.tidy_cache import compile_variants  # noqa: E402
+    try:
+        with open(os.path.join(bdir, 'compile_commands.json')) as stream:
+            db = json.load(stream)
+    except (OSError, ValueError):
+        return {}
+    p = subprocess.run(['ninja', '-C', bdir, '-t', 'deps'], capture_output=True, text=True)
+    deps, cur = {}, None
+    for line in p.stdout.splitlines():
+        if line and not line.startswith(' '):
+            cur = line.split(':', 1)[0]
+            deps[cur] = []
+        elif line.strip() and cur:
+            deps[cur].append(line.strip())
+    out = {}
+    for source, commands in compile_variants(db).items():
+        hdrs = set()
+        for c in commands:
+            obj = os.path.relpath(os.path.join(c['directory'], c.get('output', '')), bdir)
+            hdrs.update(os.path.realpath(os.path.join(bdir, h)) for h in deps.get(obj, ()))
+        out[source] = hdrs
+    return out
+
+
+def cover_headers(headers, includes):
+    """A small set of sources that together include every header of HEADERS that any
+    does: greedy, the source including the most still uncovered headers first, ties by
+    name. (chosen sources, headers no source includes)."""
+    left, chosen = set(headers), []
+    while left:
+        best = max(sorted(includes), key=lambda s: len(includes[s] & left), default=None)
+        if best is None or not includes[best] & left:
+            break
+        chosen.append(best)
+        left -= includes[best]
+    return chosen, sorted(left)
+
+
+def stage_tidy_changed(dl, dry):
+    """The outer tier's tidy: the library and hal sources changed since the last completed
+    tidy, and for each changed header one source that includes it (linux-gcc's recorded
+    dependencies, built earlier in the tier), so a header is analyzed once and not once
+    for every source that includes it. Each with its profile, as the full tidy (the last
+    line's) does; a source the compile database lacks is left to its compiler contract
+    test, which the last line runs."""
+    stages = Ledger('stages')
+    base, why = tidy_base(stages)
+    changed = changed_since(base)
+    if changed is None:
+        return 'git cannot diff' if dry else Result('FAIL', 'git cannot diff against %s (%s)'
+                                                    % (base, why))
+    srcs = tidy_sources()
+    if not srcs:
+        return 'no sources listed' if dry else Result('FAIL', 'no sources listed by git ls-files')
+    in_scope = set(srcs)
+    direct = [f for f in changed if f in in_scope]
+    headers = [os.path.realpath(os.path.join(ROOT, f)) for f in changed
+               if f.endswith(('.hpp', '.h', '.ipp', '.inc')) and os.path.exists(
+                   os.path.join(ROOT, f))]
+    includes = {}
+    if headers:
+        real = {os.path.realpath(os.path.join(ROOT, f)): f for f in srcs}
+        for source, hdrs in object_headers(os.path.join(ROOT, 'build', 'linux-gcc')).items():
+            if source in real:
+                includes[real[source]] = hdrs
+    covering, uncovered = cover_headers(headers, includes)
+    chosen = sorted(set(direct) | set(covering))
+    if dry:
+        return len(chosen)
+    note = '%d changed since %s (%s): %d sources, %d for %d changed headers' % (
+        len(changed), (base or '')[:10], why, len(direct), len(covering), len(headers))
+    if uncovered:
+        note += ', %d headers no tidied source includes' % len(uncovered)
+    if not chosen:
+        record_tidy_base(stages)
+        return Result('clean', note)
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import check  # noqa: E402
+    units, left_out = [], []
+    for preset, files in tidy_groups(chosen).items():
+        if check.absent_here(preset):
+            left_out += files
+            continue
+        bdir = os.path.join(ROOT, 'build', preset)
+        log = fresh_log('tidy-configure-' + preset)
+        cmd = (['cmake', '--build', '--preset', preset, '--target', 'build.ninja']
+               if configured(preset) else ['cmake', '--preset', preset])
+        rc, late = run_cmd(cmd, log, dl.left())
+        if late or rc:
+            return Result('left' if late else 'FAIL', 'tidy metadata', log, excerpt(log))
+        with open(os.path.join(bdir, 'compile_commands.json')) as stream:
+            compiled = {os.path.realpath(os.path.join(e['directory'], e['file']))
+                        for e in json.load(stream)}
+        args = cross_tidy_args(preset)
+        for rel in files:
+            if os.path.realpath(os.path.join(ROOT, rel)) not in compiled:
+                left_out.append(rel)
+            else:
+                units.append((preset + ':' + rel, None, (bdir, rel, args)))
+    if left_out:
+        note += '; %d left to the last line (no compile command here: %s)' % (
+            len(left_out), ', '.join(left_out[:3]))
+    log = fresh_log('tidy-changed')
+    def work(arg, dl):
+        bdir, rel, args = arg
+        return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
+    scratch = Ledger('tidy-changed')  # pool_run records; nothing reads it back
+    result = as_result((pool_run(units, work, dl, scratch, log), log))
+    if result.state == 'ok':
+        record_tidy_base(stages)
+    result.note = note + '; ' + result.note
+    return result
+
+
+def stage_tidy(dl, dry):
+    """Analyze each source with the same supported profile as component lint."""
+    srcs = tidy_sources()
+    if not srcs:
+        return 'no sources listed' if dry else Result('FAIL', 'no sources listed by git ls-files')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import check  # noqa: E402
+    from ci.tidy_contracts import ast_sources  # noqa: E402
+    groups = tidy_groups(srcs)
     ledger = Ledger('tidy')
     units, missing, contracts, absent = [], [], 0, ''
     for preset, files in groups.items():
@@ -682,12 +1116,15 @@ def stage_tidy(dl, dry):
     if missing:
         return Result('FAIL', 'tidy profiles not configured: ' + ', '.join(missing))
     if not units:
+        record_tidy_base(Ledger('stages'))
         return Result('clean', 'unchanged; %d compiler contract tests current' % contracts + absent)
     log = fresh_log('tidy')
     def work(arg, dl):
         bdir, rel, args = arg
         return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
     result = as_result((pool_run(units, work, dl, ledger, log), log))
+    if result.state == 'ok':
+        record_tidy_base(Ledger('stages'))  # outer's tidy-changed starts from here
     result.note += '; %d compiler contract tests current' % contracts
     result.note += absent
     return result
@@ -880,11 +1317,8 @@ def regenerate(dl, dry):
     if dry:
         return 'runs every time'
     log = fresh_log('regenerate')
-    if not configured('linux-gcc'):
-        rc, late = run_cmd(['cmake', '--preset', 'linux-gcc'], log, dl.left())
-    else:
-        rc, late = run_cmd(['ninja', '-C', os.path.join(ROOT, 'build', 'linux-gcc'), 'build.ninja'],
-                           log, dl.left())
+    # From the preset, so a cache variable it gained reaches the tree (stage_build).
+    rc, late = run_cmd(['cmake', '--preset', 'linux-gcc'], log, dl.left())
     if late:
         return Result('left', '', log)
     return Result('FAIL', '', log, excerpt(log)) if rc else Result('ok', '', log)
@@ -905,25 +1339,35 @@ STAGES = dict([
     ('deps', always_stage('deps')),
     ('compliance', always_stage('compliance')),
     ('tidy', stage_tidy),
+    ('tidy-changed', stage_tidy_changed),
     ('boot-netns', tree_stage('boot-netns', boot_fp)),
     ('release', tree_stage('release', tree_fingerprint)),
     ('packages', tree_stage('packages', tree_fingerprint)),
     ('standalone', stage_standalone),
     ('fuzz', stage_fuzz),
     ('interop-runner',
-     lambda dl, dry: stage_preset('linux-gcc', scope.selection(INTEROP_RUNNER), dl, dry)),
+     lambda dl, dry: stage_preset('linux-gcc', scope.selection(INTEROP_RUNNER), dl, dry,
+                                  must_run=True)),
+    ('linux-gcc-changed', stage_changed),
 ] + [(p, preset_stage(p)) for p, _ in PRESETS])
 
 # The tiers (the owner, 2026-12-12). Each runs its stages in order, in priority, until its
-# deadline. The last line includes the outer loop's stages: what the outer loop passed
-# at this tree is clean there and costs seconds.
-OUTER = ['format', 'regenerate', 'deps', 'compliance', 'linux-gcc', 'linux-clang', 'tidy',
-         'linux-tsan', 'linux-fma', 'kvm-x86_64']
-LAST_LINE = OUTER + ['linux-asan', 'fuzz', 'boot-netns', 'kvm-x86_64-1core', 'qemu-aarch64',
-                     'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32', 'linux-aarch64',
-                     'release', 'packages', 'standalone', 'interop-runner']
+# deadline. Outer runs one compiler, and of it the changed components' own tests (the
+# owner, 2026-12-23: "the different libraries should be independently testable to a high
+# degree that e2e integration tests across a half dozen compilers isn't needed to have high
+# confidence in a change. running every compiler feels like something that belongs in the
+# longest possible test runtime"). The last line holds the outer tier's stages with their
+# whole-tree forms in place of the changed-only ones (linux-gcc for linux-gcc-changed, the
+# full tidy, after the image presets whose trees its cross profiles read, for
+# tidy-changed): what the outer tier passed at this tree is clean there and costs seconds.
+OUTER = ['format', 'regenerate', 'deps', 'compliance', 'linux-gcc-changed', 'tidy-changed']
+LAST_LINE = [
+    'format', 'regenerate', 'deps', 'compliance', 'linux-gcc', 'linux-clang', 'linux-tsan',
+    'linux-fma', 'kvm-x86_64', 'linux-asan', 'kvm-x86_64-1core', 'qemu-aarch64',
+    'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32', 'tidy', 'linux-aarch64',
+    'boot-netns', 'fuzz', 'release', 'packages', 'standalone', 'interop-runner']
 TIERS = {'outer': (OUTER, 1200), 'last-line': (LAST_LINE, 3600)}
-assert set(LAST_LINE) == set(STAGES)
+assert set(LAST_LINE) | set(OUTER) == set(STAGES)
 
 
 def inner(components, budget):
@@ -1097,6 +1541,8 @@ def parse(argv):
 
 
 def main():
+    global RUN
+    RUN = None  # status reads what completed runs recorded, and no run of its own
     args = scope.configure(sys.argv[1:])
     mode, name, budget, names = parse(args)
     scope.announce()
@@ -1107,9 +1553,12 @@ def main():
     if mode == 'ctest':
         return run_ctest(name)
     tier = name
-    budget = TIERS[tier][1] if budget is None else budget
+    limit = TIERS[tier][1]
+    budget = limit if budget is None else budget
     stages = [(n, STAGES[n]) for n in names]
     if mode == 'status':
+        for line in last_run_lines(tier):
+            print(line)
         pending = 0
         for name, fn in stages:
             r = fn(Deadline(0), True)
@@ -1123,6 +1572,7 @@ def main():
                                     'every stage has passed at this tree' if not pending else
                                     '%d stages have work left' % pending))
         return 0 if not pending else 3
+    RUN = '%s-%d-%s' % (time.strftime('%Y%m%d-%H%M%S'), os.getpid(), os.urandom(3).hex())
     start = time.monotonic()
     dl = Deadline(budget)
     failed, left = [], []
@@ -1148,26 +1598,81 @@ def main():
             left.append(name)
     with open('/proc/loadavg') as f:
         load = ' '.join(f.read().split()[:3])
-    print('ci: %s (%.0f s, load %s)' % (
-        verdict(failed, left, None if names == TIERS[tier][0] else names),
-        time.monotonic() - start, load))
+    secs = time.monotonic() - start
+    over = record_run(tier, names, secs, limit, failed, left)
+    print('ci: %s (%.0f s of %d s, load %s)' % (
+        verdict(failed, left, None if names == TIERS[tier][0] else names, limit, over),
+        secs, limit, load))
     return 1 if failed else 3 if left else 0
 
 
-def verdict(failed, left, selected=None):
+def record_run(tier, names, secs, limit, failed, left):
+    """Writes the run into runs.json: completed (its entries count for later runs) only
+    when no stage was left at the deadline and it took no longer than the tier's LIMIT (a
+    --budget above it, as the GitHub jobs give on a cold runner, lets a run finish, not
+    count). Returns the seconds of every run of the tier since its last completed one,
+    this one included, when this one was over budget."""
+    data = load_runs()
+    last = data.setdefault('last', {})
+    prev = last.get(tier) or {}
+    over = None
+    if left or secs > limit:
+        over = secs + (prev.get('over_since', 0) if prev.get('state') == 'over budget' else 0)
+    else:
+        done = data.setdefault('completed', [])
+        done.append(RUN)
+        del done[:-KEEP_RUNS]
+    last[tier] = {'run': RUN, 'seconds': round(secs), 'budget': limit,
+                  'state': 'over budget' if over is not None else 'failed' if failed
+                           else 'passed',
+                  'stages': names, 'failed': failed, 'left': left,
+                  'over_since': round(over) if over is not None else 0}
+    os.makedirs(os.path.dirname(runs_path()), exist_ok=True)
+    tmp = runs_path() + '.tmp'
+    with open(tmp, 'w') as f:
+        json.dump(data, f, indent=0, sort_keys=True)
+    os.replace(tmp, runs_path())
+    return over
+
+
+def last_run_lines(tier):
+    """status: the tier's last run against its budget."""
+    r = (load_runs().get('last') or {}).get(tier)
+    if not r:
+        return ['ci: no %s run recorded at this tree' % tier]
+    line = 'ci: last %s run %s: %d s of its %d s budget, %s' % (
+        tier, r['run'], r['seconds'], r['budget'], r['state'])
+    if r['state'] == 'over budget':
+        line += ('; %d s in the runs since the last completed one: the next run redoes their '
+                 'work' % r['over_since'])
+    if r.get('stages') != TIERS[tier][0]:
+        line += ' (stages: %s)' % ', '.join(r.get('stages') or [])
+    return [line]
+
+
+def verdict(failed, left, selected=None, limit=None, over=None):
     """A tier's last line: the stages that failed and those left at the deadline, by name;
-    or that every one passed (of a tier's, or only those --only SELECTED)."""
+    or that every one passed (of a tier's, or only those --only SELECTED). A run left
+    unfinished at its deadline is a failure of the tier, not work for a next run."""
     said = []
     if failed:
         said.append('%d stages failed: %s' % (len(failed), ', '.join(failed)))
     if left:
-        said.append('budget spent with %d stages left: %s; run again to continue'
-                    % (len(left), ', '.join(left)))
-    if said:
+        said.append('the tier FAILED: over its %s budget with %d stages not finished: %s; '
+                    'a later run redoes their work' % (
+                        '%d s' % limit if limit else '', len(left), ', '.join(left)))
+        if over is not None and limit and over > limit + 1:
+            said[-1] += ' (%d s in over-budget runs since the last completed one)' % over
+    elif over is not None:
+        # Finished under a --budget above the tier's, and past the tier's own.
+        said.append('over the tier\'s %d s budget (%d s since the last completed run): a '
+                    'later run redoes this one\'s work' % (limit, over))
+    if failed or left:
         return '; '.join(said)
     if selected is not None:
-        return 'every stage selected has passed at this tree: ' + ', '.join(selected)
-    return 'every stage has passed at this tree'
+        return '; '.join(['every stage selected has passed at this tree: ' +
+                          ', '.join(selected)] + said)
+    return '; '.join(['every stage has passed at this tree'] + said)
 
 
 if __name__ == '__main__':

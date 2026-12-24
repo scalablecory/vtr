@@ -29,7 +29,8 @@ class Fixture(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         for name, value in (('ROOT', self.root), ('STATE', self.root + '/state'),
-                            ('LOGS', self.root + '/logs'), ('run_capture', self.capture)):
+                            ('LOGS', self.root + '/logs'), ('run_capture', self.capture),
+                            ('RUN', 'fixture-run')):  # the stages run inside one tier run
             stack.enter_context(patch.object(run, name, value))
         stack.enter_context(patch.dict(run._stat_cache, clear=True))
         stack.enter_context(patch.dict(run._dir_fp_cache, clear=True))

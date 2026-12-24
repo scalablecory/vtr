@@ -9,16 +9,17 @@ phase 13h on 2026-12-14 with the owner's approval
 for word; the ones nested under Q1 there are top level here (shifted left by two
 spaces). Ticked items stay as the record.
 
-Triaged on 2026-12-23 (no script or build ran for it): the requests are grouped by tool
-in the buckets below, each with an id (A1, B2, ...) for the priority list. Requests that
-ask for the same thing are one item, with every source named, "(from the X self-review,
-DATE; also Y, DATE)", and the strongest evidence any gave. A request found already done
-is ticked with its commit; one overtaken is ticked "obsolete: <why>". The ticked items of
+Triaged on 2026-12-23 (no script or build ran for it): the requests are grouped by tool in
+the buckets below, each with an id (A1, B2, ...) for the priority list. Requests that ask
+for the same thing are one item, with every source named, "(from the X self-review, DATE;
+also Y, DATE)", and the strongest evidence any gave. A request found already done is
+ticked with its commit; one overtaken is ticked "obsolete: <why>". The ticked items of
 each bucket are under its "Done" list, shortened to what landed; the full text of every
 request before the triage is `git show bb844ffd4:plan/tools.md`. An item marked "Held"
 waits on files a Linux worker is changing. Bucket O holds what was filed here but is not
-tool work (rules, skills, briefs and code), for the lead. New requests go under the
-bucket they fit, with the next free id; no new headings.
+tool work (rules, skills, briefs and code), for the lead. New requests go under the bucket
+they fit, with the next free id; no new headings. The Windows PC's sessions number theirs
+from 60 up in every bucket (E60, J60), every other session below 60.
 
 ## Priority
 
@@ -207,6 +208,15 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   counts it without saying which. `unit_for` (`tools/mutate/compile.py`) could ask
   `tools/reach.py`'s include graph, which needs no build, and the summary could name
   what to build. (From the Windows PC's tools batch 6, 2026-12-23.)
+- [ ] **A60.** Rerun the 85 entries of `tools/tests/mutate_mutations.json` that batch 7
+  did not run after it moved their oracles (`test_mutate_cli.py`, `test_mutate_proven.py`
+  and `test_mutate_contain.py`) off the checkout; one recorded mutant had survived then.
+  A sample of 20 over those files and `test_mutate_apply.py` was killed (batch 8, about
+  3 minutes). 7 to 30 minutes by estimate, in two or three parts (a run stops itself at
+  10): `tools/mutate.py --spec tools/tests/mutate_mutations.json -q --only
+  149-153,191,197,202,205,213,214,216,218,220-223,227,229,312,313,315-317,380,390,397,398,400-402,406,306,308-311,318,319,321-326,328-333,335-340,342-347,349-354,381-383,385-389,403,405,239-243,246`
+  (the numbers are those of 2026-12-23: later entries go to the end). (From the Windows
+  PC's tools batch 8, 2026-12-23.)
 
 Done:
 
@@ -847,9 +857,11 @@ Done:
     ls-files` lists nothing; `packages` with no released library, a name that is none
     (G21) or a library with no public header. `stage_preset` already refused an empty
     selection.
-    - [ ] The `interop-runner` stage still passes with all 40 cases skipped (it says so
-      in its note). Decision 0221 has a missing image skip; whether a last line whose
-      only interop work skipped may pass is the owner's call, so it was left.
+    - [x] The `interop-runner` stage fails when none of its cases ran (all skipped, as
+      with no Docker image), saying why; some skipped and the rest passed still passes,
+      listing the skips (`stage_preset`'s `must_run`; `tools/tests/test_ci_run_select.py`,
+      `Interop`; four entries in `tools/tests/ci_run_mutations.json`, killed). Decided by
+      the lead under the owner's "go autonomously" (2026-12-23).
     - [ ] `HEADER_ONLY` is matched as text in the component's `CMakeLists.txt` (a comment
       naming it would exempt a library): a `compiled` field in `vtr-manifest.json`,
       the next time `cmake/vtr.cmake` changes for another reason.
@@ -907,6 +919,19 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
+- [ ] **E22.** `run.py select FILE...`: what a change selects in each tier (components,
+  tests, targets), and `--base REV` for a tier run; and `tools/perf/floor.py TARGET...`:
+  the cold CPU-seconds of a set of targets from `.ninja_log`, against a budget. (From the
+  F-outer self-review, 2026-12-23.)
+- [ ] **E23.** deps' tool tests run from a ledger like the presets' tests: at about 165 s
+  deps is most of a change-scoped outer run (203 s and 229 s). Also: `tidy_base` and
+  `record_tidy_base` become `change_base` and `record_change_base`; `inner()` uses
+  `tests_under`; `status` counts the stages that run every time as the others. (From
+  the F-outer self-review, 2026-12-23.) Those times are from before E62, which took
+  `ci.sh deps` from 148 s to 40 s on the PC: measure again before building the ledger.
+- [ ] **E24.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
+  refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
+  which the working rules allow. (From the F-outer self-review, 2026-12-23.)
 
 Done:
 
@@ -915,19 +940,21 @@ Done:
   ten-minute limit run on a clock that only the oracles move, and in `test_mutate_contain`
   an oracle's limit is over once it has started its processes. All 34 tests of the two
   files pass on 2 cores beside 12 busy loops. (The lead, 2026-12-23.)
-- [x] **E22.** `run.py ctest` does not run a test whose program is older than its build,
-  lists it as `[INCOMPLETE]` and fails: after `cmake --build ... -- -k 0` failed for two
-  programs of windows-clang, the tests of both passed with the programs of an earlier
-  build. One `ninja -n` answers for a tree that is up to date (`tools/ci/stale.py`);
-  `check.py test` and `build -k` asked already. (The Windows worker, 2026-12-23.)
-- [x] **E21.** `tools/commit_checks.py`: the six checks before a commit at the same time,
-  with one exit status, only those that read a changed file. Typed one after the other,
-  with their output cut by `tail`, a failure was missed twice. E13, which also runs a
-  component's gates, stays open. (The Windows PC's tools batch 6 self-review, 2026-12-23.)
-- [x] **E23.** (E20 in its commits.) The tool tests of `ci.sh deps` run several files at a
-  time, each in a process of its own, at most 8 and no more than the cores to use: 131 s
-  before, 18 s now (8 at a time), 35 s on 4 cores, 69 s on 2 (the PC, load 1 to 3). What they share was
-  found by running each file alone under inotify watches of the checkout, `build/`,
+- [x] **E61.** (E22 in its commits.) `run.py ctest` does not run a test whose program is
+  older than its build, lists it as `[INCOMPLETE]` and fails: after `cmake --build ... --
+  -k 0` failed for two programs of windows-clang, the tests of both passed with the
+  programs of an earlier build. One `ninja -n` answers for a tree that is up to date
+  (`tools/ci/stale.py`); `check.py test` and `build -k` asked already. (The Windows
+  worker, 2026-12-23.)
+- [x] **E60.** (E21 in its commits.) `tools/commit_checks.py`: the six checks before a
+  commit at the same time, with one exit status, only those that read a changed file.
+  Typed one after the other, with their output cut by `tail`, a failure was missed twice.
+  E13, which also runs a component's gates, stays open. (The Windows PC's tools batch 6
+  self-review, 2026-12-23.)
+- [x] **E62.** (E20 or E23 in its commits.) The tool tests of `ci.sh deps` run several
+  files at a time, each in a process of its own, at most 8 and no more than the cores to
+  use: 131 s before, 18 s now (8 at a time), 35 s on 4 cores, 69 s on 2 (the PC, load 1
+  to 3). What they share was found by running each file alone under inotify watches of the checkout, `build/`,
   `/tmp`, `~/.cache` and `.git`, with every lock, bound port and kill recorded: no file
   writes to the checkout or to a path of another. Two suites side by side on 4 cores then
   found two faults of the tests themselves, repaired: `test_wait.py` matched the sleeps of
@@ -949,6 +976,113 @@ Done:
   failed at once. Its browser cases ran through E4's relay on the PC. (2026-12-23;
   `tools/tests/test_screenshots_dashboard.py`, `screenshots_mutations.json` there.) (The
   lead, merging `tools`, 2026-12-23.)
+- [x] **E21 (F-outer).** One run of a tier is its budget, and outer runs one compiler (the
+  owner, 2026-12-23: `plan/rules.md`, "A budget is the run's length"). Before, on main
+  after header-wide merges, the old outer (format, deps, compliance, linux-gcc,
+  linux-clang, tidy, linux-tsan, linux-fma, kvm-x86_64) took five runs: linux-gcc build
+  449 s and tests 211 s, linux-clang 811 s and 452 s, tidy 573 s and 413 s, linux-tsan
+  609 s still building, linux-fma and kvm-x86_64 never started (the lead's numbers).
+  Landed in `tools/ci/run.py`:
+  - [x] Outer is format, regenerate, deps, compliance, `linux-gcc-changed` and
+    `tidy-changed`; linux-gcc's whole tree and tests, linux-clang, linux-tsan, linux-fma,
+    kvm-x86_64 and the full tidy are the last line's, which keeps every stage (`Tiers` in
+    `tools/tests/test_ci_run_select.py`).
+  - [x] `linux-gcc-changed` runs the linux-gcc tests defined under the components changed
+    since its last completed run (else the merge base with main; a file maps to the
+    deepest manifest component holding it, else its nearest directory with a
+    `CMakeLists.txt`), and builds only the targets those tests name; not the dependents
+    (decided by the lead under the owner's "the different libraries should be
+    independently testable to a high degree", 2026-12-23). Tree-wide files select every
+    test: the root `CMakeLists.txt` and `CMakePresets.json`, `cmake/` (test registration
+    and labels, toolchains, `registry.json`) and `tools/ci/` (the selection itself).
+    Documents alone (`*.md`, `plan/`, `design/`, `research/`, `bug-reports/`,
+    `showcases/`) build nothing, nor does a file in no CMake directory (a tool's script,
+    whose tests deps runs). It shares linux-gcc's test ledger, so the last line reruns
+    only what outer did not pass (`ChangeDirs` and `Changed` in
+    `tools/tests/test_ci_run_select.py`).
+  - [x] One cold outer run passes after a header change, measured under `lock.py`
+    (`CCACHE_DISABLE=1`, linux-gcc's objects removed with `ninja -t clean`, the last
+    completed base at HEAD):
+    - `failure.hpp` (core): 203 s of 1,200 s, lock load 0.75 at the start and 1.00 at
+      the end. Format 18 s (every file: no counting format ledger yet), regenerate 3 s,
+      deps 163 s, compliance 3 s, linux-gcc-changed 6 s (6 tests of
+      `libraries/core/core`, 16 build steps), tidy-changed 10 s. Deps failed in that run
+      on a test fake of the changed `test_units` signature, since fixed.
+    - `http2/connection.hpp`: 229 s of 1,200 s, every stage passed, lock load 0.53 at
+      the start and 4.77 at the end. Format 0 s, regenerate 3 s, deps 169 s, compliance
+      3 s, linux-gcc-changed 43 s (26 tests of `libraries/net/http2`, 111 build steps),
+      tidy-changed 12 s.
+  - [x] A stage builds what its selection runs: every preset but linux-gcc and
+    linux-clang builds the targets its selected tests' `build-target:` labels name, and a
+    selected test naming none fails the stage. On main's trees: linux-tsan 64 of 2,121
+    build steps, linux-fma 32 of 1,835, kvm-x86_64 369 of 372. The web app's hand-written
+    twin tests (`m1_sim_props`, 163 tests) gained their labels; a fresh tree listed them
+    as naming nothing. linux-gcc's tests need 2,196 of its 2,199 steps, so it builds the
+    whole tree.
+  - [x] Tidy: outer's `tidy-changed` analyzes the library and hal sources changed since
+    the last completed tidy and one source per changed header (from linux-gcc's recorded
+    dependencies), instead of every source that includes it (about a thousand after a
+    `failure.hpp` change). The full tidy analyzes 1,191 compile commands for 954 database
+    sources: 237 are configuration variants (different macros: different code, so kept),
+    26 identical commands (2 %, left), and the headers' share is parse work that
+    `HeaderFilterRegex` does not reduce.
+  - [x] `-fno-var-tracking` was measured and not kept: one compile alone, quiet (load
+    1.0), 26.6 s to 20.4 s for `connection_test.cpp`, 15.3 s to 12.2 s for
+    `web_serve_test.cpp`; but it costs every developer's debugger at `-Og`, and the
+    change-scoped outer tier fits without it, so the linux-gcc preset keeps `-Og -g`.
+    `-O0` would save 13 % more but made the test run nearly four times longer (F6,
+    2026-12-13: 619 s against 167 s).
+  - [x] A run that stops at the budget fails ("the tier FAILED: over its 1200 s budget",
+    exit 3); each ledger entry names its run, and an entry counts only for that run or
+    once it completed inside the budget (`build/ci-state/runs.json`), so a later run
+    redoes the stopped run's work; a run past the tier's own budget under a larger
+    `--budget` (the GitHub jobs', which now name `last-line` for the stages outer no
+    longer holds) finishes and is recorded as over budget; `status` prints the last run
+    against the budget and the over-budget runs' total since the last completed one
+    (`OverBudget` in `tools/tests/test_ci_run.py`). Entries written before this record
+    count as not done: the first runs after the merge redo everything.
+  - [x] Every preset stage and `regenerate` configure from the preset each run (seconds),
+    so a flag a preset gains reaches an existing tree.
+  - [ ] **A cold outer run after a tree-wide change does not fit.** A change to `cmake/`,
+    `tools/ci/` or the root CMake files tests every component, so linux-gcc builds and
+    tests the whole tree: measured with the whole tree in outer (load 0.94 when the lock
+    admitted it, 13.50 at the end; `CCACHE_DISABLE=1`, a comment added to `failure.hpp`,
+    `-fno-var-tracking`), linux-gcc's build was at step 2,122 of 2,199 when the budget
+    stopped it (1,156 s); its tests alone: 1,312 in 246 s (user 885 s, sys 120 s; load
+    2.34 to 5.76). With `-Og -g` the cold build alone took 1,589 s. The build and the
+    tests are both CPU-bound on this machine's four cores (eight threads), so running
+    them side by side (item 4) gains nothing and was not built. What would: CMake's unity
+    build, whose first probe failed on file-local names defined twice (charconv, http,
+    web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
+    `m1_sim_https`); targets of several sources hold 38 % of the compile time. Or a
+    narrower tree-wide list (a `cmake/` file only some components include).
+  - [ ] **Next (decided by the lead, 2026-12-23, from the merge's intent review): outer
+    fills its remaining budget with dependents.** After the changed components' own tests
+    pass, `linux-gcc-changed` builds and tests their dependents, nearest first by the
+    dependency graph, and stops at a dependent boundary predicted from `.ninja_log` times
+    and the ledger's test times to stay inside 1200 s, with a margin that holds under load
+    (measure it loaded). It never ends a run over budget; the verdict lists what it did
+    not reach, which the last line runs. A tree-wide change gets the same treatment
+    (components nearest the changed file first), which closes the item above. Evidence:
+    a cold `failure.hpp` change passes outer in 203 s having compiled 16 build steps and
+    no caller, so a signature change in a core header could merge with its callers broken.
+  - [ ] Deps is now most of a change-scoped outer run (163 s and 169 s of 203 s and
+    229 s): its tool-test discovery runs in full every time.
+  - [ ] A component with no test defined under it (a hal driver tested from elsewhere)
+    builds nothing in outer: its compile is the last line's.
+  - [ ] **The last line's one-run worst case is not measured.** Estimated from the stages'
+    cold builds (gcc about 1,190 s, clang and asan each longer, linux-aarch64's whole
+    tree, linux-fuzz about 30 minutes, the full tidy about 1,000 s): several hours, not
+    3,600 s.
+  - [ ] The `m1_sim_props` labels have no mutation: the oracle needs a fresh configure
+    (a configured tree's tests name their built program).
+  - Top translation units on linux-gcc, cold at eight jobs beside the rest (edge seconds,
+    four to five times their time alone): `tls_connection_option_test` and
+    `tls_connection_test` (`connection_test.cpp`, 134 and 128), `hello_web_memory` (118),
+    `hello_web_sim` and `hello_web` (`hello.cpp`, 104 and 97), `fmath_test` (94), the
+    hello-web hyperv twin's `twin_https.cpp` and `twin_h3.cpp` (85 and 83), `http_test`
+    (79), `quic_tls_test` (77). None is out of line with its siblings by more than its
+    variants: no single file's fix is a real gain.
 - [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
   cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
   deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).
@@ -1429,7 +1563,9 @@ Done:
   test-suites research self-review, 2026-12-22.)
 - [ ] **J20.** `--no-ping` in hello-web's IPv6 labs too (`hello_lab.py`'s
   `dnsmasq_options`), once `libraries/net/ntp` recovers from a first request without a
-  reply: as that repair's regression test, and 3 s a boot. Until then the ping stays: with
+  reply: as that repair's regression test, and 3 s a boot. The repair is on the PC's
+  branch `speed` (1ba966e79, pushed as 8e7a2554a); netstack's half, a link-local source address while the
+  global one is tentative, is open and the Linux lead's. Until then the ping stays: with
   `--no-ping`, 5 of 8 boots had no time 30 s after the routes. DHCPv6's DNS server was
   known before the SLAAC address was usable, so NTP's first request left from the
   link-local address and got no reply; a source needs all four of its first burst, and the

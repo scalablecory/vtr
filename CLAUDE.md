@@ -145,11 +145,18 @@ don't filter its output (it is short).
 Three tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a
 failure of the objective and wasted time, not thoroughness; test for realistic gains, not
 meaningless validation. **Inner**, under 5 minutes, while developing. **Outer**, under 20
-minutes, before a feature is called done. **Last line**, under 60 minutes, only before a
-milestone (next: M5, standing for M4). A test over a minute is a defect to fix (shrink or
-split it), not a reason to raise a limit. One run fits its budget, cold builds included:
-resuming a run the budget stopped is not a pass (the owner, 2026-12-23; `plan/rules.md`).
-Checked: `ci.sh` stops a tier at its budget.
+minutes, before a feature is called done: the changed components' own tests on one
+compiler (linux-gcc), with format, deps, compliance and clang-tidy of what changed; a
+change to `cmake/`, `tools/ci/` or the root CMake files tests every component. **Last
+line**, under 60 minutes, only before a milestone (next: M5, standing for M4): linux-gcc's
+whole tree (the dependents), every other compiler and preset (linux-clang, the
+sanitizers, FMA, kvm-x86_64 and the other images, cross targets), the full tidy, fuzzing,
+standalone and release checks. The libraries are tested alone well enough that one
+compiler gives confidence in a change (the owner, 2026-12-23). A test over a minute
+is a defect to fix (shrink or split it), not a reason to raise a limit. One run fits its
+budget, cold builds included: a run the budget stops fails, and the next run redoes its
+work (the owner, 2026-12-23; `plan/rules.md`). Checked: `ci.sh` stops a tier at its
+budget and `status` reports the last run's time against it.
 
 ## Working rules
 
