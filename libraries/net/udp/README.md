@@ -2,40 +2,58 @@
 
 Status: preview (0.4.0).
 
-UDP header codec with pseudo-header checksums (`vtr/udp/udp.hpp`): `udp::parse` validates
-the length and (unless zero, "not computed") the checksum; `udp::finish` writes the header
-over a datagram whose payload is already in place, with the full checksum or, for a device
-that completes it, only the pseudo-header sum. Sockets live in `netstack`. Header-only,
-portable. Example: `examples/udp_example.cpp`.
+Names: target `vtr::udp`, include `<vtr/udp/...>`, namespace `vtr::udp`.
 
-Untrusted input: datagrams from the network, fuzzed by `netstack_input_fuzz` (every UDP datagram the stack receives goes through `udp::parse`)
-Footprint gate: `udp_footprint`
+The UDP header over IPv4 (RFC 768), read and written in the caller's memory, with the
+checksum over the pseudo-header. Portable, header-only, on `ip`. It has no sockets and no
+state: those are `netstack`'s, which uses it. [USAGE.md](USAGE.md) shows it in use.
+
+- Parsing refuses a short datagram, a length that does not fit and, when asked, a wrong
+  checksum; a zero one ("not computed") passes.
+- Writing in place, before data that is there already.
+- Writing the header alone, for data kept elsewhere (a datagram sent in fragments, or
+  from two pieces).
+- Checksum offload: only the pseudo-header's sum, for a device that completes it.
+
+API: `vtr/udp/udp.hpp` (`parse`, `finish`, `write_header`, `header`, `parsed`).
+
+Untrusted input: datagrams from the network, fuzzed by `netstack_input_fuzz` (every UDP datagram over IPv4 that the stack receives goes through `udp::parse`).
+Footprint gate: `udp_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc768.md`, `rfc1122.md`.
 
 ## Ownership, cancellation, allocation
+Spans in and out: `parsed::payload` is a view into the caller's segment, and `finish` and
+`write_header` write in place. Nothing is owned or allocated, nothing waits, so there is
+nothing to cancel.
 
-Spans in and out: `parse` returns a view of the payload inside the caller's buffer;
-`finish` writes in place. Nothing is owned, allocated, blocking or cancellable.
+### Errors
+`parse` returns nothing for a datagram it refuses, without a reason: a peer chooses how
+often that happens, so it is a value. `finish` and `write_header` cannot fail (their
+preconditions are under "Known hazards"). Every function is `noexcept`.
 
 ## Limits and frames
-None of its own: a datagram is bounded by the caller's buffer. No coroutines, no frames,
-no allocation.
+A datagram has at most 65,535 bytes, its header included (the length field). No
+coroutines, no frames.
 
 ## Known hazards
-None known. A zero checksum (none sent) is accepted, as IPv4 allows; `parse` verifies a
-nonzero one when asked.
+- **Lengths are not checked on output.** `finish` needs a segment, and `write_header` a
+  header, of 8 bytes or more: a shorter one is written past its end. With more than 65,535
+  bytes in all, the length field and the checksum hold the length modulo 65,536.
+- **A zero checksum passes unnoticed.** Over IPv4 it means that the sender made none, so
+  `parse` accepts the datagram and does not report that nothing was checked.
 
 ## Not supported
-
-- UDP-Lite (RFC 3828) and IPv6 (no IPv6 in M1).
-- Zero-checksum transmission: `finish` always computes the checksum (RFC 768 makes it
-  optional over IPv4; we always send it).
+- IPv6. The IPv6 pseudo-header, the rule that a zero checksum is refused there and the
+  header over it are in `netstack` (`stack_udp6.cpp`).
+- Sending without a checksum, which RFC 768 allows over IPv4: one is always made.
+- UDP-Lite (RFC 3828), and fragmenting a datagram.
 
 ## Verification
-
-- `tests/udp_test.cpp`: round trip with checksum.
-- `netstack_input_fuzz` and the netstack tests (UDP datagram contract, corrupted frames
-  rejected by checksum).
+- `tests/udp_test.cpp`: the round trip, the checksum over the addresses and each byte, by
+  hand for an odd length, the zero checksum both ways, each refusal, link padding, and
+  offload completed as a device does.
+- `netstack_input_fuzz`, and the `netstack` tests (its UDP datagram contract, corrupted
+  frames dropped).
 
 ## Benchmarks
 

@@ -1,0 +1,9 @@
+the last piece: not whole
+the first: not whole
+the first again: not whole
+the middle: 3000 bytes, as sent
+another packet: not whole
+a piece that writes over it: not whole
+its middle, all the same: not whole
+a third packet: not whole
+its end, too late: not whole
