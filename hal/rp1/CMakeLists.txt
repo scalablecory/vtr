@@ -41,7 +41,7 @@ vtr_example(NAME rp1_lost SOURCES examples/rp1_lost.cpp DEPS rp1 gpio pci coro
 # A static pin's write, clear and toggle over map_bars' mmio_window: one store of a constant
 # at a constant offset from SYS_RIO0's base, in AArch64 code (clang-20, -O2).
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND EXISTS /usr/bin/clang++-20)
-  add_test(NAME rp1_gpio_asm_check COMMAND Python3::Interpreter
+  add_test(NAME rp1_gpio_asm_check COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_check.py /usr/bin/clang++-20 ${VTR_ROOT}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/rp1_gpio_asm_probe.cpp)
   set_property(TEST rp1_gpio_asm_check APPEND PROPERTY LABELS
