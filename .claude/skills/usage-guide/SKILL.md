@@ -162,6 +162,11 @@ does not exist yet.
 
 ## 5. The two readers
 
+Before they start: each of the README's "Known hazards" is in the guide or left out on
+purpose, and the drivers of any part that an example talks to are read for the values they
+refuse. A reader's advice on the guide's form (the first program first, the grade last) is
+not taken: `usage.py status` holds that form.
+
 Two fresh `general-purpose` agents for each guide, started together when its draft is
 ready, and for a batch's pilot before the other guides are written: a wrong sentence there
 is copied. The newcomer sees the page alone and cannot find a sentence that is clear and

@@ -75,9 +75,14 @@ no longer makes it.
   that does nothing else. A device that is served and raises its line at every poll for so
   long panics too, in a checked build.
 - The PLIC gets a completion at the first wait, for a source that nobody claimed. By its
-  specification (1.0.0, "Interrupt Completion") it does not check that the ID is that of the
-  last claim. A gateway that then forwards a source which is already pending brings one
-  interrupt with nothing to serve. QEMU's model takes it; only a board shows the rest.
+  specification (1.0.0, "Interrupt Completion") the PLIC does not compare a completion's ID
+  with the last claim's, and it silently ignores a completion for a source that is not
+  enabled for the target. Ours is enabled, since `setup`, so the gateway gets the message.
+  What a gateway does with one for a request that nobody claimed, the specification does not
+  say. Our reading: a source that is still asserted may be forwarded once more, and since at
+  most one request for each source is pending ("Interrupt Gateways"), that brings one
+  interrupt with nothing to serve at most. QEMU's model takes it; only a board shows the
+  rest.
 
 ## Evidence
 

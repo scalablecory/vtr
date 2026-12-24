@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
+  that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
+  run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
   to], ...]`). A mutant that restores an old order has to move a line; one that only copies
   it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
@@ -1576,7 +1579,8 @@ Done:
   told apart from a real change. Keep `decisions.py check` as the coverage check. (From
   the 13j E1 self-review, 2026-12-13; also M5 contract verdict, 2026-12-20: adding 0119
   normalized 23 records, and the unrelated sorting had to be reverted; the Windows PC's
-  13g and 13i self-reviews, 2026-12-22.)
+  13g and 13i self-reviews, 2026-12-22; 12m setup-again, 2026-12-24: 40 records reverted
+  by hand. Until it is done, `--write` without a number refuses.)
 - [ ] **F3.** A decision record that retires a concept lists the retired phrases on a
   `Retires:` line, and `tools/decisions.py check` fails on a new hit outside history
   (`plan/history.md`, `plan/done/`, `plan/reviews/`, `plan/self-reviews/`, CHANGELOGs);
@@ -1694,6 +1698,9 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G68.** `usage.py examples NAME`: formats a component's examples, builds them on both
+  compilers and the board preset, writes their outputs, and prints a line for each and what
+  changed. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **G67.** `usage.py status` names the passages of a guide about functions that the
   branch changed since main, so that prose about a mended function is read again. (From the
   12l net-low self-review, 2026-12-24.)
@@ -2350,6 +2357,8 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
+  it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.
   The names over it today go in a list of exceptions that may only shrink: 27 of vtr's own
   outside the tests (107 are 4 KB or more, 65 are 8 KB, 19 are 32 KB). Reading the DWARF

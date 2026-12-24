@@ -51,7 +51,9 @@ Since a596484f9:
     piece starts a new one, which the IPv6 half no longer does (RFC 5722).
   - `examples/web-app/gem_link.hpp`: a PHY that lost its power keeps its last link while it
     is `absent`, and is not started again when it is back (read, not run).
-- **Two suggestions for the rules, from the self-review of that batch.** `protocols.md`: for
+- **Three suggestions for the rules, from two self-reviews of today.** `protocols.md` and
+  `drivers.md`: a statement about a specification or a chip is written with the document
+  open and names its section; what it does not say is marked as our reading. `protocols.md`: for
   a bounded table that peers can fill, write down who is evicted when strangers fill it,
   before the code, and test that. `tests.md`: to show that nothing survives an event, make
   the event happen after every step of a scenario, not in chosen states.
