@@ -118,6 +118,61 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
+- [ ] `servo` ([guide](../libraries/time/servo/USAGE.md)): a loop set up by names and
+      units, that says when it is at its limit and what it refused.
+      Target example: examples/servo_target.cpp (new): the first program with a time
+      constant in seconds of `std::chrono`, one limit, and a line of output when the
+      steering has been at its limit for a minute.
+      - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
+        breaks 2: wanted `{.time_constant = 30s, .at_most = 500e-6}`.
+      - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
+        wanted `steering.limited()`, and a count of the measurements refused.
+      - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
+      - Holds 3: gains, limits and a known rate change while the loop runs; the order of
+        the dither and the number of bits are arguments.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that starts
+      from the kind of crystal and says how sure it is.
+      Target example: examples/oscillator_target.cpp (new): the first program for a watch
+      crystal with no number to guess, each line with its uncertainty, and the lines for
+      temperatures never seen marked as such.
+      - `oscillator::model clock({.tempco_sigma = 1e-6, .tempco2_sigma = 1e-7, .phase_noise = 10e-6});`
+        breaks 1: wanted `oscillator::model clock(oscillator::watch_crystal);`.
+      - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
+        `clock.predict(now, degrees)` with an uncertainty.
+      - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
+        `best.choose(first, second)`.
+      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
+      - Holds 3: with or without a thermometer, with forgetting, another span or window
+        and more oscillators are an argument each.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/oscillator/model.hpp model_config`.
+- [ ] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment that can be
+      printed, as a date and a time of day, in UTC or at a fixed offset from it.
+      Target example: examples/timebase_target.cpp (new): the first program without a
+      division or a modulo, and the clock of the timer printed to the nanosecond with no
+      cast.
+      - `of_day / 3600, of_day / 60 % 60,` breaks 1: wanted `timebase::civil(*utc)` with
+        `hour`, `minute` and `second`, or `timebase::format(*utc)`.
+      - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
+        `format`, with the number of digits.
+      - `if (!utc)` breaks 2: the shared item on error texts.
+      - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
+      - Holds 3: another satellite system, counter width, rate or format is a name or a
+        template argument.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `robust` ([guide](../libraries/time/robust/USAGE.md)): a window that owns its memory
+      and takes a `double`, and an outlier test in standard deviations.
+      Target example: examples/robust_target.cpp (new): the first program with readings in
+      degrees, one object, and no array.
+      - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: wanted
+        `robust::rolling_window<31> last;`.
+      - `const robust::hampel odd(15, 1);` breaks 2: wanted
+        `robust::hampel odd{.sigmas = 10, .step = 10}`.
+      - "rolling windows over doubles" breaks 4: wanted the window for `double`.
+      - Holds 3: the window's length, the limits and the quantile are arguments, and the
+        parts work alone or one after the other.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 9, platform, the machine
 

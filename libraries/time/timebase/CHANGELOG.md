@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: a GPS time over a leap second, a clock from
+  a wrapping timer, an offset removed without a step, a truncated week, and tests at
+  compile time. They replace `gnss_to_utc.cpp`.
 - Divisions by a power of two are shifts with the same rounding: `counter_map::apply` is
   98.6 instructions, from 520.6, and `rate_map::apply`, `to_binary_fixed`,
   `split_decimal`, `to_scaled`, `ns_floor` and `ns_nearest` have no division left.

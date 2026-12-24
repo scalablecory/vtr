@@ -1,9 +1,9 @@
 # stability: how good a clock is, and for how long
 
-A clock that gains exactly one second a day is a fine clock: you know what to subtract. The
-trouble is one that gains a second today and loses two tomorrow. So "how good is it" means
-"how much does its rate change", and the answer depends on how long you watch: a crystal
-beats a GPS receiver from one second to the next, and loses to it over a day.
+A clock that gains exactly one second a day is a fine clock: you know what to subtract.
+The trouble is one that gains a second today and loses two tomorrow. So "how good is it"
+means "how much does its rate change", and the answer depends on how long you watch: a
+crystal beats a GPS receiver from one second to the next, and loses to it over a day.
 
 This library answers it from a list of numbers, how far the clock was off each second,
 while they come in. It tells which of three clocks is the bad one when none is known to be
@@ -121,8 +121,8 @@ for (std::size_t i = 0; i < spans.size(); ++i) {
 ```
 
 The picture above is what it draws, the counter here being worse than any of the three.
-Crystal 1 is the one to trust for up to ten minutes, and the receiver after that; crystal 2
-is never the best. (`curve` turns a variance into a point: the deviation is its square
+Crystal 1 is the one to trust for up to ten minutes, and the receiver after that; crystal
+2 is never the best. (`curve` turns a variance into a point: the deviation is its square
 root.)
 
 The three have to be independent, and of about the same class: what is left for a very
@@ -172,15 +172,14 @@ alone for   typically off by   at worst   tried
 
 If 10 us is what your system can stand, this clock lasted nearly four hours at worst. That
 is for a day like the one recorded: a room that warms up is not in it unless you recorded
-one.
-`holdover<4, 2>` lets the clock keep the change of its rate as well, which helps an
-oscillator that ages steadily. The history has to hold the hour, the longest time alone and
-one more sample, again as a power of two.
+one. `holdover<4, 2>` lets the clock keep the change of its rate as well, which helps an
+oscillator that ages steadily. The history has to hold the hour, the longest time alone
+and one more sample, again as a power of two.
 
 ## When it goes wrong
 
-A result is a `std::expected`, because at first there is none. Here is the first program on
-a record of 25 minutes, and on the full day with one reading 50 us wrong:
+A result is a `std::expected`, because at first there is none. Here is the first program
+on a record of 25 minutes, and on the full day with one reading 50 us wrong:
 
 <!-- output: examples/stability_odd_days.out -->
 ```text

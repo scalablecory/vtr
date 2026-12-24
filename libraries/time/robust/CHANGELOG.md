@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: a sensor's wrong readings, a small step
+  found, the slowest hundredth, and what refuses too much. They replace
+  `screen_samples.cpp`.
+- Hazards named in the README: "A window of accepted samples only never follows a real
+  change", "A NaN stays".
 - Experimental: exact and weighted moments, rolling median / MAD / Hampel, P-squared
   quantiles, CUSUM, NIS consistency tests (decision 0032, proposed).
 - Phase 8: `hampel::outlier` computes the candidate's distance exactly; an extreme

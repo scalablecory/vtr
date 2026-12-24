@@ -57,7 +57,8 @@ Footprint gate: `nmea_footprint`.
 - `include/vtr/nmea/fields.hpp`: address parsing, field views and readers, value types
   (`decimal`, `utc_time`, `short_date`, `civil_date`, `coordinate`) and their parsers.
 - `include/vtr/nmea/sentences.hpp`: RMC, GGA, ZDA, GSA, GSV, GNS and GBS.
-- `include/vtr/nmea/proprietary.hpp`: the generic proprietary view and the extension point.
+- `include/vtr/nmea/proprietary.hpp`: the generic proprietary view and the extension
+  point.
 - `include/vtr/nmea/pstm.hpp`: ST's PSTM messages and commands as the LC99T documents them.
 - `include/vtr/nmea/writer.hpp`: the sentence writer.
 - `include/vtr/nmea/nmea.hpp`: all of the above.
@@ -111,8 +112,8 @@ and are valid until the next `feed` or `reset`. The writer borrows the caller's 
   consecutive seconds, and nothing here does. The quantization error's sign convention and
   the pulse it applies to are not documented [PS 2.3.8].
 - **`$PSTMUTC` time stamp.** The specification's example shows it counts the UTC clock
-  reading in seconds from 1980-01-06 (no leap seconds added): 2022-06-25 04:02:42 is
-  1340164962.
+  reading in seconds from 1980-01-06 (no leap seconds added): 2022-06-25 04:02:42
+  is 1340164962.
 - **`$PSTMSETPAR`.** Its fields are not documented ("contact Quectel"); `write_pstm_output`
   writes exactly the enable and disable lines the specification shows for each message,
   and `write_pstm_setpar` writes fields as given.

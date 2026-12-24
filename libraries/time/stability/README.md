@@ -89,18 +89,18 @@ Footprint gate: `stability_footprint`.
 
 The Total and Theo estimators have their own EDF and bias factors (decision 0057):
 `edf_totvar`, `edf_mtotvar` (also TTOT), `edf_htotvar` and `edf_theo1` in
-`confidence.hpp`; `totvar_bias`, `mtotvar_bias` (also
-TTOT) and `htotvar_bias` in `total.hpp`, by which an estimate is divided to compare it
-with AVAR, MVAR or HVAR (the estimators do not apply them). The EDF and the MTOT and HTOT
-factors come from exact values: each estimator is a quadratic form of the record, so for
-Gaussian power-law noise its mean and variance are traces (`tests/edf_reference.py`),
-with no Monte Carlo spread. TOT and MTOT ship fitted forms (one per m below 8, one
-across m from 8), Theo1 a table of 585 values interpolated in log m and
-log((N - m) / m), the bias factors the exact values to m = 16 and a fit past it;
-their measured accuracy is in `tests/README.md` (`total_edf_test`). `edf_reference.py` regenerates all of them
-(`--fit`, `--theo1`, `--bias`) and the test's reference table. SP 1065's TOT form
-agrees with the exact values for large m; its MTOT and Theo1 forms as recalled do not,
-and its MTOT bias constants are up to 12% off, so none of them is used as such.
+`confidence.hpp`; `totvar_bias`, `mtotvar_bias` (also TTOT) and `htotvar_bias` in
+`total.hpp`, by which an estimate is divided to compare it with AVAR, MVAR or HVAR (the
+estimators do not apply them). The EDF and the MTOT and HTOT factors come from exact
+values: each estimator is a quadratic form of the record, so for Gaussian power-law noise
+its mean and variance are traces (`tests/edf_reference.py`), with no Monte Carlo spread.
+TOT and MTOT ship fitted forms (one per m below 8, one across m from 8), Theo1 a table of
+585 values interpolated in log m and log((N - m) / m), the bias factors the exact values
+to m = 16 and a fit past it; their measured accuracy is in `tests/README.md`
+(`total_edf_test`). `edf_reference.py` regenerates all of them (`--fit`, `--theo1`,
+`--bias`) and the test's reference table. SP 1065's TOT form agrees with the exact values
+for large m; its MTOT and Theo1 forms as recalled do not, and its MTOT bias constants are
+up to 12% off, so none of them is used as such.
 
 ## Files
 
@@ -138,9 +138,9 @@ time). No I/O, no coroutines.
 ## Limits and frames
 - Sample type `int64_t`. Streaming accumulators are 256 bits by default (`AccBits`),
   results 320; batch sums 512 bits, results 640 (Theo 768). Anything that would outgrow
-  them returns `error::overflow` (per factor for the streaming estimators), never a wrapped
-  value. `stability_test` "accumulators that outgrow their width report overflow" checks
-  it.
+  them returns `error::overflow` (per factor for the streaming estimators), never a
+  wrapped value. `stability_test` "accumulators that outgrow their width report overflow"
+  checks it.
 - Running-sum width PW (default 128): exact for windows up to 2^62 samples (sums), 2^31
   (first moment, PDEV and holdover), 2^20 (second moment, order-2 holdover) with int64
   samples.
@@ -177,8 +177,8 @@ time). No I/O, no coroutines.
   -1.5 and may round to -2. The EDF then chosen is the smaller one, so the interval is
   wider, not narrower. `identify_noise` uses at most `scratch.size()` points.
 - **An estimator does not see that its history was cleared.** After `history::clear` it
-  adds nothing until the count passes where it was. Call its `reset(history)`; a `holdover`,
-  which has none, is made anew.
+  adds nothing until the count passes where it was. Call its `reset(history)`; a
+  `holdover`, which has none, is made anew.
 
 ## Not supported
 EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its
