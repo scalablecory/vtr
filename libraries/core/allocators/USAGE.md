@@ -244,15 +244,15 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |
 
-The pool wins on what comes and goes, and `malloc` on what is large and freed at once.
+The pool wins on what comes and goes, and is close to `malloc` on what is freed at once.
 [`allocators_speed`](examples/allocators_speed.cpp) runs a queue, a million times one out
 and one in, and a map, 100,000 random numbers put in and all freed at the end (Ryzen 9
-5950X, Clang 20 with optimization, load 3):
+5950X, Clang 20 with optimization, load 8):
 
 | | pool | glibc's malloc |
 |---|---|---|
-| the queue | 5.5 ms | 13.2 ms |
-| the map | 26 ms | 17 ms |
+| the queue | 5.7 ms | 13.3 ms |
+| the map | 16 ms | 18 ms |
 
 For a coroutine's frame the three heaps are close: 10.4 ns with the pool, 10.1 with
 `malloc` and 9.3 with `gheap` on the same machine
@@ -260,14 +260,14 @@ For a coroutine's frame the three heaps are close: 10.4 ns with the pool, 10.1 w
 allocation from the arena is about 12 instructions, and freeing is none
 ([arena](../arena/README.md#benchmarks), Clang 20).
 
-**Do not free very many blocks to the pool in scattered order**, as a large map does. Each
-time 256 KiB of it have come back whole, it searches all its free blocks to give them back
-to the system. A map of 400,000 random numbers takes 0.7 seconds to destroy, and one of
-1,600,000 takes 20, where `malloc` takes 0.02 and 0.14 (GCC 14 with optimization, the same
-machine). In the order in which they were made, 400,000 blocks go back in 3 milliseconds.
+**The pool gives memory back while you free, a little at a time.** It does so in pieces of
+256 KiB, and what one `deallocate` does for it has a limit, however much you free and in
+whatever order. A map of 1,600,000 random numbers takes 0.10 seconds to destroy, and 0.14
+to 0.17 with `malloc` (GCC 14 with optimization, a machine at work). When all blocks are
+back the pool keeps seven pieces at most, so 1.75 MiB for each thread.
 
-**The pool keeps memory after a burst.** Those 256 KiB go back only when every block in
-them has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
+**One block keeps its whole piece.** The 256 KiB go back only when every block in them
+has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
 
 ## When it goes wrong
 

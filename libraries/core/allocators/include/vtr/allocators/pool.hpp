@@ -37,9 +37,10 @@
 //   burst is freed: about once in 128 frees of a chunk, a free moves blocks from the lists
 //   to lists in their own chunks' headers (they are "parked"; an allocation takes one before
 //   a new block is carved), so a chunk leaves with its blocks and nothing is searched. One
-//   free looks at max_free_steps blocks at most, a burst of n at about n in all. A CPU whose
-//   blocks are all back holds its current chunk and at most one spare; a chunk `cpu_bump`
-//   carved from never empties.
+//   free looks at max_free_steps blocks at most, a burst of n at about n in all, and a load
+//   that comes and goes by a few thousand blocks at none (park_from). A CPU whose blocks are
+//   all back holds its current chunk, the spare and those whose blocks still wait on the
+//   lists: a few, however large the burst. A chunk `cpu_bump` carved from never empties.
 //   Freestanding: a state per CPU index (vtr_cpu_index(), which the platform defines when
 //   VTR_ALLOC_MAX_CPUS > 1; with 1, the default, no index is asked for and no atomic
 //   instruction is compiled). Hosted: a state per thread; when a thread exits its state
@@ -314,13 +315,29 @@ struct no_inbox {
   }
 };
 
+// How far one free goes to give memory back (park_blocks), in blocks looked at. When a chunk
+// has got back count_step blocks: none until the free lists hold more than park_from, so a
+// load that comes and goes by no more than that never pays; from then on, while they hold
+// more than park_down_to, up to park_step_limit (twice count_step, so the sorting keeps
+// ahead of the frees), leaving park_keep blocks at the front of each list, which are the
+// likeliest to be in the cache and the next to be taken. When a chunk is empty: up to
+// park_empty_limit, more than the lists hold in a burst that has passed park_from.
+inline constexpr std::size_t park_from = 4608;
+inline constexpr std::size_t park_down_to = 512;
+inline constexpr std::size_t park_step_limit = 256;
+inline constexpr std::size_t park_keep = 16;
+inline constexpr std::size_t park_empty_limit = 1024;
+
 struct cpu_state {
   cpu_state() noexcept
       : carver({}, {.chunk_bytes = cpu_chunk_bytes, .aligned_chunks = true, .owner = this}),
         pool(carver) {}
   cpu_carver carver;
   bucket_pool<allocator_ref<cpu_carver>> pool;
-  parking parked;              // free blocks moved off pool's lists (park_blocks)
+  parking parked; // free blocks moved off pool's lists (park_blocks)
+  // The listed blocks above which frees sort: park_from, and park_down_to from the time they
+  // begin until an allocation takes a parked block again.
+  std::size_t park_above = park_from;
   std::size_t park_bucket = 0; // where park_blocks goes on
   std::size_t park_steps = 0;  // blocks it has looked at since the state was made
   [[no_unique_address]] std::conditional_t<cross_cpu, concurrent::atomic<inbox_node*>, no_inbox>
@@ -355,17 +372,6 @@ inline cpu_state* new_cpu_state() noexcept {
   return m ? ::new (m) cpu_state() : nullptr;
 }
 
-// How far one free goes to give memory back (park_blocks), in blocks looked at. When a chunk
-// has got back count_step blocks: none while the free lists hold up to park_from, so a load
-// that comes and goes by no more than that never pays; else up to park_step_limit (twice
-// count_step, so the sorting keeps ahead of the frees), leaving park_keep blocks at the
-// front of each list, which are the likeliest to be in the cache and the next to be taken.
-// When a chunk is empty: up to park_empty_limit, more than the lists hold by then.
-inline constexpr std::size_t park_from = 512;
-inline constexpr std::size_t park_step_limit = 256;
-inline constexpr std::size_t park_keep = 16;
-inline constexpr std::size_t park_empty_limit = 1024;
-
 // The blocks on s's free lists.
 inline std::size_t listed_blocks(cpu_state& s) noexcept {
   const pool_stats& n = s.pool.stats();
@@ -394,15 +400,20 @@ inline void give_back_parked(cpu_state& s, const void* block) noexcept {
 // front of each and stopping at `limit` blocks looked at; the next call goes on with the bucket
 // this one stopped at. Neighbours on a list that are of one chunk, as blocks freed in the
 // order they were taken are, move together. A chunk that is empty goes back once its last
-// block has moved.
-inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit) noexcept {
+// block has moved. With `only`, a block of an empty chunk, it moves that chunk's blocks,
+// passes over the others and stops when the chunk has all of its own.
+inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit,
+                        const void* only = nullptr) noexcept {
   std::size_t steps = 0;
-  std::size_t b = s.park_bucket;
-  for (std::size_t n = 0; n < bucket_count; ++n) {
-    void** link = s.pool.head(b);
+  std::size_t bucket = s.park_bucket;
+  std::size_t left = only ? cpu_carver::carved_blocks<cpu_chunk_bytes>(only) -
+                                cpu_carver::extra<cpu_chunk_bytes>(only).count
+                          : ~std::size_t{0};
+  for (std::size_t n = 0; n < bucket_count && left; ++n) {
+    void** link = s.pool.head(bucket);
     for (std::size_t i = 0; i < keep && *link; ++i, ++steps)
       link = static_cast<void**>(*link);
-    while (*link && steps < limit) {
+    while (*link && left && steps < limit) {
       void* const first = *link;
       void* last = first;
       void* next = nullptr;
@@ -415,15 +426,20 @@ inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit) noexc
           break;
         last = next;
       }
+      if (only && !same_chunk(first, only)) {
+        link = static_cast<void**>(last);
+        continue;
+      }
       *link = next;
-      s.parked.park(cpu_carver::extra<cpu_chunk_bytes>(first), b, first, last, run);
+      left -= run;
+      s.parked.park(cpu_carver::extra<cpu_chunk_bytes>(first), bucket, first, last, run);
       give_back_parked(s, first);
     }
     if (steps >= limit)
       break;
-    b = b + 1 < bucket_count ? b + 1 : 0;
+    bucket = bucket + 1 < bucket_count ? bucket + 1 : 0;
   }
-  s.park_bucket = b;
+  s.park_bucket = bucket;
   s.park_steps += steps;
 }
 
@@ -441,9 +457,16 @@ inline void park_blocks(cpu_state& s, std::size_t keep, std::size_t limit) noexc
     if (cpu_carver::extra<cpu_chunk_bytes>(block).count ==
         cpu_carver::carved_blocks<cpu_chunk_bytes>(block))
       return give_back_parked(s, block);
-  } else if (listed_blocks(s) <= park_from) {
+  } else if (listed_blocks(s) <= s.park_above) {
     return;
   }
+  // A wave a little larger than the spare, and no burst: the lists hold few blocks but this
+  // chunk's, so the others stay on them for the next wave.
+  if (const std::size_t listed = listed_blocks(s);
+      empty && s.park_above == park_from && listed <= park_empty_limit &&
+      listed <= 2 * cpu_carver::carved_blocks<cpu_chunk_bytes>(block))
+    return park_blocks(s, 0, park_empty_limit, block);
+  s.park_above = park_down_to;
   park_blocks(s, empty ? 0 : park_keep, empty ? park_empty_limit : park_step_limit);
 }
 
@@ -486,6 +509,7 @@ inline std::size_t drain(cpu_state& s) noexcept {
         return p;
       }
   if (void* p = s.parked.take(b)) {
+    s.park_above = park_from; // the load grows again
     cpu_carver::count_taken_again<cpu_chunk_bytes>(p);
     ++s.pool.mutable_stats().allocations;
     return p;

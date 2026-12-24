@@ -91,11 +91,18 @@ and linux-tsan. Each `default_pool` case runs on threads of its own.
   a bucket's list.
 - 100,000 blocks of 64 bytes, 20,000 of six sizes and 1,000 of the two largest, each freed
   in the order taken, reversed, shuffled and strided: at most 1.125 blocks looked at a
-  free, at most `max_free_steps` in one, at most two chunks left, and the pool's count of
-  its listed blocks equal to a walk's. The code before 0235 looked at 12.6 a free for the
-  first, shuffled, and 99,000 in one.
+  free (2 for the last), at most `max_free_steps` in one, at most two chunks left, and the
+  pool's count of its listed blocks equal to a walk's. The code before 0235 looked at 12.6
+  a free for the first, shuffled, and 99,000 in one.
 - The same for 50,000 blocks freed on another thread and merged in one `collect()`.
-- A level load, 400 blocks up and down over 6,000 held, at 300 levels: none looked at.
+- 4,500 and 40,000 blocks of 64, 160, 224, 640, 8192 bytes and the largest, freed on the
+  owner and merged, in order and shuffled: at most 6 chunks left of the smaller burst and
+  3 of the larger.
+- A level load, 400 blocks up and down over 6,000 held, at 300 levels: none looked at. The
+  same for 4,000 blocks freed on another thread and merged, 50 times, and, after a burst
+  whose chunks are held, for waves of 2,000 once the first has taken parked blocks.
+- Waves of 1,000 blocks of 640 bytes, a chunk past the spare: each gives a chunk back, and
+  only blocks of the chunks that went back leave the lists.
 - One block left in each chunk holds them all; the same load again takes no chunk and
   carves no block, and no block is handed out twice.
 - A current chunk with all its blocks parked goes back when the carver moves on.

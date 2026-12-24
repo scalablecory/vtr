@@ -151,9 +151,9 @@ allocator under them throws (`std::allocator` does not: it is asked with `nothro
   go to tracked pages. A CPU's state takes one page (never given back) and its arena
   chunks, runs of tracked pages: each chunk's header counts its blocks out, and an empty
   chunk is kept as the CPU's one spare or goes back to the pages (decisions 0113 and
-  0235). A CPU whose blocks are all back holds its current chunk and at most one spare. A
-  chunk's header is 1040 bytes of its 256 KiB (416 of 16 KiB on Cortex-M), most of
-  it the lists of its parked blocks.
+  0235). A CPU whose blocks are all back holds a few chunks, however large the burst was
+  (Known hazards). A chunk's header is 1040 bytes of its 256 KiB (416 of 16 KiB on
+  Cortex-M), most of it the lists of its parked blocks.
 - No coroutines, no frames (the frames are `coro`'s).
 
 ## Known hazards
@@ -178,13 +178,17 @@ allocator under them throws (`std::allocator` does not: it is asked with `nothro
   hold all 25 chunks, 6 MiB. The free blocks are used again, by requests of their own size
   class only.
 - **A burst's give-back is paid by the frees of the burst** (decision 0235): freeing n
-  blocks looks at about n more, in any order, and one free looks at 1024 at most
-  (`default_pool::max_free_steps`). Blocks freed in a scattered order cost a cache miss
-  each. That bound does not cover merging an inbox (one allocation or `collect()` takes in
-  all that waits there) nor a chunk's return to the page heap: about once in seven chunks
-  a 2 MiB page chunk is given back too, a system call when hosted and a walk of the page
-  heap's free runs. That walk grows with the free runs, so freeing a great many single
-  pages in a scattered order is quadratic in the pages: 5 ms for 100 MB, 1.3 s for 800 MB.
+  blocks looks at about n more, in any order (2n at most), and one free looks at 1024 at
+  most (`default_pool::max_free_steps`). Blocks freed in a scattered order cost a cache
+  miss each. A load that comes and goes by up to about 4000 small blocks looks at none.
+  What stays when all are back does not grow with the burst: 2 or 3 chunks after a burst
+  of 7000 blocks or more, and up to 7 (1.75 MiB) after a smaller one of blocks of 256
+  bytes or less. The bound on one free does not cover merging an inbox (one allocation or
+  `collect()` takes in all that waits there) nor a chunk's return to the page heap: about
+  once in seven chunks a 2 MiB page chunk is given back too, a system call when hosted and
+  a walk of the page heap's free runs. That walk grows with the free runs, so freeing a
+  great many single pages in a scattered order is quadratic in the pages: 5 ms for 100 MB,
+  1.3 s for 800 MB.
 - **A provider's multi-chunk run goes back as single chunks** (decision 0113 item 2): a
   `span_provider`'s free list serves only requests of one chunk, so a later run takes a
   fresh bump, and many runs freed and asked for again can exhaust a span whose free
@@ -235,8 +239,8 @@ allocator under them throws (`std::allocator` does not: it is asked with `nothro
 - `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
   growth, give-back, refusals and races.
 - `allocators_giveback_test` (9 cases): the default pool's chunks given back.
-- `allocators_burst_test` (9 cases): what giving a burst back costs, in blocks looked at,
-  in all and in one free, in four orders; none for a level load.
+- `allocators_burst_test` (13 cases): what giving a burst back costs, in blocks looked at,
+  in all and in one free, in four orders; what stays after it; none for a level load.
 - The last four also run under linux-tsan, and the pool's under linux-asan.
 - The examples' output, compared line for line, but for the times of `allocators_speed`.
 - Mutations: `tests/mutations.json`.

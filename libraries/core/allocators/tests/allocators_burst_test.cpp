@@ -96,8 +96,8 @@ std::size_t walk_lists() {
 }
 
 // A burst of `n` blocks in each order, each on a thread of its own: what it costs to free,
-// and what stays.
-void check_bursts(std::size_t n, const std::vector<std::size_t>& sizes) {
+// at most `looks` blocks looked at in all, and what stays.
+void check_bursts(std::size_t n, const std::vector<std::size_t>& sizes, std::size_t looks) {
   for (const order how :
        {order::first_in_first_out, order::last_in_first_out, order::shuffled, order::strided})
     std::thread([&] {
@@ -108,7 +108,7 @@ void check_bursts(std::size_t n, const std::vector<std::size_t>& sizes) {
       const default_pool::chunk_counts after = default_pool::chunks();
       CHECK(peak.held >= 6);
       CHECK(after.held <= 2);
-      CHECK(after.steps - peak.steps <= n + n / 8);
+      CHECK(after.steps - peak.steps <= looks);
       CHECK(most <= default_pool::max_free_steps);
       CHECK_EQ(detail::listed_blocks(*detail::this_state()), walk_lists());
     }).join();
@@ -223,12 +223,13 @@ TEST_CASE("burst: parked blocks are taken by bucket, and leave with their chunk"
 // ------------------------------------------------------------------- the default pool
 
 TEST_CASE("burst: freeing n small blocks looks at about n in all, few at once, in every order") {
-  check_bursts(100'000, {64});
+  check_bursts(100'000, {64}, 112'500);
 }
 
 TEST_CASE("burst: blocks of many sizes, and of few to a chunk, go back at the same cost") {
-  check_bursts(20'000, {48, 200, 640, 1000, 2100, 320});
-  check_bursts(1'000, {default_pool::max_bucketed, 9000});
+  check_bursts(20'000, {48, 200, 640, 1000, 2100, 320}, 22'500);
+  // The lists stay so short that each chunk looks for its own blocks: twice as many at most.
+  check_bursts(1'000, {default_pool::max_bucketed, 9000}, 2'000);
 }
 
 TEST_CASE("burst: blocks freed on another thread cost their owner no more") {
@@ -243,6 +244,82 @@ TEST_CASE("burst: blocks freed on another thread cost their owner no more") {
     CHECK(after.held <= 2);
     CHECK(after.steps - peak.steps <= blocks.size() + blocks.size() / 8);
     CHECK_EQ(detail::listed_blocks(*detail::this_state()), walk_lists());
+  }).join();
+}
+
+TEST_CASE("burst: what stays has one bound for every block size, burst and thread that frees") {
+  // 160 and 224 bytes: more blocks to a chunk than one free parks when a chunk is empty.
+  for (const std::size_t size : {std::size_t{64}, std::size_t{160}, std::size_t{224},
+                                 std::size_t{640}, std::size_t{8192}, default_pool::max_bucketed})
+    for (const std::size_t n : {std::size_t{4'500}, std::size_t{40'000}})
+      for (const bool merged : {false, true}) {
+        if (n * size > (std::size_t{64} << 20))
+          continue;
+        for (const order how : {order::first_in_first_out, order::shuffled})
+          std::thread([&] {
+            std::vector<block> blocks = take_burst(n, {size});
+            arrange(blocks, how);
+            if (merged) {
+              std::thread([&blocks] { free_burst(blocks); }).join();
+              CHECK_EQ(default_pool::collect(), n);
+            } else {
+              free_burst(blocks);
+            }
+            CHECK(default_pool::chunks().held <= (n > detail::park_from ? 3u : 6u));
+          }).join();
+      }
+}
+
+TEST_CASE("burst: batches of 4000 blocks freed on another thread are merged with none looked at") {
+  std::thread([] {
+    free_burst(take_burst(4'000, {64})); // the state may be one an earlier thread left
+    const std::size_t steps = default_pool::chunks().steps;
+    std::vector<block> held; // one more each round: every phase of the chunks' counts
+    for (std::size_t round = 0; round < 50; ++round) {
+      const std::vector<block> batch = take_burst(4'000, {64});
+      std::thread([&batch] { free_burst(batch); }).join();
+      CHECK_EQ(default_pool::collect(), batch.size());
+      held.push_back(take_burst(1, {64}).front());
+    }
+    CHECK_EQ(default_pool::chunks().steps, steps);
+    free_burst(held);
+  }).join();
+}
+
+TEST_CASE("burst: a wave a little larger than the spare gives a chunk back and parks no other's") {
+  std::thread([] {
+    constexpr std::size_t size = 640;
+    constexpr std::size_t fit = std::size_t{VTR_ALLOC_CPU_CHUNK_BYTES} / size;
+    for (std::size_t round = 0; round < 4; ++round) // the state may be one a burst has left
+      free_burst(take_burst(1'000, {size}));
+    for (std::size_t round = 0; round < 10; ++round) {
+      const std::vector<block> wave = take_burst(1'000, {size}); // three chunks
+      const default_pool::chunk_counts peak = default_pool::chunks();
+      const std::size_t moved = detail::this_state()->parked.moved();
+      free_burst(wave);
+      const default_pool::chunk_counts after = default_pool::chunks();
+      const std::size_t given = after.given_back - peak.given_back;
+      CHECK(given >= 1);
+      // The blocks that left the lists are those of the chunks that went back.
+      CHECK(detail::this_state()->parked.moved() - moved <= given * fit);
+      CHECK_EQ(detail::listed_blocks(*detail::this_state()), walk_lists());
+    }
+  }).join();
+}
+
+TEST_CASE("burst: once a load grows into its parked blocks, its waves look at none again") {
+  std::thread([] {
+    // A block of each chunk stays, so the burst's blocks stay parked for the waves to take.
+    std::vector<block> left, freed;
+    for (const block& b : take_burst(20'000, {64}))
+      (left.empty() || pool_chunk(left.back().at) != pool_chunk(b.at) ? left : freed).push_back(b);
+    free_burst(freed);
+    free_burst(take_burst(2'000, {64}));
+    const std::size_t steps = default_pool::chunks().steps;
+    for (std::size_t round = 0; round < 20; ++round)
+      free_burst(take_burst(2'000, {64}));
+    CHECK_EQ(default_pool::chunks().steps, steps);
+    free_burst(left);
   }).join();
 }
 

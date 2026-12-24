@@ -485,19 +485,67 @@
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
-  "from": "  } else if (listed_blocks(s) <= park_from) {",
-  "to": "  } else if (listed_blocks(s) <= park_from || true) {",
+  "from": "  } else if (listed_blocks(s) <= s.park_above) {",
+  "to": "  } else if (listed_blocks(s) <= s.park_above || true) {",
   "test": "allocators_burst_test",
   "filter": "looks at about n in all, few at once, in every order",
   "why": "blocks are sorted only when a chunk is empty: a shuffled burst empties every chunk at its end, with no frees left to give them back"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
-  "from": "  } else if (listed_blocks(s) <= park_from) {",
-  "to": "  } else if (listed_blocks(s) <= park_from && false) {",
+  "from": "  } else if (listed_blocks(s) <= s.park_above) {",
+  "to": "  } else if (listed_blocks(s) <= s.park_above && false) {",
   "test": "allocators_burst_test",
   "filter": "a load that goes up and down by 400 blocks looks at none",
   "why": "a load that stays level pays for sorting its free blocks"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "inline constexpr std::size_t park_from = 4608;",
+  "to": "inline constexpr std::size_t park_from = 512;",
+  "test": "allocators_burst_test",
+  "filter": "batches of 4000 blocks freed on another thread are merged with none looked at",
+  "why": "a producer's batch of 1000 blocks or more is sorted at each merge: twice the time"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "  s.park_above = park_down_to;",
+  "to": "  (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "what stays has one bound for every block size, burst and thread that frees",
+  "why": "an emptying chunk does not start the sorting: chunks of more blocks than one free parks pile up under the threshold"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      if (only && !same_chunk(first, only)) {",
+  "to": "      if (only && !same_chunk(first, only) && false) {",
+  "test": "allocators_burst_test",
+  "filter": "a wave a little larger than the spare gives a chunk back and parks no other's",
+  "why": "a wave past the spare parks the spare's blocks too, and the next wave takes them back one by one"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      empty && s.park_above == park_from && listed <= park_empty_limit &&",
+  "to": "      empty && s.park_above == park_from && listed <= park_empty_limit && false &&",
+  "test": "allocators_burst_test",
+  "filter": "a wave a little larger than the spare gives a chunk back and parks no other's",
+  "why": "a wave past the spare is sorted as a burst"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "      listed <= 2 * cpu_carver::carved_blocks<cpu_chunk_bytes>(block))",
+  "to": "      listed <= 2000 * cpu_carver::carved_blocks<cpu_chunk_bytes>(block))",
+  "test": "allocators_burst_test",
+  "filter": "blocks of many sizes, and of few to a chunk, go back at the same cost",
+  "why": "each chunk of large blocks walks all that is listed for its few own"
+ },
+ {
+  "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
+  "from": "    s.park_above = park_from; // the load grows again",
+  "to": "    (void)0;",
+  "test": "allocators_burst_test",
+  "filter": "once a load grows into its parked blocks, its waves look at none again",
+  "why": "after one burst a CPU sorts at the low threshold for good"
  },
  {
   "file": "libraries/core/allocators/include/vtr/allocators/pool.hpp",
