@@ -465,6 +465,18 @@ class TestNames(unittest.TestCase):
         # An example may print other numbers under each compiler, one expected output each.
         self.assertLessEqual({'linux-gcc', 'linux-clang'}, set(check_release.PRESETS))
 
+    def test_what_a_tier_runs_of_a_preset_is_among_its_examples(self):
+        def read(preset):
+            it = check_release.cmake_tests.Interp({})
+            it.top['tests'] += ['boot', 'week']
+            it.words.update(boot=[], week=[])
+            it.labels['week'] = ['long']
+            with mock.patch.object(check_release.cmake_tests, 'interpret', return_value=it), \
+                    mock.patch.object(check_release.cmake_tests, 'manifest_of', return_value=[]):
+                return [t['test'] for t in check_release._preset_tests(preset)[3]]
+        self.assertEqual(read('qemu-cortex-m'), ['boot'])
+        self.assertEqual(read('windows-clang'), [])
+
 
 class Usage(unittest.TestCase):
     """usage_findings: what of a usage guide is not current. The parts have their own tests
