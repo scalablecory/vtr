@@ -304,6 +304,6 @@ dash is not measured:
 |---|---|---|---|
 | a list of 100, a million times one out and one in | 5.3 ms | 12.5 ms | - |
 | a map of 100,000 random numbers built and destroyed | 14.0 ms | 15.9 ms | - |
-| the same map destroyed (GCC 14, `-O2`, as the rows below) | 1.5 ms | 1.7 ms | 1.4 ms |
-| a map of 400,000 destroyed | 16 ms | 24 ms | 10 ms |
-| a map of 1,600,000 destroyed | 0.10 s | 0.14 s | 0.10 s |
+| the same map destroyed (GCC 14, `-O2`, as the rows below) | 1.4 ms | 1.6 ms | 1.4 ms |
+| a map of 400,000 destroyed | 13 ms | 22 ms | 10 ms |
+| a map of 1,600,000 destroyed | 0.09 s | 0.13 s | 0.10 s |

@@ -262,8 +262,8 @@ allocation from the arena is about 12 instructions, and freeing is none
 
 **The pool gives memory back while you free, a little at a time.** It does so in pieces of
 256 KiB, and what one `deallocate` does for it has a limit, however much you free and in
-whatever order. A map of 1,600,000 random numbers takes 0.10 seconds to destroy, and 0.14
-to 0.17 with `malloc` (GCC 14 with optimization, a machine at work). When all blocks are
+whatever order. A map of 1,600,000 random numbers takes 0.09 seconds to destroy, and 0.13
+with `malloc` (GCC 14 with optimization, a machine at work). When all blocks are
 back the pool keeps seven pieces at most, so 1.75 MiB for each thread.
 
 **One block keeps its whole piece.** The 256 KiB go back only when every block in them

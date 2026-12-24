@@ -115,9 +115,9 @@ the pool's 40 block sizes, freed on the owner or merged, in order, reversed or s
 for 4000 to 6500 blocks, 3 for 7000 to 15,000, 2 for 20,000 to 60,000; of more than 256
 bytes 2, and 3 once at 1200 blocks.
 
-A `std::map` of random keys destroyed, ms: 100,000 nodes 13 before and 1.5 to 2.7 now
-(malloc 1.7 to 2.1), 400,000 700 and 16 to 17 (malloc 24 to 31), 1,600,000 21,000 and 95
-to 100 (malloc 140 to 168).
+A `std::map` of random keys destroyed, ms: 100,000 nodes 13 before and 1.4 to 1.5 now
+(malloc 1.6), 400,000 700 and 13 to 17 (malloc 22 to 28), 1,600,000 21,000 and 86 to 91
+(malloc 135).
 
 The orders that were fast stay so. Freed in order, ns a free, before and now, for bursts
 of 16 to 24 MB: 64-byte blocks 20.2 to 21.7 and 20.1 to 22.7 (clang 19.6 to 22.0 and 19.6
