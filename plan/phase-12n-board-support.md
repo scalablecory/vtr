@@ -112,7 +112,7 @@ a passing run; the index says so, and that some of them skip on some machines.
           passed; it now needs the runner's word, no [FAIL] line and the program's exit
           status 0. The failed run and its log are on the page. All seven kept logs, made
           again from the raw ones, meet the stricter expectations, without a new boot.
-          Exit statuses were not noted when these runs were made: those recorded are what
-          each program returns for what its log says.
+          Exit statuses were not noted when these runs were made: the records have none,
+          and the page says so.
     - [ ] `record` believes what it is given (the docstring and the index say so): nothing
           in an image's log says which revision it was built from.

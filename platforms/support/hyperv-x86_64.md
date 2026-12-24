@@ -34,7 +34,7 @@ See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up
 
 ## Runs on the board
 
-The last run of each test, by an image built from the revision given. Quoted are the lines of its log that make it a pass; the log is kept without addresses. The first one shows that it ran on the board: it is from Hyper-V's own event log, which `tools/hyperv/hv_run.py` prints after the console's text.
+The last run of each test, by an image built from the revision given. Quoted are the lines of its log that make it a pass; the log is kept without addresses. The first one shows that it ran on the board: it is from Hyper-V's own event log, which `tools/hyperv/hv_run.py` prints after the console's text. The exit status of the program that ran the test was not noted for any of these runs; the log alone says how it ended.
 
 **`hyperv_timer_demo`: passed**, 2026-12-23 at 1ba06fecf ([log](runs/hyperv-x86_64-hyperv_timer_demo.txt)). The clock and the synthetic timer, by `tools/hyperv/hv_run.py`.
 

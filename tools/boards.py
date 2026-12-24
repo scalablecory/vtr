@@ -483,6 +483,15 @@ def runs_text(board):
            'The last run of each test, by an image built from the revision given. Quoted are the '
            'lines of its log that make it a pass; the log is kept without addresses. The first '
            'one shows that it ran on the board: %s.' % board.mark['why']]
+    shown = [r for last in last_runs(board)
+             for r in (last, *board.tree.failed_before(board.id, last['test']))]
+    unknown = [r for r in shown if 'status' not in r]  # recorded before `--status` was asked for
+    if unknown:
+        out[-1] += (' The exit status of the program that ran the test was not noted for %s; the '
+                    'log alone says how it ended.' % (
+                        'any of these runs' if unknown == shown else ', '.join(
+                            '`%s` of %s at %s' % (r['test'], r['date'], r['rev'][:9])
+                            for r in unknown)))
     for run in last_runs(board):
         test = run['test']
         out += ['', '**`%s`: %s**, %s at %s ([log](%s)). %s.' % (
@@ -494,7 +503,7 @@ def runs_text(board):
             if text != out[-1]:  # one line may show two things
                 out.append(text)
         out += [*failures(board.tree.log(run)), '```']
-        if run['status']:
+        if run.get('status'):
             out += ['', 'The program that ran it exited with %d.' % run['status']]
         if 'picture_sha256' in run:
             out += ['', '![What the board showed](%s)' % picture_name(run)[len(DIR) + 1:]]

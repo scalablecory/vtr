@@ -251,6 +251,24 @@ class Runs(Fixture):
             self.runs((second, '2026-12-23', 'passed'), test='app')
             self.assertEqual(self.row('Timer').level, level)
 
+    def test_a_run_whose_exit_status_was_not_noted_says_so(self):
+        page = self.root / 'platforms/support/pi.md'
+        path = self.root / boards.RUNS
+        self.runs((self.rev, '2026-12-21', 'failed'), log='counter 19 MHz\n')
+        self.runs((self.rev, '2026-12-23', 'passed'))
+        self.tool('write')
+        self.assertNotIn('was not noted', page.read_text())
+        noted = json.loads(path.read_text())['runs']
+        for without, who in (((0, 1), 'any of these runs'),
+                             ((0,), '`timer_board` of 2026-12-21 at ' + self.rev[:9])):
+            path.write_text(json.dumps({'runs': [
+                {k: v for k, v in r.items() if k != 'status' or i not in without}
+                for i, r in enumerate(noted)]}))
+            self.assertEqual(self.tool('write')[0], 0)
+            self.assertIn('The exit status of the program that ran the test was not noted for %s; '
+                          'the log alone says how it ended.\n' % who, page.read_text())
+            self.assertNotIn('exited with', page.read_text())
+
     def test_a_failed_run_stays_on_the_page_after_a_passed_one(self):
         self.runs((self.rev, '2026-12-21', 'failed'),
                   log='counter 19 MHz\n  [FAIL] at `noon`: late\nended: well\n')
@@ -561,6 +579,7 @@ class Record(Fixture):
     def test_the_exit_status_must_be_given(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.tool('record', 'pi', 'timer_board', str(self.log))
+        self.assertFalse((self.root / boards.RUNS).exists())
 
     def test_a_manifest_that_knows_no_good_end_records_nothing(self):
         del self.m['board_mark']['ok']
