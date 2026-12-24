@@ -10,7 +10,7 @@
 namespace m = vtr::bcm2835::model;
 
 int main() {
-  alignas(16) static std::array<std::uint8_t, 512> ram{};
+  alignas(64) static std::array<std::uint8_t, 512> ram{};
   m::mailbox_model hw;
   hw.ram = ram.data();
   hw.ram_bus = 0xc0001000;

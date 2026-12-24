@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: the next transfer of a pipe could start on the bus before the failure of the one
+  before it was delivered. A failed transfer now keeps its pipe until then.
+- A failed OUT says whether the device may have taken a packet of it
+  (`usb::transfer::untouched`); one through a split always may.
 - Splits: the hub is told to drop a bulk or control packet that was given up
   (Clear_TT_Buffer), and an interrupt packet waits until its hub has time for it in the
   frame. New in `split_stats`: `cleared`, `uncleared`, `deferred`; `abandoned` also counts

@@ -72,6 +72,21 @@
   "why": "the responder answers with an invalid config"
  },
  {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "    r.transmit = *t3;",
+  "to": "    r.transmit = *t2;",
+  "test": "ntp_test",
+  "filter": "a reply echoes the request and gives the time",
+  "why": "a basic reply's transmit timestamp is the clock at the answer, not at the arrival"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/server.hpp",
+  "from": "      if (r.transmit == r.receive)",
+  "to": "      if (r.transmit == r.receive && false)",
+  "test": "ntp_full_test",
+  "why": "in interleaved mode a basic reply's transmit differs from its receive"
+ },
+ {
   "file": "libraries/net/ntp/include/vtr/ntp/discipline.hpp",
   "from": "           panic_threshold >= step_threshold && positive_finite(max_frequency) &&",
   "to": "           positive_finite(max_frequency) &&",
@@ -527,6 +542,14 @@
   "test": "ntp_burst_test",
   "filter": "the first poll comes 64 s after the burst's last request",
   "why": "the burst's last answer does not end it: the driver wakes for nothing and polls 2 s late"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      out.reschedule = true;\n      a.floor",
+  "to": "      a.floor",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends no request after a RATE kiss",
+  "why": "the request due 2 s after the kissed one still goes (RFC 5905 7.4: immediately reduce)"
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",

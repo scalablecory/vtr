@@ -5,10 +5,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 ## xhci_test
 
-114 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
+118 cases. `tests/xhci_test.cpp`, `tests/xhci_error_test.cpp`,
 `tests/xhci_pages_test.cpp`, `tests/xhci_hub_loss_test.cpp`,
 `tests/xhci_configure_test.cpp`, `tests/xhci_quarantine_test.cpp` and
-`tests/xhci_restart_test.cpp`: 105 over the register model `tests/sim_xhci.hpp`, which
+`tests/xhci_restart_test.cpp`: 109 over the register model `tests/sim_xhci.hpp`, which
 checks the driver's rings, contexts, commands and data toggles against its own reading of
 xHCI 1.2 and records every violation. A fixture, `tests/fixture.hpp`, fails on any, and on
 a page still held once the driver is gone.
@@ -21,7 +21,7 @@ a page still held once the driver is gone.
   TTs; a HID keyboard.
 - In `xhci_error_test.cpp`: stalls, babble, transaction and buffer errors, cancellation
   races, stray and forged events, event ring wrap, failed commands, the command limit,
-  HSE, DMA refusal and detach mid-transfer.
+  HSE, DMA refusal and detach mid-transfer; whether a failed OUT was taken in part.
 - In `xhci_pages_test.cpp`: a device's pages come back over 200 arrivals, and only after
   its Disable Slot completed (a failed one: after the halt); a device refused by the
   allocator, by the domain and by an address out of the controller's reach, with others

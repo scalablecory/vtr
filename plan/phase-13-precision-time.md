@@ -82,7 +82,7 @@ shows (M5) have landed.
         at each of four, IPv4 or IPv6 with duplicate address detection: 70 s to 8 s. A
         source first heard after its burst starts another: network up at 60 s, 262 s to
         84 s. In an hour a silent server draws 21 requests (17 before), one answering
-        RATE 7 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
+        RATE 6 (7), DENY 1 (1), one losing half 61 to 63 (60), one answering exactly one
         in eight 335 (60). `ntp_burst_test`, `tests/mutations.json`, `rfc5905.md` row 15,
         decision 0056's amendment.
   - [x] A burst with one to three answers is completed by one at the next poll, for what
@@ -93,11 +93,10 @@ shows (M5) have landed.
         (912 larger with its first part). `engine::interval` had been inlined twice and
         its loop for a power of two unrolled at every use; `exp2_seconds` now sets the
         exponent. `full_client::handle`: 310 bytes before the repair, 807, now 579.
-  - [ ] After a RATE kiss the client still sends the one request already due, 2 s after
-        the kissed one in a burst; RFC 5905 7.4: "the client MUST immediately reduce its
-        polling interval". `plan/briefs/windows-pc-patches/ntp-rate-kiss.patch` repairs it
-        and changes hello-web's twin, which expects that request; it waits for the Linux
-        lead. `rfc5905.md` row 5 is partial until then.
+  - [x] After a RATE kiss the request already due waits for the longer poll (RFC 5905
+        7.4: "the client MUST immediately reduce its polling interval"); hello-web's twin
+        expects one request fewer. `ntp_burst_test`, its mutant; `rfc5905.md` row 5 met
+        (the PC's `ntp-rate-kiss.patch`, applied by the Linux lead, 2026-12-23).
   - [ ] A network up 8 to 14 s after polling starts still waits for the poll at 78 s
         (README, "Known hazards"): the burst has sent the 8 requests RFC 5905 allows in a
         poll interval by then. Only the host can win this, by adding the servers once it
@@ -136,18 +135,26 @@ shows (M5) have landed.
             client 5.0 µs a reply) under the lock at load 0.77 to 1.08 (2026-12-16), in
             the README.
       - [ ] The timestamp path latency benchmark: not written.
-      - [ ] The server's answer reads 616.7 ns where the run of 2026-12-09 (load 1.0 to
-            1.2) gave 516.5: find what changed.
+      - [x] The server's answer took 616.7 ns on 2026-12-16 where 2026-12-09 gave 516.5:
+            our code, not the machine. In instructions, 3,432 at 8404848ab and 4,119 at
+            f468e1bb9: interleaved mode (44a4a5d55) converted the transmit time a second
+            time in `finish`. Now once, and `timebase`'s divisions by a power of two are
+            shifts: 2,714. That also takes `counter_map::apply` from 521 to 99, and the
+            division out of every reading of a steered clock (`rate_map::apply`). No time
+            was measured.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10)... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 8's `ntp-math`... (done: plan/done/phase-13-precision-time.md)
-- [ ] `sqrt` runs an integer Newton method at run time too (WR-C7, S; from the
-      whole-repository review, placed by the lead 2026-12-23): the 128-bit method in both
-      evaluations (`libraries/core/fmath/include/vtr/fmath/fmath.hpp`), about 40 calls in
-      libraries and hal, this phase's Cholesky and quantiles among them. Use the
-      instruction under `if !consteval`. Both are correctly rounded, so the invariant
-      "constant evaluation agrees with run time" holds; the tests show it, at both
-      evaluations, on the same inputs.
+- [x] `sqrt` takes the target's instruction at run time (WR-C7, S; from the
+      whole-repository review, placed by the lead 2026-12-23), in
+      `libraries/core/fmath/include/vtr/fmath/sqrt.hpp`; the 128-bit integer root stays
+      for constant evaluation, software doubles (Cortex-M33, RV32IMAC) and GCC off x86.
+      `__builtin_sqrt` is a call to libm under `-ffreestanding`, and with Clang
+      unoptimized, so it is `__builtin_elementwise_sqrt` or `_mm_sqrt_sd`. The same bits,
+      zeros, infinities, NaNs and negatives included (`fmath_sqrt_test`, on x86-64 with
+      both compilers, FMA and AArch64). 1,486 instructions to 14.5; NTP's full client
+      24,052 to 8,384 a reply; hello_web 1,016 bytes smaller on kvm-x86_64, 860 on
+      qemu-aarch64. No time was measured.
 
 Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
 (software, driver, NIC hardware) and their HAL interface.

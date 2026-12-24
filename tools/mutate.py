@@ -23,6 +23,7 @@
                                                (or --spec F --check [--compile])
     tools/mutate.py --check-spec --changed [REV]       the specs a branch touched
     tools/mutate.py FILE --from OLD --to NEW TEST|--cmd C --append-to SPEC --why TEXT
+    tools/mutate.py --spec PROPOSED.json --append-to SPEC   several, over one baseline
     tools/mutate.py --union SPEC [OTHER...]
     tools/mutate.py --rename-prefix OLD NEW [--spec F] [--write]   after a directory moved
     tools/mutate.py --restore [--at REV]
@@ -62,80 +63,79 @@ still going after 10 minutes stops without it too (exit 3), before its next orac
 never within one: it keeps the verdicts it has, says how many entries are left and prints
 the command that goes on there (`--skip-proven`).
 
-`--check-spec` validates specs without building: every entry has "file", "from", "to"
-and "test" or "cmd"; its file exists; its `from` occurs exactly once there and differs
-from its `to`; its "expect" is "survives" if present, and present when its "why" says it
-survives ("Survives:", "(survives: ...)", "SURVIVES on ...", "expected survivor", at the
-start or after punctuation); its "test" (each of a comma list)
-is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name in
-that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it
-cannot read is noted, not failed). One `[STALE]` line per problem, exit 1 on any; a
-`from` found in no place of its file is looked for in the other files of its component
-(the nearest directory above it with a CMakeLists.txt, else its own directory; build
-directories left out; text of 8 characters or more), and the line names where it is
-now (`; it is in F (moved: point "file" there)`: a split left the entry behind). With
-no SPEC it checks every tracked `*mutations.json` outside `plan/` (review records there
-are snapshots of the code they reviewed); `ci.sh deps` runs it. `--changed [REV]` (REV
-main by default) checks only the specs changed since the merge base of REV and HEAD, or
-holding an entry whose file changed (uncommitted and untracked files count), as
-`check.py lint` does for its files. `--stats` adds two
-lines: the entries per oracle (`cmd`, or the test's preset), and how many tests and
-filters were checked, and how many not (a preset it cannot read; a filter after a test
-problem, or on a test whose sources hold no TEST_CASE name). A review's spec may hold
-entries whose filter names a case only the review's patch adds: such an entry carries
-`"needs_patch": true` (the patch beside the spec, `X.patch` for `X-mutations.json`) or a
-patch's path, and its filter may name a TEST_CASE that the patch's added lines hold;
-`--with-patch PATCH` does that for every entry checked. While an entry's patch does not
-exist yet (the review is still writing it), the entry is checked, and runs, against the
-working tree, whose sources must hold the case; `--with-patch` naming a missing file is a
-problem.
+`--check-spec` validates specs without building: every entry has "file", "from", "to" and "test" or
+"cmd"; its file exists; its `from` occurs exactly once there and differs from its `to`; its "expect"
+is "survives" if present, and present when its "why" says it survives ("Survives:", "(survives:
+...)", "SURVIVES on ...", "expected survivor", at the start or after punctuation); its "test" (each
+of a comma list) is a ctest name its preset registers, and its "filter" is part of a TEST_CASE name
+in that test's sources (both read from the CMake files by tools/cmake_tests.py; a preset it cannot
+read is noted, not failed). One `[STALE]` line per problem, with the entry's "why", exit 1 on any. A
+`[WARNING]` line, which changes no exit status, names an entry whose `to` leaves a parameter or a
+local of a C or C++ function unused (-Werror refuses the mutant: keep a use, `(void)name`), and one
+of main whose `from` is now in another function than where the branch left main, while the old one
+has a reworded line like it (a new function with the same line took the entry over). A `from` found
+in no place of its file is looked for in the other files of its component (the nearest directory
+above it with a CMakeLists.txt, else its own directory; build directories left out; text of 8
+characters or more), and the line names where it is now (`; it is in F (moved: point "file" there)`:
+a split left the entry behind). With no SPEC it checks every tracked `*mutations.json` outside
+`plan/` (review records there are snapshots of the code they reviewed); `ci.sh deps` runs it.
+`--changed [REV]` (REV main by default) checks only the specs changed since the merge base of REV
+and HEAD, or holding an entry whose file changed (uncommitted and untracked files count), as
+`check.py lint` does for its files. `--stats` adds two lines: the entries per oracle (`cmd`, or the
+test's preset), and how many tests and filters were checked, and how many not (a preset it cannot
+read; a filter after a test problem, or on a test whose sources hold no TEST_CASE name). A review's
+spec may hold entries whose filter names a case only the review's patch adds: such an entry carries
+`"needs_patch": true` (the patch beside the spec, `X.patch` for `X-mutations.json`) or a patch's
+path, and its filter may name a TEST_CASE that the patch's added lines hold; `--with-patch PATCH`
+does that for every entry checked. While an entry's patch does not exist yet (the review is still
+writing it), the entry is checked, and runs, against the working tree, whose sources must hold the
+case; `--with-patch` naming a missing file is a problem.
 
-Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the
-one they had at REV: those not in the spec's copy at REV (all of them when the spec did
-not exist then), and old ones for one of these changes since the merge base of REV and HEAD
-(uncommitted and untracked files count): the "file" (any code in it), the build of its
-test, a case the oracle can run, other code of its test files, another source of its test
-program or a file its command names. What tools/mutate/reasons.py cannot place counts. An
-old entry is left out, and counted, when its test files only gained cases (`new cases`: they
-can only kill more; an expected survivor does run), when its filter leaves out every changed
-case (`other cases`), and when only files changed that its test is built from but are neither
-its tests nor the "file" (`elsewhere`: `--all-inputs` runs these). Comments, blank lines,
-READMEs, changelogs and specs are no change. Per spec, a line says how many entries were
-selected and for which reason, and one how many were left out. A "cmd" oracle's
-inputs are the files its words name (globs expanded), except that a `tools/check.py test
-NAME[,NAME] [-p PRESET]` in it stands for those tests (not tools/check.py: 133 QEMU
-entries were selected once because it changed); a "test"'s are its executable's
-sources (tools/cmake_tests.py) and the non-source files beside them, or for a test with
-no executable (a script, a QEMU runner) every file of the directory whose CMake files add
-it, else the tests/ directory of the entry's component. `--ignore-added`: a file added since
-REV is no change. `--since REV` with no --spec
-selects so from every tracked spec (after a merge: `--since HEAD^1`). `--only N[,N...]` the
-entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N` count: the
-first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
-may be a range `A-B` (both ends in), `new`: the entries not in HEAD's copy of the spec,
-or `branch`: those not in its copy at the merge base of main and HEAD, committed or not
-(the two words several specs take; when `new` selects nothing but the branch has
-committed entries, the "0 of N entries selected" line says to use `branch`);
-`--match REGEX` those whose file, why, test, filter, cmd or from REGEX finds;
-`--test NAME[,NAME...]` those whose oracle is one of these tests: a name of the entry's
-"test" list, a test a `tools/check.py test` in its "cmd" runs, or a word of its "cmd" (a
-unittest file; a glob word matches the files it names). They combine. `--test` with no
---spec selects from every tracked spec, naming only the specs it selects from.
-`--skip-proven` leaves out, of what the others select, each entry that an earlier run in this
-tree killed (or saw survive as expected) with the same entry, code, build, test, machine and
-environment (tools/mutate/proven.py says what that covers and what not); the summary counts
-them, and no run skips an entry without the option. A
-selection first checks the whole spec as `--check-spec` does: its problems are printed,
-the selected entries still run, and the exit status is 1. `--append-to SPEC` writes a
-single mutation's entry (with `--why`) at the end of SPEC once it is killed, creating
-SPEC if needed. `--union SPEC [OTHER...]` merges specs into SPEC: a SPEC holding git
-conflict markers is split into its sides, and the entries of the later sides and of each
-OTHER that the first side lacks are appended to it.
-`--rename-prefix OLD NEW`, after a directory moved (an area rename), rewrites every
-entry's "file" under OLD and every path word under OLD in its "cmd" to NEW, in every
-tracked spec (or the --spec ones): a dry run printing `SPEC#N FIELD: OLD -> NEW` per
-change, and with `--write` the specs written (each keeps its layout; only the changed
-values are replaced) and checked as `--check-spec` does.
+Selection, for --spec: `--since REV` runs the entries whose verdict may differ from the one they had
+at REV: those not in the spec's copy at REV (all of them when the spec did not exist then), and old
+ones for one of these changes since the merge base of REV and HEAD (uncommitted and untracked files
+count): the "file" (any code in it), the build of its test, a case the oracle can run, other code of
+its test files, another source of its test program or a file its command names. What
+tools/mutate/reasons.py cannot place counts. An old entry is left out, and counted, when its test
+files only gained cases (`new cases`: they can only kill more; an expected survivor does run), when
+its filter leaves out every changed case (`other cases`), and when only files changed that its test
+is built from but are neither its tests nor the "file" (`elsewhere`: `--all-inputs` runs these).
+Comments, blank lines, READMEs, changelogs and specs are no change. Per spec, a line says how many
+entries were selected and for which reason, and one how many were left out. A "cmd" oracle's inputs
+are the files its words name (globs expanded), except that a
+`tools/check.py test NAME[,NAME] [-p PRESET]` in it stands for those tests (not tools/check.py: 133
+QEMU entries were selected once because it changed); a "test"'s are its executable's sources
+(tools/cmake_tests.py) and the non-source files beside them, or for a test with no executable (a
+script, a QEMU runner) every file of the directory whose CMake files add it, else the tests/
+directory of the entry's component. `--ignore-added`: a file added since REV is no change.
+`--since REV` with no --spec selects so from every tracked spec (after a merge: `--since HEAD^1`).
+`--only N[,N...]` the entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N`
+count: the first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
+may be a range `A-B` (both ends in), `new`: the entries not in HEAD's copy of the spec, or `branch`:
+those not in its copy at the merge base of main and HEAD, committed or not (the two words several
+specs take; when `new` selects nothing but the branch has committed entries, the "0 of N entries
+selected" line says to use `branch`); `--match REGEX` those whose file, why, test, filter, cmd or
+from REGEX finds; `--test NAME[,NAME...]` those whose oracle is one of these tests: a name of the
+entry's "test" list, a test a `tools/check.py test` in its "cmd" runs, or a word of its "cmd" (a
+unittest file; a glob word matches the files it names). They combine. `--test` with no --spec
+selects from every tracked spec, naming only the specs it selects from. `--skip-proven` leaves out,
+of what the others select, each entry that an earlier run in this tree killed (or saw survive as
+expected) with the same entry, code, build, test, machine and environment (tools/mutate/proven.py
+says what that covers and what not); the summary counts them, and no run skips an entry without the
+option. A selection first checks the whole spec as `--check-spec` does: its problems are printed,
+the selected entries still run, and the exit status is 1. `--append-to SPEC` writes what the run
+kills at the end of SPEC, creating it if needed: a single mutation (with `--why`), or the entries of
+`--spec PROPOSED.json`, a list of proposed ones, each with its own "why" (one whose "expect" is met
+counts too). They are written when the run ends, also when it is stopped or out of time; what SPEC
+already holds is not repeated, and what `--skip-proven` leaves out is written. A "test" entry gets
+the "preset" -p gave, unless it names one or it is the default. `--union SPEC [OTHER...]` merges
+specs into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries of the
+later sides and of each OTHER that the first side lacks are appended to it.
+`--rename-prefix OLD NEW`, after a directory moved (an area rename), rewrites every entry's "file"
+under OLD and every path word under OLD in its "cmd" to NEW, in every tracked spec (or the --spec
+ones): a dry run printing `SPEC#N FIELD: OLD -> NEW` per change, and with `--write` the specs
+written (each keeps its layout; only the changed values are replaced) and checked as `--check-spec`
+does.
 
 `--list` prints each selected entry (its label and oracle), and `--estimate` (or
 `--dry-run`) only the counts: per spec, the entries by oracle kind (cmd; host: a linux-*
@@ -192,15 +192,15 @@ no process below it, and stays.
 This replaces editing the source by hand, running the test and editing it back (review
 2026-12-09: about 60 such rounds in one session, and one leftover diff).
 
-The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the
-file, the lock), `since` (what changed and what an oracle reads), `reasons` (why a change
-selects an entry), `units` and `includes` (a file's functions, a program's files), `oracle`
-(running the oracle, the baseline and the verdicts), `contain` (running a command so that
-nothing it started outlives it), `compile` (the compile pre-pass), `spec` (checking,
-selecting, appending and merging specs), `times` and `estimate` (the recorded times,
-`--list` and `--estimate`), `proven` (`--skip-proven`), `rename` (`--rename-prefix`) and
-`cli` (this command line). `replay.py` there checks `--since`'s rules on the recorded
-changes of verdict. This file is the entry point every document and spec names.
+The code is the package in tools/mutate/: `apply` (writing a mutant and restoring the file, the
+lock), `since` (what changed and what an oracle reads), `reasons` (why a change selects an entry),
+`units` and `includes` (a file's functions, a program's files), `oracle` (running the oracle, the
+baseline and the verdicts), `contain` (running a command so that nothing it started outlives it),
+`compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
+(what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
+`proven` (`--skip-proven`), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py`
+there checks `--since`'s rules on the recorded changes of verdict. This file is the entry point
+every document and spec names.
 """
 import os
 import sys

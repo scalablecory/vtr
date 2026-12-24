@@ -52,7 +52,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
 ## Known hazards
 - **A canceled apply may have taken effect.** If the boundary passed before the driver
   saw the cancel, the apply completes with its waveform, not `canceled`; callers must use
-  the result, not assume the cancel won.
+  the result, not assume the cancel won. The BCM2835's and RP1's drivers do not write the
+  old waveform back once they have written the new one, so there it always takes effect.
 
 ## Not supported
 - Capture (measuring an input's period and duty), complementary outputs with dead time,
@@ -71,7 +72,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
   the load restoring the old waveform; a cancel after the boundary reporting the new one;
   a newer apply superseding a loaded one; the update slot stepped by hand (a cancel
   completing only once the restore is loaded, and a boundary before the restore winning
-  over the cancel); an abandoned apply taking effect; a slot destroyed under its waiter;
+  over the cancel); what is due before a boundary, and a cancel due at once
+  (`next_due()`); an abandoned apply taking effect; a slot destroyed under its waiter;
   a load error; a stopped counter timing out.
 - The mutation specs, each killed by `pwm_test`, are in `tests/mutations.json`; the one
   its compile-time checks kill is in `tests/README.md`.

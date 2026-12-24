@@ -155,7 +155,7 @@ void controllers() {
     gem_phy(b.gem);
 }
 
-alignas(16) std::uint32_t property_words[64];
+alignas(64) std::uint32_t property_words[64];
 
 void firmware() {
   const auto& b = info().board;

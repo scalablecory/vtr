@@ -17,6 +17,12 @@ namespace {
 
 constexpr auto no_gpio_error = static_cast<gpio::error>(0xff);
 
+// CTRL enables a level interrupt of pin n.
+bool level_interrupt_on(gmodel& m, std::uint32_t n) {
+  return (m.state(n).ctrl &
+          (rp1::gpio_regs::ctrl_irq_level_low | rp1::gpio_regs::ctrl_irq_level_high)) != 0;
+}
+
 // Static pins: output 17, input 4, pulled down; polled (no MSI routed).
 struct static_fixture {
   rig<> rg;
@@ -28,6 +34,7 @@ struct static_fixture {
   input_type& input() { return *in_; }
   bool output_line() { return rg.gm.wire(17); }
   void drive_input(bool v) { rg.gm.drive(4, v); }
+  bool level_interrupt() { return level_interrupt_on(rg.gm, 4); }
   bool run(task<void> t) { return drive(rg.bank, std::move(t)); }
   bank_t& mux() { return rg.bank; }
   bank_t& pads() { return rg.bank; }
@@ -48,6 +55,7 @@ struct dynamic_fixture {
   input_type& input() { return *in_; }
   bool output_line() { return rg.gm.wire(27); }
   void drive_input(bool v) { rg.gm.drive(0, v); }
+  bool level_interrupt() { return level_interrupt_on(rg.gm, 0); }
   bool run(task<void> t) { return drive(rg.bank, std::move(t)); }
   bank_t& mux() { return rg.bank; }
   bank_t& pads() { return rg.bank; }
@@ -61,6 +69,8 @@ static_assert(gpio::toggle_output<bank_t::pin<gpio::static_index<1>>>); // RIO's
 static_assert(gpio::toggle_output<plain_bank::pin<gpio::dynamic_index>>);
 static_assert(gpio::edge_input<bank_t::pin<gpio::dynamic_index>>);
 static_assert(!gpio::edge_input<plain_bank::pin<gpio::dynamic_index>>);
+static_assert(gpio::level_input<bank_t::pin<gpio::dynamic_index>>);
+static_assert(!gpio::level_input<plain_bank::pin<gpio::dynamic_index>>);
 static_assert(gpio::pin_mux<bank_t>);
 static_assert(gpio::pad_control<bank_t>);
 static_assert(io::event_source<bank_t>);

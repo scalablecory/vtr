@@ -114,6 +114,16 @@ nothing to its PL011, so these rest on the manual and the register models:
 - INTEN on a block that is not its chain's last (nothing depends on it).
 - WAITING_FOR_OUTSTANDING_WRITES after a pause: that it is set while a write is out and
   clears when the last has landed.
+- The same bit at a chain's end. The manual (p. 48, CS bit 28) lets the engine clear ACTIVE
+  before the last write's response, and END is already set by an earlier block; whether
+  WAIT_RESP on every block closes that window is not said. The driver takes a chain as done
+  only with the bit clear, which is right either way. To see which it is: run chains of two
+  blocks from memory to memory, on a full and a lite channel with other masters loading
+  SDRAM, and count the reads of CS with END = 1, ACTIVE = 0 and the bit set, with WAIT_RESP
+  and without. Only a count above 0 settles anything.
+- What the BSC does when C is written CLEAR without I2CEN after an error (Linux does the
+  same, and its comment says that a refused START then stays queued for the next start), and
+  whether S shows DONE without TA when START is written as the STOP ends.
 - That an engine error raises the line of a block with INTEN. If not, the bound finds it.
 - The BSC: that TXW stays low once a segment's bytes are all queued; that the middle of
   the last byte's time is early enough to queue a repeated START (about 4.5 SCL clocks). A

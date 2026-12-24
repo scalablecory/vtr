@@ -25,7 +25,7 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "  s.deadline.reset();\n",
+  "from": "  slot.deadline.reset();\n",
   "expect": "survives",
   "to": "",
   "test": "lan95xx_test",
@@ -34,8 +34,8 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "      if (!s.torn)\n        ++d.stats_.tx_timeouts;",
-  "to": "      ++d.stats_.tx_timeouts;",
+  "from": "    if (!failed.torn)\n      ++stats_.tx_timeouts;",
+  "to": "    ++stats_.tx_timeouts;",
   "test": "lan95xx_test",
   "why": "a send stop() canceled counted as a timeout",
   "filter": "canceled by stop is not a timeout"
@@ -82,7 +82,7 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "} else if (e == io::error::unsupported && !d.out_clearing_ && d.ready_) {",
+  "from": "} else if (e == io::error::unsupported && !out_clearing_ && ready_) {",
   "to": "} else if (false) {",
   "test": "lan95xx_test",
   "filter": "halted bulk OUT",
@@ -218,5 +218,16 @@
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!result_ && result_.error() == io::error::unsupported)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "lan95xx_test", "filter": "a halted bulk IN is cleared within the receive", "why": "a halt whose clear stalls is the device's io_failure (unsupported)"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    io::raise_packet_failure(down() ? io::error::not_connected : io::error::closed);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "lan95xx_test", "filter": "a device gone from the bus stops the driver", "why": "a send after a disconnect throws io_failure (not_connected), not state_conflict"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "  if (n == 0 || n > capabilities().mtu + 14u)", "test": "lan95xx_test", "filter": "passes the packet contract", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    if (l.capacity() < total) // no room for the command words\n      io::raise_packet_failure(io::error::invalid_argument);", "to": "    if (l.capacity() < total) // no room for the command words\n      return std::unexpected(io::error::no_buffer_space);", "test": "lan95xx_test", "filter": "no room for its command words", "why": "a frame with no room for its command words throws invalid_argument, not a no_buffer_space value"}
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    if (l.capacity() < total) // no room for the command words\n      io::raise_packet_failure(io::error::invalid_argument);", "to": "    if (l.capacity() < total) // no room for the command words\n      return std::unexpected(io::error::no_buffer_space);", "test": "lan95xx_test", "filter": "no room for its command words", "why": "a frame with no room for its command words throws invalid_argument, not a no_buffer_space value"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "ready_ && (failed.due || !failed.untouched)", "to": "ready_ && failed.due", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "a send timed out inside its frame leaves the device misframed"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "ready_ && (failed.due || !failed.untouched)", "to": "ready_ && failed.due", "test": "lan95xx_test", "filter": "stalls or fails inside its frame", "why": "so does one that stalls or fails there"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "ready_ && (failed.due || !failed.untouched)", "to": "ready_", "test": "lan95xx_test", "filter": "never takes time out", "why": "a send the device took nothing of restarts it for nothing"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "      end->due = true;", "to": "      end->due = false;", "test": "lan95xx_test", "filter": "whose zero-length packet times out", "why": "a frame whose zero-length packet timed out is still open on the device"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "      nic.cut(); // nothing is left", "to": "      (void)0; // nothing is left", "test": "lan95xx_test", "filter": "after its zero-length packet timed out", "why": "a frame taken after its zero-length packet was canceled is never ended"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    frame->end = nullptr; // a zero-length packet", "to": "    (void)frame; // a zero-length packet", "test": "lan95xx_test", "filter": "after its zero-length packet timed out", "why": "a frame marks the slot of a zero-length packet that is gone"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "    end->torn = true;\n    end->cancel.request_cancel();", "to": "    end->torn = true;", "test": "lan95xx_test", "filter": "takes its zero-length packet with", "why": "the zero-length packet of a frame that was refused goes out alone"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  disconnected_ = true;\n  ++stats_.tx_cut;", "to": "  ++stats_.tx_cut;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "a cut device does not say gone(), so no supervisor restarts it"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  ++stats_.tx_cut;\n  stop();", "to": "  ++stats_.tx_cut;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "what waits behind a cut send goes to the device"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (auto r = co_await reset_until_clear(reg::hw_cfg, bits::hw_cfg_lrst, stop); !r)\n    co_return r;", "to": "  (void)0;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "a start without the Lite Reset leaves the cut frame open"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {", "to": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {\n  s.deadline.reset();", "test": "lan95xx_test", "filter": "until the host lets go", "why": "a send behind one that is stuck has no deadline of its own"}
 ]

@@ -65,9 +65,10 @@ Frames of other sizes, two and four data lines, memory-mapped reads, the interru
 DMA, stopping a transaction that is under way.
 
 ## Verification
-- `sifive_spi_test`: 13 cases. The SPI contract suite of `spi` over the register model,
+- `sifive_spi_test`: 15 cases. The SPI contract suite of `spi` over the register model,
   then the divider, setup, hold and idle times, both kinds of block, a transfer longer
-  than the queues, late polls, frames that come late or never or too many, the queue.
+  than the queues, late polls, frames that come late or never or too many, the queue, and
+  when `poll()` is due after a cancel.
 - `rv_spi_nor_sifive_u_qemu` (`platforms/riscv32-virt`) runs it on QEMU's model with a
   flash part; `rv_spi_nor_sim` is that image's twin.
 - The model is written from the SiFive FU540-C000 Manual v1p4, chapter 16. The manual does

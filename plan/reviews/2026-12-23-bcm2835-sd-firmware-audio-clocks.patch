@@ -1,0 +1,344 @@
+diff --git a/hal/bcm2835/include/vtr/bcm2835/testing/sdhost_model.hpp b/hal/bcm2835/include/vtr/bcm2835/testing/sdhost_model.hpp
+index 214b299f0..b988b4b9a 100644
+--- a/hal/bcm2835/include/vtr/bcm2835/testing/sdhost_model.hpp
++++ b/hal/bcm2835/include/vtr/bcm2835/testing/sdhost_model.hpp
+@@ -63,6 +63,7 @@ public:
+   bool busy_never_ends = false;     // no BUSY_IRPT
+   bool settle_never_ends = false;   // the state machine stays in its CRC state
+   bool never_ready = false;         // ... stays out of data mode, whatever it is told
++  bool silent_without_card = false; // no error without a card: response 0, data lines low
+   int stop_after_words = -1;        // the card's side stops there, saying nothing
+   int extra_words = 0;              // the next read brings these after its last
+   // --- counters ---------------------------------------------------------------------------
+@@ -246,7 +247,7 @@ private:
+     }
+     const auto answer = card_->command({index, reg(arg), want});
+     if (want != sd::response_type::none) {
+-      if (!answer.answered) {
++      if (!answer.answered && !silent_without_card) {
+         refuse(sts_cmd_time_out);
+         return;
+       }
+@@ -273,7 +274,8 @@ private:
+     bool crc = false;
+     std::array<std::byte, 512> bytes{};
+     at_ = 0;
+-    if (!card_->read_block(bytes, crc)) {
++    // Lines held low are a start bit, 512 bytes of 0 and their CRC16, which is 0.
++    if (!card_->read_block(bytes, crc) && !silent_without_card) {
+       fsm_ = sdhost_regs::fsm_read_wait;
+       status_ |= sdhost_regs::sts_rew_time_out;
+       return;
+diff --git a/hal/bcm2835/tests/bcm2835_pcm_test.cpp b/hal/bcm2835/tests/bcm2835_pcm_test.cpp
+index ae080d1ce..9cd794ce9 100644
+--- a/hal/bcm2835/tests/bcm2835_pcm_test.cpp
++++ b/hal/bcm2835/tests/bcm2835_pcm_test.cpp
+@@ -17,6 +17,7 @@
+ #include <vtr/coro/when_all.hpp>
+ #include <vtr/i2s/testing/contract.hpp>
+ #include <vtr/pools/buffer_pool.hpp>
++#include <vtr/testing/panics.hpp>
+ #include <vtr/testing/testing.hpp>
+ 
+ using namespace vtr;
+@@ -572,6 +573,33 @@ TEST_CASE("bcm2835 pcm: stop ends both streams at once with what moved") {
+   CHECK_EQ(f.regs.violations, 0u);
+ }
+ 
++namespace {
++// Closes a port three quarters through a read of `frames` frames of a byte each, and opens
++// another format before poll() completes the read. Whether it then holds what arrived.
++bool closed_read_holds(std::uint32_t frames) {
++  ear_fixture f;
++  i2s::completion r;
++  done_hook hr;
++  {
++    auto p = f.pcm.open(stream(8, 0, 1, i2s::format::dsp_a));
++    if (!p)
++      return false;
++    start_detached(read_into(*p, f.buffer(), frames, r), &hr);
++    if (!f.run_until([&] { return f.far.sent >= frames * 3 / 4; }) || hr.done)
++      return false;
++  }
++  auto next = f.pcm.open(stream(32));
++  if (!next || !f.run_until([&] { return hr.done; }))
++    return false;
++  return err(r) == error::stopped && r.transferred > 0 && r.transferred <= frames;
++}
++} // namespace
++
++TEST_CASE("bcm2835 pcm: a read a closed port ended counts its bytes in its own format") {
++  CHECK(closed_read_holds(400));
++  CHECK(testing::holds_in_child([] { return closed_read_holds(2000); })); // of 4096 bytes
++}
++
+ TEST_CASE("bcm2835 pcm: with no bit clock both directions time out, then start afresh") {
+   ear_fixture f;
+   auto c = stream(16);
+diff --git a/hal/bcm2835/tests/bcm2835_pwm_test.cpp b/hal/bcm2835/tests/bcm2835_pwm_test.cpp
+index 237a2f0a8..cd0223e4f 100644
+--- a/hal/bcm2835/tests/bcm2835_pwm_test.cpp
++++ b/hal/bcm2835/tests/bcm2835_pwm_test.cpp
+@@ -355,6 +355,64 @@ TEST_CASE("bcm2835 pwm: after a CTL write given up on the other channel's wavefo
+   CHECK(f.regs.on(0) && f.regs.on(1));
+ }
+ 
++namespace {
++constexpr waveform s1{1'000'000'000, 250'000'000, polarity::normal, true};
++constexpr waveform s1_long{1'000'000'000, 750'000'000, polarity::normal, true};
++task<void> apply_until(block_t::channel& ch, waveform w, io::cancel_token t,
++                       pwm::result<waveform>& out) {
++  out = co_await ch.apply(w, t);
++}
++// Drives the block until `span` has passed.
++void pass(fixture& f, time::duration span) {
++  const time::instant until = f.now() + span;
++  while (f.now() < until) {
++    if (f.block.poll())
++      continue;
++    time::instant due = f.block.next_due();
++    due = due < until ? due : until;
++    f.regs.advance_to(due > f.now() ? due : f.now() + time::nanoseconds(1));
++  }
++}
++} // namespace
++
++TEST_CASE("bcm2835 pwm: a cancel of an apply that waits behind another is due at once") {
++  fixture f;
++  auto ch = f.block.attach(0);
++  REQUIRE(ch.has_value());
++  pwm::result<waveform> first = none, a = none, b = none;
++  REQUIRE(f.run(apply(*ch, s1, first)));
++  bcm2835::model::done_hook ha, hb;
++  io::cancel_source stop;
++  start_detached(apply(*ch, s1_long, a), &ha);
++  pass(f, time::milliseconds(1)); // written, and waiting for the period's end
++  start_detached(apply_until(*ch, us100, stop.token(), b), &hb);
++  pass(f, time::milliseconds(1));
++  stop.request_cancel(); // nothing of it has reached a register
++  CHECK(f.block.next_due() <= f.now());
++  pass(f, time::milliseconds(10));
++  CHECK(hb.done);
++}
++
++TEST_CASE("bcm2835 pwm: a cancel before the boundary keeps the waveform in effect") {
++  fixture f;
++  auto ch = f.block.attach(0);
++  REQUIRE(ch.has_value());
++  pwm::result<waveform> first = none, a = none;
++  REQUIRE(f.run(apply(*ch, s1, first)));
++  bcm2835::model::done_hook ha;
++  io::cancel_source stop;
++  start_detached(apply_until(*ch, s1_long, stop.token(), a), &ha);
++  pass(f, time::milliseconds(10)); // written; 990 ms of the running period are left
++  REQUIRE(!ha.done);
++  stop.request_cancel();
++  pass(f, time::milliseconds(2500));
++  REQUIRE(ha.done);
++  REQUIRE(!a.has_value());
++  CHECK(a.error() == error::canceled);
++  CHECK(ch->current() == *first);
++  CHECK(runs(f, 0, s1));
++}
++
+ TEST_CASE("bcm2835 pwm: a block that takes no write is tried at intervals, not in a spin") {
+   fixture f;
+   auto ch = f.block.attach(0);
+diff --git a/hal/bcm2835/tests/bcm2835_sdhost_test.cpp b/hal/bcm2835/tests/bcm2835_sdhost_test.cpp
+index 4ca08e301..562fa48e5 100644
+--- a/hal/bcm2835/tests/bcm2835_sdhost_test.cpp
++++ b/hal/bcm2835/tests/bcm2835_sdhost_test.cpp
+@@ -649,6 +649,54 @@ TEST_CASE("sdhost: a read canceled in any phase leaves the block and the card us
+   }
+ }
+ 
++TEST_CASE("sdhost: a write canceled in any phase leaves the block and the card usable") {
++  struct hook_type : detached_hook {
++    bool done = false;
++  };
++  for (const std::uint32_t blocks : {1u, 8u})
++    for (int passes = 1; passes < 2000; ++passes) {
++      fixture f;
++      REQUIRE(f.up);
++      f.dev.command_steps = 3;
++      lease mem = f.buffer();
++      std::memset(mem.append(blocks * 512).data(), 0x5a, blocks * 512);
++      io::cancel_source stop;
++      io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
++      hook_type hook;
++      hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_type*>(h)->done = true; };
++      start_detached(f.settle(f.card.write_blocks(0, std::move(mem), stop.token()), out), &hook);
++      const time::instant end = f.world.now() + time::seconds(5);
++      for (int i = 0; i < passes && !hook.done; ++i)
++        (void)f.pass(end);
++      const bool late = hook.done;
++      stop.request_cancel();
++      while (!hook.done)
++        REQUIRE(f.pass(end));
++      CHECK_EQ(out.buffer.size(), blocks * 512u); // the caller's data comes back
++      f.still_works();
++      CHECK_EQ(f.host.stats().resets, 0u);
++      if (late) { // canceled after its end: later passes only repeat this one
++        CHECK(out.status.has_value());
++        break;
++      }
++      CHECK(!out.status.has_value() || f.slot.block(blocks - 1)[511] == std::byte{0x5a});
++    }
++}
++
++// The Raspberry Pi kernel's driver: "The SDHOST block doesn't report any errors for a
++// disconnected interface", and a command to one gives a response of 0.
++TEST_CASE("sdhost: a card taken out whose block reports no error is no successful read") {
++  for (const std::uint32_t blocks : {1u, 4u}) {
++    fixture f;
++    REQUIRE(f.up);
++    f.fill(1, blocks);
++    f.slot.removed = true;
++    f.dev.silent_without_card = true;
++    CHECK(!f.read(1, blocks).status.has_value());
++    CHECK(!f.write(1, blocks, 0x5a).status.has_value());
++  }
++}
++
+ TEST_CASE("sdhost: a request that does not fit its buffer or the block is refused unsent") {
+   fixture f;
+   REQUIRE(f.up);
+diff --git a/hal/bcm2835/tests/bcm2835_test.cpp b/hal/bcm2835/tests/bcm2835_test.cpp
+index 920d57abe..bdc6b6232 100644
+--- a/hal/bcm2835/tests/bcm2835_test.cpp
++++ b/hal/bcm2835/tests/bcm2835_test.cpp
+@@ -499,6 +499,30 @@ TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted")
+   CHECK_EQ(hw.s.faults(), 0u);
+ }
+ 
++TEST_CASE("bcm2835 pm: a second is 65536 ticks of the watchdog, as Linux counts it") {
++  m::pm_model hw;
++  pm<m::bus> p(hw.s.bus());
++  p.watchdog_start(1000);
++  CHECK_EQ(hw.wdog, 65536u);
++  CHECK_EQ(p.watchdog_left_ms(), 1000u);
++}
++
++TEST_CASE("bcm2835 pm: a stopped watchdog has nothing left") {
++  m::pm_model hw;
++  pm<m::bus> p(hw.s.bus());
++  p.watchdog_start(1000);
++  p.watchdog_stop();
++  CHECK_EQ(p.watchdog_left_ms(), 0u);
++}
++
++TEST_CASE("bcm2835 aux uart: a refused rate leaves a UART the firmware enabled disabled") {
++  m::aux_model hw;
++  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
++  REQUIRE(u.init(250'000'000, 115'200));
++  CHECK(!u.init(250'000'000, 0));
++  CHECK(!hw.enabled());
++}
++
+ TEST_CASE("bcm2835 pm: stop, clamping, reset and power-off") {
+   m::pm_model hw;
+   pm<m::bus> p(hw.s.bus());
+diff --git a/hal/bcm2835/tests/firmware_test.cpp b/hal/bcm2835/tests/firmware_test.cpp
+index 5429c7d94..8363bf1e9 100644
+--- a/hal/bcm2835/tests/firmware_test.cpp
++++ b/hal/bcm2835/tests/firmware_test.cpp
+@@ -5,6 +5,7 @@
+ #include "firmware_model.hpp"
+ #include "models.hpp"
+ 
++#include <cstring>
+ #include <vtr/bcm2835/firmware.hpp>
+ #include <vtr/bcm2835/framebuffer.hpp>
+ #include <vtr/bcm2835/revision.hpp>
+@@ -308,6 +309,74 @@ TEST_CASE("bcm2835 framebuffer: what the firmware did not do as asked is refused
+   }
+ }
+ 
++TEST_CASE("bcm2835 framebuffer: one allocated by an answer that lacks another tag is released") {
++  rig r;
++  auto fw = r.fw();
++  r.hw.firmware = [&r](std::uint32_t* w, std::uint32_t n) {
++    r.vc(w, n);
++    for (std::uint32_t at = 2; at + 3 <= n && w[at] != 0; at += 3 + w[at + 1] / 4)
++      if (w[at] == tag::fb_pitch)
++        w[at + 2] = 0; // unanswered
++  };
++  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
++  REQUIRE(!i.has_value());
++  CHECK(i.error() == (fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)}));
++  CHECK_EQ(r.vc.fb_allocations, 1u);
++  CHECK(!r.vc.fb_allocated);
++}
++
++namespace {
++// RAM as the VideoCore sees it and as the ARM does through 64-byte lines, written back and
++// dropped as aarch64::noncoherent_memory does it: both calls clean, invalidate then drops.
++struct cached_memory {
++  static constexpr std::size_t line = 64, bytes = 4096;
++  alignas(64) static inline std::array<std::uint8_t, bytes> arm{}, filled{}, ram{};
++  struct phys {
++    std::uint64_t value;
++  };
++  static phys phys_of(const void* p) noexcept {
++    return {0x1000 + static_cast<std::uint64_t>(static_cast<const std::uint8_t*>(p) - arm.data())};
++  }
++  template <class F>
++  static void lines(std::span<const std::byte> s, F each) noexcept {
++    const auto first = static_cast<std::size_t>(phys_of(s.data()).value - 0x1000);
++    for (std::size_t at = first / line * line; at < first + s.size(); at += line)
++      each(at);
++  }
++  static void clean_line(std::size_t at) noexcept {
++    if (std::memcmp(&arm[at], &filled[at], line) != 0)
++      std::memcpy(&ram[at], &arm[at], line);
++    std::memcpy(&filled[at], &arm[at], line);
++  }
++  static void clean(std::span<const std::byte> s) noexcept { lines(s, &clean_line); }
++  static void invalidate(std::span<const std::byte> s) noexcept {
++    lines(s, [](std::size_t at) {
++      clean_line(at);
++      std::memcpy(&arm[at], &ram[at], line);
++      std::memcpy(&filled[at], &ram[at], line);
++    });
++  }
++};
++} // namespace
++
++TEST_CASE("bcm2835 firmware: an answer survives a write beside the buffer it asks for") {
++  m::mailbox_model hw;
++  m::firmware_model vc;
++  hw.ram = cached_memory::ram.data();
++  hw.ram_bus = 0xc0001000;
++  hw.ram_size = cached_memory::bytes;
++  hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
++    vc(w, n);
++    cached_memory::arm[0] = 1; // an interrupt handler's variable, 16 bytes before the buffer
++  };
++  const std::span<std::uint32_t> words(reinterpret_cast<std::uint32_t*>(&cached_memory::arm[16]),
++                                       16); // 16 words, 16-byte aligned: what the header asks
++  firmware<m::bus, cached_memory> fw{hw.s.bus(), words, 0xc0000000};
++  const auto rev = fw.board_revision();
++  CHECK(rev.has_value());
++  CHECK_EQ(rev.value_or(0), vc.revision);
++}
++
+ TEST_CASE("bcm2835 framebuffer: requests refused before anything is sent") {
+   rig r;
+   auto fw = r.fw();
+diff --git a/hal/bcm2835/tests/soc_test.cpp b/hal/bcm2835/tests/soc_test.cpp
+index b72930427..72cf9f422 100644
+--- a/hal/bcm2835/tests/soc_test.cpp
++++ b/hal/bcm2835/tests/soc_test.cpp
+@@ -239,6 +239,12 @@ TEST_CASE("bcm2835 thermal: the conversion at its ends and with the tree's coeff
+   CHECK_EQ(small.convert(1023), INT32_MIN);
+ }
+ 
++TEST_CASE("bcm2835 thermal: the BCM2837's coefficients read QEMU's constant 25 C as 25 C") {
++  bcm2835::model::thermal_model m;
++  thermal_t t{m.s.bus()};
++  CHECK_EQ(t.convert(719), 25'178); // bcm2837.dtsi: coefficients = <(-538) 412000>
++}
++
+ // --- board revision -----------------------------------------------------------------------
+ 
+ TEST_CASE("bcm2835 revision: new-style codes decode every field") {

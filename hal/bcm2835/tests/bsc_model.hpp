@@ -34,6 +34,8 @@
 
 namespace vtr::bcm2835::model {
 
+inline constexpr std::uint32_t bsc_cdiv_of_zero = 32768; // the divisor when CDIV is 0
+
 // The models' virtual time.
 struct vclock {
   time::instant t{};
@@ -92,7 +94,7 @@ struct bsc_model {
       clock.t = t;
   }
   [[nodiscard]] std::uint32_t hz() const noexcept {
-    return core_hz / (div == 0 ? bsc_max_cdiv : div);
+    return core_hz / (div == 0 ? bsc_cdiv_of_zero : div);
   }
 
   std::uint32_t core_hz;
@@ -217,7 +219,7 @@ private:
       m.del = v;
       m.last_del = v;
       {
-        const std::uint32_t cdiv = m.div == 0 ? bsc_max_cdiv : m.div;
+        const std::uint32_t cdiv = m.div == 0 ? bsc_cdiv_of_zero : m.div;
         if ((v >> 16) > cdiv / 2 || (v & 0xffffu) > cdiv / 2)
           ++m.violations;
       }

@@ -82,7 +82,8 @@ boundary; binary fixed point rounding and round trips; decimal splits (nanosecon
 counter extension through 100,000 random steps; the 240 MHz counter map against exact
 rational arithmetic (within 2^-64 s) and its inverse; continuity across a period change
 and scheduling by inverse; rate map composition and inversion; slew monotonicity, rate
-and exact completion.
+and exact completion; the rounded shift by a power of two against the rounded division on
+60,000 values, ties and the ends of the type. Mutations: `tests/mutations.json`.
 
 ## Performance
 `benchmarks/timebase_bench.cpp` (`timebase_bench`). 2026-12-09, Intel Core i7-4810MQ
@@ -95,3 +96,13 @@ not pinned, under the machine lock at a load average of 1.0 to 1.2:
 | counter_map inverse (TAI to count) | 249.5 |
 | split into ns and 2^-16 ns (a PTP-style timestamp) | 147.9 |
 | TAI to UTC to 32.32 binary fixed (an NTP-style timestamp) | 154.8 |
+
+Divisions by a power of two are shifts since those times, which have no newer run. In
+instructions per operation (`tools/perf/insn.py`, linux-clang, 2,000 iterations):
+
+| Operation | By division | By shift |
+|---|---|---|
+| counter_map apply | 520.6 | 98.6 |
+| counter_map inverse | 1,433.1 | 653.1 |
+| split into ns and 2^-16 ns | 817.6 | 458.6 |
+| TAI to UTC to 32.32 binary fixed | 939.6 | 701.6 |

@@ -586,6 +586,78 @@ TEST_CASE("dwc2: a receive that completes as it is canceled delivers its data") 
   CHECK(f.fn.to_host.empty());
 }
 
+// A bulk OUT of `bytes` driven by hand.
+struct out_transfer : usb::transfer {
+  out_transfer(manual_fixture& f, usb::pipe& out, std::uint32_t bytes) {
+    p = &out;
+    buffer = f.pool.try_acquire();
+    std::memset(buffer.append(bytes).data(), 1, bytes);
+    token = stop.token();
+    on_complete = [](usb::transfer& t) noexcept { static_cast<out_transfer&>(t).done = true; };
+  }
+  io::cancel_source stop;
+  bool done = false;
+};
+
+TEST_CASE("dwc2: a failed OUT says whether the device took none of it") {
+  enum class fault : std::uint8_t { nak, stall, bus_error, no_mapping };
+  struct outcome {
+    bool some; // a packet taken before the fault
+    fault what;
+    bool untouched;
+  };
+  for (const outcome& x :
+       {outcome{false, fault::nak, true}, outcome{true, fault::nak, false},
+        outcome{false, fault::stall, true}, outcome{true, fault::stall, false},
+        outcome{false, fault::bus_error, false}, outcome{false, fault::no_mapping, true}}) {
+    manual_fixture f;
+    usb::pipe out{1, 2, usb::direction::out, usb::transfer_type::bulk, 64, 0, usb::speed::full};
+    out_transfer t(f, out, 200);
+    f.dma.capacity = x.what == fault::no_mapping ? 0 : -1;
+    f.drv.submit(t);
+    f.drv.poll(); // the channel starts
+    if (x.some)
+      REQUIRE(f.dev.step());
+    f.fn.nak_bulk_out = x.what == fault::nak;
+    f.fn.halted_out = x.what == fault::stall;
+    f.dev.xacterr_next = x.what == fault::bus_error ? 1 : 0;
+    f.dev.step();
+    t.stop.request_cancel();
+    for (int i = 0; i < 16 && !t.done; ++i)
+      f.drv.poll();
+    REQUIRE(t.done);
+    REQUIRE(!t.status);
+    CHECK_EQ(t.untouched, x.untouched);
+    CHECK_EQ(out.toggle, x.some);
+    f.dma.capacity = -1;
+  }
+}
+
+TEST_CASE("dwc2: nothing starts on a pipe whose transfer failed before its completion ran") {
+  manual_fixture f;
+  usb::pipe out{1, 2, usb::direction::out, usb::transfer_type::bulk, 64, 0, usb::speed::full};
+  struct first_send : out_transfer {
+    using out_transfer::out_transfer;
+    io::cancel_source* behind = nullptr;
+  } a(f, out, 100);
+  out_transfer b(f, out, 100);
+  a.behind = &b.stop;
+  a.on_complete = [](usb::transfer& t) noexcept {
+    static_cast<first_send&>(t).behind->request_cancel();
+  };
+  f.fn.nak_bulk_out = true;
+  f.drv.submit(a);
+  f.drv.submit(b);
+  f.drv.poll();
+  const auto stages = f.drv.stats().stages;
+  a.stop.request_cancel();
+  for (int i = 0; i < 16 && !b.done; ++i)
+    f.drv.poll();
+  REQUIRE(b.done);
+  CHECK_EQ(f.drv.stats().stages, stages);
+  CHECK(b.untouched);
+}
+
 TEST_CASE("dwc2: a halt on an idle channel is counted and ignored") {
   fixture f;
   REQUIRE(f.ok);

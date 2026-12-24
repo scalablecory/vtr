@@ -10,7 +10,10 @@
 // Optional:
 //   mux(), pads(): a pin_mux and a pad_control of the bank; pin_count(): its pins;
 //   unsupported_pad(): a pad_config the bank refuses (pad cases need them, otherwise they
-//   pass without checking).
+//   pass without checking);
+//   level_interrupt(): whether the input's level interrupt is enabled in the hardware now
+//   (checked where the input is a level_input; the level cases pass without checking where
+//   it is not one).
 // The output starts low and the input's line starts low and is not armed.
 #pragma once
 
@@ -20,6 +23,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/gpio/edge.hpp>
 #include <vtr/gpio/gpio.hpp>
+#include <vtr/gpio/level.hpp>
 #include <vtr/io/testing/report.hpp>
 
 namespace vtr::gpio::testing {
@@ -226,6 +230,97 @@ vtr::task<void> disarm_while_waiting(F& f, report& r) {
   VTR_CONTRACT(r, !ev && ev.error() == error::disarmed);
 }
 
+// --- level waits, on a pin whose edges are not armed (level.hpp's level_input) ----------------
+
+// The input's level interrupt is `on`, where the fixture can say.
+template <class F>
+bool level_interrupt_is(F& fixture, bool on) {
+  if constexpr (requires { fixture.level_interrupt(); })
+    return fixture.level_interrupt() == on;
+  else
+    return true;
+}
+template <class F>
+vtr::task<void> level_into(F& fixture, bool level, result<void>& out, io::cancel_token token = {}) {
+  out = co_await fixture.input().wait_level(level, token);
+}
+// Run while another task waits: its interrupt is on, then the line moves to `level`.
+template <class F>
+vtr::task<void> level_later(F& fixture, report& rep, bool level) {
+  VTR_CONTRACT(rep, level_interrupt_is(fixture, true));
+  fixture.drive_input(level);
+  co_return;
+}
+
+// Each level completes the wait for it, with the interrupt on only while the task waits.
+template <class F>
+vtr::task<void> level_reached(F& fixture, report& rep) {
+  if constexpr (level_input<typename F::input_type>) {
+    for (const bool level : {true, false}) {
+      fixture.drive_input(!level);
+      VTR_CONTRACT(rep, level_interrupt_is(fixture, false));
+      result<void> got{std::unexpected(error::fault)};
+      co_await vtr::when_all(level_into(fixture, level, got), level_later(fixture, rep, level));
+      VTR_CONTRACT(rep, got.has_value());
+      VTR_CONTRACT(rep, fixture.input().read() == level);
+      VTR_CONTRACT(rep, level_interrupt_is(fixture, false));
+    }
+  }
+}
+
+// A pin already at the level completes the wait, and does so again: a level is a state, not
+// an event used up.
+template <class F>
+vtr::task<void> level_already(F& fixture, report& rep) {
+  if constexpr (level_input<typename F::input_type>) {
+    auto& in = fixture.input();
+    fixture.drive_input(true);
+    for (int i = 0; i < 2; ++i) {
+      const result<void> got = co_await in.wait_level(true);
+      VTR_CONTRACT(rep, got.has_value());
+    }
+    fixture.drive_input(false);
+    const result<void> low = co_await in.wait_level(false);
+    VTR_CONTRACT(rep, low.has_value());
+    VTR_CONTRACT(rep, level_interrupt_is(fixture, false));
+  }
+}
+
+template <class F>
+vtr::task<void> second_then_level(F& fixture, result<void>& second) {
+  co_await level_into(fixture, true, second);
+  fixture.drive_input(true);
+}
+// A second task waiting on the pin's level is refused with busy; the first gets its level.
+template <class F>
+vtr::task<void> level_one_waiter(F& fixture, report& rep) {
+  if constexpr (level_input<typename F::input_type>) {
+    result<void> first{std::unexpected(error::fault)}, second{};
+    co_await vtr::when_all(level_into(fixture, true, first), second_then_level(fixture, second));
+    VTR_CONTRACT(rep, !second && second.error() == error::busy);
+    VTR_CONTRACT(rep, first.has_value());
+    fixture.drive_input(false);
+  }
+}
+
+// A cancel completes a suspended wait and turns its interrupt off; a token canceled before
+// refuses the wait though the pin is at the level; the pin can be waited on after.
+template <class F>
+vtr::task<void> level_cancel(F& fixture, report& rep) {
+  if constexpr (level_input<typename F::input_type>) {
+    io::cancel_source src;
+    result<void> got{};
+    co_await vtr::when_all(level_into(fixture, true, got, src.token()), cancel_now(src));
+    VTR_CONTRACT(rep, !got && got.error() == error::canceled);
+    VTR_CONTRACT(rep, level_interrupt_is(fixture, false));
+    got = co_await fixture.input().wait_level(false, src.token());
+    VTR_CONTRACT(rep, !got && got.error() == error::canceled);
+    co_await vtr::when_all(level_into(fixture, true, got), level_later(fixture, rep, true));
+    VTR_CONTRACT(rep, got.has_value());
+    fixture.drive_input(false);
+  }
+}
+
 // The mux and pads take a valid request, refuse a pin past the bank with
 // invalid_argument, and refuse an option the bank lacks with unsupported.
 template <class F>
@@ -258,7 +353,8 @@ inline constexpr const char* case_names[] = {
     "rising_only",          "falling_only",  "latched_before_wait",
     "arm_discards_earlier", "not_armed",     "one_waiter",
     "cancel_waiting",       "cancel_before", "disarm_while_waiting",
-    "mux_and_pads"};
+    "level_reached",        "level_already", "level_one_waiter",
+    "level_cancel",         "mux_and_pads"};
 
 template <class F>
 report run_case(F& f, std::string_view name) {
@@ -280,6 +376,10 @@ report run_case(F& f, std::string_view name) {
       {"cancel_waiting", &cancel_waiting<F>},
       {"cancel_before", &cancel_before<F>},
       {"disarm_while_waiting", &disarm_while_waiting<F>},
+      {"level_reached", &level_reached<F>},
+      {"level_already", &level_already<F>},
+      {"level_one_waiter", &level_one_waiter<F>},
+      {"level_cancel", &level_cancel<F>},
       {"mux_and_pads", &mux_and_pads<F>},
   };
   static_assert(std::size(all) == std::size(case_names));

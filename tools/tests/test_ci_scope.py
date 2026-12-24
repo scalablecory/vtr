@@ -152,6 +152,7 @@ class ScopeTests(unittest.TestCase):
         tests = [{'name': 'https_tlsfuzzer_1_m5'}, {'name': 'https_interop'}]
         with patch.object(run.subprocess, 'run', return_value=subprocess.CompletedProcess(
                 [], 0, json.dumps({'tests': tests}), '')), \
+                patch.object(run.stale, 'stale_tests', return_value={}), \
                 patch.object(run, 'ctest_streamed', return_value=(0, '')) as execute:
             self.assertEqual(run.run_ctest('linux-gcc'), 0)
         self.assertIn(scope.selection([])[-1], execute.call_args.args[0])

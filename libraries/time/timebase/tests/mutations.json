@@ -1,0 +1,47 @@
+[
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/instant.hpp",
+  "from": "(n.magnitude() + (wide::UInt<B>(1u) << (Bits - 1))) >> Bits;",
+  "to": "(n.magnitude() + (wide::UInt<B>(1u) << (Bits - 1)) - wide::UInt<B>(1u)) >> Bits;",
+  "test": "timebase_test",
+  "filter": "a rounded shift is the rounded division",
+  "why": "a tie rounds away from zero"
+ },
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/instant.hpp",
+  "from": "const wide::UInt<B> q = (n.magnitude() +",
+  "to": "const wide::UInt<B> q = (n.u +",
+  "test": "timebase_test",
+  "filter": "a rounded shift is the rounded division",
+  "why": "a negative value is rounded by its magnitude"
+ },
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/instant.hpp",
+  "from": "return ((W(v) * W(1'000'000'000)) >> 64).low64();",
+  "to": "return detail::shift_nearest<64>(W(v) * W(1'000'000'000)).low64();",
+  "test": "timebase_test",
+  "filter": "whole nanoseconds round down",
+  "why": "ns_floor rounds down, not to nearest"
+ },
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/clock_map.hpp",
+  "from": "const W whole = q >> 64;",
+  "to": "const W whole = (q >> 64) + W(2);",
+  "test": "timebase_test",
+  "why": "inverse takes the whole counts of the exact quotient"
+ },
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/clock_map.hpp",
+  "from": "const W ramp = (W((t - start_).v) * W(rate_)) >> 96;",
+  "to": "const W ramp = (W((t - start_).v) * W(rate_)) >> 97;",
+  "test": "timebase_test",
+  "why": "a slew's correction grows at its rate"
+ },
+ {
+  "file": "libraries/time/timebase/include/vtr/timebase/clock_map.hpp",
+  "from": "const W extra = detail::shift_nearest<96>(W(d) * W(y_));",
+  "to": "const W extra = detail::shift_nearest<95>(W(d) * W(y_));",
+  "test": "timebase_test",
+  "why": "a rate map adds the fraction in units of 2^-96"
+ }
+]

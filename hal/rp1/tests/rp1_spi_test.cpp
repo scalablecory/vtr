@@ -70,10 +70,11 @@ inline rp1::peripheral<window> claim(chip& c, rp1::block_id id) {
 template <class B>
 struct rig {
   static constexpr bool gpio = !std::is_same_v<B, native_t>;
-  explicit rig(bool irqs = false, rp1::block_id id = rp1::block_id::spi0)
+  explicit rig(bool irqs = false, rp1::block_id id = rp1::block_id::spi0,
+               std::uint32_t selects = gpio ? 0 : 4)
       : started(fx.bring_up(ch).has_value()), gm(fx.rp1),
         bank(blocks_of(ch), rp1::bank_voltage::v3_3), dev(bus_model, fx.rp1, id), interrupts(irqs),
-        blk(make(ch, id, bus_model, bank, irqs)) {
+        blk(make(ch, id, bus_model, bank, {.native_selects = selects, .interrupts = irqs})) {
     bus_model.hook_ctx = this;
     bus_model.on_irq = [](void* ctx, bool level) {
       static_cast<rig*>(ctx)->fx.rp1.set_source(spi0_vector, level);
@@ -91,8 +92,8 @@ struct rig {
       routed = blk.route(msi_lines{}, msi_line).has_value();
     block_started = blk.start().has_value();
   }
-  static B make(chip& c, rp1::block_id id, ssi_model& bus_model, bank_t& bank, bool irqs) {
-    designware::ssi_config cfg{.native_selects = gpio ? 0u : 4u, .interrupts = irqs};
+  static B make(chip& c, rp1::block_id id, ssi_model& bus_model, bank_t& bank,
+                const designware::ssi_config& cfg) {
     if constexpr (gpio) {
       auto s = selects_t::take(bank, cs_pins);
       if (!s)
@@ -211,12 +212,20 @@ TEST_CASE("rp1 spi: the rate comes from clk_sys and the FIFO depth is probed") {
            spi::error::invalid_argument); // SPI0 has four
 }
 
-TEST_CASE("rp1 spi: native selects are capped at the instance's SS_n lines") {
-  rig<native_t> r(false, rp1::block_id::spi2); // four asked for, SPI2 has two
-  REQUIRE(r.ready());
-  CHECK(r.blk.attach({.chip_select = 1, .max_hz = 1'000'000}).has_value());
-  CHECK_EQ(r.blk.attach({.chip_select = 2, .max_hz = 1'000'000}).error_or(no_spi_error),
-           spi::error::invalid_argument);
+TEST_CASE("rp1 spi: more native selects than the instance has SS_n lines are refused") {
+  {
+    rig<native_t> r(false, rp1::block_id::spi2, 2); // SPI2 has two
+    REQUIRE(r.ready());
+    CHECK(r.blk.attach({.chip_select = 1, .max_hz = 1'000'000}).has_value());
+    CHECK_EQ(r.blk.attach({.chip_select = 2, .max_hz = 1'000'000}).error_or(no_spi_error),
+             spi::error::invalid_argument);
+    CHECK(r.clean());
+  }
+  rig<native_t> r(false, rp1::block_id::spi2, 3);
+  CHECK(!r.block_started);
+  CHECK_EQ(r.blk.start().error_or(no_spi_error), spi::error::invalid_argument);
+  CHECK_EQ(r.blk.attach({.chip_select = 0, .max_hz = 1'000'000}).error_or(no_spi_error),
+           spi::error::fault);
   CHECK(r.clean());
 }
 

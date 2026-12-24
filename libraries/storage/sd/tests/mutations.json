@@ -18,7 +18,7 @@
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
   "from": "if (!write && r)\n    co_return r;",
-  "to": "if (r)\n    co_return r;",
+  "to": "if ((!write || true) && r)\n    co_return r;",
   "test": "sd_test",
   "filter": "programming state",
   "why": "a write waits for the card to leave the programming state"
@@ -152,5 +152,13 @@
  {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "  if (exchanged_)\n    return std::unexpected(io::error::not_found);", "to": "  if (exchanged_ && false)\n    return std::unexpected(io::error::not_found);", "test": "sd_test", "filter": "put in while idle", "why": "no command goes to the other card before init()"},
  {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "card_.ready() && !card_.busy_ && !stop.requested();", "to": "card_.ready_ && !card_.busy_ && !stop.requested();", "test": "sd_test", "filter": "put in while idle", "why": "the high-speed card does not look again after an exchange"},
  {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    busy_ = lost_ = exchanged_ = false;", "to": "    busy_ = lost_ = false;", "test": "sd_test", "filter": "put in while idle", "why": "init() opens the other card"},
- {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    cid_ = info_.cid;", "to": "    cid_[0] = info_.cid[0];", "test": "sd_test", "filter": "is identified again", "why": "the card init() found is the one compared with, whole"}
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    cid_ = info_.cid;", "to": "    cid_[0] = info_.cid[0];", "test": "sd_test", "filter": "is identified again", "why": "the card init() found is the one compared with, whole"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    if (state_of(r1) == card_state::tran)", "to": "    if (state_of(r1) == card_state::tran || true)", "test": "sd_test", "filter": "an empty slot that answers with zeros", "why": "zeros from an empty slot are read as a card's blocks"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "    ++stats_.status_errors;\n    lost_ = true;\n    return std::unexpected(io::error::io_failure);\n  }", "to": "    ++stats_.status_errors;\n    return std::unexpected(io::error::io_failure);\n  }", "test": "sd_test", "filter": "an empty slot that answers with zeros", "why": "a card that did not answer from tran is not looked for"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "    r = check_tran(q.response[0]);\n  buffer = std::move(q.buffer);", "to": "    r = check_r1(q.response[0]);\n  buffer = std::move(q.buffer);", "test": "sd_test", "filter": "an empty slot that answers with zeros", "why": "a read from an empty slot succeeds with zeros"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "    r = check_tran(q.response[0]);\n  data = std::move(q.buffer);", "to": "    r = check_r1(q.response[0]);\n  data = std::move(q.buffer);", "test": "sd_test", "expect": "survives", "why": "a write to an empty slot ends without a CRC status, or in the wait for tran, whatever its R1 was checked for: the check only gives the reason earlier"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "    if (auto r = check_tran(*s); !r)", "to": "    if (auto r = check_r1(*s); !r)", "test": "sd_test", "filter": "an empty slot that answers with zeros", "why": "a flush of an empty slot succeeds"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      r = card_.check_tran(q.response[0]);", "to": "      r = card_.check_r1(q.response[0]);", "test": "sd_test", "filter": "with no error reported, fails init", "why": "CMD6's answer is taken from an empty slot"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "status::errors & ~expected)", "to": "status::errors & ~(expected & 0))", "test": "sd_test", "filter": "OUT_OF_RANGE from CMD12", "why": "a read of the card's last blocks fails"},
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "lba + count == info_.blocks ? status::out_of_range : 0;", "to": "lba + count <= info_.blocks ? status::out_of_range : 0;", "test": "sd_test", "filter": "OUT_OF_RANGE from CMD12", "why": "OUT_OF_RANGE is ignored after any read"}
 ]

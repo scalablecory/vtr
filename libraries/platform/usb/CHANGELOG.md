@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `transfer_queue` freed the pipe of a failed transfer before its `on_complete`
+  ran, so the next one could start first. The pipe is now free only after it.
+- `transfer::untouched`: whether the device took none of a failed OUT. A controller sets
+  it; one that does not says false once the transfer ran. `testing/sim_host.hpp`: the fault
+  `holds_on`, a running transfer that a cancel does not end.
 - `mass_storage.hpp`, `scsi.hpp`: `msc::disk`, a USB stick as an `io::block_device` over
   the Bulk-Only Transport (decision 0232); `mass_storage_legacy.hpp` for FAT and exFAT.
   New fuzz target `usb_mass_storage_fuzz`, and a stick model in `testing/`. Hazards: a

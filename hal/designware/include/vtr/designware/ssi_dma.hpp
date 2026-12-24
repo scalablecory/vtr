@@ -31,6 +31,7 @@
 #include <vtr/core/address.hpp>
 #include <vtr/designware/axi_dmac.hpp>
 #include <vtr/designware/ssi.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/spi/spi.hpp>
 
 namespace vtr::designware {
@@ -78,14 +79,21 @@ public:
   [[nodiscard]] bool ready() const noexcept { return ready_; }
 
   // Maps `buffer` and starts both chains (RX first). refused: not ready, the domain refused
-  // the lease, or a channel cannot take the chain (too few items); broken: a channel is
-  // wedged.
+  // the lease, a channel cannot take the chain (too few items), or words come back into a
+  // lease that shares its first or last cache line under a domain that is not coherent
+  // (machine::owns_dma_lines); broken: a channel is wedged.
   ssi_dma_start begin(vtr::lease& buffer, const spi::message& msg, std::uint8_t bits,
                       std::uint32_t fill, std::uint32_t burst) noexcept {
     if (!ready_ || msg.count == 0 || msg.count > spi::max_segments)
       return ssi_dma_start::refused;
     if (tx_.wedged() || rx_.wedged())
       return ssi_dma_start::broken;
+    bool receives = false;
+    for (std::size_t i = 0; i < msg.count; ++i)
+      receives = receives || msg.segments[i].kind != spi::segment_kind::write;
+    using domain_type = typename Dmac::domain_type;
+    if (receives && !machine::owns_dma_lines<domain_type>(buffer, 0, buffer.size()))
+      return ssi_dma_start::refused;
     auto& domain = tx_.controller().domain();
     std::memcpy(cfg_.scratch.data(), &fill, 4);
     scratch_ = vtr::lease::borrow(cfg_.scratch.first(8));

@@ -12,170 +12,100 @@ owner unless it says so.
 
 ## Urgent
 
-- **Main does not build for Windows either** (a0f8be3cd): `crypto_aead_fuzz` and
-  `tls_bench` do not link, so `tools/ci.sh build-test windows-clang` fails. The repair is
-  `windows-pc-patches/windows-crypto.patch`; what was run with it is in the README there.
-- **Main (still so at 4ebc309fd) does not compile for 32-bit targets** (qemu-cortex-m,
-  qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
-  there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
-  was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
-  tested on both presets. From now on the PC builds the 32-bit probe for every patch.
-
-## Left from `pi`
-
-- `tools/check.py gate exfat`: on the PC two cases skip, as `exfatprogs` is not installed
-  there. They have never run over exFAT's runs.
-  - The Linux lead (2026-12-23): to run here, where `exfatprogs` is installed, after the
-    running batch.
-  - Since 27919548e the repair itself has changed, so please run them on that:
-    `exfat_test`, `exfat_check_test`, and
-    `tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json --since main`.
+- **Main can send an NTP server 15 requests in 64 s,** over the 8 of RFC 5905 13.2. The
+  fault is the PC's: it is in `speed` at 8e7a2554a, which main merged before the repair was
+  pushed. A burst's last answer could start another burst. `speed` at 0c1bb2ccb holds it to
+  8, by a test over nine kinds of server, with main and the RATE repair merged in.
 
 ## To merge
 
-- `pi` (27919548e, 2026-12-23), three batches: faults the plan named in the Pi's drivers,
-  the repairs of two reviews of `hal/bcm2835` by fresh sessions (BDG-01 to 08, BSF-01 to
-  11), and WR-T8. Main at 962e57916 is merged in. The gates pass but for the 32-bit probes,
-  which fail on QUIC alone, as above, and exFAT's two skipped cases ("Left from `pi`").
+Each has main at 7cf9a4810 merged in.
+
+- `speed` (0c1bb2ccb, 2026-12-23), also in `hyperv`.
+  - The repair above. A network up 8 to 14 s after polling starts still waits for the poll
+    at 78 s: only the hosts can win that ("Known gaps").
+  - WR-C7: `sqrt` is the target's instruction at run time (1,486 to 14.5 instructions), the
+    same bits as in constant evaluation. An NTP reply takes 7,908 instructions, from
+    24,052.
+  - The NTP server's slower answer was a second timestamp conversion: 4,121 to 2,714.
+    `timebase`'s divisions by powers of two are shifts.
+  - WR-C10 was built, measured and taken out: hello-web has a timer armed in all but 3 of
+    387,351 passes. The PC advises closing it; its item in 12h has the numbers.
+  - hello_web.efi is 1,682,944 bytes. The root README says so; for
+    `showcases/hello-web.md` run `tools/readme_image.py measure --build`.
+  - Not run: any QEMU boot of hello-web with it, and the outer tier.
+- `pi` (dd39a23ba, 2026-12-23), two batches since your merge.
   - **WR-T8: FAT's and exFAT's repairs could lose undamaged files.** Over the same 443 fuzz
     inputs FAT's old repair lost one in 29, the new one in none. When it cannot tell whose
     a cluster is, a repair now changes nothing.
   - **`fat::repair()`, breaking:** it needs `repair_bitmap_words()` words of bitmap, twice as
     many as before; it can fail with `corrupt` and `repair_report::undecided`; and a volume
-    it failed on refuses writes.
-  - Images that only check a volume no longer link the repair:
-    `kernel_xhci_storage_demo` is 16.9 kB smaller. `checker` is now `<V, Fix>`.
+    it failed on refuses writes. `checker` is now `<V, Fix>`, so an image that only checks
+    links no repair (`kernel_xhci_storage_demo` is 16.9 kB smaller).
+  - **Please run `tools/check.py gate exfat` again,** and
+    `tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json --since main`:
+    your pass was before the repair and the lookup changed, and two cases need
+    `exfatprogs`, which the PC does not have.
+  - WR-A9 and WR-A2: a lookup in 1000 names takes 89 to 122 us, from 335 to 444; the last
+    free cluster of 40,000 is found in 1.2 us, from 348.
+  - **`bcm2835`, breaking:** `parse_framebuffer` and `allocate_framebuffer` take an
+    `fb_window` (where the peripherals begin), and `mailbox_error::bad_answer` is gone.
   - A PWM driver that does not write the old waveform back calls `update_slot::commit()`
-    before its first register (an amendment to decision 0088, `auto-accepted`).
-  - DWC2 reads into a shared cache line go through its bounce buffer.
-  - **SD, every host:** a data command, CMD6 or a flush succeeds only if the card's answer
-    shows the state `tran`; any other marks the card lost (`io_failure`).
-  - **`bcm2835`, breaking:** `thermal` has no default coefficients (a Pi 3 read 5 °C low); a
-    `firmware` buffer over non-coherent memory is whole 64-byte lines, or refused;
-    `watchdog_ticks_per_s` replaces `watchdog_tick_us`; an unanswered firmware call now
-    blocks up to about 1 s, as Linux waits.
-  - Shared headers: `vtr/machine/dma_lines.hpp` is new (a device writes whole cache lines),
-    and a PWM driver's `next_due()` has to ask `pwm::update_slot::due()`.
-  - `usb::transfer` has a new field, `untouched`: the controller knows that the device took
-    nothing. A failed transfer now keeps its pipe until its `on_complete` has run.
-  - `lan95xx` stops its device when a send is cut inside a frame, for its supervisor to
-    start again.
-  - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
-  - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
-- `speed` (f1eaa7cbc, 2026-12-23), merged into `hyperv`. **hello-web could be without a clock
-  for about a minute after boot:** one lost request of NTP's first burst cost a whole poll.
-  Now up to four more requests make up for lost ones while no source has set the clock: 8 s
-  instead of 70 s in the simulator. No QEMU boot has run with it yet.
-  - **Do not merge 8e7a2554a by itself:** it could send a server 15 requests in 64 s, over
-    the 8 of RFC 5905 13.2. f1eaa7cbc holds it to 8, by test.
-  - A network up 8 to 14 s after polling starts still waits for the poll at 78 s: only the
-    hosts can repair that ("Known gaps").
-  - WR-C10 was built, measured and taken out: hello-web has a timer armed in all but 3 of
-    387,351 passes. The PC advises closing it; its item in 12h has the numbers.
-  - Another driver of `ntp::engine` must honour `reply_outcome::reschedule`, and `request`
-    may return nullopt within a burst.
-  - `ntp-rate-kiss.patch` comes with it, not urgent: it also touches hello-web's twin.
-  - hello_web has 1,440 bytes of .text less than at 4ebc309fd. The root README's number is
-    right; for `showcases/hello-web.md` run `tools/readme_image.py measure`.
-- `windows` (ff7087e44, 2026-12-23), merged into `hyperv`, so merging `hyperv` brings both.
-  WR-H6: the clock's scale is found once (a reading 24 to 21 ns), and Registered I/O streams
-  hand over their sends once a pass. 434 Windows tests are registered, and all pass but
-  `tls_bench_smoke`, whose program does not link without `windows-crypto.patch`.
-  - `x509`, `x509-crypto` and the network stack (`ethernet` to `netstack`, `simulation`) are
-    in the registry's Windows list. Only their tests changed for it, `tcp_test_options.cpp`
-    and `tcp_test_congestion.cpp` among them, where the running TCP work may conflict.
-  - `tools/testing` has a new source file, so every preset builds its test library again.
-- `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
-  leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at a0f8be3cd is
-  merged in.
-  - `hyperv::idle_source` now takes the clock too: `(offered, clock, synic)`. All 11 users
-    are converted, one of them in `platforms/web-host/hyperv/found/src/found.cpp`, one
-    line in a directory the PC otherwise leaves alone.
-  - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
-    lint, deps and release steps and the timer's tests.
-- `tools` (f865ac07d, 2026-12-23), batches 5 to 8: A0, A6, A7, A35, A37, F1, H1 and H14;
-  A38, B4, C17, C19, B26 and the text-only part of E2; main's E20; E60 to E62; J1 to J7.
-  Main at 962e57916 is merged in. After `hyperv` it conflicts in the patches README: keep
-  every entry. What it changes for others:
-  - **Request numbers:** the PC files from 60 up in every bucket of `plan/tools.md`, everyone
-    else below 60, so that the two no longer collide.
+    before its first register (an amendment to decision 0088, `auto-accepted`). DWC2 reads
+    into a shared cache line go through its bounce buffer.
+- `tools` (80bb35d77, 2026-12-23), batches 8 and 9: J1 to J7; A9, A12, A13, A14, A21, A22
+  and A61. The numbers of `plan/tools.md` are main's; new requests of the PC start at 60 in
+  every bucket.
   - **hello-web's QEMU tests take 423 s, not 488 s,** one at a time on the PC. They share
     one lab, hello_lab.py in `examples/hello-web/tests/`, with `--keep-console`; and
-    hello_linux_test.py has `--keep`, to repeat one request.
+    `hello_linux_test.py` has `--keep`, to repeat one request.
+  - **Builds and tiers are refused while a mutation run changes the checkout,** or when a
+    killed one left a mutant in it: `tools/mutate.py --restore` puts the file back.
+  - `mutate.py` exits 4 when all passed but some entries' oracle skips on this machine. An
+    oracle ended by SIGKILL or SIGTERM is `[INVALID]`, not a kill. `--rerun-failed` and
+    `--show-output` are new. All earlier `--skip-proven` records are void.
   - The interop runner has one case list, which `libraries/net/quic/CMakeLists.txt` reads
     (J2 asks for it; the 19 cases there are the same). **Not run, for want of Docker:** the
     image with it, and `interop_runner.py --sweep`. `ctest -R quic_runner_quic_go_retry`
     covers the first.
   - Also not run here: the screenshots capture (no headless Chromium), and the mutants whose
     oracle is `hello_web_qemu` or one of its two Hyper-V forms (no curl with HTTP/3).
-  - hello-lab-options.patch comes with it, not urgent: its entry says what to run.
-  - **`ci.sh deps` takes 40 s, not 148 s,** on the PC: the tool tests run side by side, one
-    file for each core, at most 8. A new tool test must share nothing with another. Main's
-    E23 names the same 165 s: measure again with this before a ledger is built.
-  - `run.py ctest` no longer runs a test whose program is older than its build: it lists it
-    as `[INCOMPLETE]` and fails. 26 lines of `tools/ci/run.py`, in `run_ctest`, where the
-    outer-tier worker may meet a small conflict.
-  - commit_checks.py, beside `tools/check.py`, runs the checks before a commit in one
-    command with one status, in 2 to 11 s.
-  - **`ci.sh deps` can leave work out.** When every file changed since origin/main is an
-    `*.md`, it skips the configure, what reads linux-gcc, and the tool tests that read no
-    document, each on a `[skip]` line. `ci.sh deps --full` runs all of it. It takes
-    origin/main itself as checked.
-  - A tool test that reads a document of the tree is named in `DOCUMENT_TESTS`
-    (deps_reach.py, beside `tools/ci/run.py`), or the full run fails.
-  - The source checks now read what follows a function with a requires-clause. That showed
-    13 short names already on main, which the ratchet records; the renames are open in C19.
-    Once `pi` and `tools` are both in, run `tools/lint/source_lint.py --prune`: `pi`
-    has already renamed the three of rp1's `level_awaiter`.
-  - New: `check.py includers HEADER` and `check.py affected-tests HEADER`, which list what a
-    header reaches before a build. The gate's code is in gate.py, beside `tools/check.py`.
-  - `mutate.py --check-spec` warned of 36 entries whose mutants do not compile. `tools`
-    repairs 19 and `pi` the other 17.
-  - `mutate.py --spec LIST --append-to SPEC` takes a list of proposed entries, and every
-    entry needs a `why`.
-  - Mutation estimates grow with the machine's load, and count a test never timed higher.
-  - `decisions.py renumber RECORD NEW` and `decisions.py reserve`. A reservation holds
-    between the worktrees of one clone only, so the two machines go on with the ranges in
-    their briefs. `renumber --write` has not run on a real record yet.
-  - An `insn.py` figure taken before this is too high where another benchmark's name
-    contains the measured one's.
-- From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
-  for the interop runner's cases, and `gate --changed` on a real batch.
+  - hello-lab-options.patch comes with it, not urgent: its entry in the patches README says
+    what to run. That README conflicts with `hyperv`'s: keep the entry.
+- `hyperv` (this branch): these notes, and `speed`. Nothing else is new.
+- Not yet seen, from earlier `tools` batches: a passing `gate quic` (the PC has no Docker),
+  and `decisions.py renumber --write` on a real record.
 
 ## What the PC has taken
 
 Please leave these to it, or say here that they are yours:
 
-- `tools`: `mutate.py`'s verdicts and records: A9, A12, A13, A14, A21, A22, A31 and A61.
-  E9, E10 and E16 are taken to be the Linux outer-tier worker's.
-- `pi`: WR-A9 and WR-A2 (without the shared sector cache), and the open suspicions of the
-  two `hal/bcm2835` reviews in 13f.
-- `speed`: from phase 13, WR-C7 (`sqrt`), the NTP server's slower answer, and the full
-  client that misses the server's rate under load.
+- `usage` (new, not pushed yet): **phase 12l, batch 0,** started on 2026-12-23. No component
+  is claimed yet; the pilots will be, before they start. Phase 12n follows batch 0.
+- `tools`, batch 10: what a gate and `check.py` say and when (B7, B8, B13, B15, C4, C6), and
+  D3. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
+- `pi`: the mailbox's wait that spins the single core (13f, under BSF-08).
+- `speed`: the full NTP client that misses the server's rate under load (phase 13).
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
 ## Fixes in files the PC does not edit
 
-- `.claude/`, with `tools` batch 8: five texts (the worker brief, `rules/tests.md` twice,
-  `rules/plan.md` on the request numbers, `merge-worker`), in section 7 of the self-review
-  2026-12-23-tools-hello-web-labs.
-- `.claude/`, with `tools` batch 7: the rule for tool tests that run side by side
-  (`rules/tools.md`), and commit_checks.py in the skill and the worker brief. The wording is
-  in section 7 of the self-review 2026-12-23-tools-side-by-side-and-stale-programs.
-- `.claude/`, with `tools` batch 6: `rules/tests.md` line 95 names `tools/check.py` for the
-  gate's standalone step, which is in gate.py now; and `rules/tools.md` needs a line
-  on `DOCUMENT_TESTS`. The wording is in section 7 of the self-review
-  2026-12-23-tools-reach-and-deps-skip.
-- `.claude/`, with `tools` batch 5: new text for `rules/tests.md` ("The spec"),
+Texts for `.claude/`, each in section 7 of a self-review of 2026-12-23. By a grep of main
+at 7cf9a4810, those of batches 5 to 7 are not filed yet.
+
+- `tools` batch 9, tools-mutate-verdicts: `rules/tests.md`, "Running".
+- `tools` batch 8, tools-hello-web-labs: the worker brief, `rules/tests.md` twice,
+  `rules/plan.md` on the request numbers, `merge-worker`.
+- `tools` batch 7, tools-side-by-side-and-stale-programs: the rule for tool tests that run
+  side by side (`rules/tools.md`), and `tools/commit_checks.py` in the skill and the worker
+  brief.
+- `tools` batch 6, tools-reach-and-deps-skip: `rules/tests.md` line 95 names
+  `tools/check.py` for the gate's standalone step, which is in `tools/gate.py` now; and
+  `rules/tools.md` needs a line on `DOCUMENT_TESTS`.
+- `tools` batch 5, tools-entries-estimates-names: `rules/tests.md` ("The spec"),
   `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
-  and `measure`'s section 3, in section 7 of the self-review
-  2026-12-23-tools-entries-estimates-names.
-
-## Patches
-
-Two are waiting, both under "Urgent". The seven before them have run on Windows from main,
-and 13g's lines are ticked.
+  and `measure`'s section 3.
 
 ## Known gaps
 

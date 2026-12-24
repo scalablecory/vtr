@@ -51,6 +51,7 @@ says where they are now. Where the two differ:
   in "What hello-web needs from other phases"; the stability statistics the dashboard
   shows have landed, so M5 takes no open item of phase 13.
 - M5b is phase 12i, added 2026-12-23.
+- M5c is phases 12l, 12m and 12n, added 2026-12-23.
 - M6 is phase 12h, which holds the cost, pool and benchmark items named below, the
   showcase's numbers, and the security-related diagnostics moved by the owner on
   2026-12-19 for another agent, including the current HTTPS investigation; and phase 12j,
@@ -86,6 +87,16 @@ says where they are now. Where the two differ:
   (`vtr::app` below `web`), proved by a second example, the collector. Reached when
   phase 12i's "Reached when" holds. Claude's reading: M6 then measures the framework's
   final shape, and 13g's Windows web host builds on its set class.
+- **M5c: usage and APIs** (added 2026-12-23, the owner: "for every library in vtr, add
+  usage documentation, examples, etc. for how it should be used in real-world", with
+  "beautiful exciting UX with a confident flexibility and feature set", and the libraries
+  short of shippable improved "from the perspetive of a shippable highly concise and
+  understandable example"). Phases 12l (guides, examples, grades) and 12m (the APIs of
+  those graded informed demo), and 12n (board support pages, the owner's: "for every
+  supported 'board' like a pi3b it should list all the components it uses in a table,
+  along with a simple indication of support level"; placed here by the lead). Reached when
+  the three phases' "Reached when" holds. Claude's reading: placed by the lead after M5b
+  and before M6, so M6 measures the reshaped APIs; the alternatives were M18 or beside M6.
 - **M6: hello-web performance and security diagnostics.** hello-web and every library
   on its path made as fast and as small as the design allows, measured: 12g's open
   cost and pool items (the

@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Instructions per operation of a benchmark, under callgrind: a count the load does not change.
 
-  insn.py BENCH_BINARY [--filter TEXT] [--iterations N] [--by-function K]
+  insn.py BENCH_BINARY [--filter TEXT | --exact NAME] [--iterations N] [--by-function K]
           [--base OTHER | --base-rev [REV]]
 
 Runs the binary (a `vtr_benchmark`, whose harness takes `--iterations N`: one run of exactly N
 iterations, no calibration) under `valgrind --tool=callgrind` twice per benchmark: once with N
 iterations and once with 0. The difference over N is the instructions of one operation, without
-start-up, static initialization or the harness's header. Prints one line per benchmark the
-filter selects (`--filter`, as the binary takes it; default every benchmark).
+start-up, static initialization or the harness's header. Prints one line per benchmark whose
+name holds TEXT (`--filter`; default every benchmark), or for the one named NAME (`--exact`).
+A name that other benchmarks' names hold runs them too, as the binary selects by substring:
+their instructions, measured apart, are taken off.
 
 `--by-function K` adds the K functions with the largest self cost per operation (the same
 difference, function by function; names without their file, so a function inlined in several
@@ -17,13 +19,12 @@ places counts once per name), with a line for the rest. `--base OTHER` runs a se
 `--base-rev REV` builds that binary first, from REV's sources (`check.py build --at`), for a
 BENCH_BINARY of this checkout's build/PRESET. Without a REV (then write it after the binary)
 it is the merge base with main; a note says when a REV counts main's changes as the branch's.
+A benchmark that the second binary lacks is printed without a base.
 
-A benchmark with several in one binary is measured one at a time: `--filter` matches by
-substring, so give each run text that selects one (an exact name is safest). Needs valgrind
-with callgrind_annotate on PATH; each run takes the time of N iterations under callgrind
-(about 50 times slower than native: the default N of 10,000 suits operations of up to a few
-microseconds). Build the binary optimized (linux-clang, or `-O2`) with debug information for
-the function names.
+Needs valgrind with callgrind_annotate on PATH; each run takes the time of N iterations under
+callgrind (about 50 times slower than native: the default N of 10,000 suits operations of up to a
+few microseconds). Build the binary optimized (linux-clang, or `-O2`) with debug information for the
+function names.
 """
 import argparse
 import os
@@ -83,17 +84,36 @@ def by_function(path):
     return costs
 
 
-def measure(binary, name, iterations, out_dir, top):
-    """(instructions per operation, [(per operation, function)] largest first)."""
+def cost(binary, name, iterations, out_dir, top):
+    """(instructions per operation, {function: per operation}, {} without `top`) of the
+    benchmark `name` alone, or None when the binary has none of that name."""
+    ran = names(binary, name)  # every benchmark whose name holds this one's
+    if ran.count(name) != 1:
+        if ran.count(name):
+            sys.exit(f'insn: {binary} has {ran.count(name)} benchmarks named {name!r}')
+        return None
     base, base_file = callgrind(binary, name, 0, out_dir)
     full, full_file = callgrind(binary, name, iterations, out_dir)
-    per_op = (full - base) / iterations
-    rows = []
+    per_op, by = (full - base) / iterations, {}
     if top:
         b, f = by_function(base_file), by_function(full_file)
-        rows = sorted(((f.get(k, 0) - b.get(k, 0)) / iterations, k) for k in set(b) | set(f))
-        rows = [r for r in reversed(rows) if abs(r[0]) >= 0.05]
-    return per_op, rows
+        by = {k: (f.get(k, 0) - b.get(k, 0)) / iterations for k in set(b) | set(f)}
+    for other in ran:
+        if other != name:
+            more, theirs = cost(binary, other, iterations, out_dir, top)
+            per_op -= more
+            by = {k: by.get(k, 0) - theirs.get(k, 0) for k in set(by) | set(theirs)}
+    return per_op, by
+
+
+def measure(binary, name, iterations, out_dir, top):
+    """(instructions per operation, [(per operation, function)] largest first), or None when
+    the binary has no benchmark `name`."""
+    got = cost(binary, name, iterations, out_dir, top)
+    if got is None:
+        return None
+    rows = sorted(((n, k) for k, n in got[1].items() if abs(n) >= 0.05), reverse=True)
+    return got[0], rows
 
 
 def main(argv=None):
@@ -101,7 +121,10 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split('\n\n', 1)[1])
     p.add_argument('binary')
-    p.add_argument('--filter', default='', help='benchmarks whose name holds TEXT')
+    which = p.add_mutually_exclusive_group()
+    which.add_argument('--filter', default='', metavar='TEXT',
+                       help='benchmarks whose name holds TEXT')
+    which.add_argument('--exact', metavar='NAME', help='the one benchmark named NAME')
     p.add_argument('--iterations', type=int, default=10000, help='operations per run')
     p.add_argument('--by-function', type=int, default=0, metavar='K',
                    help='the K functions costing most per operation')
@@ -119,7 +142,12 @@ def main(argv=None):
     for tool in ('valgrind', 'callgrind_annotate'):
         if not shutil.which(tool):
             sys.exit(f'insn: {tool} is not on PATH')
-    selected = names(a.binary, a.filter)
+    selected = names(a.binary, a.exact or a.filter)
+    if a.exact is not None:
+        if a.exact not in selected:
+            sys.exit(f'insn: no benchmark of {a.binary} is named {a.exact!r}' + (
+                '; names that hold it: ' + ', '.join(selected) if a.exact and selected else ''))
+        selected = [a.exact]
     if not selected:
         sys.exit(f'insn: no benchmark of {a.binary} matches {a.filter!r}')
     with tempfile.TemporaryDirectory(prefix='insn.') as tmp, \
@@ -134,16 +162,19 @@ def main(argv=None):
             a.base = build_at.program(sha, at[1], at[-1], old, ROOT)
         for name in selected:
             per_op, rows = measure(a.binary, name, a.iterations, tmp, a.by_function)
-            if a.base:
-                before, _ = measure(a.base, name, a.iterations, tmp, 0)
+            old_cost = a.base and measure(a.base, name, a.iterations, tmp, 0)
+            if a.base and not old_cost:
+                print(f'{name}: {per_op:.1f} instructions per operation (the base has none)')
+            elif a.base:
+                before = old_cost[0]
                 change = (per_op - before) / before * 100 if before else float('nan')
                 print(f'{name}: {per_op:.1f} instructions per operation '
                       f'(base {before:.1f}, {change:+.1f}%)')
             else:
                 print(f'{name}: {per_op:.1f} instructions per operation')
             if a.by_function:
-                for cost, fn in rows[:a.by_function]:
-                    print(f'  {cost:9.1f}  {fn[:120]}')
+                for each, fn in rows[:a.by_function]:
+                    print(f'  {each:9.1f}  {fn[:120]}')
                 rest = sum(r[0] for r in rows[a.by_function:])
                 print(f'  {rest:9.1f}  (the rest)')
     return 0

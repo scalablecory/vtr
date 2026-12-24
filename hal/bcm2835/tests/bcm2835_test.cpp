@@ -234,6 +234,16 @@ TEST_CASE("bcm2835 aux uart: a bad rate leaves it disabled") {
   CHECK_EQ(hw.mu.writes(), 0u);
 }
 
+TEST_CASE("bcm2835 aux uart: a bad rate turns off what an earlier stage left on") {
+  m::aux_model hw;
+  aux_uart<m::bus, m::bus> u(hw.aux.bus(), hw.mu.bus());
+  hw.aux.poke(aux_regs::enables::offset, 0x7); // the mini UART and both SPIs
+  REQUIRE(hw.enabled());
+  CHECK(!u.init(250'000'000, 0));
+  CHECK(!hw.enabled());
+  CHECK_EQ(hw.aux.peek(aux_regs::enables::offset), 0x6u); // the SPIs kept
+}
+
 TEST_CASE("bcm2835 aux uart: a FIFO that never drains drops and counts, bounded") {
   m::aux_model hw;
   hw.drains = false;
@@ -252,7 +262,7 @@ TEST_CASE("bcm2835 aux uart: a FIFO that never drains drops and counts, bounded"
 
 namespace {
 struct fw_rig {
-  alignas(16) std::array<std::uint8_t, 1024> ram{};
+  alignas(64) std::array<std::uint8_t, 1024> ram{};
   m::mailbox_model hw;
   std::span<std::uint32_t> buffer;
   fw_rig() {
@@ -302,6 +312,26 @@ TEST_CASE("bcm2835 firmware: the message is the buffer's bus address with the ch
   CHECK_EQ(r.hw.last, 0xc0001000u | property_channel); // phys 0x1000 + dma offset
   CHECK(r.hw.to_arm.empty());                          // the answer was consumed
   CHECK_EQ(r.buffer[1], 0x80000000u);
+}
+
+// A buffer in part of a cache line: a neighbour's write back would undo the answer.
+TEST_CASE("bcm2835 firmware: a buffer that shares a cache line is refused before it is sent") {
+  fw_rig r;
+  const struct {
+    std::size_t first, words;
+  } shared[] = {{4, 16}, {12, 20}, {0, 17}, {0, 24}, {0, 63}};
+  for (const auto& s : shared) {
+    firmware<m::bus, m::test_memory> fw{r.hw.s.bus(), r.buffer.subspan(s.first, s.words),
+                                        0xc0000000};
+    CHECK(fw.board_revision().error() == firmware_error::of(mailbox_error::misaligned));
+  }
+  CHECK_EQ(r.hw.calls, 0u);
+  CHECK_EQ(m::test_memory::cleans + m::test_memory::invalidates, 0u);
+  firmware<m::bus, m::test_memory> whole{r.hw.s.bus(), r.buffer.subspan(16, 16), 0xc0000000};
+  CHECK(whole.board_revision().has_value());
+  // Memory the device snoops needs only the mailbox's 16 bytes.
+  firmware<m::bus, m::snooped_memory> snooped{r.hw.s.bus(), r.buffer.subspan(4, 17), 0xc0000000};
+  CHECK(snooped.board_revision().has_value());
 }
 
 TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages") {
@@ -433,7 +463,7 @@ TEST_CASE("bcm2835 rng: init masks, warms up and enables; words feed hardware_so
   dev.init();
   CHECK_EQ(hw.s.peek(rng_regs::ctrl::offset) & 1, 1u);
   CHECK_EQ(hw.s.peek(rng_regs::int_mask::offset), 1u);
-  CHECK_EQ(hw.s.peek(rng_regs::status::offset) & 0xfffff, rng_warmup);
+  CHECK_EQ(hw.s.peek(rng_regs::status::offset) & 0xfffff, 0x40000u); // Linux's RNG_WARMUP_COUNT
   random::hardware_source<rng_hw<m::bus>> src(rng_hw<m::bus>{&dev});
   static_assert(random::entropy_source<random::hardware_source<rng_hw<m::bus>>>);
   std::array<std::byte, 32> out{};
@@ -484,8 +514,8 @@ TEST_CASE("bcm2835 rng: without a device the source reports nothing") {
 TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") {
   m::pm_model hw;
   pm<m::bus> p(hw.s.bus());
-  p.watchdog_start(1000); // 62500 ticks of 16 us
-  CHECK_EQ(hw.wdog, 62500u);
+  p.watchdog_start(1000);
+  CHECK_EQ(hw.wdog, 65536u); // Linux's SECS_TO_WDOG_TICKS(1)
   CHECK_EQ(hw.rstc & pm_regs::wrcfg_mask, pm_regs::wrcfg_full_reset);
   CHECK_EQ(p.watchdog_left_ms(), 1000u);
   hw.run(60000);
@@ -493,7 +523,8 @@ TEST_CASE("bcm2835 pm: the watchdog resets after its timeout unless restarted") 
   p.watchdog_start(1000); // the keep-alive
   hw.run(60000);
   CHECK_EQ(hw.resets, 0u);
-  hw.run(2500);
+  CHECK_EQ(p.watchdog_left_ms(), 84u); // 5536 ticks
+  hw.run(5536);
   CHECK_EQ(hw.resets, 1u);
   CHECK_EQ(hw.bad_passwords, 0u);
   CHECK_EQ(hw.s.faults(), 0u);
@@ -504,10 +535,13 @@ TEST_CASE("bcm2835 pm: stop, clamping, reset and power-off") {
   pm<m::bus> p(hw.s.bus());
   p.watchdog_start(1000);
   p.watchdog_stop();
+  CHECK_EQ(p.watchdog_left_ms(), 0u); // though WDOG still holds its count
+  CHECK_EQ(hw.wdog, 65536u);
   hw.run(1'000'000);
   CHECK_EQ(hw.resets, 0u);
   p.watchdog_start(60'000); // past the 20-bit count
   CHECK_EQ(hw.wdog, watchdog_max_ticks);
+  CHECK_EQ(p.watchdog_left_ms(), 15'999u);
   p.reset();
   hw.run(10);
   CHECK_EQ(hw.resets, 1u);

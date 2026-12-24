@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Runs the tools' unit tests for `tools/ci.sh deps`: each file as `python3 -m unittest
+discover -s tools/tests -p FILE` does, in a process of its own, several at a time.
+
+  tools/ci/unit_tests.py              every tools/tests/test_*.py, and fails when a test
+                                      opened a document of the checkout and its file is not
+                                      in deps_reach.py's DOCUMENT_TESTS: a change of that
+                                      document alone would leave the test out
+  tools/ci/unit_tests.py --documents  only the DOCUMENT_TESTS, for a change of documents
+
+As many run at once as this process may use cores, at most 8. They share nothing but the
+cores: every file, lock and port of a test is its own (a new one uses `tempfile` and port
+0). The files that took longest last time start first (build/ci-logs/unit-tests.json). A
+file that fails, or runs no test, prints its whole output as one block under its name.
+
+Which documents are opened, also by the Python programs a test starts, is recorded by
+tools/ci/opened/sitecustomize.py."""
+import concurrent.futures
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import deps_reach  # noqa: E402
+
+OPENED = os.path.join(HERE, 'opened')
+AT_ONCE = 8  # more gain nothing: the longest file is as long as the rest eight abreast
+RAN = re.compile(r'^Ran (\d+) tests? in ', re.M)
+
+
+def jobs(cores=None):
+    """How many files run at once: the cores this process may use, at most AT_ONCE."""
+    return min(AT_ONCE, cores or len(os.sched_getaffinity(0)))
+
+
+def read_times(path):
+    """{test file: its seconds in an earlier run}; {} when there is no such record."""
+    try:
+        with open(path) as f:
+            times = json.load(f)
+        return {k: float(v) for k, v in times.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def write_times(path, times):
+    """Keeps `times`, whole or not at all; a run beside this one may write it too."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, 'w') as f:
+        json.dump(times, f, indent=1, sort_keys=True)
+    os.replace(new, path)
+
+
+def run_file(directory, name, env):
+    """(status, tests run, seconds, output) of one test file."""
+    start = time.monotonic()
+    p = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-q', '-s', directory,
+                        '-p', name], env=dict(env, VTR_OPENED_BY=name), text=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, errors='replace')
+    ran = RAN.findall(p.stdout)
+    return p.returncode, int(ran[-1]) if ran else 0, time.monotonic() - start, p.stdout
+
+
+def run_all(directory, names, env, at_once, times):
+    """{name: run_file's result}; the output of a file that fails is printed at once."""
+    results = {}
+    with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
+        longest = sorted(names, key=lambda n: (-times.get(n, float('inf')), n))
+        started = {pool.submit(run_file, directory, n, env): n for n in longest}
+        for done in concurrent.futures.as_completed(started):
+            name = started[done]
+            results[name] = status, ran, seconds, out = done.result()
+            if status or not ran:
+                print('==> %s: %s after %.1f s\n%s\n==> end of %s' % (
+                    name, 'failed' if ran else 'ran no test', seconds, out.strip(), name),
+                      flush=True)
+    return results
+
+
+def unlisted(log, listed):
+    """{test file: a document it opened} of those not in `listed`."""
+    found = {}
+    with open(log) as f:
+        for line in f:
+            name, _, document = line.rstrip('\n').partition('\t')
+            if name not in listed:
+                found.setdefault(name, document)
+    return found
+
+
+def main(argv, root=deps_reach.ROOT, listed=deps_reach.DOCUMENT_TESTS, at_once=None):
+    directory = os.path.join(root, 'tools', 'tests')
+    names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(directory, 'test_*.py')))
+    gone = sorted(set(listed) - set(names))
+    if gone:
+        print('[FAIL] unit_tests: DOCUMENT_TESTS (tools/ci/deps_reach.py) names no test file: '
+              + ', '.join(gone))
+        return 1
+    if argv == ['--documents']:
+        names = sorted(listed)
+    elif argv:
+        print(__doc__)
+        return 2
+    kept = os.path.join(root, 'build', 'ci-logs', 'unit-tests.json')
+    times, at_once, start = read_times(kept), at_once or jobs(), time.monotonic()
+    fd, log = tempfile.mkstemp(prefix='vtr-opened-')
+    os.close(fd)
+    try:
+        env = dict(os.environ, VTR_OPENED_LOG=log, VTR_OPENED_ROOT=root,
+                   PYTHONPATH=os.pathsep.join(
+                       [OPENED] + [p for p in [os.environ.get('PYTHONPATH')] if p]))
+        results = run_all(directory, names, env, at_once, times)
+        extra = unlisted(log, listed)
+    finally:
+        os.unlink(log)
+    write_times(kept, {**times, **{n: round(r[2], 2) for n, r in results.items()}})
+    for name, document in sorted(extra.items()):
+        print('[FAIL] %s opens %s: name it in DOCUMENT_TESTS (tools/ci/deps_reach.py), or a '
+              'change of documents alone would leave it out' % (name, document))
+    bad = sorted(n for n, (status, ran, _, _) in results.items() if status or not ran)
+    if bad:
+        print('[FAIL] unit_tests: ' + ', '.join(bad))
+    print('Ran %d tests of %d files in %.1f s, %d at a time' % (
+        sum(r[1] for r in results.values()), len(results), time.monotonic() - start, at_once))
+    return 0 if results and not bad and not extra else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

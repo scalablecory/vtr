@@ -170,8 +170,11 @@ public:
   [[nodiscard]] const sdhost_stats& stats() const noexcept { return stats_; }
 
   // --- sd::host_controller -------------------------------------------------------------
-  // The block has no card detect: true while the host runs, and a slot without a card
-  // answers no command (timed_out).
+  // The block has no card detect: true while the host runs. A command to a slot without a
+  // card ends as timed_out where the block reports it. The Raspberry Pi kernel's driver
+  // (bcm2835-sdhost.c) says that it "doesn't report any errors for a disconnected
+  // interface": then the response is 0, and sd::card fails the request by the card state in
+  // it.
   bool card_present() const noexcept { return ready_; }
   // The fastest clock of at most `hz`; the block's data timeout follows it (500 ms).
   // invalid_argument when the host does not run or no divisor is large enough.
