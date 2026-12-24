@@ -31,6 +31,11 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`block::memory_device` is as unkind as a disk now:** a failed flush loses some of what it
+  covered, a flush covers only completed writes, and a power cut can tear a write in flight.
+  A test of yours that repeats a failed flush may fail for a good reason;
+  `.failed_flush_loses = false` gives the first of the three back. `partition::build_gpt`
+  refuses partitions that overlap or leave the usable range.
 - **`web`: a route's `pulled_response` that is dropped answers 200 and runs nothing**
   (one coroutine in the route table is enough): it wants `[[nodiscard]]`. Found while writing
   the security guides.
