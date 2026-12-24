@@ -8,17 +8,25 @@
 
 namespace vtr::exfat {
 
+namespace detail {
+// Whether a sector of 512 bytes or more has exFAT's FileSystemName (3.1.2).
+constexpr bool names_exfat(std::span<const std::byte> s) noexcept {
+  constexpr char name[] = "EXFAT   ";
+  for (std::size_t i = 0; i < 8; ++i)
+    if (s[3 + i] != static_cast<std::byte>(name[i]))
+      return false;
+  return true;
+}
+} // namespace detail
+
 constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::uint32_t block_size,
                                            std::uint64_t device_blocks) noexcept {
   if (s.size() < 512)
     return std::unexpected(error::not_exfat);
   const auto b = [&](std::size_t i) { return std::to_integer<std::uint8_t>(s[i]); };
-  constexpr char name[] = "EXFAT   ";
-  if (b(0) != 0xeb || b(1) != 0x76 || b(2) != 0x90 || b(510) != 0x55 || b(511) != 0xaa)
+  if (b(0) != 0xeb || b(1) != 0x76 || b(2) != 0x90 || b(510) != 0x55 || b(511) != 0xaa ||
+      !detail::names_exfat(s))
     return std::unexpected(error::not_exfat);
-  for (int i = 0; i < 8; ++i)
-    if (b(3 + i) != static_cast<std::uint8_t>(name[i]))
-      return std::unexpected(error::not_exfat);
   for (int i = 11; i < 64; ++i) // MustBeZero: not a FAT BPB
     if (b(i) != 0)
       return std::unexpected(error::not_exfat);
@@ -91,13 +99,19 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   l_ = {};
   ro_ = true; // nothing is written before the volume is checked
   label_size_ = 0;
-  // The main boot region, else the backup.
-  result<layout> parsed = std::unexpected(error::not_exfat);
-  for (std::uint64_t base : {std::uint64_t{0}, std::uint64_t{12}}) {
-    parsed = co_await boot_region(base, g.block_count);
-    if (parsed || parsed.error() != error::not_exfat)
-      break;
+  // The main boot region. The backup, when that is damaged and still says that it is exFAT's:
+  // what formats or partitions a device writes sector 0, and may leave an old sector 12.
+  std::uint64_t base = 0;
+  result<layout> parsed = co_await boot_region(base, g.block_count);
+  if (!parsed && parsed.error() == error::not_exfat && g.block_count >= 24) {
+    auto first = co_await sector(0, kind::boot, access::read);
+    if (!first)
+      co_return fail_mount(first.error());
+    if (detail::names_exfat({*first, ss_}))
+      base = 12;
   }
+  if (base != 0)
+    parsed = co_await boot_region(base, g.block_count);
   if (!parsed)
     co_return fail_mount(parsed.error());
   l_ = *parsed;

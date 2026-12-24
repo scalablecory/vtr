@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -257,6 +258,10 @@ void sweep(bool cut) {
         } else {
           disk d(old);
           REQUIRE(format(L{}, d, how));
+          // Other systems' tools may offer to bring a volume back from this one alone.
+          const auto backup = std::span(d.media).subspan(std::size_t{12} * 512, 512);
+          CHECK_EQ(exfat::parse_boot_sector(backup, 512, how.blocks).has_value(),
+                   std::is_same_v<L, exfat_library>);
           seen.add(d);
           CHECK_EQ(seen.empty, 2);
         }

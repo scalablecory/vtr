@@ -243,6 +243,15 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
+- **A device whose sector 0 is not exFAT's does not mount from its backup boot region**
+  (`not_exfat`). What formats a card with another file system, or writes a partition table
+  or zeros to its start, can leave the old exFAT backup in sector 12, and a mount from it
+  would write into the new contents. So the backup counts only while sector 0 still has
+  exFAT's name (bytes 3 to 10); then a mount takes it without asking, for writing too, and
+  `geometry().from_backup` says so. A volume whose sector 0 was erased needs that sector
+  restored by a tool that a person starts. Linux's driver never uses the backup;
+  `fsck.exfat` asks for the same name first. A failed read of sector 0 fails the mount
+  with `io`.
 - **A torn directory sector hides the file being changed in it until a repair** (points 6
   and 9): exFAT's set checksum makes any partial set invalid. Of cuts that tear the sector
   while a synced log grows, 4 to 11% do this, by how the device tears. Until

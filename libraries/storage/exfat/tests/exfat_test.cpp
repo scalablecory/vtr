@@ -14,9 +14,12 @@
 #include <vtr/core/endian.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace vtr;
@@ -234,6 +237,57 @@ TEST_CASE("exfat: a damaged main boot region mounts from the backup; both damage
   disk both(img);
   fs f(both);
   CHECK(f.mount().error() == exfat::error::not_exfat);
+}
+
+TEST_CASE("exfat: the backup boot region counts only while sector 0 has exFAT's name") {
+  disk d(small_blocks);
+  REQUIRE(format(d));
+  // Damage that leaves the name: each part of the first sector that is checked before the
+  // checksum, and all of it but the name.
+  for (const std::size_t at : {std::size_t{0}, std::size_t{20}, std::size_t{108}, std::size_t{510},
+                               std::size_t{512}}) {
+    disk damaged(d.media);
+    if (at == 512)
+      for (std::size_t i = 0; i < 512; ++i)
+        damaged.media[i] = i >= 3 && i < 11 ? damaged.media[i] : std::byte{0xa5};
+    else
+      damaged.media[at] ^= std::byte{0xff};
+    fs f(damaged);
+    REQUIRE(f.mount());
+    CHECK(f.vol.geometry().from_backup);
+  }
+  // What stands there after another tool: a FAT or NTFS boot sector, a partition table, zeros
+  // (mkswap and others clear the first sector only). And one letter less of the name.
+  using sector = std::array<std::byte, 512>;
+  const auto named = [](std::string_view name, bool signed_ = true) {
+    sector s{};
+    s[0] = std::byte{0xeb};
+    s[1] = std::byte{0x3c};
+    s[2] = std::byte{0x90};
+    for (std::size_t i = 0; i < name.size(); ++i)
+      s[3 + i] = static_cast<std::byte>(name[i]);
+    s[510] = std::byte{static_cast<std::uint8_t>(signed_ ? 0x55 : 0)};
+    s[511] = std::byte{static_cast<std::uint8_t>(signed_ ? 0xaa : 0)};
+    return s;
+  };
+  sector table{}; // one entry: type 0Ch, from sector 2048
+  table[446 + 4] = std::byte{0x0c};
+  table[446 + 9] = std::byte{0x08};
+  table[446 + 13] = std::byte{0x10};
+  table[510] = std::byte{0x55};
+  table[511] = std::byte{0xaa};
+  for (const sector& other :
+       {named("MSDOS5.0"), named("mkfs.fat"), named("NTFS    "), named("MSDOS5.0", false), table,
+        sector{}, named("EXFAT  \x01"), named("\x01XFAT   ")}) {
+    disk reused(d.media);
+    std::ranges::copy(other, reused.media.begin());
+    const auto before = reused.media;
+    fs f(reused);
+    const auto mounted = f.mount();
+    REQUIRE(!mounted);
+    CHECK(mounted.error() == exfat::error::not_exfat);
+    CHECK(reused.media == before);
+  }
 }
 
 TEST_CASE("exfat: VolumeDirty is set while mounted, cleared by unmount, kept once found") {
