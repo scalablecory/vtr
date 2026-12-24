@@ -314,6 +314,9 @@ interface shows the driver at work on a Pi:
 | [fans, dimmers, servos](../../libraries/platform/pwm/USAGE.md) | `pwm_block` | a model |
 | [sound](../../libraries/platform/i2s/USAGE.md) | `pcm_controller` | a model |
 
+**The pins take 3.3 V; more can destroy the chip.** A sensor or a serial port with 5 V
+needs a level converter, and an RS-232 plug does, too.
+
 These have no guide. The comment at the top of each header says how to use it:
 
 - **`framebuffer.hpp`**: a picture on the HDMI screen, by asking the firmware for memory

@@ -31,7 +31,9 @@ runs on some x86 boards.
 
 - **Four mistakes are caught when they happen, and named on the serial port:** a null
   pointer, a write to the program's own code, a jump into data, and a stack that
-  overflows. The main stack has 256 KiB. Then the platform ends the program.
+  overflows. The main stack has 256 KiB. Then the platform asks the firmware to turn the
+  machine off. Nothing starts the program again: a machine that has to come back needs a
+  watchdog, in the PC or beside it, that you start yourself.
 - **The processor sleeps when there is nothing to do.** `x86_64::idle_source` stops it
   until the next interrupt or deadline, and `vtr::exec::run` runs your coroutines on it.
 - **A clock in nanoseconds, and the serial port:** `x86_64::tsc_clock`, `x86_64::print`.
@@ -48,7 +50,8 @@ their own; [the index](../../libraries/USAGE.md#the-guides) has a guide for each
 deadline"), memory pages of 1 GiB, and pages that cannot be executed. If one is missing,
 the program stops at the start and says which, on the serial port COM1: a PC without that
 port shows nothing. Linux on the same PC tells you before. This has to print all four
-words: `grep -wo -e x2apic -e tsc_deadline_timer -e pdpe1gb -e nx /proc/cpuinfo | sort -u`.
+words:
+`grep -wo -e x2apic -e tsc_deadline_timer -e pdpe1gb -e nx /proc/cpuinfo | sort -u`.
 Hyper-V has no such timer; its platform brings another.
 
 A program for Linux can use two parts of this component without the rest: `cpu_entropy`,

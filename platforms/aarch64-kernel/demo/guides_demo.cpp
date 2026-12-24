@@ -32,6 +32,7 @@ struct plugged_in { // mirrored in hal/xhci/examples/xhci_ports.hpp: change both
 bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
 struct thermometer;
 void greenhouse(const thermometer* sensor);
+bool bind_scanner();
 int till_on_virt(int wanted, void (*sell)(std::string_view code));
 
 namespace {
@@ -100,7 +101,7 @@ int vtr::platform::app_main() noexcept {
 
   // The console is the scanner's port too: nothing is printed until the till is closed. The till
   // says when to scan.
-  const int taken = till_on_virt(2, sold);
+  const int taken = bind_scanner() ? till_on_virt(2, sold) : -1;
   if (taken != 2) {
     print("guides: arm: %d codes\n", taken);
     return 1;

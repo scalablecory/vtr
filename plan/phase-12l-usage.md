@@ -498,6 +498,20 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
+  - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
+        code. Alternatives today: the system's own exFAT driver and plain files, or `fat`
+        for cards of up to 32 GB, and FatFs on a small controller; none was measured:
+        mounting needs root, and the guide's opening sends a PC's program and a small
+        controller's there. Found while writing it: the notes of a repair come once, so a
+        program that checks only the noted files misses one when the power goes again
+        after the repair, or when another machine repaired the card; the guide's `start`
+        checks its last recording every time. The second reader also found a clip lost
+        when its name was taken, and 127 records of a deleted recording after one torn
+        sector: both are tests now (`exfat_clips_test`, `exfat_records_test`). A newcomer
+        with the guide alone wrote a temperature log that survives a power cut: it
+        compiled and ran once the names of two headers were corrected, which the guide did
+        not say. It says them now, and shows how to read, to find the newest file and to
+        make the test's card.
 - [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
   - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the
@@ -741,14 +755,15 @@ parts of the same area, each closed as a batch.
         four sentences that were wrong or half true. All are put right. The loop was tried
         with an adapter that hangs, one taken away while it is asked, a host that keeps the
         memory, and a stop meanwhile.
-    - [ ] The guide's image has not written its diary on a real Hyper-V, nor has a VHDX file
-          that `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that
-          starts with `switched` at location 1. Without one it got past the host's time and
-          said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
-          `tools/hyperv/README.md`). The demo now asks the boot disk when there is no second
-          one, and `mkvhdx.py --first-bytes switched` marks that disk, so the runner's one
-          disk is enough for the diary. What remains is the boot, with a reset for the time
-          before, and a second disk made by `qemu-img`.
+    - [x] The guide's image writes its diary on a real Hyper-V. The demo asks the boot disk
+          when there is no second one, and `mkvhdx.py --first-bytes switched` marks that
+          disk. Its second start asked for the time again and waited 5 s in vain: Hyper-V
+          tells it once in 5 s, whoever asks (decision 0209, "Evidence"). The guide now keeps
+          the reading for the whole boot, and the simulated service is as sparing
+          (`hyperv_diary_test`). Ten boots of ten wrote it in 0.6 to 0.7 s, and two more told
+          the time before a reset (2026-12-24).
+    - [ ] A second disk at location 1, a VHDX file made by `qemu-img` as the guide says, has
+          not been tried on a real Hyper-V: the runner attaches one disk of ours.
     - [x] Found: the simulated host did not notice when a guest lends it memory that it
           still holds from an earlier device. It does (`hyperv_vmbus_host_test`), and the
           drivers' tests found nothing with it.
@@ -833,6 +848,17 @@ parts of the same area, each closed as a batch.
   - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
         fail, that the firmware slows the processor above `max_temperature`, and that an
         output of a lost RP1 stays for as long as the chip has power.
+  - [x] A second reader checked the other five after the merge, and each had an error that
+        costs something on a real board; 15 findings, all corrected. `cortex_m` told the
+        reader to clear a device from the coroutine, which never runs while the device holds
+        its interrupt (its guide has a water meter now that does it right); `barrier` sent a
+        ring to `noncoherent_dma`, which maps buffers only; `arm` had no word on the 32
+        missing from the tree's interrupt number, the Pi's clock, 3.3 V, or Bluetooth on the
+        port; `riscv` and `cortex_m` did not say that nothing restarts the chip after a
+        report. Two examples were wrong as well: `arm`'s till left the interrupt sink on a
+        dead frame, and `barrier`'s `send` wrote over a packet on its way. The first five
+        guides were read again for the same faults: `x86_64` and `aarch64` say what follows
+        a report, `bcm2835`, `rp1` and `rp2350` what the pins bear.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

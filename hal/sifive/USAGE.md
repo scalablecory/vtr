@@ -117,15 +117,23 @@ any `spi` controller.
 
 A whole program for `sifive_u` is
 [`spi_nor_demo.cpp`](../../platforms/riscv32-virt/demo/spi_nor_demo.cpp). This boots it:
-`tools/check.py test -p qemu-riscv32 rv_spi_nor_sifive_u_qemu`. Three things differ from
-the program above:
+`tools/check.py test -p qemu-riscv32 rv_spi_nor_sifive_u_qemu`. What differs from the
+program above:
 
 - **The registers** are `vtr::regs::mmio_bus<>(0x10040000)`, the address of the first
   block.
 - **`flash_interface`** is true for the first two blocks of the FU540, whatever hangs on
   them, and false for the third. These two read a flash chip by themselves after a reset,
   and the driver turns that off. If you say false of one of them, every transfer is
-  `timeout`.
+  `timeout`. **So the program must not run from that flash:** it has to be in RAM before
+  the driver starts.
+- **`input_hz` is the rate that your boot code has set,** not a constant of the chip. The
+  board's crystal has 33.33 MHz, and the boot code makes the rest of it. With a wrong
+  number the flash chip gets another clock than you asked for, perhaps too fast a one, and
+  the limits on time are wrong, too.
+- **Leave out `.clears_write_latch = false`,** which the demo passes to `spi-nor`. It is
+  for QEMU's flash chip. On a real one it turns off the check that a write was done, and a
+  write that failed then counts as done.
 - **The program must not sleep during a transfer.** The block raises no interrupt here, so
   a processor that sleeps wakes when the transfer's time has run out. The block has sent
   up to 8 bytes by itself then: a short transfer is only late, by some 2 ms, and a longer

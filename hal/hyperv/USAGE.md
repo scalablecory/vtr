@@ -102,10 +102,11 @@ namespace hv = vtr::hyperv;
 // What the program works with. The start-up code has made these, and its loop polls them.
 struct vm_devices {
   vtr::exec::executor& loop;
-  hv::vmbus& bus;                 // the way to the host's devices
-  hv::vmbus_interrupts& channels; // tells their drivers that something has come
-  hv::storvsc& controller;        // the disk controller
-  std::uint32_t vp;               // the number of this processor
+  hv::vmbus& bus;                     // the way to the host's devices
+  hv::vmbus_interrupts& channels;     // tells their drivers that something has come
+  hv::storvsc& controller;            // the disk controller
+  std::uint32_t vp;                   // the number of this processor
+  std::optional<hv::host_time>& told; // the time, once the host has told it; lasts until power off
 };
 
 // Memory that the host works in. It is static, because a host that stops answering keeps it.
@@ -115,18 +116,20 @@ vtr::lease lend(hv::page (&memory)[Pages]) {
 }
 inline hv::page time_memory[4], disk_memory[32], block_memory[1];
 
-// Seconds since 1970, as the host believes them. Nothing when it offers no time. Ask once, as the
-// host may have the memory for a while longer, and add what the loop's clock has counted since.
+// Seconds since 1970, as the host believes them. Nothing when it offers no time. It is asked once,
+// because it stays silent for 5 s after it has told the time. The loop's clock counts from there.
 inline vtr::task<std::optional<std::int64_t>> ask_time(vm_devices& vm) {
-  const auto service = vm.bus.find_offer(hv::time_sync_class);
-  if (!service)
-    co_return std::nullopt;
-  const auto latest = vm.loop.now() + vtr::time::seconds(5);
-  const auto told = co_await hv::read_host_time(vm.loop, vm.bus, vm.channels, *service,
-                                                lend(time_memory), vm.vp, latest);
-  if (!told)
-    co_return std::nullopt;
-  co_return told->unix_ns_at(vm.loop.now()) / 1'000'000'000;
+  if (!vm.told) {
+    const auto service = vm.bus.find_offer(hv::time_sync_class);
+    if (!service)
+      co_return std::nullopt;
+    const auto latest = vm.loop.now() + vtr::time::seconds(10);
+    vm.told = co_await hv::read_host_time(vm.loop, vm.bus, vm.channels, *service, lend(time_memory),
+                                          vm.vp, latest);
+    if (!vm.told)
+      co_return std::nullopt;
+  }
+  co_return vm.told->unix_ns_at(vm.loop.now()) / 1'000'000'000;
 }
 
 // Writes `now` into the disk's block 0, after the word "switched", and returns what was there.
@@ -228,6 +231,8 @@ and your start-up code makes this:
 ```cpp
 // Pages that the hypervisor reads and writes for as long as the machine runs.
 hv::page call_page, clock_page, message_page, event_page;
+// What the host told of the time. Its clock runs on from one hyperv_machine to the next.
+std::optional<hv::host_time> told;
 
 // One processor's side of Hyper-V, from the bottom up. Throws a vtr::failure that names what is
 // missing, on another hypervisor for example.
@@ -269,7 +274,7 @@ vtr::task<void> diary_program(vm_devices& vm, hv::scsi_address where, say_times 
 const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
     hyperv_machine m(0);
-    vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp};
+    vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp, told};
     const char* problem = nullptr;
     m.run(diary_program(vm, where, say, problem));
     return problem;
@@ -284,8 +289,10 @@ Your start-up code is one that boots from UEFI, such as
 then the whole program. The members of `hyperv_machine` are in the order in which they
 need each other, so keep it.
 
-Two things are easy to miss:
+Three things are easy to miss:
 
+- **`told` outlives the machine.** The host tells the time once in 5 seconds, whoever asks.
+  A second `hyperv_machine` in the same boot would have to wait for it.
 - **The clock and the sleep belong together.** A loop on another clock would set its alarm
   for the wrong time.
 - **Everything that you use has its place in `run`.** A device that is not there never
@@ -308,7 +315,8 @@ Hyper-V but has neither the time nor the disks. The program says what it misses:
 no diary: the host offers no time
 ```
 
-A real Hyper-V has run the drivers for the disk, the network and the time, in other
+A real Hyper-V has run it too. The diary was then on the disk that the machine starts
+from, and after a reset it told the time before. The network has run there in other
 programs: [its support page](../../platforms/support/hyperv-x86_64.md) has the logs.
 
 ### What it allocates
@@ -444,7 +452,7 @@ stuck.controller.mute = {7};    // a controller that does not answer our first q
 good:           written, after 0 s
 another's disk: the disk is somebody else's, left alone, after 0 s
 no bus:         VMBus: the host has none, after 0 s
-no time:        VMBus: the host did not answer in time, after 5 s
+no time:        VMBus: the host did not answer in time, after 10 s
 no disk:        StorVSC: no disk at this address, after 0 s
 worn disk:      I/O failure, after 0 s
 stuck:          VMBus: the host did not answer in time, after 10 s
@@ -518,7 +526,8 @@ struct simulated_pc {
     std::array<hv::gpadl_slot, 4> shares;
     hv::vmbus bus(loop, host, interrupts, offers, shares);
     hv::storvsc disks(loop, bus, channels);
-    vm_devices vm{loop, bus, channels, disks, 0};
+    std::optional<hv::host_time> told;
+    vm_devices vm{loop, bus, channels, disks, 0, told};
     vtr::exec::run(loop, program(vm), clock, bus, channels, disks);
   }
 };

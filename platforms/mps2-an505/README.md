@@ -33,7 +33,7 @@ qemu-cortex-m ...`). It needs an `arm-none-eabi` GCC: devkitARM's by default, or
 at `VTR_ARM_NONE_EABI` (decision 0038).
 
 Example: `demo/constrained_demo.cpp` (`cm_constrained_qemu`). `demo/guides_demo.cpp` boots
-the program of `cortex_m`'s usage guide (`cm_guides_qemu`).
+the programs of `cortex_m`'s usage guide (`cm_guides_qemu`).
 
 Untrusted input: none (no network, device or file input)
 Footprint gate: `cm_constrained_footprint`

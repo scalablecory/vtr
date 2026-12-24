@@ -27,15 +27,28 @@ component; you do not link it yourself.
 - **A stack with a guard.** The processor itself refuses every access to the 512 bytes
   below the stack (its "physical memory protection"), without an instruction in your
   functions. A function with more than 512 bytes of its own variables can step over the
-  guard: the compiler's `-Wframe-larger-than=512` finds those.
-- **A report for other faults:** an access where there is no memory, a null pointer
-  included, and an instruction that is none. A division by zero is no fault on RISC-V:
-  it gives a number.
+  guard: the compiler's `-Wframe-larger-than=512` finds those. The component's own
+  handlers have another stack, 2 KiB and without a guard. No code of yours runs there: a
+  function that you hook into an interrupt runs on the guarded one.
+- **A report for other faults:** an access where there is no memory, and an instruction
+  that is none. On this board that includes a null pointer; on a chip which has memory at
+  address 0, reading it gives a number. A division by zero is no fault on RISC-V: it gives
+  a number, too.
 - **Coroutines, and a processor that sleeps** (`WFI`) while they all wait:
   `riscv::idle_source` with `vtr::exec::run`.
 - **A clock and the serial port:** `riscv::timer_clock`, `riscv::print`.
 - **Interrupts of devices** through the usual controller, the PLIC, for coroutines to wait
-  for. [`cortex_m`](../cortex_m/USAGE.md)'s program waits for one in the same way.
+  for. The `wait` is that of [`cortex_m`](../cortex_m/USAGE.md)'s first program, and two
+  calls come with it: `platform::route_device_lines` before the first `wait`, and
+  `platform::enable_line` each time the device has been served. Without the second call
+  there is no second interrupt.
+  [`plic_demo.cpp`](../../platforms/riscv32-virt/demo/plic_demo.cpp) has both.
+
+**After a report the chip stands still.** In QEMU the program ends there. On a real board
+nothing here would start it again, and its pins would stay as they were: the robot's
+motors run on. A real machine needs a watchdog, a timer of the chip that restarts it when
+your program does not come back in time; you start it yourself. And `app_main` must not
+return on a board: that ends the same way.
 
 Everything runs on one core, and no interrupt interrupts another. It allocates nothing
 itself; the memory for your coroutines comes from the platform, out of the board's

@@ -916,6 +916,43 @@ Each batch of 12l appends its components' items under its own heading below.
             single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
             `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
             The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
+- [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
+      through a power cut and replace a file safely, in one line each, on a volume that
+      needs nothing but its card.
+      Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
+      night on one card, dated, repaired after a power cut, with no buffer, lease, table of
+      letters, record format or error switch.
+      - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
+        breaks 1: wanted `exfat::volume volume(card);`.
+      - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
+        `co_await clip.append(second);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(exfat::first_of(card))`.
+      - `if (volume.needs_repair()) {` breaks 1: wanted
+        `co_await volume.mount(card, {.repair = true})`.
+      - `struct record_head {` breaks 4: wanted
+        `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
+        record.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "rename replacing an existing name" breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
+        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
+        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
+        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
+            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
+            the card's format decides. Find out whether it can go over the volume in parts,
+            in as many passes as the memory asks for.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
@@ -2004,13 +2041,19 @@ Each batch of 12l appends its components' items under its own heading below.
         the board's, as `aarch64` takes a serial port in two functions.
       - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
         panic at the first interrupt without one.
+      - `VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)` breaks 2: a defect.
+        `vtr_cm_irq` only counts and raises, so a device that holds its line re-enters it
+        for ever and no coroutine runs to serve it: `cm_guides_qemu` with the meter's clear
+        taken out printed nothing more and ran into its 55 s (2026-12-24). The hook is the
+        way round it, and an image has one. Wanted: the handler disables the line in the
+        NVIC, and the program enables it once the device is served, as `riscv`'s
+        `platform::enable_line` and `arm`'s `rearm_spi` do.
       - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
         wanted `vtr::platform::run(house());`, as for `aarch64`.
       - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
         address 0 and the program's code: a read through a null pointer gives a number
         today, and a write changes the program (seen in QEMU, 2026-12-24).
       - Held by the release check: `tests/drivers_test.cpp`.
-      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
       function's name.
       Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.

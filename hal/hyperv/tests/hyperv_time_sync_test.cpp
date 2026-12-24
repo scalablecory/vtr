@@ -214,6 +214,33 @@ TEST_CASE("time sync: the host's time is read once, and the channel closed") {
   CHECK_EQ(t.service.opened, 2);
 }
 
+TEST_CASE("time sync: after a reading the host says nothing for five seconds, on a new bus too") {
+  for (const bool anew : {false, true}) {
+    time_fixture t;
+    CHECK_EQ(t.read(), std::string("ok"));
+    const instant first = t.loop.now();
+    if (anew)
+      CHECK_EQ(t.disconnect(), std::string("ok"));
+    CHECK_EQ(t.read(vtr::time::seconds(2)), std::string(hv::describe(hv::error::host_timeout)));
+    // The session that heard nothing has cost nothing: a longer wait gets the time.
+    CHECK_EQ(t.read(vtr::time::seconds(10)), std::string("ok"));
+    const vtr::time::duration after = t.loop.now() - first;
+    CHECK(after >= vtr::time::seconds(5));
+    CHECK(after < vtr::time::milliseconds(5100));
+    CHECK_EQ(t.service.opened, 3);
+  }
+}
+
+TEST_CASE("time sync: a reading given up between the versions and the time loses the service") {
+  time_fixture t;
+  t.service.reading_delay = vtr::time::milliseconds(50);
+  (void)t.offered(hv::time_sync_class);
+  CHECK_EQ(t.read(vtr::time::milliseconds(20)), std::string(hv::describe(hv::error::host_timeout)));
+  t.pass(vtr::time::seconds(2));
+  CHECK(!t.bus->find_offer(hv::time_sync_class).has_value());
+  CHECK_EQ(t.memory.out, 0);
+}
+
 TEST_CASE("time sync: a host that only knows version 3 gives its time as well") {
   time_fixture t;
   t.service.kinds = {1, 3};

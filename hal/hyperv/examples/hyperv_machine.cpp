@@ -14,6 +14,8 @@
 // guide: machine
 // Pages that the hypervisor reads and writes for as long as the machine runs.
 hv::page call_page, clock_page, message_page, event_page;
+// What the host told of the time. Its clock runs on from one hyperv_machine to the next.
+std::optional<hv::host_time> told;
 
 // One processor's side of Hyper-V, from the bottom up. Throws a vtr::failure that names what is
 // missing, on another hypervisor for example.
@@ -55,7 +57,7 @@ vtr::task<void> diary_program(vm_devices& vm, hv::scsi_address where, say_times 
 const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
     hyperv_machine m(0);
-    vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp};
+    vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp, told};
     const char* problem = nullptr;
     m.run(diary_program(vm, where, say, problem));
     return problem;
