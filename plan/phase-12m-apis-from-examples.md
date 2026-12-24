@@ -1949,13 +1949,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
       to hex, with no pixel format and no hue set by hand.
-      - `encode<b8g8r8x8>(flat)` breaks 2: wanted `to_hex(flat)`, and a hex literal or
-        parser on the way in.
+      - `decode<b8g8r8x8, srgb>(one)` breaks 2: wanted `from_hex(one)` for a color kept as
+        `0xrrggbb`. (Hex text and `0x1f78b5_srgb` came with 12g's (j6a), in `hex.hpp`.)
       - `white[2] = std::numeric_limits<float>::quiet_NaN();` breaks 5: wanted no line.
       - `mix(convert<oklch>(blue), convert<oklch>(yellow), t)` breaks 1: wanted
         `mix<oklch>(blue, yellow, t)`.
-      - `(std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05)` breaks 4: wanted
-        `contrast(a, b)`.
       - `shade[0] += step; // lightness` breaks 2: wanted a name for each coordinate.
       - "wants lookup tables for 8- and 10-bit inputs, which the library does not build
         yet" breaks 4: wanted a table that the library builds for a pixel format; a
