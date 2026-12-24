@@ -1239,8 +1239,8 @@ def cmd_lint(args):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
-# gate.py imports `check`: when this file is the program, that is this module, not a copy.
-sys.modules.setdefault('check', sys.modules[__name__])
+if __name__ == '__main__':  # gate.py imports `check`: that is this module, not a copy
+    sys.modules['check'] = sys.modules['__main__']
 import gate  # noqa: E402  `gate` and `precheck`
 import reach  # noqa: E402  what a header change reaches
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
