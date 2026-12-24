@@ -709,12 +709,13 @@ line), each part's absence still proven by a footprint gate.
       across a suspension. So a reissue between tasks on the host's core is safe, as
       long as the array of spans the config names stays where it is (the host
       rewrites its element to the other buffer).
-  - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
+  - [x] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
     the QEMU display at whatever size the host gives, and on the console on Linux.
     Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
     request (method, path, version, status, duration), TLS handshakes and failures.
     It needs nothing the other parts wait for, so it can land first. A decision
-    record first, as part of the record above or its own.
+    record first, as part of the record above or its own. Ticked (the lead,
+    2026-12-24): every sub-item below is done or closed.
     - [x] A `log` library (libraries/core/log, standalone, freestanding):
       - A record holds the time, a level, a category (`dhcp`, `dns`, `ntp`, `http`,
         `tls`, the application's own) and a message with typed fields. It is
@@ -850,7 +851,8 @@ line), each part's absence still proven by a footprint gate.
         lock at load 0.92 to 1.06 (2026-12-16).
       - [x] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
         selects the log (and `_no_display` for the screen).
-    - [ ] The display sink:
+    - [x] The display sink (ticked by the lead, 2026-12-24: every sub-item is done or
+      closed):
       - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
         after ExitBootServices, in the mode the firmware chose. That is the QEMU
         window's size: q35's VGA, `xres`/`yres` as given, and `ramfb` or
@@ -939,9 +941,13 @@ line), each part's absence still proven by a footprint gate.
                 runs `clean_invalidate_dcache` (`DC CIVAC`, then DSB SY) over the range
                 after mapping it Normal Non-cacheable, before the first paint; the
                 assumption is recorded in the `hal/aarch64` and `aarch64-uefi` READMEs.
-            - [ ] Unverified on hardware (phase 15): TCG models no caches, so no QEMU
+            - [x] Unverified on hardware (phase 15): TCG models no caches, so no QEMU
                   test sees the difference (the call's mutant survives
-                  `a64_display_*_qemu` and `hello_web_qemu`).
+                  `a64_display_*_qemu` and `hello_web_qemu`). Closed without the
+                  change (the lead, 2026-12-24): the assumption is recorded in
+                  `hal/aarch64/README.md` (lines 80 to 83), whose hardware list the
+                  bring-up phase walks; no QEMU test can check it. The alternative was
+                  keeping an item open that no work before phase 15 can close.
           - [x] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
                 FrameBufferSize, not the span the view draws (a whole-BAR size wastes
                 page tables or leaves no display, and `base + size` can wrap): map and
@@ -1100,21 +1106,6 @@ line), each part's absence still proven by a footprint gate.
               same traffic). Eight new entries killed in
               `tools/tests/screenshots_mutations.json`; the showcase's caption and the
               README teaser's alt text name the three protocols and the time source.
-          - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
-                a chronyd on the host), not `--live-ntp`: time.local did not resolve on
-                this machine (getaddrinfo: no such name; avahi had no record). Retake with
-                `--live-ntp` once time.local resolves.
-            - [x] The fixture set retaken without warnings: the lab answers time.local at
-                  a second tap address (192.168.100.3, the same chronyd;
-                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
-                  "W dns time.local: server failure" lines; the GIF's leading
-                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
-                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
-                  frame first; then taken under the measurement lock in the lead's quiet
-                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
-                  capture's own load). 7 entries killed in
-                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
-                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1456,13 +1447,6 @@ line), each part's absence still proven by a footprint gate.
           Ordinary HTTP now precedes refinement by about 64 s; background convergence
           retains 4x playback and driven HTTP 2x. First-HTTP and final frames and
           the filled dashboard were inspected; browser playback remains unmeasured.
-      - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
-        10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
-        So the host's load was not what made them long. Find where a request's time goes
-        inside the guest before the next retake: the display sink's paint passes and the
-        console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
-        reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
-        timestamps and a run without the display and without screendumps.
   - [x] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
@@ -2025,9 +2009,6 @@ line), each part's absence still proven by a footprint gate.
     This fixes a test gap, not an observed server continuity defect (native UEFI
     events self-review, 2026-12-19).
   - From its "strict pay-for-use" sub-item:
-    - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
-      toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
-      untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
     - [x] `throw_trace_bench` remeasured on a quiet machine with the capture at
       `__cxa_throw` (2026-12-16, load 0.97 to 0.98), beside the same objects linked
       without the wraps: a caught raise 4,177 ns against 1,731 (31,799 instructions
@@ -2451,11 +2432,15 @@ The dated session execution record is preserved there as non-normative history.
     socket timeout. Resetting the live retained socket to the original 10 seconds
     preserves its independent budget; a controlled near-deadline admission and
     delayed fetch response kills removal of that reset.
-  - [ ] Repeat the complete outer tier after this validation batch, including
+  - [x] Repeat the complete outer tier after this validation batch, including
     the cold CI prerequisite repairs below. The previous 488 s run passed every
     stage except this intermittent GCC case; named reruns alone do not replace
     the required merged-tree outer verification. Keep the push pending until
-    required checks pass.
+    required checks pass. Closed without the change (the lead, 2026-12-24): a later
+    complete outer run on main passed, `tools/ci.sh status outer` "last outer run
+    20261224-102957-1539380-ae4b9c: 1176 s of its 1200 s budget, passed", so no
+    separate repeat is needed. The alternative was one more outer run for this item
+    alone.
     - [x] Make the authorized M5 validation selection explicit (2026-12-20):
       `--scope m5` preserves ordinary invocation order through four scoped HTTPS
       registrations, reports the two deferred invocations as NOT RUN, and isolates

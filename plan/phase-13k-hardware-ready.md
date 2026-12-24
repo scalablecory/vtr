@@ -458,3 +458,13 @@ Exit criteria:
 - each board's bring-up image runs to its last step on QEMU or in its twin.
 
 Phase 15 has nothing left to write except fixes for what the hardware shows.
+
+- From phase 11, One tls::server instance for TCP and QUIC (decision 0217):
+  - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
+        `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
+        reading: a `tests/freestanding/` probe of the client and server over
+        `default_provider`, the server over `with_quic_option`, and the session.
+- From phase 12g, the error page's strict pay-for-use (from 12d):
+  - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
+    toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
+    untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
