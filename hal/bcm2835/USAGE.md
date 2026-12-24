@@ -148,9 +148,9 @@ constexpr const char* reason(pi::firmware_error error) {
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
-  do
-    power.watchdog_start(10'000); // milliseconds; each call begins again
-  while (work());
+  while (power.watchdog_start(10'000)) // milliseconds; each call begins again
+    if (!work())
+      break;
   power.watchdog_stop();
 }
 
@@ -257,9 +257,9 @@ away: the Pi on the mast stays dark. If yours must come back, change `finish` in
 platform's `board.cpp`](../../platforms/aarch64-kernel/src/board.cpp), so that it calls
 `reset()` and not `power_off()`. Nobody has tried that.
 
-**16 seconds is the most that the chip can count.** If you ask for more, you get 16
-seconds, and nothing tells you. QEMU cannot show this: it restarts its Pi at once when the
-watchdog starts.
+**The chip cannot count to 16 seconds.** Above `pi::watchdog_max_ms`, which is 15,999,
+`watchdog_start` returns false and starts nothing. QEMU cannot show the watchdog at work:
+it restarts its Pi at once when the watchdog starts.
 
 `power.reset()` restarts the board now, and `power.power_off()` turns it off.
 
@@ -289,7 +289,7 @@ colder than it is.
 
 | What happens | What you see |
 |---|---|
-| the firmware does not answer | after one second `mailbox_error::no_answer`. The next questions wait a second too and give `mailbox_error::abandoned`. Once the late answer has come, they work again |
+| the firmware does not answer | after one second `mailbox_error::no_answer`. The next question waits a second for the late answer and gives `mailbox_error::abandoned`, and those after it give the same at once. As soon as the late answer has come, they work again |
 | the mailbox stays full | `mailbox_error::busy`: nothing was sent |
 | the program crashes | a report on the serial port; then the board is off, with or without the watchdog |
 | the firmware does not know the question | `property_error::tag_unanswered`, at once |
@@ -299,7 +299,9 @@ colder than it is.
 | the sensor has no value | `thermal_error::not_valid`, after 10,000 looks |
 
 An answer that comes late still goes into `words`. That is why this memory must live as
-long as the program, and why a second `firmware` object does not help.
+long as the program. **If one question was lost and you want to ask again,** make a second
+`firmware` object with memory of its own, and leave the first alone. If the firmware has
+stopped, no question helps. Then restart the board, with `power.reset()`.
 
 ## What else is in it
 
@@ -365,8 +367,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
   breaks 1: four numbers that a program copies. Wanted: a Pi 3 that hands out its parts.
-- `power.watchdog_start(10'000);` breaks 2: a longer time than the chip can count becomes
-  a shorter one. Wanted: it is refused.
 - `mast::work_guarded(power, work);` breaks 4: it brings the board back after a hang, and
   not after a crash. Wanted: a program can choose that it starts again.
 - `#include "../tests/firmware_model.hpp" // the models: only this file needs them` breaks

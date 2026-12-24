@@ -7,14 +7,17 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 
 `tests/bcm2835_test.cpp` against register models (`tests/models.hpp`): every driver's
 register sequence and its refusals (lines past the banks, channels 0 and 2, divisors out
-of range, misaligned buffers, a firmware that never answers or answers on another
-channel, tags past the buffer, an RNG that never fills, writes without the password),
-with the model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the
-counter already passed reported; the buffer of a call that timed out left untouched
-until its late answer is taken; a request's 1 s on a clock the test moves, with no answer,
-a late one that uses part or all of it, a mailbox that stays full, and an answer that came
-while an interrupt handler ran; the mini UART's FIFOs cleared by `init`. The models
-check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO flags).
+of range, misaligned buffers, a firmware that never answers or answers on another channel,
+tags past the buffer, an RNG that never fills, writes without the password), with the
+model's `faults()` at zero; a shortcut-only GPU interrupt found; a compare the counter
+already passed reported; the buffer of a call that timed out left untouched until its late
+answer is taken; a request's 1 s on a clock the test moves, with no answer, a late one
+that uses part or all of it, a mailbox that stays full, and an answer that came while an
+interrupt handler ran; a lost answer waited for once, then only looked for, behind other
+messages too, while a second object asks from its own buffer; a watchdog time past the
+count refused, the running one left alone; the mini UART's FIFOs cleared by `init`. The
+models check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO
+flags).
 
 ## bcm2835_gpio_test and bcm2835_gpio_asm_check
 

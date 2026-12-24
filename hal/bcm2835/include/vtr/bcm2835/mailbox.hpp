@@ -78,7 +78,8 @@ public:
   // with the VideoCore: a late answer would be taken for the next call's if that names the
   // same buffer, and the late response would land on the new request. So the next call
   // first waits for that answer (reclaim) and is refused with `abandoned`, sending nothing,
-  // while it has not come (P13B-9).
+  // while it has not come (P13B-9). A second mailbox object with a buffer of its own can
+  // ask meanwhile: it drops the late answer, so the first object stays abandoned.
   std::expected<void, mailbox_error> call(unsigned channel, std::uint64_t bus_address) noexcept {
     if ((bus_address & 0xf) || bus_address > 0xffffffffu || channel > 0xf)
       return std::unexpected(mailbox_error::misaligned);
@@ -103,13 +104,16 @@ public:
   // True when no call is waiting for its answer: none ended without one, or its late
   // answer has come now (waited for at most mailbox_wait; other messages read meanwhile are
   // dropped and counted). What it waited is taken off the next call's bound, so that the
-  // two together wait no longer than one.
+  // two together wait no longer than one. A lost answer is waited for once: later calls take
+  // what is in the mailbox and are refused at once if the answer is not there.
   bool reclaim() noexcept {
     if (!pending_)
       return true;
     const time::instant start = clock_.now();
-    if (!await_answer(start + mailbox_wait))
+    if (!await_answer(start + mailbox_wait, given_up_)) {
+      given_up_ = true;
       return false;
+    }
     reclaimed_ = clock_.now() - start;
     return true;
   }
@@ -126,16 +130,19 @@ private:
     (void)r_.template read<mailbox_regs::read0>();
     ++foreign_;
   }
-  // Waits until `end` for the answer to outstanding_, dropping other messages. The time is
-  // read before each look, so an answer that is there when the time is up is still taken
-  // (an interrupt handler may have used up the time).
-  bool await_answer(time::instant end) noexcept {
+  // Waits until `end` for the answer to outstanding_, dropping other messages; with
+  // `only_look`, no longer than until the mailbox is empty. The time is read before each
+  // look, so an answer that is there when the time is up is still taken (an interrupt
+  // handler may have used up the time).
+  bool await_answer(time::instant end, bool only_look = false) noexcept {
     for (bool last = false; !last;) {
       last = clock_.now() >= end;
-      if (empty())
+      if (empty()) {
+        last = last || only_look;
         continue;
+      }
       if (r_.template read<mailbox_regs::read0>().raw() == outstanding_) {
-        pending_ = false;
+        pending_ = given_up_ = false;
         return true;
       }
       ++foreign_;
@@ -149,6 +156,7 @@ private:
   time::duration reclaimed_{};    // what reclaim() waited, until the next call counts it
   std::uint32_t outstanding_ = 0; // the last message sent; its answer is due while pending_
   bool pending_ = false;
+  bool given_up_ = false; // only while pending_: reclaim() has waited mailbox_wait for it
 };
 
 // Property tags this code uses (the firmware's "Mailbox property interface").
