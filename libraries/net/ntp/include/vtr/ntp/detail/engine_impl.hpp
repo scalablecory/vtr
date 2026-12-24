@@ -17,6 +17,7 @@ constexpr std::optional<std::size_t> engine<N, Interleaved>::add() noexcept {
       a_[i] = association{};
       a_[i].used = true;
       a_[i].burst_left = cfg_.burst;
+      a_[i].burst_extra = cfg_.burst > 0 ? cfg_.burst_extra : 0;
       a_[i].poll = cfg_.min_poll;
       a_[i].floor = cfg_.min_poll;
       return i;
@@ -30,15 +31,23 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
   association& a = a_[i];
   if (!a.used || a.refused || !leaps.to_utc(t1))
     return std::nullopt;
+  if (in_burst(a)) {
+    end_burst(a);
+    if (!in_burst(a)) // only making up for lost ones, and another source set the clock
+      return std::nullopt;
+  }
   a.reach = static_cast<std::uint8_t>(a.reach << 1);
   if (a.outstanding) {
     ++a.stats.misses;
+    if (a.burst_extra > 0) {
+      --a.burst_extra;
+      ++a.burst_lost;
+    }
     if ((a.reach & 0x7) == 0) {
       advance(t1);
       a.filter.miss(t1);
     }
-    if (a.reach == 0 && a.burst_left == 0 && ++a.unreach >= cfg_.unreach_polls &&
-        a.poll < cfg_.max_poll)
+    if (a.reach == 0 && !in_burst(a) && ++a.unreach >= cfg_.unreach_polls && a.poll < cfg_.max_poll)
       ++a.poll;
     // The system peer's reach register emptied (RFC 5905 13: unreachable, which fit()
     // refuses): no system peer, so the clock is unsynchronized, until a selection finds
@@ -48,6 +57,8 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
   }
   if (a.burst_left > 0)
     --a.burst_left;
+  else if (a.burst_lost > 0)
+    --a.burst_lost;
   packet rq;
   rq.version = 4;
   rq.mode = static_cast<std::uint8_t>(mode::client);
@@ -72,6 +83,7 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
   }
   a.t1 = t1;
   a.outstanding = true;
+  end_burst(a);
   ++a.stats.sent;
   return rq;
 }
@@ -79,7 +91,7 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
 template <std::size_t N, bool Interleaved>
 constexpr double engine<N, Interleaved>::interval(std::size_t i) const noexcept {
   const association& a = a_[i];
-  if (a.burst_left > 0)
+  if (in_burst(a))
     return cfg_.burst_interval;
   int p = poll_ > a.poll ? poll_ : a.poll;
   p = p < a.floor ? a.floor : p;
@@ -117,10 +129,15 @@ constexpr reply_outcome engine<N, Interleaved>::reply(std::size_t i, const packe
     return out;
   }
   a.outstanding = false; // a duplicate of this reply is ignored
+  const bool was_in_burst = in_burst(a);
+  end_burst(a);
+  out.reschedule = was_in_burst && !in_burst(a);
   if (v.what == verdict::kiss) {
     ++a.stats.kisses;
     if (v.kiss_code == rate_code) {
       a.burst_left = 0;
+      a.burst_lost = a.burst_extra = 0;
+      out.reschedule = true;
       a.floor = a.floor + 1 > cfg_.max_poll ? cfg_.max_poll : a.floor + 1;
       if (a.poll < a.floor)
         a.poll = a.floor;
@@ -136,6 +153,14 @@ constexpr reply_outcome engine<N, Interleaved>::reply(std::size_t i, const packe
   }
   ++stats_.replies;
   ++a.stats.accepted;
+  // Reachable again after its burst, with no system peer: another burst (RFC 5905 13.2), of
+  // which this reply is the first, or the filter would take three more polls to be fit.
+  // Never at a server that has asked for fewer requests (its floor is raised).
+  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {
+    a.burst_left = cfg_.burst - 1;
+    a.burst_extra = cfg_.burst_extra;
+    out.reschedule = true;
+  }
   a.reach |= 1;
   a.unreach = 0;
   a.synchronized = true;

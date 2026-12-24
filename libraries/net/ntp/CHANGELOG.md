@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- One lost request no longer leaves the full client's clock unset until the next poll (70 s
+  after the start; now 8 s). `engine_config::burst_extra` (4): while there is no system
+  peer, that many more requests at `burst_interval` make up for lost ones of the burst. A
+  source first heard after its burst starts another then, unless it ever sent RATE. Known
+  hazard: "A network up 8 to 14 s after polling starts still costs a poll or two."
+- `reply_outcome::reschedule`: a driver of `engine` other than `full_client` sets the
+  association's next request to `interval` from then when it is true, and `request` may
+  return nullopt for a request no longer needed. A RATE kiss now also stops the request
+  that was due 2 s after it.
 - `association_event::kind::queried` reports successful request sends through the event
   form of `full_client::run`; failed sends and skipped polls emit no query event.
 

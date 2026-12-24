@@ -479,5 +479,141 @@
   "test": "ntp_full_client_test",
   "filter": "a replaced slot cannot attribute an old pending send",
   "why": "an old endpoint's delayed send is attributed to its replacement peer"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      ++a.burst_lost;",
+  "to": "      (void)0;",
+  "test": "ntp_burst_test",
+  "filter": "with any one request lost",
+  "why": "a lost request of the burst is not made up for: the clock waits for the next poll"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      --a.burst_extra;",
+  "to": "      (void)0;",
+  "test": "ntp_burst_test",
+  "filter": "a silent server draws eight requests",
+  "why": "the extra requests have no bound: a silent server is asked every 2 s for good"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    --a.burst_lost;",
+  "to": "    (void)0;",
+  "test": "ntp_burst_test",
+  "filter": "a silent server draws eight requests",
+  "why": "a loss is made up for without end"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    if (!in_burst(a)) // only making up for lost ones, and another source set the clock",
+  "to": "    if (false)",
+  "test": "ntp_burst_test",
+  "filter": "once another source has set the clock nothing is made up",
+  "why": "a request is made up for though another source set the clock first"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  a.outstanding = true;\n  end_burst(a);",
+  "to": "  a.outstanding = true;",
+  "test": "ntp_burst_test",
+  "filter": "the first poll comes 64 s after the burst's last request",
+  "why": "a burst that ends with the clock set and its last request lost polls 2 s late"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  end_burst(a);\n  out.reschedule = was_in_burst && !in_burst(a);",
+  "to": "  out.reschedule = was_in_burst && !in_burst(a);",
+  "test": "ntp_burst_test",
+  "filter": "the first poll comes 64 s after the burst's last request",
+  "why": "the burst's last answer does not end it: the driver wakes for nothing and polls 2 s late"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      out.reschedule = true;\n      a.floor",
+  "to": "      a.floor",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends no request after a RATE kiss",
+  "why": "the request due 2 s after the kissed one still goes (RFC 5905 7.4: immediately reduce)"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      a.burst_lost = a.burst_extra = 0;",
+  "to": "      a.burst_lost = 0;",
+  "test": "ntp_full_test",
+  "filter": "DENY and RSTR end an association's polling",
+  "why": "the allowance outlives a RATE kiss: the next request is due in 2 s"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "to": "  if (false) {",
+  "test": "ntp_burst_test",
+  "filter": "a server first heard after its burst starts another",
+  "why": "a server first heard after its burst gives one sample a poll: 262 s to a set clock"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "to": "  if (!was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "test": "ntp_burst_test",
+  "filter": "a loss after the burst is not made up",
+  "why": "every reply without a system peer starts a burst: a server is asked every 2 s for good"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "to": "  if (a.reach == 0 && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "test": "ntp_burst_test",
+  "filter": "four lost requests are made up for",
+  "why": "the burst's first answer starts a burst inside it, with a new allowance"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "to": "  if (a.reach == 0 && !was_in_burst && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "test": "ntp_burst_test",
+  "filter": "waits for no burst",
+  "why": "a returning source is sent a burst though the clock is set"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {",
+  "to": "  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1) {",
+  "test": "ntp_burst_test",
+  "filter": "a server that sent RATE is never sent another burst",
+  "why": "a server that asked for fewer requests is sent a burst again"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "    a.burst_extra = cfg_.burst_extra;\n    out.reschedule = true;",
+  "to": "    a.burst_extra = cfg_.burst_extra;",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends a late server's burst",
+  "why": "the burst a late server's reply starts waits for the poll after it"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
+  "from": "      a_[i].burst_extra = cfg_.burst > 0 ? cfg_.burst_extra : 0;",
+  "to": "      a_[i].burst_extra = cfg_.burst_extra;",
+  "test": "ntp_burst_test",
+  "filter": "with a burst of 0 or 1",
+  "why": "a client told to send no burst makes up for its first poll 2 s later"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "          due_[i] = timers_->now() + to_duration(engine_.interval(i));\n          out_rescheduled = true;",
+  "to": "          out_rescheduled = true;",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends no request after a RATE kiss",
+  "why": "the driver keeps the time set at the send: a request 2 s after a RATE kiss"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",
+  "from": "        if (rescheduled) // `next` no longer holds",
+  "to": "        if (false)",
+  "test": "ntp_burst_test",
+  "filter": "the driver sends a late server's burst",
+  "why": "the driver waits out the old poll before the burst it was told to send"
  }
 ]

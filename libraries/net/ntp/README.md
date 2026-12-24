@@ -54,7 +54,10 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   step (at most three steps at start, then only after 900 s of a persistent offset,
   never past 1000 s). Every survivor's sample updates the discipline, less its source's
   learned bias against the combined offset; the poll grows only while the clock model
-  predicts the time error over the longer poll well under the jitter. The adjustments
+  predicts the time error over the longer poll well under the jitter. A source's polling
+  starts with a burst of `burst` (4) requests 2 s apart. While no source is the system
+  peer, up to `burst_extra` (4) more make up for those lost, and a source first heard
+  after its burst starts another; a RATE kiss ends either. The adjustments
   go to the composition (`on_adjust`); `steered_clock` applies them to a raw clock
   through `timebase::rate_map`. `Interleaved = true` polls in interleaved mode (RFC 9769
   2): the request's origin is the server's last receive timestamp, its receive and
@@ -165,14 +168,18 @@ answers in the request's buffer. `query` and `run` end on their token.
   uncompensated crystal.
 - **Path asymmetry is invisible.** The combined offset keeps the survivors' weighted
   asymmetry / 2 as a bias (in the twin, -72 to -146 us with asymmetries up to 0.5 ms).
+- **A network up 8 to 14 s after polling starts still costs a poll or two.** The burst's
+  last requests then give two or three samples, too few to set the clock, and the next
+  request is 64 s away (in the twin: up at 10 s, set at 78 s). A composition avoids it by
+  adding its servers once it has an address.
 - **An interleaved server that is a rate-table slot short** loses a client's saved
   timestamps when another client takes the slot: the next reply is basic, as after a
   loss.
 
 ## Not supported
 Symmetric and broadcast modes, the server's own synchronization from the full client
-(a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs (extension fields and MACs are ignored), IPv6 endpoints in a
-composition (the code is generic over `io::endpoint`; no IPv6 socket exists yet).
+(a composition can feed `server_status` from `engine::status`), NTPv5, NTS and MACs
+(extension fields and MACs are ignored).
 
 ## Verification
 `tests/ntp_test.cpp` (`ntp_test`): the codec field for field; timestamp round trips within
@@ -206,11 +213,11 @@ lost reply falls back to basic and recovers; a server without it answers basic; 
 replayed or stale interleaved reply is ignored); then the simulated twin
 (`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing
 paths, true time known) asserting decision 0056's bounds B1 to B6 (as amended) over 12
-hours, each scenario on seeds 1 to 12: one step at 6 s (up to 198 s with 30% loss);
-|time error| under 1 ms after 112 to 192 s (up to 624 s with loss); largest |time
-error| after 30 minutes 187 to 307 us (471 us with loss); the 900-s frequency under 1e-6
-after 17 to 20 minutes (26 with loss); RMS 25 to 40 us from 2 to 12 h (42 to 78 us with
-loss) about the asymmetry's mean of -77 to -151 us; the liar never a survivor after 10
+hours, each scenario on seeds 1 to 12: one step at 6 s (up to 12 s with 30% loss);
+|time error| under 1 ms after 112 to 192 s (up to 560 s with loss); largest |time
+error| after 30 minutes 187 to 307 us (289 us with loss); the 900-s frequency under 1e-6
+after 17 to 20 minutes (24 with loss); RMS 25 to 40 us from 2 to 12 h (48 to 63 us with
+loss) about the asymmetry's mean of -73 to -151 us; the liar never a survivor after 10
 minutes; a server stepping 1 s at 4 h a falseticker, never chosen on a stepped sample, and
 the clock not stepped; at poll 1 (2 s) over a loopback-like path, a 30 ppm clock 0.25 s
 off steps once and holds |time error| under 89 us from 12 s and its frequency estimate
@@ -232,6 +239,17 @@ to 450 us late (a loaded host): T1 is read before the send, and the frequency ho
 `ntp_full_interop_chrony_server` (our client against chronyd and two of ours) and
 `ntp_full_interop_chrony` (chronyd -x and ours tracking one server at the same time for 50
 s).
+
+Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 16 cases), first the engine
+in its twin: any one request of the burst lost, from one server or from each of four, sets
+the clock at 8 s, not at the next poll (70 s); four lost set it by 14 s; nothing is made up
+once another source has set the clock, or after the burst. The requests one server draws
+in an hour: 21 when silent (8 of them the burst), 6 when it answers RATE (one, then the
+longer polls), 1 on DENY, 61 to 63 when it loses half, 375 (one per 9.6 s) when it answers
+exactly one in eight. A server first heard after its burst, or unsynchronized through it,
+starts another; one that sent RATE never does. Then the driver over the native stack: the
+request DAD keeps from leaving is made up for (8 s over IPv6, 6 s over IPv4), a late
+server's burst follows its first reply, and a RATE kiss stops the request already due.
 
 Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
 values; the events for state changes, a DENY kiss and a removed server; successful query
