@@ -81,6 +81,8 @@
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
+#include <vtr/theme/checked.hpp>
+#include <vtr/theme/terminal.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/time/timer_heap.hpp>
 #include <vtr/udp/udp.hpp>
@@ -108,6 +110,19 @@ int throws_and_catches() {
     return typeid(e) == typeid(std::bad_alloc) ? 0 : 21;
   }
   return 22;
+}
+
+// A theme worked out by this target's compiler, and the same color arithmetic at run time.
+constexpr auto look = theme::from(0x6d28d9);
+constexpr theme::checked<look, theme::dark> night;
+bool colors_agree() {
+  constexpr theme::hex ground = night[theme::roles::ground];
+  constexpr theme::hex readable = theme::readable(0x6d28d9, ground);
+  constexpr int in_a_terminal = theme::terminal256(readable);
+  volatile std::uint32_t brand = 0x6d28d9;
+  const theme::hex now = theme::readable(std::uint32_t{brand}, ground);
+  return ground == theme::hex(0x0e0d14) && now == readable &&
+         theme::terminal256(now) == in_a_terminal;
 }
 } // namespace
 
@@ -236,6 +251,8 @@ int vtr::platform::app_main() noexcept {
   volatile double two = 2;
   if (fmath::sqrt(two) != std::bit_cast<double>(std::uint64_t{0x3ff6a09e667f3bcd}))
     return 23;
+  if (!colors_agree())
+    return 24;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

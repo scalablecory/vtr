@@ -1,0 +1,5 @@
+text-soft #9a9a9a on ground #f6f5fa: contrast 2.59, needs 4.5; #707070 has it
+text-soft #9a9a9a on surface #fbfbfd: contrast 2.72, needs 4.5; #747474 has it
+text-soft #9a9a9a on raised #ffffff: contrast 2.81, needs 4.5; #767676 has it
+use #707070? it is 0.14 away
+nothing is wrong now

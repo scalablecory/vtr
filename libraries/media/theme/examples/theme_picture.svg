@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 262" width="600" font-family="sans-serif" font-size="13">
+<rect x="0" width="300" height="262" fill="#f6f5fa"/>
+<rect x="16.5" y="16.5" width="267" height="172" rx="10" fill="#fbfbfd" stroke="#dcdce0"/>
+<text x="32" y="44" fill="#191623" font-size="17" font-weight="600">Invite someone</text>
+<text x="32" y="65" fill="#4b4955">They can read, and not change.</text>
+<rect x="32.5" y="80.5" width="234" height="32" rx="6" fill="#f6f5fa" stroke="#908d97"/>
+<text x="42" y="101" fill="#6e6c76">name@example.org</text>
+<rect x="32.5" y="130.5" width="78" height="34" rx="7" fill="#6d28d9" stroke="#6d28d9"/>
+<text x="71" y="152" fill="#ffffff" text-anchor="middle" font-weight="600">Invite</text>
+<rect x="120.5" y="130.5" width="72" height="34" rx="7" fill="#c79200" stroke="#c79200"/>
+<text x="156" y="152" fill="#1e1403" text-anchor="middle" font-weight="600">Share</text>
+<text x="208" y="152" fill="#6d28d9">Not now</text>
+<rect x="16.5" y="200.5" width="62" height="20" rx="10" fill="#1c8742" stroke="#1c8742"/>
+<text x="47" y="214" fill="#ffffff" text-anchor="middle" font-size="12">sent</text>
+<rect x="16.5" y="226.5" width="62" height="20" rx="10" fill="#e6efe9" stroke="#e6efe9"/>
+<text x="47" y="240" fill="#057c38" text-anchor="middle" font-size="12">sent</text>
+<rect x="84.5" y="200.5" width="62" height="20" rx="10" fill="#f5af20" stroke="#f5af20"/>
+<text x="115" y="214" fill="#1f1403" text-anchor="middle" font-size="12">late</text>
+<rect x="84.5" y="226.5" width="62" height="20" rx="10" fill="#fbf0e0" stroke="#fbf0e0"/>
+<text x="115" y="240" fill="#946500" text-anchor="middle" font-size="12">late</text>
+<rect x="152.5" y="200.5" width="62" height="20" rx="10" fill="#ae0718" stroke="#ae0718"/>
+<text x="183" y="214" fill="#ffffff" text-anchor="middle" font-size="12">failed</text>
+<rect x="152.5" y="226.5" width="62" height="20" rx="10" fill="#f7e6e5" stroke="#f7e6e5"/>
+<text x="183" y="240" fill="#ae0718" text-anchor="middle" font-size="12">failed</text>
+<rect x="220.5" y="200.5" width="62" height="20" rx="10" fill="#1777b8" stroke="#1777b8"/>
+<text x="251" y="214" fill="#ffffff" text-anchor="middle" font-size="12">note</text>
+<rect x="220.5" y="226.5" width="62" height="20" rx="10" fill="#e6eef7" stroke="#e6eef7"/>
+<text x="251" y="240" fill="#0970b1" text-anchor="middle" font-size="12">note</text>
+<rect x="300" width="300" height="262" fill="#0e0d14"/>
+<rect x="316.5" y="16.5" width="267" height="172" rx="10" fill="#17161e" stroke="#2e2d35"/>
+<text x="332" y="44" fill="#f0eff4" font-size="17" font-weight="600">Invite someone</text>
+<text x="332" y="65" fill="#bab9c0">They can read, and not change.</text>
+<rect x="332.5" y="80.5" width="234" height="32" rx="6" fill="#0e0d14" stroke="#6b6a71"/>
+<text x="342" y="101" fill="#9a999f">name@example.org</text>
+<rect x="332.5" y="130.5" width="78" height="34" rx="7" fill="#6d28d9" stroke="#6d28d9"/>
+<text x="371" y="152" fill="#ffffff" text-anchor="middle" font-weight="600">Invite</text>
+<rect x="420.5" y="130.5" width="72" height="34" rx="7" fill="#c79200" stroke="#c79200"/>
+<text x="456" y="152" fill="#1e1403" text-anchor="middle" font-weight="600">Share</text>
+<text x="508" y="152" fill="#966dff">Not now</text>
+<rect x="316.5" y="200.5" width="62" height="20" rx="10" fill="#3fb663" stroke="#3fb663"/>
+<text x="347" y="214" fill="#091a0d" text-anchor="middle" font-size="12">sent</text>
+<rect x="316.5" y="226.5" width="62" height="20" rx="10" fill="#202c2a" stroke="#202c2a"/>
+<text x="347" y="240" fill="#3fb663" text-anchor="middle" font-size="12">sent</text>
+<rect x="384.5" y="200.5" width="62" height="20" rx="10" fill="#feb93b" stroke="#feb93b"/>
+<text x="415" y="214" fill="#1f1403" text-anchor="middle" font-size="12">late</text>
+<rect x="384.5" y="226.5" width="62" height="20" rx="10" fill="#362d28" stroke="#362d28"/>
+<text x="415" y="240" fill="#feb93b" text-anchor="middle" font-size="12">late</text>
+<rect x="452.5" y="200.5" width="62" height="20" rx="10" fill="#d7272c" stroke="#d7272c"/>
+<text x="483" y="214" fill="#ffffff" text-anchor="middle" font-size="12">failed</text>
+<rect x="452.5" y="226.5" width="62" height="20" rx="10" fill="#331e23" stroke="#331e23"/>
+<text x="483" y="240" fill="#f84b48" text-anchor="middle" font-size="12">failed</text>
+<rect x="520.5" y="200.5" width="62" height="20" rx="10" fill="#4fa6e9" stroke="#4fa6e9"/>
+<text x="551" y="214" fill="#071825" text-anchor="middle" font-size="12">note</text>
+<rect x="520.5" y="226.5" width="62" height="20" rx="10" fill="#212a3a" stroke="#212a3a"/>
+<text x="551" y="240" fill="#4fa6e9" text-anchor="middle" font-size="12">note</text>
+</svg>

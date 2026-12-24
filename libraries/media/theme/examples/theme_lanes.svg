@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 568 194" width="568" font-family="sans-serif" font-size="13">
+<rect width="568" height="194" rx="8" fill="#0f1a18"/>
+<text x="18" y="30" fill="#b5bcbb">Room 1</text>
+<rect x="90" y="16" width="462" height="18" rx="3" fill="#1d2826"/>
+<text x="18" y="58" fill="#b5bcbb">Room 2</text>
+<rect x="90" y="44" width="462" height="18" rx="3" fill="#1d2826"/>
+<text x="18" y="86" fill="#b5bcbb">Room 3</text>
+<rect x="90" y="72" width="462" height="18" rx="3" fill="#1d2826"/>
+<text x="18" y="114" fill="#b5bcbb">Room 4</text>
+<rect x="90" y="100" width="462" height="18" rx="3" fill="#1d2826"/>
+<text x="18" y="142" fill="#b5bcbb">Room 5</text>
+<rect x="90" y="128" width="462" height="18" rx="3" fill="#1d2826"/>
+<text x="18" y="170" fill="#b5bcbb">Room 6</text>
+<rect x="90" y="156" width="462" height="18" rx="3" fill="#1d2826"/>
+<rect x="90" y="16" width="114" height="18" rx="3" fill="#286a63"/>
+<rect x="380" y="16" width="114" height="18" rx="3" fill="#00c5b8"/>
+<rect x="148" y="44" width="172" height="18" rx="3" fill="#6c5b37"/>
+<rect x="90" y="72" width="56" height="18" rx="3" fill="#525b7f"/>
+<rect x="264" y="72" width="172" height="18" rx="3" fill="#9da0fb"/>
+<rect x="206" y="100" width="172" height="18" rx="3" fill="#7abf71"/>
+<rect x="90" y="128" width="172" height="18" rx="3" fill="#765259"/>
+<rect x="438" y="128" width="114" height="18" rx="3" fill="#ef869e"/>
+<rect x="148" y="156" width="56" height="18" rx="3" fill="#695472"/>
+<rect x="322" y="156" width="230" height="18" rx="3" fill="#d08edc"/>
+</svg>

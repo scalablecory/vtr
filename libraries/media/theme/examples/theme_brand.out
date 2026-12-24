@@ -1,0 +1,9 @@
+ground       #0e0d14 -> #000000
+surface      #17161e
+accent       #6d28d9
+second       #c79200 -> #ffb300
+on-second    #1e1403 -> #1f1403
+danger       #d7272c -> #b00020
+danger-hover #c5041b -> #c2222f
+danger-text  #f84b48 -> #ed5153
+success      #3fb663
