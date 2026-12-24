@@ -46,8 +46,10 @@ builds only the targets those tests name in their build-target labels, and a sel
 test that names none fails the stage. Each of those presets has a share of the time
 linux-gcc leaves (LAST_SHARES, by weight over the stages still to run) and takes its
 scope's tests nearest the dependency root first while they are predicted to fit it
-(stage_shared); the verdict names, per preset, the groups it did not reach. fuzz builds
-its fuzz targets alone and gives each its share of FUZZ_WALL; the full tidy analyzes
+(stage_shared); the verdict names, per preset, the groups it did not reach. The other
+stages after linux-gcc run on their shares too (under_share), tidy and standalone
+nearest the dependency root first. fuzz builds its fuzz targets alone and gives each its
+part of what is left of its share (of FUZZ_WALL outside a tier); the full tidy analyzes
 each source once. When every failure of a preset stage is a QEMU test's timeout, each
 runs again alone, as `run.py ctest` does: one that passes there counts as passed, and
 the stage names it ("load timeout, passed alone: NAME (N s)").
@@ -1381,7 +1383,11 @@ def stage_tidy(dl, dry):
     def work(arg, dl):
         bdir, rel, args = arg
         return run_capture(['clang-tidy-20', '-p', bdir, '--quiet', rel] + args, dl)
-    result = as_result((pool_run(units, work, dl, ledger, log), log))
+    # Nearest the dependency root first: what a share stops is the components above.
+    owner, rank = owners_by_root()
+    units.sort(key=lambda u: rank(os.path.dirname(u[2][1])))
+    result = shared_pool('tidy', units, work, dl, ledger, log,
+                         lambda key: owner(os.path.dirname(key.split(':', 1)[1])))
     if result.state == 'ok':
         record_tidy_base(Ledger('stages'))  # outer's tidy-changed starts from here
     result.note += '; %d compiler contract tests current' % contracts
@@ -1444,7 +1450,10 @@ def stage_standalone(dl, dry):
         if target is None:
             return True, out  # header-only: the configure is the check
         return run_capture(['ninja', '-C', b, '-j', '2', target], dl)
-    return pool_run(units, work, dl, ledger, log), log
+    _, rank = owners_by_root()  # nearest the dependency root first
+    units.sort(key=lambda u: rank(os.path.relpath(u[2][1], ROOT)))
+    return shared_pool('standalone', units, work, dl, ledger, log,
+                       lambda key: os.path.relpath(comps[key]['dir'], ROOT))
 
 
 STANDALONE_VERSION = 'standalone-2: builds vtr_<name>'
@@ -1492,12 +1501,14 @@ def fuzz_targets(bdir):
                    if f.endswith('_fuzz.corpus')})
 
 
-def fuzz_seconds(count, each):
-    """Each of COUNT targets' seconds: EACH, or its share of FUZZ_WALL when JOBS at a time
-    would take longer; a share is never under FUZZ_LEAST."""
+def fuzz_seconds(count, each, wall=FUZZ_WALL):
+    """Each of COUNT targets' seconds: EACH, or its part of WALL seconds when JOBS at a
+    time would take longer (WALL over the rounds of JOBS targets); a part is never under
+    FUZZ_LEAST."""
     if not count:
         return each
-    return min(each, max(FUZZ_LEAST, FUZZ_WALL * JOBS // count))
+    rounds = -(-count // JOBS)
+    return min(each, max(FUZZ_LEAST, int(wall) // rounds))
 
 
 def stage_fuzz(dl, dry):
@@ -1539,7 +1550,10 @@ def stage_fuzz(dl, dry):
                       % (len(unbuilt), ', '.join(unbuilt[:5])))
     if not units:
         return Result('clean', 'unchanged')
-    secs = fuzz_seconds(len(units), int(os.environ.get('VTR_FUZZ_SECONDS', '20')))
+    # In the last line the targets share what is left of the stage's share once they
+    # have built (dl is the share there), else FUZZ_WALL.
+    wall = max(0, int(dl.left()) - dependents.STOP) if 'fuzz' in AHEAD else FUZZ_WALL
+    secs = fuzz_seconds(len(units), int(os.environ.get('VTR_FUZZ_SECONDS', '20')), wall)
     def work(arg, dl):
         p, corpus = arg
         if dl.left() < secs + 5:
@@ -1786,6 +1800,76 @@ def stage_shared(preset, listed, names, dl):
                   unreached=[preset + ':' + g for g in left])
 
 
+def share_deadline(name, dl):
+    """The deadline of the stage NAME's share of the running last line, ending
+    dependents.STOP seconds early; DL itself outside a tier's run or for a stage with no
+    weight."""
+    if name not in LAST_SHARES or name not in AHEAD:
+        return dl
+    return Deadline(max(0, min(share(name, dl), dl.left()) - dependents.STOP))
+
+
+def under_share(name, fn):
+    """The stage NAME's FN on its share of the last line (share_deadline). One its share
+    stopped ('left') passes and names what it did not reach (its result's `unreached`,
+    else the stage itself as not finished), rather than leaving the tier unfinished."""
+    def stage(dl, dry):
+        if dry:
+            return fn(dl, dry)
+        sdl, mine = share_deadline(name, dl), share(name, dl)
+        r = as_result(fn(sdl, dry))
+        if r.state == 'left' and sdl is not dl:
+            r.state = 'ok'
+            r.note = (r.note + '; ' if r.note else '') + 'stopped at its %.0f s share' % mine
+            r.unreached = r.unreached or [name + ':not finished']
+        return r
+    return stage
+
+
+def owners_by_root():
+    """(owner, rank) over repository-relative directories: OWNER(d) is d's group
+    (dependents.owner over linux-gcc's manifest), RANK(d) sorts nearest the dependency
+    root first (the manifest's order; a directory no component holds after them, by
+    name)."""
+    try:
+        with open(os.path.join(ROOT, 'build', 'linux-gcc', 'vtr-manifest.json')) as stream:
+            manifest = json.load(stream)
+    except (OSError, ValueError):
+        manifest = []
+    comps = [os.path.relpath(c['dir'], ROOT) for c in manifest]
+    index = {d: i for i, d in enumerate(comps)}
+
+    def owner(d):
+        return dependents.owner(d, comps)
+
+    def rank(d):
+        g = owner(d)
+        return (index.get(g, len(index)), g)
+    return owner, rank
+
+
+def not_reached(name, units, ledger, failed, group):
+    """NAME:GROUP(key) of each of a pool's UNITS ((key, fp, arg)) that neither passed
+    (in LEDGER) nor failed (FAILED keys), in the units' order, each group once."""
+    out = []
+    for key, fp, _ in units:
+        if key in failed or ledger.done(key, fp):
+            continue
+        g = name + ':' + group(key)
+        if g not in out:
+            out.append(g)
+    return out
+
+
+def shared_pool(name, units, work, dl, ledger, log, group):
+    """pool_run's result (as_result) with the units it did not reach as `unreached`."""
+    counts = pool_run(units, work, dl, ledger, log)
+    r = as_result((counts, log))
+    if counts[2]:
+        r.unreached = not_reached(name, units, ledger, counts[1], group)
+    return r
+
+
 STAGES = dict([
     ('format', stage_format),
     ('regenerate', regenerate),
@@ -1793,16 +1877,17 @@ STAGES = dict([
     ('deps', always_stage('deps')),
     ('deps-full', always_stage('deps', '--full')),
     ('compliance', always_stage('compliance')),
-    ('tidy', stage_tidy),
+    # The last line's stages after linux-gcc that are not presets run on their shares
+    # (under_share; the presets' shares are stage_shared's).
+    ('tidy', under_share('tidy', lambda dl, dry: stage_tidy(dl, dry))),
     ('tidy-changed', stage_tidy_changed),
-    ('boot-netns', tree_stage('boot-netns', boot_fp)),
-    ('release', tree_stage('release', tree_fingerprint)),
-    ('packages', tree_stage('packages', tree_fingerprint)),
-    ('standalone', stage_standalone),
-    ('fuzz', stage_fuzz),
-    ('interop-runner',
-     lambda dl, dry: stage_preset('linux-gcc', scope.selection(INTEROP_RUNNER), dl, dry,
-                                  must_run=True)),
+    ('boot-netns', under_share('boot-netns', tree_stage('boot-netns', boot_fp))),
+    ('release', under_share('release', tree_stage('release', tree_fingerprint))),
+    ('packages', under_share('packages', tree_stage('packages', tree_fingerprint))),
+    ('standalone', under_share('standalone', lambda dl, dry: stage_standalone(dl, dry))),
+    ('fuzz', under_share('fuzz', lambda dl, dry: stage_fuzz(dl, dry))),
+    ('interop-runner', under_share('interop-runner', lambda dl, dry: stage_preset(
+        'linux-gcc', scope.selection(INTEROP_RUNNER), dl, dry, must_run=True))),
     ('linux-gcc-changed', stage_changed),
     ('linux-gcc-dependents', stage_dependents),
 ] + [(p, preset_stage(p)) for p, _ in PRESETS])
