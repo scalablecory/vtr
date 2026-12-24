@@ -99,8 +99,9 @@ number, or nothing when there is none or it is over 65535.
 Two of these need care:
 
 - **`https:/login.example/account` and `///login.example/account` have no server, says the
-  standard; a browser can go to `login.example` with both.** Treat as broken what has the
-  scheme `http` or `https`, or begins with `//`, and has no host.
+  standard; a browser can go to `login.example` with both.** This program only reports
+  that. Treat as broken what has the scheme `http` or `https`, in small or capital letters,
+  or begins with `//`, and has no host.
 - **What a person types is mostly not an address.** `localhost:8080` has the scheme
   `localhost`, and `www.example.com` is a path. If you ask a person for a web address,
   put `https://` in front of what does not begin with a scheme and `://`.
@@ -185,23 +186,25 @@ https://docs.example/guide/start.html?lang=fr
 https://docs.example/news
 ```
 
-`normalize` writes the scheme and the host in small letters, and takes out escapes that
-were not needed and, unless the path is a relative one, `.` and `..`. For `http` and
-`https` it also drops the usual port and puts in a missing first `/`. Everything else
-stays different: `/` and `/index.html`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`,
+`normalize` writes the scheme and the host in small letters. It takes out the escapes of
+letters, digits, `-`, `.`, `_` and `~`, and writes the others in capitals, `%2f` as `%2F`.
+Unless the path is a relative one, `.` and `..` go, too. For `http` and `https` it also
+drops the usual port and puts in a missing first `/`. Everything else stays different: `/`
+and `/index.html`, `/a%40b` and `/a@b`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`,
 `example.com` and `example.com.`, two ways to write one IPv6 address. So you may see a
 page twice under two names.
 
-If the links come out of HTML, first turn `&amp;` and its like into characters, and take
-the address in the page's `<base>`, if it has one, for `base`. The same server is not
-always the same site: with `example.com/~ann/` and `example.com/~bob/`, compare the
-beginning of the path, too.
+If the links come out of HTML, first turn `&amp;` and its like into characters. If the
+page has a `<base>`, resolve its address against the page's own, `page_of(page, href)`,
+and take the result as `base` for the links; `here` stays the page's own address. The same
+server is not always the same site: with `example.com/~ann/` and `example.com/~bob/`,
+compare the beginning of the path, too.
 
 ## Read a form, and send the user on
 
 Somebody opens the cart, has to log in, and is to come back to the cart: the login page
 gets `?user=J%C3%BCrgen+M&next=%2Fcart`. A stranger can write such a link as well, with
-an address of his own in `next`.
+an address of their own in `next`.
 
 <!-- example: examples/uri_login.cpp#login -->
 ```cpp
@@ -264,7 +267,9 @@ std::optional<login> read_login(std::string_view target, const std::string& home
 ```
 
 `home` is made once, when the server starts, with `page_of("https://shop.example/", "")`.
-Write the address of your site there, with `https://`, and stop when you get nothing.
+Write the address of your site there, with `https://`. Stop when you get nothing, or when
+`same_site(*home, *home)` is `false`: that finds `https:/shop.example/` and other mistakes
+that would send everybody to a page that is not there.
 
 `parse_target` takes what stands after `GET` in a request, and the method, as `*` is for
 `OPTIONS` only, and `example.com:443` names a server only with `CONNECT`. Its `ref` has
@@ -295,9 +300,10 @@ counts:
 - `//ann:pw@shop.example` is your server, and would log your user in as somebody else
   where the browser sends such a name along. `same_site` refuses it.
 
-A `next` that is no correct address, such as `/café` or `/my cart`, leads home as well. So
-your own page has to escape the address, `/caf%C3%A9`, and then escape it once more to put
-it into the parameter: `next=%2Fcaf%25C3%25A9`. A `#place` at the end is lost here.
+A `next` that is no correct address, such as `/café` or `/my cart`, leads home as well, if
+it was escaped once; not escaped at all, the whole request is a 400. So your own page has
+to escape the address, `/caf%C3%A9`, and then escape it once more to put it into the
+parameter: `next=%2Fcaf%25C3%25A9`. A `#place` at the end is lost here.
 
 What is decoded may hold anything: quotes, line breaks, `<script>`, bytes that are no
 UTF-8. Escape `user` before you write it into a page or a log.

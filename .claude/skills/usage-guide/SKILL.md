@@ -45,6 +45,11 @@ the one that a real caller has over the one that shows a feature.
   card is somebody else's, when the table is not there?), and a second reader of the
   examples alone. Three storage examples lost data, and the prose around them was written
   twice.
+- For a library that answers "is this genuine?", the example with the forgery is the first
+  to write: the refusal stands beside the success. It takes its keys from the real source
+  of entropy, and prints only what does not depend on them.
+- A recorded output shows that a program did not change, not that it is right: ask the
+  reader with the code what it should print, before showing it.
 - Before a wish goes into 12m, look for a decision on the matter
   (`design/decisions/README.md`): two asked for what decision 0124 refuses.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.

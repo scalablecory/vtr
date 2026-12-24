@@ -56,7 +56,7 @@ ECDH, ECDSA and Ed25519 signing and key generation run under valgrind memcheck w
 and messages marked undefined; a secret-dependent branch or memory index is an error.
 The only exemption is `detail::declassify` at a public decision (an AEAD's accept or
 reject). It compiles the library's sources again with that hook active, with the same
-flags. Registered on the non-sanitizer presets; a skip without valgrind.
+flags, and again at -O2, -O3 and -Os, and at -O3 with 32-bit limbs. Registered on the non-sanitizer presets; a skip without valgrind.
 
 `crypto_ct_planted` is the control: a secret-indexed load and a secret branch with a side
 effect must fail it (an early-exit comparison does not: clang -O2 makes it a branchless
@@ -144,7 +144,7 @@ PSS modulus with a nonzero top byte.
 - `crypto_verify_fuzz` (seed corpus `fuzz/corpus_verify/`): point and signature
   decoding, every verifier on random input (a forgery traps), sign-verify round trips.
 - `crypto_footprint_tls_minimal`: an X25519 + P-256 + DRBG composition
-  (`examples/tls_keys.cpp`) links no P-384, Ed25519, RSA or AEAD code.
+  (`crypto_tls_minimal_test.cpp`) links no P-384, Ed25519, RSA or AEAD code.
 
 ## Mutations not in mutations.json
 
