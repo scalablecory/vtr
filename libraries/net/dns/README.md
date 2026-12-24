@@ -148,11 +148,13 @@ that connected after the win is closed by the connect. It must be awaited to its
 `connector::connect` returns every outcome as a `connect_status` value. It throws only
 what the resolver or the stream source throws; over dual-stack streams the first such
 exception ends the race, is kept (one exception slot) while the other children are
-canceled and end, then rethrown, and later ones are released. With throw-trace's capture
-linked, a child's exception from a task it awaits records the task and the child (a
-child has no async frame header and ends the chain: decision 0107 item 1); one thrown in
-the child's own body records no chain at the child and gets the connect's chain at its
-rethrow (`dns_connect_trace_test`).
+canceled and end, then rethrown, and later ones are released. A refused frame (the
+connect's, a lookup's or an attempt's) throws `out_of_space` (`no_space`), the children's
+likewise once the others have ended. With throw-trace's capture linked, a child's
+exception from a task it awaits records the task and the child (a child has no async frame
+header and ends the chain: decision 0107 item 1); one thrown in the child's own body
+records no chain at the child and gets the connect's chain at its rethrow
+(`dns_connect_trace_test`).
 
 ## Limits and frames
 - Fixed limits: 3 servers, `Slots` cached answers (8 by default; 0 keeps none), 4
@@ -183,26 +185,26 @@ rethrow (`dns_connect_trace_test`).
 - **The cache is flushed by `set_servers`.**
 
 ## Verification
-`dns_test` runs scripted servers over a simulated segment: caching, CNAME chains,
-negative caching, failover, timeouts, forged answers, an empty pool, the TCP retry
-against a server that answers, refuses, resets, stalls or lies about the length; the
-source contracts, the parser's limits and `named_pool`. `dns_connect_test` connects by
-name: found, not found, a silent or failing server, a refusal, addresses in turn, one
-given up at its bound, a stop, the rotating pool. `dns_connect_dual_test` (23 cases)
-connects over dual-stack streams: AAAA first, A alone at the mapped address, a refusing
-IPv6 address falling back, families interleaved, NXDOMAIN, a timeout, SERVFAIL, a stop;
-and races over timed lookups and simulated connections: both queries out before an
-answer, the Resolution Delay met and missed, an IPv6 address dropping SYNs (IPv4 at 250
-ms), the configured delay and one out of range, a loser that connected closed, every
-refusal 10 ms apart, a stop mid-race, an attempt past its bound, a throwing attempt, the
-frames. `dns_connect_trace_test` (2 cases) links throw-trace's capture: what a child's
-exception records. `dns_happy_eyeballs_test` (15 cases) checks the decisions alone.
-`dns_resolv_conf_test` parses resolv.conf texts (order, comments, bad
-addresses, overflow; into IPv6 addresses, IPv4 mapped, link-local skipped).
-`dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
-resolv.conf parser. `examples/sntp-tool` resolves an NTP server by name against dnsmasq
-and in its twin `sntp_sim`. Per-test evidence and the one surviving mutant are in
-`tests/README.md`; the mutation specs in `tests/mutations.json`.
+`dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
+caching, failover, timeouts, forged answers, an empty pool, the TCP retry against a server
+that answers, refuses, resets, stalls or lies about the length; the source contracts, the
+parser's limits and `named_pool`. `dns_connect_test` connects by name: found, not found, a
+silent or failing server, a refusal, addresses in turn, one given up at its bound, a stop,
+the rotating pool. `dns_connect_dual_test` (24 cases) connects over dual-stack streams:
+AAAA first, A alone at the mapped address, a refusing IPv6 address falling back, families
+interleaved, NXDOMAIN, a timeout, SERVFAIL, a stop; and races over timed lookups and
+simulated connections: both queries out before an answer, the Resolution Delay met and
+missed, an IPv6 address dropping SYNs (IPv4 at 250 ms), the configured delay and one out
+of range, a loser that connected closed, every refusal 10 ms apart, a stop mid-race, an
+attempt past its bound, a throwing attempt, the frames, and each of them refused.
+`dns_connect_trace_test` (2 cases) links throw-trace's capture: what a child's exception
+records. `dns_happy_eyeballs_test` (15 cases) checks the decisions alone.
+`dns_resolv_conf_test` parses resolv.conf texts (order, comments, bad addresses, overflow;
+into IPv6 addresses, IPv4 mapped, link-local skipped). `dns_message_fuzz` fuzzes the
+reader and `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser.
+`examples/sntp-tool` resolves an NTP server by name against dnsmasq and in its twin
+`sntp_sim`. Per-test evidence and the one surviving mutant are in `tests/README.md`; the
+mutation specs in `tests/mutations.json`.
 
 ## Benchmarks
 

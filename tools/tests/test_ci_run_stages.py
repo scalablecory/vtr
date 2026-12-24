@@ -52,6 +52,8 @@ class Fixture(unittest.TestCase):
             files = [os.path.relpath(os.path.join(w, f), self.root)
                      for w, _, fs in os.walk(d) for f in fs]
             return subprocess.CompletedProcess(cmd, 0, '\n'.join(sorted(files)), '')
+        if cmd[:2] == ['git', 'diff']:  # read as bytes, without text=True
+            return subprocess.CompletedProcess(cmd, 0, b'', b'')
         if cmd[0] == 'ninja' and cmd[3:5] == ['-t', 'targets']:
             listed = self.targets.get(cmd[2], '')
             return subprocess.CompletedProcess(cmd, int(listed is None), listed or '', '')
@@ -154,7 +156,9 @@ class Fuzz(Fixture):
         os.makedirs(self.bdir)
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(patch.object(run, 'stage_build', lambda *a: None))
+        self.built = []  # the targets each build was given
+        stack.enter_context(patch.object(run, 'stage_build', lambda *a, named=None:
+                                         self.built.append(named and named())))
         stack.enter_context(patch.dict(os.environ, {'VTR_FUZZ_SECONDS': '1'}))
 
     def target(self, rel, corpus=None, binary=True):
@@ -173,6 +177,40 @@ class Fuzz(Fixture):
         r = self.stage()
         self.assertEqual((r.state, r.note), ('ok', '1 passed'))
         self.assertEqual([c[0] for c in self.ran], [os.path.join(self.bdir, 'vtr/p/p_fuzz')])
+        self.assertIn('-max_total_time=1', self.ran[0])
+
+    def test_only_the_fuzz_targets_are_built(self):
+        # Every declared target, by the sidecar configure writes: built or not yet.
+        self.target('vtr/p/p_fuzz', '')
+        self.target('vtr/q/q_fuzz', '', binary=False)
+        self.write('build/linux-fuzz/vtr/p/p_test', '')
+        self.write('build/linux-fuzz/vtr/p/notes.corpus', '')
+        run.stage_fuzz(run.Deadline(600), True)
+        self.stage()
+        self.assertEqual(self.built, [['p_fuzz', 'q_fuzz']] * 2)
+
+    def test_many_targets_share_the_stage_s_time(self):
+        with patch.object(run, 'JOBS', 8):
+            self.assertEqual([run.fuzz_seconds(n, 20) for n in (0, 1, 72, 73, 144, 1000)],
+                             [20, 20, 20, 18, 10, 5])  # 73: 10 rounds of 8 in 180 s
+        with patch.object(run, 'JOBS', 2):
+            self.assertEqual(run.fuzz_seconds(36, 20), 10)
+        self.assertEqual(run.fuzz_seconds(1000, 1), 1)  # a smaller setting stands
+        os.environ['VTR_FUZZ_SECONDS'] = '20'  # the setUp's patch.dict restores it
+        with patch.object(run, 'JOBS', 8), patch.object(run, 'FUZZ_WALL', 0):
+            self.target('vtr/p/p_fuzz', '')
+            self.stage()
+        self.assertIn('-max_total_time=5', self.ran[0])
+
+    def test_in_the_last_line_the_targets_share_what_is_left_of_the_stage_s_share(self):
+        os.environ['VTR_FUZZ_SECONDS'] = '20'
+        for i in range(16):
+            self.target('vtr/p/p%d_fuzz' % i, '')
+        with patch.object(run, 'JOBS', 8), patch.object(run, 'AHEAD', ['fuzz']):
+            run.as_result(run.stage_fuzz(run.Deadline(31), False))
+        # 30 s, less the 10 s stop, over two rounds of eight; FUZZ_WALL's 180 s would give
+        # 20 (outside a tier's run: test_many_targets_share_the_stage_s_time).
+        self.assertIn('-max_total_time=10', self.ran[0])
 
     def test_a_tree_with_no_fuzz_binary_fails(self):
         r = self.stage()
@@ -194,6 +232,75 @@ class Fuzz(Fixture):
         self.assertIn('the seed corpus %s is not a directory' % os.path.join(self.root, 'gone'),
                       Path(r.log).read_text())
         self.assertEqual(self.ran, [])
+
+
+class Shares(Fixture):
+    """The last line's stages after linux-gcc that are not presets run on their shares."""
+
+    def test_libraries_build_alone_nearest_the_root_first_and_the_rest_are_named(self):
+        manifest = [{'name': n, 'dir': os.path.join(self.root, 'libraries/x', n), 'deps': []}
+                    for n in ('zz', 'aa', 'mm')]  # the manifest's order, not the names'
+        for c in manifest:
+            self.write(os.path.relpath(c['dir'], self.root) + '/CMakeLists.txt',
+                       'vtr_library(NAME %s HEADER_ONLY)' % c['name'])
+        self.write('build/linux-gcc/vtr-manifest.json', json.dumps(manifest))
+        self.write('cmake/vtr.cmake')
+        seen = []
+
+        def capture(cmd, dl, cwd=None):
+            seen.append(os.path.basename(cmd[2]))
+            return (True, '') if len(seen) == 1 else (None, '')  # then the share ends
+        with patch.object(run, 'run_capture', capture), patch.object(run, 'JOBS', 1):
+            r = run.as_result(run.stage_standalone(run.Deadline(600), False))
+        self.assertEqual(seen, ['zz', 'aa', 'mm'])
+        self.assertEqual(r.state, 'left')
+        self.assertEqual(r.unreached, ['standalone:libraries/x/aa', 'standalone:libraries/x/mm'])
+
+    def stopped(self, name, dl, dry):
+        self.given.append((name, round(dl.left()), dl))
+        return run.Result('left', 'stopped')
+
+    def test_each_one_gets_its_share_and_one_its_share_stopped_passes_named(self):
+        self.write('build/linux-gcc/vtr-manifest.json', '[]')
+        stages = ('tidy', 'boot-netns', 'release', 'packages', 'standalone', 'fuzz',
+                  'interop-runner')
+        for name in stages:
+            self.given = []
+            with patch.object(run, 'stage_tidy', lambda dl, dry: self.stopped('tidy', dl, dry)), \
+                    patch.object(run, 'stage_standalone',
+                                 lambda dl, dry: self.stopped('standalone', dl, dry)), \
+                    patch.object(run, 'stage_fuzz',
+                                 lambda dl, dry: self.stopped('fuzz', dl, dry)), \
+                    patch.object(run, 'stage_preset',
+                                 lambda p, s, dl, dry, **k: self.stopped('interop', dl, dry)), \
+                    patch.object(run, 'run_cmd',
+                                 lambda cmd, log, t, **k: self.given.append(
+                                     (cmd[-1], round(t), None)) or (0, True)), \
+                    patch.object(run, 'AHEAD', [name, 'linux-asan']):
+                r = run.STAGES[name](run.Deadline(1000), False)
+            weight = run.LAST_SHARES[name]
+            expected = round(1000 * weight / (weight + 300)) - 10
+            with self.subTest(stage=name):
+                self.assertEqual(len(self.given), 1)
+                self.assertLessEqual(abs(self.given[0][1] - expected), 1)
+                self.assertEqual((r.state, r.unreached), ('ok', [name + ':not finished']))
+                self.assertIn('stopped at its %d s share' % (expected + 10), r.note)
+
+    def test_not_reached_is_what_neither_passed_nor_failed_by_group_once(self):
+        ledger = run.Ledger('fixture')
+        ledger.record('a/1', 'fp')
+        units = [(k, 'fp', None) for k in ('a/1', 'b/1', 'c/1', 'c/2', 'a/2')]
+        self.assertEqual(run.not_reached('x', units, ledger, ['b/1'], lambda k: k[0]),
+                         ['x:c', 'x:a'])
+
+    def test_outside_a_tier_s_run_a_stage_has_the_whole_deadline(self):
+        self.given = []
+        dl = run.Deadline(1000)
+        with patch.object(run, 'stage_tidy', lambda dl, dry: self.stopped('tidy', dl, dry)), \
+                patch.object(run, 'AHEAD', []):
+            r = run.STAGES['tidy'](dl, False)
+        self.assertIs(self.given[0][2], dl)
+        self.assertEqual((r.state, r.unreached), ('left', []))
 
 
 class NoSources(Fixture):

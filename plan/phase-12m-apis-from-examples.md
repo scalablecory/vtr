@@ -185,13 +185,153 @@ Each batch of 12l appends its components' items under its own heading below.
       - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
         wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
         packet with the caller.
+      - `if (packet.size() == 0) { // the chain would keep it for ever` breaks 5: wanted
+        a chain that forgets empty packets.
+      - "A chain of more than its N pieces" breaks 4: wanted a `vtr::line_reader`.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
-      - Holds 4: what a program of packets needs is there.
+  - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
+        one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
+        the same bytes get the same answer however they are cut, one letter to a packet
+        and empty packets included; the limit is in bytes, exact, and checked before a
+        packet is kept; one-letter packets do not hold a buffer each; an exhausted pool,
+        and buffers smaller than the limit, are refused and do not end the program, with
+        the packet left to the caller; the most memory it holds is said and tested.
   - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
         (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
         where a body is sent to many or a head arrives in pieces, or remove them.
+  - [ ] A moved-from `chain` keeps `size()`, `segments()` and `full()`, and `consume` on it
+        reads past the array (`chain.hpp`, no move operations of its own; found by a
+        reader, 2026-12-24). The program: two leases of "hello" and "world" into a
+        `vtr::chain<vtr::lease, 2> a`, `auto b = std::move(a); a.consume(a.size());`.
+        AddressSanitizer: "stack-buffer-overflow", a read of 4 bytes in `consume`. Fix:
+        a move leaves the old chain empty. Then take the bullet "You moved a chain" out
+        of the guide and the hazard out of the README.
+  - [ ] An empty lease takes a place in a `chain`, and `consume` frees it only when bytes
+        behind it go: eight of them make a `chain<lease, 8>` full for good, so a peer who
+        can cause empty packets stops the reader. `consume` asks `empty()`, which is "holds
+        no memory" and not "has no bytes". So a loop that writes `segment(0)` and
+        consumes its size never ends when that packet has no bytes: the guide's own test
+        hung on it. The guide's `incoming_photo` lets such packets go itself.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
+      itself, and a task can await what another thread sends. Target example:
+      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
+      the sound thread's levels awaited by a task.
+      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
+      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
+        when the answer is not used (`[[nodiscard]]` on the awaited result).
+      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
+        `co_await line.lock(hung_up)`, for a mutex.
+      - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
+      - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
+        between two executors.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/rings_test.cpp`.
+  - [ ] A primitive destroyed after it woke a task, and before that task ran, is used
+        after it is freed (found by a reader, 2026-12-24): `wait_list::abandon` reads
+        `w.owner->ex_`, and the destructor's assertion looks only at tasks still queued.
+        The program: a task awaits `e->wait()` of a `std::unique_ptr<sync::event> e`;
+        another calls `e->set(); e.reset();` and joins it. AddressSanitizer:
+        "heap-use-after-free", a read of 8 bytes in `abandon`. Either make it safe (the
+        waiter keeps the executor, not the list) or panic there too, for every primitive;
+        then change the guide ("It is destroyed while someone waits") and the hazard.
+  - [ ] `co_await m.lock();` without a name unlocks in the same statement, with no
+        warning (two tasks that print their letter three times gave `ababab`). A
+        `[[nodiscard]]` on `mutex::guard` makes clang-20 warn and not GCC 14, tried on a
+        small awaiter (2026-12-24); GCC needs another way, such as a lock that is not an
+        awaiter of a droppable value.
+  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
+        value either way, so a loop that tries until it is `true` never ends on a closed
+        channel. Wanted: an answer with three values, and the value left with the caller.
+- [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
+      the end, a value read by its name and type. Target example: examples/log_target.cpp
+      (new): the greenhouse with a logger that writes its last lines itself, and a
+      gardener who asks for `"degrees"` as a `double`.
+      - `log::logger<log::config, log::sinks<console>> night(time::clock_ref(clock),`
+        breaks 1: wanted `log::logger night(clock, console(screen{}));`.
+      - `night.drain_some(64); // write what has been logged` breaks 3: wanted that the
+        logger writes what is left when it ends.
+      - `if (field.name == "degrees" && field.value.real < coldest_)` breaks 3: wanted
+        `event.get<double>("degrees")`, an `optional`.
+      - `events.template debug<heating, "{degrees} degrees">(degrees);` breaks 1: wanted a
+        logger whose type does not name its sinks, and no `template`.
+      - "Changing the level or categories at run time" breaks 2: wanted a level per
+        category that can change, for those who choose it.
+      - Holds 4: a console, a UART, a display, a recording and one's own sink are all here,
+        and what a remote one needs (`send`) is.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] A logger with a sending sink cannot be flushed (found by a reader, 2026-12-24):
+        `drain_some` does not compile with one ("no matching function"), and `log::drain`
+        returns when it is stopped with events still in the rings. The program: a sink
+        with `task<void> send(const log::record&, io::cancel_token)`, one `info`, then
+        `drain_some(64)`. Wanted: `co_await log::flush(events, ex)`.
+  - [ ] `config::core()` is trusted (found by a reader, 2026-12-24). A number not below
+        `cores` indexes past `rings_` and crashes, unchecked: `my_number = 3` with `cores
+        = 3`. Two threads with one number share a ring in silence and lose events: 20,000
+        from each of two threads that both say 0. Check the range (one compare, in
+        programs with `cores` above 1 only), and in a debug build remember which thread
+        uses which ring. The guide's example checks the range itself.
+- [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
+      where they are named, a page into a string, and how long things took. Target
+      example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
+      `void*`, and a histogram of the waiting times.
+      - `emit("tickets", numbers);` breaks 1: wanted
+        `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
+      - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: wanted
+        `telemetry::text(page)`.
+      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a negative
+        number or a fraction does not compile.
+      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
+        the answer is dropped (`[[nodiscard]]`).
+      - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
+        lines of the same format.
+      - Holds 2: any sink, any emitter and any source can be the program's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
+        a reader, 2026-12-24): `gauge("temperature", temperature)` with an `int` of -5
+        prints 18446744073709551611, and 36.9 prints 36. Refuse a floating-point value at
+        compile time, and give a signed gauge a sign or refuse it too; then change the
+        guide ("Values are whole numbers") and the hazard.
+- [ ] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
+      cannot be forgotten, no silent copies, and the standard's algorithms. Target
+      example: examples/random_target.cpp (new): the die and the pack with a key that is
+      made or throws, `std::ranges::shuffle`, and an `int` from `between(1, 6)`.
+      - `random::key secret{0, 0};` breaks 3: wanted
+        `const auto secret = random::make_key(chance);`, which throws when there is no
+        chance to be had.
+      - `random::generator bob = ada; // a copy: he will throw what she throws` breaks 3:
+        wanted that this does not compile, and `ada.copy()`.
+      - `std::printf("%d\n", static_cast<int>(dice.between(1, 6)));` breaks 1: wanted an
+        `int` from `dice.between(1, 6)`.
+      - `std::swap(cards[left - 1], cards[luck.below(left)]);` breaks 4: wanted
+        `std::ranges::shuffle(cards, luck);`.
+      - Holds 2: any source of chance, a key of one's own, and one key for each purpose.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `generator::between` is wrong for wide ranges (found with this guide,
+        2026-12-24). From 2^32 values on it computes `next() % span`, whose comment says
+        "bias < 2^-31": with `lo = -0x6000000000000000` and `hi = -lo - 1`, three quarters
+        of 2^64, the lowest third came 149,750 times in 300,000 draws, and 100,000 would
+        be even. `hi - lo` there also overflows a signed integer (UBSan: "signed integer
+        overflow ... cannot be represented in type 'long int'", twice, at the subtraction
+        and at the sum), and the whole range makes the span 0, which is then a divisor.
+        No caller in the tree has such a range. Fix it with unsigned arithmetic and
+        Lemire's method on 64 bits, and take the limit out of the guide and the README.
+        The program: `volatile std::int64_t a = -wide, b = wide - 1;` with `wide =
+        0x6000000000000000`, 300,000 times `g.between(a, b) < a + 0x4000000000000000` for
+        `random::generator g(random::key{1, 2})`, built with `-fsanitize=undefined`.
+        `between(6, 1)` gives 6 and `below(0)` gives 0, both in silence: decide with the
+        fix whether they are contract violations.
+  - [ ] Decide whether `generator` and `derive` separate themselves from a key's other
+        uses (found by a reader, 2026-12-24). `generator(secret)` gives exactly
+        `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000 compared, and
+        `derive(secret, 7)` is the pair of codes for `{7, 0}` and `{7, 1}`: whoever uses
+        one key for a generator and for codes that others see gives the generator's
+        future away. A constant of its own in the words that each of them hashes would
+        end that. The cost: every seeded sequence changes, and with it the expected
+        values of the tests that hold one. In the tree nothing is affected: `netstack`
+        derives a key for each purpose, and the others use theirs in one way. Until
+        then the guide and the README say that a key has one use.
 
 ### Batch 2, I/O and the runtime's corners
 
@@ -345,11 +485,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `loop.applied(now.request);` breaks 1: wanted
         `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
       - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock 22 to 53 times a simulated day; wanted
-        `gpsdo::discipline loop(about, times)`.
-      - "A healthy source is refused now and then" breaks 3: one to six times a simulated
-        day with the default `cusum_h` and a correct noise model; wanted once a month. Find
-        out whether the limit is too low or the model's innovations too wide.
+        steps, and without this the loop left lock up to three times a simulated day;
+        wanted `gpsdo::discipline loop(about, times)`.
+      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
+        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
+        to three times it; wanted a loop that estimates it from its innovations'
+        correlation, and reports it.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
         breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
       - "receiver time-jump detection from receiver messages" breaks 4: wanted
@@ -435,8 +576,6 @@ Each batch of 12l appends its components' items under its own heading below.
         `tree.cpus()` and `tree.console()`.
       - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: wanted
         devices in use only, unless asked.
-      - `const auto clock = tree.clock_rate(node, 0);` breaks 5: wanted no answer behind a
-        clock controller, and the controller named instead.
       - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: wanted
         `tree.dma_address(node, address, size)`.
       - `return true; // go on to the next node` breaks 2: wanted
@@ -445,16 +584,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
       - "a caller leaves the reserved regions out itself" breaks 4: wanted
         `tree.usable_memory()`.
-      - "`interrupt` reads `interrupts` only" breaks 5: wanted both properties read.
       - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
-  - [ ] Defect: `blob::interrupt` answers nothing for a node with `interrupts-extended`,
-        which the specification puts before `interrupts` when a node has both. No tree of
-        the fuzz corpus has the property; a test needs one that does.
-  - [ ] Defect: `blob::clock_rate` takes any provider without a `clock-frequency` for a
-        gate and answers with the rate of that provider's first clock. A PL011 on
-        `<&cprman 19>`, with the controller fed by a 19.2 MHz oscillator, gives 19200000
-        (a review's tree), a baud rate that is wrong with no sign.
-        Callers: `examples/web-app/rpi.cpp` and the demos of `platforms/aarch64-kernel`.
+      - Holds 5: an interrupt or a rate that the tree does not say is no answer.
+  - [x] Fixed: `blob::interrupt` reads `interrupts-extended`, before `interrupts` when a
+        node has both, and follows a nexus that is a device's interrupt parent
+        (`tests/devicetree_references_test.cpp`; four new seeds for the two fixes).
+  - [x] Fixed: `blob::clock_rate` has no answer behind a clock controller; it gave the
+        rate of the controller's own clock. `examples/web-app/rpi.cpp` says so on its
+        console, and phase 15d has the item for a Pi's own firmware.
 - [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
       and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
       the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
@@ -488,21 +625,20 @@ Each batch of 12l appends its components' items under its own heading below.
         `if (const auto msix = device.msix())`.
       - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
         breaks 1: wanted `pci::open(device, host, map)`, or a reason.
-      - `found.restore(b, port);` breaks 4: wanted a reset that saves, waits for each
-        device behind a switch and restores, with the interrupts too, also where the
-        firmware gave the addresses.
+      - `pci::subtree_restore restoring(b, found, port, b.now);` breaks 4: wanted one
+        reset that saves and restores, with the interrupts too, also where the firmware
+        gave the addresses.
       - `pci::topology<16> found;` breaks 1: wanted a topology on memory of the caller's,
         or one that grows.
       - `pc.snapshot(); // a reset brings back these registers` breaks 5: wanted registers
-        kept from the building, and a reset that takes vendor 0 for no answer.
+        kept from the building.
       - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4:
         wanted the first bus as an argument.
       - Holds 3: a file, a window and a simulated machine are one `config_access` each.
       - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
-  - [ ] Defect: `secondary_reset` answers `done` for a device whose vendor reads 0000,
-        which `pci::absent()` calls absent, and for a port with a switch once the switch
-        answers: a card behind it that needs 250 ms loses what `restore` writes, with no
-        sign (a review's program: BAR 0xc0000000 before, 0 after, on `sim_config`).
+  - [x] Fixed: `secondary_reset` waits for a device whose vendor reads 0000, and
+        `subtree_restore` waits for the devices behind a switch, a level at a time;
+        `restore` says how many functions did not answer.
 - [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
       through, and the groups that share a cache in one call. Target example:
       examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
@@ -520,15 +656,13 @@ Each batch of 12l appends its components' items under its own heading below.
         processors.
       - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
         wanted `m.node_of(device)`.
-      - "distinct caches; others are counted in `caches_ignored`" breaks 5: wanted room
-        for the caches of 256 processors.
       - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
       - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
-  - [ ] Defect: `max_caches` is 64 where `max_cpus` is 256. `topology-linux` adds each
-        CPU's caches in turn, so with a level 1 pair and a level 2 to a core the table is
-        full after some 21 cores, and `cache_of(id, 3)` is `nullptr` for the CPUs whose
-        level 3 cache comes later. A fake sysfs tree of 32 cores in four groups would show
-        it. Read from the code, not seen on a machine.
+      - Holds 5: what does not fit is counted, and a guess says that it is one.
+  - [x] Fixed: `max_caches` holds the caches of 256 cores (832; it was 64, full after some
+        21 cores), and `topology-linux` tells cores apart whose `core_id` Linux repeats in
+        each cluster of an Arm package. Both are shown on fake sysfs trees, not on such a
+        machine.
 
 ### Batch 10, platform, the buses
 

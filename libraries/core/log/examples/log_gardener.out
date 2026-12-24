@@ -1,0 +1,8 @@
++0.000 D heat 6 degrees
++60.000 D heat 4.5 degrees
++60.000 W heat frost at 4.5 degrees, heating on
+  [telephone] frost at 4.5 degrees, heating on
++120.000 D heat 3.5 degrees
++120.000 W heat frost at 3.5 degrees, heating on
+  [telephone] frost at 3.5 degrees, heating on
+coldest: 3.5

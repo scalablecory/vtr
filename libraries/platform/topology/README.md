@@ -36,14 +36,16 @@ Footprint gate: `topology_footprint`.
 
 ## Ownership, cancellation, allocation
 
-A `machine` is a fixed-size value (about 5 KiB) that the caller places; nothing allocates,
-blocks or runs in the background. Queries scan the CPU list (at most 256 entries).
+A `machine` is a fixed-size value (about 41 KiB, nearly all of it the table of caches)
+that the caller places, not on a small stack; nothing allocates, blocks or runs in the
+background. Queries scan the CPU list (at most 256 entries).
 
 ## Limits and frames
 
 - CPU ids below `max_cpus` (256); a provider counts others in `cpus_ignored`, and a
   program that fills `cpus` itself stops there.
-- `max_caches` (64) distinct caches; others are counted in `caches_ignored`.
+- `max_caches` (832) distinct caches, enough for 256 cores with three of their own and a
+  level 3 for each four; others are counted in `caches_ignored`.
 - Parsed numbers are below 10^9 (nine digits); a cache size may carry K, M or G.
 - No coroutines, no frames.
 
@@ -54,9 +56,10 @@ blocks or runs in the background. Queries scan the CPU list (at most 256 entries
 - `node_cpus` and `smt_siblings` answer for the whole machine, allowed or not: `&` them
   with `usable()`.
 - A machine larger than the model is described in part, with the rest in the ignored
-  counts; whether to place threads on such a part is the composition's choice. With three
-  caches to a core the cache table is full after some 21 cores, and `cache_of` then knows
-  no level 3 cache for the rest.
+  counts; whether to place threads on such a part is the composition's choice.
+- `package` and `core` together name a core. A program that fills `cpus` from a source
+  whose core numbers start again within a package (Linux on Arm does, in each cluster)
+  has to number them anew, as `topology-linux` does, or cores pass for threads of one.
 
 ## Not supported
 

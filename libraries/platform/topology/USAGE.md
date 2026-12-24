@@ -110,7 +110,8 @@ its processors and pins its threads with these calls.
 
 A kernel without an operating system fills the struct from its firmware's tables; the
 library `acpi` finds them. If you fill `cpus` yourself, stop at `topo::max_cpus`, 256:
-nothing but your program checks that.
+nothing but your program checks that. And give each core of a socket a number of its own:
+two processors with the same `core` and `package` are threads of one core.
 
 ## Give one thread a core of its own
 
@@ -239,12 +240,12 @@ std::println("{} processors on {} node, {} ignored, a guess: {}", m.cpu_count, m
 It prints the last line of the output below. In a guess each processor counts as a core,
 so `one_per_core` gives all of them, second threads too.
 
-There is room for 64 caches, and that is soon full: with three to a core, for data,
-instructions and level 2, some twenty cores fill it. The first ones added are kept,
-`caches_ignored` counts the others, and `cache_of` answers `nullptr` for a cache that is
-not there. A plan by level 3 needs an answer for that, as the first program has with
-`others`. A cache whose
-`size` is 0 is one of unknown size.
+There is room for the caches of 256 cores, three for each and a level 3 for each four of
+them; `caches_ignored` counts any more. That makes a `machine` 41 KiB, so mind where you
+put one in an image with small stacks. `cache_of` answers `nullptr` for a cache that is
+not there, and some machines have no level 3 at all. A plan by level 3 needs an answer for
+that, as the first program has with `others`. A cache whose `size` is 0 is one of unknown
+size.
 
 Lists of processors arrive as text, from Linux or from your own settings.
 `parse_cpu_list` reads them, and refuses a wrong one whole:
@@ -304,8 +305,5 @@ few questions to ask, so a plan of your own soon counts to 256.
   counts as `add_cache` does.
 - "a limit on CPU time (a container's quota)" breaks 4: a plan starts a worker for each
   core of a machine of which it may use two. Wanted: `m.cpu_time`, in processors.
-- "distinct caches; others are counted in `caches_ignored`" breaks 5: on a server with
-  many cores the plan has to do without some of the level 3 caches. Wanted: room for the
-  caches of 256 processors.
 - "Device locality (which node a NIC or its queues are attached to)" breaks 4: a thread
   that serves a network card belongs on the card's node. Wanted: `m.node_of(device)`.

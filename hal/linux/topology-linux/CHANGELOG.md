@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   CPU id, which could equal another CPU's core id and pair the two as SMT siblings);
   `discovery_stats::cores_unknown`.
 - `linux_sysfs::pin_this_thread(cpu)`.
+- Fixed: cores of one package with the same `core_id`, as Linux numbers them on Arm in
+  each cluster, were taken for SMT siblings, so `one_per_core` left cores without a
+  worker. They are told apart by `core_cpus_list`; `discovery_stats::cores_renumbered`.
 
 ## 0.1.0 (2026-12-08, phase 7)
 

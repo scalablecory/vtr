@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a racing connect whose second lookup's or an attempt's frame was refused panicked,
+  as it left while its other children ran. It cancels them, waits for their end and then
+  throws `out_of_space`.
+- The IPv4 `connector` has a `coroutine_frame_allocator()` too: the default pool, where its
+  frames came from already.
 - The racing connect's children carry no async frame header (decision 0107 item 1): each
   child's promise holds its group's address plus `async_end_tag`, and what its body lets
   escape goes straight into the group. A program without throw-trace's capture gets their

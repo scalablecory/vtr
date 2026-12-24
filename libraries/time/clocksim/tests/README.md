@@ -45,9 +45,8 @@ the model or the budget:
 
 ## Findings the twin made
 
-- gpsdo's source monitor at its default `cusum_h = 8` false-alarms about nine times a day
-  at 1 Hz (Siegmund's ARL; four to nine holdovers a day were seen), so the loop runs with
-  15.
+- gpsdo's source monitor false-alarmed four to nine times a day at a `cusum_h` of 8, then
+  its default; the default is 15 since (decision 0032's amendment), and the loop uses it.
 - The two-DAC actuator's ratio fit is biased when fed during the acquisition's pull-in
   with a wrong fine gain (the loop learns it only in warm-up and lock).
 - An untrained converter's gain error and INL repeat on the TCXO channel as a pattern

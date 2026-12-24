@@ -8,6 +8,51 @@ vtr_library(NAME coro KIND portable DEPS core allocators SOURCES src/async_frame
 vtr_test(NAME coro_test SOURCES tests/coro_test.cpp DEPS coro)
 vtr_test(NAME coro_exception_test SOURCES tests/coro_exception_test.cpp DEPS coro)
 vtr_test(NAME coro_elide_test SOURCES tests/coro_elide_test.cpp DEPS coro)
+vtr_test(NAME coro_refused_test SOURCES tests/coro_refused_test.cpp DEPS coro)
+if(TARGET coro_refused_test)
+  # It brings a page source that refuses, in place of the build's, and the default pool has
+  # to use that one under the sanitizers as well.
+  get_target_property(coro_refused_links coro_refused_test LINK_LIBRARIES)
+  list(REMOVE_ITEM coro_refused_links vtr_allocators_hosted_pages vtr_allocators_windows_pages)
+  set_target_properties(coro_refused_test PROPERTIES LINK_LIBRARIES "${coro_refused_links}")
+  target_compile_definitions(coro_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
+# Something that is no allocator, named for a coroutine's frame, must not compile, and the
+# message says what it lacks (tests/coro_frames_refused.cpp; case 0, allocators, compiles).
+# The include directories and definitions are coro_test's, in a response file.
+if(TARGET coro_test)
+  set(coro_refused_flags ${CMAKE_CURRENT_BINARY_DIR}/coro_frames_refused_flags.rsp)
+  set(coro_refused_includes "$<TARGET_PROPERTY:coro_test,INCLUDE_DIRECTORIES>")
+  set(coro_refused_definitions "$<TARGET_PROPERTY:coro_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${coro_refused_flags} CONTENT
+    "-I$<JOIN:${coro_refused_includes},\n-I>\n$<$<BOOL:${coro_refused_definitions}>:-D$<JOIN:${coro_refused_definitions},\n-D>>\n")
+  set(coro_refused_expect "compiles"
+    "frame allocator lacks void deallocate" # an arena's shape: a free coroutine
+    "frame allocator lacks void deallocate" # a member coroutine
+    "frame allocator lacks void deallocate" # from coroutine_frame_allocator
+    "frame allocator lacks void. allocate"
+    "has an allocate that is not noexcept"
+    "has a deallocate that is not noexcept"
+    "coroutine_frame_allocator.. is not noexcept"
+    "returns a stateful allocator by value"
+    "promise cannot call coroutine_frame_allocator" # a private one
+    "promise cannot call coroutine_frame_allocator" # one with an argument
+    "promise cannot call coroutine_frame_allocator") # one whose constraint is not met
+  foreach(n RANGE 0 11)
+    add_test(NAME coro_frames_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${coro_refused_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/coro_frames_refused.cpp)
+    set_property(TEST coro_frames_refused_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/coro_frames_refused.cpp")
+    set_property(TEST coro_frames_refused_${n} APPEND PROPERTY LABELS build-nothing)
+    set_tests_properties(coro_frames_refused_${n} PROPERTIES TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET coro_refused_expect ${n} expect)
+      set_tests_properties(coro_frames_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "${expect}")
+    endif()
+  endforeach()
+endif()
 vtr_benchmark(NAME coro_bench SOURCES benchmarks/coro_bench.cpp DEPS coro)
 vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro
   OUTPUT examples/coro_example.out FOOTPRINT coro)

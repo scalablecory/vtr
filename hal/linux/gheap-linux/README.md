@@ -21,7 +21,7 @@ a program names it where it wants it, and one that does not links nothing of it.
 using heap = vtr::gheap::general_heap;
 void* block = heap::allocate(5000);
 heap::deallocate(block);   // on any thread, the size optional
-heap::collect();           // at a thread's idle point
+heap::collect();           // when a thread is idle; says when to call again
 heap::give_back();         // all that can go back to the kernel, now
 ```
 

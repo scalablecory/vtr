@@ -22,19 +22,24 @@ its filter names. The clock ensemble's and the disciplining loop's are still pro
   deliberately without a frequency jump; the ensemble naming GNSS, the OCXO or the TCXO as
   the faulty member; the steering ledger within the actuator model's error.
 - In a room swinging +-2 K over six hours (5e-10/K) with a tempco bound of 1.2e-9/K, no
-  lock exit and no step fault in 12 hours (and none in a day, 10.4 ns rms), a 300 ns GNSS
-  step still quarantined; without the bound, 10 exits in 7 hours (over a day, 6e-10/K
-  left 7 exits, 2.4e-9/K gave 7.3 ns rms and 5e-9/K 5.1 ns); a NaN temperature adding
-  nothing and 100 K and 1000 K glitches clamped alike.
+  lock exit and no step fault in 12 hours (and none in a day, 18.5 ns rms), a 300 ns GNSS
+  step still quarantined; without the bound, 8 exits in 7 hours and 31 in a day (over a
+  day, 6e-10/K left 8 exits, 2.4e-9/K gave 13.1 ns rms and 5e-9/K 9.3 ns); a NaN
+  temperature adding nothing and 100 K and 1000 K glitches clamped alike.
 - In that room the temperature feed-forward learned in 14 hours of lock cutting the
-  two-hour holdover error from 2.41 us to 4.6 ns (the check: under a twentieth), and with
-  aging of 3e-15/s as well learning 2.47e-15/s of aging, 4.13e-10/K (0.8 of the truth,
-  the EFC model's units) and cutting it to 42 ns.
+  two-hour holdover error from 2.12 us to 2.8 ns (the check: under a twentieth), and with
+  aging of 3e-15/s as well learning 2.43e-15/s of aging, 4.13e-10/K (0.8 of the truth,
+  the EFC model's units) and cutting it to 16 ns.
 - With an oscillator that has no tempco but ages 3e-15/s, a 12-hour swing then a day at a
-  constant 30 C learning -9.5e-15/K and missing a 2-hour, 5 K holdover ramp by 1.95 ns
-  against 1.12 ns plain (before the differenced regression 1.85e-10/K and 1.28 us); a
-  constant room leaving the feed-forward inactive and the holdover unchanged (1.43 ns);
-  a +-1 K room learning 2e-13/K and keeping lock.
+  constant 30 C learning -2.4e-14/K and missing a 2-hour, 5 K holdover ramp by 1.91 ns
+  against 4.25 ns plain (before the differenced regression 1.85e-10/K and 1.28 us); a
+  constant room leaving the feed-forward inactive and the holdover unchanged (0.03 ns);
+  a +-1 K room learning -3.6e-14/K and keeping lock.
+- The monitor alone, on made-up innovations: a good source with independent errors called
+  faulty at most 5 times in 200 days (2 expected); with half a standard deviation more
+  that wanders over 100 samples, more than 50 times in 10 days, and never once
+  `bias_allowance` is three times that; a lasting shift of one standard deviation found
+  after 20 to 40 samples on average. Their three mutations are in `mutations.json`.
 - EFC calibration recovering the true gain within 1% from a prior 20% low, and learning
   nothing when no sample comes; the EFC dither, in lock, moving a gain 17.5% low to 0.9%
   of the truth in five estimates of 32 periods without leaving lock (2.56 ns rms against

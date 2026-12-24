@@ -33,6 +33,9 @@ struct when_all_state : async_join {
 // parent, and a program without throw-trace's capture pays nothing for the chain here
 // (decision 0107 item 1). The task's failure moves to the state without a rethrow, so the
 // body cannot throw and no handler stores an exception.
+// A when_all_child owns its frame, and the task in it, until the awaiter starts it; from
+// then on the frame frees itself when the task ends. So children made before another's
+// frame was refused are freed in the unwinding.
 struct when_all_child {
   struct promise_type : frame_allocation {
     // The state's address plus async_join_tag; set by the awaiter before the child starts.
@@ -41,7 +44,7 @@ struct when_all_child {
       return *reinterpret_cast<when_all_state*>(join - async_join_tag);
     }
     when_all_child get_return_object() noexcept {
-      return {std::coroutine_handle<promise_type>::from_promise(*this)};
+      return when_all_child(std::coroutine_handle<promise_type>::from_promise(*this));
     }
     std::suspend_always initial_suspend() noexcept { return {}; }
     struct final_awaiter {
@@ -62,7 +65,17 @@ struct when_all_child {
       vtr::panic("exception escaped a when_all child");
     }
   };
-  std::coroutine_handle<promise_type> h;
+  explicit when_all_child(std::coroutine_handle<promise_type> frame) noexcept : h(frame) {}
+  when_all_child(when_all_child&& other) noexcept : h(std::exchange(other.h, {})) {}
+  when_all_child& operator=(when_all_child&&) = delete;
+  ~when_all_child() {
+    if (h)
+      h.destroy();
+  }
+  // Runs the child to its first suspension or its end; its frame is its own from here.
+  void start() noexcept { std::exchange(h, {}).resume(); }
+
+  std::coroutine_handle<promise_type> h; // the unstarted frame; null once started
 };
 // The link is where the walk reads a header's continuation (async_frame.hpp).
 static_assert(offsetof(when_all_child::promise_type, join) == offsetof(async_frame, continuation));
@@ -109,22 +122,14 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   // One extra count is held while starting children, so a child that finishes during
   // start-up can never resume the parent while this loop still touches the awaiter.
   when_all_state state{{N + 1, {}}};
-  bool started = false;
 
-  when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(c) {}
+  when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(std::move(c)) {}
   when_all_awaiter(const when_all_awaiter&) = delete;
   when_all_awaiter& operator=(const when_all_awaiter&) = delete;
-  // Never awaited: the children never ran, and their frames are freed here. Awaited: each
-  // child freed its own frame when it finished. Destroying the parent while children still
-  // run (they would resume it) is a contract violation.
-  ~when_all_awaiter() {
-    if (!started) {
-      for (auto& c : children)
-        c.h.destroy();
-      return;
-    }
-    VTR_ASSERT(state.remaining == 0);
-  }
+  // Never awaited (no parent): the children never ran, and they free their frames.
+  // Awaited: each child freed its own frame when it finished. Destroying the parent while
+  // children still run (they would resume it) is a contract violation.
+  ~when_all_awaiter() { VTR_ASSERT(!state.parent || state.remaining == 0); }
   bool await_ready() noexcept { return N == 0; }
   // The parent's promise starts with an async frame, as a task's awaiter requires. Always
   // inline, as task's: the check is compile-time only.
@@ -138,12 +143,11 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   // From an awaiter that wraps this one and passes the parent on type-erased: not
   // checked, as task's awaiter.
   bool await_suspend(std::coroutine_handle<> parent) noexcept {
-    started = true;
     state.parent = parent;
     for (auto& c : children)
       c.h.promise().join = reinterpret_cast<unsigned char*>(&state) + async_join_tag;
     for (auto& c : children)
-      c.h.resume();
+      c.start();
     // All finished synchronously: continue without suspending. Otherwise the last child
     // to finish resumes the parent.
     return --state.remaining != 0;

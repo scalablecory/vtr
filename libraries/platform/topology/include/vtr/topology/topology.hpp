@@ -15,8 +15,10 @@ namespace vtr::topology {
 
 // CPU ids are below max_cpus; providers skip (and count) any other.
 inline constexpr std::size_t max_cpus = 256;
-// Distinct caches kept; providers skip (and count) any beyond.
-inline constexpr std::size_t max_caches = 64;
+// Distinct caches kept; providers skip (and count) any beyond. Room for the most that
+// max_cpus CPUs have: two caches of level 1 and one of level 2 for each, where every CPU
+// is a core, and a level 3 for each four of them. They make a machine about 41 KiB.
+inline constexpr std::size_t max_caches = 3 * max_cpus + max_cpus / 4;
 
 // A set of CPU ids.
 class cpu_set {

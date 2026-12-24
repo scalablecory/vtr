@@ -182,7 +182,7 @@ TEST_CASE("gheap store: a large block is whole huge pages where that wastes litt
     CHECK_EQ(reinterpret_cast<std::uintptr_t>(block) % segment, 0u);
     const std::size_t has = one.store.large_bytes(block);
     one.store.deallocate_large(block);
-    while (!one.store.purge(16)) {
+    while (one.store.purge(16) == gheap::more::now) {
     }
     return has;
   };
@@ -235,19 +235,43 @@ TEST_CASE("gheap store: memory given back serves the next request until its dela
   CHECK(smaller != first); // a third larger is too much
   one.heap.deallocate(smaller);
   test_clock::now += 49;
-  one.heap.collect();
+  CHECK(one.heap.collect() == gheap::more::later);
   CHECK_EQ(one.store.stats().cached, 14 * mib);
   void* const later = one.heap.allocate(10 * mib);
   one.heap.deallocate(later);
   test_clock::now += 1;
-  CHECK(!one.store.purge(1)); // the oldest first, one a call as asked
+  CHECK(one.store.purge(1) == gheap::more::now); // the oldest first, one a call as asked
   CHECK_EQ(one.store.stats().cached, 16 * mib);
-  one.heap.collect();
-  CHECK_EQ(one.store.stats().cached, 10 * mib); // the later one's delay runs on
+  CHECK(one.heap.collect(1) == gheap::more::later); // asked for no more than was due
+  CHECK_EQ(one.store.stats().cached, 10 * mib);     // the later one's delay runs on
   CHECK_EQ(one.provider.held(), 10 * mib);
   test_clock::now += 50;
-  CHECK(one.store.purge(1));
+  CHECK(one.store.purge(1) == gheap::more::none);
   CHECK_EQ(one.provider.runs(), 0u);
+}
+
+TEST_CASE("gheap store: an idle loop that heeds collect's answer returns all, in few calls") {
+  test_clock::now = 0;
+  one_heap<timed> one({.purge_delay_ms = 50});
+  std::vector<void*> blocks;
+  for (int i = 0; i < 7 * 31; ++i) // seven segments of 31 pages
+    blocks.push_back(one.heap.allocate(mib / 16));
+  void* const other_class = one.heap.allocate(100);
+  for (void* block : blocks)
+    one.heap.deallocate(block);
+  one.heap.deallocate(other_class);
+  int calls = 0, waits = 0;
+  for (gheap::more left = gheap::more::now; left != gheap::more::none; ++calls) {
+    REQUIRE(calls < 40);
+    left = one.heap.collect();
+    if (left == gheap::more::later) { // once for a kept page, once for the cache
+      ++waits;
+      test_clock::now += 50;
+    }
+  }
+  CHECK_EQ(one.store.stats().held, 0u);
+  CHECK_EQ(waits, 2);
+  CHECK(calls <= 10);
 }
 
 TEST_CASE("gheap store: a cached large block never serves as a segment it does not fit") {
@@ -453,7 +477,7 @@ TEST_CASE("gheap store: above the memory target free pages of a segment in use g
   auto [above, blocks] = run(mib, true);
   const std::size_t returned = above->store.stats().returned;
   CHECK_EQ(returned, 60 * mib / 16); // all but the header's page and the one in use, of each
-  CHECK(!above->heap.collect());     // not offered again
+  CHECK(above->heap.collect() == gheap::more::none); // not offered again
   CHECK_EQ(above->provider.decommitted, returned);
   void* const again = above->heap.allocate(16);
   CHECK_EQ(above->store.stats().returned, returned - mib / 16); // in use again

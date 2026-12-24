@@ -23,8 +23,8 @@ Each header's comments are the reference.
 
 Examples: `examples/buffer_example.cpp` (a header in front of a page),
 `examples/buffer_camera.cpp` (memory lent out and given back), `examples/buffer_chat.cpp`
-(one message for several readers), `examples/buffer_lines.cpp` (lines that arrive in
-pieces) and `examples/buffer_lines_test.cpp` (a test).
+(one message for several readers), `examples/buffer_photo.cpp` (a photo saved
+from its packets) and `examples/buffer_photo_test.cpp` (a test).
 
 `pools` has ready-made pools that hand out leases. The address at which a device sees a
 lease is `machine::dma_domain`'s (decision 0039), not this library's.
@@ -37,7 +37,7 @@ Footprint gate: `buffer_footprint`.
 - `include/vtr/buffer/lease.hpp`: `lease`, and `static_storage` to borrow one from.
 - `include/vtr/buffer/shared.hpp`: `share`, slices and their two counts.
 - `include/vtr/buffer/chain.hpp`: `chain` and `io_vector`.
-- `examples/line_reader.hpp`: the reader of lines that two of the examples share.
+- `examples/photo.hpp`: the photo in packets that two of the examples share.
 
 ## Ownership, cancellation, allocation
 
@@ -77,6 +77,16 @@ an `io_vector<N>` hold N segments inline. There are no coroutines.
   is to be kept for long.
 - **A full chain destroys what it refuses.** `push_back` takes its piece by value: ask
   `full()` first.
+- **A moved-from chain keeps its size.** Its pieces are gone, but `size()`, `segments()`
+  and `full()` answer as before, and `consume()` on it reads past the array. Do not use a
+  chain that was moved from.
+- **An empty lease stays in a chain.** One of no bytes takes a place, and `consume` frees
+  it only when bytes behind it are consumed, so a loop over `segment(0)` that consumes
+  what it finds never ends. Do not push one.
+- **A chain limits pieces, not bytes.** The same bytes fit or not depending on how the
+  sender cut them. Text from strangers belongs in a string with a limit of its own.
+- **ThreadSanitizer reports `shared_slice`.** The last owner synchronizes through a fence,
+  which it does not model, so a correct program shows a race.
 
 ## Not supported
 
@@ -90,7 +100,8 @@ an `io_vector<N>` hold N segments inline. There are no coroutines.
   release; slices keep the storage until the last one goes, with both counts; the exact
   headroom `share()` needs; a chain's find, copy and consume over slices; the 4 GiB bound;
   the sizes of the types.
-- `buffer_lines_test`: a chain of leases, with a text cut at each place and a ninth piece.
+- `buffer_photo_test`: a chain of leases, with a message cut at each two places and a
+  ninth piece.
 - The examples' output, compared line for line.
 - Mutations: `tests/mutations.json`.
 

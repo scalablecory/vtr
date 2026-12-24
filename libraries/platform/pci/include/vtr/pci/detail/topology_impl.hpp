@@ -132,10 +132,118 @@ void topology_view::program(C& c, std::size_t i) const noexcept {
 }
 
 template <config_access C>
-void topology_view::restore(C& c, std::size_t i) const noexcept {
-  for (std::size_t j = i; j < count_; ++j)
-    if (j == i || below(j, i))
+unsigned topology_view::restore(C& c, std::size_t i) const noexcept {
+  unsigned missing = 0;
+  for (std::size_t j = i; j < count_; ++j) {
+    if (j != i && !below(j, i))
+      continue;
+    if (absent(device<C>(c, nodes_[j].addr).vendor()))
+      ++missing;
+    else
       program(c, j);
+  }
+  return missing;
+}
+
+namespace detail {
+// The root bus function that bridge i lies behind (i itself on the root bus).
+inline address root_of(const topology_view& found, std::size_t i) noexcept {
+  while (found[i].parent != node::none)
+    i = found[i].parent;
+  return found[i].addr;
+}
+} // namespace detail
+
+template <config_access C>
+subtree_restore<C>::subtree_restore(C& access, const topology_view& found, std::size_t bridge,
+                                    std::uint64_t now_us, reset_timing timing) noexcept
+    : c_(access), found_(found), bridge_(bridge), timing_(timing),
+      retries_(device<C>(access, detail::root_of(found, bridge))), start_(now_us) {}
+
+template <config_access C>
+template <class F>
+bool subtree_restore<C>::each_here(F&& f) const noexcept {
+  bool any = false;
+  for (std::size_t i = bridge_; i < found_.size(); ++i) {
+    std::size_t up = i;
+    unsigned steps = 0;
+    for (; steps < level_ && found_[up].parent != node::none; ++steps)
+      up = found_[up].parent;
+    if (steps != level_ || up != bridge_)
+      continue;
+    any = true;
+    f(i);
+  }
+  return any;
+}
+
+template <config_access C>
+std::optional<std::uint64_t> subtree_restore<C>::poll(std::uint64_t now_us) noexcept {
+  if (phase_ == phase::ready) {
+    bool wait = false;
+    if (now_us - start_ < timing_.ready_us)
+      each_here([&](std::size_t i) {
+        wait = wait || (!answers(i) && (level_ == 0 || answers(found_[i].parent)));
+      });
+    if (wait)
+      return now_us + timing_.poll_us;
+    each_here([&](std::size_t i) {
+      if (answers(i))
+        found_.program(c_, i);
+      else
+        ++missing_;
+    });
+    ++level_;
+    start_ = at_ = now_us;
+    phase_ = phase::link;
+  }
+  if (phase_ == phase::link) {
+    // Below the bridge that was reset, the reset itself has waited.
+    bool down = false;
+    std::uint32_t settle = 0;
+    const bool any = each_here([&](std::size_t i) {
+      const device<C> up(c_, found_[found_[i].parent].addr);
+      if (level_ == 1 || absent(up.vendor()))
+        return;
+      const auto p = read_pcie(up);
+      if (p && p->type == port_type::upstream_port)
+        return; // the bus inside a switch: its ports are there with it
+      const std::uint32_t needs =
+          p && p->downstream() ? timing_.settle_us : timing_.conventional_settle_us;
+      settle = needs > settle ? needs : settle;
+      const auto link = read_link(up);
+      down = down || (p && p->downstream() && link && link->active_reporting && !link->active);
+    });
+    if (!any) {
+      phase_ = phase::finished;
+      retries_.put_back();
+      return std::nullopt;
+    }
+    if (down && now_us - start_ < timing_.link_us)
+      return now_us + timing_.poll_us;
+    at_ = now_us + settle;
+    phase_ = phase::settling;
+  }
+  if (phase_ == phase::settling) {
+    if (now_us >= at_) {
+      phase_ = phase::ready;
+      start_ = now_us;
+    }
+    return at_;
+  }
+  return std::nullopt;
+}
+
+template <config_access C, class Now, class Sleep>
+unsigned restore_subtree(C& access, const topology_view& found, std::size_t bridge, Now&& now,
+                         Sleep&& sleep, reset_timing timing) noexcept {
+  subtree_restore<C> restoring(access, found, bridge, now(), timing);
+  while (const auto next = restoring.poll(now())) {
+    const std::uint64_t at = now();
+    if (*next > at)
+      sleep(*next - at);
+  }
+  return restoring.missing();
 }
 
 template <config_access C>

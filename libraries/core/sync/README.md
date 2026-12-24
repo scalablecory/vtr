@@ -1,57 +1,78 @@
 # sync
 
-Status: preview (0.4.0).
+Status: preview (0.4.0). Decisions 0016, 0029.
 
-Asynchronous synchronization for one core: `event`, `semaphore`, `mutex` (may be held across
-`co_await`) and bounded `channel<T, N>`, in `vtr/sync/sync.hpp`.
+Names: target `vtr::sync`, include `<vtr/sync/...>`, namespace `vtr::sync`.
 
-Across cores (decision 0029), in `vtr/sync/rings.hpp`, which only multicore compositions
-include: `spsc_ring<T, N>` and `mpsc_ring<T, N>` (bounded, `try_push` failing when full,
-batched `drain`; values moved through, a lease included; `mpsc_ring::try_push_with` writes
-a value in its cell, so a large one is not built and then copied) and `wake_flag` (the
-consumer says it is about to sleep, a producer that sees it rings the consumer's doorbell:
-no lost wakeup, one doorbell per sleep). The header states each linearization point,
-memory ordering and progress guarantee; the atomics are a policy so the test harness's
-model checker (`vtr/testing/model.hpp`) can run the real code.
+How coroutines on one executor wait for each other, and how cores hand messages to one
+another. The first never blocks a thread and has no atomics; the second is a header of its
+own, which only a program with several cores or threads includes. Header-only and
+freestanding; it allocates nothing.
+[USAGE.md](USAGE.md) shows it in use.
 
-Example: `examples/sync_example.cpp` (a producer and a consumer over a bounded channel).
+- `event`, `semaphore`, `mutex` (which may be held across `co_await`) and a bounded
+  `channel<T, N>`, each first come, first served.
+- `spsc_ring<T, N>` and `mpsc_ring<T, N>`: bounded rings from one core, or from several,
+  to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
+  a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
+  cell.
+- `wake_flag`: a consumer goes to sleep without missing a message, and is rung once for
+  each sleep.
 
-Untrusted input: none
-Footprint gate: `sync_footprint`
+API: `vtr/sync/sync.hpp`, `vtr/sync/rings.hpp`. Each header's comments are the reference;
+the second states the order of the memory operations and the progress of each ring.
+
+Examples: `examples/sync_example.cpp` (two downloads at a time),
+`examples/sync_scanner.cpp` (a scanner and a slower disk), `examples/sync_printer.cpp`
+(one document at a time), `examples/sync_phone.cpp` (someone stops waiting),
+`examples/sync_levels.cpp` (two threads) and `examples/sync_printer_test.cpp` (a test over
+a thousand seeds).
+
+Untrusted input: none.
+Footprint gate: `sync_footprint`.
 
 ## Files
+
 - `include/vtr/sync/sync.hpp`: the single-core primitives.
 - `include/vtr/sync/rings.hpp`: the cross-core rings and the wake flag.
+- `examples/printer.hpp`: the shared printer of two of the examples.
 
-## Targets and profiles
-Header-only, portable; depends only on `executor`. Freestanding-clean.
+## Ownership, cancellation, allocation
 
-## Ownership and lifetime
 Waiters are intrusive nodes in the awaiting frames; destroying a waiting coroutine removes
 its node, from the wait list or, if it was already woken, from the executor's ready
 queue. A semaphore unit handed to such a waiter goes to the next waiter. A channel value
 handed to it goes to the next receiver or back to the front of the channel. A channel owns
-queued values; destroying it destroys them.
+queued values; destroying it destroys them. Nothing allocates: a channel's slots are
+inline.
 
-## Cancellation
-Every wait takes an `io::cancel_token`. A canceled semaphore wait acquires nothing; a
-canceled channel receive returns `nullopt`, a canceled send returns `error::canceled`.
+Every wait but `mutex::lock` takes an `io::cancel_token`. A canceled semaphore wait
+acquires nothing.
 
-## Locality and concurrency
-Single core, no atomics. Wakeups are posted to the executor in FIFO order; signaling is
-safe from any callback on the owning core, never from interrupt context (use
-`exec::interrupt_source`). Semaphore units and channel values are handed to the woken
-waiter before it runs, so a later caller (`try_acquire`, `try_send`, `try_receive` or a
-new awaiter) cannot take them: a woken waiter always gets what it was woken for, and
-waiters are served in arrival order.
+### Errors
 
-## Allocation
-None. Channel storage is inline (`N` slots).
+Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
+a send to a closed channel returns `error::closed`, and its value is destroyed. A receive
+returns `nullopt` when canceled, and when the channel is closed and empty. Destroying a
+primitive that a task waits on panics.
 
-Fixed limits: a `channel<T, N>` holds N values; waiters are intrusive (no limit, no
-storage). No coroutines: waits are awaiters and take no frames.
+### Concurrency
+
+`sync.hpp` is for a single core and has no atomics. Wakeups are posted to the executor in
+FIFO order; signaling is safe from any callback on the owning core, never from interrupt
+context (use `exec::interrupt_source`). Semaphore units and channel values are handed to
+the woken waiter before it runs, so a later caller (`try_acquire`, `try_send`,
+`try_receive` or a new awaiter) cannot take them: a woken waiter always gets what it was
+woken for, and waiters are served in arrival order.
+
+## Limits and frames
+
+A `channel<T, N>` holds N values, and a ring N, a power of two. Waiters have no limit.
+There are no coroutines: waits are awaiters, which lie in the frame that awaits them (88
+bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit Linux).
 
 ## Known hazards
+
 - **Single core only (sync.hpp).** No primitive in sync.hpp is safe across cores or from
   an interrupt handler; they rely on the executor running one task at a time. Across
   cores use the rings.
@@ -71,18 +92,24 @@ storage). No coroutines: waits are awaiters and take no frames.
 - **No deadlock detection.** A `mutex` may be held across suspension, so two tasks that
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.
-
-## Pay-for-use
-Header-only; unused primitives cost nothing.
+- **A lock without a name ends at once.** `co_await m.lock();` drops its guard in the same
+  statement, and no compiler warns.
+- **A primitive must outlive the tasks it has woken.** With a task still queued its
+  destructor panics; with one woken and not yet resumed it does not, and that task then
+  reads the destroyed primitive.
+- **`try_send` is `false` for a full channel and for a closed one**, and destroys the
+  value in both cases. Ask `closed()` before trying again.
 
 ## Not supported
 
 - Awaiting across cores (the rings are polled and drained by their consumer; an awaitable
   cross-core channel is not provided), and synchronization with interrupt handlers
   (interrupts hand off through `exec::interrupt_source`).
+- Calling off a wait for a `mutex`; a `semaphore` of one can be.
 - Reader-writer locks, condition variables, unbounded channels.
 
 ## Verification
+
 - `sync_test`: the single-core primitives under simulation, deterministic for a seed:
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
   each wait, handoff against barging senders and receivers, close.
@@ -91,6 +118,7 @@ Header-only; unused primitives cost nothing.
   real threads, and under TSan on linux-tsan.
 - `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
   search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
+- The examples' output, compared line for line.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

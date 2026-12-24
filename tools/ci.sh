@@ -94,6 +94,10 @@ refresh_linux_gcc() {
   fi
 }
 
+deps_time() {
+  echo "[time] deps: $1 done at $(($(date +%s) - deps_start)) s"
+}
+
 # A pass is noted with the state of the files it read, for `check.py gate`
 # (tools/ci/deps_passed.py). A failure ends the stage before that: `set -e` holds here.
 stage_deps() {
@@ -105,11 +109,15 @@ stage_deps() {
 deps_checks() {
   # A change of documents alone leaves out what reads no document, each with its reason
   # (tools/ci/deps_reach.py, whose status 10 no crash gives); --full runs everything.
-  whole=1
+  # Otherwise the tool tests are those the change can reach (unit_tests.py --affected).
+  # A `[time]` line after each part gives the seconds since the stage started.
+  whole=1 affected=--affected deps_start=$(date +%s)
   if [ "${1:-}" != --full ]; then
     reach=0
     python3 tools/ci/deps_reach.py || reach=$?
     [ "$reach" -ne 10 ] || whole=0
+  else
+    affected=
   fi
   # What reads the sources alone comes first, before a configure.
   #
@@ -152,13 +160,16 @@ deps_checks() {
     # names): stale ratchet entries of files nobody linted, and of files gone.
     python3 tools/lint/source_lint.py --all &&
     python3 tools/mutate.py --self-test || return 1
+  deps_time 'the documents and sources'
   if [ "$whole" = 0 ]; then
     python3 tools/ci/unit_tests.py --documents
     return
   fi
   refresh_linux_gcc
-  # Every tool's unit tests, and that those reading documents are the ones above.
-  python3 tools/ci/unit_tests.py &&
+  deps_time 'the linux-gcc configure'
+  # The tool's unit tests (every one with --full), and that those reading documents are
+  # the ones above.
+  python3 tools/ci/unit_tests.py $affected && deps_time 'the tool tests' &&
     python3 tools/check-deps/check_deps.py build/linux-gcc &&
     # Every linux-gcc test names what `check.py test` builds for it (a build-target:
     # label, build-nothing or its binary), or is held in tools/check-deps/unlabelled-tests.json:
