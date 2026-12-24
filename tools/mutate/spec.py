@@ -23,7 +23,7 @@ NUMBERING = ('mutate: #N is an entry\'s 0-based index in its spec (the first ent
 # The preset of a "test" entry that names none, and of a run without -p.
 DEFAULT_PRESET = 'linux-gcc'
 
-# A why that records a survivor:"Survives: ...", "(survives: ...)", "SURVIVES on ...",
+# A why that records a survivor: "Survives: ...", "(survives: ...)", "SURVIVES on ...",
 # "expected survivor": at the start, or after punctuation. A why describing the tool's own
 # handling of survivors ("an expected survivor fails the run") has no such punctuation.
 SAYS_SURVIVES = re.compile(r'(?:^|[(:.;,]\s*)(?:expected survivor|surviv(?:es|ing)\b)', re.I)

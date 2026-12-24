@@ -2,7 +2,7 @@
  {
   "file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp",
   "from": "if (crc32c(std::span<const std::byte>(buf_.data() + 2, header_size - 2 + len)) != want) {",
-  "to": "if (false) {",
+  "to": "if (crc32c(std::span<const std::byte>(buf_.data() + 2, header_size - 2 + len)) != want && false) {",
   "test": "hatproto_test",
   "filter": "frame decoder",
   "why": "the decoder checks the frame's CRC"
@@ -42,7 +42,7 @@
  {
   "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
   "from": "if (count > max || r.remaining() != count * record)",
-  "to": "if (count > max)",
+  "to": "if (count > max || (r.remaining() != count * record && false))",
   "test": "hatproto_test",
   "filter": "decode",
   "why": "a list's count must agree with the remaining length, not only its maximum"
@@ -50,7 +50,7 @@
  {
   "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
   "from": "if (count > max || r.remaining() != count * record)",
-  "to": "if (r.remaining() != count * record)",
+  "to": "if ((count > max && false) || r.remaining() != count * record)",
   "test": "hatproto_test",
   "filter": "decode",
   "why": "a list's count is checked against its maximum, not only the remaining length"

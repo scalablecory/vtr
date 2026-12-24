@@ -72,14 +72,14 @@
  {
   "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
   "from": "if (whole_min > 59 || deg > limit || (deg == limit && c.minutes.units != 0))",
-  "to": "if (whole_min > 59)",
+  "to": "if (whole_min > 59 || ((deg > limit || (deg == limit && c.minutes.units != 0)) && false))",
   "test": "nmea_test",
   "why": "latitude and longitude stop at the poles and the antimeridian"
  },
  {
   "file": "libraries/time/nmea/include/vtr/nmea/fields.hpp",
   "from": "if ((dot == std::string_view::npos ? value.size() : dot) != int_digits)",
-  "to": "if (false)",
+  "to": "if ((dot == std::string_view::npos ? value.size() : dot) != int_digits && false)",
   "test": "nmea_test",
   "why": "a coordinate has four (latitude) or five (longitude) integer digits"
  },
