@@ -69,8 +69,8 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 - `gheap_linux_test` (8 cases): `/proc/self/smaps` shows every mapping of segments and
   large blocks advised to take huge pages (`hg`), what huge pages the kernel gave staying
-  whole while blocks come and go, and gone once they are (how many it gives depends on the
-  machine's free memory, so no count is asserted); free pages returned
+  whole while more of the heap is used than free, and gone once its blocks are (how many it
+  gives depends on the machine's free memory, so no count is asserted); free pages returned
   above a memory target; the one-second delay; threads that come and go; children forked
   while four threads allocate; the reserved-pool heap on whatever pool there is. **Not
   run: a pool with pages in it**, which needs `nr_hugepages` set.

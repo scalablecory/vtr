@@ -28,10 +28,13 @@ struct eager_system : linux_heap_system<alloc::mmap_provider> {
 };
 using eager_heap = system_heap<eager_system>;
 
-// Above a target of nothing: free pages inside segments in use go back too.
+// Above a target of nothing: free pages inside segments in use go back too. The heap's own bound
+// on those is out of the way.
 struct frugal_provider : alloc::mmap_provider {};
 struct frugal_system : linux_heap_system<frugal_provider> {
-  static store_options options() noexcept { return {.purge_delay_ms = 0, .memory_target = 0}; }
+  static store_options options() noexcept {
+    return {.purge_delay_ms = 0, .memory_target = 0, .heap_free_bytes = std::size_t{1} << 30};
+  }
 };
 using frugal_heap = system_heap<frugal_system>;
 
@@ -85,8 +88,8 @@ bool has_huge_pages() { return alloc::mmap_provider{}.page_sizes().contains(allo
 
 } // namespace
 
-TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while blocks come "
-          "and go") {
+TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole while more of the "
+          "heap is used than free") {
   if (!has_huge_pages())
     SKIP("transparent huge pages are off");
   const auto blocks = fill<eager_heap>(16000, 4000); // some 63 MiB in 2 MiB segments
@@ -97,7 +100,7 @@ TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole wh
   CHECK(full.all_advised());
   std::vector<std::byte*> kept;
   for (std::size_t i = 0; i < blocks.size(); ++i)
-    if (i % 100 == 0) // several in every segment
+    if (i % 160 < 96) // six pages of ten, 16 blocks each: some in every segment
       kept.push_back(blocks[i]);
     else
       eager_heap::deallocate(blocks[i]);
@@ -106,6 +109,8 @@ TEST_CASE("gheap linux: its segments ask for huge pages, and those stay whole wh
   const backing sparse = backing_of(kept);
   CHECK(sparse.huge >= full.huge); // no huge page of a segment in use was split or went back
   CHECK_EQ(eager_heap::stats().store.returned, 0u);
+  eager_heap::give_back();
+  CHECK(eager_heap::stats().store.returned >= 20 * mib); // so much was free, and stayed
   for (std::byte* block : kept)
     eager_heap::deallocate(block);
   for (int i = 0; i < 100; ++i)

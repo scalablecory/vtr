@@ -142,8 +142,8 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         does not start without one.
   - [x] `gheap_linux_test`'s two huge-page cases test what the heap does, not what the
         kernel had free: every mapping holding the blocks carries `hg` in smaps' VmFlags
-        (advised `MADV_HUGEPAGE`), and the huge pages it got stay whole while blocks come
-        and go (`sparse.huge >= full.huge`); no count of huge pages is asserted. Cases
+        (advised `MADV_HUGEPAGE`), and the huge pages it got stay whole while more is used
+        than free (`sparse.huge >= full.huge`); no count of huge pages is asserted. Cases
         renamed "its segments ask for huge pages, ..." and "a large block asks for huge
         pages, ...". Three new mutations in `hal/linux/gheap-linux/tests/mutations.json`
         (no madvise, for each case; a large block asked for in base pages), killed.
