@@ -19,9 +19,10 @@
 //   and slow its settling. Polling then follows the system poll exponent between
 //   `min_poll` and `max_poll`. A source that stops answering backs off: after
 //   `unreach_polls` polls without a reply its exponent grows by one per further poll, up
-//   to `max_poll`. The first usable reply after the burst of a source with none in its
-//   reach register starts another burst, while there is no system peer and unless the
-//   server ever sent a RATE kiss. A RATE kiss ends the burst and raises the source's floor
+//   to `max_poll`. A poll answered by a source with fewer than `burst` replies in its
+//   reach register starts another burst for those it lacks, while there is no system peer
+//   and unless the server ever sent a RATE kiss: BCOUNT (8) requests a poll interval at
+//   most, the poll included. A RATE kiss ends the burst and raises the source's floor
 //   by one; DENY and RSTR end the association (RFC 5905 7.4); another kiss is ignored. A
 //   server that says it is unsynchronized is unfit until it says otherwise.
 // - Loop detection: a server whose reference ID is ours (`own_reference_id`, the
@@ -34,6 +35,7 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -219,6 +221,7 @@ private:
   struct no_xleave {};
   struct association {
     bool used = false, refused = false, outstanding = false, synchronized = false;
+    bool asked_in_burst = false; // the last request was one of a burst's, not a poll
     std::uint8_t reach = 0;
     // Of the burst: its requests still to send, the lost ones to make up for after them,
     // and how many more losses may be made up for. All 0: the burst has ended.

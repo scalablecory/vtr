@@ -24,8 +24,9 @@ Waiting:
   builds on qemu-cortex-m and qemu-riscv32. Made anew on 2026-12-23, when `x509` and the
   network stack joined the registry's list on the branch `windows`: it applies after that
   branch's merge (`hyperv` has it), and to nothing before it.
-- `ntp-rate-kiss.patch`, not urgent; it applies after the merge of the branch `speed`
-  that brings `ntp_burst_test`. After a RATE kiss the full NTP client still sends the one
+- `ntp-rate-kiss.patch`, not urgent; made anew on 2026-12-23 for the second change to the
+  first burst (`speed` at f1eaa7cbc, which `hyperv` has), and applies only after its
+  merge. After a RATE kiss the full NTP client still sends the one
   request that was already due, 2 s later in a burst. RFC 5905 7.4: "For kiss code RATE,
   the client MUST immediately reduce its polling interval to that server". With the patch
   that request waits for the longer poll: one line of `libraries/net/ntp`, its test and

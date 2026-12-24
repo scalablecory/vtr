@@ -62,15 +62,21 @@ owner unless it says so.
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
-- `speed` (8e7a2554a, 2026-12-23), merged into `hyperv`. **hello-web could be without a clock
+- `speed` (f1eaa7cbc, 2026-12-23), merged into `hyperv`. **hello-web could be without a clock
   for about a minute after boot:** one lost request of NTP's first burst cost a whole poll.
   Now up to four more requests make up for lost ones while no source has set the clock: 8 s
   instead of 70 s in the simulator. No QEMU boot has run with it yet.
+  - **Do not merge 8e7a2554a by itself:** it could send a server 15 requests in 64 s, over
+    the 8 of RFC 5905 13.2. f1eaa7cbc holds it to 8, by test.
+  - A network up 8 to 14 s after polling starts still waits for the poll at 78 s: only the
+    hosts can repair that ("Known gaps").
+  - WR-C10 was built, measured and taken out: hello-web has a timer armed in all but 3 of
+    387,351 passes. The PC advises closing it; its item in 12h has the numbers.
   - Another driver of `ntp::engine` must honour `reply_outcome::reschedule`, and `request`
     may return nullopt within a burst.
   - `ntp-rate-kiss.patch` comes with it, not urgent: it also touches hello-web's twin.
-  - hello_web is 1,690,112 bytes, 1,536 of them from this. The root README says so; for
-    `showcases/hello-web.md` run `tools/readme_image.py measure`.
+  - hello_web has 1,440 bytes of .text less than at 4ebc309fd. The root README's number is
+    right; for `showcases/hello-web.md` run `tools/readme_image.py measure`.
 - `windows` (ff7087e44, 2026-12-23), merged into `hyperv`, so merging `hyperv` brings both.
   WR-H6: the clock's scale is found once (a reading 24 to 21 ns), and Registered I/O streams
   hand over their sends once a pass. 434 Windows tests are registered, and all pass but
@@ -144,7 +150,7 @@ Please leave these to it, or say here that they are yours:
   E9, E10 and E16 are taken to be the Linux outer-tier worker's.
 - `pi`: WR-A9 and WR-A2 (without the shared sector cache), and the open suspicions of the
   two `hal/bcm2835` reviews in 13f.
-- `speed`: what is left of NTP's slow start inside `ntp`; decision 0056's numbers; WR-C10.
+- `speed`: nothing at the moment.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 

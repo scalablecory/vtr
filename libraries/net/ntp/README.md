@@ -45,25 +45,26 @@ pieces (`to_binary_fixed<32>` and `<16>`), as the `ntp-math` branch arranged.
   keeps each client's last receive timestamp and the precise transmit time of its reply
   (`transmitted`, taken after the send) in the rate slot, and sends that transmit time
   in the next reply. Without it the slot carries no such fields.
-- **Full client** (decision 0056; `full_client.hpp`, its sans-I/O core `engine.hpp`):
-  up to `N` servers polled at once on one socket, replies routed by source and origin.
-  Per source an RFC 5905 clock filter (`filter.hpp`: eight stages, least delay, the
-  popcorn spike suppressor); over the sources the RFC 5905 intersection (Marzullo),
-  cluster and combine (`select.hpp`); the clock disciplined by a two-state Kalman filter
+- **Full client** (decision 0056; `full_client.hpp`, its sans-I/O core `engine.hpp`): up
+  to `N` servers polled at once on one socket, replies routed by source and origin. Per
+  source an RFC 5905 clock filter (`filter.hpp`: eight stages, least delay, the popcorn
+  spike suppressor); over the sources the RFC 5905 intersection (Marzullo), cluster and
+  combine (`select.hpp`); the clock disciplined by a two-state Kalman filter
   (`discipline.hpp`, `estimation::ud_kalman`) steering the frequency only after the first
-  step (at most three steps at start, then only after 900 s of a persistent offset,
-  never past 1000 s). Every survivor's sample updates the discipline, less its source's
-  learned bias against the combined offset; the poll grows only while the clock model
-  predicts the time error over the longer poll well under the jitter. A source's polling
-  starts with a burst of `burst` (4) requests 2 s apart. While no source is the system
-  peer, up to `burst_extra` (4) more make up for those lost, and a source first heard
-  after its burst starts another; a RATE kiss ends either. The adjustments
-  go to the composition (`on_adjust`); `steered_clock` applies them to a raw clock
-  through `timebase::rate_map`. `Interleaved = true` polls in interleaved mode (RFC 9769
-  2): the request's origin is the server's last receive timestamp, its receive and
-  transmit fields two nonces; a reply echoing the receive nonce carries the precise
-  transmit time of the previous reply, and the previous exchange's offset is used.
-  Requirement matrices: `rfc5905.md` (client rows), `rfc9769.md`.
+  step (at most three steps at start, then only after 900 s of a persistent offset, never
+  past 1000 s). Every survivor's sample updates the discipline, less its source's learned
+  bias against the combined offset; the poll grows only while the clock model predicts the
+  time error over the longer poll well under the jitter. A source's polling starts with a
+  burst of `burst` (4) requests 2 s apart. While no source is the system peer, up to
+  `burst_extra` (4) more make up for those lost, and an answered poll of a source that
+  still lacks replies starts another burst for them, 8 requests a poll interval at most; a
+  RATE kiss ends either. The adjustments go to the composition (`on_adjust`);
+  `steered_clock` applies them to a raw clock through `timebase::rate_map`.
+  `Interleaved = true` polls in interleaved mode (RFC 9769 2): the request's origin is the
+  server's last receive timestamp, its receive and transmit fields two nonces; a reply
+  echoing the receive nonce carries the precise transmit time of the previous reply, and
+  the previous exchange's offset is used. Requirement matrices: `rfc5905.md` (client
+  rows), `rfc9769.md`.
 - **State as values** (decision 0108 amendment A2; `snapshot.hpp`): `full_client::snapshot()`
   gives the system variables (offset, jitter, frequency, stratum, root delay and
   dispersion, the system peer) and per association its reach, filter output and selection
@@ -168,10 +169,11 @@ answers in the request's buffer. `query` and `run` end on their token.
   uncompensated crystal.
 - **Path asymmetry is invisible.** The combined offset keeps the survivors' weighted
   asymmetry / 2 as a bias (in the twin, -72 to -146 us with asymmetries up to 0.5 ms).
-- **A network up 8 to 14 s after polling starts still costs a poll or two.** The burst's
-  last requests then give two or three samples, too few to set the clock, and the next
-  request is 64 s away (in the twin: up at 10 s, set at 78 s). A composition avoids it by
-  adding its servers once it has an address.
+- **A network up 8 to 14 s after polling starts still costs a poll.** The burst's last
+  requests then give one to three samples, too few to set the clock, and it has sent all
+  that RFC 5905 allows in a poll interval (8); the next poll, 64 s later, and the requests
+  that follow it 2 s apart give the rest (in the twin: up at 10, 11 and 13 s, set at 78,
+  80 and 82 s). A composition avoids it by adding its servers once it has an address.
 - **An interleaved server that is a rate-table slot short** loses a client's saved
   timestamps when another client takes the slot: the next reply is basic, as after a
   loss.
@@ -240,16 +242,17 @@ to 450 us late (a loaded host): T1 is read before the send, and the frequency ho
 `ntp_full_interop_chrony` (chronyd -x and ours tracking one server at the same time for 50
 s).
 
-Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 15 cases), first the engine
+Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 17 cases), first the engine
 in its twin: any one request of the burst lost, from one server or from each of four, sets
 the clock at 8 s, not at the next poll (70 s); four lost set it by 14 s; nothing is made
 up once another source has set the clock, or after the burst. The requests one server
 draws in an hour: 21 when silent (8 of them the burst), 7 when it answers RATE (the one
-already due at the kiss is still sent), 1 on DENY, 61 to 63 when it loses half, 375 (one
-per 9.6 s) when it answers exactly one in eight. A server first heard after its burst, or
-unsynchronized through it, starts another; one that sent RATE never does. Then the driver
-over the native stack: the request DAD keeps from leaving is made up for (8 s over IPv6, 6
-s over IPv4), and a late server's burst follows its first reply.
+already due at the kiss is still sent), 1 on DENY, 61 to 63 when it loses half, 335 when
+it answers exactly one in eight; never more than 8 in 64 s. A server first heard after its
+burst, or with one to three answers in it, or unsynchronized through it, is asked at the
+next poll for what it lacks; one that sent RATE never is. Then the driver over the native
+stack: the request DAD keeps from leaving is made up for (8 s over IPv6, 6 s over IPv4),
+and a late server's burst follows its first reply.
 
 Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
 values; the events for state changes, a DENY kiss and a removed server; successful query

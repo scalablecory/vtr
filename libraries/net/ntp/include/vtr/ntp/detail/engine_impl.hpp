@@ -31,7 +31,8 @@ constexpr std::optional<packet> engine<N, Interleaved>::request(std::size_t i, i
   association& a = a_[i];
   if (!a.used || a.refused || !leaps.to_utc(t1))
     return std::nullopt;
-  if (in_burst(a)) {
+  a.asked_in_burst = in_burst(a);
+  if (a.asked_in_burst) {
     end_burst(a);
     if (!in_burst(a)) // only making up for lost ones, and another source set the clock
       return std::nullopt;
@@ -152,11 +153,14 @@ constexpr reply_outcome engine<N, Interleaved>::reply(std::size_t i, const packe
   }
   ++stats_.replies;
   ++a.stats.accepted;
-  // Reachable again after its burst, with no system peer: another burst (RFC 5905 13.2), of
-  // which this reply is the first, or the filter would take three more polls to be fit.
-  // Never at a server that has asked for fewer requests (its floor is raised).
-  if (a.reach == 0 && !was_in_burst && !have_peer_ && cfg_.burst > 1 && a.floor == cfg_.min_poll) {
-    a.burst_left = cfg_.burst - 1;
+  // A poll answered with fewer than `burst` replies in the reach register, and no system
+  // peer: another burst (RFC 5905 13.2) for those it lacks, this reply counted, or the
+  // filter would take a poll for each to be fit. Not on the answer to a burst's own
+  // request: two bursts would share a poll interval. Never at a server that has asked for
+  // fewer requests (its floor is raised).
+  const auto answered = static_cast<unsigned>(std::popcount(a.reach)) + 1;
+  if (answered < cfg_.burst && !a.asked_in_burst && !have_peer_ && a.floor == cfg_.min_poll) {
+    a.burst_left = cfg_.burst - answered;
     a.burst_extra = cfg_.burst_extra;
     out.reschedule = true;
   }
