@@ -427,6 +427,10 @@ Done:
   instantiation reaches: compiling the mutant's file alone passed, while the oracle's
   build failed after 835 s. Compile the oracle's test sources for header entries, and have
   the 10-minute refusal print the exact command to rerun with `--yes`.
+- [ ] **A45.** `mutate.py --oracles-only`: only the entries whose oracle scripts changed
+  (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
+  changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell
+  a lost kill from one never made. (12g hwnet, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -977,6 +981,9 @@ Done:
 
 - [ ] **D32.** `footprint.py diff --symbols --group NAME=RE`: one total per symbol group,
   such as the hot and the cold paths, instead of summing the matched symbols by hand.
+- [ ] **D33.** `footprint.py diff` prints the call and inlining changes of its largest
+  changed symbols on the first run: three of five 4-to-5-minute diffs bought what one
+  `--disasm` read would have shown. (12g hwnet, 2026-12-24.)
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -2133,6 +2140,10 @@ Done:
 
 - [x] `tools/kernel_vm.py (--kernel VMLINUZ | --ci-kernel) [--cpus N] -- CMD`
   (`tools/tests/test_kernel_vm.py`; 2026-12-21).
+
+- [ ] **J25.** `tools/qemu/repeat.py TEST -n N -p PRESET`: run a registered test's command N
+  times, one line per run and the pass count (hand-written twice in one batch). (12g hwnet,
+  2026-12-24.)
 
 ## K. README image and screenshots
 
