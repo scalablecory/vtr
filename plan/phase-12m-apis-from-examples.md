@@ -136,6 +136,31 @@ Each batch of 12l appends its components' items under its own heading below.
         copies its links, and the copy says `linked()`. Erasing the copy then cuts the
         list at the original's neighbors, and destroying it goes unnoticed. A test that
         copies a linked element would show it.
+- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory that
+      combine in a line, and containers that hear of the end of memory. Target example:
+      examples/allocators_target.cpp (new): the drum machine whose sounds are vectors on
+      `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by hand.
+      - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: wanted
+        `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
+      - `bool is_fast(const void* p) {` breaks 4: wanted
+        `vtr::alloc::first_of<fast, default_pool>`.
+      - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2:
+        wanted the same line, and `std::bad_alloc`. It decides `gheap`'s item too. The
+        panic dates from builds without exceptions, as `std_adapter.hpp`'s comments still
+        say; `memory_resource_adapter` panics for the same reason.
+      - `vtr::alloc::from_pmr on_the_stack(&buffer);` breaks 2: wanted `nullptr` when the
+        resource throws.
+      - `struct counting_memory {` breaks 4: wanted
+        `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
+        `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
+      - "links the page source besides `vtr::allocators`" breaks 1: wanted
+        `vtr::allocators` to bring it, as for `coro`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/family_test.cpp`.
+  - [ ] Defect: `from_pmr::allocate` and `from_std::allocate` are `noexcept` and call what
+        may throw, so a `monotonic_buffer_resource` over `null_memory_resource()` that is
+        full ends the program with `terminate`, where the concept promises `nullptr`. Shown
+        by a program with 64 bytes of room that asks for 4096.
 
 ### Batch 2, I/O and the runtime's corners
 

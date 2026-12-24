@@ -278,6 +278,16 @@ parts of the same area, each closed as a batch.
         written with it; that a failure is 24 bytes everywhere; that the example's memory
         map is a Raspberry Pi's; the README's cross-core queues "in phase 7", which `sync`
         has. Found: a copied list element copies its links (12m).
+  - [x] `allocators`: an informed demo. The guide was first written around `default_pool` as
+        the faster `malloc`; measuring showed that this holds for a queue and not for a
+        large container, so it leads with memory chosen by place instead. A fresh agent
+        wrote an image viewer's thumbnails in a block of its own, and an undo history with
+        a test: both compiled and ran right the first time. Claims cut or corrected: that
+        AddressSanitizer finds a block leaked from the pool, or one given back with the
+        wrong size; that an arena serves containers and frames (the README); that the pool
+        suits large containers. Found: freeing many blocks to `default_pool` takes
+        quadratic time (13i), and `from_pmr` and `from_std` end the program when what is
+        under them throws (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
