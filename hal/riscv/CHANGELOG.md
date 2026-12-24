@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`), whose example, a recursion that is too deep, is booted on
+  QEMU, in place of the example that wrote to a simulated UART.
 - `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and
   say how much, where each character waited for up to 100,000 reads. New:
   `console_try_again`, for a panic. New hazard: "A console that takes nothing loses text".

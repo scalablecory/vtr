@@ -2,9 +2,12 @@
 
 Status: experimental (0.1.0). Decision 0038 (the constrained profile).
 
+Names: target `vtr::cortex_m`, include `<vtr/cortex_m/...>`, namespace `vtr::cortex_m`.
+
 The Cortex-M machine backend for the constrained profile: ARMv8-M Mainline in Secure
 state, one core, no MMU, no heap, no networking. The register-level drivers are generic
 over a `regs` bus, so the host tests run them against simulated registers.
+[USAGE.md](USAGE.md) shows it in use.
 
 - The NVIC: interrupt lines handed to an `exec::interrupt_source`, a software trigger.
 - A clock from a free-running CMSDK APB timer, its passes through zero counted to 64 bits.
@@ -16,8 +19,8 @@ over a `regs` bus, so the host tests run them against simulated registers.
 The board's composition root (`platforms/mps2-an505`) owns the vector table and reset,
 and calls `setup` with the SoC's addresses and interrupt numbers.
 
-Untrusted input: none (no network, device or file input is parsed; the UART is output only)
-Footprint gate: `cm_constrained_footprint`
+Untrusted input: none (nothing is parsed; the UART is output only).
+Footprint gate: `cm_constrained_footprint`.
 
 API: `vtr/cortex_m/cortex_m.hpp` has `setup(board)`, `timer_clock`, `ticks`, `nvic_lines`,
 `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the exception entries

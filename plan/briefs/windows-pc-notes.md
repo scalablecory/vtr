@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Guides for the ten CPUs and chips** (`usage-cpus`, 12l batch 14), each with a table of
+  where it works today; the demo images of `x86_64-uefi`, `aarch64-kernel`, `mps2-an505` and
+  `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
+  QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
 - **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
   `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
   `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the

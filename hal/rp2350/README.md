@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.1). Decisions 0025, 0038, 0098.
 
+Names: target `vtr::rp2350`, include `<vtr/rp2350/...>`, namespace `vtr::rp2350`.
+
 Drivers for the Raspberry Pi RP2350's peripherals, written for the GPSDO HAT (ad-hoc
 plan `plan/adhoc/gpsdo-hat.md`, item F2) from the RP2350 datasheet (release 9 of
 19 November 2026; section and table numbers below are that release's). Header-only
@@ -10,6 +12,15 @@ templates over a `regs` bus: `regs::mmio_bus` at the chip's addresses (`rp2350.h
 the chip: every block is tested against a model written from the datasheet, and the
 Cortex-M33 build (`qemu-cortex-m`, the constrained profile's compiler) compiles each one
 over the real addresses (`rp2350_target_probe`). The composition root is item F3's.
+[USAGE.md](USAGE.md) shows it in use.
+
+Examples: `examples/rp2350_tank.cpp` (a strip of lights by a PIO program, on the PIO
+model), `examples/rp2350_tank_pico2.cpp` (the same for a Pico 2, compiled only),
+`examples/rp2350_gate.cpp` (a servo's pulses, and what `load` refuses) and
+`examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
+
+Untrusted input: none (registers of the chip's own peripherals; no external data).
+Footprint gate: `rp2350_footprint`.
 
 ## Files
 - `vtr/rp2350/rp2350.hpp`: block base addresses (2.2), the atomic set/clear/XOR aliases
@@ -111,17 +122,13 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
   and RX requests, the chip select held across it;
   an aborted exchange resets the SSP so nothing queued goes out later.
 
-Example: `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
+## Ownership, cancellation, allocation
+Nothing here allocates. The drivers hold their bus handles and a few words of state (the
+clock plan, the PIO instruction memory's map); they own no memory and nothing outlives
+them. A `pio::block` does not know what another `pio::block` over the same PIO loaded: one
+owner per block.
 
-Untrusted input: none (registers of the chip's own peripherals; no parser of external data)
-Footprint gate: `rp2350_footprint`
-
-## Ownership and lifetime
-The drivers hold their bus handles and a few words of state (the clock plan, the PIO
-instruction memory's map); they own no memory and nothing outlives them. A `pio::block`
-does not know what another `pio::block` over the same PIO loaded: one owner per block.
-
-## Bounded waits
+## Limits and frames
 Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
 ENABLED, the XOSC's STABLE and COUNT, a PLL's LOCK, the tick generator's RUNNING) gives up
 after `max_polls` reads with an error. The PIO FIFO calls never wait: `put` on a full and
@@ -146,9 +153,6 @@ whose deadline ends them (`abort`, `abort_exchange`).
   of their edge.
 - A full RX FIFO drops an edge capture (PUSH NOBLOCK keeps the timebase running);
   `take_flags(sm).rx_stall` reports it.
-
-## Allocation
-None.
 
 ## Not supported
 - DMA: interrupts (INTE0..3 and INTS), the pacing timers, the CRC sniffer, the security

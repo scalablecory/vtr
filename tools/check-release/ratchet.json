@@ -45,12 +45,9 @@
     "virtio": ["vtr/virtio/blk.hpp blk_config", "vtr/virtio/net.hpp net_config"]
   }},
   "headings": {"held": {
-    "aarch64": ["Several cores"],
     "aarch64-kernel": ["Known hazards after Not supported"],
     "aarch64-uefi": ["Verification after Benchmarks"],
-    "arm": ["Ownership and lifetime", "Bounded waits", "Allocation"],
     "async-io": ["Public API", "Ownership and lifetime", "Cancellation", "Concurrency", "Implementations", "Limits and frames after Not supported", "Timers: arming cannot fail"],
-    "bcm2835": ["Ownership and lifetime", "Bounded waits", "Allocation"],
     "block": ["Fault injection", "Ownership and lifetime"],
     "cadence": ["Ownership and lifetime", "Bounded waits"],
     "crypto": ["API"],
@@ -60,8 +57,6 @@
     "nvme": ["Initialization", "Ownership and lifetime", "Completions", "Cancellation"],
     "partition": ["What is accepted"],
     "quic": ["Limits", "Known hazards after Not supported"],
-    "riscv": ["RP2350 differences (for phase 15)"],
-    "rp2350": ["Ownership and lifetime", "Bounded waits", "Allocation"],
     "rp2350-gpsdo-hat": ["The composition", "The image and its budget"],
     "sciosense": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
     "sd": ["Status errors and lost cards"],
@@ -71,18 +66,13 @@
     "tls-stream": ["API", "Limits"],
     "uring": ["Ownership and lifetime", "Cancellation", "System calls", "Failures", "Locality and concurrency", "Allocation", "Pay-for-use"],
     "x509": ["API", "The profile"],
-    "x509-crypto": ["API"],
-    "x86_64": ["Several cores"]
+    "x509-crypto": ["API"]
   }},
   "names-line": {"held": {
-    "aarch64": ["no Names: line"],
     "aarch64-kernel": ["no Names: line"],
     "aarch64-uefi": ["no Names: line"],
-    "arm": ["no Names: line"],
-    "bcm2835": ["no Names: line"],
     "block": ["no Names: line"],
     "cadence": ["no Names: line"],
-    "cortex_m": ["no Names: line"],
     "crypto": ["no Names: line"],
     "dwc2": ["no Names: line"],
     "e1000": ["no Names: line"],
@@ -94,9 +84,7 @@
     "nvme": ["no Names: line"],
     "partition": ["no Names: line"],
     "quic": ["no Names: line"],
-    "riscv": ["no Names: line"],
     "riscv32-virt": ["no Names: line"],
-    "rp2350": ["no Names: line"],
     "rp2350-gpsdo-hat": ["no Names: line"],
     "sciosense": ["no Names: line"],
     "sd": ["no Names: line"],
@@ -109,7 +97,6 @@
     "uring": ["no Names: line"],
     "x509": ["no Names: line"],
     "x509-crypto": ["no Names: line"],
-    "x86_64": ["no Names: line"],
     "x86_64-uefi": ["no Names: line"]
   }},
   "test-files": {"held": {

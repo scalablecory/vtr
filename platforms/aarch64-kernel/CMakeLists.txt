@@ -313,38 +313,53 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
-  # The board code of the usage guides of devicetree, pci, regs and hal/xhci, booted: their
-  # example files themselves, on virt.
+  # The board code of the usage guides of devicetree, pci, regs, xhci, arm and aarch64, booted:
+  # their example files themselves, on virt. The test types what arm's barcode scanner sends: a
+  # code with a wrong digit, then two good ones, three times: once the till says through its open
+  # port that it may, since QEMU can keep what comes earlier for ever. The last example ends in
+  # the report of a null pointer.
   set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
   set(hal_guides ${CMAKE_CURRENT_LIST_DIR}/../../hal)
   vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
     ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
     ${guides}/regs/examples/regs_board.cpp ${hal_guides}/xhci/examples/xhci_board.cpp
-    DEPS aarch64-kernel aarch64 executor pci regs usb xhci)
+    ${hal_guides}/aarch64/examples/aarch64_greenhouse.cpp
+    ${hal_guides}/arm/examples/arm_scanner_virt.cpp
+    DEPS aarch64-kernel aarch64 arm executor pci pools regs usb xhci)
+  string(REPEAT "4006381333930\\n4006381333931\\n5901234123457\\n" 3 guides_scanned)
   vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
     ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
     --device qemu-xhci,id=xhci,addr=6 --blank-disk 16
     --drive "if=none,id=stick,format=raw,file={tmp}/disk.img"
     --device usb-storage,drive=stick,bus=xhci.0,port=1
     --device usb-kbd,bus=xhci.0,port=2 --device usb-hub,bus=xhci.0,port=4
+    --input "${guides_scanned}" --input-after "scan now"
+    --expect-status 35
     EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
     "guides: pci: a network card at 00:05.0" "Hello from wherever I am."
     "guides: usb: port 1, USB 3: 46f4:0001, a stick or a disk"
     "guides: usb: port 6, USB 2: 0627:0001, a keyboard"
-    "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides demo ok")
-  # And of the bus libraries' guides, on raspi3b: an EEPROM on BSC1, a flash chip on
-  # SPI0, a keyboard on the USB port. The same three keys again and again: the first ones come
-  # before the keyboard is ready.
+    "guides: usb: port 8, USB 2: 0409:55aa, a hub"
+    "guides: arm: sold 4006381333931" "guides: arm: sold 5901234123457" "guides demo ok"
+    "second 1, timer interrupts: 1" "second 2, timer interrupts: 2"
+    "second 3, timer interrupts: 3" "vtr: null pointer dereference"
+    "vtr panic: unhandled exception")
+  # And of the guides of bcm2835 and the bus libraries, on raspi3b: the board's health, an
+  # EEPROM on BSC1, a flash chip on SPI0, a keyboard on the USB port. The same three keys again
+  # and again: the first ones come before the keyboard is ready.
   vtr_kernel_image(NAME kernel_guides_pi_demo SOURCES demo/guides_pi_demo.cpp
     ${guides}/i2c/examples/i2c_pi.cpp ${guides}/spi/examples/spi_pi.cpp
     ${guides}/gpio/examples/gpio_pi.cpp ${guides}/usb/examples/usb_pi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../hal/bcm2835/examples/bcm2835_mast_pi.cpp
     DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor gpio i2c spi usb)
   string(REPEAT "sendkey v\\nsendkey t\\nsendkey r\\n" 20 guides_typed)
   vtr_qemu_test(NAME kernel_guides_raspi3b_qemu IMAGE kernel_guides_pi_demo TIMEOUT 60
     ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
     --device w25q80,bus=spi --device usb-kbd,port=1
     --monitor --input "\\x01c${guides_typed}\\x01c" --input-after "guides: usb: type now"
-    EXPECT "guides: i2c: start number 1" "guides: i2c: start number 2"
+    EXPECT "bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C"
+    "bcm2835: the sensor says 25 C"
+    "guides: i2c: start number 1" "guides: i2c: start number 2"
     "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
     "guides: usb: vtr was typed" "guides pi demo ok")
 

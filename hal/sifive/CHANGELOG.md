@@ -6,6 +6,7 @@ unlicensed (decision 0001).
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`); its example replaces the one that only read an identity.
 - Fixed: `next_due()` is due at once after a queued transfer's cancel, and a canceled wait
   for a chip select's idle time no longer delays another device.
 

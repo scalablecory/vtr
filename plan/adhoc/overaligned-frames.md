@@ -49,7 +49,7 @@ coroutine. None is known to fail. Functions with one, by file:
 - `hal/nvme/tests/nvme_test.cpp` (4)
 - `hal/rp1/tests/`: `rp1_test.cpp` (38), `rp1_gpio_irq_test.cpp` (15), `rp1_gpio_test.cpp`
   (10), `rp1_pwm_test.cpp` (8), `rp1_i2c_test.cpp` (7), `rp1_spi_test.cpp` (4),
-  `rp1_dma_test.cpp` (3); `hal/rp1/examples/rp1_example.cpp` (1)
+  `rp1_dma_test.cpp` (3); rp1's example of that time, since replaced (1)
 - `hal/sdhci/tests/sdhci_test.cpp` (1)
 - `hal/virtio/tests/blk_test.cpp` (4)
 - `hal/xhci/`: `tests/xhci_test.cpp` (29), `tests/xhci_error_test.cpp` (21),
@@ -64,8 +64,7 @@ Types that would be misaligned if a coroutine held one:
 - `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp:327` (4096)
 - `platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp:448` (256)
 - `hal/linux/gheap-linux/benchmarks/gheap_compare.cpp:160` (128)
-- `hal/aarch64/examples/page_tables_example.cpp:11` and
-  `hal/aarch64/benchmarks/page_tables_bench.cpp:9` (4096)
+- `hal/aarch64/benchmarks/page_tables_bench.cpp:9` (4096)
 - `hal/hyperv/include/vtr/hyperv/access.hpp`'s `page` (4096); its README names the hazard
 
 What the scan does not see:

@@ -64,9 +64,9 @@ Claude's reading, the protocol both leads follow:
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-refusals`, where
   a coroutine frame refused inside a `rename` leaves two names for one file, and
   `exfat-frames`, whose frames are to shrink (a repair takes 58 KB with Clang).
-- **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
-  `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
-  Also `libraries/core/gheap/USAGE.md`.
+- **PC lead, `cpu-defects`** (2026-12-24): source and tests of `hal/arm`, `hal/bcm2835` and
+  `hal/rp1`, and later corrections to the guides of 12l batch 14 (`hal/x86_64`, `aarch64`,
+  `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch
   3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). The rest of
