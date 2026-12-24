@@ -31,7 +31,7 @@ using hello_tls::reply;
 using authenticator = tls::x509_authenticator<hello_tls::provider::schemes>;
 
 // Wall time in the simulation: a fixed start plus the virtual time, inside the test
-// certificates' validity (events_twin_test.cpp's).
+// certificates' validity (events_twin.hpp's).
 struct virtual_wall_clock {
   exec::executor* ex;
   std::uint64_t unix_ms() const noexcept {

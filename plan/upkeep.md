@@ -852,8 +852,9 @@ Fixed, in commits of their own:
 
 - The hello-web twins' read-to-end loop is one helper,
   `examples/hello-web/sim/read_all.hpp`, for the eight copies that cleared the lease and
-  `tls_client.hpp`'s over fresh leases. Left: `events_twin_test.cpp`'s
-  `upstream_connection` (reads to the blank line, then reuses the lease) and `read_until`
+  `tls_client.hpp`'s over fresh leases. Left: `events_twin.hpp`'s
+  `upstream_connection` (reads to the blank line, then reuses the lease) and
+  `live_log_twin_test.cpp`'s `read_until`
   (reads to a marker) stop on content, not at the end; `memory_test.cpp`'s `exchange`
   counts pool allocations, which a helper's frame would join.
 - `vtr/http/server.hpp` went from 998 lines to 638: what a handler sees moved to
