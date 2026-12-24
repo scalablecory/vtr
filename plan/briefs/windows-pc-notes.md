@@ -20,6 +20,28 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exfat` has a usage guide. Three things only you can try,** since this PC has no
+  `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
+  here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in
+  Linux (the guide says a PC "should open" it until somebody has); and run `fsck.exfat` on a
+  card with a torn entry set, of which the guide says, from the source, that it deletes the
+  file. Write what you saw into the guide, or into a note here.
+- **`virtio`'s `pci_transport::probe` starts from nothing each time** (`probe-again`), is
+  `[[nodiscard]]`, and panics while a queue is set up; `init` on a running card or disk shuts
+  the old one down first. `hello_web` grows by 392 bytes of symbols on kvm-x86_64 and 160 on
+  qemu-aarch64: the image sizes in the README and the showcase may want your refresh. The
+  same mistake in `e1000`, `nvme`, `designware`, `rp1`, `bcm2835` and `rp2350` is filed in
+  13f, "Drivers called a second time".
+- **For `.claude/rules/tests.md`:** the line on `--append-to` could begin with its form for
+  several entries, `mutate.py --spec PROPOSED.json --append-to SPEC`. Two workers read its
+  first half and wrote their entries by hand.
+- **`json` has a usage guide** (12l batch 3's pilot). Its README's sample waited for `end`,
+  which never comes after an `error`, and looped for ever on broken text; it is put right,
+  and no code in the tree has the loop but a benchmark on its own text. A number at the end
+  of a cut-off text can end early when a program takes a `json::reader`'s elements as they
+  come (a new hazard in the README); `json::read` refuses such a text.
+- **Each usage guide has two readers from its first draft,** one of them against the code
+  (the `usage-guide` skill, section 5).
 - **After an `exfat` operation that failed, look at `needs_repair()`** (`exfat-refusals`). A
   `rename`, or a `create` or `mkdir` whose directory grows, that a device error or a refused
   frame breaks off either undoes itself or has the volume refuse writes until `repair()`,

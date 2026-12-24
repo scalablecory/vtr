@@ -6,10 +6,11 @@
 // `next_port_contract<Empty>(make)` ends the enumeration of port 0's device early in every way:
 // at each of its requests by a stall, a bus error, silence, and an answer that is lost after
 // the device has done what was asked; the same at each request to the hub, where the bed has
-// one; at each turn of the loop by the device pulled out, a cancel, and a default pool that has
-// no more frames for as long as an `Empty` lives (refused_frames::emptied_pool). After each,
-// port 1 and the same port again give their own devices, in both orders. It returns the first
-// case that does not hold, or an empty string.
+// one; at each turn of the loop by the device pulled out, the device exchanged for another
+// before the driver looks at the port, a cancel, and a default pool that has no more frames for
+// as long as an `Empty` lives (refused_frames::emptied_pool). After each, port 1 and the same
+// port again give their own devices, in both orders. It returns the first case that does not
+// hold, or an empty string.
 //
 // `make()` gives a new bed, owned by a smart pointer, for each case:
 //   run(task, at, disturb): runs the task to its end, calling `disturb` at turn `at` of the
@@ -18,7 +19,9 @@
 //     `which` (0 or 1) and enumerates its device at `address`;
 //   plug(which, device), unplug(which), enabled(which): the port as the model has it;
 //   buffer(): a lease for `scratch`;
-//   first_hub() (optional): the breaking<hub_model> that port 0 is on.
+//   first_hub() (optional): the breaking<hub_model> that port 0 is on;
+//   own_links (optional, constexpr): true if the ports share no bus (USB 3), so that each may
+//     have a device at address 0.
 #pragma once
 
 #include <array>
@@ -95,11 +98,24 @@ template <class Bed>
 struct next_port_case {
   explicit next_port_case(Bed& on) : bed(&on) {
     for (const int which : {0, 1}) {
-      devices[which].other_at_zero = [this, which] {
-        return bed->enabled(1 - which) && devices[1 - which].address == 0;
-      };
-      bed->plug(which, devices[which]);
+      if constexpr (!requires { requires Bed::own_links; })
+        plugged(which).other_at_zero = [this, which] {
+          return bed->enabled(1 - which) && plugged(1 - which).address == 0;
+        };
+      bed->plug(which, plugged(which));
     }
+    spare.other_at_zero = devices[0].other_at_zero;
+  }
+
+  // The device on port `which`, or the last one that was.
+  [[nodiscard]] named_device& plugged(int which) {
+    return which == 0 && exchanged ? spare : devices[which];
+  }
+  // Another device on port 0, with no turn of the loop between the two.
+  void exchange() {
+    bed->unplug(0);
+    exchanged = true;
+    bed->plug(0, spare);
   }
 
   void expect(bool holds, const char* what) {
@@ -123,25 +139,29 @@ struct next_port_case {
   bool first(int turn, const std::function<void()>& disturb, io::cancel_token stop) {
     bool ok = false;
     expect(bed->run(attempt(*this, 0, stop, ok), turn, disturb), "the first enumeration ends");
+    // Of a device that was exchanged: the new one if it was asked anything, and never both.
+    if (ok)
+      expect(found[0].descriptor.product == (spare.seen != 0 ? spare : devices[0]).number,
+             "the device that answered last is the one found");
     next_address += ok;
-    placed[0] = ok;
+    placed[0] = ok && !exchanged;
     return ok;
   }
 
   // Port `which` gives its own device, at the first address that is free. The other device is
   // asked nothing, and keeps the address it was given.
   void reaches(int which) {
-    const unsigned others = devices[1 - which].seen;
+    const unsigned others = plugged(1 - which).seen;
     bool ok = false;
     expect(bed->run(attempt(*this, which, {}, ok), -1, {}), "the next enumeration ends");
-    expect(devices[1 - which].seen == others, "the other port's device is asked nothing");
-    expect(!placed[1 - which] || (bed->enabled(1 - which) && devices[1 - which].address != 0),
+    expect(plugged(1 - which).seen == others, "the other port's device is asked nothing");
+    expect(!placed[1 - which] || (bed->enabled(1 - which) && plugged(1 - which).address != 0),
            "the other port's device keeps its address");
     expect(ok, "the next enumeration succeeds");
     placed[which] = ok;
     if (!ok)
       return;
-    expect(found[which].descriptor.product == devices[which].number, "the port's own device");
+    expect(found[which].descriptor.product == plugged(which).number, "the port's own device");
     ++next_address;
   }
 
@@ -157,11 +177,13 @@ struct next_port_case {
   }
 
   [[nodiscard]] unsigned collisions() const {
-    return devices[0].collisions + devices[1].collisions;
+    return devices[0].collisions + devices[1].collisions + spare.collisions;
   }
 
   Bed* bed;
   std::array<named_device, 2> devices{named_device(0x0a01), named_device(0x0b02)};
+  named_device spare{0x0c03}; // what port 0's is exchanged for
+  bool exchanged = false;
   std::array<device, 2> found{};
   std::array<bool, 2> placed{}; // enumerated, and still plugged in
   std::uint8_t next_address = 10;
@@ -174,7 +196,7 @@ inline constexpr std::array ways{
     std::pair{breaks::silent, "silence"}, std::pair{breaks::lost_answer, "a lost answer"}};
 
 // What ends an enumeration at a turn of the loop.
-enum class ending : std::uint8_t { pulled_out, canceled, no_frame };
+enum class ending : std::uint8_t { pulled_out, exchanged, canceled, no_frame };
 
 inline std::string told(const std::string& failed, const char* how, int at, bool other_first) {
   return failed + ", after " + how + " at " + std::to_string(at) +
@@ -241,6 +263,7 @@ std::string ends_at_a_turn(Make& make, bool other_first, bool leaves_one) {
   constexpr int most = 5000; // more turns than any enumeration takes
   for (const auto& [what, name] :
        {std::pair{ending::pulled_out, "the device pulled out"},
+        std::pair{ending::exchanged, "the device exchanged"},
         std::pair{ending::canceled, "a cancel"}, std::pair{ending::no_frame, "a refused frame"}}) {
     bool reached = true;
     int at = 0;
@@ -252,6 +275,8 @@ std::string ends_at_a_turn(Make& make, bool other_first, bool leaves_one) {
       const auto disturb = [&, ends = what] {
         if (ends == ending::pulled_out)
           bed->unplug(0);
+        else if (ends == ending::exchanged)
+          x.exchange();
         else if (ends == ending::canceled)
           stop.request_cancel();
         else

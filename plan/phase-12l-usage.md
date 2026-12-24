@@ -435,6 +435,25 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
+  - [x] `json`: an informed demo. Today: glaze, nlohmann/json, simdjson, from what they
+        document; none was installed, so no speeds were compared. Four readers. Two fresh
+        agents' programs (a backup tool's settings, a shop's export) compiled at once and
+        were right, places of the mistakes included. The third, a sceptic, found that the
+        guide's own code took `-3` from a text cut inside `-3.5` (12m; a hazard in the
+        README), and that the page hid glaze, which now stands at its top. Cut or corrected:
+        "a parser is happy with it, and your program finds out later" (two of the three
+        mistakes are caught), a list example that lost the reason, "keep the text" without
+        "and `room`", half a kilobyte of stack (up to 3.3 KB), and "50 ms", which was
+        reckoned and not measured. The fourth read the corrected guide; its gateway for
+        messages from strangers was right on ten good and broken messages, and it would take
+        the library for that and not for a desktop tool, as the page says. It found that the
+        list example gave a wrong reason for a list of texts. A fifth read the page against
+        the code and found what the four had passed: a loop that waits for `end` never ends
+        on broken text (the README's sample did so), `complete()` is false without a
+        `failure()` when something is still open, the string example threw where it promised
+        an empty result, a full disk that shows only at `fflush`, the writer's end at the
+        65th level, and a check of the whole text that `refuse_unknown` turns into a
+        refusal. All corrected.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
@@ -479,6 +498,20 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
+  - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
+        code. Alternatives today: the system's own exFAT driver and plain files, or `fat`
+        for cards of up to 32 GB, and FatFs on a small controller; none was measured:
+        mounting needs root, and the guide's opening sends a PC's program and a small
+        controller's there. Found while writing it: the notes of a repair come once, so a
+        program that checks only the noted files misses one when the power goes again
+        after the repair, or when another machine repaired the card; the guide's `start`
+        checks its last recording every time. The second reader also found a clip lost
+        when its name was taken, and 127 records of a deleted recording after one torn
+        sector: both are tests now (`exfat_clips_test`, `exfat_records_test`). A newcomer
+        with the guide alone wrote a temperature log that survives a power cut: it
+        compiled and ran once the names of two headers were corrected, which the guide did
+        not say. It says them now, and shows how to read, to find the newest file and to
+        make the test's card.
 - [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
   - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the
@@ -694,9 +727,13 @@ parts of the same area, each closed as a batch.
         ran the examples on other input and found that the guard switched off a healthy
         disk after 30 s, that a buffer read into twice shows the old block, and that the
         image left its card running. All three are put right, and tried.
-    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
-          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
-          README; wanted: `probe` starts from nothing, with a test of two functions.
+    - [x] Found: `pci_transport::probe` on an object that has probed another device was true
+          and kept the first one's registers. `probe` starts from nothing, and panics while a
+          queue is set up; `init` on a running driver shuts it down first. The siblings in
+          `hal/` that do the like are in 13f ("Drivers called a second time").
+      - [ ] It costs every image with a virtio card: `hello_web` grows by 392 bytes of
+            symbols on kvm-x86_64 and 160 on qemu-aarch64 (`footprint.py diff --symbols`),
+            most of it `shutdown()` inlined into `init`.
   - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
         not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
         calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
@@ -723,9 +760,9 @@ parts of the same area, each closed as a batch.
           starts with `switched` at location 1. Without one it got past the host's time and
           said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
           `tools/hyperv/README.md`).
-    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
-          still holds from an earlier device. Wanted: a line in `host.violations`, with a
-          test.
+    - [x] Found: the simulated host did not notice when a guest lends it memory that it
+          still holds from an earlier device. It does (`hyperv_vmbus_host_test`), and the
+          drivers' tests found nothing with it.
 - [x] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
   - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a

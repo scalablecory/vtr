@@ -673,7 +673,37 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json`: one answer for each number type, whatever the compiler's options.
+- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
+      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
+      that knows its line. Target example: examples/json_target.cpp (new): today's
+      `json_where.cpp` in half the lines, its settings in standard containers with their
+      defaults beside them.
+      - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
+        members, where there is a heap. First, because it decided the sceptical reader
+        against the library for a tool's settings and for a service, and glaze has it.
+      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
+        what it needs beside the struct.
+      - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
+        `json::place_of(text, wanted.error())`.
+      - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
+        `json::fields` that lets it be absent. Today a default inside a `std::optional` is
+        lost without a word.
+      - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
+        breaks 1: wanted `json::fields<settings>()`.
+      - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
+      - `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5`
+        breaks 5: wanted a reader that hands a number out only when what ends it is there.
+        One line in `read_number`, with `unexpected_end` when the text ends inside a list or
+        an object; a reader of the guide found it.
+      - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
+        `in.find("now")`.
+      - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
+        breaks 3: wanted `json::read_next<hour>(in, notes)`.
+      - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
+        `room` from a `write` that gave `false`.
+      - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
+        `json::writer_options`.
+  - One answer for each number type, whatever the compiler's options:
   - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
         `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
@@ -886,6 +916,43 @@ Each batch of 12l appends its components' items under its own heading below.
             single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
             `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
             The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
+- [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
+      through a power cut and replace a file safely, in one line each, on a volume that
+      needs nothing but its card.
+      Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
+      night on one card, dated, repaired after a power cut, with no buffer, lease, table of
+      letters, record format or error switch.
+      - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
+        breaks 1: wanted `exfat::volume volume(card);`.
+      - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
+        `co_await clip.append(second);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(exfat::first_of(card))`.
+      - `if (volume.needs_repair()) {` breaks 1: wanted
+        `co_await volume.mount(card, {.repair = true})`.
+      - `struct record_head {` breaks 4: wanted
+        `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
+        record.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "rename replacing an existing name" breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
+        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
+        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
+        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
+            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
+            the card's format decides. Find out whether it can go over the volume in parts,
+            in as many passes as the memory asks for.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced

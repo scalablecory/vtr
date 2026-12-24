@@ -1,0 +1,7 @@
+now -3.5 degrees
+cut off after -3: no temperature
+coldest at 15:00: -6.5 degrees
+no forecast, byte 42: value of the wrong type
+no forecast, byte 11: value of the wrong type
+no forecast, byte 25: required member missing
+no forecast, byte 336: unexpected end of text

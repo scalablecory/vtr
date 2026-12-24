@@ -440,6 +440,28 @@ TEST_CASE("virtio-blk: shutdown with requests in flight throws state_conflict (c
   CHECK(!f.drv.running());
 }
 
+TEST_CASE("virtio-blk: an init on a running driver ends its requests and stops its device") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.hold = true;
+  io::result<std::size_t> st = 0;
+  bool back = false;
+  start_detached(do_write(f.drv, filled(f, 1024, 1), 0, io::block_write::none, st, back));
+  sim_blk_device next;
+  const unsigned resets = f.dev.resets;
+  alignas(64) static std::byte memory[driver::memory_needed(256)];
+  REQUIRE(f.drv.init(next, f.dma, memory, {}).has_value());
+  CHECK_EQ(f.dev.resets, resets + 1);
+  CHECK(st.error() == io::error::closed);
+  CHECK(last_thrown == thrown::state_conflict);
+  CHECK_EQ(f.pool.available(), buf_count);
+  CHECK_EQ(f.dma.live_static, 1);
+  CHECK(write_sync(f, 0, 512, 0x5a).has_value());
+  CHECK(next.disk[0] == std::byte{0x5a});
+  f.drv.shutdown(); // before `next` goes
+  CHECK(next.violations.empty());
+}
+
 TEST_CASE("virtio-blk: DEVICE_NEEDS_RESET found by check_device fails what is in flight") {
   fixture f;
   REQUIRE(f.ok);
