@@ -430,12 +430,14 @@ def stage_build(preset, dl, dry, log=None, select=None):
         p = subprocess.run(['ninja', '-C', bdir, '-n'] + targets, capture_output=True, text=True)
         return None if 'no work to do' in p.stdout else 'build out of date'
     log = log or fresh_log(preset)
-    if not configured(preset):
-        rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
-        if late:
-            return Result('left', 'configure', log)
-        if rc:
-            return Result('FAIL', 'configure', log, excerpt(log))
+    # Configured from the preset every time (seconds): ninja's own regeneration keeps the
+    # cache, so a flag or variable the preset gained since the tree was configured would
+    # never reach it.
+    rc, late = run_cmd(['cmake', '--preset', preset], log, dl.left())
+    if late:
+        return Result('left', 'configure', log)
+    if rc:
+        return Result('FAIL', 'configure', log, excerpt(log))
     def build():
         if whole:
             return run_cmd(['cmake', '--build', '--preset', preset], log, dl.left()), None
@@ -1163,11 +1165,8 @@ def regenerate(dl, dry):
     if dry:
         return 'runs every time'
     log = fresh_log('regenerate')
-    if not configured('linux-gcc'):
-        rc, late = run_cmd(['cmake', '--preset', 'linux-gcc'], log, dl.left())
-    else:
-        rc, late = run_cmd(['ninja', '-C', os.path.join(ROOT, 'build', 'linux-gcc'), 'build.ninja'],
-                           log, dl.left())
+    # From the preset, so a cache variable it gained reaches the tree (stage_build).
+    rc, late = run_cmd(['cmake', '--preset', 'linux-gcc'], log, dl.left())
     if late:
         return Result('left', '', log)
     return Result('FAIL', '', log, excerpt(log)) if rc else Result('ok', '', log)

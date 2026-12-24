@@ -74,8 +74,9 @@ class Targets(Fixture):
         self.assertIsNone(r)
         self.assertEqual(self.cmds[-1], ['cmake', '--build', '--preset', 'kvm-x86_64',
                                          '--target', 'a_test', 'b_test', 'helper', 'img'])
-        # The configure is brought up to date before the list is read.
-        self.assertEqual(self.cmds[0][-2:], ['--target', 'build.ninja'])
+        # Configured from the preset, and up to date, before the list is read.
+        self.assertEqual(self.cmds[0], ['cmake', '--preset', 'kvm-x86_64'])
+        self.assertEqual(self.cmds[1][-2:], ['--target', 'build.ninja'])
 
     def test_a_test_that_names_nothing_to_build_fails_the_stage(self):
         self.ctest = test_json(('a_test', ['build-target:a_test'], []),
@@ -94,7 +95,9 @@ class Targets(Fixture):
         self.ctest = test_json(('a_test', ['build-target:a_test'], []))
         run.stage_build('linux-gcc', run.Deadline(600), False, select=['-LE', '^long$'])
         run.stage_build('kvm-x86_64', run.Deadline(600), False)
-        self.assertEqual(self.cmds, [['cmake', '--build', '--preset', 'linux-gcc'],
+        self.assertEqual(self.cmds, [['cmake', '--preset', 'linux-gcc'],
+                                     ['cmake', '--build', '--preset', 'linux-gcc'],
+                                     ['cmake', '--preset', 'kvm-x86_64'],
                                      ['cmake', '--build', '--preset', 'kvm-x86_64']])
 
 
