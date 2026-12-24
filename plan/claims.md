@@ -80,7 +80,8 @@ Claude's reading, the protocol both leads follow:
   Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
   interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
   `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
-  readers found.
+  readers found. And `usb`'s disk (`mass_storage.hpp`): after a reset of the stick a flush
+  says that writes are saved which the stick may have forgotten.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
