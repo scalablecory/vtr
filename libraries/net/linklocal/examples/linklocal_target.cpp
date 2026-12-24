@@ -14,14 +14,12 @@ using net::testing::manner;
 // Tells of each new address. A display would draw it.
 vtr::task<void> report(net::any_address& address, vtr::exec::executor& loop,
                        io::cancel_token stop) {
-  io::ipv4_address shown;
-  while (const auto now = co_await address.wait_for_change(shown, stop)) {
-    shown = *now;
-    char text[16] = "none";
-    if (!shown.is_any())
-      io::format(shown, text);
-    const char* why = address.from_server() ? "a server's" : describe(address.last_trouble());
-    std::printf("%5.0f s: %s (%s)\n", static_cast<double>(loop.now().ns) * 1e-9, text, why);
+  auto seen = address.now();
+  while (const auto now = co_await address.wait_for_change(seen, stop)) {
+    seen = *now;
+    std::printf("%5.0f s: %s (%s)\n", static_cast<double>(loop.now().ns) * 1e-9,
+                seen.address.is_any() ? "none" : io::text(seen.address).c_str(),
+                seen.from_server ? "a server's" : describe(seen.trouble));
   }
 }
 
@@ -51,9 +49,11 @@ int main() {
   return office.run_to_the_end() ? 0 : 1;
 }
 // Prints (the seconds are not measured yet):
+//       4 s: none (no server answers)
 //      16 s: 169.254.60.7 (no server answers)
 //      (the router is plugged in)
 //      72 s: 10.0.0.50 (a server's)
 //      (it is pulled out)
 //    4204 s: none (the lease is over, and no server renewed it)
+//    4208 s: none (no server answers)
 //    4219 s: 169.254.60.7 (no server answers)

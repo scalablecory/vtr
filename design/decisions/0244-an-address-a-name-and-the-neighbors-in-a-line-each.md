@@ -58,6 +58,7 @@ they are, and grows by nothing.
 | `any_address6` | an IPv6 address from a server, or one's own by a router's prefix | `dhcp6::client`, and the stack's own |
 | `machine_name` | a name under `.local`, and services | `mdns::responder` |
 | `service_browser` | who offers a service, as it changes | `mdns::browse_table` (item 7) |
+| `resolver` | names of the wide world, from the servers that came with the address | `dns::resolver` (item 12) |
 
 - **2. One shape.** `X x(machine, loop, {.seed = secret, ...})`, then `x.run(stop)` beside
   the program's own work in a `when_all`. The object owns its socket and buffers, joins
@@ -68,17 +69,19 @@ they are, and grows by nothing.
 - **3. The three addresses answer alike:**
   - `wait_for_address(limit, stop)` gives the address, or `timed_out`, or `canceled`. The
     address may be used: for IPv6 it has been checked;
-  - `wait_for_change(known, stop)` gives the address once it is another than `known`,
-    0.0.0.0 when it is gone. A change between two calls is not lost, and any number of
-    tasks may wait;
-  - `address()`, `last_trouble()`, and `cable_in()` for a machine that may have been
-    carried elsewhere. `any_address` has `from_server()`.
+  - `now()` gives a `net::address_state`: the `address`, 0.0.0.0 without one,
+    `from_server`, the `trouble` (item 4) and up to three `name_servers`;
+  - `wait_for_change(seen, stop)` gives the state once it differs from `seen` in any of
+    these. So a display has the present reason and not that of the first fifteen seconds.
+    A change between two calls is not lost, and any number of tasks may wait;
+  - `cable_in()` is for a machine that may have been carried elsewhere.
 - **4. Why there is no address** is one enumeration for all three, `net::address_trouble`,
-  with `describe`, in the form that 12m's shared item fixes. `last_trouble()` gives the
-  last thing that stood in the way, and `none` while there is an address from a server. It
-  is read from what the clients count, so it costs them nothing. For IPv6 the client does
-  not count its questions, and an optional member of its host, `asked()`, tells of each. A
-  host without it compiles to today's code, as `broadcast_replies` does (decision 0112).
+  with `describe`, in the form that 12m's shared item fixes. It is what stood in the way
+  of the last attempt, and `none` while there is an address from a server. The clients
+  count what they meet, but not in which order. The object gives them a socket that
+  passes everything on to the real one, and so knows of each question that goes out. At
+  each it judges what was counted since the one before. An old refusal thus gives way to a
+  new silence at the next question, 4 to 65 seconds later. The clients do not change.
 - **5. The hooks** also exist alone: `net::address_loss_report lost(machine, client)` and
   `net::router_flags_report flags(machine, client)`, whose destructors clear them. The
   stack has one place for each hook, so a second address object on a stack is refused when
@@ -96,18 +99,26 @@ they are, and grows by nothing.
   `last_trouble()` is an `mdns::trouble` of its own.
   `names.find("grinder.local", limit, stop)` asks from a port of its own (RFC 6762 5.1)
   and takes the first answer.
-- **7. `service_browser<Most = 32>`** is made of `names`, whose socket it shares, because
-  port 5353 can be bound once; or of a machine and a loop, where nobody has a name. The
-  responder hands each response on to an observer that has `heard(message, from)`, and one
-  without it compiles to today's code. What it knows is in `mdns::browse_table<Most>`, a
-  plain machine without sockets and with time as an argument, in `mdns`:
+- **7. `service_browser`** is made of `names`, whose socket it shares, because port 5353
+  can be bound once; or of a machine and a loop, where nobody has a name. One
+  `machine_name` has any number of browsers, one for each type of service. A second one
+  costs its object, the frame of its `run`, its questions, and one more reading of each
+  response that comes. The responder hands each response on to an observer that has
+  `heard(message, from)`, and one without it compiles to today's code. What it knows is in
+  `mdns::browse_table`, a plain machine without sockets and with time as an argument, in
+  `mdns`:
+  - each service found has a place of its own from the frame pool, or from an allocator
+    that the program names. There are at most `most`, 32 unless the program says another
+    number. The object holds none of them, so a task that has a browser has a small frame;
   - `next(stop)` gives what came, moved or went, with a copy of the name, host, address
     and port. Each place remembers what the program was told, so nothing is queued: a
     service that came and went in between is not told of, and one that moved twice is told
     once. One task calls it. `all()` is for who draws a list anew;
   - a service is told of when it is whole: name, host, port and address;
-  - names are what strangers send. What could steer a display is a question mark in `name`
-    and `host`, and the raw bytes are in `label()`.
+  - names are what strangers send, and UTF-8 is legal in them: "Küche" stays "Küche". A
+    question mark replaces only a control character (U+0000 to U+001F, U+007F to U+009F),
+    a mark that turns the direction of writing (U+202A to U+202E, U+2066 to U+2069), and
+    each byte that is not UTF-8. The raw bytes are in `label()`.
 - **8. The network's rules for one who keeps asking** (RFC 6762) hold from the first
   commit: the first question after 20 to 120 ms, the second a second or more later, then
   twice the pause up to an hour, with the known answers in it (5.2, 7.1); a record asked
@@ -125,14 +136,49 @@ they are, and grows by nothing.
   `web-host`.
 - **10. `dns::system_resolver`** is in a new component, `dns-linux`, and takes the ring,
   the loop and the source of chance. It reads `/etc/resolv.conf` and `/etc/hosts` when it
-  is made and at `reload()`, and owns the sockets, for TCP too, and the buffers. It
-  answers `localhost` itself (RFC 6761 6.3) and refuses `.local` with `status::local_name`
-  instead of telling a server (RFC 6762 22.1). `dns::find_in_hosts(text, name, family)` is
-  in `dns`, and fuzzed from its first commit.
-- **11. A silent server is asked last** for five minutes, and then has its place again.
+  is made, and owns the sockets, for TCP too, and the buffers. It answers `localhost`
+  itself (RFC 6761 6.3) and refuses `.local` with `status::local_name` instead of telling
+  a server (RFC 6762 22.1). `dns::find_in_hosts(text, name, family)` is in `dns`, and
+  fuzzed from its first commit. A lookup first looks whether the files are the ones that
+  were read, by time, size and number, at most once a second, and reads what is new. That
+  is two short system calls that block the loop, as glibc's lookups do, and is as slow as
+  the disk where `/etc` is not in memory. A file that can no longer be read leaves the old
+  answers and is counted. `reload()` does the same at once, and throws.
+- **11. A silent server is asked last.** It is an option of the resolver's type, which
+  `system_resolver` and `net::resolver` have, and one without it has none of its fields.
   The order is the program's otherwise, because a company's first server knows names that
-  the second does not. It is an option of the resolver's type, `system_resolver` has it,
-  and one without it has none of its fields.
+  the second does not:
+  - a server is silent after two questions in a row without any reply, of one lookup or of
+    two. One lost packet does not do it, and any reply, a refusal too, ends the count;
+  - it is asked after the others for five minutes. Then one lookup asks it in its place
+    again. That is the trial: a reply gives it its place back, and silence, 2 s of that
+    one lookup, costs it five minutes more. `flush()` and new servers forget it all;
+  - "no such name" and "no such record" from a server that stands in for an earlier one
+    are given to the program, and not remembered. If the earlier one has missed only one
+    question, it is asked once more first. So one lost packet does not make `intranet`
+    unknown, and two do so only for the lookup that they hit;
+  - when all are silent, the order is the program's.
+- **12. `net::resolver`** follows the servers that came with an address:
+  `net::resolver lookup(machine, loop, {.seed = secret}, four, six)`, with one address
+  object or two. Before each lookup it compares their `name_servers` with those that it
+  has, and takes the new ones, which empties its memory. It needs no task of its own, and
+  a program without one has nothing of it. DHCP gives one server today (below), DHCPv6
+  three. A router's advertisement can carry servers too (RFC 8106), the usual case where
+  addresses are one's own, but the stack drops them. It needs the hook of the next
+  section.
+- **13. `io::text(address)`** in `<vtr/io/address.hpp>` gives an address, endpoint or MAC
+  address as text that is an object of its own: `c_str()`, a `std::string_view`, and
+  nothing allocated. `format`, which it calls, stays.
+
+### One addition to `netstack`
+
+`set_ipv6_events(const ipv6_events*, void*)`: two functions, "an address became usable or
+went", and "a router told of these name servers, for so long". The stack keeps no servers,
+only the pointer. `any_address6` then waits without a timer; a poll of this kind was
+removed from the web host on the owner's word (12g, 2026-12-15). The calls are where the
+state of an address changes and where an advertisement is read, not in the path of a
+packet. The hook is refused to a second taker. `hello_web` has IPv6, so its stack has two
+pointers more and a few branches: measured, and reported before it is merged.
 
 ### One form for a limit
 
@@ -140,8 +186,7 @@ they are, and grows by nothing.
 that take a duration are one line around it, and answer `timed_out` when the limit came
 and `canceled` when the program did. `dns::result` has the outcome in its `code`, which
 `within` has to find: it asks for a function `outcome_of(result)`, or takes the error of
-an `expected`. This is an addition to 0243, for its author to agree to. Whoever builds
-first builds `within`.
+an `expected`. `within` and `outcome_of` come from batch 10.
 
 ### Values and exceptions (decision 0096)
 
@@ -171,10 +216,21 @@ resolver convert whole with 13j's E9. The new calls do not change then, because 
 | `service_browser::run` | a buffer for each question | one, and a second one if it has its own socket | the token |
 
 Clang puts the frame of a call that is awaited at once into the caller's. No frame holds a
-message or a table. `any_address6` looks at the stack four times a second while a task
-waits for the first address, and once a second while one waits for a change, because
-`netstack` has no hook for an address that it made itself. Without a waiting task it does
-not look.
+message or a table, and no wait polls. The objects are usually locals of a coroutine, so
+their size is part of its frame:
+
+| | bytes in the object, on 64 bits | elsewhere |
+|---|---|---|
+| `leased_address` | 0.8 KB: the client is 544 | a pool's first pages, when the first message goes |
+| `any_address` | 1.1 KB: and the agent, 184 | the same |
+| `any_address6` | 1.0 KB: the client is 760 | the same |
+| `machine_name` | 1.6 KB, 2.9 KB with a service: the responder is 1,328 or 2,560 | the same |
+| `service_browser` | 0.5 KB: the type's name, the questions' times | about 450 for each service found, from the frame pool |
+| `net::resolver` | 3.4 KB: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
+| `system_resolver` | 3.6 KB | the same, and the two files' text |
+
+The clients, the agent, the responder and `dns::resolver` were measured for the guides,
+with GCC. The sums are estimates.
 
 ### Memory, and what a stranger can do
 
@@ -182,8 +238,9 @@ not look.
 |---|---|---|
 | the addresses | the client, its socket and a pool that grows by pages | as today: whoever answers first as a DHCP server is believed |
 | `machine_name` | the same; four bytes and a copy of each service more than the responder | can take the name; it then becomes "coffee-2" |
-| `service_browser<32>` | 32 places in the object, about 450 bytes each by estimate, so 14 KB; `<8>` for a small chip | below |
+| `service_browser` | 32 places at most, so 14 KB on a crowded network and none on an empty one; `.most = 8` for a small chip | below |
 | `system_resolver` | the resolver, two texts of at most 1 MB each | who writes `/etc/hosts` is the administrator |
+| `net::resolver` | the resolver | who gives the address gives the name server too, as on every network |
 
 A flood of invented services fills the places and no more. Who goes when they are full:
 the place that has been without an address the longest. A whole service is never pushed
@@ -206,7 +263,7 @@ are read (RFC 6762 6, 11).
 | the pool is empty | "this machine has no buffer free" |
 | two `leased_address` on one stack | `state_conflict` when the second is made |
 | a host name with a space | `invalid_argument`: "a host name has letters, digits and hyphens, 50 at most" |
-| a dead name server | the answer of the next one, 2 s later the first time |
+| a dead name server | the answer of the next one, 2 s later the first two times |
 | `www..com` | `bad_name`: "that is not a name" |
 
 ### Tests of a program that uses them
@@ -223,9 +280,8 @@ Nothing here needs these. Each is better with them.
 
 | | where | until then |
 |---|---|---|
-| `asked()` in the host, as in `dhcp6` | `dhcp` | `last_trouble()` for IPv4 weighs all since the address was lost, so an old refusal can hide a new silence |
 | all name servers of a lease, `config::reboot_attempts` | `dhcp` | the first server; four attempts |
-| a hook for an IPv6 address that became usable or went | `netstack` | the look in "What a wait costs" |
+| `native_ipv6` waits by the new IPv6 hook | `platforms/web-host` | its look once a second |
 | setting a hook that is already set is refused | `netstack` | item 5's last sentence |
 | `native_link_local`, `native_ipv6` and `native_mdns` made of these objects | `platforms/web-host` | two copies |
 | `resolve` with a family | `ntp`, `web`, `web-host` | the present call stays |
@@ -265,7 +321,7 @@ Each step is of use alone: the addresses; then the name and the browser; then `d
 
 A machine's address, name and neighbors are three objects and a `when_all`. There are two
 copies of the link-local fallback until `platforms/web-host` changes. The component knows
-one stack only. The protocols' libraries get three small things: `asked()` in `dhcp6`,
+one stack only. `netstack` gets a hook, and the protocols' libraries two small things:
 `heard()` and the table in `mdns`, and the calls of item 9 in `dns`.
 
 We revisit item 1 when a second stack wants these objects, item 7's sizes when a program
@@ -287,4 +343,5 @@ numbers go here:
   questions for each second; and its fuzz target;
 - the browser and `find` against another implementation (avahi, in a network namespace
   without a way out);
-- a lookup with a dead first server, twice: 2 s and then none.
+- a lookup with a dead first server, three times: 2 s, 2 s and then none; one lost packet,
+  and a name that only the first server knows.

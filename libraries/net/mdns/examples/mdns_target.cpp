@@ -17,28 +17,25 @@ constexpr mdns::service web_page{.instance = "Coffee machine", .type = "_http._t
 // Where the grinder is, from whoever answers first.
 vtr::task<void> find_grinder(auto& names, io::cancel_token stop) {
   const auto grinder = co_await names.find("grinder.local", vtr::time::seconds(3), stop);
-  char text[16] = "not here";
-  if (grinder)
-    io::format(*grinder, text);
-  std::printf("the grinder: %s\n", text);
+  std::printf("the grinder: %s\n", grinder ? io::text(*grinder).c_str() : "not here");
 }
 
-// Tells of each printer that comes, moves or goes, until `stop`.
-vtr::task<void> follow(net::service_browser<>& printers, io::cancel_token stop) {
-  while (const auto news = co_await printers.next(stop)) {
-    char text[16] = {};
-    io::format(news->address, text);
-    std::printf("%s: %s, %s:%u\n", describe(news->what), news->name, text, news->port);
-  }
+// Tells of each service that comes, moves or goes, until `stop`.
+vtr::task<void> follow(net::service_browser& services, io::cancel_token stop) {
+  while (const auto news = co_await services.next(stop))
+    std::printf("%s: %s, %s:%u\n", describe(news->what), news->name,
+                io::text(news->address).c_str(), news->port);
 }
 
 vtr::task<void> machine_life(net::stack& machine, vtr::exec::executor& loop,
                              vtr::random::key secret, io::cancel_token stop) {
   net::machine_name names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);
-  net::service_browser<> printers(names, "_ipp._tcp");
+  net::service_browser printers(names, "_ipp._tcp");
+  net::service_browser shops(names, "_beans._tcp"); // as many as there are types to follow
   io::linked_cancel_source all(stop);
   co_await vtr::exec::when_all(all.source(), names.run(all.token()), printers.run(all.token()),
-                               find_grinder(names, all.token()), follow(printers, all.token()));
+                               shops.run(all.token()), find_grinder(names, all.token()),
+                               follow(printers, all.token()), follow(shops, all.token()));
 }
 // guide: end
 
@@ -49,6 +46,7 @@ int main() {
   auto& grinder = office.add_neighbor("grinder");
   auto& printer =
       office.add_neighbor("printer", {.instance = "Laser", .type = "_ipp._tcp", .port = 631});
+  office.add_neighbor("roaster", {.instance = "Küche", .type = "_beans._tcp", .port = 7000});
   io::cancel_source stop;
   office.loop.spawn(
       machine_life(office.machine, office.loop, vtr::random::key{1, 2}, stop.token()));
@@ -69,6 +67,7 @@ int main() {
 // Prints:
 //   the grinder: 10.0.0.10
 //   came: Laser, 10.0.0.11:631
+//   came: Küche, 10.0.0.12:7000
 //   a laptop finds coffee.local: yes
 //   gone: Laser, 10.0.0.11:631
 //   came: Laser, 10.0.0.11:631

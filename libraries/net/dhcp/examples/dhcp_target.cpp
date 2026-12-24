@@ -11,7 +11,6 @@ namespace net = vtr::net;
 using net::testing::manner;
 
 // guide: machine
-// Makes coffee without a network too, so it waits only fifteen seconds before it says so.
 struct coffee_machine {
   std::string display = "starting";
 
@@ -24,17 +23,17 @@ struct coffee_machine {
   }
 
 private:
+  // The address, or why there is none, whenever one of the two is another.
   vtr::task<void> show(net::leased_address& address, io::cancel_token stop) {
-    auto now = co_await address.wait_for_address(vtr::time::seconds(15), stop);
-    io::ipv4_address shown;
+    auto now = address.now();
     do {
-      shown = now.value_or(io::ipv4_address{});
-      char text[16] = {};
-      io::format(shown, text);
-      display = shown.is_any() ? std::string("coffee only: ") + describe(address.last_trouble())
-                               : std::string("http://") + text;
-      now = co_await address.wait_for_change(shown, stop);
-    } while (now);
+      display = now.address.is_any() ? std::string("coffee only: ") + describe(now.trouble)
+                                     : std::string("http://") + io::text(now.address).c_str();
+      const auto next = co_await address.wait_for_change(now, stop);
+      if (!next)
+        co_return;
+      now = *next;
+    } while (true);
   }
 };
 // guide: end

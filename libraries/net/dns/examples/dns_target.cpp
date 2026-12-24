@@ -18,11 +18,8 @@ vtr::task<void> look_up(dns::system_resolver& resolver, std::span<char*> names) 
     const auto found = co_await resolver.resolve(name, dns::family::ipv4, vtr::time::seconds(4));
     if (found.code != dns::status::ok)
       std::printf("%s: %s\n", name.data(), describe(found.code));
-    for (std::size_t i = 0; i < found.count; ++i) {
-      char address[16] = {};
-      io::format(found.v4(i), address);
-      std::printf("%s has address %s\n", name.data(), address);
-    }
+    for (std::size_t i = 0; i < found.count; ++i)
+      std::printf("%s has address %s\n", name.data(), io::text(found.v4(i)).c_str());
   }
 }
 
@@ -45,4 +42,5 @@ int main(int argc, char** argv) {
 //   www.example.com has address 192.0.2.10
 //   nowhere.example.com: there is no such name
 //   grinder.local: names under .local are asked for on the local network (mdns), not of a server
-// And with a first server that is dead: the first name takes 2 s, the others none.
+// And with a first server that is dead: the first two names that go to a server take 2 s each,
+// the others none.
