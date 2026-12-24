@@ -58,7 +58,7 @@
  {
   "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
   "from": "return c0 + ((c1 - c0) * (2 * (stop - lo) + 1) + w) / (2 * w);",
-  "to": "return c0;",
+  "to": "return c0 + 0 * (c1 + w);",
   "test": "gpsdo_capture_test",
   "filter": "gain error and INL",
   "why": "the table is interpolated within a bin"
@@ -74,7 +74,7 @@
  {
   "file": "libraries/time/gpsdo/include/vtr/gpsdo/capture.hpp",
   "from": "const std::uint64_t v = std::uint64_t{h} + carry;",
-  "to": "const std::uint64_t v = std::uint64_t{h};",
+  "to": "const std::uint64_t v = std::uint64_t{h} + 0 * carry;",
   "test": "gpsdo_capture_test",
   "filter": "forgets by halving",
   "why": "halving the histogram carries the odd counts"
