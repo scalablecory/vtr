@@ -103,6 +103,10 @@ design choice in it skips this.
   brief says that a priority list is an order, not scope, and what to record when a
   primary source cannot be reached (the source tried and "not checked"); it names every
   phase that may need a new item, not only those with one.
+- A change to a component that has a `USAGE.md` updates the guide and its examples in the
+  same commit and keeps them its best showcase. `check_release.py` fails a branch that
+  changes the component's public headers and leaves both alone, unless the branch adds
+  `Usage guide unchanged: <why>` to the CHANGELOG: read that reason at the merge.
 - For missing template-branch coverage, inspect existing expected-survivor mutation
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
