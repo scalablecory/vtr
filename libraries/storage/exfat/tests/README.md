@@ -202,6 +202,12 @@ a name of 255 characters, whose entry set takes two sectors or, when it begins i
 slot of one, three, with 16 slots and with 4: the write succeeds and the volume checks
 clean.
 
+## exfat_lookup_test
+
+`tests/exfat_lookup_test.cpp`: a lookup against a listing over 300 damaged directories
+(wrong checksums, types, hashes, one name twice), and the search for a free cluster
+against one that tests a bit at a time: random bitmaps, and a volume filled over and over.
+
 ## exfat_run_test
 
 `tests/exfat_run_test.cpp`: file data that goes between the device and the caller's buffer
@@ -231,6 +237,22 @@ in runs of sectors (the rules themselves are `block_run_test`'s,
   the write made, and no cluster of it is free or shared. Writes that grow the file from
   inside a sector, at one, and inside its last cluster (where the run alone asks for the
   flush); that make it a chain; and past a gap, smaller and larger than the cache.
+
+## exfat_records_test and exfat_clips_test
+
+Each includes a program of the guide and runs its functions on damaged cards.
+
+- `exfat_records_test` (`examples/exfat_power.cpp`): a card of 2 MiB with clusters of
+  128 KB, on which a recording of 400 records was deleted. A new one gets a record and a
+  `sync()` at a time, and the power goes during write 258, which leaves each unflushed
+  write half done. Of the seeds 0 to 7999, 6 end the repaired file with 65,024 bytes of the
+  deleted one, which are 127 whole records; the test takes three of them. Checked after a
+  start, after another program's repair and then a start, and after a start cut off at each
+  of its writes and then another: no record of the deleted one, every synced one.
+- `exfat_clips_test` (`examples/exfat_first.cpp`): three clips filmed under one name are
+  three files. Two clips with a power cut at every write, four draws of the damage each: a
+  clip that has its name is whole, one that was finished is there, and after the repair
+  the camera films the next.
 
 ## Freestanding
 

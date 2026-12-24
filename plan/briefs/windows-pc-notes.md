@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exfat` has a usage guide. Three things only you can try,** since this PC has no
+  `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
+  here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in
+  Linux (the guide says a PC "should open" it until somebody has); and run `fsck.exfat` on a
+  card with a torn entry set, of which the guide says, from the source, that it deletes the
+  file. Write what you saw into the guide, or into a note here.
 - **`virtio`'s `pci_transport::probe` starts from nothing each time** (`probe-again`), is
   `[[nodiscard]]`, and panics while a queue is set up; `init` on a running card or disk shuts
   the old one down first. `hello_web` grows by 392 bytes of symbols on kvm-x86_64 and 160 on
