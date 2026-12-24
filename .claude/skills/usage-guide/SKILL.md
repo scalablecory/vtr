@@ -113,7 +113,7 @@ path and one of its tasks changed a little:
 
 > Read only `<path>/USAGE.md`; open no other file of the repository. Write a program that
 > <a variation of a task>, to `<scratch path>`. Then list each point where you had to
-> guess, and what you guessed.
+> guess, and what you guessed, and each sentence that is unclear or that you doubt.
 
 Compile and run what it wrote with `tools/probe.py FILE` (`--link <name>` when the
 component has a `src/`). What stopped it, and each guess it had to make, is fixed in the
