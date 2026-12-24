@@ -171,6 +171,7 @@ bool host<B, Dma, A>::poll() noexcept {
   }
   while (usb::transfer* t = q_.next()) {
     progress = true;
+    t->untouched = true; // until queue_td() puts it on a ring
     bind(*t);
   }
   progress |= service();
@@ -876,6 +877,7 @@ void host<B, Dma, A>::queue_td(slot& s, unsigned d) noexcept {
     }
   }
   ++stats_.tds;
+  t.untouched = false; // (a TD set aside by a stop is queued a second time)
   // A control transfer is a Setup Stage TRB, a Data Stage (a Data TRB and Normal TRBs
   // chained to it) when there is data, and a Status Stage TRB (4.11.2.2).
   const unsigned chunks = control && length == 0 ? 0 : chunk_count(addr, length);

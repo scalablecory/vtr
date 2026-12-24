@@ -50,6 +50,10 @@ struct fixture {
 task<void> apply(block_t::channel& ch, waveform w, pwm::result<waveform>& out) {
   out = co_await ch.apply(w);
 }
+task<void> apply_until(block_t::channel& ch, waveform w, io::cancel_token stop,
+                       pwm::result<waveform>& out) {
+  out = co_await ch.apply(w, stop);
+}
 
 // 19.2 MHz: 1 us is 19.2 ticks, so these are whole.
 constexpr waveform ms1{1'000'000, 250'000, polarity::normal, true};      // 19200, 4800
@@ -353,6 +357,64 @@ TEST_CASE("bcm2835 pwm: after a CTL write given up on the other channel's wavefo
   CHECK(second.has_value());
   CHECK(runs(f, 1, ms1));
   CHECK(f.regs.on(0) && f.regs.on(1));
+}
+
+TEST_CASE("bcm2835 pwm: a canceled or replaced apply that waits behind another is due at once") {
+  constexpr waveform s1{1'000'000'000, 250'000'000, polarity::normal, true};
+  constexpr waveform s1_long{1'000'000'000, 750'000'000, polarity::normal, true};
+  fixture f;
+  auto ch = f.block.attach(0);
+  REQUIRE(ch.has_value());
+  pwm::result<waveform> first = none, a = none, b = none, c = none;
+  REQUIRE(f.run(apply(*ch, s1, first)));
+  bcm2835::model::done_hook ha, hb, hc;
+  start_detached(apply(*ch, s1_long, a), &ha);
+  while (f.regs.ch[0].duty_reg != pwm::to_ticks(s1_long.duty_ns, 19'200'000))
+    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+  f.regs.advance_to(f.now() + time::milliseconds(1));
+  while (f.block.poll()) {
+  }
+  const auto waits = [&] { return f.block.next_due() > f.now() + time::milliseconds(900); };
+  CHECK(waits()); // written, and most of a second from the period's end
+  io::cancel_source stop;
+  start_detached(apply(*ch, us100, b), &hb);
+  CHECK(waits());
+  start_detached(apply_until(*ch, ms1, stop.token(), c), &hc); // which replaces it
+  CHECK(f.block.next_due() <= f.now());
+  CHECK(f.block.poll());
+  REQUIRE(hb.done);
+  CHECK(b.error() == error::superseded);
+  CHECK(waits());
+  stop.request_cancel(); // nothing of it has reached a register
+  CHECK(f.block.next_due() <= f.now());
+  CHECK(f.block.poll());
+  REQUIRE(hc.done);
+  CHECK(c.error() == error::canceled);
+  CHECK(waits());
+  CHECK(!ha.done);
+}
+
+TEST_CASE("bcm2835 pwm: the channels take turns at the registers") {
+  fixture f;
+  auto a = f.block.attach(0);
+  auto b = f.block.attach(1);
+  REQUIRE(a.has_value());
+  REQUIRE(b.has_value());
+  pwm::result<waveform> ra = none, rb = none;
+  bcm2835::model::done_hook ha, hb;
+  start_detached(apply(*a, ms1, ra), &ha);
+  start_detached(apply(*b, us100, rb), &hb);
+  const auto before = f.regs.writes;
+  while (f.regs.writes < before + 2) // of the three that each start takes
+    REQUIRE(bcm2835::model::settle_once(f.block, f.regs));
+  const auto touched = [&](std::uint32_t n, const waveform& w) {
+    return f.regs.ch[n].range_reg == pwm::to_ticks(w.period_ns, 19'200'000) ||
+           f.regs.ch[n].duty_reg == pwm::to_ticks(w.duty_ns, 19'200'000);
+  };
+  CHECK(touched(0, ms1));
+  CHECK(touched(1, us100));
+  bcm2835::model::settle(f.block, f.regs);
+  CHECK(ha.done && hb.done);
 }
 
 TEST_CASE("bcm2835 pwm: a block that takes no write is tried at intervals, not in a spin") {

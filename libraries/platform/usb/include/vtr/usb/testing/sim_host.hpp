@@ -252,6 +252,7 @@ public:
 
   // --- faults ------------------------------------------------------------------------------
   bool hang = false;      // running transfers make no progress (cancel still works)
+  bool holds_on = false;  // a running transfer goes on when canceled (a channel that won't halt)
   unsigned fail_next = 0; // the next N transfers to start fail with `fail_with`
   io::error fail_with = io::error::io_failure;
   // A non-coherent controller's rule: the storage of every IN buffer (what the device

@@ -79,14 +79,14 @@
  {
   "file": "libraries/platform/spi/include/vtr/spi/spi.hpp",
   "from": "if (s.bytes == 0 || s.bytes % wb != 0)",
-  "to": "if (s.bytes == 0)",
+  "to": "if (s.bytes == 0 || (s.bytes % wb != 0 && false))",
   "test": "spi_test",
   "why": "a segment of a partial word is refused"
  },
  {
   "file": "libraries/platform/spi/include/vtr/spi/spi.hpp",
   "from": "if (m.count == 0 || m.count > max_segments || m.bytes() != active_bytes)",
-  "to": "if (m.count == 0 || m.count > max_segments)",
+  "to": "if (m.count == 0 || m.count > max_segments || (m.bytes() != active_bytes && false))",
   "test": "spi_test",
   "why": "a message that does not cover the lease's bytes is refused"
  }

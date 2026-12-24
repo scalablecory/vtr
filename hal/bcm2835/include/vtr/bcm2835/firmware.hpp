@@ -3,11 +3,19 @@
 // place. One tag a call (query), or several in one message (begin, add tags, send: the
 // framebuffer's settings must arrive together).
 //
-// The VideoCore does not snoop the ARM's caches: `Memory` (a DMA domain's memory policy,
-// decision 0039: `clean` and `invalidate` over a byte span, `phys_of` a pointer) cleans
-// the buffer before the call and invalidates it after. Its bus address is its physical
-// address plus `bus_offset`, from the device tree's `dma-ranges` (0xc0000000 on the
-// BCM2837: the uncached alias of the first GiB).
+// One `firmware` object owns the mailbox. After a call without an answer (no_answer) the
+// buffer is still the VideoCore's, which may write it at any later time, and only this object
+// knows it: a second object would send over it, and take the late answer for its own. So
+// make one, over a buffer that lives as long as the program.
+//
+// The VideoCore does not snoop the ARM's caches: `Memory` (a DMA domain's memory policy, decision
+// 0039: `clean` and `invalidate` over a byte span, `phys_of` a pointer) cleans the buffer before
+// the call and invalidates it after. Unless `Memory` is `coherent` the buffer must be whole cache
+// lines (machine::dma_line_bytes, 64): a write to other data in its first or last line, by an
+// interrupt handler for one, would put the CPU's old copy over the answer. Any other buffer is
+// refused before anything is sent (misaligned). Its bus address is its physical address plus
+// `bus_offset`, from the device tree's `dma-ranges` (0xc0000000 on the BCM2837: the uncached alias
+// of the first GiB).
 //
 // The calls follow the firmware's "Mailbox property interface" (the Raspberry Pi
 // firmware wiki). Every answer is checked before it is believed: the tag's response bit and
@@ -22,6 +30,7 @@
 #include <expected>
 #include <span>
 #include <vtr/bcm2835/mailbox.hpp>
+#include <vtr/machine/dma_lines.hpp>
 
 namespace vtr::bcm2835 {
 
@@ -88,15 +97,18 @@ inline constexpr std::uint32_t customer_otp_rows = 8;
 template <regs::bus B, class Memory>
 class firmware {
 public:
-  // `buffer`: at least 16 words, 16-byte aligned; `bus_offset`: bus address minus
-  // physical address of RAM.
+  // `buffer`: at least 16 words, in whole cache lines (above); `bus_offset`: bus address
+  // minus physical address of RAM.
   firmware(B mbox, std::span<std::uint32_t> buffer, std::uint64_t bus_offset) noexcept
       : mb_(mbox), buf_(buffer), bus_offset_(bus_offset) {}
 
   // --- several tags in one message ------------------------------------------------------
-  // Starts a request: add tags to the buffer it returns, then send(). Refused (abandoned)
-  // while an unanswered call still leaves the buffer the VideoCore's.
+  // Starts a request: add tags to the buffer it returns, then send(). Refused while an
+  // unanswered call still leaves the buffer the VideoCore's (abandoned), and always for a
+  // buffer that shares a cache line (misaligned).
   std::expected<property_buffer*, firmware_error> begin() noexcept {
+    if (!owns_lines())
+      return std::unexpected(firmware_error::of(mailbox_error::misaligned));
     if (!mb_.reclaim())
       return std::unexpected(firmware_error::of(mailbox_error::abandoned));
     buf_.clear();
@@ -269,6 +281,17 @@ public:
   mailbox<B>& channel() noexcept { return mb_; }
 
 private:
+  // Whether no cache line of the buffer holds anything else (the header comment).
+  [[nodiscard]] bool owns_lines() const noexcept {
+    if constexpr (Memory::coherent) {
+      return true;
+    } else {
+      const auto words = buf_.answer();
+      return (reinterpret_cast<std::uintptr_t>(words.data()) | words.size_bytes()) %
+                 machine::dma_line_bytes ==
+             0;
+    }
+  }
   std::expected<memory_split, firmware_error> split(std::uint32_t id) noexcept {
     return query(id, {}, 2).transform([](auto v) { return memory_split{v[0], v[1]}; });
   }

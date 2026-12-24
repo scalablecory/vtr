@@ -69,6 +69,8 @@ A transfer's lease is mapped when its TD is queued and unmapped when the TD ende
 event, or the stop of a canceled TD, or the slot's Disable Slot); the completion (from
 `poll()`) hands it back. A canceled TD completes after Stop Endpoint, when the
 controller no longer touches its buffer; one whose event came first delivers its data.
+`usb::transfer::untouched` of a failed OUT comes from the residue of its Stopped or Stall
+event: a packet whose ACK was lost just before a stop counts as not taken.
 
 A buffer goes back only when the controller is done with it. What ends that:
 
@@ -183,7 +185,7 @@ side), link power management, suspend and remote wakeup, more than one interrupt
 event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (phase 15).
 
 ## Verification
-- `xhci_test`: 114 cases, 105 of them over the register model `tests/sim_xhci.hpp`, which
+- `xhci_test`: 118 cases, 109 of them over the register model `tests/sim_xhci.hpp`, which
   records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
   toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
   contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,

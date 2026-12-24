@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a pin given back during a level wait can be waited for by its next owner before the
+  next `poll()`; the ADC's `next_due()` is due at once after a queued capture's cancel, and
+  the PWM's after the cancel of an apply that waits behind another.
+- Fixed: on a pin armed for both kinds, an edge between STATUS's read and IRQRESET was
+  lost. The driver reads STATUS once more and delivers it. The read costs one PCIe round
+  trip an edge, on such pins only. Hazard: a pulse between STATUS's read and IRQRESET is
+  lost.
+- A bank-0 pin with edges is a `gpio::level_input`: `level_awaiter` is the gpio library's,
+  and the bank keeps one list of level waiters instead of a pointer a pin.
+- `spi_block::start` refuses a `native_selects` above the instance's count
+  (`invalid_argument`), which it capped before.
+
 ## 0.5.0
 
 The DMA controller (decision 0095's ordering): `dma_block` (the DMA block on designware's

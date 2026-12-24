@@ -35,9 +35,9 @@
 //
 // The block shifts MSB first only; it has modes 0 and 2 (CPOL, data out on one edge and in
 // on the other; no CPHA), active-low chip selects 0 to 2, full duplex, words of 1 to 24
-// bits. Its chip select leads and trails the clock by about half a clock (assumed from the
-// manual's timing, as SPI0's: cs_setup_ns and cs_hold_ns above that are unsupported);
-// cs_idle_ns is kept by the driver.
+// bits. Its chip select leads the first clock edge by a whole bit time and trails the last by
+// half of one (the manual, 2.3.1), so a cs_setup_ns above a clock and a cs_hold_ns above half
+// a clock are unsupported; cs_idle_ns is kept by the driver.
 #pragma once
 
 #include <array>
@@ -198,9 +198,9 @@ public:
         cfg.order != spi::bit_order::msb_first || cfg.duplex != spi::duplex::full ||
         spi::cpha(cfg.mode) || cfg.cs != spi::cs_polarity::active_low)
       return std::unexpected(spi::error::unsupported);
-    const std::uint64_t half_clock_ns =
-        2ull * (static_cast<std::uint32_t>(speed) + 1) * 1'000'000'000u / (2ull * cfg_.core_hz);
-    if (cfg.cs_setup_ns > half_clock_ns || cfg.cs_hold_ns > half_clock_ns)
+    const std::uint64_t clock_ns =
+        2ull * (static_cast<std::uint32_t>(speed) + 1) * 1'000'000'000u / cfg_.core_hz;
+    if (cfg.cs_setup_ns > clock_ns || cfg.cs_hold_ns > clock_ns / 2)
       return std::unexpected(spi::error::unsupported);
     if (bound_[cfg.chip_select])
       return std::unexpected(spi::error::in_use);
@@ -227,7 +227,10 @@ public:
     }
     return any;
   }
+  // As spi0's: the bound, the end of the head's idle time, or at once for a cancel.
   [[nodiscard]] time::instant next_due() const noexcept {
+    if (q_.any_canceled())
+      return time::instant::min();
     if (active_ != nullptr)
       return deadline_;
     return q_.empty() ? time::instant::max() : idle_until_;
@@ -267,8 +270,10 @@ private:
   bool start_next() noexcept {
     io::op_id id{};
     slot* s = q_.front(id);
-    if (s == nullptr)
+    if (s == nullptr) {
+      idle_until_ = time::instant::min(); // a new transaction is looked at at once
       return false;
+    }
     const detail::aux_spi_params& p = s->payload.p;
     const std::uint32_t cs = p.config.chip_select;
     const time::instant now = clock_->now();
@@ -378,7 +383,9 @@ private:
       time::instant::min(), time::instant::min(), time::instant::min()};
   slot* active_ = nullptr;
   io::op_id active_id_{};
-  time::instant deadline_{}, idle_until_{};
+  time::instant deadline_{};
+  // Until when the queue's head waits; min() while the queue is empty.
+  time::instant idle_until_{};
   std::uint8_t bits_ = 8;
   std::uint32_t wb_ = 1, words_ = 0, sent_ = 0, got_ = 0;
   std::uint64_t timeouts_ = 0;

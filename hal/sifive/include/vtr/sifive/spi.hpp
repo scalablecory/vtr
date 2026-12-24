@@ -240,10 +240,13 @@ public:
     }
     return any;
   }
-  // When poll() must run again at the latest: the active transaction's bound, or the end
-  // of the idle time the next one waits for. The block raises no interrupt, so a composition
-  // that waits for this alone sees every transaction end at its bound.
+  // When poll() must run again at the latest: the active transaction's bound, the end of the
+  // idle time the next one waits for, or at once after a queued one's cancel. The block raises
+  // no interrupt, so a composition that waits for this alone sees every transaction end at its
+  // bound.
   [[nodiscard]] time::instant next_due() const noexcept {
+    if (q_.any_canceled())
+      return time::instant::min();
     if (active_ != nullptr)
       return deadline_;
     if (q_.empty())
@@ -285,8 +288,10 @@ private:
   bool start_next() noexcept {
     io::op_id id{};
     slot* s = q_.front(id);
-    if (s == nullptr)
+    if (s == nullptr) {
+      idle_until_ = time::instant::min(); // what was waited for is gone, canceled
       return false;
+    }
     const detail::spi_setup& setup = s->payload.request.setup;
     const std::uint32_t cs = setup.config.chip_select;
     const time::instant now = clock_->now();

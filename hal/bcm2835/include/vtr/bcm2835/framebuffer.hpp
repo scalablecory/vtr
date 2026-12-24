@@ -3,13 +3,13 @@
 // order asked for and the allocation in one message (the firmware applies a message's
 // settings together, and allocates for them), then the pitch it chose.
 //
-// The answer is untrusted input. parse_framebuffer (fuzzed by bcm2835_firmware_fuzz)
-// checks every tag was answered at its full length, that the geometry, depth, order and
-// panning offset are what was asked (a firmware clamps a size it cannot show: the
-// caller's drawing would then run past the lines), that the buffer is not empty, that
-// the pitch holds a line and the size holds every line of the virtual screen, that the
-// buffer lies in the VideoCore's 1 GiB, and that it does not overlap the ARM's memory
-// (the platform's own RAM). A framebuffer the firmware allocated but that fails a check is
+// The answer is untrusted input. parse_framebuffer (fuzzed by bcm2835_firmware_fuzz) checks every
+// tag was answered at its full length, that the geometry, depth, order and panning offset are what
+// was asked (a firmware clamps a size it cannot show: the caller's drawing would then run past the
+// lines), that the buffer is not empty, that the pitch holds a line and the size holds every line
+// of the virtual screen, that the buffer lies in the VideoCore's 1 GiB at the alignment asked for,
+// and that it does not overlap the ARM's memory (the platform's own RAM). A framebuffer the
+// firmware allocated but that fails a check, or whose message has another tag unanswered, is
 // released before the error is returned.
 //
 // Addresses: the firmware answers a bus address, whose bits 31:30 choose the VideoCore's
@@ -71,7 +71,8 @@ enum class fb_error : std::uint8_t {
   firmware,            // the call failed (fb_failure::firmware says how)
   not_as_asked,        // the firmware set another size, depth, order or offset
   no_memory,           // it answered no buffer (address or size 0)
-  bad_layout,          // the pitch or size cannot hold the screen, or it lies past 1 GiB
+  bad_layout,          // the pitch or size cannot hold the screen, it lies past 1 GiB, or
+                       // it is not aligned as asked
   overlaps_arm_memory, // the buffer lies in the ARM's memory
 };
 
@@ -146,7 +147,7 @@ inline std::expected<fb_info, fb_failure> parse_framebuffer(std::span<const std:
   i.phys = i.bus_address & 0x3fffffffu;
   const std::uint64_t line = std::uint64_t{i.virtual_width} * (i.depth / 8);
   if (i.pitch < line || std::uint64_t{i.pitch} * i.virtual_height > i.size ||
-      i.phys + i.size > (std::uint64_t{1} << 30))
+      i.phys + i.size > (std::uint64_t{1} << 30) || (i.phys & (q.alignment - 1)) != 0)
     return fail(fb_error::bad_layout);
   if (i.phys < arm_memory_end)
     return fail(fb_error::overlaps_arm_memory);
@@ -177,11 +178,10 @@ std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
   if (auto s = fw.send(); !s)
     return std::unexpected(fb_failure{fb_error::firmware, s.error()});
   auto i = parse_framebuffer(fw.buffer().answer(), q, arm_memory_end);
-  if (!i && i.error().what != fb_error::firmware) {
-    // The firmware may hold a buffer it allocated for what failed the checks: give it back.
-    // (Its answer to the release does not change the error.)
+  // Whatever failed, the firmware may hold a buffer if it answered the allocation: give it
+  // back. (Its answer to the release does not change the error.)
+  if (!i && fw.buffer().find(tag::fb_allocate, 2))
     (void)release_framebuffer(fw);
-  }
   return i;
 }
 

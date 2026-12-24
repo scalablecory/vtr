@@ -144,6 +144,8 @@ bool ssi_controller<B, Clock, Cs, Depth, Dma>::poll() noexcept {
 
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth, ssi_dma Dma>
 time::instant ssi_controller<B, Clock, Cs, Depth, Dma>::next_due() const noexcept {
+  if (q_.any_canceled())
+    return time::instant::min(); // a queued one completes at the next poll()
   if (active_ == nullptr)
     return q_.empty() ? time::instant::max() : idle_until_;
   const time::instant polled = poll_due_ < deadline_ ? poll_due_ : deadline_;
@@ -180,8 +182,10 @@ bool ssi_controller<B, Clock, Cs, Depth, Dma>::start_next() noexcept {
   using namespace ssi_regs;
   io::op_id id{};
   slot* s = q_.front(id);
-  if (s == nullptr)
+  if (s == nullptr) {
+    idle_until_ = time::instant::min(); // what was waited for is gone, canceled
     return false;
+  }
   const spi::device_config& config = s->payload.params.config;
   const std::uint32_t cs = config.chip_select;
   const time::instant now = clock_->now();
@@ -203,7 +207,8 @@ bool ssi_controller<B, Clock, Cs, Depth, Dma>::start_next() noexcept {
     c0 |= ctrlr0_scpol;
   const std::uint32_t divider = s->payload.params.baudr;
   wr(ssienr, 0);
-  wr(ctrlr0, c0);
+  // Whole, not modified: with SSTE set, a native select would end after each word.
+  wr(ctrlr0, c0 & ~ctrlr0_sste);
   wr(baudr, divider);
   wr(txftlr, tx_depth_ / 2);
   rx_tl_ = mask_ = ~0u;

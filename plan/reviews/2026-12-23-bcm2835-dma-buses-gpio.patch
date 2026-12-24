@@ -1,0 +1,301 @@
+diff --git a/hal/bcm2835/tests/aux_spi_test.cpp b/hal/bcm2835/tests/aux_spi_test.cpp
+index b840a859b..d5436fe9c 100644
+--- a/hal/bcm2835/tests/aux_spi_test.cpp
++++ b/hal/bcm2835/tests/aux_spi_test.cpp
+@@ -63,8 +63,8 @@ lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
+ }
+ 
+ template <class D>
+-task<void> send(D& d, lease l, message m, spi::completion& out) {
+-  out = co_await d.transfer(std::move(l), m);
++task<void> send(D& d, lease l, message m, spi::completion& out, io::cancel_token t = {}) {
++  out = co_await d.transfer(std::move(l), m, t);
+ }
+ 
+ spi::device_config at(std::uint32_t cs, std::uint32_t hz = 1'000'000) {
+@@ -268,6 +268,43 @@ TEST_CASE("aux spi: a device's next transaction waits out its chip select's idle
+   CHECK_EQ(f.m.selects, 2u);
+ }
+ 
++TEST_CASE("aux spi: the cancel of a queued transfer makes poll() due") {
++  fixture f;
++  auto d = f.ctl.attach(at(0));
++  REQUIRE(d.has_value());
++  io::cancel_source s;
++  spi::completion a, b;
++  f.m.stall_armed = true; // the one in flight ends only at its bound
++  f.m.stall_after = 1;
++  start_detached(send(*d, filled(f, 4), message::write(4), a));
++  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
++  f.ctl.poll();
++  CHECK(f.ctl.next_due() > f.m.clock.t);
++  s.request_cancel();
++  CHECK(f.ctl.next_due() <= f.m.clock.t);
++  bcm2835::model::settle(f.ctl, f.m);
++  CHECK_EQ(b.status.error(), error::canceled);
++}
++
++TEST_CASE("aux spi: a canceled wait for a chip select's idle time does not delay another's") {
++  fixture f;
++  spi::device_config slow = at(0);
++  slow.cs_idle_ns = 1'000'000'000;
++  auto d = f.ctl.attach(slow), other = f.ctl.attach(at(1));
++  REQUIRE((d.has_value() && other.has_value()));
++  io::cancel_source s;
++  spi::completion c, c2;
++  REQUIRE(f.run(send(*d, filled(f, 1), message::write(1), c)));
++  start_detached(send(*d, filled(f, 1), message::write(1), c, s.token()));
++  f.ctl.poll(); // waits out chip select 0's second
++  s.request_cancel();
++  f.ctl.poll();
++  REQUIRE(f.ctl.in_flight() == 0u);
++  start_detached(send(*other, filled(f, 1), message::write(1), c2));
++  CHECK(f.ctl.next_due() <= f.m.clock.t);
++  bcm2835::model::settle(f.ctl, f.m);
++}
++
+ TEST_CASE("aux spi: a stall is timeout; a stray word is fault; the bus works after") {
+   fixture f;
+   auto d = f.ctl.attach(at(0));
+diff --git a/hal/bcm2835/tests/bsc_test.cpp b/hal/bcm2835/tests/bsc_test.cpp
+index c52ae9b0b..96b238d5d 100644
+--- a/hal/bcm2835/tests/bsc_test.cpp
++++ b/hal/bcm2835/tests/bsc_test.cpp
+@@ -422,6 +422,23 @@ TEST_CASE("bsc: a stalled controller is timeout at the bound, stopped, and the b
+   CHECK(c.status.has_value());
+ }
+ 
++TEST_CASE("bsc: the cancel of a queued transfer makes poll() due") {
++  fixture f;
++  auto d = f.ctl.attach({address::seven(0x50), 100'000});
++  REQUIRE(d.has_value());
++  io::cancel_source s;
++  i2c::completion a, b;
++  f.m.stall_next = true; // the one in flight ends only at its bound
++  start_detached(send(*d, filled(f, 4), message::write(4), a));
++  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
++  f.ctl.poll();
++  CHECK(f.ctl.next_due() > f.m.clock.t);
++  s.request_cancel();
++  CHECK(f.ctl.next_due() <= f.m.clock.t);
++  bcm2835::model::settle(f.ctl, f.m);
++  CHECK_EQ(b.status.error(), error::canceled);
++}
++
+ TEST_CASE("bsc: a controller that finishes before every byte moved is fault") {
+   fixture f;
+   auto d = f.ctl.attach({address::seven(0x50), 100'000});
+diff --git a/hal/bcm2835/tests/dma_model.hpp b/hal/bcm2835/tests/dma_model.hpp
+index 62f4b0636..afa842c4a 100644
+--- a/hal/bcm2835/tests/dma_model.hpp
++++ b/hal/bcm2835/tests/dma_model.hpp
+@@ -134,6 +134,9 @@ struct dma_model {
+   std::int64_t word_ns = 10, dreq_word_ns = 1000;
+   bool stall = false, read_error_next = false, writes_stuck = false, lose_interrupts = false,
+        middle_inten = true;
++  // The manual, CS bit 28: while the last write of a transfer is out, the channel has
++  // already loaded NEXTCONBK (0) and cleared ACTIVE; only END and INT wait for it.
++  bool idle_before_landed = false;
+   unsigned violations = 0;
+   std::uint64_t blocks_loaded = 0, words = 0, interrupts = 0;
+ 
+@@ -199,7 +202,7 @@ struct dma_model {
+       if (!std::exchange(k.late, false))
+         continue;
+       land(k.late_at, k.late_value);
+-      if ((k.cs & dma_regs::cs_active) != 0)
++      if ((k.cs & dma_regs::cs_active) != 0 || (idle_before_landed && k.conblk == 0))
+         after_word(c);
+     }
+   }
+@@ -330,8 +333,12 @@ private:
+         k.dst += 4;
+       k.len -= 4;
+     }
+-    if (!k.late)
++    if (!k.late) {
+       after_word(c);
++    } else if (idle_before_landed && k.len < 4 && k.next == 0) {
++      k.conblk = 0;
++      k.cs &= ~dma_regs::cs_active;
++    }
+   }
+   // The word has landed: the block's next one, or the block's end.
+   void after_word(std::uint32_t c) noexcept {
+diff --git a/hal/bcm2835/tests/dma_test.cpp b/hal/bcm2835/tests/dma_test.cpp
+index 713fac5f0..d39105af1 100644
+--- a/hal/bcm2835/tests/dma_test.cpp
++++ b/hal/bcm2835/tests/dma_test.cpp
+@@ -411,6 +411,80 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
+   CHECK_EQ(f.m.ch[4].cs & bcm2835::dma_regs::cs_active, 0u);
+ }
+ 
++TEST_CASE("dma: a chain whose last write is out is not done, though ACTIVE is clear") {
++  for (const std::uint32_t per_block : {0u, 64u}) { // one block, then two
++    model_t m{g_mem};
++    g_mem.cpu.fill(std::byte{0});
++    g_mem.sync();
++    m.idle_before_landed = true;
++    domain_of<noncoherent_memory> dom;
++    channel_t<noncoherent_memory> ch(
++        m.s.bus(), dom, m.clock, blocks(2),
++        {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = per_block});
++    REQUIRE(ch.init().has_value());
++    bcm2835::dma_completion c;
++    bcm2835::model::done_hook hook;
++    start_detached(copy_into(ch, region(buffers_at, 128, 1), region(buffers_at + 4096, 128, 0), c),
++                   &hook);
++    ch.poll();
++    m.advance_to(m.clock.t + time::nanoseconds(31 * m.word_ns));
++    m.writes_stuck = true;
++    m.advance_to(m.clock.t + time::nanoseconds(m.word_ns));
++    REQUIRE(m.ch[4].late); // the 32nd word, launched and not landed
++    ch.poll();
++    CHECK(!hook.done);
++    m.land_writes();
++    bcm2835::model::settle(ch, m);
++    REQUIRE(hook.done);
++    CHECK(c.status.has_value());
++    CHECK(holds(c.destination, 1));
++  }
++}
++
++TEST_CASE("dma: a destination that shares a cache line keeps what the engine wrote") {
++  fixture<noncoherent_memory> f;
++  REQUIRE(f.chan.init().has_value());
++  bcm2835::dma_completion c;
++  bcm2835::model::done_hook hook;
++  // The destination is the second half of a line; the first half is someone else's.
++  start_detached(
++      copy_into(f.chan, region(buffers_at, 32, 1), region(buffers_at + 1024 + 32, 32, 0), c),
++      &hook);
++  f.chan.poll();
++  g_mem.cpu[buffers_at + 1024] = std::byte{0x55}; // its owner writes it meanwhile
++  bcm2835::model::settle(f.chan, f.m);
++  REQUIRE(hook.done);
++  if (c.status) // or refused, as the PL011's driver refuses such memory
++    CHECK(holds(c.destination, 1));
++  else
++    CHECK_EQ(c.status.error(), dma_error::unsupported);
++  CHECK(g_mem.cpu[buffers_at + 1024] == std::byte{0x55});
++}
++
++TEST_CASE("dma: a cancel and an abandoned transfer make poll() due") {
++  for (const bool abandon : {false, true}) {
++    fixture<noncoherent_memory> f;
++    REQUIRE(f.chan.init().has_value());
++    io::cancel_source s;
++    bcm2835::dma_completion c;
++    {
++      auto t = send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, c, s.token());
++      t.handle().resume();
++      f.chan.poll();
++      CHECK(f.chan.next_due() > f.m.clock.t);
++      if (!abandon) {
++        s.request_cancel();
++        CHECK(f.chan.next_due() <= f.m.clock.t);
++        f.chan.poll();
++        CHECK(t.done());
++      }
++    }
++    if (abandon)
++      CHECK(f.chan.next_due() <= f.m.clock.t);
++    bcm2835::model::settle(f.chan, f.m);
++  }
++}
++
+ // --- interrupts --------------------------------------------------------------------------
+ 
+ TEST_CASE("dma: with interrupts one line rise ends a chain, and the driver releases the line") {
+diff --git a/hal/bcm2835/tests/gpio_test.cpp b/hal/bcm2835/tests/gpio_test.cpp
+index 496b842d8..f283697aa 100644
+--- a/hal/bcm2835/tests/gpio_test.cpp
++++ b/hal/bcm2835/tests/gpio_test.cpp
+@@ -497,6 +497,39 @@ TEST_CASE("bcm2835 gpio: a status bit nobody armed is cleared and counted") {
+   CHECK_EQ(m.s.faults(), 0u);
+ }
+ 
++TEST_CASE("bcm2835 gpio: a level detector left on by an earlier owner does not hold the line") {
++  bcm2835::model::gpio_model m;
++  m.s.poke(gpio_regs::high, 1u << 9); // the firmware's
++  m.drive(9, true);
++  bank_t bank{m.s.bus()};
++  auto in = bank.take_input(5);
++  REQUIRE(in.has_value());
++  REQUIRE(in->arm(edge::rising).has_value());
++  for (int i = 0; i < 4; ++i)
++    bank.poll();
++  CHECK(!m.status(9)); // else the bank's interrupt is raised for ever
++  CHECK(bank.stray() <= 1u);
++}
++
++TEST_CASE("bcm2835 gpio: a pin given back while waited for can be waited for by its next owner") {
++  model_t m;
++  level_bank bank{m.s.bus()};
++  gpio::result<void> old = waiting, next = waiting;
++  {
++    auto in = bank.take_input(9, gpio::pull::down);
++    REQUIRE(in.has_value());
++    start_detached(level_into(*in, true, old));
++  }
++  auto in = bank.take_input(9, gpio::pull::down);
++  REQUIRE(in.has_value());
++  start_detached(level_into(*in, true, next)); // before the bank's next poll
++  bank.poll();
++  CHECK_EQ(old.error_or(no_gpio_error), gpio::error::disarmed);
++  m.drive(9, true);
++  bank.poll();
++  CHECK(next.has_value());
++}
++
+ TEST_CASE("bcm2835 gpio: giving back an armed pin disarms it and clears its status") {
+   bcm2835::model::gpio_model m;
+   bank_t bank{m.s.bus()};
+diff --git a/hal/bcm2835/tests/spi0_test.cpp b/hal/bcm2835/tests/spi0_test.cpp
+index 98b2227a8..750fd452e 100644
+--- a/hal/bcm2835/tests/spi0_test.cpp
++++ b/hal/bcm2835/tests/spi0_test.cpp
+@@ -265,6 +265,43 @@ TEST_CASE("spi0: a device's next transaction waits out its chip select's idle ti
+   CHECK_EQ(f.m.transactions, 2u);
+ }
+ 
++TEST_CASE("spi0: the cancel of a queued transfer makes poll() due") {
++  fixture f;
++  auto d = f.ctl.attach(at(0));
++  REQUIRE(d.has_value());
++  io::cancel_source s;
++  spi::completion a, b;
++  f.m.stall_armed = true; // the one in flight ends only at its bound
++  f.m.stall_after = 1;
++  start_detached(send(*d, filled(f, 4), message::write(4), a));
++  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
++  f.ctl.poll();
++  CHECK(f.ctl.next_due() > f.m.clock.t);
++  s.request_cancel();
++  CHECK(f.ctl.next_due() <= f.m.clock.t);
++  bcm2835::model::settle(f.ctl, f.m);
++  CHECK_EQ(b.status.error(), error::canceled);
++}
++
++TEST_CASE("spi0: a canceled wait for one chip select's idle time does not delay another's") {
++  fixture f;
++  spi::device_config slow = at(0);
++  slow.cs_idle_ns = 1'000'000'000;
++  auto d = f.ctl.attach(slow), other = f.ctl.attach(at(1));
++  REQUIRE((d.has_value() && other.has_value()));
++  spi::completion r, r2, r3;
++  REQUIRE(f.run(send(*d, filled(f, 1), message::write(1), r)));
++  io::cancel_source s;
++  start_detached(send(*d, filled(f, 1), message::write(1), r2, s.token()));
++  f.ctl.poll(); // waits out chip select 0's second
++  s.request_cancel();
++  f.ctl.poll();
++  REQUIRE(f.ctl.in_flight() == 0u);
++  start_detached(send(*other, filled(f, 1), message::write(1), r3));
++  CHECK(f.ctl.next_due() <= f.m.clock.t);
++  bcm2835::model::settle(f.ctl, f.m);
++}
++
+ TEST_CASE("spi0: a stall is timeout at the bound with the chip select released") {
+   fixture f;
+   auto d = f.ctl.attach(at(0));

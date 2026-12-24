@@ -301,11 +301,11 @@ template <window W, time::clock Clock>
 time::instant pwm_block<W, Clock>::next_due() const noexcept {
   time::instant due = time::instant::max();
   for (const chan_state& c : ch_) {
-    if (c.at == stage::off || c.at == stage::running) {
-      if (c.slot.dirty())
-        return time::instant::min(); // an apply to start
+    const bool idle = c.at == stage::off || c.at == stage::running;
+    if (c.slot.due() || (idle && c.slot.dirty()))
+      return time::instant::min(); // an apply to complete or to start
+    if (idle)
       continue;
-    }
     if (c.due < due)
       due = c.due;
   }

@@ -16,7 +16,8 @@
 // when the FIFO is full. A transfer needs SSIENR, a bit in SER and a word in the TX FIFO.
 // Native select: the target on SER's lowest set bit is selected when a word starts with none
 // selected, and deselected when a word ends with the TX FIFO empty, so a FIFO that runs dry
-// mid-transaction drops the select (counted by the target's selects). GPIO select:
+// mid-transaction drops the select (counted by the target's selects). With CTRLR0's SSTE
+// (option `sste`) set and SCPH 0 it is deselected after every word. GPIO select:
 // `drive_cs(i, level)` selects GPIO target i while its line is at its active level, with
 // CTRLR0's mode and size as they are then.
 // DMA (4.10's DMACR, DMATDLR, DMARDLR): dma_request(true) is the TX handshake, a burst
@@ -52,9 +53,13 @@ public:
     std::uint32_t tx_depth = 32, rx_depth = 32;
     bool dfs32 = true;              // DFS_32 in 20:16 (SSI_MAX_XFER_SIZE 32)
     std::uint32_t native_lines = 4; // SS_n lines
+    bool sste = false;              // CTRLR0 has SSTE, set at reset; else the bit reads 0
   };
   ssi_model() : ssi_model(options{}) {}
-  explicit ssi_model(const options& opts) : o_(opts) {}
+  explicit ssi_model(const options& opts) : o_(opts) {
+    if (opts.sste)
+      ctrlr0 |= ssi_regs::ctrlr0_sste;
+  }
   ssi_model(const ssi_model&) = delete;
   ssi_model& operator=(const ssi_model&) = delete;
 

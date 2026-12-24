@@ -168,8 +168,12 @@ bool pcm_controller<B, Clock, Depth>::finish_stopped() noexcept {
       return true;
     }
   }
-  if (active_ != nullptr && active_->payload.epoch != epoch_)
-    return complete_rx(i2s::error::stopped);
+  if (active_ != nullptr && active_->payload.epoch != epoch_) {
+    slot* op = std::exchange(active_, nullptr);
+    op->buffer.commit(op->payload.transferred); // set by stop_stream() too
+    rx_q_.complete(active_id_, stopped);
+    return true;
+  }
   for (queue_type* queue : {&tx_q_, &rx_q_}) {
     io::op_id id{};
     const slot* op = queue->front(id);
@@ -253,7 +257,8 @@ void pcm_controller<B, Clock, Depth>::halt() noexcept {
 }
 
 // The block stops now; what was pending belongs to the old epoch and poll() completes it
-// with stopped (never from here, which a task calls).
+// with stopped (never from here, which a task calls). What each operation moved is counted
+// here: before that poll() another stream may be open, whose frames have another size.
 template <regs::bus B, time::clock Clock, std::size_t Depth>
 void pcm_controller<B, Clock, Depth>::stop_stream() noexcept {
   for (std::size_t i = 0; i < ring_count_; ++i) {
@@ -261,6 +266,8 @@ void pcm_controller<B, Clock, Depth>::stop_stream() noexcept {
     if (slot* op = tx_slot(entry); op != nullptr && op->payload.epoch == epoch_)
       op->payload.transferred = played_bytes(entry);
   }
+  if (active_ != nullptr && active_->payload.epoch == epoch_)
+    active_->payload.transferred = filled_bytes(active_->payload);
   halt();
   tx_gap_ = rx_gap_ = false;
   ++epoch_;
@@ -629,7 +636,7 @@ bool pcm_controller<B, Clock, Depth>::complete_rx(i2s::error why) noexcept {
   detail::pcm_payload& p = op->payload;
   if (p.done % layout_.frame_words != 0)
     rx_skip_ = true; // a cancel within a frame: the rest of it is nobody's
-  p.transferred = p.done / layout_.frame_words * i2s::frame_bytes(stream_);
+  p.transferred = filled_bytes(p);
   op->buffer.commit(p.transferred);
   rx_idle_ = clock_->now();
   rx_q_.complete(active_id_, detail::pcm_result(why));

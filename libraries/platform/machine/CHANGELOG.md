@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `dma_lines.hpp`: `owns_dma_lines<Domain>(lease, offset, bytes)` and `dma_line_bytes`, for
+  a driver over a domain that is not coherent. New hazard: "A device's write into a cache
+  line that the CPU also writes can be lost".
 - `dma_read_direction(lease)`: the direction for a device's write into a lease's tailroom,
   `both` when the lease holds bytes that the mapping covers too.
 - `serial_line.hpp`: `serial_line<Port>`, a console's text on a UART whose far end may stop

@@ -43,7 +43,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::uint64_t line = std::uint64_t{i->virtual_width} * (i->depth / 8);
     if (i->width != q.width || i->height != q.height || i->depth != q.depth || i->pitch < line ||
         std::uint64_t{i->pitch} * i->virtual_height > i->size || i->phys < arm_end ||
-        i->phys + i->size > (std::uint64_t{1} << 30) || i->size == 0)
+        i->phys + i->size > (std::uint64_t{1} << 30) || i->size == 0 || i->phys % q.alignment != 0)
       std::abort();
     // The last pixel's offset lies inside the buffer.
     if (i->offset(i->virtual_width - 1, i->virtual_height - 1) + i->depth / 8 > i->size)

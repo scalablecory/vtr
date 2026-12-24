@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Breaking: over a domain that is not coherent, `axi_dma_queue` refuses a destination that
+  shares a cache line with bytes outside its lease (`unsupported`), and `ssi_axi_dma` leaves
+  such a read to the FIFO. Both could lose received bytes behind a success. Known hazard:
+  "A DMA destination needs whole cache lines".
+- Fixed: `next_due()` of the DMA queue and of the SPI and I²C controllers is due at once
+  after a cancel that `poll()` can act on, and a canceled wait for a chip select's idle time
+  no longer delays another device.
+- The SPI controller names CTRLR0's SSTE and writes it 0 (it was 0 before too), so a native
+  select holds through a burst whatever the block resets it to. `ssi_model` has the bit as
+  an option.
+
 ## 0.3.0
 
 - DW_axi_dmac (`axi_dmac.hpp`): start with a bounded reset, channels claimed with their

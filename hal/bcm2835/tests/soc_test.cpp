@@ -188,7 +188,7 @@ using thermal_t = bcm2835::thermal<bcm2835::model::thermal_model::space::bus_typ
 
 TEST_CASE("bcm2835 thermal: started from reset in two writes, read once valid") {
   bcm2835::model::thermal_model m;
-  thermal_t t{m.s.bus()};
+  thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(t.init());
   CHECK_EQ(m.starts, 1u);
   CHECK(m.ctl & bcm2835::thermal_regs::rstb);
@@ -205,7 +205,7 @@ TEST_CASE("bcm2835 thermal: started from reset in two writes, read once valid") 
 TEST_CASE("bcm2835 thermal: a sensor the firmware started is left alone") {
   bcm2835::model::thermal_model m;
   m.ctl = bcm2835::thermal_regs::rstb | (1u << 2);
-  thermal_t t{m.s.bus()};
+  thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(!t.init());
   CHECK_EQ(m.s.writes(), 0u);
   // Powered down counts as not started.
@@ -215,7 +215,7 @@ TEST_CASE("bcm2835 thermal: a sensor the firmware started is left alone") {
 
 TEST_CASE("bcm2835 thermal: no valid conversion is a bounded failure") {
   bcm2835::model::thermal_model m;
-  thermal_t t{m.s.bus()};
+  thermal_t t{m.s.bus(), bcm2835::thermal_bcm2837};
   CHECK(t.read().error() == bcm2835::thermal_error::not_valid); // never started
   CHECK_EQ(m.s.reads(), bcm2835::thermal_max_polls);
   (void)t.init();
@@ -224,15 +224,19 @@ TEST_CASE("bcm2835 thermal: no valid conversion is a bounded failure") {
   CHECK_EQ(t.timeouts(), 2u);
 }
 
-TEST_CASE("bcm2835 thermal: the conversion at its ends and with the tree's coefficients") {
+TEST_CASE("bcm2835 thermal: the conversion at its ends, with each SoC's coefficients") {
+  // Which SoC it is has to be said: the offsets differ.
+  static_assert(
+      !std::is_constructible_v<thermal_t,
+                               decltype(std::declval<bcm2835::model::thermal_model&>().s.bus())>);
   bcm2835::model::thermal_model m;
-  thermal_t t{m.s.bus()};
+  thermal_t t{m.s.bus(), bcm2835::thermal_bcm2835}; // Linux's bcm2835.dtsi and bcm2836.dtsi
   CHECK_EQ(t.convert(0), 407'000);
   CHECK_EQ(t.convert(1023), 407'000 - 538 * 1023);
-  CHECK_EQ(t.convert(719), 20'178);                  // QEMU's 25 C count under these coefficients
   CHECK_EQ(t.convert(0xffffffffu), t.convert(1023)); // DATA is 10 bits
-  thermal_t q{m.s.bus(), {.slope = -538, .offset = 412'000}};
-  CHECK_EQ(q.convert(719), 25'178);
+  thermal_t q{m.s.bus(), bcm2835::thermal_bcm2837};  // Linux's bcm2837.dtsi
+  CHECK_EQ(q.convert(0), 412'000);
+  CHECK_EQ(q.convert(719), 25'178); // QEMU's count for 25 C
   thermal_t big{m.s.bus(), {.slope = INT32_MAX, .offset = INT32_MAX}};
   CHECK_EQ(big.convert(1023), INT32_MAX); // saturates
   thermal_t small{m.s.bus(), {.slope = INT32_MIN, .offset = INT32_MIN}};

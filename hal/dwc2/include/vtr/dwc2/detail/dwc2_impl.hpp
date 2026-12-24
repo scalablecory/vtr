@@ -293,6 +293,7 @@ void host<B, Dma>::start(unsigned c, usb::transfer& t) noexcept {
   chan& ch = ch_[c];
   ch = chan{};
   ch.t = &t;
+  t.untouched = true; // until program() gives it to the core
   const usb::pipe& p = *t.p;
   if (!port().enabled) {
     finish(c, std::unexpected(io::error::not_connected));
@@ -450,6 +451,7 @@ void host<B, Dma>::program(unsigned c, bool in, std::uint32_t bytes, std::uint32
   ch.in = in;
   ch.bytes = bytes;
   ch.packets = packets;
+  ch.t->untouched = false;
   ++stats_.stages;
   if constexpr (translates_transactions)
     if (splitting(c)) {
@@ -530,6 +532,13 @@ bool host<B, Dma>::service_channel(unsigned c) noexcept {
   usb::pipe& p = *t.p;
   const std::uint32_t pkts = packets_moved(c);
   const std::uint32_t moved = end_stage(c);
+  // An OUT packet the count leaves out may still have arrived when its acknowledgement was
+  // lost (an error bit), or be in a hub's transaction translator (a split): not known then.
+  constexpr std::uint32_t errors =
+      bits::hcint_xacterr | bits::hcint_bblerr | bits::hcint_datatglerr | bits::hcint_ahberr;
+  t.untouched = pkts == 0 && (hcint & errors) == 0;
+  if constexpr (translates_transactions)
+    t.untouched = t.untouched && !splitting(c);
   // A halt this driver asked for ends the transfer (the core let go of the buffer),
   // unless the transfer had completed first (a bulk or interrupt transfer: its data is
   // delivered; a control stage that completed is still cut short).

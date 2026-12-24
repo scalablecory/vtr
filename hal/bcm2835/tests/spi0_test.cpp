@@ -265,6 +265,46 @@ TEST_CASE("spi0: a device's next transaction waits out its chip select's idle ti
   CHECK_EQ(f.m.transactions, 2u);
 }
 
+TEST_CASE("spi0: the cancel of a queued transfer makes poll() due") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  io::cancel_source s;
+  spi::completion a, b;
+  f.m.stall_armed = true; // the one in flight ends only at its bound
+  f.m.stall_after = 1;
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.m.clock.t);
+  s.request_cancel();
+  CHECK(f.ctl.next_due() <= f.m.clock.t);
+  f.ctl.poll();
+  REQUIRE(!b.status);
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
+  bcm2835::model::settle(f.ctl, f.m);
+}
+
+TEST_CASE("spi0: a canceled wait for one chip select's idle time does not delay another's") {
+  fixture f;
+  spi::device_config slow = at(0);
+  slow.cs_idle_ns = 1'000'000'000;
+  auto d = f.ctl.attach(slow), other = f.ctl.attach(at(1));
+  REQUIRE((d.has_value() && other.has_value()));
+  spi::completion r, r2, r3;
+  REQUIRE(f.run(send(*d, filled(f, 1), message::write(1), r)));
+  io::cancel_source s;
+  start_detached(send(*d, filled(f, 1), message::write(1), r2, s.token()));
+  f.ctl.poll(); // waits out chip select 0's second
+  s.request_cancel();
+  f.ctl.poll();
+  REQUIRE(f.ctl.in_flight() == 0u);
+  start_detached(send(*other, filled(f, 1), message::write(1), r3));
+  CHECK(f.ctl.next_due() <= f.m.clock.t);
+  bcm2835::model::settle(f.ctl, f.m);
+}
+
 TEST_CASE("spi0: a stall is timeout at the bound with the chip select released") {
   fixture f;
   auto d = f.ctl.attach(at(0));

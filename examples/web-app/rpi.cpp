@@ -159,7 +159,7 @@ constexpr auto built_for = bcm2835::board_type::pi3_b;
 #else
 constexpr auto built_for = bcm2835::board_type::zero_2_w;
 #endif
-alignas(16) std::uint32_t property_words[16];
+alignas(64) std::uint32_t property_words[16];
 bool board_matches(bcm2835::firmware<bus, aarch64::noncoherent_memory>& fw) {
   const auto code = fw.board_revision();
   if (!code) {

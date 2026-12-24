@@ -50,6 +50,13 @@ under the delegation; each item's history is in the 13b file):
             (Linux moves them by the processor), and QEMU models no DREQ.
       - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
             list, a full FIFO first.
+      - [x] The adversarial review. BSF-01: a data command succeeds only if its response
+            says `tran` (`sd::card`, every host), since an empty slot may answer with
+            zeros. OUT_OF_RANGE after the card's last block is no failure, and the data
+            flag no longer keeps an idle `poll()` busy.
+      - [ ] Two suspicions of the review that only a board settles (the README's "To
+            verify on hardware"): what an empty slot reports, and whether BUSY_IRPT comes
+            for a card that does not go busy.
 - [x] exFAT repair keeps a sound file whose clusters a damaged one claims: it decides
       whose each is by valid data length, bitmap and chain before it changes anything, cuts
       the other, and changes nothing when that does not decide it
@@ -213,17 +220,18 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
               control blocks before the start, the channel's status before its bytes.
         - [ ] `hal/lan95xx` was left alone (its worker).
   - [x] The missing ECM transmit deadline in `lan95xx`. (done: plan/done/phase-13h-workability.md)
-        - [ ] A send canceled at its deadline after some packets moved leaves the device
-              inside a frame; whether it resynchronizes at the next short packet or
-              misframes until a restart is undocumented and unmodelled (README, Known
-              hazards). Decided (the lead, 2026-12-13): assume it misframes. A timeout
-              after any bytes of the transfer moved stops the device, so the supervisor
-              runs detach and start (Lite Reset). One with nothing moved only frees the
-              slot. Phase 15 may relax this once a board shows the device resynchronizes.
-              Implement it with a model case and a mutation.
-        - [ ] The slot kept until a controller that ignores the cancel lets go is tested
-              for `ecm_device` over the DWC2 model (`dwc2_test`), not for `lan95xx`: the
-              code path is the same, and D9 shares it.
+        - [x] A send canceled at its deadline after some packets moved stops the device, so
+              the supervisor runs detach and start (Lite Reset); one with nothing moved
+              only frees the slot (decided by the lead, 2026-12-13: assume the device
+              misframes). The same holds for a stall or a bus error inside a frame, and
+              for a frame whose zero-length packet did not follow. The controllers say
+              which it was (`usb::transfer::untouched`), and a failed transfer keeps its
+              pipe until its completion ran. Phase 15 may relax this once a board shows
+              that the device resynchronizes at a short packet.
+        - [ ] On xHCI a packet that the device took, whose ACK was lost just before the
+              stop, is reported as not taken (`hal/xhci`, README).
+        - [x] The slot kept until a controller that ignores the cancel lets go is tested
+              for `lan95xx` too, over the simulated host.
 
 ## BCM2837 on QEMU `raspi3b`
 
@@ -239,18 +247,37 @@ QEMU models the blocks of the first six items; the last has register models.
       - [x] The portable GPIO concept library, `libraries/platform/gpio` (decision 0088... (done: plan/done/phase-13f-peripheral-drivers.md)
             - [ ] The adversarial review.
       - [x] The BCM2837 bank, `hal/bcm2835` `gpio.hpp` (decision 0092, proposed... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-04: a detector that firmware left on is
+                  turned off. BDG-06: a pin given back during a level wait can be waited
+                  for at once (in the gpio library; RP1's bank too).
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
       - [x] `cprman.hpp` (decision 0092): PLL and channel rates are read; the ARM's... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review: no fault in the clock manager. In the firmware's
+                  calls BSF-07: a property buffer that shares a cache line is refused.
+                  BSF-11: one `firmware` object owns the mailbox (a written contract, not
+                  checked). In the small blocks BSF-06: the watchdog counts 65536 ticks a
+                  second, from Linux's driver; BSF-09: a stopped one has 0 ms left;
+                  BSF-10: a refused rate turns the mini UART off.
+            - [ ] A property answer that a boot loader left in the mailbox makes the first
+                  call fail with `bad_answer`. Not seen on QEMU; emptying the mailbox at
+                  the start would take it, but also another owner's message.
+            - [ ] The watchdog's tick, and whether a stop clears its count, checked on
+                  silicon (phase 15).
+            - [ ] `rng::read()` right after `init()` may end at its bound while the block
+                  discards its first samples; `random::hardware_source` tries again. How
+                  long the warm-up takes has no source: measure it on a board.
+            - [ ] The mini UART's receive overrun (LSR bit 1, cleared by any read of LSR) is
+                  neither reported nor counted.
 - [ ] Thermal sensor, and the firmware's throttling state.
       - [x] `thermal.hpp`, plus `temperature`, `max_temperature` and... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-03: a BCM2837 read 5 °C low; the coefficients
+                  have no default now, and `thermal_bcm2837` has Linux's 412000.
 - [ ] OTP and the board revision code: board and SoC detection, checked against the
       composition.
       - [x] `revision.hpp` (decision 0092): new- and old-style codes, the... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [ ] The adversarial review. The one of 2026-12-23 read `revision.hpp` but
+                  compared its tables with no document.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.
       - [x] `dma.hpp` (decision 0094): `dma_channel`, copies and DREQ-paced peripheral... (done: plan/done/phase-13f-peripheral-drivers.md)
@@ -262,12 +289,27 @@ QEMU models the blocks of the first six items; the last has register models.
             - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
                   WAITING_FOR_OUTSTANDING_WRITES on a pause, the interrupt of an engine
                   error, and what decision 0215 lists) checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-01: a chain is done only with no write
+                  outstanding. BDG-02: a destination that shares a cache line is refused
+                  (`machine::owns_dma_lines`), also by designware's DMA queue; its SPI
+                  path and sdhci's ADMA2 move such a read without DMA. BDG-08: errors
+                  left in DEBUG are cleared at the start. The three surviving mutants
+                  are killed.
+            - [ ] DWC2 has the same fault as BDG-02 and is not repaired: `begin_data`
+                  (`hal/dwc2`, `detail/dwc2_impl.hpp`) maps an IN stage's lease after a
+                  check of 4 bytes only. Its one user in the tree reads into whole lines,
+                  so none loses bytes. A stage longer than the bounce buffer would have
+                  to be split over it, and the test's DMA domain is a coherent one.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
       - [x] `framebuffer.hpp` (decision 0092): the framebuffer is allocated in one... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-08: a framebuffer whose message has another tag
+                  unanswered is given back. One not aligned as asked is refused, and the
+                  mailbox is waited for as long as Linux waits (1 s).
+            - [ ] `parse_framebuffer` accepts an address in the ARM's peripheral window
+                  (0x3f000000 up on a BCM2837): where the window is depends on the SoC, so
+                  the caller would have to pass it, as it does the end of the ARM's memory.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. QEMU 9 and later model SPI0
       (`hw/ssi/bcm2835_spi.c`) and the I²C controller, so `spi0.hpp` gets a raspi3b
       run (research/drivers-13f.md); the rest get a register model from the
@@ -289,10 +331,20 @@ QEMU models the blocks of the first six items; the last has register models.
                   chip selects' half-clock lead and lag; decision 0215: TXW with a
                   segment's bytes all queued, the time left to queue a repeated START)
                   checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-03: `next_due()` is due after a queued
+                  transfer's cancel, here and in designware's SSI, I²C and DMA queue,
+                  sifive's SPI, RP1's ADC and the simulated ADC, which had the same
+                  fault. BDG-05: a canceled idle wait holds up no other device. BDG-07:
+                  the BSC's clock-stretching defect is in the README's "Known hazards",
+                  from a Broadcom engineer's note of 2013.
+            - [ ] Two suspicions of the review that only a board settles (decision 0215,
+                  "To verify on hardware"): C = CLEAR without I2CEN after an error may
+                  leave a START queued (Linux writes the same; no source shows a better
+                  order), and a START written as the STOP ends may show DONE without TA,
+                  which reads as `fault` (no source; the model's STOP takes no time).
       - [x] PCM/I²S (decision 0216): `pcm.hpp`, one port of one or two channels in all
             five formats, controller or target, its FIFOs served by `poll()`; the `i2s`
-            contract suite and 20 more cases over a register model
+            contract suite and 22 more cases over a register model
             (`bcm2835_pcm_test`). QEMU has no PCM block.
             - [ ] DMA streaming, for a composition that cannot promise the FIFO's service
                   deadline (`service_slack()` after `next_due()`): 979, 489 and 244 us
@@ -302,23 +354,33 @@ QEMU models the blocks of the first six items; the last has register models.
                   way (decision 0216, "Alternatives").
             - [ ] The model's readings (the FIFO's depth, clearing the error flags while
                   the block runs, TXSYNC and RXSYNC) checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-02: a read that a closed port ended is counted
+                  in its own stream's format.
       - [x] PWM (decision 0216): `pwm.hpp`, both channels in mark and space mode; the
-            `pwm` contract suite under both readings of when a write takes effect, and 11
+            `pwm` contract suite under both readings of when a write takes effect, and 13
             more cases (`bcm2835_pwm_test`). QEMU has no PWM block.
             - [ ] When RNG and DAT take effect, a stopped channel's level with POLA set,
                   and the spacing of writes checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-04: the cancel of an apply that waits behind
+                  another is due at once (`pwm::update_slot::due()`), in RP1's driver and
+                  the simulated one too.
+            - [ ] BSF-05: an apply canceled after its registers are written still takes
+                  effect, here and in `hal/rp1`; `pwm.hpp` and decision 0088 say that the
+                  old waveform is restored. Proposed: the contract says that a driver may
+                  take a written apply as past canceling, and that its result tells. To
+                  write the old values back would be right only where the block takes them
+                  at the period's end, which only a board can show for this one.
       - [x] GPCLK (decision 0216): `gpclk.hpp`, a generator and one of its pins owned
             together (`bcm2835_gpclk_test`, 7 cases).
-            - [ ] The adversarial review.
+            - [x] The adversarial review: no fault.
 - [x] 5. PL011 DMA through the BCM DMA engine (decision 0215): `pl011_dma.hpp`, a device
       under `arm::pl011::port`, against register models of the engine and the UART; the
       byte stream contract over two ports, and writes that do not land
       (`bcm2835_pl011_dma_test`, 20 cases). QEMU wires no DMA to its PL011.
       - [ ] The PL011's requests as the engine takes them (one word each, on UART0's DREQ
             12 and 14) checked on silicon (phase 15).
-      - [ ] The adversarial review.
+      - [x] The adversarial review (BDG, the review of 2026-12-23): no fault in its lap,
+            sleep and settle logic.
 
 ## Portable buses and protocols
 
@@ -623,26 +685,35 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
             block, 3.8).
       - [ ] The adversarial review.
-      - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
-            interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
-            (decision 0097 item 8) and implemented by BCM2835's GPHEN/GPLEN, with a case
-            in the GPIO contract suite.
-      - [ ] The edge lost between STATUS's read and IRQRESET (README, "Known hazards"):
-            read RIO_IN after IRQRESET and, when it differs from the level the delivered
-            edge implies, deliver the missed edge if armed. One more PCIe read per
-            delivering pin; catches an odd number of lost edges, never an even number.
+      - [x] The `level_input` concept (a one-shot wait for a level, its interrupt on only
+            while waiting; `vtr/gpio/level.hpp`): RP1's `wait_level`, the simulated bank
+            and the BCM2835's GPHEN and GPLEN (`gpio_bank`'s `Levels`), with four cases in
+            the GPIO contract suite. Decision 0088's amendment for it is proposed. The
+            BCM2835 refuses edges and a level wait on one pin at once (one GPEDS bit for
+            both).
+      - [x] BCM2835: an edge between the write that clears GPEDS and GPLEV's read is
+            reported once. The poll reported it, and so did the next (found while adding
+            level waits).
+            - [ ] An edge just before `arm`'s detectors are on goes unseen and makes the
+                  next one read as `both` (README, "Known hazards").
+      - [x] An edge between STATUS's read and IRQRESET is delivered: STATUS is read again
+            after IRQRESET, only when it lacked a kind the pin is armed for (one more PCIe
+            read an edge on a pin armed for both, none on a pin armed for one). RIO_IN,
+            which this item proposed, cannot tell an edge before IRQRESET from one after
+            it, and would have reported the second one twice. An even number of edges
+            within the window stays unseen (README, "Known hazards").
 - [x] RP1 DesignWare SSI (SPI) and DesignWare I²C. (done: plan/done/phase-13f-peripheral-drivers.md)
       - [x] DMA for SSI: landed with the RP1 DMA item (`ssi_dma.hpp`).
       - [ ] DMA for I²C (IC_DMA_CR, IC_DMA_TDLR, IC_DMA_RDLR and the model's handshakes).
       - [ ] `rp2350`'s synchronous `i2c_master` ported onto `designware::i2c_controller`
             (its poll-count bounds stay until then).
       - [x] The two copies of the submission... (done: plan/done/phase-13f-peripheral-drivers.md)
-      - [ ] The SSI driver clears CTRLR0's SSTE (bit 24) explicitly, and the model gains an
-            SSTE-at-reset option with a test: a DW_apb_ssi 4.x with SSTE set pulses SS_n
-            between words in modes 0 and 2, so a native-select burst would not hold its
-            select. SSTE goes on the "To verify on hardware" list (the self-review).
-      - [ ] `rp1::spi_block` refuses a `native_selects` count above the instance's rather
-            than capping it.
+      - [x] CTRLR0's SSTE (bit 24) is named and written 0, and the model has an
+            SSTE-at-reset option with a test. The bit was written 0 before too (CTRLR0 is
+            written whole for each transfer, never modified), so no transfer was wrong.
+            SSTE is on the README's "To verify on hardware" list.
+      - [x] `rp1::spi_block` refuses a `native_selects` count above the instance's
+            (`invalid_argument` at start, before any access) rather than capping it.
       - [ ] The adversarial review.
 - [x] RP1 PWM, I²S, clock outputs, and the ADC with its temperature sensor. (done: plan/done/phase-13f-peripheral-drivers.md)
       - [ ] PWM's other modes (leading edge, phase-correct, PDM, PPM, the serialisers), the
@@ -663,11 +734,13 @@ RP1's peripheral specification is public, so its blocks get models.
             frames; about the size of the SSI DMA part.
       - [ ] Host memory: `platform::pci_dma`'s translating, non-coherent domain (13k item
             15), then `dma_block` over it as well as the SRAM.
-      - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac` (the
-            queues are mirrored in shape), with a contract suite: a `dma_engine` concept in
-            `libraries/platform` beside `machine::dma_domain`, and a `dma_queue<Engine,
-            Clock, Depth>` holding the lease queue, time bound, completion and quarantine;
-            `bcm2835::dma` gains the quarantine it lacks.
+      - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac`
+            (the queues are mirrored in shape), with a contract suite: a `dma_engine`
+            concept in `libraries/platform` beside `machine::dma_domain`, and a
+            `dma_queue<Engine, Clock, Depth>` holding the lease queue, time bound,
+            completion and quarantine. Both have the quarantine already (`wedged()`;
+            `bcm2835_dma_test`'s "wedged" cases), so what is left is the shared concept,
+            queue and suite.
       - [ ] The adversarial review.
 
 ## RP2350

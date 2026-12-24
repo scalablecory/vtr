@@ -6,8 +6,8 @@
 //              CLR_INT (7), THOLD (17:8), RSTDELAY (25:18), REGULEN (26)
 //   STAT 0x04  DATA (9:0), VALID (10), INTERRUPT (11)
 // A reading is linear in DATA: millicelsius = offset + slope * DATA, the coefficients the
-// tree's thermal zone gives (`coefficients = <slope offset>`); -538 and 407000 when it
-// gives none (the Pi firmware's trees for the BCM2835 to BCM2837).
+// tree's thermal zone gives (`coefficients = <slope offset>`). They differ by SoC: Linux's
+// bcm2835.dtsi and bcm2836.dtsi have <(-538) 407000>, its bcm2837.dtsi <(-538) 412000>.
 //
 // The firmware normally starts the sensor (RSTB set at boot); init() starts it only when
 // it is still in reset, as Linux does: CTRL 1, RSTDELAY 0xfe and REGULEN, then RSTB in a
@@ -32,10 +32,14 @@ inline constexpr std::uint32_t data_mask = 0x3ffu, valid = 1u << 10;
 
 inline constexpr unsigned thermal_max_polls = 10'000;
 
+// What a count of DATA means. No default: another SoC's are 5 degrees off.
 struct thermal_coefficients {
-  std::int32_t slope = -538;     // millicelsius per count of DATA
-  std::int32_t offset = 407'000; // millicelsius at DATA 0
+  std::int32_t slope;  // millicelsius per count of DATA
+  std::int32_t offset; // millicelsius at DATA 0
 };
+// `brcm,bcm2835-thermal` and `brcm,bcm2836-thermal`, then `brcm,bcm2837-thermal`.
+inline constexpr thermal_coefficients thermal_bcm2835{.slope = -538, .offset = 407'000};
+inline constexpr thermal_coefficients thermal_bcm2837{.slope = -538, .offset = 412'000};
 
 enum class thermal_error : std::uint8_t {
   not_valid, // STAT's VALID stayed clear for thermal_max_polls reads
@@ -44,7 +48,7 @@ enum class thermal_error : std::uint8_t {
 template <regs::bus B>
 class thermal {
 public:
-  explicit thermal(B bus, thermal_coefficients k = {}) noexcept : bus_(bus), k_(k) {}
+  thermal(B bus, thermal_coefficients k) noexcept : bus_(bus), k_(k) {}
 
   // Starts the sensor if it is still in reset (or powered down); true if this call
   // started it, false if the firmware had.

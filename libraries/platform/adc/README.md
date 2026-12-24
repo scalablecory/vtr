@@ -63,8 +63,8 @@ coroutine frames of its own; each operation costs its awaiter in the caller's fr
   the bottom, middle, top and clamped, a paced capture, malformed requests, two inputs in
   order, a cancel while queued, injected conversion errors and timeouts) as a 12-bit 3.3 V
   converter and a 10-bit 1.8 V one with a one-code FIFO. It also tests: samples lost to a
-  late poll; a cancel stopping a running capture; a full queue; a timeout at its bound;
-  a channel destroyed under its capture.
+  late poll; a cancel stopping a running capture, and a queued one's making `poll()` due;
+  a full queue; a timeout at its bound; a channel destroyed under its capture.
 - The mutation specs, each killed by `adc_test`, are in `tests/mutations.json`.
 
 ## Benchmarks

@@ -62,14 +62,16 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
   q.buffer = std::move(buffer);
   io::result<void> r = co_await run(q, stop);
   if (r)
-    r = check_r1(q.response[0]);
+    r = check_tran(q.response[0]);
   buffer = std::move(q.buffer);
   if (r && buffer.size() - before != *bytes) { // a controller that lost data and said nothing
     ++stats_.transfer_errors;
     r = std::unexpected(io::error::io_failure);
   }
-  if (count > 1 || !r)
-    r = co_await finish_transfer(r, count > 1, false, stop);
+  if (count > 1 || !r) {
+    const std::uint32_t expected = lba + count == info_.blocks ? status::out_of_range : 0;
+    r = co_await finish_transfer(r, count > 1, false, expected, stop);
+  }
   busy_ = false;
   if (!r) {
     if (buffer.size() > before) // a canceled read's lease comes back as it went in
@@ -107,12 +109,12 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
   q.buffer = std::move(data);
   io::result<void> r = co_await run(q, stop);
   if (r)
-    r = check_r1(q.response[0]);
+    r = check_tran(q.response[0]);
   data = std::move(q.buffer);
   // A write is done when the card has programmed it: CMD12 after a multi-block write,
   // then wait for the transfer state (also after a failure, so the next request finds
   // the card idle).
-  r = co_await finish_transfer(r, *count > 1, true, stop);
+  r = co_await finish_transfer(r, *count > 1, true, 0, stop);
   busy_ = false;
   if (!r)
     co_return io::block_failed(r.error(), std::move(data));
@@ -234,16 +236,15 @@ template <host_controller H, io::timer_service T>
 task<io::result<std::uint32_t>> card<H, T>::send_status(io::cancel_token stop) {
   auto s =
       co_await command(cmd::send_status, std::uint32_t{info_.rca} << 16, response_type::r1, stop);
-  if (s && (*s & status::errors)) {
-    ++stats_.status_errors;
-    co_return std::unexpected(io::error::io_failure);
-  }
+  if (s)
+    if (auto r = check_tran(*s); !r)
+      co_return std::unexpected(r.error());
   co_return s;
 }
 
 template <host_controller H, io::timer_service T>
 task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool multi, bool write,
-                                                   io::cancel_token stop) {
+                                                   std::uint32_t expected, io::cancel_token stop) {
   if (!r && (r.error() == io::error::not_connected || r.error() == io::error::closed))
     co_return r;
   if (!r)
@@ -255,7 +256,7 @@ task<io::result<void>> card<H, T>::finish_transfer(io::result<void> r, bool mult
     auto s = co_await command(cmd::stop_transmission, 0, response_type::r1b, none);
     if (!s)
       r = std::unexpected(s.error());
-    else if (*s & status::errors) { // e.g. OUT_OF_RANGE found during the transfer
+    else if (*s & status::errors & ~expected) { // e.g. OUT_OF_RANGE found during the transfer
       ++stats_.status_errors;
       r = std::unexpected(io::error::io_failure);
     }

@@ -4,6 +4,51 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `dma_channel` refuses a destination that shares a cache line with bytes outside
+  its lease when the domain is not coherent (`unsupported`, both leases back); it took it,
+  and could lose received bytes behind a success. Known hazard: "A DMA destination needs
+  whole cache lines".
+- Fixed: a DMA chain is done only once CS shows no write outstanding: the manual lets
+  ACTIVE clear before the last write has landed. Errors that an earlier owner left in DEBUG
+  are cleared by `init()`.
+- Fixed: `next_due()` of `dma_channel`, `bsc`, `spi0` and `aux_spi` is due at once after a
+  cancel that `poll()` can act on. A program that slept until `next_due()` let a canceled
+  DMA transfer run to its bound. A canceled wait for one chip select's idle time no longer
+  delays another device.
+- Fixed: a GPIO detector that firmware left on for a pin nobody armed held the interrupt
+  line for good; `poll()` turns it off when it fires, and `arm` turns all of a pin's
+  detectors off before it turns its own on. A pin given back during a level wait can be
+  waited for by its next owner before the next `poll()`.
+- Breaking: `firmware` refuses a buffer that is not whole cache lines when its memory is not
+  coherent (`misaligned`, nothing sent); a write beside it could undo the VideoCore's answer.
+- Breaking: `thermal` takes its SoC's coefficients, `thermal_bcm2835` (the BCM2836's too) or
+  `thermal_bcm2837`; its default read 5 °C low on a BCM2837.
+- Fixed: the watchdog counts 65536 ticks a second (`watchdog_ticks_per_s`, was
+  `watchdog_tick_us` of 16), so it no longer fires 4.6% early; its longest timeout is
+  16.0 s. `watchdog_left_ms()` is 0 when it is stopped. Known hazard: "The watchdog's tick
+  is Linux's".
+- Fixed: `allocate_framebuffer` gives back a framebuffer whose message has another tag
+  unanswered, and refuses one that is not aligned as asked. A refused rate turns the mini
+  UART off, also when an earlier stage had it on.
+- Fixed: the PWM's `next_due()` is due at once for a canceled or superseded apply that
+  waits behind another. A PCM read ended by closing its port is counted in its own
+  stream's format, not in the next one's.
+- Fixed: SDHOST's data flag, which is a state and no event, no longer keeps an idle host's
+  `poll()` returning true.
+- The mailbox is waited for up to about 1 s (`mailbox_max_polls`), as Linux does, not 100 ms.
+- Known hazards, new: "An empty SD slot may answer" and "A canceled PWM apply can still take
+  effect".
+- `bsc` takes rates down to core clock / 65534 (`bsc_max_cdiv`, was 32768); `aux_spi` takes a
+  chip-select set-up of up to a whole clock.
+- Known hazard, new: "A target that stretches the clock can corrupt a BSC transfer".
+- `gpio_bank` takes `bool Levels` as its last template argument, off by default: its pins
+  are then `gpio::level_input` (`wait_level`), by GPHEN and GPLEN. A pin armed for edges
+  refuses a level wait, and the reverse (`unsupported`): GPEDS has one bit for both.
+- Fixed: on a pin armed for both kinds, an edge between the write that clears GPEDS and
+  the read of GPLEV was reported by that poll and again by the next. GPLEV is now read
+  before and after the write, and GPEDS once more when it changed: one more read a poll
+  that finds such a pin's edge, none otherwise. Known hazard: "An edge while a pin is being
+  armed for both kinds."
 - `sdhost.hpp`: the SDHOST controller as an `sd::host_controller` (decision 0080), by
   programmed I/O, with its register model; `pin_groups::card_sdhost` and `card_sdhci` for
   the card's pins. Known hazards: "SDHOST's clock follows the core clock" and "SDHOST is

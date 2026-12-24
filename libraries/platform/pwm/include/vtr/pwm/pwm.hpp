@@ -129,6 +129,10 @@ public:
   inline void fail(error e) noexcept;
   // Resumes one decided apply; true if it did. Called from poll() until false.
   inline bool service() noexcept;
+  // Whether service() has something to do before the next boundary: an apply that is
+  // decided, or a cancel it has not acted on. A driver's next_due() is then now, whatever
+  // the channel waits for: neither a cancel nor a newer apply wakes the loop.
+  [[nodiscard]] inline bool due() const noexcept;
   [[nodiscard]] bool waiting() const noexcept { return head_ != nullptr; }
 
 private:
@@ -259,6 +263,18 @@ inline bool update_slot::decide(apply_awaiter& a) noexcept {
   if (target_.seq != a.seq_ && written_.seq != a.seq_) { // replaced, and out of the hardware
     a.result_ = std::unexpected(error::superseded);
     return true;
+  }
+  return false;
+}
+
+// What decide() would answer, and whether it has a restore to ask for.
+inline bool update_slot::due() const noexcept {
+  for (const apply_awaiter* a = head_; a != nullptr; a = a->next_) {
+    if (a->took_effect_ || a->forced_ != error{})
+      return true;
+    const bool wanted = target_.seq == a->seq_, held = written_.seq == a->seq_;
+    if (a->cancel_requested_ ? wanted || !held : !wanted && !held)
+      return true;
   }
   return false;
 }

@@ -41,7 +41,7 @@ fixture checks at its end that nothing is left mapped.
   after bytes the lease holds.
 - Through the port instead: no ADMA2, an address or a length off 4 bytes, a short table, a
   domain without a mapping left (for the data, for the table), an address past 4 GiB (the
-  same two).
+  same two), a read that shares a cache line with bytes outside its lease.
 - A table the controller refuses; a Transfer Complete with blocks left; cancellation and
   shutdown while data moves, each stopped before the lease goes back.
 - A reset that never finishes: the lease is kept until `init()`, and never released by a
