@@ -872,11 +872,6 @@ Done:
     `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no manifest. It
     saves nothing alone: the label check and the comparison of test names with ctest's
     read the configured tree too (a configure takes 5 s on the PC).
-- [ ] **E20.** `tools/ci/unit_tests.py` runs the test files several at a time: they take
-  130 s of the stage's 150 s one after the other, and 38 s four at a time (all 110
-  passed so once, on the PC, load 1). Each file in a process of its own, the output in
-  order; first find which tests share a lock or a path. (From the Windows PC's tools
-  batch 6, 2026-12-23.)
 - [ ] **E6.** `ci.sh deps --profile` prints each step's seconds (whole-stage times swing
   about 10 s with load). (From the 13h tool batch 3 self-review, 2026-12-14.)
 - [ ] **E7.** Failures that say what to do: `ci.sh deps` names the phase file that
@@ -913,6 +908,15 @@ Done:
 
 Done:
 
+- [x] **E20.** The tool tests of `ci.sh deps` run several files at a time, each in a
+  process of its own, at most 8 and no more than the cores to use: 131 s before, 18 s now
+  (8 at a time), 35 s on 4 cores, 69 s on 2 (the PC, load 1 to 3). What they share was
+  found by running each file alone under inotify watches of the checkout, `build/`,
+  `/tmp`, `~/.cache` and `.git`, with every lock, bound port and kill recorded: no file
+  writes to the checkout or to a path of another. Two suites side by side on 4 cores then
+  found two faults of the tests themselves, repaired: `test_wait.py` matched the sleeps of
+  another run, and a stop in `test_build_at.py` needs SIGINT, which a shell's background
+  job ignores. (The Windows PC's tools batch 7, 2026-12-23.)
 - [x] **E17.** test_ci_sh's `DepsLogs` cases run `ci.sh` in a repository of their own. In
   the checkout, a CMake file newer than `build/linux-gcc/vtr-manifest.json` (a merge) put
   the reconfigure note in the fixture's log and failed two of them; with a file made

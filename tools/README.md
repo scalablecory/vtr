@@ -83,7 +83,10 @@ Components:
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`
   (`foreign-includes.json`; tests `tools/tests/test_check_deps.py`, mutations
   `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
-  Every `tools/tests/test_*.py` runs in `ci.sh deps` (`tools/ci/unit_tests.py`).
+  Every `tools/tests/test_*.py` runs in `ci.sh deps` (`tools/ci/unit_tests.py`), several
+  files at a time (one for each core, at most 8), and beside another worker's run: a test
+  writes only under its own `tempfile` directory, binds port 0, and looks for processes by
+  something no other run has.
 - `ci/deps_reach.py`: what `ci.sh deps` leaves out when every file changed since
   origin/main is a document (`*.md`): the checks that read the configured linux-gcc, and
   the tool tests that read no document. Each is on a `[skip]` line with its reason.

@@ -4,6 +4,7 @@ reads a document that the list of such tests does not know of."""
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -161,10 +162,10 @@ class UnitTests(unittest.TestCase):
     def write_test(self, name='test_a.py', body='pass'):
         Path(self.root, 'tools/tests', name).write_text(READS % body)
 
-    def run_it(self, *argv, listed=()):
+    def run_it(self, *argv, listed=(), at_once=None):
         code = ('import sys; sys.path.insert(0, %r); import unit_tests; '
-                'sys.exit(unit_tests.main(%r, %r, %r))' % (str(CI), list(argv), self.root,
-                                                           tuple(listed)))
+                'sys.exit(unit_tests.main(%r, %r, %r, %r))' % (str(CI), list(argv), self.root,
+                                                               tuple(listed), at_once))
         env = {k: v for k, v in os.environ.items() if not k.startswith('VTR_OPENED')}
         p = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True,
                            env=dict(env, PYTHONPATH=''))
@@ -198,7 +199,7 @@ class UnitTests(unittest.TestCase):
         self.write_test('test_b.py', 'self.fail("not a document test")')
         status, out = self.run_it('--documents', listed=['test_a.py'])
         self.assertEqual(status, 0, out)
-        self.assertIn('Ran 1 test', out)
+        self.assertIn('Ran 1 tests of 1 files', out)
         self.assertEqual(self.run_it(listed=['test_a.py'])[0], 1)
 
     def test_a_listed_file_that_is_gone_fails(self):
@@ -209,6 +210,72 @@ class UnitTests(unittest.TestCase):
 
     def test_a_run_of_no_test_fails(self):
         self.assertEqual(self.run_it()[0], 1)
+
+    def test_a_file_that_runs_no_test_fails_beside_one_that_does(self):
+        self.write_test('test_a.py')
+        Path(self.root, 'tools/tests/test_b.py').write_text('')
+        status, out = self.run_it()
+        self.assertEqual(status, 1)
+        self.assertIn('==> test_b.py: ran no test after ', out)
+        self.assertIn('[FAIL] unit_tests: test_b.py\n', out)
+
+    # Each test makes its own mark and waits for the other's: both pass only side by side.
+    MEET = ('import time; open(os.path.join(ROOT, __name__), "w").close(); '
+            'end = time.monotonic() + %d; other = os.path.join(ROOT, %r)\n'
+            '        while not os.path.exists(other) and time.monotonic() < end: '
+            'time.sleep(0.01)\n'
+            '        self.assertTrue(os.path.exists(other))')
+
+    def test_files_run_side_by_side(self):
+        self.write_test('test_a.py', self.MEET % (9, 'test_b'))
+        self.write_test('test_b.py', self.MEET % (9, 'test_a'))
+        self.assertEqual(self.run_it(at_once=2)[0], 0)
+
+    def test_no_more_run_at_once_than_asked(self):
+        self.write_test('test_a.py', self.MEET % (1, 'test_b'))
+        self.write_test('test_b.py', self.MEET % (1, 'test_a'))
+        self.assertEqual(self.run_it(at_once=1)[0], 1)
+
+    def test_a_document_is_named_with_the_file_that_opened_it_beside_others(self):
+        both = 'open(%s).close()\n        ' % PLAN + self.MEET
+        self.write_test('test_a.py', both % (9, 'test_b'))
+        self.write_test('test_b.py', self.MEET % (9, 'test_a'))
+        _, out = self.run_it(at_once=2)
+        self.assertIn('[FAIL] test_a.py opens PLAN.md', out)
+        self.assertNotIn('test_b.py opens', out)
+
+    def test_a_failure_prints_the_files_whole_output_as_one_block(self):
+        for name in ('test_a.py', 'test_b.py'):
+            self.write_test(name, 'print("said by", __name__); self.fail("why")')
+        status, out = self.run_it(at_once=2)
+        self.assertEqual(status, 1)
+        blocks = out.split('==> end of ')
+        self.assertEqual(len(blocks), 3, out)
+        for block in blocks[:2]:
+            name = 'test_a' if '==> test_a.py: failed' in block else 'test_b'
+            self.assertIn('FAIL: test_it (%s.T.test_it)' % name, block)
+            self.assertIn('said by %s\n' % name, block)
+            self.assertEqual(block.count('AssertionError: why'), 1)
+        self.assertIn('[FAIL] unit_tests: test_a.py, test_b.py\n', blocks[2])
+        self.assertIn('Ran 2 tests of 2 files', blocks[2])
+
+    def test_the_longest_of_the_last_run_starts_first(self):
+        mark = 'open(os.path.join(ROOT, "order"), "a").write(__name__ + " ")'
+        for name in ('test_a.py', 'test_b.py', 'test_new.py'):
+            self.write_test(name, mark)
+        times = Path(self.root, 'build/ci-logs/unit-tests.json')
+        times.parent.mkdir(parents=True)
+        times.write_text('{"test_a.py": 1, "test_b.py": 5}')
+        self.assertEqual(self.run_it(at_once=1)[0], 0)
+        self.assertEqual(Path(self.root, 'order').read_text(), 'test_new test_b test_a ')
+        self.assertLess(json.loads(times.read_text())['test_b.py'], 5)
+        times.write_text('[broken')
+        self.assertEqual(self.run_it(at_once=1)[0], 0)
+
+    def test_as_many_run_as_there_are_cores_to_use(self):
+        unit_tests = load('unit_tests')
+        self.assertEqual([unit_tests.jobs(n) for n in (1, 2, 4, 8, 32)], [1, 2, 4, 8, 8])
+        self.assertEqual(unit_tests.jobs(), min(8, len(os.sched_getaffinity(0))))
 
 
 if __name__ == '__main__':
