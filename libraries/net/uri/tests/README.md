@@ -1,0 +1,26 @@
+# uri's tests, one by one
+
+The summary is in the component's [README](../README.md#verification).
+
+- `uri_test`: the grammar's classes at their edges and refusals, every host kind and IPv6
+  alternative, the request-target forms (CONNECT's and http's empty hosts and ports
+  refused, every form recomposed), `split_absolute_target` against `parse_target` on what
+  both take and refuse, IP literals included, decoding (borrowed, exact allocation,
+  invalid escape, no room, in place, `escapes::unreserved`), segments and query
+  parameters.
+- `uri_resolve_test`: every example of RFC 3986 5.4.1 (23) and 5.4.2 (19), the 53 other
+  entries of Go's `net/url` `resolveReferenceTests` (all pass, no deviation), 5.2.4's
+  dot-segment examples, 6.2.2's normalization example and 6.2.3's http rules.
+- `uri_fuzz`: properties over every entry point, `query_params`, `find` and `port_number`
+  included: recomposition of a reference and of each target form is the input; an http
+  target has a host; `split_absolute_target` takes exactly what `parse_target` takes;
+  `is_ipv6` agrees with a second implementation of the grammar written side by side of
+  the "::"; both `decodes_to` modes agree with `decode`; the parameters rebuild the query;
+  normalize is idempotent and its result parses; a resolution parses; no dot segment
+  survives; every allocation is a heap run of exactly its size, so a write past it is out
+  of bounds, and normalize's and resolve's results stay within their documented bounds.
+  Seeds reach every target form, 5.2.4's rootless rules, malformed IP literals and an
+  out-of-range port.
+- `uri_first_runs`, `uri_links_runs`, `uri_login_runs`, `uri_files_runs`: the guide's
+  programs print what the guide shows; the last two are given hostile addresses.
+- `mutations.json`: a change to the code for each behaviour, and the test that notices it.

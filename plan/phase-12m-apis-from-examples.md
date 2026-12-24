@@ -60,7 +60,9 @@ stack) go together.
       `tests/` cannot be included by a program outside the repository, so nobody can test
       a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
       `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
-      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices.
+      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices, and
+      for `phy` ([guide](../libraries/net/phy/USAGE.md)), whose `tests/sim_phy.hpp`
+      `cadence`'s tests use too.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
       rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
       GPSDO HAT's twin is that second user for some
@@ -709,8 +711,201 @@ Each batch of 12l appends its components' items under its own heading below.
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
         through: 9007199254740993 is written as 9007199254740992, with g++-14 and
         clang++-20. `log` has the same (Batch 1).
+- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): it puts an address together as well
+      as it takes one apart, and says what is wrong with a refused one. Target example:
+      examples/uri_target.cpp (new): the way to the login page and back, `next` written
+      with `encode`, read with `text` and compared with `same_origin`, in thirty lines.
+      - "Encoding (the reverse of decoding)" breaks 4: wanted `uri::encode(words, arena)`,
+        and a way to set the parameters of a query. First, because half of every program
+        with links is writing them, and a page that is to come back through `next` has to
+        escape it twice by hand today.
+      - `const auto server = uri::parse_authority(parts->authority);` breaks 1: wanted
+        `parts->host()`; `parse` has looked at the host already.
+      - `std::println(" not an address");` breaks 2: wanted `std::expected` with the place
+        and a text, "a space at 22". Weigh it against the size of a server's image.
+      - `std::byte room[8192];` breaks 1: wanted `uri::normalize(link)`, a `std::string`,
+        where there is a heap.
+      - `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
+        wanted `uri::same_origin(a, b)`. Two readers each found something that the example
+        had forgotten: a name and password before the host, and an address of no site.
+      - `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1:
+        wanted `form.text("user", arena)`, which cannot forget `plus::space`.
+      - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
+        the results is the program's choice.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): writing that
+      cannot leave the buffer, as reading cannot today. Target example:
+      examples/field_coding_target.cpp (new): `write_named` for HTTP/2 and for HTTP/3 with
+      one writer and no pointer. Its users are `hpack` and `qpack`, so `insn.py` and
+      `footprint.py diff` of an image that links them come first; `qpack` is another
+      worker's while phase 11b is open.
+      - `n += fc::encode_string(out.data() + n, value);` breaks 1: wanted a writer over a
+        `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does
+        not fit. First: a forgotten size check writes past the end.
+      - `n += fc::encode_string(out.data() + n, name, true); // true: in small letters`
+        breaks 2: wanted `fc::lowercase`.
+      - `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3:
+        wanted the bits before a text as an argument, as for a number.
+      - `if (!size || *size > sizeof text)` breaks 2: wanted a function that gives the
+        `std::string_view`, or an error.
+      - Holds 4: the three pieces that both RFCs share are here, in both directions.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-json` ([guide](../libraries/net/web-json/USAGE.md)): the API and one line that
+      serves it, an error of your own as readable as the library's, and a test in one line
+      per request. Target example: examples/web_json_target.cpp (new): today's
+      `house.hpp`, a `main` of three lines, and "between 5 and 30" in the answer to 95
+      degrees. Most of it is `web`'s and `platforms/web-host`'s, so it waits for phase 12g
+      or is agreed with the Linux lead.
+      - `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: wanted `web::run`
+        as a library that a program outside this repository can link, and which listens to
+        this machine only unless told otherwise. First, because half of the first program
+        is this.
+      - `return web::unprocessable();` breaks 2: wanted
+        `web::problem(422, "between 5 and 30", "/wanted")`.
+      - `reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {`
+        breaks 1: wanted `web::testing::ask(app, "GET", "/rooms")`.
+      - `json::bounded<room, 8> rooms;` breaks 4: wanted `std::vector` and `std::string`,
+        with `json`'s item above.
+      - `inline std::span<const room> all_rooms(const house& h) { return h.rooms.span(); }`
+        breaks 5: wanted a `json::bounded<room, 8>` as a result, as a span of a local one
+        compiles and dangles. One more `body_writer`, and web-json's alone.
+      - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
+        is noticed, or a `std::string`.
 
 ### Batch 4, the network stack, lower layers
+
+- [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame in one call, and a
+      resolver that a busy sender does not notice. Target example:
+      examples/ethernet_target.cpp (new): the class of `examples/ethernet_send.cpp` in half
+      its lines.
+      - `ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});` breaks
+        1: wanted `ethernet::write_arp_reply(frame, *asked, my_mac)`, which writes the
+        whole frame and refuses a buffer that is too short.
+      - `if (!known && neighbors_.want_request(hop, now)) // true once a second, four times`
+        breaks 4: wanted a resolver that says "send to this machine", "ask this" or
+        "wait"; `netstack` has the same steps (`stack_frames.cpp`) and would use it.
+      - `if (eth.send(packet, far_away, now) == outcome::wait)` breaks 4: a defect.
+        `lookup` gives an expired neighbour's MAC address once, and nothing after that
+        until the answer comes, although its comment says "keep using it but resolve
+        again" and `suspect`'s says that frames still go there. A sender that is never
+        silent stalls once a minute for a round trip. Wanted: the address until the
+        question has gone unanswered. First, because `netstack` pays it too.
+      - `ethernet::neighbor_cache<16> neighbors_; // 16 machines; the one unused longest gives way`
+        breaks 4: a defect. An entry evicted while it is being resolved is never reported
+        by `service`, so whoever keeps packets for it keeps them for good (`netstack` has
+        `drop_orphaned_pending` for this). Wanted: a call for each entry evicted so.
+      - `std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);`
+        breaks 1: wanted `io::format(mac, chars)`.
+      - "VLAN tags (802.1Q)" breaks 4: wanted the tag in `header`.
+      - Holds 2: the fields are named as people name them, and a refusal has one meaning.
+      - Holds 3: the size and the times are a number and a `config`, and the caller has the
+        clock and the device.
+      - Holds 5: no example reaches inside the library; the stall is shown, not worked
+        around.
+      - Held by the release check: `vtr/ethernet/ethernet.hpp config`.
+- [ ] `ip` ([guide](../libraries/net/ip/USAGE.md)): ICMP for IPv4 as far along as ICMPv6,
+      and nothing left to know by offset. Target example: examples/ip_target.cpp (new): the
+      ping's answer of `examples/ip_ping.cpp` without a message byte written by hand.
+      - `message[2] = message[3] = std::byte{0};` breaks 1: wanted `ip::icmp::write_echo`
+        and `ip::icmp::seal`, as `icmp6` has them.
+      - `return vtr::load_be16(message.data() + 4) == my_id &&` breaks 1: wanted
+        `ip::icmp::parse_echo(message)`.
+      - `const auto got = ip::parse(packet, true); // true: check the header's sum` breaks
+        2: wanted `ip::verify::yes`.
+      - `bool is_a_machine(ipv4_address from, const ip::interface_config& net) {` breaks 4:
+        wanted `net.can_answer(from)`, with a link of two hosts right (RFC 3021:
+        `subnet_broadcast()` is one of the two there). `netstack` compares with
+        `subnet_broadcast()` in four places, so on a /31 it takes its peer for the
+        broadcast address.
+      - `if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {` breaks 5: a
+        defect. `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` read a message
+        of any type as theirs (`valid_nd` in `detail/icmp6_impl.hpp` never looks);
+        `netstack` compares first. Wanted: they compare it.
+      - `room.size() < v6::header_size + 32) // 32: the answer to the first question`
+        breaks 2: wanted writers that refuse a buffer that is too small.
+      - `slot& slot_for(const ip::header& h, instant now) {` breaks 4: wanted the collector
+        of `examples/ip_pieces.cpp` in the library, for `netstack` too.
+      - Holds 3: each parser takes any bytes, and each writer any buffer.
+      - Found beside these: the comment at the head of `ipv4.hpp` says that reassembly is
+        the netstack's, though `reassembly.hpp` is here; `error_info::transport` is said to
+        be the transport header, which it is not when a later fragment is quoted.
+      - Held by the release check: `vtr/ip/ipv4.hpp interface_config`.
+      - Held by the release check: `tests/ipv6_test.cpp`.
+- [ ] `udp` ([guide](../libraries/net/udp/USAGE.md)): a whole packet from a line of text,
+      for both address families. Target example: examples/udp_target.cpp (new): the report
+      of `examples/udp_report.cpp` in one call.
+      - `const std::size_t size = ip::header_size + udp::header_size + line.size();` breaks
+        1: wanted `udp::write_packet(room, {from, 40000}, {to, 514}, line)`, which returns
+        the packet or nothing.
+      - `udp::finish(datagram, 40000, 514, from, to); // 514: where a log server listens`
+        breaks 2: wanted `udp::finish(datagram, {from, 40000}, {to, 514})`.
+      - `const auto inner = udp::parse(outer->payload, from, net.address, true); // its sum, too`
+        breaks 2: wanted `udp::parse(*outer, ip::verify::yes, &why)`, and
+        `inner->checked`, false when the sender made no checksum.
+      - `udp::write_header(udp_part, 40000, 5004, me, screen, data);` breaks 4: wanted its
+        `offload`, as `finish` has it.
+      - "The IPv6 pseudo-header" breaks 4: wanted `finish` and `parse` for
+        `io::ipv6_address`; `netstack` has them in `stack_udp6.cpp`.
+      - Holds 3: the data may be in the packet or elsewhere, and the checksum the
+        device's.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `tcp` ([guide](../libraries/net/tcp/USAGE.md)): the network around a connection comes
+      with it. Target example: examples/tcp_target.cpp (new): the server of
+      `examples/tcp_page.hpp` in thirty lines.
+      - `#include "tcp_line.hpp"` breaks 1: wanted `tcp::testing::line`. The tests'
+        `harness` in `tests/tcp_test.hpp` is one already, with more faults.
+      - `client.tcp.open_active(tcp::seq{1000}, now); // a fixed number: only for a simulation`
+        breaks 5: wanted `open_active(secret, me, peer, now)`, which makes the first number
+        and the offset of the timestamps from a keyed hash, as `netstack`'s `make_isn` and
+        `make_ts_offset` do; `ts_offset` has a default today, which a secret must not have
+        (`CLAUDE.md`, "Secrets and seeds come from entropy").
+      - `segment.source_port = from.port;` breaks 4: wanted
+        `tcp::write_packet(room, connection, out, from, to)`.
+      - `no.acknowledgment = in.sequence + in.length();` breaks 4: wanted
+        `tcp::refusal(segment)`; `netstack` has its own.
+      - `visitor_.abort(); // too slow, or gone: the next one, please` breaks 5: a defect.
+        `enter_closed` and `enter_time_wait` leave `rack_deadline_` and `tlp_deadline_`
+        set, so a closed connection's tail loss probe arms the retransmission timer and,
+        342 s after an `abort` with data in flight, a second reset goes out. Wanted: both
+        cleared in both, and a test that `next_deadline()` is `max()` once the reset is
+        taken. `netstack` may pay it too: look whether it frees the slot before that.
+      - `s.options.keepalive = true;` breaks 5: a defect. In FIN-WAIT-2 `on_timer` counts
+        keep-alive probes that `next_output` does not send (`sending_state` leaves that
+        state out), so a live peer is given up unasked: with 60 s and 10 s, after 150 s and
+        no probe. Wanted: the probes, with a test that the peer's answers keep it open.
+      - `if (visitor_.write_shut()) // answered: read what else comes, and forget it`
+        breaks 4: wanted `close(now, limit)`, which reads and drops until the peer has
+        ended its side. `orphan` is no such thing: it resets the connection when anything
+        is unread or still comes, and drops what was not delivered yet.
+      - `if (!served && now >= give_up_)` breaks 4: wanted `config::give_up_after`.
+      - Holds 2: the calls have TCP's own names, but for `orphan`, which `close` above
+        replaces.
+      - Holds 3: buffers, clock and carrier are the caller's, and a feature is one CMake
+        variable.
+      - Held by the release check: `vtr/tcp/tcp.hpp config`.
+- [ ] `phy` ([guide](../libraries/net/phy/USAGE.md)): a link that is followed by the
+      library. Target example: examples/phy_target.cpp (new): the follower of
+      `examples/phy_follow.cpp` as three lines around a `phy::link_follower`.
+      - `for (int tries = 0; tries < 50; ++tries) {` breaks 4: wanted
+        `port.wait_for_link(clock, 5s)`, and one that a task can await.
+      - `if (const auto id = port_.identify(); !id)` breaks 5: a defect that the README
+        lists as a hazard: a PHY that is gone reads as the best of links. Wanted:
+        `status()`, `link_changed()`, `start_autoneg()`, `force()` and `set_loopback()`
+        return `absent` when a status register reads as all ones, for one more comparison
+        and no more reads.
+      - `port_ = phy::c22_phy(bus_, port_.address());` breaks 4: wanted the class in the
+        library, with the second `identify` and the new start;
+        `examples/web-app/gem_link.hpp` would use it. Look there for the same two cases.
+      - `if (const auto id = port.identify(); !id) {` breaks 5: for `c45_phy`,
+        wanted `status()` asks by itself the first time.
+      - `link.error() == phy::error::absent ? "no PHY on the bus" : "the PHY failed");`
+        breaks 2: wanted `phy::describe(error)`, as the shared item on errors has it.
+      - `#include "sim_phy.hpp"` breaks 4: wanted `<vtr/phy/testing/sim_mdio.hpp>`, as the
+        shared item on register models has it.
+      - "Vendor registers, PHY interrupts" breaks 4: wanted a place for a board's own step,
+        when the first board needs one (phases 15 and later).
+      - Holds 1: finding a PHY and starting it are one call each.
+      - Holds 3: a bus is any type with two functions.
 
 ### Batch 5, the network services
 

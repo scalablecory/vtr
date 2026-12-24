@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, with a server and its tests, `web_json_first` and
+  `web_json_check`, in place of `web_json_example`. Known hazards (README): "A returned
+  `std::span<const T>` is read after the handler has returned", "A long result holds all of
+  its buffers until it is sent", "A 500 for a result that cannot be written comes after the
+  handler has run".
 - A result longer than the response buffer goes on into further buffers (http's
   `response::write`, decision 0124 item 1): 500 only when none is left.
 - Its tests, fuzz target, benchmark and example hand the router requests over an
