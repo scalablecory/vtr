@@ -1016,7 +1016,7 @@ correctness objective are not in dispute. No held check is a pass or waiver.
   - [x] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
     they run, with Clang too. The most frame memory at once over the simulated hosts, on
     linux-clang: `msc::disk::start` 49,200 bytes to 2,952, a read 9,856 to 1,976;
-    `hub_watcher` waiting 14,680 to 1,200; `cdc::supervisor` watching 7,080 to 1,040
+    `hub_watcher` waiting 14,680 to 1,296; `cdc::supervisor` watching 7,080 to 1,040
     (13,984 to 1,592 behind a hub); a read of `sd::card` 5,872 to 1,944, of
     `high_speed_card` 10,456 to 2,168. No transfer takes more allocations. The GCC numbers
     and the counts are in the two READMEs; `usb_frames`, `usb_mass_storage_frames` and
@@ -1031,6 +1031,10 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       hot-plug demo +5,540, USB storage +6,892 (over xHCI +5,204), `rpi_3b_sd` +4,712,
       `web_app_rpi_3b` +7,252, `web_app_rpi_3b_lan` +6,168. `.text`, which grows in steps
       of 2 KB: +2,048 to +8,192. An image without USB or SD: +0.
+    - [ ] `ecm_device::run` and `hid::keyboard::run` still end when the frame of a halt's
+      clear is refused, and the first leaves `notify_ops_` one too high, so `detach()` would
+      time out from then on. Found by reading, no test yet. With Clang that frame is a part
+      of `run`'s; with GCC it is taken then.
     - [ ] The supervisor's new counter `no_memory` is not in the statistics that
       `examples/web-app/rpi_usb.hpp` writes.
     - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`

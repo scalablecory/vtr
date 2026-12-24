@@ -309,6 +309,89 @@ TEST_CASE("usb refused: a sink that is refused a frame is told of the loss again
   CHECK_EQ(x.watch.stats().disconnects, 1u);
 }
 
+// Takes the device of any port. The first `refusals` losses it is told of have no frame.
+struct several_devices {
+  hub* driver;
+  pool_type* pool;
+  int refusals = 0;
+  std::array<device, 5> found{};
+  std::uint16_t there = 0;
+  task<bool> connected(std::uint8_t port, io::cancel_token stop) {
+    lease scratch = pool->try_acquire();
+    const auto r = co_await driver->enumerate_port(port, static_cast<std::uint8_t>(port + 1),
+                                                   scratch, found[port], stop);
+    if (r)
+      there |= static_cast<std::uint16_t>(1u << port);
+    co_return r.has_value();
+  }
+  task<void> disconnected(std::uint8_t port) {
+    CHECK((there >> port & 1) != 0); // told once
+    if (refusals != 0) {
+      --refusals;
+      vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+    }
+    there &= static_cast<std::uint16_t>(~(1u << port));
+    co_return;
+  }
+};
+
+// Two devices behind a hub that is pulled out, and a stop 5 s later.
+struct lost_hub {
+  hub_bed base;
+  usb::testing::ecm_model second;
+  several_devices sink{&base.driver, &base.pool};
+  hub_watcher<hub, several_devices> watch{base.driver, sink};
+  bool ended = false;
+
+  static task<void> watching(lost_hub& f) {
+    f.base.end = co_await f.watch.run(f.base.stop.token());
+    f.ended = true;
+  }
+  static task<void> leaves(lost_hub& f, bool& ended_unstopped) {
+    co_await f.base.ex.sleep_for(time::seconds(2));
+    CHECK_EQ(f.sink.there, 1u << 1 | 1u << 3);
+    f.base.hc.detach();
+    co_await f.base.ex.sleep_for(time::seconds(5));
+    ended_unstopped = f.ended;
+    f.base.stop.request_cancel();
+  }
+  static task<void> both(lost_hub& f, bool& ended_unstopped) {
+    co_await when_all(watching(f), leaves(f, ended_unstopped));
+  }
+  // Whether run() ended before it was stopped.
+  bool run() {
+    base.hc.attach(&base.model);
+    base.model.plug(1, &base.fn);
+    base.model.plug(3, &second);
+    io::result<void> up{};
+    REQUIRE(base.run(hub_bed::start(base, up)));
+    REQUIRE(up.has_value());
+    bool ended_unstopped = false;
+    REQUIRE(base.run(both(*this, ended_unstopped)));
+    CHECK(base.end == io::error::not_connected);
+    return ended_unstopped;
+  }
+};
+
+TEST_CASE("usb refused: every device of a lost hub is told gone, a refused one again") {
+  lost_hub f;
+  f.sink.refusals = 3; // both ports, and the first once more
+  CHECK(f.run());
+  CHECK_EQ(f.sink.there, 0u);
+  CHECK_EQ(f.watch.taken(), 0u);
+  CHECK_EQ(f.watch.stats().disconnects, 2u);
+  CHECK_EQ(f.watch.stats().no_memory, 3u);
+}
+
+TEST_CASE("usb refused: a stopped watch says which devices of a lost hub were not told gone") {
+  lost_hub f;
+  f.sink.refusals = never;
+  CHECK(!f.run());
+  CHECK_EQ(f.watch.taken(), 1u << 1 | 1u << 3);
+  CHECK_EQ(f.watch.stats().disconnects, 0u);
+  CHECK(f.watch.stats().no_memory <= 44u); // two each 250 ms for 5 s, and the last pass
+}
+
 task<void> enumerate_on(hub_bed& x, std::uint8_t port, device& into, ended& out) {
   lease scratch = x.pool.try_acquire();
   try {

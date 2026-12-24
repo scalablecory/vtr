@@ -6,11 +6,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - With Clang the coroutine frames are far smaller, since each step of a bring-up, a
   recovery or a look at a port takes its own while it runs: `msc::disk::start` holds 3.0
-  KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.2 KB while it waits,
+  KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.3 KB while it waits,
   not 15 KB; `cdc::supervisor::run` 1.0 KB (1.6 KB with `hub_path`), not 7.1 KB (14 KB).
   Images grow by 2 to 7 KB.
 - A refused coroutine frame no longer ends `hub_watcher::run` or `cdc::supervisor::run`:
-  the step is made again after its wait, counted in `no_memory` (new in both stats).
+  the step is made again after its wait, counted in `no_memory` (new in both stats). Every
+  device of a lost hub is told gone, or is in `taken()` when `run` was stopped first.
 - Fixed: a request of `msc::disk` that ended because a coroutine frame was refused left
   the disk in use for good, so every later one was refused, and `detach()` panicked.
 - Fixed: a device whose `hub_device::enumerate_port` a refused frame ended could answer at

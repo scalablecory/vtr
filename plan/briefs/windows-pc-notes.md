@@ -269,9 +269,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
     gate for each command where a quiet window may come.
   - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
-    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`, its task a
-    variable, and `co_await std::move(step)`. That step can then be refused a frame on Clang
-    too: test what is left. (From `dhcp-frames` and `usb-frames`.)
+    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`; where
+    `frames.py list` still shows it in the caller, also make its task a variable and
+    `co_await std::move(step)`. That step can then be refused a frame on Clang too: test
+    what is left. (From `dhcp-frames` and `usb-frames`.)
+  - `rules/errors.md`, the service loop: it holds for every loop of `run`, the one that
+    cleans up after the watch too. List each `co_await` in a loop that must not end with the
+    `try` that holds it: that found in minutes what searching by scenario missed. And
+    `rules/tests.md`: a coroutine frame is a resource that runs out. (From `usb-frames`.)
   - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
     sends an interim one, marked so. (From `fat-create`.)
   - `rules/tools.md`: a tool that reads one preset names it in its output, with what it

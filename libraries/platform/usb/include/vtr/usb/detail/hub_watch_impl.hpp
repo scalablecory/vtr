@@ -12,11 +12,23 @@ task<io::error> hub_watcher<Hub, Sink>::run(io::cancel_token stop) {
   if (!hub_->ready())
     co_return io::error::closed;
   const io::error end = co_await watch(stop);
-  if (end != io::error::canceled)
-    for (std::uint8_t port = 1; port <= hub_->ports(); ++port)
-      if (seen_ >> port & 1)
-        co_await lose(port);
-  co_return end;
+  if (end == io::error::canceled)
+    co_return end;
+  for (;;) { // each port in every pass, so that one that is refused holds up no other
+    for (std::uint8_t port = 1; port <= hub_max_ports; ++port) {
+      if ((seen_ >> port & 1) == 0)
+        continue;
+      try {
+        task<void> gone = lose(port);
+        co_await std::move(gone);
+      } catch (const vtr::out_of_space&) { // still in seen_ if the sink was not told
+        ++stats_.no_memory;
+      }
+    }
+    if (seen_ == 0 || stop.requested())
+      co_return end;
+    co_await io::pause_until(hub_->timers(), hub_->timers().now() + hub_poll_period, stop);
+  }
 }
 
 template <class Hub, hub_sink Sink>

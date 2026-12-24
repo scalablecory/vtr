@@ -57,6 +57,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `dns-failures`** (2026-12-24): `libraries/net/dns`: failures remembered and
   queries limited (RFC 9520), with its rows in `research/protocols/`; `dhcp` and `dhcp6`: a
   stop between a Request and its answer gives the lease back.
+- **PC lead, `usb-frames-3`** (2026-12-24): `libraries/platform/usb`, `hal/lan95xx`: run
+  loops that a refused coroutine frame ends, and the last large frames.
 - **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
   `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
 - **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default

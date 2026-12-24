@@ -25,7 +25,7 @@
    "vtr::usb::hub_watcher<>::look_at_hub": 320,
    "vtr::usb::hub_watcher<>::lose": 192,
    "vtr::usb::hub_watcher<>::read_changes": 640,
-   "vtr::usb::hub_watcher<>::run": 192,
+   "vtr::usb::hub_watcher<>::run": 384,
    "vtr::usb::hub_watcher<>::watch": 384
   },
   "Clang-RelWithDebInfo": {

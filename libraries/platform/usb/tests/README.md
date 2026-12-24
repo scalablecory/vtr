@@ -86,6 +86,8 @@ the way is refused once.
   function comes back.
 - A sink whose `disconnected()`, and a function whose `detach()`, throws `out_of_space`
   once: each is called again.
+- A hub with two devices is lost, and the sink's first three calls are refused: each device
+  is told gone, once. If every call is refused, a stop ends the watch and `taken()` has both.
 
 `usb_frames` and `usb_mass_storage_frames` hold the frames of `usb_test` and
 `usb_mass_storage_test` to `frames.json` and `mass_storage_frames.json`.
