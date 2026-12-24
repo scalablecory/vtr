@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a `when_all` whose second or later wrapper frame was refused leaked the wrappers
+  made before it, with their tasks. They are freed in the unwinding, and the hazard "A
+  refused `when_all` leaks a task" is gone.
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
   `coro_example` (rewritten: a page that waits for two answers at once), `coro_cost` (frame
   bytes and allocations, held for GCC and for Clang), `coro_memory`, `coro_errors`,

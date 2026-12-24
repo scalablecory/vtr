@@ -9,18 +9,24 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
 - `coro_test.cpp`: nested tasks with symmetric transfer, lazy start and external
   resumption, destroying an unstarted task, a frame from an allocator passed by argument
   freed to it, member coroutines of a `frame_allocator_owner` (and, at compile time, which
-  owners are refused: a stateful allocator by value), `when_all`; frames from a stateful
-  allocator (freed through the two-word trailer, with the allocated size and the natural
-  alignment), a bump allocator and the default pool; an allocator passed by type through
-  nested calls and a single-instance pool serving ten calls with one block; frames 64-byte
-  aligned from every source; a kept stateless allocator costs no space; `task_awaiter`,
-  awaited and not.
+  owners are refused: a stateful allocator by value), `when_all` (its frames freed once,
+  freed when never awaited, and the panic for a parent destroyed while it runs); frames
+  from a stateful allocator (freed through the two-word trailer, with the allocated size
+  and the natural alignment), a bump allocator and the default pool; an allocator passed
+  by type through nested calls and a single-instance pool serving ten calls with one
+  block; frames 64-byte aligned from every source; a kept stateless allocator costs no
+  space; `task_awaiter`, awaited and not.
 - `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
   frame unwound, the exception released), a destroyed task releasing its stored exception,
   `when_all` waiting for every child and rethrowing the first, a detached task's exception
   given to its hook before `on_done`, the panic naming the task and the type, and a
   refused frame throwing `out_of_space` before the body runs (through
   `testing/counting_frames.hpp`'s refusals).
+- `coro_refused_test.cpp`: with a page source of its own that gives one chunk, the default
+  pool emptied but for one block: a `when_all` of three tasks whose second wrapper frame is
+  refused throws, runs no child and frees the first wrapper and all three tasks (each block
+  size in turn, as a wrapper's size is the compiler's); and a detached start whose starter's
+  frame is refused says so, frees the task and calls no hook.
 - `coro_elide_test.cpp`: frames counted through a counting allocator: under an optimizing
   Clang 20 a child awaited at once, a child that throws and `when_all`'s children take
   none of their own (`when_all`'s wrappers come from the default pool and are not

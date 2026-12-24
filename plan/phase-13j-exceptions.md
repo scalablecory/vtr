@@ -258,10 +258,10 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             standard-library throw item 11 keeps out of library code (E9's security
             sub-item).
 - [ ] Coroutine frames, two defects found with `coro`'s usage guide (12l):
-  - [ ] `when_all` leaks when the frame of a wrapper after the first is refused: the
-        wrappers already made are destroyed by nobody (`detail::when_all_child` has no
-        destructor), so their tasks' frames stay out. Shown by a program whose default pool
-        has room for one wrapper: `out_of_space` is thrown, and a task's frame is left.
+  - [x] `when_all` frees the wrappers already made, and their tasks, when the frame of a
+        later one is refused: a `detail::when_all_child` owns its frame until it is started
+        (`coro_refused_test`). hello_web grows by 80 bytes of code (the unwinding, and the
+        handles set to null), hello_minimal by none.
   - [ ] An object passed after `std::allocator_arg` that is not an `alloc::allocator` is
         ignored without a word, and the frame comes from the default pool. `alloc::arena` is
         one (it has no `deallocate`), although `frame.hpp`'s comment and the README of

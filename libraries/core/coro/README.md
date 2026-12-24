@@ -85,7 +85,8 @@ coro throws one failure of its own, and carries what a task's body lets escape (
   allocator refuses (decision 0124); nothing of the coroutine ran, and its by-value
   arguments are destroyed in the unwinding. A detached starter's refusal is a value
   instead: `make_detached` returns a null handle and `start_detached` false, the task
-  destroyed unstarted and the hook not called.
+  destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's frame
+  is refused: no child has run, and every task and the wrappers already made are freed.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -175,8 +176,6 @@ nothing walks it in a program without throw-trace's capture.
   refusal passes it by reference and the coroutine moves it first (`http::serve`'s
   connections). A detached starter's frame is taken without a throw. Protocol limits
   (connections, request heads) bound how many frames a composition holds.
-- **A refused `when_all` leaks a task.** When the wrapper frame of its second child, or a
-  later one, is refused, the children wrapped before it are never freed, nor their tasks.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
@@ -197,6 +196,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
+- `coro_refused_test`: the default pool empty under `when_all` and a detached start.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
