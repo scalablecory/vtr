@@ -83,19 +83,21 @@ Footprint gate: `throw-trace_footprint`.
   Windows capture; not for applications.
 
 ## Ownership, cancellation, allocation
-Storage is static: images have one record per exception slot per configured core;
-Linux has `hosted_slots` (16) entries shared by all threads, protected by a lock, and
-Windows 32, since a held or rethrown exception is a copy there with a record of its own.
-Nothing allocates of its own. Backtrace and awaited walks happen outside the lock.
-On Linux the throw installs a destructor trampoline only when a free entry exists;
-final release removes it before invoking the original destructor outside the lock.
-Null destructors and destructors that themselves throw and catch are supported.
-`find` returns a synchronized copy, including when an exception_ptr crosses threads
-or outlives the thread that threw it. `cause_of` reaches a cause by rethrowing it:
-the C++ runtime takes one
-more exception (in an image, a pool slot) until it returns, and a full pool panics there.
-On Windows it rethrows nothing: it reads where the cause is from the throw's own record.
-The cause it returns is the nest's own object, valid while the outer exception lives.
+Storage is static: images have one record per exception slot per configured core; Linux
+has `hosted_slots` (16) entries shared by all threads, and Windows 32, since a held or
+rethrown exception is a copy there with a record of its own. Nothing allocates of its own.
+On Linux there is no lock, and a throw, `find` and an exception's release wait for no
+other thread: they work in a signal handler, whatever its thread was doing, and in a child
+of `fork()`, which has none of the other threads. (What the C++ runtime and `malloc` do in
+these places is theirs.) Windows' table is under a lock, held for a few steps. On Linux
+the throw installs a destructor trampoline only when a free entry exists; final release
+frees the entry before invoking the original destructor. Null destructors and destructors
+that themselves throw and catch are supported. `find` returns a copy, including when an
+exception_ptr crosses threads or outlives the thread that threw it. `cause_of` reaches a
+cause by rethrowing it: the C++ runtime takes one more exception (in an image, a pool
+slot) until it returns, and a full pool panics there. On Windows it rethrows nothing: it
+reads where the cause is from the throw's own record. The cause it returns is the nest's
+own object, valid while the outer exception lives.
 
 ### Errors
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
@@ -112,8 +114,8 @@ thrown, or whose hosted capture was dropped because the table was full.
 - Linux and Windows admit at most `hosted_slots` live traced exceptions across all threads
   (on Windows each copy counts). Further throws have no trace; `stats::dropped` counts
   them. Releasing a traced exception restores admission capacity. Threads that throw at
-  once share the entries: of 64,000 throws on 32 threads at once, 8289 had no trace
-  (Linux, 32 hardware threads).
+  once share the entries: of 64,000 throws on 32 threads at once, 9834 to 11,914 had no
+  trace (Linux, 32 hardware threads, two runs).
 - Counters are 32-bit and wrap independently of record identity and lookup. Hosted
   counters remain per calling thread; image counters count all cores.
 
@@ -132,6 +134,9 @@ thrown, or whose hosted capture was dropped because the table was full.
 - A coroutine's machine frames are the resume path, not who awaited it; the awaited part
   says who did, but only once the exception leaves a coroutine's body: one caught in the
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
+- **A child of `fork()` starts with the entries that other threads had taken.** Those
+  threads are not in the child and never give them back, so where all 16 were taken at the
+  fork, no later throw in the child has a trace.
 - A record's awaited part is written at the first boundary the exception crosses;
   hosted table exhaustion can leave the exception without a record.
 - A group child (dns's race children: no async frame header, decision 0107 item 1) is
@@ -168,7 +173,7 @@ thrown, or whose hosted capture was dropped because the table was full.
 ## Verification
 `tests/README.md` says what each test shows, and has the measurements of storage.
 - Hosted: `throw_trace_test` (16 cases), `throw_trace_awaited_test` (7 cases),
-  `throw_trace_causes_test` (11 cases), `throw_trace_image_test` (3 cases),
+  `throw_trace_causes_test` (11 cases), `throw_trace_image_test` (4 cases),
   `throw_trace_names_test` (13 cases) with `throw_trace_names_fuzz`, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
 - In images, on five no-OS presets: `throw_causes_qemu`, `throw_lifetime_qemu`,
@@ -193,13 +198,13 @@ measurement lock in a lead quiet window. One-minute load: 0.66 at start, 0.71 at
 
 What the capture adds: `std::stod`'s throw, caught, in a program without the capture and
 with it. `research/exception-traces/capture_cost.cpp`, 2026-12-24, Ryzen 9 5950X under
-WSL2, Clang 20 at `-O2`, one-minute load 6, best of 15 rounds:
+WSL2, Clang 20 at `-O2`, one-minute load 4, best of 15 rounds, two runs:
 
 | Calls between the throw and the catch | without | with |
 |---|---:|---:|
-| 1 | 1.7 µs | 2.9 µs |
-| 6 | 2.4 µs | 3.9 µs |
-| 21 | 4.5 µs | 6.4 µs |
+| 1 | 1.7 µs | 2.9 to 3.0 µs |
+| 6 | 2.4 µs | 4.0 µs |
+| 21 | 4.5 µs | 6.5 µs |
 
-A call that throws nothing took the same in both. The program grew by 3.7 KB of code
-(`text`) and 4.9 KB of zeroed memory (`bss`), which is 4 KB and 5 KB in round numbers.
+A call that throws nothing took the same in both. The program grew by 2.9 KB of code
+(`text`) and 4.8 KB of zeroed memory (`bss`), which is 3 KB and 5 KB in round numbers.

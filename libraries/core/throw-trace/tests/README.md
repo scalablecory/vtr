@@ -16,11 +16,12 @@
   caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
   linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided
   or not).
-- `throw_trace_image_test` (3 cases): actual image capture and slot accessor sources
-  over two portable runtime pools, with a stand-in platform index and final throw
-  handoff. Identical slot indices on distinct cores keep independent records;
-  dependents name their primary; foreign-core access and an invalid platform index
-  panic. This complements the five real image profiles and preserves core locality.
+- `throw_trace_image_test` (4 cases): actual image capture and slot accessor sources over
+  two portable runtime pools, with a stand-in platform index and final throw handoff.
+  Identical slot indices on distinct cores keep independent records; a record keeps the
+  first chain of awaiting tasks it is given, and that it was cut; dependents name their
+  primary; foreign-core access and an invalid platform index panic. This complements the
+  five real image profiles and preserves core locality.
 - `throw_trace_causes_test` (11 cases): two wraps give three exceptions, each with its own
   trace (the cause's deeper); a cause found twice is one object, whole after the call,
   also where the `std::exception` is not at its start or is a virtual base, or a copy of

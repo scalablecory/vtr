@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fix: a throw in a child of `fork()`, or a `find` in a signal handler, could wait for
+  ever on Linux: the table's lock was held by a thread that the child does not have, or
+  that the signal had interrupted. The table has no lock now. 32 threads that only throw
+  are six times as fast; one thread's throw costs the same. New hazard, in the README:
+  "A child of `fork()` starts with the entries that other threads had taken."
 - A usage guide (`USAGE.md`) and three examples whose output is tested, on Linux. The
   per-test list moved from the README to `tests/README.md`.
 - Known hazards, now in the README; the code is as it was:
