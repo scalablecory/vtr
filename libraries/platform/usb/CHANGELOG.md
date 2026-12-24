@@ -12,8 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   that is silent). `vtr/usb/testing/next_port.hpp` is the test of it for any controller.
   Usage guide unchanged: it has no hub, and says nothing of an enumeration that fails.
 - `vtr/usb/testing/next_port.hpp` also exchanges the device for another at each moment of
-  an enumeration, and takes ports that share no bus (`own_links`). Usage guide unchanged:
-  only a controller's tests run the contract.
+  an enumeration, and takes ports that share no bus (`own_links`).
+  Usage guide unchanged: only a controller's tests run the contract.
 - With Clang the coroutine frames are far smaller, since each step of a bring-up, a
   recovery or a look at a port takes its own while it runs: `msc::disk::start` holds 3.0
   KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.3 KB while it waits,
