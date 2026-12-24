@@ -60,13 +60,14 @@ average: -18.00 C, with all of them -17.65 C
 ```
 
 `outlier` compares a reading with the middle one of the last 31, and with how far the
-readings usually are from it. Half of the 31 can be nonsense and the middle is still a
-real reading, which an average cannot offer. So the four wrong minutes in a row are found
-as well, and the freezer's own ups and downs pass.
+readings usually are from it. 15 of the 31 can be nonsense and the middle is still among
+the real readings, which an average cannot offer. So the four wrong minutes in a row are
+found as well, and the freezer's own ups and downs pass.
 
-15 is the number to choose. For noise like that of most sensors it is about 10 standard
-deviations: only what is far out is refused. Without arguments, `hampel` refuses from 3
-on, for when you would rather lose a good reading than keep a bad one. Link `vtr::robust`.
+15 is the number to choose; it is given as a fraction, 15 over 1. For noise like that of
+most sensors it is about 10 standard deviations: only what is far out is refused. Without
+arguments, `hampel` refuses from 3 on, for when you would rather lose a good reading than
+keep a bad one. Link `vtr::robust`.
 
 ## Find a change that no reading shows
 
@@ -93,11 +94,22 @@ for (std::uint64_t minute = 0; minute < readings; ++minute) {
 ```
 
 It adds up how far the readings are above the usual value, forgets half a spread each
-time, and calls when the sum reaches 8. `alarm` says when it began and by how much. With a
-sum of 8 it calls without a reason about once in 10,000 readings, and finds a shift of one
-spread in 16 on average; with 5 it takes 10, and calls for nothing once in 500. You need
-to know the usual value and the spread: take them from a time when all was well, with
-`exact_moments`. What `hampel` throws out should not get here.
+time, and calls when the sum passes 8; a second sum does the same for readings below. The
+spread is one standard deviation. `alarm` says where it began, by how much, and with
+`direction` which way, +1 for up. With a sum of 8 it calls without a reason about once in
+10,000 readings, a week of minutes, and finds a shift of one spread in 16 on average; with
+5 it takes 10, and calls for nothing once in 500. After an alarm it begins again from
+zero, so a change that stays is reported again and again. `cusum` is in
+`vtr/robust/change.hpp`.
+
+You need to know the usual value and the spread. Take them from a time when all was well,
+with an `exact_moments normal` from `vtr/robust/moments.hpp`: `normal.add(reading)` for
+each, then `normal.mean().to_double()`, and the square root of
+`normal.variance().to_double()`. They stay as they are from then on, so a thermostat that
+somebody turns is an alarm too.
+
+What `hampel` throws out should not get here. Number the readings that you do add, 0, 1, 2
+and so on: a gap in the numbers makes the shift come out too small.
 
 ## Ask for the slowest hundredth, and keep nothing
 
@@ -127,7 +139,8 @@ half were faster than  20.3 ms
 sorted, it is 20.3 and 320.2 ms
 ```
 
-A hundred thousand times went by, and each `p2_quantile` kept five of them. It is an
+A hundred thousand times went by, and each `p2_quantile` (`vtr/robust/quantile.hpp`) kept
+five numbers. It is an
 estimate, and here a very good one. It is worse for the first hundred values, and where
 the times come in separate heaps with nothing between them; for the last word, sort.
 

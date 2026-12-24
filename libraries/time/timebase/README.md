@@ -71,6 +71,8 @@ Values only; no allocation. A `leap_table` is 1 KiB (64 entries).
 - **`unwrap` needs a pivot within half a wrap** of the true value (68 years for 32-bit
   NTP seconds, 512 weeks for 10-bit GPS weeks): use a recent time (GNSS time, the
   build date), never a default of zero.
+- **`counter_extender` goes back when it is not fed**: a reading more than half a wrap
+  after the last one is taken for one before it, and nothing reports it.
 
 ## Not supported
 UTC before 1972 (non-integer TAI - UTC); time zones; a moment as text; GLONASS time; the

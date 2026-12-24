@@ -56,14 +56,17 @@ west:
 Paste a pair into any map. The `framer` finds the sentences and drops those with a wrong
 checksum; `parse` splits one into fields; `decode_gga` reads the kind called GGA, which
 has the position. The recording began in the middle of a sentence and had no fix at first:
-neither printed anything. `feed_all` takes as many bytes as you have, one here. The
+neither printed anything. `feed_all` takes a `std::string_view` of as many bytes as you
+have, one here; keep the end of each line in it, because that is what ends a sentence. The
 library is headers only and allocates nothing; link `vtr::nmea`.
 
 ## Set a clock
 
-RMC, another kind of sentence, has the date as well. It gives the year as two digits, and
-an old receiver gets even those wrong: GPS counts weeks to 1024, almost twenty years, and
-starts again. Your program knows one thing that corrects both, the date it was released.
+RMC, another kind of sentence, has the date as well, and the position and the speed
+(`speed_knots`; a knot is 1.852 km/h), so one handler for it is often enough. It gives the
+year as two digits, and an old receiver gets even those wrong: GPS counts weeks to 1024,
+almost twenty years, and starts again. Your program knows one thing that corrects both,
+the date it was released.
 
 <!-- example: examples/nmea_clock.cpp#utc -->
 ```cpp
@@ -92,9 +95,9 @@ old_receiver.nmea:
 ```
 
 `fix_ok()` is what makes the time worth taking: a receiver without a fix sends the time of
-its own small clock, or an estimate, and says so in the sentence. The program waits for
-the fix, for as long as that takes. The correction is good for 1024 weeks after the date
-you put in `released`.
+its own small clock, or an estimate, and says so in the sentence. The same goes for the
+position in it. The program waits for the fix, for as long as that takes. The correction
+is good for 1024 weeks after the date you put in `released`.
 
 The sentence names a second that has already begun, and arrives some tenths of a second
 into it; how late is the receiver's affair and the wire's. That does for a clock on the
@@ -203,7 +206,7 @@ void show_speed(const nmea::sentence& s) {
 
 `next` takes a field and its parser; an empty field is an empty optional, and the first
 malformed one is what `result` returns as the error, with its place. A `decimal` is exact,
-digits and a scale, and `at_scale(1)` is the value in whole tenths. For a maker's own
+digits and a scale, and `at_scale(1)` is the value in tenths, rounded. For a maker's own
 sentence, one that starts with `$P`, test `is_proprietary(p, "STM", "UTC")` in place of
 `p.type`.
 
@@ -249,9 +252,10 @@ no cable:    nothing arrives: check the wire from the receiver's TX
 ```
 
 (2000 bytes are about two seconds at 9600 baud. On a real port with no cable, `getchar`
-waits instead of ending.) `counters()` has one count for each reason. If `too_long` grows,
-the receiver sends sentences longer than the standard's 82 characters: make the framer a
-`nmea::basic_framer<256>`.
+waits instead of ending.) `rejected()` is the number of damaged sentences; bytes outside
+of any, such as the half line at the start, are in `garbage_bytes`. `counters()` has one
+count for each reason. If `too_long` grows, the receiver sends sentences longer than the
+standard's 82 characters: make the framer a `nmea::basic_framer<256>`.
 
 A decoder returns a `std::expected`. Its error is `wrong_sentence` for each sentence of
 another kind, so it is no news; `bad_value`, `out_of_range` and `too_few_fields` mean that

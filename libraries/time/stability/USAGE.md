@@ -57,19 +57,29 @@ over        rate changes by
 10000 s     2.9e-10
 ```
 
-Read a line as: measure the rate over 100 seconds, and over the next 100; the two differ
-by about 5.2e-10. Times 100 seconds, that is some 52 nanoseconds that you could not have
-predicted. Specialists call it the Allan deviation, and a data sheet of an
-oscillator gives the same numbers.
+Read a line as: measure the rate over 100 seconds, and over the next 100. The two
+typically differ by 1.4 times the number, 7.4e-10 here; times 100 seconds, that is some 74
+nanoseconds that you could not have predicted. The number is the (overlapping) Allan
+deviation, and a data sheet of an oscillator gives the same. The 1.4, the square root of
+2, is a part of its definition.
 
 The first lines fall tenfold each: that is the GPS receiver, whose seconds are 30 ns off
 one way or the other. From 1000 seconds to 10000 the number rises: that is the crystal,
 whose rate wanders. A record of two clocks shows mostly the worse of the two at each span,
-and the lowest point is about where to hand over from one to the other.
+and the lowest point is roughly where to hand over from one to the other.
 
-The sums are integers, so a long run adds no rounding. `storage` is the past that
-the estimator looks back on: a power of two, and more than twice the longest span. Each
-entry is 8 bytes. Link `vtr::stability`.
+For readings each 10 seconds, write `10'000'000'000` for the second argument, their
+distance in nanoseconds. The spans count readings, not seconds: 1 is then 10 seconds, and
+an hour is 360. `storage` is the past that the estimator looks back on: a power of two,
+and more than twice the longest span. Each entry is 8 bytes. The sums are integers, so a
+long run adds no rounding. Link `vtr::stability`.
+
+A day has only eight and a half times 10,000 seconds, so the last line is much less
+certain than the first. `vtr/stability/confidence.hpp` says how much:
+`edf_avar(86400, 10000, -2)` is what the readings are worth there (-2 stands for a rate
+that wanders, 2 for readings that jitter, 0 for the usual noise of a crystal), and
+`chi2_interval(variance, that, 0.05)` gives the bounds of the variance that hold 19 times
+in 20. For the last line the true number is between 0.65 and 2.2 times the one printed.
 
 ## Find the bad one of three clocks
 
@@ -248,7 +258,7 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The arithmetic is as good as it gets: the estimators are compared with an exact
 independent implementation. This project's web server uses it to watch its own clock. What
 is missing is around it: the setup of an estimator, and a plain way to say how sure a
-number is.
+number is, without knowing the kind of the noise by its number.
 
 - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: a size that
   the reader works out from the spans, rounds up to a power of two, and gets wrong at

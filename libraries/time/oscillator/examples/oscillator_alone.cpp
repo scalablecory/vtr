@@ -28,7 +28,7 @@ int main() {
   double at_last = 0;
 
   // guide: alone
-  oscillator::model clock({.tempco_sigma = 1e-6, .tempco2_sigma = 1e-7, .phase_noise = 10e-6});
+  oscillator::model clock;
   double start = 0, rate = 0;                 // the first week's average
   double last = 0, by_rate = 0, by_model = 0; // how far off we take the clock to be
 

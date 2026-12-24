@@ -80,12 +80,19 @@ for (int minute = 0; minute <= 180; ++minute) {
 `predict` lets time pass: the clock goes on at its rate, and the uncertainty grows.
 `update` takes a reading, and it shrinks. `{1, 0}` says what a reading shows: the first
 number of the two, and nothing of the second. The rate is found all the same, because the
-offset keeps moving.
+offset keeps moving. The filter is in `vtr/estimation/kalman.hpp`, and what makes a clock
+of it in `vtr/estimation/clock_model.hpp`.
 
-A reading is off by 5 ms or so, now and then by 15, and the filter knows to within 3.
-While the network is down it goes on at the rate it found, and says that it is less and
-less sure, up to 14 ms after an hour. It closes in again with the first few readings.
-`wander` holds how much the clock changes by itself; `fit_noise` finds it from the numbers
+A reading is off by 5 ms or so (one standard deviation), now and then by 15, and the
+filter knows to within 3 (two of them). While the network is down it goes on at the rate
+it found, and says that it is less and less sure, up to 14 ms after an hour. It closes in
+again with the first few readings.
+
+`wander` holds how much the clock changes by itself. The example has
+`estimation::clock_noise{.q1 = 1e-10, .q2 = 1e-15}` for the crystal of a computer. By the
+first the time jitters, by 10 us in a second (its square root, 1e-5) and by 77 us in a
+minute (that times the square root of 60). By the second the rate wanders, in the same way
+by 0.03 ppm in a second and 0.24 ppm in a minute. `fit_noise` finds both from the numbers
 that `vtr::stability` measures.
 
 Three numbers instead of two, with other matrices, follow a position, a speed and an
@@ -155,6 +162,7 @@ never starts again:           knows after 809 minutes
 949 of 1000 tanks were empty within the time given
 ```
 
+(`fresh()` gives a new filter, begun like the one above, and `offset_only` is `{{1, 0}}`.)
 About 1 is right. At 24 the readings are much worse than it was told, and at 0.06 much
 better. Watch this number in a program that runs for long; `robust::nis_monitor` does.
 
@@ -187,11 +195,16 @@ int minutes_lost(int give_up_after) {
 }
 ```
 
+`preview` tells what `update` would find, and changes nothing. `residual` is the reading
+less what was expected, and `variance` how large its square should be, with the error of
+the reading in it; 25 is 5 squared.
+
 Without a way to give up, this one was wrong for 13 hours, until its own doubt had grown
 enough.
 
-A NaN in a reading stays in the filter for good. A line has no slope before it has two
-different places: the division gives a NaN or an infinity, not an error.
+A NaN in a reading stays in the filter for good, and passes the test above, because each
+comparison with it is false: check `std::isfinite` first. A line has no slope before it
+has two different places: the division gives a NaN or an infinity, not an error.
 
 ## Testing your program
 

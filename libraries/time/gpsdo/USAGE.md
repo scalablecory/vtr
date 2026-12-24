@@ -88,7 +88,9 @@ counts from the new time: `loop.output_offset()` is the sum of what it asked for
 
 After eight hours alone the clock is 18 ns off. The promise of 128 is three times the
 expected error, and it is only as good as the numbers that describe the quartz:
-[stability](../stability/USAGE.md) measures them. Link `vtr::gpsdo`.
+[stability](../stability/USAGE.md) measures them. `quartz.step` lets the simulated quartz
+run for a second, at 25 C, with that steering; yours runs by itself. Link `vtr::gpsdo`,
+and `vtr::clocksim` for as long as you simulate.
 
 Look at 2:56, too. Nothing was wrong, and the library refused GPS for a minute, because
 the pulses had by chance looked like a fault. In nine other simulated days that happened
@@ -129,18 +131,33 @@ for (std::int64_t second = 0; second < 7200; ++second) {
 }
 ```
 
-`time().phase` is how far the quartz is from the true time. Beside it, `status(2).used`
-tells whether number 2 was believed this second, and `update` gives back who is to blame:
-one receiver, several, or the quartz itself.
+`time().phase` is how far the quartz is ahead of the true time, as the library sees it.
+`status(2)` is about number 2, and its `used` tells whether it was believed this second.
+`update` gives back who is to blame: with `const auto fault = all.update(seen).fault`,
+`fault.kind` is `gpsdo::blame::member` for one receiver, which is then `fault.member`;
+`several` and `local`, the quartz itself, are others. The class is in
+`vtr/gpsdo/clock_ensemble.hpp`.
+
+One blame is no news. Four good receivers were followed for nine simulated days, and one
+or another was refused for a minute some ten to thirty times a day, by chance; the answer
+stayed within 0.3 ns. A liar like the one here was named within a minute of its beginning
+in nine tries of nine, and was then refused for more than half of the time. So count over
+an hour before you send somebody up to the roof.
+
+One that jumps, and stays there, is refused for a minute and then believed again: the
+library has learned how far it is off and subtracts it.
 
 The four have to be independent, and that is for you to know. Four receivers on one roof
 hear the same satellites, and someone who sends false signals fools all of them. Put those
-in one `group`, and add a member that hears something else. A member can also be another
-quartz, or a rubidium clock, with the role `oscillator`; it cannot tell the time, but it
-helps to keep it while the receivers are silent.
+in one group (`clock_ensemble_config<4, 1>` has room for one: `.group = 0` in each of
+them, and `about.groups[0]` for the size of the error that they share), and add a member
+that hears something else. A member can also be another quartz, or a rubidium clock, with
+the role `oscillator`; it cannot tell the time, but it helps to keep it while the
+receivers are silent.
 
 Cables of different length make receivers disagree by 5 ns for each metre. Subtract what
-you know, and let `bias_variance` find the rest.
+you know. For the rest set `bias_variance`, the square of how large it may be in seconds,
+for all members but one; that one is what the others are measured by.
 
 ## Start from a timer
 
@@ -228,8 +245,8 @@ lie grows by  one receiver   two   three   four
 ```
 
 It refuses the new time for a minute. If the receiver stays with it, the library goes
-there, slowly and without a step, because it might as well be the old time that was wrong.
-If you would rather stop than follow, look at `now.phase` when the mode becomes
+there, without a step but within the hour, because it might as well be the old time that
+was wrong. If you would rather stop than follow, look at `now.phase` when the mode becomes
 `recovery`: it is how far the new time is from the old, 1 us here, and a few nanoseconds
 after a false alarm. `now.last_fault` alone does not tell the two apart.
 
@@ -243,8 +260,9 @@ GPS, and the loop refuses pulses again and again. Heat does this too. Give `upda
 temperature as a second argument and set `tempco_bound`.
 
 A `clock_ensemble` whose configuration contradicts itself stops the program; ask
-`valid(about)` first if the numbers come from a file. `discipline` does not check: with
-`measurement_variance` left out it takes the pulses to be perfect.
+`gpsdo::clock_ensemble<4>::valid(about)` first if the numbers come from a file.
+`discipline` does not check: with `measurement_variance` left out it takes the pulses to
+be perfect.
 
 ## Testing your program
 
@@ -287,16 +305,16 @@ It is one run with one seed; ask more of them before you rely on it.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It was written for one board, the GPSDO HAT, whose firmware uses it. So far it has met only
-simulated quartzes and receivers, never a real one.
+It was written for one board, the GPSDO HAT, whose firmware uses it. So far it has met
+only simulated quartzes and receivers, never a real one.
 
 - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
   breaks 1: nobody knows these for the quartz on the desk. Wanted:
   `gpsdo::quartz::ovenized`, and a call that learns them while running.
 - `steering += now.request;` breaks 1: each user keeps this sum and has to report it.
   Wanted: `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
-- `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};` breaks
-  2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = 2.1e-9}`.
+- `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
+  breaks 2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = 2.1e-9}`.
 - "receiver time-jump detection from receiver messages" breaks 4: many receivers say
   themselves that they are lost. Wanted: `phase_sample::trusted`.
 - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`.

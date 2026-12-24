@@ -13,7 +13,7 @@ int main() {
     const auto rate = [&](double celsius) { // from -20 to +20 ppm, a curve about 20 to 30 C
       return (i - 49.5) * 0.4e-6 - 0.035e-6 * std::pow(celsius - 20 - i % 11, 2);
     };
-    oscillator::model clock({.tempco_sigma = 1e-6, .tempco2_sigma = 1e-7, .phase_noise = 10e-6});
+    oscillator::model clock;
     double off = 0, celsius = 0;
     for (int minute = 0; minute <= 7 * 24 * 60; minute += 10) { // a week, day and night
       off += rate(celsius) * 600;

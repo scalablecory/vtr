@@ -52,15 +52,20 @@ second   off by      its rate is changed by
 ```
 
 The clock runs 500 parts in a million fast at first, all that is allowed, and eases off as
-it comes near. It goes past zero by about a millisecond and settles. The last column ends
+it comes near. It goes past zero by about a millisecond, between the lines printed for 120
+and 180 seconds, and settles. The last column ends
 near +20 ppm, although the loop was not told the clock's own rate: that is what this clock
 loses, and it goes on being made up for.
 
 To use it on your clock, put your measurement in place of `off`, and give `change` to what
-sets the rate (on Linux, `clock_adjtime`). The time constant is the one number to choose.
-Short follows quickly, and follows the noise of the measurement too; long is calm and
-slow. Keep it at several times the interval between measurements: close to one interval
-the loop swings to and fro, and below that it need not settle at all. Link `vtr::servo`.
+sets the rate (on Linux, `clock_adjtime`). The second argument of `update`, 1.0 here, is
+the seconds since the last measurement: 4 if you measure each 4 seconds, and 8 after one
+that was missed.
+
+The time constant, also in seconds, is the one number to choose. Short follows quickly,
+and follows the noise of the measurement too; long is calm and slow. Keep it at 5 times
+the interval between measurements or more: close to one interval the loop swings to and
+fro, and below that it need not settle at all. Link `vtr::servo`.
 
 ## Tell it how far the knob turns
 
@@ -75,11 +80,11 @@ draw("#257de0", servo::pi_controller(gains, -most, most, 1)); // it knows the li
 draw("#f47230", servo::pi_controller(gains, -1, 1, 1));       // it does not
 ```
 
-The last argument is the most that the output may change in one update, for a knob that
-should not be yanked; 1 is more than any change here, so it does nothing. All of it can be
-changed while the loop runs. `set_gains(gains, error)` turns a quick loop into a calm one
-without a jump in the output, and `set_output(rate, error)` starts from a rate that you
-already know.
+The last argument is the most that the output may change in one update, however long ago
+the last one was, for a knob that should not be yanked; 1 is more than any change here, so
+it does nothing. `set_gains(gains, error)` turns a quick loop into a calm one while it
+runs, without a jump in the output, and `set_output(rate, error)` starts from a rate that
+you already know. `error` is wanted minus measured, as for `update`.
 
 ## Get in between two steps of the hardware
 
@@ -108,10 +113,10 @@ on average 3.098
 
 (0.1 is 25.6 of 256 parts and the request has 25, hence 3.098. More fraction bits come
 closer; there can be 30.) The error is carried from one step to the next, so the average
-does not drift away from what you asked for. Something slow has to smooth the steps: the
-eye here, a filter behind a DAC. `sigma_delta<2>` pushes the flicker to higher
-frequencies, where a filter takes out more of it. `nco_actuator` does this for the rate
-register of a network card's clock.
+does not drift away from what you asked for. This one is in `vtr/servo/actuator.hpp`.
+Something slow has to smooth the steps: the eye here, a filter behind a DAC.
+`sigma_delta<2>` pushes the flicker to higher frequencies, where a filter takes out more
+of it. `nco_actuator` does this for the rate register of a network card's clock.
 
 ## Learn what the knob does
 

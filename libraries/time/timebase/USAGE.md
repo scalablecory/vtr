@@ -57,8 +57,9 @@ never two dates. For the Galileo or the BeiDou satellites write `timebase::galil
 
 ## Make a clock of a timer
 
-A timer of 32 bits at 240 MHz has seen it all after 18 seconds, and its crystal is not
-quite at 240 MHz. Two objects make it a clock that goes on for years:
+A timer of 32 bits at 240 MHz is back at zero after 18 seconds, and its crystal is not
+quite at 240 MHz. Two objects from `vtr/timebase/clock_map.hpp` make it a clock that goes
+on for as long as you keep reading the timer:
 
 <!-- example: examples/timebase_counter.cpp#counter -->
 ```cpp
@@ -89,12 +90,15 @@ half a second later:   3600.510800000 s
 set the alarm to       1191574936
 ```
 
-`counter_extender` has to see the timer at least once in half a round, here 8.9 seconds;
-an interrupt or a periodic task does. `extend` places a reading that some hardware took a
-moment ago, before or after the last one.
+`counter_extender` takes a timer of 2 to 63 bits. `update` has to see it more often than
+once in half a round, here 8.9 seconds, and with 24 bits at 48 MHz 0.17 seconds; an
+interrupt or a periodic task does that. `extend` places a reading that some hardware took
+a moment ago, up to half a round before or after the last `update`, and changes nothing.
+The time between two readings is `(clock.apply(b) - clock.apply(a)).seconds_double()`.
 
-The crystal was 3 ppm fast, 10.8 ms in this hour. `set_period` corrects the rate, and the
-clock goes on from where it was; the 10.8 ms are still in it. That is the next task.
+The crystal was 3 ppm fast, 10.8 ms in this hour: that you see by comparing with a better
+clock, a time server for example. `set_period` corrects the rate, and the clock goes on
+from where it was; the 10.8 ms are still in it. That is the next task.
 
 ## Take back 300 ms without a second that comes twice
 
@@ -128,6 +132,11 @@ done after 600 s
 the offset is not known but measured again and again, `vtr::servo` decides how fast to go.
 
 ## When it goes wrong
+
+**The clock made of a timer went back.** Nobody read the timer for more than half a round.
+From two readings alone, 10 seconds on and 8 seconds back look the same, and
+`counter_extender` takes the shorter way. Nothing reports it. If the program can be busy
+for so long, let an interrupt call `update`, or use a timer with more bits.
 
 **The date is 20 years old.** Many receivers send the week with 10 bits, so it starts
 again at zero after 1024 weeks. Tell `unwrap` a week that is less than 10 years from the
@@ -168,9 +177,9 @@ off by two at once:        refused
 1970:                      no such time in UTC
 ```
 
-`add` refuses what cannot be: a change of more than one second, a time that is not midnight
-UTC, one that is not after the last. Before 1972, UTC had no whole seconds to TAI, and
-`to_utc` gives an error.
+`add` refuses what cannot be: a change of more than one second, a time that is not
+midnight UTC, one that is not after the last. Before 1972, UTC had no whole seconds to
+TAI, and `to_utc` gives an error.
 
 ## Testing your program
 
@@ -223,5 +232,5 @@ hand.
   number of digits.
 - `if (!utc)` breaks 2: `time_error` has four names and no text. Wanted:
   `describe(error)`.
-- "time zones; a moment as text" breaks 4: a time on the wall is a time somewhere, and the reader needs
-  another library for it. Wanted: a fixed offset at least.
+- "time zones; a moment as text" breaks 4: a time on the wall is a time somewhere, and the
+  reader needs another library for it. Wanted: a fixed offset at least.

@@ -65,11 +65,16 @@ TAI 1797000037: on its own, good to 12 ns; no pulse from GPS
 SPI gives you as many bytes as you ask for, and most of them are idle. The decoder finds
 the records among them. A record that is cut in two by the end of a transfer is not lost:
 keep the decoder, and the rest comes with the next transfer. `frame->payload` lies inside
-the decoder, so take what you need before you ask for the next one.
+the decoder, so take what you need before you ask for the next one. `next` moves the start
+of `bytes` past what it has read; call it until it gives nothing, as here.
+
+`second.mode` is `warm_up`, `acquire`, `lock`, `holdover` or `recovery`, in the order of
+the words above. Trust the time in `lock`; in `holdover` the board goes on from what it
+has learned, and the uncertainty grows.
 
 The numbers are whole numbers in small units, 1/65536 of a nanosecond for times, so that
-both ends agree to the last bit. The uncertainty is one standard deviation: about one
-second in three is further off than that. Link `vtr::hatproto`.
+both ends agree to the last bit. The uncertainty is one standard deviation: about a third
+of the time the error is larger. Link `vtr::hatproto`.
 
 ## Send a command
 
@@ -112,15 +117,19 @@ Settings and new firmware go over SPI, with `config_writer` and `fw_chunk`.
 ## When it goes wrong
 
 A damaged record is dropped and counted, and the next good one is found again. There is no
-error to handle for it, so watch the numbers in `decoder.counters()`: `bad_crc` grows
-with a loose wire. `noise_bytes` counts the idle bytes too and says little.
+error to handle for it, so watch the numbers in `decoder.counters()`: `bad_crc` grows with
+a loose wire. `noise_bytes` counts the idle bytes too and says little. A record that is
+damaged in its first bytes may be under `bad_version`, `bad_length` or only there. To know
+how many seconds you missed, look for steps of more than one in `tai_seconds`.
 
 `decode` refuses a record whose values make no sense, and `encode_frame` refuses to write
-one. Look at both results; the compiler does not insist.
+one. Look at both results; the compiler does not insist. `decode` does not know which kind
+the record was: compare `frame->type` first, as above.
 
 Noise that looks like the beginning of a long record makes the decoder wait for up to
-1036 bytes, and good records behind it wait too. On SPI, go on reading while the board
-says that it has something.
+1036 bytes, and good records behind it wait too. They come out afterwards. On SPI, go on
+reading while the board says that it has something; at the end of a file, give the decoder
+1036 zero bytes more.
 
 ## Testing your program
 
@@ -165,9 +174,10 @@ std::printf("%d of 10000 arrive, %d of them wrong; %llu failed the checksum\n", 
 9474 of 10000 arrive, 0 of them wrong; 480 failed the checksum
 ```
 
-One record in twenty is lost, and none of the others is wrong. That is what the checksum
-is for: it catches one damaged byte each time, and heavier damage all but once in about
-four thousand million.
+One record in twenty is lost, and none of the others is wrong. (526 are lost and 480
+failed the checksum; the rest were damaged where the decoder looks for a beginning.) That
+is what the checksum is for: it always catches one damaged byte, and heavier damage all
+but once in about four thousand million.
 
 ## Where it stands
 

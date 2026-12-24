@@ -131,13 +131,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: gains, limits and a known rate change while the loop runs; the order of
         the dither and the number of bits are arguments.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that starts
-      from the kind of crystal and says how sure it is.
-      Target example: examples/oscillator_target.cpp (new): the first program for a watch
-      crystal with no number to guess, each line with its uncertainty, and the lines for
-      temperatures never seen marked as such.
-      - `oscillator::model clock({.tempco_sigma = 1e-6, .tempco2_sigma = 1e-7, .phase_noise = 10e-6});`
-        breaks 1: wanted `oscillator::model clock(oscillator::watch_crystal);`.
+- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
+      says how sure it is, and whose `phase_noise` can be set alone (today that makes it
+      hold on to its first guess for weeks).
+      Target example: examples/oscillator_target.cpp (new): the first program with an
+      uncertainty in each line, and the lines for temperatures never seen marked as such.
       - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
         `clock.predict(now, degrees)` with an uncertainty.
       - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted

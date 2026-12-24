@@ -6,8 +6,7 @@
 namespace oscillator = vtr::oscillator;
 
 int main() {
-  // How much a rate may depend on 1 degree and on its square, and how well we compare (s).
-  oscillator::model clock({.tempco_sigma = 1e-6, .tempco2_sigma = 1e-7, .phase_noise = 10e-6});
+  oscillator::model clock;
 
   double now, off, celsius;
   while (std::scanf("%lf %lf %lf", &now, &off, &celsius) == 3)

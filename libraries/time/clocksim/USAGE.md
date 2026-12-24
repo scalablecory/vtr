@@ -21,6 +21,7 @@ How far off is a clock after a week, if nobody sets it?
 // Lets three oscillators run for a week, and says how far off a clock on each would be.
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include <vtr/clocksim/clocksim.hpp>
 
 namespace clocksim = vtr::clocksim;
@@ -63,8 +64,13 @@ Allan deviation at one second, for an oscillator whose jitter is the usual kind.
 makes the rate wander, so that the clock gets worse with time in a way that cannot be
 predicted. There is more to set: ageing, warming up, temperature, and a control voltage.
 
-A step can be a second or a minute long; the noise is right for either. Link
-`vtr::clocksim` into your tests.
+They are off unless you set them.
+
+A step can be a second, a minute or a day long; the noise is right for each. A clock that
+is ahead has a positive `phase()`. It cannot be set: remember `phase()` when your program
+sets its clock, and subtract it from then on. Another seed changes the noise and not `y0`,
+so for five watches out of one box give each a `y0` of its own too. Link `vtr::clocksim`
+into your tests.
 
 ## Take the antenna away for three hours
 
@@ -91,9 +97,13 @@ for (std::int64_t second = 0; second < 12 * 3600; ++second) {
 
 The receiver is not perfect either. Its pulses come out on the ticks of a clock of its
 own, up to 8 ns late, in a slow pattern that an average does not always remove. It also
-reports how late each one is, as real timing receivers do (`pulse.qerr`; add it to
-`pulse.error`). `add_jump` makes all pulses from some second on come later, and
-`jump_frequency` gives the oscillator a sudden fault.
+reports a correction for that, as real timing receivers do: `pulse.error + pulse.qerr` is
+the pulse without the ticks. `add_jump` makes all pulses from some second on come later,
+and `jump_frequency` gives the oscillator a sudden fault.
+
+The last argument of `step` is what your program does to the clock's rate: with +1e-6 it
+gains 1 us more each second. The two before it are the temperature and the setting of a
+DAC, for an oscillator that you gave a use for them.
 
 If your program reads a timer rather than a time, `capture_count` gives the count that a
 timer on this oscillator would show, with its bits cut off.
@@ -124,7 +134,7 @@ pulses missing in ten outages of 60 s: 480
 ```
 
 - **480 and not 600**: a receiver keeps eight outages, and drops the ninth without a word.
-  For more, leave out the pulses yourself. The ninth `add_jump` says that it was not kept.
+  For more, leave out the pulses yourself. The ninth `add_jump` returns false.
 - **The same twice** is the point of a seed. It also means that two oscillators with the
   same seed err in the same way, and a comparison between them looks far too good. Give
   each its own.
@@ -165,7 +175,7 @@ std::printf("three hours alone: half are within %.1f us, 90 of 100 within %.1f u
             off[49] * 1e6, off[89] * 1e6, off[99] * 1e6);
 ```
 
-It was luck: half of them are more than 4 us off, and the worst nearly 16. The hundred
+Partly luck: half of them are more than 4 us off, and the worst nearly 16. The hundred
 take a few seconds without optimization. For a test that has to pass each time, keep the
 seeds fixed and set the limit from such a list, not from one run.
 
