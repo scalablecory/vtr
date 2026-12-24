@@ -1587,6 +1587,10 @@ Done:
   the last line's linux-gcc builds them", which it does not: their tests are
   windows-clang's. It says that, or runs them where the toolchain is. From reading, not
   run. (The Windows PC's C62, 2026-12-24.)
+- [ ] **E63.** `ci.sh deps` configures each preset whose toolchain is there, into a scratch
+  directory, when a CMake file changed (linux-aarch64 takes 9 s). An example for an x86-64
+  board (49b8c35ee, 2026-12-24) stopped linux-aarch64 from configuring at all, and no
+  gate, outer tier or merge check saw it until a round asked for that preset by name. (The PC lead, 2026-12-24.)
 
 ## F. plan.py, indexes.py, decisions.py and adhoc.py
 

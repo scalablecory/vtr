@@ -75,7 +75,8 @@ Claude's reading, the protocol both leads follow:
   after a few milliseconds) and `hal/e1000` (a card taken out makes `shutdown` panic),
   `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
   sdhost: a function that ends all requests at once and resumes a waiting program before
-  its own state is clear lets that program start the device again and then wipes it.
+  its own state is clear lets that program start the device again and then wipes it. And
+  `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
 - **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
   enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
   `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
@@ -85,7 +86,10 @@ Claude's reading, the protocol both leads follow:
   `virtio` follow when the work on them has landed.
 - **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
   `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
-  another operation first). And a draft in `bug-reports/gcc/` on `alignas` in coroutines.
+  another operation first); then what a volume of `fat` or `exfat` says after a failed flush
+  (decision 0241): today a second `sync` can report success for a file that is lost. Also a
+  testing header in `libraries/core/allocators`, `write_protected()` in `hal/sdhci`, and a
+  draft in `bug-reports/gcc/` on `alignas` in coroutines.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
