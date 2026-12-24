@@ -154,7 +154,9 @@ class Fuzz(Fixture):
         os.makedirs(self.bdir)
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(patch.object(run, 'stage_build', lambda *a: None))
+        self.built = []  # the targets each build was given
+        stack.enter_context(patch.object(run, 'stage_build', lambda *a, named=None:
+                                         self.built.append(named and named())))
         stack.enter_context(patch.dict(os.environ, {'VTR_FUZZ_SECONDS': '1'}))
 
     def target(self, rel, corpus=None, binary=True):
@@ -173,6 +175,30 @@ class Fuzz(Fixture):
         r = self.stage()
         self.assertEqual((r.state, r.note), ('ok', '1 passed'))
         self.assertEqual([c[0] for c in self.ran], [os.path.join(self.bdir, 'vtr/p/p_fuzz')])
+        self.assertIn('-max_total_time=1', self.ran[0])
+
+    def test_only_the_fuzz_targets_are_built(self):
+        # Every declared target, by the sidecar configure writes: built or not yet.
+        self.target('vtr/p/p_fuzz', '')
+        self.target('vtr/q/q_fuzz', '', binary=False)
+        self.write('build/linux-fuzz/vtr/p/p_test', '')
+        self.write('build/linux-fuzz/vtr/p/notes.corpus', '')
+        run.stage_fuzz(run.Deadline(600), True)
+        self.stage()
+        self.assertEqual(self.built, [['p_fuzz', 'q_fuzz']] * 2)
+
+    def test_many_targets_share_the_stage_s_time(self):
+        with patch.object(run, 'JOBS', 8):
+            self.assertEqual([run.fuzz_seconds(n, 20) for n in (0, 1, 72, 73, 144, 1000)],
+                             [20, 20, 20, 19, 10, 5])
+        with patch.object(run, 'JOBS', 2):
+            self.assertEqual(run.fuzz_seconds(36, 20), 10)
+        self.assertEqual(run.fuzz_seconds(1000, 1), 1)  # a smaller setting stands
+        os.environ['VTR_FUZZ_SECONDS'] = '20'  # the setUp's patch.dict restores it
+        with patch.object(run, 'JOBS', 8), patch.object(run, 'FUZZ_WALL', 0):
+            self.target('vtr/p/p_fuzz', '')
+            self.stage()
+        self.assertIn('-max_total_time=5', self.ran[0])
 
     def test_a_tree_with_no_fuzz_binary_fails(self):
         r = self.stage()
