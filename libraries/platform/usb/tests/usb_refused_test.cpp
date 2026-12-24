@@ -3,14 +3,13 @@
 // with the default pool emptied one turn of the loop later, so that every frame taken on the
 // way is refused once; afterwards the driver has to work as before. Also how many frames a
 // transfer takes.
-#include "refused_frames.hpp"
-
 #include <array>
 #include <cstring>
 #include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -19,11 +18,13 @@
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/cdc_ecm.hpp>
+#include <vtr/usb/hid_keyboard.hpp>
 #include <vtr/usb/hub_path.hpp>
 #include <vtr/usb/hub_watch.hpp>
 #include <vtr/usb/mass_storage.hpp>
 #include <vtr/usb/recovery.hpp>
 #include <vtr/usb/testing/sim_host.hpp>
+#include <vtr/usb/testing/sim_keyboard.hpp>
 #include <vtr/usb/testing/storage_rig.hpp>
 
 using namespace vtr;
@@ -549,6 +550,76 @@ TEST_CASE("usb refused: a supervisor refused a frame brings the function back al
     x.there(true);
   });
 }
+
+// --- loops that read an interrupt endpoint ------------------------------------------------------
+
+// Halts an endpoint while the pool is empty for a second, then gives the loop one more.
+task<void> halts_while_empty(bed& x, bool& halted, io::cancel_source& stop) {
+  co_await io::pause_until(x.ex, x.ex.now() + time::seconds(1), {});
+  x.empty.emplace();
+  halted = true;
+  co_await io::pause_until(x.ex, x.ex.now() + time::seconds(1), {});
+  // Where the clear's frame is part of the loop's, the clear was not refused.
+  CHECK_EQ(halted, !vtr::testing::elides_awaited_frames);
+  x.empty.reset();
+  co_await io::pause_until(x.ex, x.ex.now() + time::seconds(1), {});
+  CHECK(!halted);
+  stop.request_cancel();
+}
+template <class Driver>
+task<void> run_while(Driver& d, io::cancel_token stop, task<void> script) {
+  co_await when_all(d.run(stop), std::move(script));
+}
+
+TEST_CASE("usb refused: a halted notification endpoint is cleared once there is a frame") {
+  at_root x;
+  x.there(true);
+  io::result<void> up{};
+  REQUIRE(x.run(at_root::first(x, up)));
+  REQUIRE(up.has_value());
+  REQUIRE(
+      x.run(run_while(x.nic, x.stop.token(), halts_while_empty(x, x.fn.halted_notify, x.stop))));
+  CHECK_EQ(x.nic.stats().halts, 1u);
+  CHECK_EQ(x.nic.stats().no_memory == 0, vtr::testing::elides_awaited_frames);
+  CHECK(x.nic.stats().no_memory <= 11u); // a wait after each: 1 s of 100 ms
+  CHECK_EQ(x.nic.in_flight(), 0u);       // else no detach() would end again
+}
+
+task<void> start_keyboard(bed& x, pool_type& pool, device& d,
+                          hid::keyboard<sim_host, exec::executor>& kbd, io::result<void>& out) {
+  const auto s = co_await x.reset_port();
+  lease buf = pool.try_acquire();
+  out = co_await enumerate(x.hc, x.ex, *s, 1, buf, d, {});
+  if (!out || !co_await read_configuration(x.hc, x.ex, d, 0, buf, {}))
+    co_return;
+  out = co_await kbd.start(d, *hid::find_keyboard(buf.bytes()), std::move(buf), {});
+}
+
+TEST_CASE("usb refused: a halted keyboard is cleared once there is a frame, and types on") {
+  bed x;
+  usb::testing::keyboard_model fn;
+  x.plug(fn);
+  pool_type pool;
+  device d;
+  hid::keyboard<sim_host, exec::executor> kbd{x.hc, x.ex};
+  io::result<void> up{};
+  REQUIRE(x.run(start_keyboard(x, pool, d, kbd, up)));
+  REQUIRE(up.has_value());
+  REQUIRE(kbd.ready());
+  fn.type(0x04);
+  io::cancel_source stop;
+  const auto script = [](bed& b, usb::testing::keyboard_model& k,
+                         io::cancel_source& s) -> task<void> {
+    co_await halts_while_empty(b, k.halted, s);
+  };
+  REQUIRE(x.run(run_while(kbd, stop.token(), script(x, fn, stop))));
+  CHECK_EQ(kbd.stats().halts, 1u);
+  CHECK_EQ(kbd.stats().no_memory == 0, vtr::testing::elides_awaited_frames);
+  CHECK(kbd.stats().no_memory <= 101u); // a wait after each: 1 s of 10 ms
+  CHECK_EQ(kbd.stats().reports, 2u);
+}
+
+// --- a teardown ---------------------------------------------------------------------------------
 
 // A function that is found gone, and whose first detach() is refused a frame.
 struct scripted_nic {

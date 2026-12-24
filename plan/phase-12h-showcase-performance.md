@@ -1031,14 +1031,24 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       hot-plug demo +5,540, USB storage +6,892 (over xHCI +5,204), `rpi_3b_sd` +4,712,
       `web_app_rpi_3b` +7,252, `web_app_rpi_3b_lan` +6,168. `.text`, which grows in steps
       of 2 KB: +2,048 to +8,192. An image without USB or SD: +0.
-    - [ ] `ecm_device::run` and `hid::keyboard::run` still end when the frame of a halt's
-      clear is refused, and the first leaves `notify_ops_` one too high, so `detach()` would
-      time out from then on. Found by reading, no test yet. With Clang that frame is a part
-      of `run`'s; with GCC it is taken then.
-    - [ ] The supervisor's new counter `no_memory` is not in the statistics that
-      `examples/web-app/rpi_usb.hpp` writes.
-    - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`
-      13,856, `read_notification` 13,688 (linux-clang).
+    - [x] A refused frame ends no loop of a driver that must go on. In `libraries/platform`,
+      `libraries/storage` and `hal/` there are five such loops, and each of their awaits
+      that takes a frame is in a `try` (the others, `submit` and `io::pause_until`, are
+      awaiters without one): the `run` of `cdc::supervisor`, `hub_watcher`, `ecm_device`,
+      `hid::keyboard` and `lan95xx::device`. The last three ended, and the two network
+      devices then counted a request as in flight for good, so that `detach()` timed out
+      (`usb_refused_test`, `lan95xx_refused_test`). All other loops with an await belong to
+      one operation, whose caller gets the exception; `fat`'s and `exfat`'s too.
+    - [x] `lan95xx::device` holds the frames of a register access, a PHY interrupt and a
+      halt's clear only while they run (linux-clang): `start` 33,376 bytes to 3,808, `run`
+      13,856 to 400; `lan95xx_frames` holds them. With Clang a `start` takes 75 frames, not
+      2. Fixed with it: a refused frame could take the scratch lease along, or leave a
+      device `ready()` whose `start` had failed.
+      - [ ] The LAN image grew by 2,384 bytes of symbols (`.text` +2,048);
+        `web_app_rpi_3b` by 40.
+    - [ ] The new counters `no_memory` of the supervisor, `ecm_device` and
+      `lan95xx::device` are not in the statistics that `examples/web-app/rpi_usb.hpp`
+      writes.
   - [ ] The same cause is larger in storage, where every call awaited at once lies in the
     caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair` 66,112,
     `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
