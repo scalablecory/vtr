@@ -3,7 +3,9 @@
 // dnsmasq is while it pings the address it will offer) and whose host drops a datagram from
 // a source it has no route to (as Linux's reverse-path filter does): every message with
 // ciaddr 0 leaves from 0.0.0.0 (RFC 2131 4.1), not from the link-local address bound in the
-// meantime, so the lease comes; a renewal leaves from the leased address.
+// meantime, so the lease comes; a renewal leaves from the leased address. On a host that is
+// not a broadcast_host the same holds: INIT-REBOOT's REQUEST after the link returns leaves
+// from 0.0.0.0, though the interface holds the lease it confirms.
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <vtr/dhcp/dhcp.hpp>
@@ -117,12 +119,14 @@ task<void> claim_after_discover(exec::executor& ex, const slow_server& server,
     agent.bind(link_local);
 }
 
-struct link_local_world {
-  using client_type = dhcp::client<net::legacy::udp_socket, exec::executor, link_local_dhcp_host>;
-  link_local_world() = default;
-  link_local_world(const link_local_world&) = delete;
-  link_local_world& operator=(const link_local_world&) = delete;
-  ~link_local_world() {
+// The slow server and a client on `Host`: the link-local one, or the stack's plain adapter.
+template <class Host>
+struct dhcp_world {
+  using client_type = dhcp::client<net::legacy::udp_socket, exec::executor, Host>;
+  dhcp_world() = default;
+  dhcp_world(const dhcp_world&) = delete;
+  dhcp_world& operator=(const dhcp_world&) = delete;
+  ~dhcp_world() {
     stop.request_cancel();
     (void)network.run_until([] { return false; }, seconds(10));
     server.stop.request_cancel();
@@ -135,7 +139,7 @@ struct link_local_world {
   slow_server server;
   fixed_buffer_pool<2048, 8> pool;
   net::legacy::udp_socket socket = *net::legacy::udp_bind(client_host.net, dhcp::client_port);
-  link_local_dhcp_host host{client_host.net};
+  Host host{client_host.net};
   net::link_local_host_adapter agent{client_host.net};
   io::cancel_source stop;
   client_type client{socket, network.ex,
@@ -146,9 +150,8 @@ struct link_local_world {
 
 TEST_CASE("dhcp: on a host holding a link-local address, the messages with ciaddr 0 leave from "
           "0.0.0.0 and the lease comes; a renewal leaves from the lease (RFC 2131 4.1)") {
-  CHECK(dhcp::unspecified_source<link_local_dhcp_host, net::legacy::udp_socket>);
-  CHECK(!dhcp::unspecified_source<net::dhcp_host_adapter, net::legacy::udp_socket>);
-  link_local_world world;
+  CHECK(dhcp::unspecified_source<net::legacy::udp_socket>);
+  dhcp_world<link_local_dhcp_host> world;
   world.network.ex.spawn(serve(world.server_host.net, world.network.ex, world.server));
   world.network.ex.spawn(
       claim_after_discover(world.network.ex, world.server, world.agent, world.stop.token()));
@@ -174,5 +177,29 @@ TEST_CASE("dhcp: on a host holding a link-local address, the messages with ciadd
   REQUIRE(world.network.run_until([&] { return world.client.current() == dhcp::state::bound; },
                                   seconds(5)));
   CHECK_EQ(world.client.stats().renewals, 1u);
+  CHECK_EQ(world.client.stats().acks, 2u);
+}
+
+TEST_CASE("dhcp: on a host that is not a broadcast host, INIT-REBOOT's REQUEST after the "
+          "link returns leaves from 0.0.0.0, not from the lease it confirms (RFC 2131 4.1)") {
+  CHECK(!dhcp::broadcast_host<net::dhcp_host_adapter>);
+  dhcp_world<net::dhcp_host_adapter> world;
+  world.network.ex.spawn(serve(world.server_host.net, world.network.ex, world.server));
+  world.network.ex.spawn(world.client.run(world.stop.token()));
+  REQUIRE(world.network.run_until([&] { return world.client.current() == dhcp::state::bound; },
+                                  seconds(30)));
+  const std::vector<io::ipv4_address> selecting{io::ipv4_address{}};
+  REQUIRE(world.server.sources(dhcp::message_type::request) == selecting);
+  world.client.link_changed(false);
+  world.client.link_changed(true);
+  REQUIRE(world.network.run_until(
+      [&] { return world.server.sources(dhcp::message_type::request).size() == 2; }, seconds(5)));
+  // Sent while the interface held the lease.
+  CHECK(world.client_host.net.interface().address == addr(leased_host));
+  CHECK(world.server.sources(dhcp::message_type::request)[1].is_any());
+  CHECK_EQ(world.server.dropped, 0u);
+  REQUIRE(world.network.run_until([&] { return world.client.current() == dhcp::state::bound; },
+                                  seconds(5)));
+  CHECK_EQ(world.client.stats().reboots, 1u);
   CHECK_EQ(world.client.stats().acks, 2u);
 }

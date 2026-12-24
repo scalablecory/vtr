@@ -436,7 +436,7 @@ Clang 20 in its optimized one:
 <!-- output: examples/dhcp_cost.clang.out -->
 ```text
 the client: 544 bytes
-frames:     at most 1616 bytes at once
+frames:     at most 1696 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```

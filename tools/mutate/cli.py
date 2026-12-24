@@ -492,6 +492,7 @@ def run_main(doc, argv, root, held):
             print('mutate: refused: %s: over %d min needs --yes%s' % (
                 cost.text(), YES_OVER // 60, '' if cost.basis['measured'] == cost.entries else
                 '; what is not measured can be several times too high'))
+            print('mutate: run it with: ' + with_yes(argv))
             return 2
         sys.stdout.flush()
     # A run of some entries checks the whole spec first, without building: an entry it left
@@ -604,6 +605,12 @@ def out_of_time(argv, seconds, judged, entries, proved):
     if proved < judged:
         lines += '; %d verdict(s) are no proof and run again' % (judged - proved)
     return lines + '\nmutate: continue with: ' + shlex.join(['tools/mutate.py'] + go_on)
+
+
+def with_yes(argv):
+    """The command line `argv` (sys.argv's by default) with --yes, to paste."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    return shlex.join(['tools/mutate.py'] + argv + ['--yes'])
 
 
 class OutOfTime(Exception):
