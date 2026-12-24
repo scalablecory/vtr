@@ -1870,17 +1870,13 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.
       - Holds 5: a gap is reported in both directions.
-- [ ] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button. Target example:
-      examples/gpio_target.cpp (new): `examples/gpio_lamp.hpp` as three lines, with
-      `co_await button.pressed()`, and a wait with a limit in one.
-      - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
-        breaks 4: wanted `gpio::button button(pin, time);`.
-      - `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1:
-        wanted `co_await line.wait_level(false, 100ms)`.
-      - `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
-        breaks 1: the shared item above.
-      - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
-        without it.
+- [x] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button is
+      `gpio::button button(pin, time);` and `co_await button.pressed()` (decision 0243;
+      `vtr/gpio/button.hpp`), and a wait with a limit is one line with `io::within`. The
+      guide's programs are written with them and with `exec::run`.
+      - [ ] A long press, a double press and a repeat while a button is held: wanted
+            `co_await button.released(stop)`, from which a program makes all three.
+      - [ ] `pressed()` is a coroutine, with a frame from the heap for each press.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.

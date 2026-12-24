@@ -69,69 +69,55 @@ never counts edges. `poll()` is what wakes it. Link `vtr::gpio`.
 
 ## Switch a lamp with a push button
 
-One press closes the contacts many times within a few milliseconds. This waits until
-nothing has moved for 20 ms, then looks once:
+One press closes the contacts many times within a few milliseconds. A `gpio::button` waits
+until the pin has been at rest for 20 ms, and counts it once, however long it lasts:
 
 <!-- example: examples/gpio_lamp.hpp#lamp -->
 ```cpp
-// The button connects its pin to ground, so pressed is low. Its contacts bounce: one press
-// is a burst of edges. Returns the error that ended it, which is `canceled` when `stop` was
-// requested.
-vtr::task<vtr::gpio::error> lamp_switch(vtr::exec::executor& time,
-                                        vtr::gpio::edge_input auto& button,
+// The button connects its pin to ground. Returns why it ended: `canceled` when `stop` was
+// requested, `unsupported` for a pin that cannot be waited for.
+vtr::task<vtr::gpio::error> lamp_switch(vtr::io::timer_service auto& time,
+                                        vtr::gpio::edge_input auto& pin,
                                         vtr::gpio::digital_output auto& lamp,
-                                        vtr::io::cancel_token stop) {
-  if (const auto armed = button.arm(vtr::gpio::edge::both); !armed)
-    co_return armed.error();
-  bool on = false, was_pressed = false;
-  for (;;) {
-    if (const auto moved = co_await button.wait_edge(stop); !moved)
-      co_return moved.error();
-    for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge
-      vtr::io::cancel_source over;
-      const vtr::exec::executor::deadline end(time, over, time.now() + vtr::time::milliseconds(20));
-      const auto again = co_await button.wait_edge(over.token());
-      quiet = !again;
-    }
-    const bool pressed = !button.read();
-    if (pressed && !was_pressed) {
-      on = !on;
-      lamp.write(on);
-    }
-    was_pressed = pressed;
+                                        vtr::io::cancel_token stop = {}) {
+  vtr::gpio::button button(pin, time);
+  for (bool on = true;; on = !on) {
+    if (const auto press = co_await button.pressed(stop); !press)
+      co_return press.error();
+    lamp.write(on);
   }
 }
 ```
 
-The task takes any pin that has edges, and anything with a `write(bool)`. It needs a clock
-for its 20 ms, and gets one from an [executor](../../io/executor/README.md).
-`exec::run(executor, task, world, pins)` runs it until it ends. For two buttons, one task
-spawns both in an `exec::task_scope` and awaits its `join()`, as [the usb
-guide](../usb/USAGE.md) does.
+**A press that came and went while nobody waited is lost**, unlike an edge. A lamp whose
+task was busy for a second should not switch three times afterwards. If every press
+matters, let a task do nothing but wait for them.
 
-A wait allocates nothing. Each call of a task takes its frame from the heap, here once for
-the life of the program.
+The button arms its pin itself. One that is high when pressed is
+`gpio::button button(pin, time, gpio::pressed_is::high)`. The task takes any pin that has
+edges, and anything with a `write(bool)`. The 20 ms need a clock, which an
+[executor](../../io/executor/README.md) has: `exec::run(time, task, world, pins)` runs the
+task and gives back what it returned. For two buttons, one task spawns both in an
+`exec::task_scope` and awaits its `join()`, as [the usb guide](../usb/USAGE.md) does.
 
-`stop` ends the wait from outside. `wait_edge` then returns `canceled`.
+Each call of a task takes a frame from the heap until it ends, and so does each
+`pressed()`. `wait_edge` and `wait_level` take nothing.
+
+`stop` ends the wait from outside. `pressed` then returns `canceled`.
 
 ## Wait for a chip, but not for ever
 
 Many chips have a wire that they hold low while they have something for you. That is a
 level, not an edge: it may have been low before you came. `wait_level` returns at once if
-it is:
+it is. `io::within` gives it a limit, as it does to any call that takes a `stop`:
 
 <!-- example: examples/gpio_ready.cpp#ready -->
 ```cpp
-// True once the chip holds the line low, false when it does not within `limit`, or why this
-// pin cannot be waited for.
-vtr::task<gpio::result<bool>> ready(vtr::exec::executor& time, gpio::level_input auto& line,
-                                    vtr::time::duration limit) {
-  vtr::io::cancel_source stop;
-  const vtr::exec::executor::deadline end(time, stop, time.now() + limit);
-  const auto low = co_await line.wait_level(false, stop.token());
-  if (!low && low.error() != gpio::error::canceled)
-    co_return std::unexpected(low.error());
-  co_return low || !line.read(); // it may have come together with the limit
+// Waits until the chip holds the line low, for 100 ms at most: `timed_out` when it did not.
+vtr::task<gpio::result<void>> ready(vtr::io::timer_service auto& time,
+                                    gpio::level_input auto& line) {
+  co_return co_await vtr::io::within(time, vtr::time::milliseconds(100),
+                                     [&](auto stop) { return line.wait_level(false, stop); });
 }
 ```
 
@@ -139,14 +125,15 @@ vtr::task<gpio::result<bool>> ready(vtr::exec::executor& time, gpio::level_input
 ```text
   0 ms: a value
  30 ms: a value
-130 ms: nothing
-pin 2 is taken
-there is no pin 8
+130 ms: the time that the program gave it was over
+pin 2: another part of the program has this pin
+pin 8: there is no such pin, or the request is not a valid one
 ```
 
 The first value was there before the task asked, the second came after 30 ms, and the
 third never. The last two lines are in "When it goes wrong". When the limit and the value
-come together, the wait may say `canceled`, so the task looks at the line once more.
+come together, the answer may still be `timed_out`: read the pin once more if that
+matters.
 
 With an edge instead, the first value would be missed. The chip lowered its line before
 the pin was armed, and does not lower it again until somebody reads it.
@@ -165,15 +152,6 @@ GPIO 17 is header pin 11:
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
 
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {
-  out_end = co_await std::move(work);
-}
-
 // Runs until `stop` is requested, or returns why it cannot.
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop) {
   pi::gpio_bank<registers, true> pins(registers(0x3f20'0000)); // true: with edges
@@ -191,11 +169,8 @@ vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop) {
     if (lamp->read() != level)
       return vtr::gpio::error::fault;
   }
-  vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  no_sleep idle;
-  auto end = vtr::gpio::error::fault;
-  vtr::exec::run(executor, keep(lamp_switch(executor, *button, *lamp, stop), end), idle, pins);
-  return end;
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  return vtr::exec::run(time, lamp_switch(time, *button, *lamp, stop), pins);
 }
 ```
 
@@ -205,11 +180,11 @@ in its type: the compiler refuses a pin that the chip does not have, and a write
 store.
 
 Your start-up maps the memory from 0x3f00'0000 on as device memory and calls this, as [a
-demo](../../../platforms/aarch64-kernel/demo/guides_pi_demo.cpp) does. Link
-`vtr::bcm2835` and `vtr::executor` too. **Make one bank for the whole program** and pass
-it on: a second one knows nothing of the first one's pins, and hands them out again.
-`exec::run` takes more than one controller, `run(executor, task, idle, pins, timer)`, so a
-button and a fan can share a loop.
+demo](../../../platforms/aarch64-kernel/demo/guides_pi_demo.cpp) does. Link `vtr::bcm2835`
+and `vtr::executor` too. **Make one bank for the whole program** and pass it on: a second
+one knows nothing of the first one's pins, and hands them out again. `exec::run` takes
+more than one controller, `run(time, task, pins, timer)`, so a button and a fan can share
+a loop.
 
 QEMU has a model of this board, but nothing can press a button there. Its test runs this
 function as far as the wait: it takes both pins, sees that the lamp's pin follows, arms
@@ -232,11 +207,10 @@ Nothing here throws. A pin is refused when you take it:
 
 <!-- example: examples/gpio_ready.cpp#claims -->
 ```cpp
-const auto again = pins.take_input(2);
-std::puts(!again && again.error() == gpio::error::in_use ? "pin 2 is taken" : "?");
-const auto outside = pins.take_output(8, false);
-std::puts(!outside && outside.error() == gpio::error::invalid_argument ? "there is no pin 8"
-                                                                       : "?");
+if (const auto again = pins.take_input(2); !again)
+  std::printf("pin 2: %s\n", describe(again.error()));
+if (const auto outside = pins.take_output(8, false); !outside)
+  std::printf("pin 8: %s\n", describe(outside.error()));
 ```
 
 `arm` returns `unsupported` for a pin that has no edges, or not together with a level.
@@ -244,6 +218,7 @@ And a wait returns a `gpio::error`. `describe` has a text for each to show, and 
 
 - `canceled`: its `stop` was requested.
 - `disarmed`: somebody called `disarm()` meanwhile. The first program ends that way.
+- `timed_out`: the limit of an `io::within` passed.
 - `not_armed`: `arm` was not called, or refused.
 - `busy`: another task waits on this pin already.
 - `unsupported`: the pin cannot wait for a level, or has edges armed.
@@ -254,28 +229,24 @@ likes, so give it a pull: `take_input(4, gpio::pull::up)`.
 ## Testing your program
 
 The bench is a bank whose wires the test moves, and time that passes only when the test
-says so. Include `vtr/exec/executor.hpp`, `vtr/exec/event_loop.hpp` and
-`vtr/sim/world.hpp`, and link `vtr::simulation`:
+says so. Include `vtr/exec/run.hpp`, `vtr/gpio/sim.hpp` and `vtr/sim/world.hpp`, and link
+`vtr::executor` and `vtr::simulation`:
 
 <!-- example: examples/gpio_lamp.cpp#bench -->
 ```cpp
 vtr::sim::world world;
 vtr::sim::virtual_clock clock(world);
-vtr::exec::executor executor{vtr::time::clock_ref(clock)};
+vtr::exec::executor time{vtr::time::clock_ref(clock)};
 gpio::sim::bank<32> pins;
 auto button = pins.take_input(4, gpio::pull::up);
 if (!button)
   return 1;
 
-// A finger: contact at 100 ms, off again at 400, and each time four bounces.
+// A finger: the contacts close and open for 8 ms each time, and the button is down between.
 const auto press = [&](int at, int until) {
-  for (int bounce = 0; bounce <= 4; ++bounce) {
-    world.after(milliseconds(at + 2 * bounce), [&] { pins.drive(4, false); });
-    world.after(milliseconds(until + 2 * bounce), [&] { pins.drive(4, true); });
-    if (bounce < 4) {
-      world.after(milliseconds(at + 2 * bounce + 1), [&] { pins.drive(4, true); });
-      world.after(milliseconds(until + 2 * bounce + 1), [&] { pins.drive(4, false); });
-    }
+  for (int i = 0; i <= 8; ++i) {
+    world.after(milliseconds(at + i), [&pins, up = i % 2 != 0] { pins.drive(4, up); });
+    world.after(milliseconds(until + i), [&pins, up = i % 2 == 0] { pins.drive(4, up); });
   }
 };
 press(100, 400);
@@ -287,9 +258,10 @@ world.after(milliseconds(900), [&] { pins.stick(4, false); }); // a short to gro
 ```cpp
 vtr::io::cancel_source stop;
 world.after(milliseconds(2000), [&] { stop.request_cancel(); });
-shown_lamp lamp{executor};
-vtr::exec::run(executor, show_end(lamp_switch(executor, *button, lamp, stop.token())), world,
-               pins);
+shown_lamp lamp{time};
+const gpio::error why =
+    vtr::exec::run(time, lamp_switch(time, *button, lamp, stop.token()), world, pins);
+std::puts(describe(why));
 ```
 
 <!-- output: examples/gpio_lamp.out -->
@@ -300,7 +272,7 @@ vtr::exec::run(executor, show_end(lamp_switch(executor, *button, lamp, stop.toke
 canceled
 ```
 
-Two seconds pass in no time. The two presses had ten edges each, and the short to ground
+Two seconds pass in no time. The two presses had 18 edges each, and the short to ground
 is one press more, which is all that a program can know about it. A pin can also lose its
 interrupts (`lose_interrupts`) or have none (`no_edges`).
 
@@ -308,20 +280,12 @@ interrupts (`lose_interrupts`) or have none (`no_edges`).
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The tasks read well, and they run on the pins of two chips and in a test without a
-change. A program still brings its own debouncing, and its own way to run a task.
+A button is a line, and so is a wait with a limit. The tasks run on the pins of two chips
+and in a test without a change.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
-  breaks 4: every button needs this, and each program writes it again. Wanted:
-  `gpio::button button(pin, time);` and `co_await button.pressed()`.
-- `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1: a
-  wait with a limit takes a source, a deadline and a look at the error. Wanted:
-  `co_await line.wait_level(false, 100ms)`.
-- `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
-  breaks 1: a result can leave a task only through a task that stores it. Wanted:
-  `const auto end = exec::run(executor, lamp_switch(...), idle, pins);`.
-- `struct no_sleep { // the loop asks again and again` breaks 1: a board with nothing to
-  sleep on needs a type for it. Wanted: `exec::run` without it.
+- `co_await button.pressed(stop)` breaks 4: a long press, a double press and a repeat
+  while it is held are left to the program. Wanted: `co_await button.released(stop)`, from
+  which all three can be made.
 - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.

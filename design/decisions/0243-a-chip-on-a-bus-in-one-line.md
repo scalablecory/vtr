@@ -29,9 +29,9 @@ guides of 12l show four defects besides:
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
 owner has not asked for them. The target programs were written out in full before the
 library, and are now the components' examples as each is built: `i2c_rooms.cpp`,
-`i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `skyworks_power.cpp` and
-`sciosense_faults.cpp`. Not built yet: `gpio_target.hpp` with `gpio_target.cpp`,
-`rp2350_target.cpp` (the same tasks on a Pico 2), `spi_target.cpp`, `pwm_target.cpp` and
+`i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `spi_knob.cpp`, `spi_who.hpp`,
+`gpio_lamp.hpp`, `gpio_ready.cpp`, `skyworks_power.cpp` and `sciosense_faults.cpp`. Not
+built yet: `rp2350_target.cpp` (the same tasks on a Pico 2), `pwm_target.cpp` and
 `adc_target.cpp`.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A

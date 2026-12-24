@@ -7,6 +7,8 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/run.hpp>
+#include <vtr/gpio/button.hpp>
+#include <vtr/gpio/sim.hpp>
 #include <vtr/i2c/chip.hpp>
 #include <vtr/i2c/sim.hpp>
 #include <vtr/io/within.hpp>
@@ -42,6 +44,13 @@ vtr::task<bool> there(spi::chip auto& flash) {
   co_return allowed.has_value();
 }
 
+// A press, waited for.
+vtr::task<bool> pressed(vtr::exec::executor& time, vtr::gpio::edge_input auto& pin) {
+  vtr::gpio::button button(pin, time);
+  const auto press = co_await button.pressed();
+  co_return press.has_value();
+}
+
 } // namespace
 
 extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
@@ -56,4 +65,10 @@ extern "C" bool vtr_freestanding_spi() {
   static spi::sim::controller<1> bus;
   auto flash = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 1'000'000});
   return flash && vtr::exec::run(there(*flash), bus);
+}
+
+extern "C" bool vtr_freestanding_gpio(vtr::exec::executor& time) {
+  static vtr::gpio::sim::bank<8> pins;
+  auto pin = pins.take_input<4>(vtr::gpio::pull::up);
+  return pin && vtr::exec::run(time, pressed(time, *pin), pins);
 }

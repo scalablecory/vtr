@@ -4,9 +4,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # GPIO concepts (decision 0088): pins with static or run-time indexes, digital input,
 # output and toggle, edge interrupts as an awaitable, pin mux and pads, claims, the
-# set/clear/level register layout, a simulated bank and the contract suite.
+# set/clear/level register layout, a push button (decision 0243), a simulated bank and the
+# contract suite.
 vtr_library(NAME gpio KIND portable HEADER_ONLY DEPS core buffer coro time async-io regs)
 vtr_test(NAME gpio_test SOURCES tests/gpio_test.cpp DEPS gpio)
+vtr_test(NAME gpio_button_test SOURCES tests/gpio_button_test.cpp
+  DEPS gpio executor simulation)
 vtr_benchmark(NAME gpio_bench SOURCES benchmarks/gpio_bench.cpp DEPS gpio)
 vtr_example(NAME gpio_first SOURCES examples/gpio_first.cpp DEPS gpio
   OUTPUT examples/gpio_first.out FOOTPRINT gpio)
