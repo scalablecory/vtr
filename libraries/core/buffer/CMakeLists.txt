@@ -11,7 +11,7 @@ vtr_example(NAME buffer_camera SOURCES examples/buffer_camera.cpp DEPS buffer
   OUTPUT examples/buffer_camera.out FOOTPRINT buffer)
 vtr_example(NAME buffer_chat SOURCES examples/buffer_chat.cpp DEPS buffer
   OUTPUT examples/buffer_chat.out)
-vtr_example(NAME buffer_lines SOURCES examples/buffer_lines.cpp examples/line_reader.hpp
-  DEPS buffer OUTPUT examples/buffer_lines.out)
-vtr_example(NAME buffer_lines_test SOURCES examples/buffer_lines_test.cpp DEPS buffer
-  OUTPUT examples/buffer_lines_test.out)
+vtr_example(NAME buffer_photo SOURCES examples/buffer_photo.cpp examples/photo.hpp
+  DEPS buffer OUTPUT examples/buffer_photo.out)
+vtr_example(NAME buffer_photo_test SOURCES examples/buffer_photo_test.cpp examples/photo.hpp
+  DEPS buffer OUTPUT examples/buffer_photo_test.out)

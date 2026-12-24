@@ -69,13 +69,6 @@ discipline_config loop_config(const hat_params& p) {
   c.max_steer = 1e-6;
   // Biases that do not average: the converter's INL and gain error (50 ps).
   c.monitor.bias_allowance = 50e-12;
-  // The step detector's CUSUM (allowance k = 0.5 sigma) false-alarms on white innovations
-  // once in about (e^(2k b) - 2k b - 1) / (2k^2) / 2 samples per side pair, b = h + 1.166
-  // (Siegmund): the default h = 8 is about 9600 s at 1 Hz, nine false steps a day, each a
-  // quarantine and a holdover. h = 15 makes it about 1e7 s (116 days); a step is still
-  // caught within a few samples once it is several sigma, and a real one that large is an
-  // outlier run first.
-  c.monitor.cusum_h = 15.0;
   // The OCXO and the reference move with temperature (2e-11/K and 4.4e-12/K at 2.2 V): a
   // bound of about twice their sum (decision 0055).
   c.tempco_bound = 5e-11;

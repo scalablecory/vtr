@@ -32,11 +32,13 @@ struct race_group {
   std::size_t live = 0;       // children started and not ended; changed by start and the ends
   io::cancel_source wake;     // canceled by each child's end; the connect resets it
   std::exception_ptr failure; // the first exception a child let escape, until rethrown
+  bool refused = false;       // a child's frame was refused; set by race_start
 };
 
 // A child coroutine: started by race_start, it frees its own frame when its body ends,
 // then wakes the group. Its frame comes from where frame.hpp says (the connector's
-// `Frames`, as a member coroutine of a frame_allocator_owner).
+// `Frames`, as a member coroutine of a frame_allocator_owner). A refused frame is a child
+// with no handle, not a throw: the connect cannot leave while the others run.
 struct race_child {
   // The link, in a base of its own: with two empty bases before it, the Microsoft ABI would
   // not put it first.
@@ -51,6 +53,12 @@ struct race_child {
     race_child get_return_object() noexcept {
       return {std::coroutine_handle<promise_type>::from_promise(*this)};
     }
+    template <frame_allocator_owner Self, class... Args>
+    VTR_ALLOC_FORCE_INLINE static void* operator new(std::size_t size, Self& self,
+                                                     Args&...) noexcept {
+      return frame_try_allocate(size, self.coroutine_frame_allocator());
+    }
+    static race_child get_return_object_on_allocation_failure() noexcept { return {}; }
     std::suspend_always initial_suspend() noexcept { return {}; }
     struct final_awaiter {
       bool await_ready() noexcept { return false; }
@@ -79,8 +87,13 @@ static_assert(offsetof(race_child::promise_type, link) == offsetof(async_frame, 
 static_assert(alignof(race_child::promise_type) <= 2 * sizeof(void*));
 static_assert(alignof(race_group) > async_end_tag);
 
-// Starts `child` in `group`: it runs until its first suspension (or its end).
+// Starts `child` in `group`: it runs until its first suspension (or its end). One whose
+// frame was refused is noted in the group.
 inline void race_start(race_group& group, race_child child) noexcept {
+  if (!child.handle) [[unlikely]] {
+    group.refused = true;
+    return;
+  }
   child.handle.promise().link = reinterpret_cast<unsigned char*>(&group) + async_end_tag;
   ++group.live;
   child.handle.resume();

@@ -19,14 +19,16 @@ message addresses, mappings and interrupt maps come from the platform (decisions
 - MSI (32/64-bit, multiple messages, per-vector masks) and MSI-X.
 - The PCI Express capability: port type, link capabilities and status.
 - Error reporting: status, PCIe Device Status and AER; enable, read, clear.
-- Secondary bus reset of a bridge with every wait bounded, as a stepper or blocking.
+- Secondary bus reset of a bridge, and the restore of all that is below it a level at a
+  time, with every wait bounded, as steppers or blocking.
 - A simulated configuration space for host tests (`vtr/pci/testing/sim_config.hpp`).
 
 API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
 
 - `enumerate(access, f)`: a hierarchy that firmware has numbered, read only.
 - `assign(access, resources, topology)`, `resources_of(host_bridge, first_bus, last_bus)`;
-  `topology_view::find`, `intx`, `program`, `restore`.
+  `topology_view::find`, `intx`, `program`, `restore`; `subtree_restore`,
+  `restore_subtree`.
 - `device`: `read_bar`, `find_capability`, `find_ext_capability`, `read_msi` and
   `enable_msi`, `read_msix` and `enable_msix`, `set_command`; `write_msix_entry`.
 - `read_link`, `read_errors`, `clear_errors`, `enable_error_reporting`,
@@ -38,7 +40,8 @@ API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
 Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers
 of a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses
 for every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
-`examples/pci_image.cpp` (through a mapped window, compiled only).
+`examples/pci_image.cpp` (through a mapped window; booted by
+`kernel_guides_virt_qemu`).
 
 Untrusted input: configuration space, fuzzed by `pci_config_fuzz`, `pci_topology_fuzz`.
 Footprint gate: `pci_footprint`.
@@ -50,7 +53,8 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 
 - `include/vtr/pci/pci.hpp`: addresses, `config_access`, `device` (registers, BARs,
   capability walks, MSI, MSI-X), `host_bridge`, `ecam_access`, the read-only `enumerate`.
-- `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`.
+- `include/vtr/pci/topology.hpp`: `resources`, `node`, `topology<N>`, `assign`,
+  `subtree_restore`.
 - `include/vtr/pci/detail/topology_impl.hpp`: their member functions.
 - `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
   secondary bus reset.
@@ -64,8 +68,9 @@ and nothing else keeps state. BAR sizing writes all-ones with decoding disabled 
 restores the BAR and command register. `secondary_reset` holds a device value and its
 saved registers; abandoning it mid-reset leaves Secondary Bus Reset as it was at the last
 poll (set while asserting), so a caller that gives up polls it to the end or clears the
-bit. Nothing allocates, blocks (except `reset_secondary_bus`, through the caller's sleep)
-or is cancellable.
+bit. `subtree_restore` refers to the access and the topology, which must outlive it.
+Nothing allocates, blocks (except `reset_secondary_bus` and `restore_subtree`, through the
+caller's sleep) or is cancellable.
 
 ## Limits and frames
 
@@ -94,12 +99,14 @@ or is cancellable.
   kind (memory or I/O). They are counted, and `node::complete()` is false for them.
   Without an IOMMU a hostile device there can do worse by DMA; support for one would be
   the reason to give each device a share.
-- **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch, a device
-  that is not ready yet loses what `restore` writes, with no sign. Program the switch,
-  wait for the devices behind it, then program those.
+- **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch a device
+  may need longer. `topology_view::restore` does not wait: it leaves out what does not
+  answer, and returns how many that are. `subtree_restore` waits for each level.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
-  bridge); a cooperative caller at run time drives `secondary_reset` from its timer.
+  bridge), and `restore_subtree` as long again for each level of links below; a
+  cooperative caller at run time drives `secondary_reset` and `subtree_restore` from its
+  timer.
 
 ## Not supported
 
@@ -121,7 +128,7 @@ or is cancellable.
 - QEMU 11.1.4 `virt` (platforms/aarch64-kernel): `kernel_pci_virt_qemu`,
   `kernel_pci_aer_virt_qemu`, `kernel_validate_virt_qemu`; under UEFI and on q35 the
   virtio, e1000 and NVMe compositions use the read-only path.
-- No mutation record yet: `tests/README.md` says what is known.
+- Mutations: `tests/mutations.json`; `tests/README.md` says what they do not cover.
 
 ## Benchmarks
 

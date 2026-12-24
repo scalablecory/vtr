@@ -29,8 +29,8 @@ std::string_view text_of(pci::reset_state state) {
   }
 }
 
-// Resets the port that a card is plugged into and programs it and the card again. A driver
-// sleeps where this moves the simulated clock.
+// Resets the port that a card is plugged into, and programs again all that is behind it. A
+// driver sleeps where this moves the simulated clock.
 bool revive(board& b, const pci::topology_view& found, std::size_t card) {
   const std::size_t port = found[card].parent;
   if (port == pci::node::none)
@@ -45,9 +45,11 @@ bool revive(board& b, const pci::topology_view& found, std::size_t card) {
 
   pci::device device(b, found[card].addr);
   std::println("  its address is {:#x}", device.read_bar(0).base.value);
-  found.restore(b, port);
-  std::println("  restored: {:#x}", device.read_bar(0).base.value);
-  return true;
+  pci::subtree_restore restoring(b, found, port, b.now);
+  while (const auto next = restoring.poll(b.now))
+    b.now = *next;
+  std::println("  restored: {:#x}, {} missing", device.read_bar(0).base.value, restoring.missing());
+  return restoring.missing() == 0;
 }
 // guide: end
 } // namespace

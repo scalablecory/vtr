@@ -67,7 +67,10 @@ again (chosen, with a blocking wrapper for boot).
 - Reset: `pci::secondary_reset` steps through assert (2 ms), the link (1 s bound), the
   settle time (100 ms, 1 s below a conventional bridge) and device readiness (1 s bound,
   with CRS Software Visibility on where the root port offers it);
-  `topology_view::restore` programs the subtree again.
+  `pci::subtree_restore` programs the subtree again a level at a time and waits for each
+  level's functions with the same bounds, since what is behind a switch cannot be reached
+  before the switch has its bus numbers; `topology_view::restore` does it without waiting
+  and returns how many functions did not answer.
 - Error reporting: `read_errors`/`clear_errors` over the status registers, PCIe Device
   Status and AER (clearing only the bits read), `enable_error_reporting` for functions
   and root ports.

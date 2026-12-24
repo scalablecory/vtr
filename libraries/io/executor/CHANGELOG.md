@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Known hazards (README): A throw between a `task_scope`'s first spawn and its join panics.
 - `executor::spawn` and `task_scope::spawn` return `bool`: false when the detached
   starter's frame was refused (decision 0124), the task destroyed unstarted. A test pins
   that both start the task to its first suspension before returning.

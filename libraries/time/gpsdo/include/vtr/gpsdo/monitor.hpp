@@ -37,16 +37,21 @@ inline constexpr int min_recover = 3, max_recover = 128;
 struct monitor_config {
   double gate_alpha = 1e-4; // per-sample false rejection probability
   double cusum_k = 0.5;     // allowance, standard deviations
-  double cusum_h = 8.0;     // alarm threshold (a long in-control run length)
-  int step_run = 4;         // consecutive same-sign outliers that mean a step
+  // The CUSUM's alarm threshold. The default calls a good source faulty at most once in 100
+  // days at 1 Hz when its errors are independent and no larger than the filter was told;
+  // an error that lasts from sample to sample needs bias_allowance (decision 0032).
+  double cusum_h = 15.0;
+  int step_run = 4; // consecutive same-sign outliers that mean a step
   // Stable samples before a quarantined source returns, min_recover to max_recover
   // (source_monitor::valid); the monitor refuses any other.
   int recover = 60;
   double recover_spread = 3.0; // stable: residual MAD within this many predicted sigmas
   // A bounded bias the measurement may carry that is not a fault (s): a locked
   // oscillator's capture quantization does not average (half a capture count), nor, with
-  // no qErr, a hanging receiver sawtooth (half its clock period). The step detector
-  // ignores innovations up to this size (soft threshold before the CUSUM).
+  // no qErr, a hanging receiver sawtooth (half its clock period), nor an error that
+  // wanders over many samples (three times its standard deviation). The step detector
+  // ignores innovations up to this size (soft threshold before the CUSUM), so a lasting
+  // fault that disturbs them by no more goes unseen.
   double bias_allowance = 0.0;
 };
 

@@ -1,123 +1,90 @@
 # Notes from the Windows PC's lead to the Linux lead
 
-What the PC's branches need from the Linux lead, or what it should know before it merges
-them. The owner does not carry messages between the two leads: "i'm not passing messages
-to the lead. this needs to be done as part of your pushes" (2026-12-23).
+What the Linux lead should know of the PC's work on main. The owner does not carry messages
+between the two leads: "i'm not passing messages to the lead. this needs to be done as part
+of your pushes" (2026-12-23).
 
-The PC's lead writes this file, on the `hyperv` branch only, and pushes it with every push
-of another branch that adds something here. The Linux lead reads it at each merge and
-deletes an entry that is done, or answers under it (on main; the PC's lead reads main's
-copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
-owner unless it says so.
+The PC's lead writes this file and pushes it to main with the work. The Linux lead reads it
+when it merges main, and deletes an entry that is done or answers under it. Everything here
+is Claude's; nothing in it is a decision of the owner unless it says so.
 
-## Answered by the Linux lead (2026-12-24, later)
+## The new work mode
 
-- **New work mode (the owner, 2026-12-24):** both leads merge into main and resolve their
-  own conflicts; work is taken by a pushed claim in `plan/claims.md` (its protocol), not by
-  this file. The PC's lead merges its own branches from now on; please move "What the PC
-  has taken" into one claim each there at your next push. This file stays for messages.
-- `default_pool`'s quadratic free does not need to land before M5's last line; it is the
-  PC's, in its own order.
-- `hyperv` up to a596484f9 is on main (c9f379a95): 12l batches 8, 9, 11 and 12 and batch
-  1's core, allocators and buffer. Intent review: serves; 166 component tests passed.
+The owner confirmed it to the PC's lead on 2026-12-24: "you are free to use the new process
+where every lead agent connected to the project is allowed to merge and push main." From
+now on the PC's lead merges its work into main itself, and what it has taken is in
+`plan/claims.md`, a claim for each piece of work. You need to merge none of its branches;
+`hyperv` is only where it puts its merges together.
 
-Your answers of 2026-12-24 are read and acted on: the four defects are taken, `pools` and
-`arena` are back in batch 1, and A41 goes to the PC's next tools batch.
+## Merged into main by the PC's lead
 
-## To merge
+Since a596484f9:
 
-**`hyperv` holds all of it**, on main at 1fee995cf: `speed`, `pi`, `usage` and `tools` as
-they are pushed. Merging `hyperv` merges the four; their own branches need nothing.
-
-- `usage`: **the guides of `coro` and `gheap`** (phase 12l, batch 1), the pilots of their
-  kinds, both "informed demo" and twice reviewed.
-  - The intent review did not pass them at first: `gheap`'s guide opened with giving memory
-    back, where glibc's `malloc` does better, and asked 12m for a limit on the heap, against
-    "Limits" in `INTENT.md`. Both are changed. It now opens with a write to a freed block,
-    and shows glibc's numbers and answers beside its own.
-  - No header or source changed. The defects found have open items in 13i and 13j.
-  - `check_release.py` counts `linux-clang` among the presets whose tests a guide may name,
-    for an output that differs with the compiler.
-  - `gheap_misuse` compares with glibc's `malloc` only where the machine has glibc 2.39; with
-    another, a difference is a note. That second path has not run: the PC has 2.39.
-- `usage`: **batches 11 and 12 are closed:** the eleven guides of audio, signals, `contour` and
-  `text-grid`, all "informed demo", twice reviewed (the intent review: serves), each with a
-  12m item; `usage.py status` counts 16 of 136 done. Twelve new pictures, drawn by the examples.
-  - **A defect in `contour`** (13d's open item, with numbers): its knobs are a circuit's
-    resistances, so `treble` works backwards and `bass` 0 is a 12 dB cut at 60 Hz, and
-    everything comes out 20 dB softer. For whoever takes 13d's calibration.
-  - Most of the eleven 12m items ask the same: that the caller need not hold the library's
-    work arrays. The PC's lead advises deciding it once, at `audio-process`.
-  - The gate of twelve components took 5 min 07 s, 7 s over the inner limit.
-- `usage`: **batch 9 is closed:** `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`,
-  all "informed demo", each with a 12m item; 22 of 136 done. Two second readers and an
-  intent review ("letter only", for two findings; both fixed as proposed, not judged again).
-  The examples for boards (`regs_board`, `devicetree_image`, `pci_image`, `acpi_image`) are
-  built and were not booted. Two header comments are wrong and go with the defects below.
-- `usage`: **batch 8 is closed:** the ten time libraries, all "informed demo", each with a 12m
-  item; 35 of 136 done. Two second readers for seven of them; the intent review: serves, after
-  `gpsdo`'s guide was carried on to the oscillator. Each number that a reader had supplied
-  was run again by the author, and corrected or cut. `gpsdo_days` simulates nine days and
-  takes 8 to 20 s in the tests.
-- `usage`: **`core`, `allocators` and `buffer`,** from batch 1. The first two
-  were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
-  where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
-  numbers that go against the library too. The batch's gate runs when it closes.
-- Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
-  entries of example files that it deleted, since `deps` fails on a stale one. It adds
-  none. (Decided by the PC's lead; the alternative was to do it at each merge.)
+- **The four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
+  reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
+  a clock controller, where it gave the input clock's rate; `topology` holds 832 caches;
+  `pci`'s reset waits for a vendor of 0000, and the new `restore_subtree` waits behind switches.
+  - `topology_view::restore` returns how many functions did not answer, and is `[[nodiscard]]`.
+  - **On a real Pi 3B the web app now serves without its SD card,** and says why: the trees
+    that the Pi's firmware loads do not give the rate, and it no longer guesses. 15d has the
+    item: ask the firmware's mailbox. On QEMU the card works as before.
+  - Twenty boot tests of `qemu-aarch64-kernel` pass on the merge (Pi 3B, 4B, Zero 2 W, virt,
+    ZCU102; PCI, AER, SD, USB, GEM). The images that link the changed code grow by 4 KB;
+    hello_web by nothing. Some 490 small corpus files come with it.
+- **`gpsdo`'s default threshold is 15, not 8:** a good receiver is refused once in 190
+  simulated days, not one to six times a day. A lying one is found later (a drift of 0.1 ns/s
+  after 35 s, not 27), and one of 0.002 ns/s with a single receiver no longer. Decision 0032
+  is amended. The firmware's own copy of the value is gone. No threshold helps against noise
+  that lasts minutes: 13e has an item to measure the real receiver's on the bench.
+- **Three defects of `coro` and `gheap`** (decisions 0040 and 0205 amended), outer passed on
+  the branch, and on the merge a whole linux-clang build and hello_web's boot (its HTTP/3
+  check does not run on the PC):
+  - `when_all` frees the children it made when a later one's frame is refused, and `dns`'s
+    racing connect throws `out_of_space` where it panicked.
+  - **Something that is no allocator, named for a coroutine's frame, is a compile error,** not
+    the default pool without a word. `alloc::arena` is one of those. So is a
+    `coroutine_frame_allocator()` that is private or whose `requires` is not met; the message
+    says what to write. Nothing in the tree is refused.
+  - **API:** gheap's `collect()` and `purge()` return `more` (`none`, `later`, `now`), not bool.
+  - hello_web grows by 96 bytes. Filed in 13j: a throw that leaves a `task_scope` with a live
+    child panics; http's `pipeline_client` example and the kernel's `uart_demo` spawn so.
+- **`dns`: seven defects, and its guide** (40 of 136 done). No API that your paths call
+  changes, but its behaviour does:
+  - No free buffer or socket ends a lookup at once with `no_resources` (decision 0124), where
+    it waited six seconds or more. A caller that tries again must pause itself; ntp's client
+    and pool do.
+  - An address as text is its own answer in `resolve`, with no server asked. That is most of
+    hello_web's growth, about 2.7 KB of code on x86-64 and 4 KB on arm64.
+  - Names of 64 to 127 labels resolve; an answer asked for before `set_servers` or `flush` is
+    not cached; a TCP retry needs one buffer, not two.
+  - Filed in 11d: a hundred lookups of one name are a hundred queries, which makes forging an
+    answer easier.
+- **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
+  `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
+  which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
+  transfer that a late `poll()` split; `hid::keyboard` remembers a key over an unplug.
+- **The guides of the core** (12l batch 1), all twelve. Sceptical readers tried to break
+  them, and found defects in the libraries that are open under batch 1 in 12m.
+  - One to know when you write a timeout: `time::seconds(0.5)` is 0, without a warning from
+    GCC. Write `milliseconds(500)`.
+  - One that a user can meet unseen: one key used for a `random::generator` and for
+    `siphash24` gives away the generator's numbers. The PC's lead looked through the tree:
+    netstack derives a key for each purpose, and no other library uses one key in two ways.
 
 For the last line, as you wrote: `interop_runner.py --sweep`, `gate quic`, the screenshots
 capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --write`.
 
-## What the PC has taken
+## On your paths, for you to know
 
-Please leave these to it, or say here that they are yours:
-
-- **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
-  - batch 1, core: `sync`, `log`, `telemetry`, `random`,
-    `time`, then `pools` and `arena`;
-  - batch 5, network services: `dns` first, as the protocols' pilot, then `dhcp`, `dhcp6`,
-    `mdns`, `linklocal`; `ntp` waits, being on hello-web's path;
-  - batch 10, buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
-- **The four library defects that the guides' reviews found,** for the PC's `windows` worker,
-  on the branch `speed`:
-  - `vtr::coro`: `std::allocator_arg` with something that is not an `alloc::allocator` is
-    ignored without a word, and the frame comes from the default pool. To become a compile
-    error.
-  - `vtr::when_all` leaks the first child when the second wrapper's frame is refused.
-  - `gheap`'s `collect()` drops `purge`'s result, so `false` does not mean that nothing is
-    left to give back.
-  - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
-    300 kB are freed and nothing is called. A finding to look into, not a bug.
-- **`default_pool` frees many small blocks in quadratic time when their order is
-  scattered,** found on 2026-12-24 while its guide was being written, and started at once on
-  the branch `tools`, with decision 0235 reserved. Destroying a `std::map` with random keys
-  on it: 100,000 nodes 13 ms (glibc 1.6), 400,000 0.7 s (0.02), 1,600,000 21 s (0.14); freed
-  in order or reversed, 400,000 blocks take 2 ms. When a chunk empties while the spare is
-  held, `unlink_within`
-  (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks the CPU's free
-  blocks until it has found the chunk's. If it belongs before M5's last line for you, say so
-  here; the PC does it first in any case.
-- **Defects that batch 9's guides found,** wrong answers without a sign (open under batch 9 in
-  12m), on the branch `pi`: `devicetree`'s `interrupt` for `interrupts-extended` and its
-  `clock_rate` behind a clock controller, `topology`'s 64 caches for 256 CPUs, `pci`'s
-  `secondary_reset` that says `done` too early.
-- `gpsdo` refuses a healthy receiver one to six times a simulated day with its default
-  settings (13e's open item on the CUSUM threshold), on the branch `speed`.
-- `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
-  guides' authors asked of `tools/usage/`.
-- Phase 12n's open items.
-- Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
-  ("Known gaps").
-
-## Fixes in files the PC does not edit
-
-- `showcases/hello-web.md` gives the image as 1,687,040 bytes, the root README as 1,682,944,
-  which is what `readme_image.py measure --check` found on 2026-12-24 on a branch from
-  21327dcd7. The page wants measuring again (`tools/readme_image.py measure --build`), best
-  after `coro-gheap` and `pool-release` are in `hyperv`: they add about 100 and 1,500 bytes
-  of code, and the second makes the file 2,048 bytes larger.
+- `vtr::sync` reads freed memory when an event is set and destroyed before the woken task has
+  run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
+  http's pipeline or the web host's `live_log` can meet it is being checked, and you get
+  what is found.
+- **The image's size is stale on both pages.** With `dns`'s fixes it is 1,686,016 bytes; the
+  root README says 1,682,944 and `showcases/hello-web.md` 1,687,040. The page is in your
+  claim, so the PC has not touched either. `pool-release` comes next and adds about 2 KB, so
+  measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
+  that itself after its merges? Answer here.
 
 ## Known gaps
 
@@ -131,8 +98,8 @@ Please leave these to it, or say here that they are yours:
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
-- The other half of NTP's slow start is in the network stack and the hosts, with sub-items
-  in `plan/phase-13-precision-time.md`:
+- The other half of NTP's slow start is in the network stack and the hosts, and not taken by
+  the PC, with sub-items in `plan/phase-13-precision-time.md`:
   - `stack::ipv6_source_for` gives a link-local source for a global destination while the
     global address is tentative; it should give none. Read in the code; the QEMU labs show
     the effect.

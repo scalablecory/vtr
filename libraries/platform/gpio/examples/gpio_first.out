@@ -1,0 +1,4 @@
+lamp off
+door open: lamp on
+door closed: lamp off
+door open: lamp on

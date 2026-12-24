@@ -1,31 +1,29 @@
-// pools: a fixed buffer pool handing out leases (returned when the lease dies), and an
-// object pool constructing objects in place in slots it takes from the pages as it grows.
-// The buffer pool fails by returning an empty lease when exhausted, never by allocating.
+// A post office lends an envelope for each letter, and gets it back when the letter is read.
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <vtr/pools/buffer_pool.hpp>
-#include <vtr/pools/object_pool.hpp>
-
-namespace {
-struct session {
-  int id;
-  explicit session(int i) noexcept : id(i) {}
-};
-} // namespace
+#include <deque>
+#include <string_view>
+#include <utility>
+#include <vtr/pools/paged_buffer_pool.hpp>
 
 int main() {
-  vtr::fixed_buffer_pool<2048, 4> buffers;
-  {
-    vtr::lease a = buffers.try_acquire(64); // 64 bytes of headroom for headers
-    std::memcpy(a.append(5).data(), "hello", 5);
-    std::printf("lease: %u bytes, headroom %u; pool has %u of %u free\n", a.size(), a.headroom(),
-                buffers.available(), buffers.count());
-  } // the lease goes back here
-  vtr::object_pool<session> sessions; // takes a slab of pages at the first acquire
-  auto s1 = sessions.acquire(1);
-  auto s2 = sessions.acquire(2);
-  std::printf("sessions %d %d live %zu, %u slots a slab\n", s1->id, s2->id, sessions.live(),
-              sessions.slots_per_slab());
-  s1.reset(); // destroyed; its slot is free again
-  return buffers.available() == 4 && sessions.live() == 1 ? 0 : 1;
+  vtr::paged_buffer_pool<> envelopes(200); // each holds up to 200 bytes
+  std::deque<vtr::lease> mailbox;
+
+  for (const std::string_view text : {"Dear Anna,", "Dear Ben,", "Dear Chris,"}) {
+    vtr::lease letter = envelopes.try_acquire();
+    if (!letter)
+      return 1; // the computer has no more memory
+    const auto length = static_cast<std::uint32_t>(text.size());
+    std::memcpy(letter.append(length).data(), text.data(), length);
+    mailbox.push_back(std::move(letter));
+  }
+
+  while (!mailbox.empty()) {
+    const auto text = mailbox.front().bytes();
+    std::printf("%d in use: %.*s\n", static_cast<int>(envelopes.count() - envelopes.available()),
+                static_cast<int>(text.size()), reinterpret_cast<const char*>(text.data()));
+    mailbox.pop_front(); // the envelope goes back
+  }
 }

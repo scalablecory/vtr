@@ -61,9 +61,9 @@ member_config oscillator(double q1, double r, double q2 = 0.0) {
   return m;
 }
 
-// The monitor's CUSUM (h = 8) raises a false step every ~10^4 healthy epochs per source,
+// The monitor's default CUSUM raises a false step every ~10^7 healthy epochs per source,
 // and each re-opens a covariance; the statistical tests run 10^5 source-epochs and
-// compare with closed forms, so they raise h well past that.
+// compare with closed forms, so they raise h a little past that.
 monitor_config quiet_monitor() {
   monitor_config m;
   m.cusum_h = 16.0;

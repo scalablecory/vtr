@@ -112,6 +112,20 @@ TEST_CASE("dns connect dual: a name with AAAA records alone is connected to over
   CHECK(c.peer == io::ipv6_endpoint{t.six(3), 80});
 }
 
+TEST_CASE("dns connect dual: an address of either family as the host is connected to without a "
+          "query") {
+  lab t;
+  const auto four = t.connect("10.0.0.3");
+  CHECK(four.status == dns::connect_status::connected);
+  CHECK(four.peer == io::ipv6_endpoint{io::ipv6_address::mapped(addr(3)), 80});
+  char text[64] = {};
+  io::format(t.six(3), text);
+  const auto six = t.connect(text);
+  CHECK(six.status == dns::connect_status::connected);
+  CHECK(six.peer == io::ipv6_endpoint{t.six(3), 80});
+  CHECK_EQ(t.script.queries, 0u);
+}
+
 TEST_CASE("dns connect dual: an IPv6 address that refuses falls back to the IPv4 one") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300, t.six(4)};
@@ -344,6 +358,13 @@ struct race_lab : lab {
       *threw = true;
     }
   }
+  static task<void> run_refused(race_lab& self, bool* threw) {
+    try {
+      (void)co_await self.racer.connect("web.test", 80, {});
+    } catch (const vtr::out_of_space& e) {
+      *threw = e.is(vtr::errc::no_space);
+    }
+  }
   duration since_start(std::size_t attempt) const { return racing.started_at[attempt] - start; }
 
   timed_resolver lookups{sim.ex};
@@ -471,6 +492,31 @@ TEST_CASE("dns connect dual: a stop mid-race cancels each attempt and the lookup
   CHECK_EQ(t.lookups.canceled, 1u);
   CHECK_EQ(t.racer.stats().attempt_timeouts, 0u);
   CHECK(t.took < milliseconds(410));
+}
+
+TEST_CASE("dns connect dual: a refused frame, whichever it is, throws out_of_space once the "
+          "children already started have ended") {
+  // The connect's own frame (unless its caller's holds it) and two lookups, then attempts.
+  constexpr std::size_t before_attempts = vtr::testing::elides_awaited_frames ? 2 : 3;
+  std::size_t nth = 0;
+  for (bool refused = true; refused; ++nth) {
+    REQUIRE(nth < 20);
+    race_lab t;
+    t.racing.hole = t.six(4); // the first attempt is still under way when the second starts
+    t.lookups.aaaa = {answer_of(t.six(4)), milliseconds(1)};
+    t.lookups.a_reply = {answer_of(addr(3)), milliseconds(1)};
+    t.frames.refuse_after = nth;
+    t.frames.refusals = 1;
+    bool threw = false;
+    REQUIRE(t.sim.run(race_lab::run_refused(t, &threw), seconds(120)));
+    refused = t.frames.refused != 0;
+    CHECK_EQ(threw, refused);
+    CHECK_EQ(t.frames.in_use(), 0u);
+    CHECK_EQ(t.racing.ended, t.racing.started);
+    // Nothing more is tried after the refusal.
+    CHECK_EQ(t.racing.started, nth > before_attempts ? nth - before_attempts : 0u);
+  }
+  CHECK_EQ(nth, before_attempts + 2 + 1); // two attempts, and the round with none refused
 }
 
 TEST_CASE("dns connect dual: a Connection Attempt Delay out of range tries no address") {

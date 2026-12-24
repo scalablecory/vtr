@@ -6,9 +6,9 @@ Names: target `vtr::pwm`, include `<vtr/pwm/...>`, namespace `vtr::pwm`.
 
 PWM channels whose waveform (period, duty, polarity, enabled) changes only at a period
 boundary, so a running output never emits a runt or stretched pulse, and an `apply()`
-that completes when the new waveform is in effect. The no-OS controllers (BCM2835 PWM,
-RP1 PWM) come with the phase 13f drivers, built on this library's `update_slot`, and pass
-its contract suite.
+that completes when the new waveform is in effect. The controllers are in `hal/`
+(`hal/bcm2835`, `hal/rp1`), built on this library's `update_slot`, and pass its contract
+suite on their register models. [USAGE.md](USAGE.md) shows it in use.
 
 - `waveform{period_ns, duty_ns, polarity, enabled}`.
 - `quantize(w, clock_hz, min_ticks, max_ticks, can_invert)`: the checks and rounding of a
@@ -20,8 +20,8 @@ its contract suite.
   sample, virtual time and faults.
 - `testing::run_case`: the contract suite.
 
-Untrusted input: none
-Footprint gate: `pwm_footprint`
+Untrusted input: none.
+Footprint gate: `pwm_footprint`.
 
 ## Files
 - `include/vtr/pwm/pwm.hpp`: errors, `waveform`, quantization, `update_slot`,
@@ -29,7 +29,7 @@ Footprint gate: `pwm_footprint`
 - `include/vtr/pwm/sim.hpp`: the simulated controller.
 - `include/vtr/pwm/testing/contract.hpp`: the contract suite.
 
-## Applying a waveform
+### Applying a waveform
 What `quantize` refuses, when `apply` completes (a boundary, `superseded`, a cancel that
 is a request and not an undo) and how a driver's poll drives `update_slot` are in the
 comment at the top of `vtr/pwm/pwm.hpp`; the errors are on `pwm::error` there. Beyond
@@ -61,8 +61,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
 - Capture (measuring an input's period and duty), complementary outputs with dead time,
   center-aligned counting, phase offsets between channels, serializer modes (the BCM2835
   PWM's FIFO): later, as their own concepts, if a driver needs them.
-- Linux sysfs PWM and the no-OS controllers: those are the phase 13f drivers (decision
-  0088).
+- Linux's own PWM devices (sysfs): the controllers are for programs without an operating
+  system.
 
 ## Verification
 - `pwm_test`: the simulated controller passes the contract suite (attach checks;
@@ -80,6 +80,8 @@ its awaiter in the caller's frame. No coroutine frames of its own.
   load error; a stopped counter timing out.
 - The mutation specs, each killed by `pwm_test`, are in `tests/mutations.json`; the one
   its compile-time checks kill is in `tests/README.md`.
+- The examples of the usage guide run as tests, but for `examples/pwm_pi.cpp`, which is
+  only compiled.
 
 ## Benchmarks
 See `pwm_bench`: quantization, and an apply to its boundary through the simulated

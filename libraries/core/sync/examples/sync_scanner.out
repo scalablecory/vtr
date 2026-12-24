@@ -1,0 +1,12 @@
+ 10 ms: page 1 scanned
+ 20 ms: page 2 scanned
+ 30 ms: page 3 scanned
+ 60 ms:    page 1 saved
+ 60 ms: page 4 scanned
+110 ms:    page 2 saved
+110 ms: page 5 scanned
+160 ms:    page 3 saved
+160 ms: page 6 scanned
+210 ms:    page 4 saved
+260 ms:    page 5 saved
+310 ms:    page 6 saved

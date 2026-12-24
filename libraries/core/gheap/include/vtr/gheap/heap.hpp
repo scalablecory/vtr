@@ -134,10 +134,20 @@ public:
 
   // For the owner's idle point: hands over the pending remote frees, looks through the next
   // `segments` of the heap's segments for blocks freed by others and pages to give back, and
-  // has the store give back a few cached runs. Bounded by its argument; each call goes on
-  // where the last stopped. Whether it found something to give back or take back, so an owner
-  // with nothing else to do may call again at once.
-  bool collect(std::size_t segments = 2) noexcept;
+  // has the store give back as many cached runs. Bounded by its argument; each call goes on
+  // where the last stopped. An idle owner calls until the answer is not `now`: every segment
+  // has then been looked at since the last find, and the next call starts a new round. An
+  // owner that sleeps on `later` wakes for it; on `none`, nothing is left but what others free
+  // from then on. With 0 `segments` it looks at none, so it can say `now` for ever.
+  more collect(std::size_t segments = 2) noexcept;
+  // For system_heap only, whose rounds go through several heaps. look: collect() without the
+  // start of a new round, which end_round() makes: a heap looked through answers so until it
+  // finds something or that is called.
+  more look(std::size_t segments) noexcept;
+  void end_round() noexcept {
+    quiet_ = 0;
+    kept_ = 0;
+  }
   // The same for every segment, and the pages kept for the next allocation too.
   void collect_all() noexcept;
   // All the memory that can go back goes, now, for a program that will not need it soon: what
@@ -243,6 +253,10 @@ private:
   bin bins_[classes::count]{};
   segment_type* filed_[segment_type::pages] = {}; // segments by their longest free run
   std::uint32_t rooms_ = 0;                       // which of filed_ are not empty, a bit each
+  // Of look()'s round, in one word: the sweeps since one found something, and whether any of
+  // those left an empty page for the next allocation.
+  std::uint32_t quiet_ : 31 = 0;
+  std::uint32_t kept_ : 1 = 0;
   std::size_t segments_ = 0;
   segment_type* ring_ = nullptr; // all of them; the one the next sweep looks at
   [[no_unique_address]] typename hardening::key_source keys_;

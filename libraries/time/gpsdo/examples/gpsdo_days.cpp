@@ -23,6 +23,7 @@ struct measuring {
   bool corrected; // the receiver reports how far each pulse missed
   bool timer;     // a timer at 240 MHz catches the pulse, else its time is known exactly
   double allowance;
+  double slow = 0; // an error of this size too, which takes some 100 seconds to change
 };
 
 void one_receiver(const measuring& how) {
@@ -33,8 +34,10 @@ void one_receiver(const measuring& how) {
     clocksim::gnss_receiver gps({}, seed + 100);
     gpsdo::discipline_config about;
     about.ocxo = wander;
-    about.measurement_variance = pulse_variance;
+    about.measurement_variance = pulse_variance + how.slow * how.slow;
     about.monitor.bias_allowance = how.allowance;
+    clocksim::normal_source random(seed + 200);
+    double slow = 0;
     gpsdo::discipline loop(about);
     gpsdo::pps_phase<32> times({.capture_hz = 240'000'000});
 
@@ -51,6 +54,10 @@ void one_receiver(const measuring& how) {
             clocksim::capture_count(double(second) + 1 + pulse.error, quartz.phase(), 240e6, 32);
         seen = times.add(caught, second, correction);
         start = second == 0 ? seen.phase - exact : start;
+      }
+      if (how.slow > 0) {
+        slow = 0.99 * slow + std::sqrt(1 - 0.99 * 0.99) * how.slow * random.normal();
+        seen.phase += slow;
       }
       loop.applied(loop.update(seen).request);
       const bool refused = loop.current_mode() == gpsdo::mode::holdover;
@@ -129,6 +136,8 @@ int main() {
   one_receiver({"the same, allowing 4 ns", false, false, 4e-9});
   one_receiver({"a 240 MHz timer", true, true, 0});
   one_receiver({"the same, allowing 2.1 ns", true, true, 2.1e-9});
+  one_receiver({"1 ns that comes and goes slowly", true, false, 0, 1e-9});
+  one_receiver({"the same, allowing 3 ns", true, false, 3e-9, 1e-9});
 
   std::puts("\nseveral receivers    a good one refused, a day  furthest off");
   several<4>(0);

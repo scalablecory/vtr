@@ -48,6 +48,7 @@ struct reference_heap {
   } available[classes::count];
   reference_segment* filed[classes::pages];
   std::uint32_t rooms;
+  std::uint32_t round; // how far collect has come: any that says when it is done needs it
   std::size_t segments;
   reference_segment* ring;
 };

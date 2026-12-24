@@ -4,12 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a `when_all` whose second or later wrapper frame was refused leaked the wrappers
+  made before it, with their tasks. They are freed in the unwinding.
+- An object after `std::allocator_arg`, or from `coroutine_frame_allocator()`, that is no
+  `alloc::allocator` is a compile error that names what it lacks (breaking for code that
+  passed one: it was ignored, and the frame came from the default pool). An `alloc::arena`
+  is such an object: it holds no frames (decision 0040, the amendment). So is a
+  `coroutine_frame_allocator()` that is private, takes arguments or has constraints that
+  are not met. Known hazard (README):
+  A private `coroutine_frame_allocator()` in a final class is not seen.
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
   `coro_example` (rewritten: a page that waits for two answers at once), `coro_cost` (frame
   bytes and allocations, held for GCC and for Clang), `coro_memory`, `coro_errors`,
   `coro_page_test` and `coro_refusals`.
-- Known hazards (README): An argument that is no allocator is ignored;
-  A refused `when_all` leaks a task.
 - The README's claim of fixed frame pools is gone: there are none. `tests/README.md` has
   what each test covers and the older measurements.
 - New: `task_awaiter.hpp`, a task as an awaiter, which the I/O concepts ask a device's

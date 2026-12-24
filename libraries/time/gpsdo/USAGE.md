@@ -67,13 +67,10 @@ int main() {
 ```text
  0:10  closing in   off by  -0.2 ns
  0:18  locked       off by   0.5 ns
- 2:56  on its own   off by  -0.0 ns
- 2:57  coming back  off by  -0.0 ns
- 3:02  locked       off by  -0.7 ns
-       if GPS goes now, in 8 hours it will be within 128 ns
- 4:00  on its own   off by  -0.1 ns
-12:00  coming back  off by -17.6 ns
-12:05  locked       off by  -6.6 ns
+       if GPS goes now, in 8 hours it will be within 51 ns
+ 4:00  on its own   off by   0.1 ns
+12:00  coming back  off by  -6.6 ns
+12:05  locked       off by  -2.6 ns
 ```
 
 Once a second: how far the quartz is from the pulse goes in, and the change of frequency
@@ -84,7 +81,7 @@ that you should make comes out. Make it with whatever turns your quartz, and tel
 `pulse.qerr` is what the receiver itself says about this pulse: it can only place one on a
 tick of its own clock, and many report by how much that missed. If yours does not, set
 `about.monitor.bias_allowance` to half such a tick, 4 ns here. Without either, this clock
-left the lock more than 200 times a day and was up to 42 ns off.
+left the lock 4 to 15 times a day and was up to 12 ns off.
 
 A clock that starts more than 1 us off would take long to be steered right, so once,
 before the first lock, `now.phase_step` may ask you to move your output by that much
@@ -92,7 +89,7 @@ instead. Go on measuring `seen` against the quartz as before, which has not move
 library adds the step itself. The time at your output is that of the quartz plus
 `loop.output_offset()`.
 
-After eight hours alone the clock is 18 ns off. The promise of 128 is three times the
+After eight hours alone the clock is 7 ns off. The promise of 51 is three times the
 expected error, and it is only as good as `about.ocxo`, the numbers that describe the
 quartz. Record yours for a day beside something better:
 [stability](../stability/USAGE.md) says how it wanders, and `fit_noise` of
@@ -103,10 +100,17 @@ the library [learns them itself](#ask-four-receivers-and-let-one-lie).
 asked so far; yours runs by itself. Link `vtr::gpsdo`, and `vtr::clocksim` for as long as
 you simulate.
 
-Look at 2:56, too. Nothing was wrong, and the library refused GPS for a minute, because
-the pulses had by chance looked like a fault. In nine other simulated days that happened
-one to six times a day, and the clock was at most 5 ns off (`examples/gpsdo_days.cpp`
-counts it).
+A good receiver like this one is refused by mistake about twice a year: 31 times in 6000
+simulated days. That needs an honest `measurement_variance`, so round the pulse error up:
+told 10% too small, the loop refused a good receiver once in 37 days, and told 20% too
+small, once in 1.7 days. Told too large, it only notices a real fault later.
+
+Also, each pulse here misses on its own. The error of a real receiver can also last, for
+minutes, as satellites come and go. With 1 ns of that, the loop refused GPS 66 to 82 times
+a day (`examples/gpsdo_days.cpp`). Set `bias_allowance` to three times such an error, and
+add its square to `measurement_variance`: then it never did in nine days. This has a
+price. With 3 ns allowed, a jump of 5 ns is still noticed within a minute and a half, but
+one of 2 ns is not, nor in most tries a drift of 0.01 ns each second.
 
 ## Ask four receivers, and let one lie
 
@@ -150,11 +154,12 @@ for (std::int64_t second = 0; second < 7200; ++second) {
 `several` and `local`, the quartz itself, are others. The class is in
 `vtr/gpsdo/clock_ensemble.hpp`.
 
-One blame is no news. Of four good receivers, one or another was refused for a minute 13
-to 26 times in each of nine simulated days, by chance; the answer stayed within 0.3 ns. A
-liar like the one here was named within a minute of its beginning on all nine, and was
-then refused for 60% of the time (`examples/gpsdo_days.cpp` counts all of this). So count
-over an hour before you send somebody up to the roof.
+In nine simulated days no good receiver was refused, and a liar like the one here was
+named within a minute of its beginning on all nine (`examples/gpsdo_days.cpp`). It is not
+blamed all the time: the library tries it again and again, and believed it for almost half
+of the day, less the error that it had learned. The answer stayed within 0.2 ns. If your
+receivers have errors that last, allow for them in `about.monitor.bias_allowance` as
+above; without it, good ones are blamed too.
 
 How good are your quartz and your receivers? The data sheets seldom say it in these
 numbers. Three clocks or more, read side by side for a day, tell on each other:
@@ -259,8 +264,8 @@ and what `sigma_delta` needs from the filter behind it, is in the guide of
 
 A timer at 240 MHz sees steps of 4 ns, and once the clock is locked, their error no longer
 averages out, because each pulse falls on the same place between two ticks. That is what
-`bias_allowance` tells the loop. Without it, it left the lock 22 to 53 times in each of
-nine simulated days; with it, never.
+`bias_allowance` tells the loop. Without it, it left the lock up to three times in each of
+nine simulated days and was up to 6 ns off; with it, never, and up to 3.
 
 ## Start from a timer
 
@@ -343,10 +348,10 @@ second 10800: GPS is used, off by 999 ns
 
 the worst of nine tries, in ns
 lie grows by  one receiver     two   three   four
-1.000 ns/s         5399.1   682.6     0.3    0.3
-0.100 ns/s          540.2     2.3     0.4    0.3
-0.010 ns/s           54.3     1.7     0.4    0.4
-0.001 ns/s            6.8     5.1     2.5    3.0
+1.000 ns/s         5399.1     0.3     0.3    0.3
+0.100 ns/s          540.0     0.4     0.3    0.3
+0.010 ns/s           54.3     0.6     0.4    0.4
+0.001 ns/s            5.7     5.6     0.7    0.5
 ```
 
 It refuses the new time for a minute. If the receiver stays with it, the library goes
@@ -356,11 +361,13 @@ takes more than five. If you would rather stop than follow, look at `now.phase` 
 mode becomes `recovery`: it is how far the new time is from the old, 1 us here, and a few
 nanoseconds after a false alarm. `now.last_fault` alone does not tell the two apart.
 
-**Two receivers disagree.** The table shows how far a lie gets in an hour and a half. Two
-are not enough. The quartz speaks against the one that moves, but only for a while: the
-worst of nine tries followed the liar, and when they went on for a day at 0.1 ns each
-second, all nine did, by 0.1 to 5.7 us. With three or four the answer stayed within 3 ns,
-and with four for that whole day within 0.3.
+**Two receivers disagree.** The table shows how far a lie gets in an hour and a half. With
+two, only the quartz can say which one moves, and it can say so only of a lie that is
+faster than its own wandering. At 0.001 ns each second it could not: in 58 of 60 simulated
+days the answer ended more than 20 ns off. With a quartz ten times as restless as this
+one, a lie of 0.01 went through in 17 of 60 days, by up to 640 ns. So two are not enough
+for a clock that must be right. With four and the restless quartz, in 30 days with either
+lie, the answer stayed within 1 ns.
 
 **The quartz is not as good as you said.** Then its own wandering looks like a fault of
 GPS, and the loop refuses pulses again and again. Heat does this too. Give `update` the
@@ -406,8 +413,7 @@ double moved(double rate, std::uint64_t seed) {
 }
 ```
 
-Call it with several seeds and take the worst. With the first seed alone, two receivers
-looked as good as four.
+Call it with several seeds and take the worst: one lucky try proves nothing.
 
 ## Where it stands
 
@@ -424,9 +430,8 @@ only simulated quartzes and receivers, never a real one.
   did. Wanted: `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
 - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows the steps of its
   timer, and you have to say them again. Wanted: `gpsdo::discipline loop(about, times)`.
-- "A healthy source is refused now and then" breaks 3: with the numbers that come with it,
-  a good receiver is refused some times each day. Wanted: `monitor_config{}` that does it
-  once a month.
+- "An error that lasts looks like a fault" breaks 3: you have to know how large such errors
+  are, and no data sheet says it. Wanted: a loop that finds out while it runs, and says so.
 - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
   breaks 2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = 2.1e-9}`.
 - "receiver time-jump detection from receiver messages" breaks 4: a receiver that

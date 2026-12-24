@@ -281,14 +281,14 @@ bool reset_and_restore(cfg& c, std::size_t port, std::size_t nic) {
   const auto st = pci::reset_secondary_bus(rp, now_us, sleep_us);
   const std::uint64_t took = now_us() - start;
   const std::uint32_t after = d.read32(pci::reg::bar0);
-  topo.restore(c, port);
+  const unsigned missing = pci::restore_subtree(c, topo, port, now_us, sleep_us);
   const std::uint32_t restored = d.read32(pci::reg::bar0);
   platform::print("pci reset: state %u after %llu ms; BAR0 0x%08x, after reset 0x%08x, "
                   "restored 0x%08x\n",
                   static_cast<unsigned>(st), static_cast<ull>(took / 1000), before, after,
                   restored);
   return st == pci::reset_state::done && took >= 100'000 && took < 2'000'000 && after == 0 &&
-         restored == before && d.vendor() == 0x8086;
+         missing == 0 && restored == before && d.vendor() == 0x8086;
 }
 } // namespace
 

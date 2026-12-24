@@ -155,16 +155,16 @@ controller's binding says; for a GIC they are the kind, the line and the trigger
 with several takes `interrupt(node, 1)` and so on, and `cpu_reg` and `clock_rate` count
 the same way; `cpu_reg` gives the size of the registers with their address.
 
-Mind the clock. `clock_rate` is right for a clock of one fixed rate and for what only
-switches such a clock on and off. A clock controller that divides and multiplies sets the
-rate at run time, and the tree does not know it; for a device behind one the answer is the
-rate that goes into the controller, and nothing tells the two apart. The trees that Linux
-uses for a Raspberry Pi are of that kind, unlike QEMU's here. There, ask the driver of the
-controller, or the firmware.
+Mind the clock. `clock_rate` knows a clock of one fixed rate, and what divides, multiplies
+or switches such a clock in a fixed way. A clock controller sets its rates at run time,
+and the tree does not know them, so for a device behind one there is no answer, and this
+`find_uart` finds nothing. The trees that Linux uses for a Raspberry Pi are of that kind,
+unlike QEMU's here. There, `tree.clock(node, 0)` names the controller and the number of
+the clock in it: ask the controller's driver, or the firmware.
 
-`interrupt` reads the `interrupts` property and finds the controller from there up the
-tree. It does not read `interrupts-extended`, in which a device names a controller for
-each line, and answers a PCI slot's `interrupt-map` in a call of its own, `map_interrupt`.
+`interrupt` reads both properties that a device may have for it, `interrupts-extended` and
+`interrupts`, and gives the controller itself where a bus in between only passes lines on.
+A PCI slot is not in the tree, so its line has a call of its own, `map_interrupt`.
 
 <!-- example: examples/devicetree_driver.cpp#show -->
 ```cpp
@@ -260,12 +260,12 @@ std::optional<dt::reg_entry> first_memory(const dt::blob& tree) {
 }
 ```
 
-The build compiles this for a 64-bit Arm without an operating system. As long as the MMU
-is off there, a load that is not aligned faults, and the compiler makes such loads unless
-you build with `-mstrict-align`. And leave the first stack some room: a question that
-climbs the tree, `cpu_reg` for one, takes 2 KiB and more of it. Not all of a bank is
-yours: your image is in it, and so may be the tree. Leave out what `tree.reservation(i)`
-lists, and the children of `/reserved-memory`.
+A test boots this in a 64-bit Arm image on QEMU, with the tree that QEMU passes; the image
+has the MMU on by then. As long as it is off, a load that is not aligned faults, and the
+compiler makes such loads unless you build with `-mstrict-align`. And leave the first
+stack some room: a question that climbs the tree, `cpu_reg` for one, takes 2 KiB and more
+of it. Not all of a bank is yours: your image is in it, and so may be the tree. Leave out
+what `tree.reservation(i)` lists, and the `reg` of each child of `/reserved-memory`.
 
 Lookups walk the tree from its start, some more than once. That is fine at boot; keep the
 answers, not the questions.
@@ -276,7 +276,8 @@ A question that the tree does not answer gives an empty `std::optional`, and doe
 why: the property is not there, or too short, or a bus on the way does not lead to the
 CPU, as for a sensor on I2C, whose `reg` is no address that a processor can read. Where
 the difference matters, look for the property too: a node with `interrupts` and no answer
-from `interrupt` has a line that could not be traced.
+from `interrupt` has a line that could not be traced, and one with `clocks` and no answer
+from `clock_rate` has a clock whose rate the tree does not say.
 
 The functions that you give to `each_node` and the other walks must not throw: the walk is
 `noexcept`, so the program ends there, whatever you catch around it. Collect in a walk,
@@ -372,8 +373,6 @@ and makes the easy ones long.
 - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: `each_compatible`
   also gives the devices that the board does not use, and the test for it has three
   parts. Wanted: devices in use only, unless asked.
-- `const auto clock = tree.clock_rate(node, 0);` breaks 5: behind a clock controller the
-  rate is another clock's. Wanted: no answer there, and the controller named instead.
 - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: a buffer has a
   length, and part of it can be out of reach. Wanted:
   `tree.dma_address(node, address, size)`.
@@ -384,5 +383,5 @@ and makes the easy ones long.
   takes the length out of the header by hand. Wanted: `dt::blob::at(address, limit)`.
 - "a caller leaves the reserved regions out itself" breaks 4: free memory is what an image
   asks for next, and it takes two lists and a subtraction. Wanted: `tree.usable_memory()`.
-- "`interrupt` reads `interrupts` only" breaks 5: on a board that uses the other property
-  the program has to decode it. Wanted: `tree.interrupt(node, 0)` that reads both.
+- Holds 5: an interrupt or a clock's rate that the tree does not say is no answer, and
+  never a number that looks like one.

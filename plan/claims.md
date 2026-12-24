@@ -42,10 +42,17 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-- **Windows PC lead:** the items in `plan/briefs/windows-pc-notes.md`, "What the PC has
-  taken" (as of 2026-12-24): phase 12l batches 1 (`sync`, `log`, `telemetry`, `random`,
-  `time`, `pools`, `arena`), 5 (`dns`, `dhcp`, `dhcp6`, `mdns`, `linklocal`) and 10 (the
-  buses); `coro`'s and `gheap`'s defects; `default_pool`'s quadratic free (decision 0235);
-  `devicetree`, `topology` and `pci`'s batch 9 defects; `gpsdo`'s CUSUM threshold; tools
-  batch 12 (A41, J61, `check.py list`, `tools/usage/`); phase 12n. The PC's lead moves
-  these here as one claim each when it next pushes.
+- **PC lead, 12l batch 1** (2026-12-23): only the measured table in `pools`' guide, and
+  corrections to the batch's guides as `core-defects` lands.
+- **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
+  `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
+- **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
+  `hal/linux/gheap-linux`; decision 0205.
+- **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
+  `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
+  `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
+- **PC lead, `pool-release`** (2026-12-24): `libraries/core/allocators` (`pool.hpp`,
+  `detail/`), decisions 0113 and 0235.
+- **PC lead, tools batch 12** (2026-12-24, after `pool-release`): `tools/check.py`'s `list`,
+  `tools/usage/`, `tools/boards.py`; `plan/tools.md` A41 and J61.
+- **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

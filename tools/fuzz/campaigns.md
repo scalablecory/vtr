@@ -32,7 +32,8 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `http3_frame_fuzz` | an HTTP/3 frame stream, cut in two, checked against the uncut read; SETTINGS payloads | `http3` |
 | `http_scan_fuzz` | the SIMD and portable scans, checked against each other | `http` |
 | `pci_config_fuzz` | configuration space and BAR sizing answers, bridges included | `pci` |
-| `pci_topology_fuzz` | a bus topology and its windows through bus and BAR assignment | `pci` |
+| `pci_topology_fuzz` | a bus topology and its windows through bus and BAR assignment, and a restore after a reset | `pci` |
+| `devicetree_fuzz` | a flattened device tree: its blocks, nodes and properties, addresses, interrupts and clocks | `devicetree` |
 | `usb_descriptor_fuzz` | all a USB device returns that the host parses: descriptors, keyboard reports, CDC notifications, hub status | `usb` |
 | `xhci_caps_fuzz` | a controller's capability registers and extended capability list, with the window's size | `xhci` |
 | `xhci_event_fuzz` | event ring entries a hostile controller writes | `xhci` |
@@ -88,6 +89,8 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `fat_repair_fuzz` | 2026-12-23 | 120 | 53,253 | 1207 / 5149 | 534 | clean (new target; the repair before it loses a file on its hand-written seeds) |
 | `exfat_fuzz` | 2026-12-23 | 60 | 558,892 | 301 / 642 | 61 | clean |
 | `exfat_repair_fuzz` | 2026-12-23 | 60 | 29,416 | 1251 / 5774 | 733 | clean (its merge left out: the corpus stays the 742 files of the run before) |
+| `devicetree_fuzz` | 2026-12-24 | 120 | 188,268 | 419 / 1754 | 273 | clean (Ryzen 9 5950X, 2 in parallel, as the next; `interrupts-extended`, a nexus and clocks added; hand-written seeds kept) |
+| `pci_topology_fuzz` | 2026-12-24 | 120 | 683,887 | 682 / 3192 | 506 | clean (restoring through `restore_subtree`, one level at a time) |
 | `bcm2835_firmware_fuzz` | 2026-12-23 | 60 | 31,015,586 | 77 / 139 | 62 | clean |
 | `sdhost_status_fuzz` | 2026-12-23 | 60 | 48,467 | 272 / 573 | 109 | clean |
 | `http3_server_fuzz` | 2026-12-23 | 120 | 7,506 | 2506 / 4863 | 232 | clean (new target; each input runs a whole handshake first, hence the few runs; the 6 hand-written seeds kept beside the merge) |

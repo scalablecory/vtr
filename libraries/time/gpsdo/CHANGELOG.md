@@ -6,10 +6,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide, `USAGE.md`, and its examples: a quartz through eight hours without GPS,
   four receivers of which one lies, the noise of receivers and quartz learned from a day,
-  the way from a timer's count to a DAC's code, times from a timer, and what one
-  receiver's jump does. They replace `disciplined_ocxo.cpp`.
-- Hazards named in the README: "A healthy source is refused now and then", "Two references
-  are not enough".
+  the way from a timer's count to a DAC's code, times from a timer, what one receiver's
+  jump does, and false alarms counted over days. They replace `disciplined_ocxo.cpp`.
+- `monitor_config::cusum_h` is 15 by default, was 8 (decision 0032's amendment): a good
+  receiver with independent errors is quarantined once in 190 simulated days, not five
+  times a day. A 5 ns jump is found after 9 s, not 5, and a drift of 0.1 ns/s after 35 s,
+  not 27; one of 2 ps/s, found before only by chance, is followed.
+- Hazards named in the README: "An error that lasts looks like a fault",
+  "A pulse error told too small refuses good pulses", "Two references are not enough".
 - `monitor_config::recover` outside `min_recover` to `max_recover` (3 to 128) is refused:
   `source_monitor::valid()` says so, `clock_ensemble::valid()` includes it, and the
   monitor's constructor panics on it. It was clamped to that range without a word.

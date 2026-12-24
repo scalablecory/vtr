@@ -22,6 +22,18 @@ every host it builds for, its dashboard shows it, and each protocol library meet
       screen. The dashboard (12g's (i)) shows the transport in use, the upstream
       servers, and each query's answer or failure. Tested on the QEMU test and in the
       twin, against a simulated upstream for each transport.
+- [ ] Security: lookups of one name at once send a query each, which multiplies a forger's
+      chance. A guide's reader measured it: 100 lookups of `www.example.com` started
+      together sent 100 queries, each with its own ID and port. RFC 5452 section 5: "Any
+      packet the attacker sends then has a much higher chance of being accepted because it
+      only has to match any of the outstanding queries", and the chance "rises linearly
+      with the number of outstanding queries". One query is matched by a forged packet in
+      1 of 1.85 billion (65,536 IDs times Linux's 28,232 default ports), 100 by 1 in 18.5
+      million. Whoever can make a program look names up (a proxy's clients, a fetcher's)
+      chooses the factor. A fix: a lookup of a name and type already asked for waits for
+      that answer. Its costs to weigh: a waiter outlives the asker's cancellation, and the
+      list of lookups under way takes memory in the resolver. Until then `dns`'s README
+      names the hazard.
 - From phase 11 (2026-12-17):
   - [ ] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, followed by DNS over TLS
         (RFC 7858) on `tls`'s client stream (GAP-5; moved from phase 10 on 2026-12-13).

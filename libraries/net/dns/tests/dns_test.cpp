@@ -948,21 +948,19 @@ task<void> lookup_into(lab<>::resolver_type& r, bool* finished, dns::status* cod
 }
 } // namespace
 
-TEST_CASE("dns: a TCP retry with no buffer free fails the attempt as no resources") {
-  // One lease left: the UDP exchange takes it and holds the truncated answer in it.
+TEST_CASE("dns: one free buffer is enough for a lookup asked again over TCP") {
   tcp_lab t;
   t.scripts[0].truncated = true;
+  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
   auto r = t.make();
   std::vector<lease> held;
   for (int i = 0; i < 7; ++i)
     held.push_back(t.pool.try_acquire());
   REQUIRE(!held.back().empty());
   auto a = t.resolve(r, "www.example");
-  CHECK(a.code == dns::status::no_resources);
-  CHECK_EQ(r.tcp_stats().queries, 2u);
-  CHECK_EQ(r.tcp_stats().failures, 0u);
-  CHECK(r.stats().no_buffer >= 2u);
-  CHECK_EQ(t.scripts[0].tcp_queries, 0u);
+  CHECK(a.code == dns::status::ok);
+  CHECK_EQ(r.stats().no_buffer, 0u);
+  CHECK_EQ(t.scripts[0].tcp_queries, 1u);
 }
 
 TEST_CASE("dns: a canceled lookup ends with canceled") {
@@ -1020,22 +1018,6 @@ TEST_CASE("dns: a failed server and silent ones give server failure; no servers,
   CHECK(t.resolve(r, "www.example").code == dns::status::no_servers);
 }
 
-TEST_CASE("dns: with the buffer pool empty the attempt is waited out, not spun on") {
-  lab t;
-  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
-  auto r = t.make();
-  std::vector<lease> held;
-  for (auto l = t.pool.try_acquire(); !l.empty(); l = t.pool.try_acquire())
-    held.push_back(std::move(l));
-  const instant before = t.n.w.now();
-  auto a = t.resolve(r, "www.example");
-  CHECK(a.code == dns::status::no_resources);
-  CHECK(t.n.w.now() - before >= seconds(6)); // each attempt's time (2 s, 4 s), waited
-  CHECK_EQ(r.stats().no_buffer, 2u);
-  held.clear();
-  CHECK(t.resolve(r, "www.example").code == dns::status::ok);
-}
-
 // --- forged and stray answers ------------------------------------------------------------------
 
 TEST_CASE("dns: answers with another ID, another question or from another port are ignored") {
@@ -1088,6 +1070,116 @@ TEST_CASE("dns: the parser refuses queries, other IDs, opcodes and questions") {
   CHECK(!dns::parse_response(
       response_with(7, "www.example", dns::type_a, {}, dns::flag_qr | (2u << 11)), 7, q,
       dns::type_a)); // opcode STATUS
+}
+
+TEST_CASE("dns: a name of 127 labels, the most there can be, is looked up like any other") {
+  std::string longest = "a";
+  for (std::size_t i = 1; i < dns::max_labels; ++i)
+    longest += ".a";
+  REQUIRE(qname(longest.c_str()).size == dns::max_name);
+  lab t;
+  t.scripts[0].answers = {{longest.c_str(), dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  auto a = t.resolve(r, longest.c_str());
+  REQUIRE(a.code == dns::status::ok);
+  CHECK(a.v4(0) == web);
+}
+
+TEST_CASE("dns: a name may have a pointer before each label and the root, and not one more") {
+  // At 12 the root, then each time a label and a pointer to what came before it.
+  std::vector<std::byte> msg(13);
+  const auto pointer_to = [&](std::size_t offset) {
+    msg.push_back(static_cast<std::byte>(0xc0 | offset >> 8));
+    msg.push_back(static_cast<std::byte>(offset & 0xff));
+  };
+  std::size_t start = 12;
+  for (std::size_t i = 0; i < dns::max_labels; ++i) {
+    const std::size_t next = msg.size();
+    msg.push_back(std::byte{1});
+    msg.push_back(std::byte{'a'});
+    pointer_to(start);
+    start = next;
+  }
+  const std::size_t once = msg.size();
+  pointer_to(start);
+  const std::size_t twice = msg.size();
+  pointer_to(once);
+  const std::vector<std::byte> exact(msg); // no byte after the last pointer
+  dns::name n;
+  dns::reader all(exact);
+  all.seek(once);
+  REQUIRE(all.read_name(n));
+  CHECK_EQ(n.size, dns::max_name);
+  CHECK_EQ(all.offset(), once + 2);
+  dns::reader more(exact);
+  more.seek(twice);
+  CHECK(!more.read_name(n));
+}
+
+TEST_CASE("dns: an address as text is its own answer, with no server asked") {
+  lab t;
+  auto r = t.make();
+  const instant now = t.n.w.now();
+  auto four = t.resolve(r, "192.0.2.1");
+  REQUIRE(four.code == dns::status::ok);
+  CHECK_EQ(four.count, 1u);
+  CHECK(four.v4(0) == io::ipv4_address::from_octets(192, 0, 2, 1));
+  CHECK(!four.from_cache);
+  CHECK(four.expires - now >= seconds(86400));
+  CHECK_EQ(four.type, dns::type_a);
+  auto six = t.resolve(r, "2001:db8::1", dns::type_aaaa);
+  REQUIRE(six.code == dns::status::ok);
+  CHECK_EQ(six.count, 1u);
+  CHECK(six.v6(0) == *io::parse_ipv6("2001:db8::1"));
+  // Of the other type there is none.
+  for (auto none : {t.resolve(r, "192.0.2.1", dns::type_aaaa), t.resolve(r, "2001:db8::1")}) {
+    CHECK(none.code == dns::status::no_data);
+    CHECK_EQ(none.count, 0u);
+    CHECK(none.v6(0) == io::ipv6_address{});
+  }
+  // Without a server too.
+  r.set_servers({});
+  CHECK(t.resolve(r, "192.0.2.1").code == dns::status::ok);
+  CHECK_EQ(r.stats().queries, 0u);
+  CHECK_EQ(t.scripts[0].queries, 0u);
+}
+
+TEST_CASE("dns: digits that are not an address are a name, and the server is asked") {
+  lab t;
+  t.scripts[0].answers = {{"192.0.2.256", dns::type_a, 60, v4(web)},
+                          {"192.0.2", dns::type_a, 60, v4(web)}};
+  auto r = t.make();
+  CHECK(t.resolve(r, "192.0.2.256").code == dns::status::ok);
+  CHECK(t.resolve(r, "192.0.2").code == dns::status::ok);
+  CHECK_EQ(t.scripts[0].queries, 2u);
+}
+
+TEST_CASE("dns: an answer asked for before set_servers or flush is given to its lookup and not "
+          "kept") {
+  for (const bool servers : {true, false}) {
+    lab t(2);
+    t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+    t.scripts[1].answers = {{"www.example", dns::type_a, 60, v4(web2)}};
+    auto r = t.make();
+    dns::result first;
+    bool finished = false;
+    t.n.ex.spawn(t.lookup(r, "www.example", dns::type_a, &first, &finished));
+    REQUIRE(t.n.run_until([&] { return t.scripts[0].queries == 1; }, seconds(1)));
+    REQUIRE(!finished);
+    const auto other = lab<>::at(addr(3), 53);
+    if (servers)
+      r.set_servers(std::span(&other, 1));
+    else
+      r.flush();
+    REQUIRE(t.n.run_until([&] { return finished; }, seconds(1)));
+    REQUIRE(first.code == dns::status::ok);
+    CHECK(first.v4(0) == web);
+    auto again = t.resolve(r, "www.example");
+    REQUIRE(again.code == dns::status::ok);
+    CHECK(!again.from_cache);
+    CHECK(again.v4(0) == (servers ? web2 : web));
+    CHECK(t.resolve(r, "www.example").from_cache); // asked for after it: kept
+  }
 }
 
 TEST_CASE("dns: a CNAME loop or a chain past eight links is refused; more than four addresses "

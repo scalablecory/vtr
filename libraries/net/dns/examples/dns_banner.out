@@ -1,0 +1,17 @@
+$ dns_banner mail.example.com 25
+connected to ::ffff:192.0.2.25, addresses tried: 2
+it says: 220 mail.example.com ready
+$ dns_banner busy.example.com 25
+connected to ::ffff:192.0.2.26, addresses tried: 1
+it says: 421 too bu
+no whole line: it hung up
+$ dns_banner broken.example.com 25
+connected to ::ffff:192.0.2.27, addresses tried: 1
+no whole line: the connection broke
+$ dns_banner silent.example.com 25 1
+connected to ::ffff:192.0.2.28, addresses tried: 1
+no whole line: the time is up
+$ dns_banner old.example.com 25
+old.example.com: none of its addresses takes the connection
+$ dns_banner nowhere.example.com 25
+nowhere.example.com: there is no such name, or it has no address

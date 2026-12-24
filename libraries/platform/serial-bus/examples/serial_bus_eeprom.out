@@ -1,0 +1,9 @@
+write: ok
+read:  a text that goes on in the next page
+write: the bus failed
+read:  A TEXT THAT GOES ON IN the next page
+write: does not fit
+read:  does not fit
+write: no answer
+read:  no answer
+gave up twice in 20 ms

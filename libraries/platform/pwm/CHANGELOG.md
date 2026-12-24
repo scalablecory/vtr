@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
+  servo, a fan with its faults, and the fan on a Raspberry Pi 3 (compiled, not run). The
+  README has the common sections.
 - `update_slot::commit()`: from there to the boundary, or to `fail()`, an apply is past
   withdrawing; neither a cancel nor a newer apply changes what the driver loads. The
   contract allows it and has two new cases, `cancel_loaded` and `cancel_behind`;

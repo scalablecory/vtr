@@ -298,6 +298,42 @@ parts of the same area, each closed as a batch.
         the guide now gives them, and `spare()` with `commit()`. Claim cut: that what a
         slice's last copy calls stays on its thread. Found: nothing in the tree uses
         `share`, `chain` or `io_vector` (12m).
+  - [x] `sync`: an informed demo. A fresh agent wrote a kitchen (a queue of orders, two
+        ovens, an opening, a waiter who gives up) and a logger fed by two threads: both
+        compiled and ran right the first time, and the event, the shape of `mpsc_ring` and
+        what a ring left over does are now in the guide. Corrected: the README said that
+        every wait takes a token, which `mutex::lock` does not.
+  - [x] `log`: an informed demo. A fresh agent wrote a lift's log (categories, settings, a
+        sink that adds up floors, a burst, a test) from the guide. Its questions are
+        answered there: which member of a value to read, whose clock the time is, and that
+        a sink never sees an event that was left out.
+  - [x] `telemetry`: an informed demo. A fresh agent wrote a ferry's page (three threads,
+        a kitchen, a fixed buffer, a check) from the guide, and it was right the first
+        time. It nearly read the peak of a sum as the ferry's: the guide now says what it
+        is.
+  - [x] `random`: an informed demo. A fresh agent wrote a lottery (two draws, tickets
+        nobody can forge, a source that fails) from the guide; it guessed one header's
+        name wrong, which the guide now gives, and missed that a key must be kept for the
+        codes to outlive the program. Found: `between` is wrong for wide ranges (12m).
+  - [x] `time`: an informed demo. A fresh agent wrote four chess clocks from the guide; it
+        compiled at the third try, because the guide named no header, which it does now.
+        Programs written to break the guide found that a copied timer node counts as being
+        in the list (12m).
+  - [x] `arena`: an informed demo. A fresh agent counted the words of a text in one arena:
+        it compiled and ran right the first time, and `allocate`, `extend` and `held()`
+        are now explained. Corrected: `test_memory` does not overwrite a room of the
+        caller's own; two arenas on one memory are only wrong on two threads; the guide's
+        first `read_line` took an empty line for an error.
+  - [x] `pools`: an informed demo. A fresh agent wrote a mixer that sends sound to several
+        listeners from both kinds of pool; it compiled at the third try, because the guide
+        did not name `fixed_buffer_pool`'s header, which it does now, with a packet that
+        gets its address in front. Found: `object_pool` is slower than `new` in random
+        order (12m); a first measurement said "always", because it zeroed the pool's large
+        objects and not the heap's. A fixed object pool is no wish: decision 0113 item 9
+        removed it.
+  - [x] The second reader's second round: `buffer`'s line reader broke twice and is now a
+        photo (the line reader is a wish in 12m); `random` says that a key has one use;
+        `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
@@ -306,6 +342,19 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+  - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
+        agent wrote a lookup of both address families and a choice among three servers
+        with its test; it broke what the guide said of lifetimes. The intent review:
+        serves, no findings. The second fresh reader would not have replaced `getaddrinfo`
+        after reading it, because it hid what it cannot do: that stands at its top now.
+        They found defects in the library, fixed with their tests: an empty pool answered
+        after 6 s, a name of 64 labels and more never resolved, an answer from servers no
+        longer set went into the cache, a TCP retry needed two buffers, an address as the
+        host was asked of the name server, and GCC 14 did not deduce the resolver's types.
+        Filed: concurrent lookups of one name (phase 11d).
+  - [ ] Where the simulated network of a guide's test lives. `test_network.hpp` is in
+        `dns`'s `examples/`; `dhcp`, `dhcp6`, `mdns` and `linklocal` need the like, and it
+        is not to be pasted into each.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
@@ -368,8 +417,36 @@ parts of the same area, each closed as a batch.
   - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock
         rate behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for
         an absent vendor or before the devices behind a switch are ready.
-- [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+- [x] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
+  - [x] Grades: all eight are informed demos, each with a 12m item. What they share is one
+        item: every program writes the loop that drives its bus.
+  - [x] Boards: the programs of `i2c`, `spi`, `gpio` and `usb` for a Raspberry Pi 3 are
+        booted on QEMU's model of it (`kernel_guides_raspi3b_qemu`), and each guide says
+        what that did not show. Those of `pwm` and `i2s` are only compiled, because QEMU
+        models neither. `adc` has no board program. Batch 9's boot programs are booted
+        now too (`kernel_guides_virt_qemu`, and `acpi`'s on UEFI). Nothing has run on a
+        real board.
+  - [x] Claude's choice: every board program is for the Raspberry Pi 3, which QEMU can
+        boot. The alternative was the RP2350, which QEMU does not model.
+  - [x] Claude's choice: `usb` reads a stick's first block and sends the reader to `fat`
+        and `exfat` for files. The alternative, a file read from a stick, needs two more
+        libraries on the page.
+  - [x] Sceptical readers read every guide. What they found was mostly in the examples:
+        a button's bounce of more than 20 ms counted twice, a tone and a meter for one
+        format only, buffers that ended before the controller, a USB device that hangs
+        reported as canceled; and in the texts, wiring, voltages and the loss of data on a
+        stick. Corrected. Programs written to break them tried the new button, tone and
+        USB timeout, not the meter.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide but `serial-bus`'s.
+        All seven compiled the first time and gave the right answers. It could not find
+        how a simulated bus shares an executor's loop, and without that a program hangs;
+        `adc` has a program for it now, which the others point to.
+  - [x] Intent review: "serves", no findings. As it proposed, `adc` says at the start that
+        its only driver has never run on a board.
+  - [x] Defects found, open in 12m: the Pi's I2C controller reports success when it lost a
+        repeated start; `usb`'s keyboard remembers a held key over a replug; and two
+        suspicions to check.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
