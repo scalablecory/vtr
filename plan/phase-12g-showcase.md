@@ -98,12 +98,13 @@ line), each part's absence still proven by a footprint gate.
       `json_reader_test`, `json_fields_test` (views into longer buffers and exact-size
       copies) and `web_json_test`'s 400 table check it. The fuzz oracles check only that
       the path formats, so they needed no change.
-  - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
-    loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
-    the host's resolver, polled on RFC 5905's schedule with the discipline in
-    `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
-    disciplined time, or reports "not synchronized" before the first good sample.
-    `web::wall_clock` is a class (decision 0108, items 8 to 12).
+  - [x] (b) Time from NTP, not from an upstream HTTP server (ticked by the lead,
+    2026-12-24: every sub-item below is done or closed). The host runs an NTP sync loop as
+    a service (`web::ntp("pool.ntp.org")`, the server's name resolved through the host's
+    resolver, polled on RFC 5905's schedule with the discipline in `libraries/net/ntp`). A
+    handler takes `web::wall_clock&`, which reads the disciplined time, or reports "not
+    synchronized" before the first good sample. `web::wall_clock` is a class (decision
+    0108, items 8 to 12).
     - [x] The existing concept named `web::wall_clock` (the Date source) is renamed
       `web::date_source`, with its callers: `router.hpp`, the Linux host's
       `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
@@ -281,8 +282,16 @@ line), each part's absence still proven by a footprint gate.
         upstream refusal and DNS failure giving 502 then recovering, event streams
         and incoming credentialed TLS. Without NTP, UEFI sends no Date header.
         Three native wiring/copy mutations killed in `tests/mutations.json`.
-      - [ ] Its outgoing fetch is plain HTTP: the HTTPS fetch stays covered by
-        `web`'s and the web-app's tests only.
+      - [x] Closed without the change (the lead, 2026-12-24): its outgoing fetch is plain
+        HTTP, because `web::fetcher` (`fetch.hpp`) has no HTTPS. The earlier text said
+        "the HTTPS fetch stays covered by `web`'s and the web-app's tests only", but no
+        such fetch exists: the web-app's sims use `tls::client` only as a test peer, and
+        its gate forbids it in the image. (b) asks for time from NTP, not from an
+        upstream, so nothing in the demo needs an outbound HTTPS client. The alternative
+        was an HTTPS fetcher as a compile-time choice (plain-HTTP images keep no TLS
+        client), a feature with its own design (the API, where an image's trust anchors
+        come from). It belongs with the application framework's client work if an app asks
+        for it.
     - [x] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill): `plan/reviews/2026-12-15-ntp.md`, repros in its `.patch`.
       - [x] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
