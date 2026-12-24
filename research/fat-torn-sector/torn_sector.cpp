@@ -11,12 +11,12 @@
 // (`torn_blocks = false`) shows none of them.
 //
 //   case                                       write  shape       draws  bad  first seeds
-//   lost: a log synced after each line            35  any         20000    1  17577
-//                                                 35  new_prefix  20000   19  1447 2095 3142
+//   lost: a log synced after each line            36  any         20000    1  17577
+//                                                 36  new_prefix  20000   19  1447 2095 3142
 //   blocked: a new file in a deleted one's slot    2  any          5000    0
 //                                                  2  new_prefix   5000    0
-//   mixed: a file's first cluster, past 255        5  any          5000    2  2473 4789
-//                                                  5  new_prefix   5000    2  3089 3257
+//   mixed: a file's first cluster, past 255      5,6  any          5000    0
+//                                                5,6  new_prefix   5000    0
 //
 // lost     A size of 240 becomes 256; torn between its two low bytes it is 0. The plain
 //          repair() this program calls cuts the file to its size and frees the clusters, 15
@@ -27,10 +27,9 @@
 //          draws, each a volume that repair() refused, until create cleared the slot in a
 //          write and flush of its own.
 // mixed    The two bytes of the first cluster mix, and the new file names another file's
-//          cluster. repair() decides these for the other file; tests/fat_torn_test.cpp has
-//          cases that it refuses, which `shared_clusters::copy` settles.
-//
-// Not tried: for `mixed`, the cluster of a file that had none could go out before its size.
+//          cluster: 2 of the 5000 draws in each shape at write 5, until sync() wrote the
+//          cluster (write 5) before the size (write 6). An entry of size 0 claims nothing,
+//          whatever it names. tests/fat_torn_test.cpp has the harder sweeps.
 //
 // `exfat` (from its README, not run here): its entry sets carry a 16-bit checksum, so a torn
 // set is dropped whole and never read as another file's clusters: `blocked` and `mixed` do
@@ -184,7 +183,7 @@ void show(const torn_case& which, tear_shape shape, int draws) {
 
 int main() {
   const torn_case cases[] = {
-      {"lost", before_lost, nullptr, work_lost, 35,
+      {"lost", before_lost, nullptr, work_lost, 36,
        [](const verdict& seen) {
          return seen.log_bytes < static_cast<std::uint32_t>(synced_lines) * 16;
        }},
@@ -192,8 +191,10 @@ int main() {
        [](const verdict& seen) { return !seen.repaired; }},
       {"mixed", before_mixed, nullptr, work_mixed, 5,
        [](const verdict& seen) { return seen.cross_links != 0; }},
+      {"mixed", before_mixed, nullptr, work_mixed, 6,
+       [](const verdict& seen) { return seen.cross_links != 0; }},
   };
   for (const torn_case& which : cases)
     for (const tear_shape shape : {tear_shape::any, tear_shape::new_prefix})
-      show(which, shape, which.write == 35 ? 20000 : 5000);
+      show(which, shape, which.write == 36 ? 20000 : 5000);
 }
