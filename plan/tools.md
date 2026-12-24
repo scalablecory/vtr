@@ -585,6 +585,12 @@ Done:
   the 12m coro-gheap and core-defects self-review, 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
+- [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
+  (`step` in `tools/gate.py`): today each script has a rule of its own, and a new step can
+  forget it. Input: the count in a script's last line. (From the gate-windows self-review,
+  2026-12-24.)
+- [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
+  tests. A scratch program answered it for C62. (The same self-review.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and

@@ -51,8 +51,9 @@ Claude's reading, the protocol both leads follow:
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, `math-defects`** (2026-12-24): headers and tests of `libraries/core/linalg`,
   `wide` and `fmath`: `nnls`, NaN and rank; a signed `add_overflow` into its own operand;
-  `__int128` cut to 64 bits under gnu++23. Tests of `libraries/time/stability`, which sums
-  that way.
+  `__int128` cut to 64 bits under gnu++23, also in the integer fields of `json`, `log` and
+  `nmea` (one condition and a test each). Tests of `libraries/time/stability`, which sums
+  that way, and of `tests/consumer/`.
 - **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
   `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
   of stops as a testing header.
@@ -61,9 +62,13 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, `fat-create`** (2026-12-24): headers, source and tests of `libraries/storage/fat`
   and `exfat`: a new file's first cluster torn into another file's, and the same in exFAT.
 - **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
+- **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default
+  interface is the wrong one under a VPN that lays two half routes over the default one.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
-  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
+  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With
+  it: the removal of `libraries/core/core-cache` (`plan/upkeep.md`, WR-C6) and of its
+  mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

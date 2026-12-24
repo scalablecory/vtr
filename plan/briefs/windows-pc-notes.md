@@ -30,6 +30,10 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`core-cache` is being removed** (WR-C6 in `plan/upkeep.md`): no program uses it, and
+  `default_pool` does the same work about as fast. Left for you: `core_cache` in the `TSAN`
+  pattern of `tools/ci/run.py` and in its tests, which does no harm. If something of yours
+  needs a fixed part of memory for each core, say so here before it is merged.
 - **`parse`: a kernel that looks more than two bytes ahead could panic where a peer cut its
   bytes.** No kernel in the tree could: `http`'s, the only one, gave no panic and no other
   result in 5 million cut heads, before and after. A seam run now ends as soon as it has
@@ -223,6 +227,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside
     `check.py precheck`. (From `dns`.)
+  - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
+    `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
+    leaves out. (From `gate-windows`.)
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
     tool drops it; that joined words in CMake lines more than once.
   - The `measure` skill: before a comparison is reported, say what each side does to the
