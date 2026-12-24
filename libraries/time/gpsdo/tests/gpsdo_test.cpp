@@ -471,6 +471,55 @@ TEST_CASE("gpsdo: monitor_config::recover is taken from min_recover to max_recov
   CHECK(!(WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
 
+// How often a monitor calls a good source faulty in so many days of samples, one a second.
+// The errors have variance 1, and `wander` (a standard deviation) more that lasts for some
+// 100 samples; the monitor is told the sum.
+static int faults_of_a_good_source(int days, double wander, double allowance, std::uint64_t seed) {
+  monitor_config c;
+  c.bias_allowance = allowance;
+  source_monitor m(c);
+  clocksim::normal_source random(seed);
+  const double keep = std::exp(-1.0 / 100), fresh = wander * std::sqrt(1 - keep * keep);
+  double slow = 0;
+  int faults = 0;
+  for (std::int64_t k = 0; k < days * std::int64_t{86400}; ++k) {
+    slow = keep * slow + fresh * random.normal();
+    if (m.assess({slow + random.normal(), 1 + wander * wander}).kind == fault::step) {
+      ++faults;
+      m.accept();
+    }
+  }
+  return faults;
+}
+
+TEST_CASE("gpsdo: a good source with independent errors is called faulty at most once in "
+          "100 days") {
+  int faults = 0;
+  for (const std::uint64_t seed : {71, 72, 73, 74})
+    faults += faults_of_a_good_source(50, 0, 0, seed);
+  CHECK(faults <= 5); // 2 are expected in 200 days; with a threshold of 12, some 30
+}
+
+TEST_CASE("gpsdo: an error that wanders is no fault once the monitor allows three times it") {
+  CHECK(faults_of_a_good_source(10, 0.5, 0, 81) > 50);
+  CHECK_EQ(faults_of_a_good_source(10, 0.5, 1.5, 81), 0);
+}
+
+TEST_CASE("gpsdo: a lasting shift of one standard deviation is found within 40 samples on "
+          "average") {
+  clocksim::normal_source random(91);
+  constexpr int tries = 1000;
+  std::int64_t samples = 0;
+  for (int i = 0; i < tries; ++i) {
+    source_monitor m;
+    for (int n = 0; n < 1000 && m.state() == source_state::healthy; ++n, ++samples)
+      (void)m.assess({1 + random.normal(), 1});
+  }
+  const double mean = static_cast<double>(samples) / tries;
+  CHECK(mean > 20);
+  CHECK(mean < 40);
+}
+
 TEST_CASE("gpsdo: a GNSS step is quarantined, then accepted deliberately") {
   twin d(5, true, config(true));
   for (int s = 0; s < 4 * 3600; ++s)
@@ -748,8 +797,8 @@ swing_run run_swinging_room(double tempco_bound, bool with_step, std::int64_t se
 // swing's ends): the smoothed rate lags by a minute, it is zero where the temperature
 // turns and the drift changes most, and the EFC prior is 20% low, so the loop's own
 // steering moves the frequency 25% more than the filter is told.
-// Measured over a day (seed 7): 6e-10/K, 7 exits; 1.2e-9/K, none, 10.4 ns rms; 2.4e-9/K,
-// 7.3 ns; 5e-9/K, 5.1 ns.
+// Measured over a day (seed 7): 6e-10/K, 8 exits; 1.2e-9/K, none, 18.5 ns rms; 2.4e-9/K,
+// 13.1 ns; 5e-9/K, 9.3 ns.
 TEST_CASE("gpsdo: a swinging room with a tempco bound keeps lock and still catches a step") {
   const auto r = run_swinging_room(1.2e-9, true, 12 * 3600 + 3600);
   std::printf("+-2 K room, tempco bound 1.2e-9/K: %d lock exits, %d step faults, %.3g s rms; "

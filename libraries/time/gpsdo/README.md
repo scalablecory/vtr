@@ -201,13 +201,13 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   qErr) or the step detector will call it a fault; a TDC or a dithered capture removes
   it in hardware.
 - **The noise model must cover what the oscillator does.** Flicker FM and the tail of
-  warm-up are not finite-state; the filter's q2 and q3 must be large enough to cover
-  them, or the CUSUM sees model error as a step (found in the twin and fixed by the
-  configuration; `fit_noise` on measured stabilities supplies the values). Temperature
-  is covered only with the temperature given and `tempco_bound` set: without them a
-  +-2 K, six-hour room throws a 5e-10/K OCXO's loop out of lock about every half hour
-  (kept as a test), and the feed-forward, which needs 40 minutes of lock
-  before its first difference, then never becomes active.
+  warm-up are not finite-state; the filter's q2 and q3 must be large enough to cover them,
+  or the CUSUM sees model error as a step (found in the twin and fixed by the
+  configuration; `fit_noise` on measured stabilities supplies the values). Temperature is
+  covered only with the temperature given and `tempco_bound` set: without them a +-2 K,
+  six-hour room throws a 5e-10/K OCXO's loop out of lock 31 times a day (kept as a test),
+  and the feed-forward, which needs 40 minutes of lock before its first difference, then
+  never becomes active.
 - **An ensemble's correlations are declared, not discovered.** Two members that share a
   source but are not declared so (`same_clock`, a group) are counted as independent: the
   ensemble reports a variance smaller than its error (a box's PPS and 10 MHz undeclared:
@@ -249,16 +249,21 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 - **REFID's width.** The datasheet gives three bytes over SPI and, in section 8.1.2,
   "the maximum length of the reference index is 20 bits". `refid_bits` takes either; a
   wrong width shows as refusals (`coarse_mismatch`), not as a wrong period.
-- **A healthy source is refused now and then.** With the default `cusum_h` and a correct
-  noise model the monitor quarantines a good PPS one to six times a day (nine simulated
-  days, `examples/gpsdo_days.cpp`), for one `monitor_config::recover` window each time;
-  `fault::step` alone therefore does not mean that the receiver moved. The phase after the
-  return tells: `discipline_output::phase` is then the size of the step.
-- **Two references are not enough.** One of two that drifts away is followed sooner or
-  later: at 1 ns/s by up to 683 ns within 90 minutes (the worst of nine seeds in
-  `examples/gpsdo_trouble.cpp`), and at 0.1 ns/s by 0.1 to 5.7 us within a day, in nine
-  simulated days of nine (`examples/gpsdo_days.cpp`). Three or four independent ones
-  stayed within 3 ns for the 90 minutes, and four within 0.3 ns for the day.
+- **An error that lasts looks like a fault.** The step detector takes the errors of
+  successive samples to be independent. Then the default `cusum_h` quarantines a good PPS
+  once in 190 days (31 times in 5996 simulated days). A receiver's error that lasts for
+  minutes (multipath, satellites that come and go) breaks that at any threshold: 1 ns of
+  it with a time constant of 100 s, beside 2 ns of white noise and included in
+  `measurement_variance`, gives 66 to 82 quarantines a day (`examples/gpsdo_days.cpp`).
+  Set `monitor_config::bias_allowance` to three times its standard deviation; a lasting
+  fault about as small then goes unseen. `fault::step` alone therefore does not mean that
+  the receiver moved: `discipline_output::phase` after the return is the size of the step.
+- **Two references are not enough.** Only the local oscillator can tell which of two
+  drifts, and only while the drift is faster than its own wandering. Of 60 simulated days
+  (q1 1e-24, q2 1e-29) with one drifting at 0.001 ns/s, 58 ended more than 20 ns off; at
+  0.01 ns/s none did, but 17 did with q1 and q2 a hundred times larger, by up to 640 ns.
+  Four references stayed within 1 ns in 30 such days with either rate and the noisier
+  oscillator.
 
 ## Not supported
 Feed-forward from features other than the oscillator's temperature (supply voltage),
