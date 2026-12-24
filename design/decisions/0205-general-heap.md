@@ -76,6 +76,7 @@ Three records written after or beside that research bind the design:
   one page into a chain and hands it over with one operation. This amends 0029 item 11
   for this heap only: `core-cache` keeps its batched queues, and 0029's other items hold
   (a provider for each NUMA node, no atomics on a local path, item 12's teardown order).
+  (`core-cache` was removed on 2026-12-24: 0040's second amendment.)
 - **4. Hardened by default.** The hardened policy is the default template argument and
   `none` is the opt-in. It encodes free-list links with a key drawn from entropy (the
   key's field has no default, so forgetting it does not compile), and detects a double
@@ -300,8 +301,8 @@ Three records written after or beside that research bind the design:
   benchmark says otherwise. It does now: `gheap_compare`'s `frames` takes 9.3 ns with this
   heap hardened, 5.7 unhardened and 10.4 with `default_pool` (hosted, one thread;
   2026-12-22). Re-basing the pool is work of its own, not begun. Until then the tree has
-  three remote-free protocols to keep correct (`default_pool`'s inbox, `core-cache`'s
-  rings, this one).
+  two remote-free protocols to keep correct (`default_pool`'s inbox and this one;
+  `core-cache`'s rings were a third until 2026-12-24).
 - Before item 5's page-frame allocator, a multi-chunk run returned on a no-OS host goes
   back as single chunks (0113 item 2), so a large block's memory serves segments again
   but not another large block of its size.

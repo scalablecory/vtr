@@ -134,8 +134,7 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   fails to link. Hosted, a thread's state is abandoned at its exit and adopted by the next
   thread, with whatever was freed to it meanwhile.
 - `bucket_pool`, `single_instance_pool`, the chunk carver with `local` and the heaps have
-  one owner. Per-core caches with batched remote frees and a fixed span per core are also
-  `core-cache` (decision 0029).
+  one owner.
 
 ## Limits and frames
 - Fixed limits: a `region_provider<N>` holds up to N spans (an allocation never spans

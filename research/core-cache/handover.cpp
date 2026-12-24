@@ -1,6 +1,7 @@
-// The probe behind core-cache's usage guide: one thread takes blocks of 104 bytes and hands
-// them to another, which frees them. What does a block cost, with core-cache, with vtr's
-// default pool and with malloc? Not built by the tree.
+// One thread takes blocks of 104 bytes and hands them to another, which frees them. What does
+// a block cost, with core-cache, with vtr's default pool and with malloc? The library
+// core-cache was removed after this (decision 0040, second amendment), so run it on main's
+// commit 4cfa97f17, the last to have it:
 //
 //   tools/check.py build -p linux-gcc vtr_allocators_hosted
 //   tools/probe.py research/core-cache/handover.cpp -p linux-gcc --link allocators-hosted

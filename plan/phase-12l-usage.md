@@ -340,8 +340,7 @@ parts of the same area, each closed as a batch.
         photo (the line reader is a wish in 12m); `random` says that a key has one use;
         `log`'s example checks its thread's number.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
-      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
-      `core-cache`.
+      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`.
   - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
         programs, for a throw that is caught, one that nobody catches and one in a
         coroutine; Windows and images are only linked to. Cut: "only your application's
@@ -376,12 +375,10 @@ parts of the same area, each closed as a batch.
         errors (compiled, not booted). It had to guess how `symbolize.py` is called, that
         an uncaught exception does not show its `what()`, and which boards print a trace;
         the guides say so now.
-  - [x] `core-cache`: an informed demo. Two programs, and a measurement against
-        `default_pool` and `malloc` (`research/core-cache/`): about as fast as
-        `default_pool`, so the guide sends most readers there. The header's "Teardown
-        order" can be read in a way that loses blocks (12m). A fresh agent's program with
-        two workers compiled and ran right at once; it would take `default_pool` itself.
-        It asked what `flush()`'s false means and who may use `on(i)`, now answered.
+  - [x] `core-cache`: no guide, since the library is removed. Its guide had two programs
+        and a measurement (`research/core-cache/`), and what these showed was that a
+        reader should take `default_pool`: about as fast, and nothing to flush (decision
+        0040's second amendment).
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh

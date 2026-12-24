@@ -495,27 +495,6 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: it is the language; nothing of vtr's is in the example.
       - Holds 2: a limit that is passed ends the program with its name.
       - Holds 5: the example includes only `<exception>`.
-- [ ] `core-cache` ([guide](../libraries/core/core-cache/USAGE.md)): objects and not raw
-      memory, and a way home in one call. Decide first whether to keep it: no program
-      uses it, and `default_pool` was about as fast
-      (`research/core-cache/results-2026-12-24.txt`). Target example:
-      examples/core_cache_target.cpp (new): the million packets with no cast, no
-      placement `new` and no loop that waits by hand.
-      - `packet* next = new (place) packet{number++, {}};` breaks 1: wanted
-        `auto next = heaps.on(0).make<packet>(number++);`.
-      - `std::jthread network([] { take_in(heaps.on(0), box); });` breaks 2: wanted
-        `heaps.here()`, by the processor or the thread that is running.
-      - `for (bool moving = true; moving;) {` breaks 1: wanted `heaps.bring_home();`.
-      - "Spans do not rebalance" breaks 4: wanted a part of the region that goes to
-        whoever needs it.
-      - Holds 3: the number of cores, the batch and the ring's length are parameters.
-      - Holds 5: no example reaches inside the library.
-  - [ ] Defect: `core_cache.hpp`'s comment "Teardown order" says "on every core `flush()`
-        and `collect()`, round after round". Done core by core the loop can end with
-        blocks on their way: core 1 frees two blocks of core 0, then a round of
-        `on(0).flush(), on(0).collect(), on(1).flush(), on(1).collect()` collects nothing
-        and the loop stops with 384 bytes lent. All flush first, then all collect. The
-        README says so now; the header does not.
 - [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
       call. Target example: examples/charconv_target.cpp (new): the form's sum and the
       clock with no array, length or cast.
