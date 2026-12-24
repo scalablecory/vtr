@@ -592,7 +592,8 @@ task<void> start_keyboard(bed& x, pool_type& pool, device& d,
   out = co_await enumerate(x.hc, x.ex, *s, 1, buf, d, {});
   if (!out || !co_await read_configuration(x.hc, x.ex, d, 0, buf, {}))
     co_return;
-  out = co_await kbd.start(d, *hid::find_keyboard(buf.bytes()), std::move(buf), {});
+  const hid::keyboard_function found = *hid::find_keyboard(buf.bytes());
+  out = co_await kbd.start(d, found, std::move(buf), {});
 }
 
 TEST_CASE("usb refused: a halted keyboard is cleared once there is a frame, and types on") {
