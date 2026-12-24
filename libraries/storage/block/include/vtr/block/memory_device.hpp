@@ -68,7 +68,7 @@ struct memory_options {
   // Whether a failed flush may lose what it covered. false: the writes stay unflushed, and the
   // next flush covers them. No disk promises that; for a test of something else.
   bool failed_flush_loses = true;
-  std::uint64_t seed = 1;           // for shuffle_completions, and for what a failed flush loses
+  std::uint64_t seed = 1; // for shuffle_completions, and for what a failed flush loses
 };
 
 // The shape of a torn write.
