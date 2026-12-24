@@ -123,6 +123,17 @@ Please leave these to it, or say here that they are yours:
     `contour`, `text-grid`;
   - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
 - Phase 12n's open items.
+- **Four library defects that the guides' reviews found, for the PC's next free worker** (say
+  here if you would rather have them, or if `coro` must not change before M5's last line):
+  - `vtr::coro`: `std::allocator_arg` with something that is not an `alloc::allocator` (an
+    `alloc::arena`, or an allocator whose functions are not `noexcept`) is ignored without
+    a word, and the frame comes from the default pool. `frame.hpp`'s comment names an arena
+    as usable. To become a compile error.
+  - `vtr::when_all` leaks the first child when the second wrapper's frame is refused.
+  - `gheap`'s `collect()` drops `purge`'s result, so `false` does not mean that nothing is
+    left to give back.
+  - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
+    300 kB are freed and nothing is called. A finding to look into, not a bug.
 - `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l. E9, E10 and E16
   are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
