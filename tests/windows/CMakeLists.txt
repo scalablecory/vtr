@@ -3,12 +3,15 @@
 # Programs written for io_uring, compiled from their own files without a change:
 # include/ gives `vtr::uring`'s names to `vtr::iocp`, and `getrandom_source` to
 # random-windows. Their --self-test serves and fetches
-# on loopback in one process: HTTP/1.1, HTTP over TLS, and HTTP/2 over TLS.
+# on loopback in one process: HTTP/1.1, HTTP over TLS, HTTP/2 over TLS, and HTTP/0.9 over
+# QUIC. The CPU's AES instructions are found as the web hosts find them, by headers alone:
+# the x86_64 component, with its machine code, is not built for Windows.
 set(iocp_tests ${VTR_ROOT}/hal/windows/iocp/tests)
 function(over_iocp target)
   if(TARGET ${target})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
-      ${VTR_ROOT}/hal/linux/uring/include)
+      ${VTR_ROOT}/hal/linux/uring/include ${VTR_ROOT}/platforms/web-host/common/include
+      ${VTR_ROOT}/hal/x86_64/include)
   endif()
 endfunction()
 function(program_over_iocp name source)
@@ -23,8 +26,7 @@ program_over_iocp(iocp_https_h2 examples/https/https.cpp http http2 tls tls-stre
 if(TARGET iocp_https_h2)
   target_compile_definitions(iocp_https_h2 PRIVATE HTTPS_H2=1)
 endif()
-# libraries/net/quic/examples/hq.cpp does not compile with Microsoft's library (it takes a
-# std::array iterator for a pointer), so quic_test.cpp has a client and a server of its own.
+program_over_iocp(iocp_quic_hq libraries/net/quic/examples/hq.cpp quic tls)
 
 vtr_test(NAME iocp_http_failure_test SOURCES
   ${VTR_ROOT}/tests/integration/http_failure_test.cpp ${iocp_tests}/loopback_only.cpp

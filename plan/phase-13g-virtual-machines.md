@@ -330,10 +330,21 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         the new `allocators-windows`. Clang 20 misplaces a caught object, and the object a
         coroutine returns, when it compiles for Windows; a compiler plugin prevents both
         (decision 0210 item 9).
-    - [ ] `pools_test` on Windows: it forks. With `vtr::testing::panics` in place of its
-          `dies`, as in `time_test.cpp`, it passes there; the change (`pools.patch`) is on
-          main since 2026-12-23 and `pools_test` left `windows_unported_tests`, not yet
-          run there from main. `pools`' other tests run there (2026-12-23).
+    - [x] `pools_test` passes on Windows from main's sources, as `pools`' other tests do
+          (2026-12-23): `vtr::testing::panics` took the place of its `fork`.
+    - [ ] At 5af52958e `crypto_aead_fuzz` and `tls_bench` do not link for Windows
+          (`undefined symbol: __cpu_model`, from `__builtin_cpu_supports` in crypto's
+          `fuzz/host_features.hpp` and in `tls_bench.cpp`), so `tools/ci.sh build-test
+          windows-clang` fails at its build. `windows-crypto.patch`
+          (`plan/briefs/windows-pc-patches/`) mends it.
+    - [ ] `crypto`'s own tests do not run on Windows, though programs there encrypt with the
+          CPU's AES: it is not in the registry's Windows list. All 23 pass there with
+          `windows-crypto.patch`, which adds it. `x509` and `netstack` are not in the list
+          either, and were not tried.
+    - [ ] The first AES-GCM numbers on Windows are not from a quiet machine (`tls_bench` with
+          `windows-crypto.patch`, 2026-12-23, load 3): sealing a 16 KiB record with AES-128
+          takes 680 us portable and 3.5 us with the CPU's instructions. QUIC's ring copy
+          has no number there: no benchmark goes through the rings.
     - [x] The last-line tier's `standalone` stage (`tools/ci/run.py`) builds each library's
           `vtr_<name>` and fails a library with sources and no target (`plan/tools.md`
           E19, 11bfe48a1, 2026-12-23); before, it looked for a target named `tcp` and
@@ -370,10 +381,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           sockets on loopback, also under a flood of port unreachables. iocp now reports
           those only when asked: Windows' default let one client delay an NTP or QUIC
           server's answers to the others by seconds.
-      - [ ] `http_test` and `http_request_parser_test` do not compile there, nor does
-            `libraries/net/quic/examples/hq.cpp`: `fork`, `dirent.h` and an iterator taken
-            for a pointer. The changes (`upper-layers.patch`) are on main since 2026-12-23
-            and both tests left `windows_unported_tests`; not yet run there from main.
+      - [x] `http_test` and `http_request_parser_test` pass there from main's sources, and
+            `libraries/net/quic/examples/hq.cpp` serves and fetches over iocp
+            (`iocp_quic_hq_runs`), 2026-12-23.
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
@@ -502,8 +512,7 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] Left out there for want of a means: `fmath_test` (its references need a long
           double wider than a double), `sync_model_test` and `sync_rings_test` (the model
           checker's fibers are ucontext's; Windows has fibers of its own).
-    - [ ] `web_arena_test`: its change (`web-arena.patch`) is on main since 2026-12-23 and
-          it left `windows_unported_tests`; not yet run there from main.
+    - [x] `web_arena_test` passes there from main's sources (2026-12-23).
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
         thread behind a ring, and a panic that never hangs on its console (decision 0214).
         `log_windows_test`, `log_windows_panic_test` and `log_windows_console_test`,
