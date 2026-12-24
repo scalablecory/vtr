@@ -4,6 +4,9 @@
 #include "models.hpp"
 #include <array>
 #include <cstring>
+#include <functional>
+#include <optional>
+#include <utility>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -301,7 +304,133 @@ struct fw_rig {
   }
   firmware<m::bus, m::test_memory> fw() { return {hw.s.bus(), buffer, 0xc0000000}; }
 };
+// The looks at a status that a call without a clock takes at most.
+constexpr unsigned mailbox_looks = mailbox_wait.ns / poll_clock::step.ns;
+
+// The time a test gives the driver: each reading is `step` later than the last, and at
+// `due` one thing happens in the model.
+struct timeline {
+  time::instant now{};
+  time::duration step = time::milliseconds(1);
+  time::instant due{};
+  std::function<void()> event;
+};
+struct test_clock {
+  timeline* times;
+  time::instant now() noexcept {
+    times->now += times->step;
+    if (times->event && times->now >= times->due)
+      std::exchange(times->event, nullptr)();
+    return times->now;
+  }
+};
+struct timed_rig : fw_rig {
+  timeline times;
+  firmware<m::bus, m::test_memory, test_clock> dev{hw.s.bus(), buffer, 0xc0000000,
+                                                   test_clock{&times}};
+  void at(std::int64_t ms, std::function<void()> f) {
+    times.due = times.now + time::milliseconds(ms);
+    times.event = std::move(f);
+  }
+  void late_answer() { hw.to_arm.push_back(hw.last); }
+  // One request: how it ended (nothing: answered), and the milliseconds it took.
+  struct outcome {
+    std::optional<mailbox_error> error;
+    std::int64_t ms;
+  };
+  outcome ask() {
+    const auto start = times.now;
+    const auto r = dev.board_revision();
+    const auto ms = (times.now - start).ns / 1'000'000;
+    if (r)
+      return {{}, ms};
+    CHECK(r.error().what == firmware_error::kind::mailbox);
+    return {static_cast<mailbox_error>(r.error().code), ms};
+  }
+};
+// The bound of 1 s, and the few looks that find it passed.
+bool one_second(std::int64_t ms) { return ms >= 1000 && ms <= 1005; }
 } // namespace
+
+TEST_CASE("bcm2835 firmware: a request without an answer ends after 1 s of the clock") {
+  timed_rig r;
+  r.hw.answer = false;
+  const auto silent = r.ask();
+  CHECK(silent.error == mailbox_error::no_answer);
+  CHECK(one_second(silent.ms));
+  const auto next = r.ask(); // the late answer never comes: nothing is sent
+  CHECK(next.error == mailbox_error::abandoned);
+  CHECK(one_second(next.ms));
+  CHECK_EQ(r.hw.calls, 1u);
+  // The clock decides, not the number of looks.
+  r.times.step = time::milliseconds(100);
+  const auto reads = r.hw.s.reads();
+  CHECK(r.ask().error == mailbox_error::abandoned);
+  CHECK(r.hw.s.reads() - reads <= 12);
+}
+
+TEST_CASE("bcm2835 firmware: the wait for a late answer is part of the next request's 1 s") {
+  timed_rig r;
+  r.hw.answer = false;
+  CHECK(r.ask().error == mailbox_error::no_answer);
+  // It comes after 600 ms; the request then sent has the other 400.
+  r.at(600, [&] { r.late_answer(); });
+  const auto silent = r.ask();
+  CHECK(silent.error == mailbox_error::no_answer);
+  CHECK(one_second(silent.ms));
+  CHECK_EQ(r.hw.calls, 2u);
+  CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 firmware: a late answer that leaves no time to send ends the request busy") {
+  timed_rig r;
+  r.hw.answer = false;
+  CHECK(r.ask().error == mailbox_error::no_answer);
+  // After the late answer the mailbox takes no message.
+  r.at(600, [&] {
+    r.late_answer();
+    r.hw.busy_reads = 100'000;
+  });
+  const auto full = r.ask();
+  CHECK(full.error == mailbox_error::busy);
+  CHECK(one_second(full.ms));
+  CHECK_EQ(r.hw.calls, 1u);
+  // A request with nothing to wait for first has the whole second again.
+  r.hw.busy_reads = 0;
+  const auto whole = r.ask();
+  CHECK(whole.error == mailbox_error::no_answer);
+  CHECK(one_second(whole.ms));
+  CHECK_EQ(r.hw.calls, 2u);
+  // The late answer comes as the time ends.
+  r.at(1001, [&] { r.late_answer(); });
+  CHECK(r.ask().error == mailbox_error::busy);
+  CHECK_EQ(r.hw.calls, 2u);
+  CHECK(!r.dev.channel().abandoned());
+  r.hw.answer = true;
+  CHECK(!r.ask().error);
+  CHECK_EQ(r.hw.s.faults(), 0u);
+}
+
+TEST_CASE("bcm2835 mailbox: without a clock a call takes about 1 s of looks to give up") {
+  fw_rig r;
+  mailbox<m::bus> mb(r.hw.s.bus());
+  r.hw.answer = false;
+  const auto reads = r.hw.s.reads();
+  CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::no_answer);
+  CHECK(r.hw.s.reads() - reads >= mailbox_looks - 2);
+  CHECK(r.hw.s.reads() - reads <= mailbox_looks + 2);
+}
+
+TEST_CASE("bcm2835 firmware: an answer that is there when the time is up is taken") {
+  timed_rig r;
+  // An interrupt handler that runs for two seconds right after the request is sent.
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    r.times.step = time::seconds(2);
+    r.hw.process(w, n);
+  };
+  CHECK(!r.ask().error);
+  CHECK(!r.dev.channel().abandoned());
+}
 
 TEST_CASE("bcm2835 firmware: board revision, memory, MAC and clock through the mailbox") {
   fw_rig r;
@@ -364,13 +493,13 @@ TEST_CASE("bcm2835 mailbox: a full mailbox, silence and other channels' messages
   mailbox<m::bus> mb(r.hw.s.bus());
   r.hw.busy_reads = 3;
   CHECK(mb.call(property_channel, 0xc0001000).has_value());
-  r.hw.busy_reads = mailbox_max_polls + 5;
+  r.hw.busy_reads = mailbox_looks + 5;
   CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::busy);
   r.hw.busy_reads = 0;
   r.hw.answer = false;
   const auto reads = r.hw.s.reads();
   CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::no_answer);
-  CHECK(r.hw.s.reads() - reads <= mailbox_max_polls + 2); // bounded
+  CHECK(r.hw.s.reads() - reads <= mailbox_looks + 2); // bounded
   r.hw.answer = true;
   r.hw.to_arm.push_back(0xc0001008); // the late answer, taken before the next call
   r.hw.foreign_before = {0x00000001, 0xc0002009};
@@ -416,7 +545,7 @@ TEST_CASE("bcm2835 mailbox: one that never says it is empty ends the call before
   r.hw.never_empty = true;
   const auto reads = r.hw.s.reads();
   CHECK(mb.call(property_channel, 0xc0001000).error() == mailbox_error::busy);
-  CHECK(r.hw.s.reads() - reads <= 2ull * mailbox_max_polls + 2); // a status and a word each
+  CHECK(r.hw.s.reads() - reads <= 2 * mailbox_looks + 2); // a status and a word each
   CHECK_EQ(r.hw.calls, 0u);
   CHECK(!mb.abandoned());
   r.hw.never_empty = false;

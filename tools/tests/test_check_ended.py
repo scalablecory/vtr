@@ -1,10 +1,13 @@
 """tools/check.py: a test that SIGKILL or SIGTERM ended is named so (tools/mutate/oracle.py
-takes it for no verdict), and a skipped one says why. ctest itself runs the fixtures' tests.
-Mutations: tools/tests/mutate_mutations.json."""
+takes it for no verdict), one that crashed says its own signal, a kill for memory and the
+peak resident size are told (tools/memory_use.py), and a skipped one says why. ctest itself
+runs the fixtures' tests. Mutations: tools/tests/mutate_mutations.json and
+memory_use_mutations.json there."""
 import argparse
 import contextlib
 import io
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,6 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
+import memory_use  # noqa: E402
 
 TESTS = {'killed': 'kill -9 $$', 'asked': 'kill -15 $$', 'crashed': 'kill -11 $$',
          'aborted': 'kill -6 $$', 'failed': 'exit 1',
@@ -57,7 +61,63 @@ class Ended(unittest.TestCase):
         line = '    check.py: the test was ended by SIG%s, not by a failed check\n'
         self.assertIn(line % 'KILL', self.run_test(*self.ctest('killed')))
         self.assertIn(line % 'TERM', self.run_test(143, ''))
-        self.assertNotIn('was ended by', self.run_test(*self.ctest('crashed')))
+        crashed = self.run_test(*self.ctest('crashed'))
+        self.assertNotIn('was ended by', crashed)
+        self.assertIn('    check.py: the test crashed: SIGSEGV\n', crashed)
+        self.assertNotIn('crashed', self.run_test(*self.ctest('failed')))
+        self.assertNotIn('crashed', self.run_test(*self.ctest('killed')))
+
+    def test_a_program_s_own_status_names_its_fault_only_without_ctest(self):
+        for st, name in ((134, 'SIGABRT'), (139, 'SIGSEGV'), (135, 'SIGBUS')):
+            self.assertEqual(check.ended_notes(st, '', True),
+                             ['check.py: the test crashed: ' + name])
+            self.assertEqual(check.ended_notes(st, '', False), [])
+        self.assertEqual(check.ended_notes(1, '', True), [])
+
+    def test_a_kill_for_memory_is_said_and_the_peak_with_it(self):
+        oom = "check.py: the kernel killed 2 processes for memory during the run (this " \
+              "machine's count, /proc/vmstat)"
+        peak = 'check.py: peak resident size 1500 MB (its largest process)'
+        for before, after, peak_bytes, want in (
+                (3, 5, 1.5e9, [peak, oom]), (3, 3, 1.5e9, [peak]), (3, 5, None, [oom]),
+                (None, 5, None, []), (3, None, None, [])):
+            self.assertEqual(memory_use.lines(peak_bytes, before, after), want)
+        both = 'a\n%s\n%s\n' % (peak, oom)
+        self.assertEqual(memory_use.notes(both, False), [oom, peak])
+        self.assertEqual(memory_use.notes(peak + '\n', True), [peak])
+        self.assertEqual(memory_use.notes(peak + '\n', False), [])
+        self.assertEqual(memory_use.notes('7: ' + oom + '\n7: ' + peak + '\n', True), [])
+        out = self.run_test(1, both)
+        self.assertIn('    %s\n    %s\n' % (oom, peak), out)
+        self.assertNotIn('peak', self.run_test(1, 'the last line\n%s\n' % peak))
+
+    def test_the_kernel_s_count_is_read_where_there_is_one(self):
+        f = self.dir / 'vmstat'
+        f.write_text('nr_free_pages 12\nxoom_kill 9\noom_kill 41\n')
+        self.assertEqual(memory_use.oom_kills(str(f)), 41)
+        f.write_text('nr_free_pages 12\n')
+        self.assertIsNone(memory_use.oom_kills(str(f)))
+        self.assertIsNone(memory_use.oom_kills(str(f) + '.none'))
+
+    @unittest.skipUnless(sys.platform == 'linux', 'only a contained run is measured')
+    def test_the_log_of_a_test_ends_with_its_own_peak(self):
+        def peak(size, **kw):
+            log = self.dir / 'run.log'
+            script = 'x = bytearray(b"1") * %d' % size
+            out = check.run(['sh', '-c', '"$0" -c "$1"; echo done', sys.executable, script],
+                            str(log), timeout=60, **kw)[1]
+            self.assertEqual(log.read_text(), out)
+            return out
+        with patch.object(memory_use, 'oom_kills', side_effect=[4, 5]):
+            out = peak(200_000_000, memory=True)
+        m = re.search(r'\ndone\ncheck\.py: peak resident size (\d+) MB \(its largest process\)\n'
+                      r'check\.py: the kernel killed 1 process for memory .*\n$', out)
+        self.assertTrue(m, out)
+        self.assertTrue(200 <= int(m.group(1)) < 300, out)
+        # The next run is measured on its own, not at the highest so far.
+        m = re.search(r'size (\d+) MB', peak(1, memory=True))
+        self.assertLess(int(m.group(1)), 100)
+        self.assertTrue(peak(1).endswith('\ndone\n'))
 
     def test_a_skipped_test_says_why(self):
         out = self.run_test(*self.ctest('skipped'))

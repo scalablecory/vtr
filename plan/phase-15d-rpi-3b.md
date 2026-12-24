@@ -16,7 +16,8 @@ here.
 ## Items
 
 - [ ] The bring-up image on the 3B, to its last step. The results go in
-      `design/hardware/`, with each difference from the emulated machine explained.
+      `design/hardware/`, with each difference from the emulated machine explained. Each
+      run is recorded with `tools/boards.py record`.
 - [ ] The compositions and contract suites on the 3B, and the DMA, cache-coherency,
       interrupt and reset tests (13k item 3) run on it.
 - [ ] Cycle and latency costs on the 3B, with 13k item 4's harness (phase 15's list).

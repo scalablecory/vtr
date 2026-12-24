@@ -90,8 +90,8 @@ class Refusal(Checkout):
         me = [sys.executable, '-c', code, str(TOOLS / 'mutate/held.py'), str(self.root)]
         # A shell between them, and one that has gone: the orphan is its supervisor's.
         for cmd in (['sh', '-c', '"$@"; exit $?', 'sh', *me],
-                    [sys.executable, '-I', str(TOOLS / 'mutate/contain.py'), 'PARENT', 'sh', '-c',
-                     '(sleep 0.3; "$@") & sleep 0; exec sleep 1.5', 'sh', *me]):
+                    [sys.executable, '-I', str(TOOLS / 'mutate/contain.py'), 'PARENT', '2',
+                     'sh', '-c', '(sleep 0.3; "$@") & sleep 0; exec sleep 1.5', 'sh', *me]):
             run = [sys.executable, '-c', HOLD.replace(
                 'sys.argv[2:])', '[str(os.getpid()) if a == "PARENT" else a '
                 'for a in sys.argv[2:]])'), str(self.save / 'lock'), *cmd]

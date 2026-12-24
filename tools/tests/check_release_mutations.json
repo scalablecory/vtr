@@ -82,7 +82,7 @@
    "to": "        if check in ('_doc', 'known'):",
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py"},
   {"file": "tools/check-release/check_release.py", "why": "an unreadable preset fails instead of being reported",
-   "from": "        return preset, names, None if names is not None else str(e)",
+   "from": "        return preset, names, None if names is not None else str(e), None, []",
    "to": "        raise",
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py"},
   {"file": "tools/check-release/check_release.py", "why": "an exemplar with held findings passes",

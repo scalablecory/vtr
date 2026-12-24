@@ -3,10 +3,13 @@ per-core C++ runtime state gate), `--alias NAME=TARGET` (an image without an int
 hook keeps the HAL's route an alias), `--max-text [REGEX=]BYTES` (an image's code, or
 the code a pattern matches) and `--no-larger REGEX REFERENCE` (vtr::raise against a copy
 of its body: core_raise_footprint). Mutations: tools/tests/footprint_mutations.json."""
+import contextlib
+import io
 from pathlib import Path
 import re
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'footprint'))
 import footprint
@@ -278,6 +281,35 @@ class SymbolDiff(unittest.TestCase):
                     '(3 zero-byte change(s) not listed: only a count differs; --all lists '
                     'them)'])
 
+    def test_match_totals_and_lists_what_it_finds_alone(self):
+        from unittest.mock import patch
+        syms = {'a': [('f<int>()', 10), ('f<long>()', 7), ('g()', 4)],
+                'b': [('f<int>()', 13), ('f<long>()', 9), ('g()', 90)]}
+        for match, total in (('f<int>', "'f<int>': 10 -> 13 bytes (+3)"),
+                             ('f', "'f': 17 -> 22 bytes (+5)")):
+            lines = []
+            with patch.object(footprint, 'sized_symbols', lambda b: syms[b]), \
+                    patch.object(footprint, 'section_line', lambda a, b: 'sections'):
+                rows = footprint.symbol_diff('a', 'b', out=lines.append, match=match)
+            self.assertEqual([r[3] for r in rows], ['f<>()'])
+            self.assertIn('symbols matching %s in 1 -> 1 names;' % total, lines[1])
+
+    def test_match_of_a_file_pair(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            a = self.build(tmp, 'a', 'int f() { return 1; }\nint g() { return 1; }\n')
+            b = self.build(tmp, 'b', 'int f() { return 1; }\nint g() { return f() * 7; }\n')
+            code, out = self.run_main('diff', a, b, '--symbols', '--same', '--match', r'^f\(')
+            self.assertEqual(code, 0, out)
+            self.assertIn('; 0 names differ', out)
+            code, out = self.run_main('diff', a, b, '--symbols', '--match', 'nothing')
+            self.assertEqual(code, 2, out)
+            self.assertIn("--match 'nothing' finds none in either build", out)
+            for wrong in (('--match', 'f'), ('--symbols', '--match', '(')):
+                with self.assertRaises(SystemExit), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.run_main('diff', a, b, *wrong)
+
     def test_all_reaches_the_diff(self):
         from unittest.mock import patch
         seen = []
@@ -413,6 +445,16 @@ class BaseDiff(unittest.TestCase):
                 redirect_stdout(io.StringIO()) as out:
             code = footprint.main(['diff', '--symbols', '--workdir', str(self.work), *args])
         return code, out.getvalue()
+
+    def test_match_reaches_the_base_diff_and_one_target_is_enough(self):
+        code, out = self.diff('one', '--match', r'^use\(')
+        self.assertEqual(code, 0, out)
+        self.assertIn("symbols matching '^use\\\\(':", out)
+        code, out = self.diff('one', '--match', 'nothing')
+        self.assertEqual(code, 2, out)
+        seen = iter([[], None])  # found in the first target alone
+        with patch.object(footprint, 'symbol_diff', lambda *a, **k: next(seen)):
+            self.assertEqual(self.diff('one,two', '--match', 'x')[0], 0)
 
     def test_all_reaches_the_base_diff(self):
         from unittest.mock import patch

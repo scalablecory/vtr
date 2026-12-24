@@ -20,7 +20,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 
@@ -30,6 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import netns  # noqa: E402
 import ntp_peer  # noqa: E402
+import run_dir  # noqa: E402
 
 LINK_PREFIX = 'fd00:76:75::'      # the veth link's /64, advertised by the router
 ROUTER_ADDR = 'fd00:76:75::1'     # the router's address on it
@@ -106,7 +106,7 @@ def main():
     started = time.monotonic()
     netns.sh('ip', 'link', 'set', 'lo', 'up')
     ntp_peer.own_run_chrony()
-    tmp = tempfile.mkdtemp(prefix='vtr-hello-routed6-')
+    tmp = run_dir.make('hello-routed6')
     # The server's namespace, held by a process of its own; its end of the link moved in.
     holder = subprocess.Popen(['unshare', '--net', 'sleep', '600'])
     procs = [holder]

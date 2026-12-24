@@ -44,7 +44,7 @@ phase 13h by backlog item).
 | [2026-12-11-p10-tls.md](2026-12-11-p10-tls.md) | Phase 10: TLS 1.3, `tls-stream` and HTTPS | 2026-12-11 | 6 (P10T-) | 1: P10T-5 (phase 12b) |
 | [2026-12-11-p12-storage.md](2026-12-11-p12-storage.md) | Phase 12: block, virtio-blk, nvme, partition, fat, exfat | 2026-12-11 | 23 (P12S-) | 0 |
 | [2026-12-11-p13-time.md](2026-12-11-p13-time.md) | Phase 13: precision time | 2026-12-11 | 15 (P13T-) | 0 |
-| [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 6: P13B-3, 5, 8 (phase 15d); P13B-7 (phase 15f); P13B-2 (phase 15g); P13B-6 (phase 15h) |
+| [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 7: P13B-9 (phase 13f); P13B-3, 5, 8 (phase 15d); P13B-7 (phase 15f); P13B-2 (phase 15g); P13B-6 (phase 15h) |
 | [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 1: P9A-16 (phase 12c) |
 | [2026-12-11-p9-devices.md](2026-12-11-p9-devices.md) | Phase 9: virtio-net and flow steering | 2026-12-11 | 13 (P9D-) | 0 |
 | [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 1: P9V6-16 (phase 12c) |

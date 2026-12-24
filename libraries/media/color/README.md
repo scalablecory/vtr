@@ -2,10 +2,13 @@
 
 Status: experimental (0.1.0). Decision 0033.
 
+Names: target `vtr::color`, include `<vtr/color/...>`, namespace `vtr::color`.
+
 Typed color values, spaces as compile-time tags, conversions planned at compile time,
 and every lossy step (chromatic adaptation, gamut mapping, clipping, quantization) named
 by the caller. Header-only, freestanding, no allocation; the math is `fmath` (double
-precision, constexpr), so conversions run in constant evaluation too.
+precision, constexpr), so conversions run in constant evaluation too. It is not a color
+management system: it reads no ICC profiles. [USAGE.md](USAGE.md) shows it in use.
 
 - RGB, XYZ, Lab, Luv, Oklab and their polar forms, under named whites;
 - conversions fused into the fewest steps at compile time, with chromatic adaptation
@@ -49,11 +52,16 @@ not by value: a custom white with D65's chromaticity is still another white, and
 spaces reach D65 spaces only through an adaptation (which is then the identity up to
 rounding). Use `d65` itself to share D65.
 
-Example: `examples/palette.cpp` (a color in several spaces, an Oklch gradient, CIEDE2000,
-gamut mapping against clipping, UEFI GOP bytes).
+Examples: `examples/color_first.cpp` (a blend in sRGB and in Oklch),
+`examples/color_picture.cpp` (the two blends as an SVG picture),
+`examples/color_tints.cpp` (a brand color's tints), `examples/color_chart.cpp` (chart
+colors of one strength, and what gamut mapping does), `examples/color_text.cpp`
+(readable text),
+`examples/color_panel.cpp` (a custom RGB space, a table of pixels at compile time),
+`examples/color_lab.cpp` (chromatic adaptation).
 
-Untrusted input: none (numbers, not bytes; `load` and `decode` accept every bit pattern)
-Footprint gate: `color_footprint`
+Untrusted input: none (numbers, not bytes; `load` and `decode` accept every bit pattern).
+Footprint gate: `color_footprint`.
 
 ## Files
 
@@ -70,14 +78,6 @@ Footprint gate: `color_footprint`
   and code values.
 - `include/vtr/color/hdr.hpp`: PQ and HLG transfers, the BT.2100 spaces and the HLG
   OOTF.
-
-## Not supported
-Runtime descriptors and processors (ICC profiles, measured displays); constant-luminance
-Y'CbCr (BT.2020 CL) and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR
-tone mapping (BT.2390 EETF) and the HLG OOTF's black lift (display black is taken as 0);
-color appearance models (CIECAM02, CAM16 beyond its adaptation matrix);
-spectral data; alpha as part of a color (formats take it separately) and premultiplied
-alpha; SIMD or float-only fast paths; floating-point pixel formats (half floats).
 
 ## Ownership, cancellation, allocation
 Values only; no allocation, no state. `transform::apply`, `encode_row` and `decode_row`
@@ -110,9 +110,15 @@ overlap (in-place conversion included): convert into a separate buffer.
   must be encoded (to `rec2100_pq`) before it is stored.
 - **`gamut_map` works under D65.** Source and destination must share Oklch's white;
   for a D50 or ACES-white source, convert with an adaptation first.
-- **Hue at zero chroma is 0, not missing.** Conversions to LCh and Oklch give hue 0
-  for an achromatic color; `mix` treats only NaN as a missing hue, so set the hue of an
-  achromatic endpoint to NaN to interpolate as CSS does.
+- **A grey has a hue, and `mix` uses it.** Conversion to LCh gives an achromatic color
+  hue 0; to Oklch it leaves greys and white a chroma of a few 1e-8 and hue 89.88. `mix`
+  treats only NaN as a missing hue, so set the hue of an achromatic endpoint to NaN to
+  interpolate as CSS does.
+- **The last digits depend on the compiler's flags.** The library is headers, compiled
+  with the caller's flags. Built with `-ffp-contract=off`, as vtr's targets are, results
+  are the same with and without FMA instructions; a caller's target does not inherit that
+  flag, and where it has FMA (`-march=haswell`, say; baseline x86-64 has not), GCC's
+  default changes a `double` result in its last digits.
 - **BT.601's luma coefficients do not match its own primaries.** 0.299 and 0.114 come
   from the 1953 NTSC primaries and illuminant C; SMPTE C and EBU material has Kr near
   0.212. Interoperable signals use the printed values (`bt601_luma`), so Y' is not the
@@ -138,6 +144,16 @@ overlap (in-place conversion included): convert into a separate buffer.
 - **Narrow-range codes outside 16-235 (16-240 chroma) decode outside [0, 1].** That
   keeps footroom and headroom; `clip` before treating them as display values.
 
+## Not supported
+Text forms (`#rrggbb`, CSS color syntax: `encode` and `decode` with `b8g8r8x8` give the
+number `0xrrggbb`) and named colors; the WCAG contrast ratio (`USAGE.md` writes it out);
+runtime descriptors and processors (ICC profiles, measured displays); constant-luminance
+Y'CbCr (BT.2020 CL) and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR
+tone mapping (BT.2390 EETF) and the HLG OOTF's black lift (display black is taken as 0);
+color appearance models (CIECAM02, CAM16 beyond its adaptation matrix); spectral data;
+alpha as part of a color (formats take it separately) and premultiplied alpha; lookup
+tables, SIMD or float-only fast paths; floating-point pixel formats (half floats).
+
 ## Verification
 `color_test` checks every space's coordinates against an independent mpmath reference
 (`tests/reference.py`) to 1e-12 or better, and the published values of the standards
@@ -147,7 +163,7 @@ refusals, constant evaluation, quantization and every 8-bit and r5g6b5 code, gam
 mapping, hue arcs, Y'CbCr code values, and PQ and HLG. Per-test evidence is in
 `tests/README.md`.
 
-## Performance
+## Benchmarks
 `benchmarks/color_bench.cpp` (`color_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2. Per color:

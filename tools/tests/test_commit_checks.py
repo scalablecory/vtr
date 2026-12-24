@@ -14,7 +14,8 @@ _spec = importlib.util.spec_from_file_location('commit_checks', TOOLS / 'commit_
 commit_checks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(commit_checks)
 
-EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec']
+EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'usage',
+         'tool-tests']
 # Stands for each check: prints its arguments, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
@@ -34,7 +35,9 @@ class CommitChecks(unittest.TestCase):
         for _, cmd, _ in commit_checks.CHECKS:
             self.write(cmd[0], SCRIPT)
         for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
-                  'README.md', 'tools/a.py', 'libraries/a.hpp', 'libraries/a_mutations.json'):
+                  'README.md', 'tools/README.md', 'tools/a.py', 'tools/a_mutations.json',
+                  'cmake/registry.json', 'libraries/a.hpp', 'libraries/a_mutations.json',
+                  'libraries/a/USAGE.md', 'libraries/a/examples/a.out'):
             self.write(f, 'one\n')
         self.commit()
 
@@ -76,10 +79,16 @@ class CommitChecks(unittest.TestCase):
                 ('plan/a.md', ['plan', 'docs', 'indexes', 'decisions']),
                 ('design/decisions/0001-a.md', ['docs', 'indexes', 'decisions']),
                 ('research/a.md', ['docs', 'indexes', 'decisions']),
-                ('tools/a.py', ['docs', 'decisions', 'py_lint', 'check-spec']),
+                ('tools/a.py', ['docs', 'decisions', 'py_lint', 'check-spec', 'tool-tests']),
+                ('tools/README.md', ['docs', 'decisions']),
+                ('tools/a_mutations.json', ['docs', 'decisions', 'check-spec']),
+                ('cmake/registry.json',
+                 ['docs', 'decisions', 'check-spec', 'usage', 'tool-tests']),
                 ('tools/plan.py', EVERY),
                 ('libraries/a.hpp', ['docs', 'decisions', 'check-spec']),
-                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec'])):
+                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec']),
+                ('libraries/a/USAGE.md', ['docs', 'decisions', 'usage']),
+                ('libraries/a/examples/a.out', ['docs', 'decisions', 'check-spec', 'usage'])):
             with self.subTest(path):
                 text = (self.root / path).read_text()
                 self.write(path, text + '\n')
@@ -145,6 +154,14 @@ class CommitChecks(unittest.TestCase):
         self.write('fail', 'tools/lint/py_lint.py')
         self.assertIn('ran tools/lint/py_lint.py --changed %s\n' % base,
                       self.run_it('--since', base)[1])
+
+    def test_the_tool_tests_are_given_the_files_they_may_read(self):
+        self.write('fail', 'tools/ci/unit_tests.py')
+        for path in ('tools/b.py', 'examples/x/tests/y.py', 'libraries/a.hpp', 'README.md'):
+            self.write(path, 'two\n')
+        ran = 'ran tools/ci/unit_tests.py'
+        self.assertIn(ran + ' --of examples/x/tests/y.py tools/b.py\n', self.run_it()[1])
+        self.assertIn(ran + '\n', self.run_it('--all')[1])
 
     def test_every_spec_is_checked_when_a_test_may_have_another_name(self):
         base = self.git('rev-parse', 'HEAD')

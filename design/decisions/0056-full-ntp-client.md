@@ -48,9 +48,10 @@ that makes it:
 - **2.** The discipline is updated by every new sample of a surviving source, not only by a
   newer clock-filter output of the system peer (RFC 5905's rule gave 34 updates in
   12 h in the twin, and a time error of 10 ms while the poll grew). The Kalman filter
-  does the combining: each sample's variance is e^2 / 12 + jitter^2 / 4, e being how far
+  does the combining: each sample's variance is e^2 / 4 + jitter^2 / 2, e being how far
   its delay exceeds its filter's least (its offset error is within e / 2: the queueing
-  went one way or the other), and at least (delay / 2)^2 while its filter holds fewer
+  went one way or the other), the jitter capped by the least-delay samples' (the second
+  amendment of 2026-12-23), and at least (delay / 2)^2 while its filter holds fewer
   than four samples (RFC 4330's bound on any exchange). Each sample is taken less its
   source's bias, the slow average (1/n, then 1/32) of the source's filter choice minus
   the combined offset: the sources' path asymmetries differ by up to a millisecond, and
@@ -177,6 +178,36 @@ deterministic), with 30% loss each way: the step at 6 to 12 s (198 s before); 1 
 (2640); RMS 48 to 63 us (42 to 78) about a mean of -73 to -117 us. Typical, liar and
 stepper, whose paths lose nothing, step at 6 s as before. The time to the step for each
 lost request, and the requests a server draws, are in `ntp_burst_test`.
+
+## Amendment (2026-12-23, samples a loaded host takes late)
+On a loaded host the client missed a server's 30 ppm by 2.6 and 3.2 ppm after 35 s. A log
+of every sample showed two or three clock readings of 18 taken 8 to 35 ms late, the rest
+within tens of microseconds. The variance was e^2 / 12 + jitter^2 / 4, and one late sample
+keeps the jitter at milliseconds until eight more have come: the good samples between
+counted for nothing, and the frequency stayed at its first estimate.
+- The variance is now e^2 / 4 + noise. Lateness is all on one way, so it moves the offset
+  by e / 2, not by something spread over that range.
+- The noise is half the jitter squared (the jitter is a difference of two samples, with
+  twice one's variance), the jitter counting for at most three times that of the five
+  samples of least delay.
+- Rejected: the least-delay samples' jitter alone, or their delays' spread, which removes
+  more of the lateness and takes ordinary queueing for lateness: the RMS of 2 to 12 h
+  grew from 35 to 38 us in the typical scenario.
+
+Both logged runs, replayed, now end at 30.01 ppm. In a model of a host with half its
+readings late (2,000 seeds), the frequency's RMS error at 35 s goes from 5.4 to 4.1 ppm (a
+mean lateness of 1 ms) and from 18.3 to 12.0 ppm (4 ms). How often of 200 seeds the bounds
+are missed, before and after (the tests run 12 seeds, on which all hold):
+
+| Scenario | B2, 1 ms | B2, after 30 min | B3, 1e-6 | B3, 5e-7 | B4, RMS |
+|---|---|---|---|---|---|
+| typical | 2, 1 | 1, 1 | 3, 1 | 0, 0 | 2, 2 |
+| liar (B5) | 4, 2 | 2, 0 | 10, 6 | 0, 0 | 0, 0 |
+| 30% loss (B6) | 6, 3 | 1, 0 | 4, 1 | 1, 0 | 0, 0 |
+
+So the bounds describe the usual run, not every one, before and after. On the tests' seeds
+the RMS is now 24 to 42 us (46 to 68 us with loss), and at poll 1 with 2 us of queueing
+the frequency is within 1 ppm from 12 to 16 s (28 s before).
 
 ## Consequences
 - The discipline's noise model (`discipline_config::noise`) must cover the oscillator:

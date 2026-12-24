@@ -45,7 +45,6 @@ import signal
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,6 +53,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
 import mdns_rival  # noqa: E402
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 import tcp_control  # noqa: E402
 
 ADDR = '192.168.100.1'
@@ -87,7 +87,7 @@ def setup():
     netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.accept_dad=1')
     netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.dad_transmits=%d' % DAD_TRANSMITS)
     netns.sh('ip', '-6', 'addr', 'add', TENTATIVE6 + '/64', 'dev', 'eth0')
-    tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-')
+    tmp = run_dir.make('hello-mdns')
     conf = os.path.join(tmp, 'resolv.conf')
     with open(conf, 'w'):
         pass
@@ -244,7 +244,7 @@ def main():
         if conflict:
             rival, notices = rename_after_serving(proc)
             seen += read_ready(proc, 'vtr-2')
-            tmp = tempfile.mkdtemp(prefix='vtr-hello-mdns-conflict-')
+            tmp = run_dir.make('hello-mdns-conflict')
             problem = mdns_rival.check_renamed(
                 'vtr', ADDR, 8443, lambda: '\n'.join(seen), tmp, rival, ADDR6,
                 lambda s: print('hello_mdns_linux: ' + s))

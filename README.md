@@ -109,7 +109,8 @@ Tested today, all on Linux and QEMU:
 - the microcontroller profiles, Cortex-M33 (`mps2-an505`) and RISC-V (`virt`).
 
 Physical hardware and the clouds are the last phases of the plan. None of it is a
-supported platform yet.
+supported platform yet. [Board support](platforms/support/README.md) shows, for each
+board, what is emulated, modeled, unfinished or not started.
 
 **Status.** Milestones M1 to M4 are declared: the web application on QEMU and Linux;
 multicore; a second architecture; HTTPS on the project's own TLS. The roadmap is in
@@ -137,6 +138,8 @@ tools/       build, test, lint, footprint and QEMU tooling
 - [showcases/README.md](showcases/README.md): the showcases, hello-web first.
 - [libraries/README.md](libraries/README.md) and [hal/README.md](hal/README.md): every
   component by area, each linking to its own README.
+- [libraries/USAGE.md](libraries/USAGE.md): the usage guides, each library in a real
+  program, and how far each one is from shippable.
 - [examples/hello-web/README.md](examples/hello-web/README.md): the demo's builds,
   variants (HTTPS, mDNS) and tests.
 - [examples/web-app/README.md](examples/web-app/README.md): the M1 application and its

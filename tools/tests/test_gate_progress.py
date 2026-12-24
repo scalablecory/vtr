@@ -1,0 +1,255 @@
+"""tools/gate_progress.py, tools/ctest_out.py and what `check.py gate` does with them: where a
+gate stops, the steps it says did not run, a line as each step starts, the failed tests by
+name, each preset's build and test time. Mutations: tools/tests/gate_progress_mutations.json."""
+import argparse
+import contextlib
+import io
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check  # noqa: E402
+import ctest_out  # noqa: E402
+import gate  # noqa: E402
+import gate_progress  # noqa: E402
+
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
+DIRS = {'core': 'libraries/core/core', 'tcp': 'libraries/net/tcp'}
+PASSED = '1/1 Test #1: a_test ....   Passed    0.50 sec\n100% tests passed, 0 tests failed ' \
+         'out of 1\n'
+FAILED = ('1/2 Test #1: a_test ....***Failed    0.50 sec\n50% tests passed, 1 tests failed out '
+          'of 2\n\nThe following tests FAILED:\n\t  1 - a_test (Failed)\n')
+
+
+class Gate(unittest.TestCase):
+    """cmd_gate with every command a fake: `failing` names those that fail (`lint`, `deps`,
+    a gate_script label, `build PRESET`, `configure PRESET`, `tests PRESET`)."""
+
+    def run_gate(self, *failing, names='tcp', skip=None, unbuilt=(), **kw):
+        args = argparse.Namespace(component=names, presets='p1,p2', base='main', no_fix=True,
+                                  only=None, keep_going=False)
+        vars(args).update(kw)
+        self.ran = ran = []
+
+        def does(label, result=None, no=None):
+            ran.append(label)
+            return no if label in failing else result
+
+        def run(cmd, log, **_):
+            if cmd[0] == 'ctest':
+                ok = 'tests ' + cmd[2] not in failing
+                ran.append('tests ' + cmd[2])
+                return (0, PASSED, 2.0) if ok else (8, FAILED, 2.0)
+            return 0, '', 0.0
+        out = io.StringIO()
+        with patch.object(check, 'cmd_lint', side_effect=lambda a: does('lint', 0, 1)), \
+                patch.object(check, 'component_dir', side_effect=DIRS.get), \
+                patch.object(gate, 'gate_script', side_effect=lambda label, cmd: does(
+                    label, True, False)), \
+                patch.object(check, 'ensure_configured', side_effect=lambda p: 'configure ' + p
+                             not in failing), \
+                patch.object(check, 'hosted_components', return_value=set()), \
+                patch.object(check, 'drop_foreign_cache'), \
+                patch.object(check, 'component_tests', side_effect=lambda p, n, **_: (
+                    [('a_test', '/b/a_test', [])], p not in unbuilt)), \
+                patch.object(check, 'build', side_effect=lambda p, t: does(
+                    'build ' + p, True, False)), \
+                patch.object(check, 'run', side_effect=run), \
+                patch.object(gate, 'changed_since_main', return_value=set()), \
+                patch.object(gate, 'standalone_skip', return_value=skip), \
+                patch.object(gate.gate_reach, 'own_work', return_value=None), \
+                contextlib.redirect_stdout(out):
+            status = gate.cmd_gate(args)
+        return status, out.getvalue().splitlines()
+
+    TCP = ['build p1', 'tests p1', 'build p2', 'tests p2', 'release tcp',
+           'standalone configure tcp', 'standalone build tcp', 'standalone tests tcp']
+    PROBES = ['build ' + p for p in gate.PROBE_PRESETS]
+
+    def test_a_passing_gate_runs_every_step_and_names_none_as_not_run(self):
+        status, out = self.run_gate()
+        self.assertEqual((status, self.ran), (0, ['lint', 'deps'] + self.TCP + self.PROBES))
+        self.assertIn('all steps passed', out[-1])
+        self.assertNotIn('NOT RUN', '\n'.join(out))
+
+    def test_a_lint_failure_stops_it_before_deps_and_the_builds(self):
+        status, out = self.run_gate('lint')
+        self.assertEqual((status, self.ran), (1, ['lint']))
+        self.assertEqual(out[-3:], [
+            'gate tcp: lint failed (shared by all)',
+            'gate tcp: NOT RUN: deps, tests p1 tcp, tests p2 tcp, release tcp, standalone tcp, '
+            + ', '.join('link probe ' + p for p in gate.PROBE_PRESETS)
+            + ' (--keep-going runs every step, whatever fails)',
+            'gate tcp: FAILED at lint; fix it and run the gate again'])
+
+    def test_deps_stops_it_and_the_rest_is_named(self):
+        status, out = self.run_gate('deps', only='deps,release')
+        self.assertEqual((status, self.ran), (1, ['deps']))
+        self.assertIn('gate tcp: NOT RUN: release tcp (--keep', out[-2])
+        self.assertEqual(out[-1], 'gate tcp: FAILED at deps; fix it and run the gate again')
+
+    def test_the_first_failed_build_stops_it(self):
+        for failing, unbuilt in (('build p1', ()), ('configure p1', ()), ('none', ('p1',))):
+            status, out = self.run_gate(failing, unbuilt=unbuilt)
+            self.assertEqual(status, 1)
+            self.assertNotIn('tests p1', self.ran)
+            self.assertNotIn('build p2', self.ran)
+            self.assertNotIn('release tcp', self.ran)
+            self.assertIn('NOT RUN: tests p2 tcp, release tcp, standalone tcp, link', out[-2])
+            self.assertEqual(out[-1], 'gate tcp: FAILED at its first failed build (p1 tcp); '
+                                      'fix it and run the gate again')
+
+    def test_a_failed_test_or_release_check_stops_nothing(self):
+        status, out = self.run_gate('tests p1', 'release tcp', 'standalone tests tcp')
+        self.assertEqual((status, self.ran), (1, ['lint', 'deps'] + self.TCP + self.PROBES))
+        self.assertEqual(out[-1], 'gate tcp: FAILED')
+        self.assertNotIn('NOT RUN', '\n'.join(out))
+
+    def test_a_failed_standalone_build_and_a_failed_probe_stop_it(self):
+        for step in ('configure', 'build'):
+            status, out = self.run_gate('standalone %s tcp' % step)
+            self.assertEqual(self.ran[-1], 'standalone %s tcp' % step)
+            self.assertIn('first failed build (standalone tcp)', out[-1])
+        status, out = self.run_gate('build qemu-aarch64')
+        self.assertEqual((status, self.ran[-1]), (1, 'build qemu-aarch64'))
+        self.assertIn('NOT RUN: link probe qemu-aarch64-kernel, link probe qemu-c', out[-2])
+        self.assertIn('first failed build (the link probe on qemu-aarch64)', out[-1])
+
+    def test_the_last_step_s_failure_leaves_nothing_to_name(self):
+        status, out = self.run_gate('build qemu-riscv32')
+        self.assertEqual(status, 1)
+        self.assertNotIn('NOT RUN', '\n'.join(out))
+        self.assertIn('FAILED at', out[-1])
+
+    def test_keep_going_runs_every_step_and_fails(self):
+        for one in ('lint', 'deps', 'build p1', 'configure p1', 'standalone build tcp',
+                    'build qemu-aarch64'):
+            status, out = self.run_gate(one, keep_going=True)
+            self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'), one)
+            self.assertIn('build p2', self.ran)
+            self.assertEqual(self.ran[-1], 'build qemu-riscv32')
+        self.assertIn('gate tcp: deps failed (shared by all)',
+                      self.run_gate('deps', keep_going=True)[1])
+
+    def test_a_release_check_without_a_configured_preset_fails(self):
+        status, out = self.run_gate('configure linux-gcc', only='release')
+        self.assertEqual((status, self.ran), (1, []))
+        self.assertIn('FAILED at its first failed build (linux-gcc tcp)', out[-1])
+
+    def test_a_component_it_did_not_reach_is_not_called_passed(self):
+        status, out = self.run_gate('build p2', names='core,tcp')
+        self.assertEqual(status, 1)
+        self.assertIn('gate core: FAILED (tests p2)', out)
+        self.assertIn('gate tcp: NOT RUN', out)
+        self.assertNotIn('its steps passed', '\n'.join(out))
+
+    def test_a_line_as_each_step_starts(self):
+        out = self.run_gate(skip='nothing changed', only='tests,release,standalone')[1]
+        steps = [line for line in out if line.startswith('[run]')]
+        self.assertEqual([s.partition(', ')[0] for s in steps],
+                         ['[run] tests p1 tcp (step 1 of 4', '[run] tests p2 tcp (step 2 of 4',
+                          '[run] release tcp (step 3 of 4'])
+
+    def test_the_failed_tests_come_first_and_the_times_last(self):
+        out = self.run_gate('tests p1', only='tests')[1]
+        failed = next(i for i, line in enumerate(out) if line.startswith('[FAIL] tests p1'))
+        self.assertEqual(out[failed + 1], '    failed tests: a_test')
+        self.assertIn('time p1: build 0.0 s, tests 2.0 s', out)
+        self.assertIn('time p2: build 0.0 s, tests 2.0 s', out)
+        self.assertTrue(any(line.startswith('slowest steps: tests p') for line in out), out)
+
+    def test_the_option_reaches_the_gate(self):
+        for option, want in (([], False), (['-k'], True), (['--keep-going'], True)):
+            with patch.object(sys, 'argv', ['check.py', 'gate', 'tcp'] + option), \
+                    patch('mutate.held.refusal', return_value=None), \
+                    patch.object(gate, 'cmd_gate', return_value=0) as cmd:
+                check.main()
+            self.assertEqual(cmd.call_args.args[0].keep_going, want)
+
+
+class Progress(unittest.TestCase):
+    def progress(self, *plan, **kw):
+        self.clock = 0.0
+        return gate_progress.Progress(plan, now=lambda: self.clock, **kw)
+
+    def test_a_step_lasts_until_the_next_starts(self):
+        p = self.progress('a', 'b', 'c')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            for step, secs in (('a', 5), ('b', 200), ('c', 7)):
+                p.start(step)
+                self.clock += secs
+        self.assertEqual(out.getvalue().splitlines(), [
+            '[run] a (step 1 of 3, 0.0 s in)', '[run] b (step 2 of 3, 5.0 s in)',
+            '[run] c (step 3 of 3, 3 min 25 s in)'])
+        p.spent('p1', 3.0, 1.0)
+        p.spent('p1', 2.0, 130.0)
+        self.assertEqual(p.summary(2), [
+            'time p1: build 5.0 s, tests 2 min 11 s',
+            'slowest steps: b 3 min 20 s, c 7.0 s; 3 min 32 s in all'])
+
+    def test_a_step_left_out_with_a_reason_is_not_counted(self):
+        p = self.progress('a', 'b')
+        p.leave_out('a')
+        p.leave_out('never planned')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            p.start('b')
+        self.assertIn('[run] b (step 1 of 1, ', out.getvalue())
+
+    def test_a_start_line_is_out_before_the_step_ends(self):
+        # A gate's output is a file someone reads while it runs.
+        text = ("import sys, time; sys.path.insert(0, %r); import gate_progress\n"
+                "gate_progress.Progress(['a']).start('a'); time.sleep(30)\n"
+                % str(Path(gate_progress.__file__).parent))
+        p = subprocess.Popen([sys.executable, '-c', text], stdout=subprocess.PIPE, text=True)
+        try:
+            with patch.object(sys, 'stdout', io.StringIO()):
+                import select
+                ready = select.select([p.stdout], [], [], 10)[0]
+        finally:
+            p.kill()
+            out = p.communicate()[0]
+        self.assertTrue(ready)
+        self.assertIn('[run] a', out)
+
+
+class CtestOut(unittest.TestCase):
+    TESTS = {'fails': 'exit 1', 'killed': 'kill -9 $$', 'asked': 'kill -15 $$',
+             'segv': 'kill -11 $$', 'aborted': 'kill -6 $$', 'bus': 'kill -7 $$',
+             'fpe': 'kill -8 $$', 'ill': 'kill -4 $$', 'int': 'kill -2 $$',
+             'trap': 'kill -5 $$', 'slow': 'exec sleep 20', 'passes': 'true',
+             'quotes': 'printf "The following tests FAILED:\\n\\t  9 - other (Failed)\\n"'}
+
+    def test_ctest_s_own_list_is_read_with_the_signals(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'CTestTestfile.cmake').write_text(''.join(
+                'add_test(%s "/bin/sh" "-c" [[%s]])\n' % t for t in self.TESTS.items()) +
+                'set_tests_properties(slow PROPERTIES TIMEOUT 1)\n'
+                'set_tests_properties(fails PROPERTIES LABELS "net;tcp")\n')
+            out = subprocess.run(['ctest', '-V', '-j4'], cwd=d, text=True, timeout=60,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+        self.assertEqual(dict(ctest_out.failed_tests(out)), {
+            'fails': 'Failed', 'killed': 'SIGKILL', 'asked': 'SIGTERM', 'segv': 'SIGSEGV',
+            'aborted': 'SIGABRT', 'bus': 'SIGBUS', 'fpe': 'SIGFPE', 'ill': 'SIGILL',
+            'int': 'SIGINT', 'trap': 'SIGTRAP', 'slow': 'Timeout'})
+
+    def test_the_line_names_the_first_and_counts_the_rest(self):
+        text = 'The following tests FAILED:\n' + ''.join(
+            '\t%3d - t%d (%s)\n' % (n, n, 'Failed' if n else 'SEGFAULT') for n in range(4))
+        self.assertEqual(ctest_out.failed_line(text), 'failed tests: t0 (SIGSEGV), t1, t2, t3')
+        self.assertEqual(ctest_out.failed_line(text, 2),
+                         'failed tests: t0 (SIGSEGV), t1, and 2 more')
+        self.assertIsNone(ctest_out.failed_line('100% tests passed\n'))
+
+    def test_only_a_signal_is_one(self):
+        self.assertEqual([ctest_out.signal_of(w) for w in ('SIGSEGV', 'Failed', 'Timeout')],
+                         ['SIGSEGV', None, None])
+
+
+if __name__ == '__main__':
+    unittest.main()

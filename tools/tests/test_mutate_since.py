@@ -441,6 +441,23 @@ class EveryTrackedSpec(Repo):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertTrue(p.stdout.endswith('\nmutate: 1 of 1 killed\n'), p.stdout)
 
+    def test_only_new_or_branch_without_a_spec_selects_from_every_tracked_one(self):
+        self.specs_committed()
+        self.git('checkout', '-q', '-b', 'work')
+        spec = json.loads(Path(self.root, 'one_mutations.json').read_text())
+        self.write('one_mutations.json', json.dumps(spec + [dict(spec[0], why='new one')]))
+        p = self.run_tool('--only', 'new', '-q')
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn('mutate: one_mutations.json: 1 of 2 entries selected\n', p.stdout)
+        self.assertNotIn('two_mutations.json', p.stdout)  # it selects nothing: silent
+        self.assertTrue(p.stdout.endswith('\nmutate: 1 of 1 killed\n'), p.stdout)
+        self.git('commit', '-q', '-am', 'one more')
+        self.assertIn('one_mutations.json: 1\n',
+                      self.run_tool('--only', 'branch', '--indices').stdout)
+        self.assertNotIn('entries selected', self.run_tool('--only', 'new').stdout)
+        for wrong in (['0'], ['new,0'], ['new', 'tools/t.py']):
+            self.assertEqual(self.run_tool('--only', *wrong).returncode, 2, wrong)
+
     def test_only_new_selecting_nothing_names_only_branch_when_the_branch_added_some(self):
         self.git('checkout', '-q', '-b', 'work')
         self.specs_committed()

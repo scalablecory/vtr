@@ -8,6 +8,10 @@
 // knows it: a second object would send over it, and take the late answer for its own. So
 // make one, over a buffer that lives as long as the program.
 //
+// Every call blocks the core until the firmware answers, at most mailbox_wait (1 s) for a
+// whole request: these are calls for start-up, before an executor runs. A call beside live
+// work would stop all of it; no form for that exists.
+//
 // The VideoCore does not snoop the ARM's caches: `Memory` (a DMA domain's memory policy, decision
 // 0039: `clean` and `invalidate` over a byte span, `phys_of` a pointer) cleans the buffer before
 // the call and invalidates it after. Unless `Memory` is `coherent` the buffer must be whole cache
@@ -94,13 +98,14 @@ struct throttle_state {
 // Customer OTP rows the firmware gives out (rows 36 to 43 of the OTP).
 inline constexpr std::uint32_t customer_otp_rows = 8;
 
-template <regs::bus B, class Memory>
+template <regs::bus B, class Memory, time::clock Clock = poll_clock>
 class firmware {
 public:
   // `buffer`: at least 16 words, in whole cache lines (above); `bus_offset`: bus address
-  // minus physical address of RAM.
-  firmware(B mbox, std::span<std::uint32_t> buffer, std::uint64_t bus_offset) noexcept
-      : mb_(mbox), buf_(buffer), bus_offset_(bus_offset) {}
+  // minus physical address of RAM; `clock` bounds each request (mailbox.hpp).
+  firmware(B mbox, std::span<std::uint32_t> buffer, std::uint64_t bus_offset,
+           Clock clock = {}) noexcept
+      : mb_(mbox, clock), buf_(buffer), bus_offset_(bus_offset) {}
 
   // --- several tags in one message ------------------------------------------------------
   // Starts a request: add tags to the buffer it returns, then send(). Refused while an
@@ -278,7 +283,7 @@ public:
     return query(tag::throttled, req, 1).transform([](auto v) { return throttle_state{v[0]}; });
   }
 
-  mailbox<B>& channel() noexcept { return mb_; }
+  mailbox<B, Clock>& channel() noexcept { return mb_; }
 
 private:
   // Whether no cache line of the buffer holds anything else (the header comment).
@@ -329,7 +334,7 @@ private:
       return std::unexpected(firmware_error::of(firmware_refusal::not_changed));
     return {};
   }
-  mailbox<B> mb_;
+  mailbox<B, Clock> mb_;
   property_buffer buf_;
   std::uint64_t bus_offset_;
 };

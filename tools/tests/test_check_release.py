@@ -1,10 +1,12 @@
 """tools/check-release: the README and convention scans (review AW B2, B5, B18) and the
 ratchet that holds their backlog."""
 import datetime
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'check-release'))
 import check_release  # noqa: E402
@@ -359,7 +361,6 @@ class Exemplars(unittest.TestCase):
                          ['no exemplar found in the table'])
 
     def test_the_skill_names_only_conforming_exemplars(self):
-        import json
         comps = [{'name': n, 'dir': str(self.ROOT / d)} for n, d in (
             ('ti', 'hal/ti'), ('ntp', 'libraries/net/ntp'), ('http', 'libraries/net/http'),
             ('http2', 'libraries/net/http2'), ('servo', 'libraries/time/servo'),
@@ -371,7 +372,6 @@ class Exemplars(unittest.TestCase):
 
 class RatchetFile(unittest.TestCase):
     def test_known_names_do_not_resolve_through_the_ratchet_itself(self):
-        import json
         known = json.loads(check_release.RATCHET.read_text())['known']
         words = rc.Tree(set(), set()).words
         self.assertEqual([n for names in known.values() for n in names if n in words], [])
@@ -379,9 +379,63 @@ class RatchetFile(unittest.TestCase):
 
 class TestNames(unittest.TestCase):
     def test_a_preset_that_cannot_be_read_is_reported_not_failed(self):
-        names, unread = check_release.registered_tests(('no-such-preset',))
-        self.assertEqual(names, set())
-        self.assertIn('no-such-preset', unread)
+        presets = check_release.read_presets(('no-such-preset',))
+        self.assertEqual(presets.tests, set())
+        self.assertIn('no-such-preset', presets.unread)
+        self.assertFalse(presets.examples_whole)
+
+
+class Usage(unittest.TestCase):
+    """usage_findings: what of a usage guide is not current. The parts have their own tests
+    (test_usage_guide.py, test_usage_current.py); these show that each is asked."""
+    GUIDE = ('# x: counts things\n\nThe problem.\n\n## A first program\n\n'
+             '<!-- example: examples/a.cpp -->\n```cpp\nint main() {}\n```\n\n'
+             '<!-- output: examples/a.out -->\n```text\nit ran\n```\n\n'
+             '## Count more\n\n<!-- example: examples/a.cpp -->\n```cpp\nint main() {}\n```\n\n'
+             '## When it goes wrong\n\n## Testing your program\n\n## Where it stands\n\n'
+             'Grade: **informed demo**.\n\n- `int main()` breaks 1: why\n')
+
+    def find(self, guide=GUIDE, output=True, whole=True, base=None, branch=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make(tmp, {'libraries/x/examples/a.cpp': 'int main() {}\n',
+                              'libraries/x/examples/a.out': 'it ran\n'})
+            d = root / 'libraries/x'
+            if guide:
+                (d / 'USAGE.md').write_text(guide)
+            presets = check_release.Presets()
+            presets.examples_whole = whole
+            if output:
+                presets.examples = [{'test': 'a_runs', 'expected': str(d / 'examples/a.out'),
+                                     'files': [str(d / 'examples/a.cpp')]}]
+            asked = []
+            stub = mock.Mock(root=root, base=base)
+            stub.problems = lambda rel: asked.append(rel) or list(branch)
+            got = check_release.usage_findings({'name': 'x', 'dir': str(d)}, presets, stub)
+            self.assertEqual(asked, ['libraries/x'] if base else [])
+            return got
+
+    def test_a_current_guide_and_a_component_without_one_pass(self):
+        self.assertEqual(self.find(), [])
+        self.assertEqual(self.find(guide='', output=False), [])
+
+    def test_each_part_of_the_guide_is_checked(self):
+        self.assertIn('usage: its first line', self.find(self.GUIDE.replace('# x', '# y'))[0])
+        self.assertIn('not the text of', self.find(self.GUIDE.replace('() {}', '() { }'))[0])
+        self.assertIn('no example', self.find(output=False)[0])
+        self.assertIn('no example has this line', self.find(
+            self.GUIDE.replace('- `int main()`', '- `int gone()`'))[0])
+
+    def test_examples_are_not_judged_while_a_preset_is_unread(self):
+        self.assertEqual(self.find(output=False, whole=False), [])
+
+    def test_what_the_branch_left_behind_is_a_finding_with_or_without_a_guide(self):
+        self.assertEqual(self.find(base='abc', branch=['headers']), ['usage: headers'])
+        self.assertEqual(self.find(guide='', base='abc', branch=['gone']), ['usage: gone'])
+
+    def test_every_check_is_one_a_readme_edit_or_code_ends(self):
+        self.assertLess(set(rc.CODE_ONLY), set(rc.REMEDY))
+        ratchet = json.loads(check_release.RATCHET.read_text())
+        self.assertLessEqual(set(ratchet) - {'_doc', 'known'}, set(rc.REMEDY))
 
 
 if __name__ == '__main__':
