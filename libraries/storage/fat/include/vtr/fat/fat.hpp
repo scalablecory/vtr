@@ -325,6 +325,12 @@ public:
   task<result<void>> remove(std::string_view path);
 
   // --- directories -----------------------------------------------------------------------------
+  // A handle for an entry next() listed (read-write unless the volume or the file is not).
+  [[nodiscard]] file handle(const entry_info& entry) const noexcept {
+    file f = to_file(entry);
+    f.writable = (entry.attributes & attr::read_only) == 0;
+    return f;
+  }
   [[nodiscard]] dir_cursor list(const file& dir) const noexcept {
     dir_cursor c;
     c.fixed_root = dir.root && l_.type != fat_type::fat32;

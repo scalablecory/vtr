@@ -328,7 +328,15 @@ TEST_CASE("fat flush: a handle or a listing of an earlier mount is refused") {
   REQUIRE(file);
   REQUIRE(dir);
   auto listing = f.vol.list(*dir);
+  auto listed = wait(d.dev, f.vol.next(listing));
+  REQUIRE(listed);
+  auto from_list = f.vol.handle(*listed); // a handle as good as open()'s
+  REQUIRE(f.read(from_list, 0, 10));
+  listed->attributes |= fat::attr::read_only;
+  auto marked = f.vol.handle(*listed);
+  CHECK(says(f.write(marked, 0, contents(7, 10)), error::read_only));
   const auto refused = [&] {
+    CHECK(says(f.read(from_list, 0, 10), error::invalid_argument));
     CHECK(says(f.read(*file, 0, 10), error::invalid_argument));
     CHECK(says(f.write(*file, 0, contents(7, 10)), error::invalid_argument));
     CHECK(says(f.truncate(*file, 10), error::invalid_argument));

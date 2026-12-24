@@ -15,6 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed: `write()` and `sync()` on a volume that was unmounted reported success and wrote
   nothing. They, and handles of an earlier mount, give `invalid_argument`. FSInfo is written
   again after its write or flush failed.
+- New: `volume::handle(entry)`, a file for an entry that `next()` listed, as in `exfat`. One
+  that a program fills in by hand is of no mount, and is refused.
 - New: `error.hpp`, with `describe(error)`, a text for each error.
 - With an optimizing Clang an operation takes at most 15 KB of coroutine frames at once,
   not 43: seven coroutines are no longer part of their callers' frames. A sector that is not
