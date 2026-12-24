@@ -21,6 +21,9 @@
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
   tools/check.py list  [SUBSTR]                      components, tests, test cases, headers
+  tools/check.py includers HEADER[,..] [-p PRESET[,..]]        what a header change reaches,
+  tools/check.py affected-tests HEADER[,..] [-p ..] [--names]  without a build
+  tools/check.py build --includers HEADER[,..] -k    compile only the units that include it
 
 Every step prints one status line, `[ok]` or `[FAIL]`. A failure adds a short excerpt (the
 first distinct compiler errors, failed checks, or the tail of the output) and the path of
@@ -62,6 +65,10 @@ killed outright leaves it to the next run), and copies them to DIR with the logs
 is too old it says so and leaves nothing: it lacks the preset (its presets are listed), or
 its configure or build fails with this machine's tools (the first errors are shown). A
 binary that opens a source file by its compiled-in path does not find it afterwards.
+`includers` and `affected-tests` read the sources' #includes and build.ninja (tools/reach.py).
+An `[INCOMPLETE]` line (on stderr) says what they cannot know, and their count is then "at
+least": a preset that does not compile some of the sources, or is not configured, a generated
+header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
 formats the changed files first (`--no-fix` only checks them): re-read a file it reformatted before
@@ -296,7 +303,10 @@ def build(preset, targets, keep_going=False):
         cst, cout, _ = run(['cmake', '--preset', preset], log_path(preset + '-configure'))
         if cst == 0:
             st, out, secs = run(cmd, log)
-    what = 'build %s%s' % (preset, (' ' + ' '.join(targets)) if targets else '')
+    objects = [t for t in targets if t.endswith(('.o', '.obj'))]  # `--includers`: hundreds
+    named = [t for t in targets if t not in objects] + (
+        ['%d objects' % len(objects)] if objects else [])
+    what = 'build %s%s' % (preset, (' ' + ' '.join(named)) if named else '')
     if st != 0:
         report(False, what, secs, log, compiler_errors(out, limit=40 if keep_going else 6))
         return False
@@ -406,18 +416,23 @@ def ctest_info(preset, name):
 _CTEST_ADD = re.compile(r'^add_test\((?:\[=\[(.*?)\]=\]|"([^"]*)") "([^"]*)"', re.M)
 
 
-def ctest_file_command(build_dir, name):
-    """[executable] of test `name` as the CTestTestfile.cmake files under `build_dir` give
-    it, or []. ctest's JSON leaves out the command of a test whose executable does not
-    exist yet (a fresh tree); the file names it, so the target is known before it is
-    built (a hand-written add_test with no build-target label, as the web app's)."""
+def ctest_file_commands(build_dir):
+    """{test: [executable]} as the CTestTestfile.cmake files under `build_dir` give them.
+    ctest's JSON leaves out the command of a test whose executable does not exist yet (a
+    fresh tree); the file names it, so the target is known before it is built (a
+    hand-written add_test with no build-target label, as the web app's)."""
+    found = {}
     for d, _, files in os.walk(build_dir):
         if 'CTestTestfile.cmake' in files:
             with open(os.path.join(d, 'CTestTestfile.cmake'), errors='replace') as f:
                 for m in _CTEST_ADD.finditer(f.read()):
-                    if name in (m.group(1), m.group(2)):
-                        return [m.group(3)]
-    return []
+                    found.setdefault(m.group(1) or m.group(2), [m.group(3)])
+    return found
+
+
+def ctest_file_command(build_dir, name):
+    """[executable] of test `name` from ctest_file_commands, or []."""
+    return ctest_file_commands(build_dir).get(name, [])
 
 
 def test_names(preset):
@@ -488,6 +503,13 @@ def cmd_build(args):
         targets.append(library_target(name))
     if getattr(args, 'lib', None) and not targets:
         return 0
+    if getattr(args, 'includers', None):
+        objects = reach.includer_objects(sys.modules[__name__], args.preset, args.includers)
+        if objects is None:
+            return DID_NOT_RUN
+        targets += objects
+        if not targets:
+            return 0
     if getattr(args, 'at', None) or getattr(args, 'out', None):
         return build_revision(args, targets)
     if not targets and not getattr(args, 'all', False):
@@ -1219,6 +1241,7 @@ import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
 import gate_reach  # noqa: E402  what a gate leaves out, and why
 import merge_base  # noqa: E402  the commit a branch left main at
+import reach  # noqa: E402  what a header change reaches
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
@@ -1974,6 +1997,9 @@ def main():
     b.add_argument('--lib', metavar='COMPONENT[,COMPONENT]',
                    help="these components' libraries (vtr_<name>), as probe.py --link reads "
                    'them')
+    b.add_argument('--includers', metavar='HEADER[,HEADER]',
+                   help='the objects of every unit that includes one of these headers, linked '
+                   'to nothing (with -k: what a changed header breaks)')
     b.add_argument('--all', action='store_true',
                    help='build the whole tree: without it a build that names no target is '
                    'refused')
@@ -2050,6 +2076,15 @@ def main():
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
                          'that need no test')
     pre.add_argument('component', help='directory name; several separated by commas')
+    for name, text in (('includers', 'the units that include a header, and their targets'),
+                       ('affected-tests', 'the tests that are built from a header')):
+        r = sub.add_parser(name, help=text + '; builds nothing')
+        r.add_argument('header', metavar='HEADER[,HEADER]',
+                       help='a path, or the name an #include gives it')
+        r.add_argument('-p', '--preset', '--presets', default='linux-gcc',
+                       metavar='PRESET[,PRESET]')
+    r.add_argument('--names', action='store_true',
+                   help='only their names, separated by commas, for `check.py test`')
     ls = sub.add_parser('list', help='find test, test-case and header names')
     ls.add_argument('substr', nargs='?')
     ls.add_argument('-p', '--preset', default='linux-gcc')
@@ -2060,7 +2095,10 @@ def main():
     args = ap.parse_args()
     if not shutil.which('cmake'):
         sys.exit('check.py: cmake not found')
+    this = sys.modules[__name__]
     return {'build': cmd_build, 'test': cmd_test, 'lint': cmd_lint, 'gate': cmd_gate,
+            'includers': lambda a: reach.cmd_includers(a, this),
+            'affected-tests': lambda a: reach.cmd_affected_tests(a, this),
             'precheck': cmd_precheck, 'list': cmd_list}[args.cmd](args)
 
 

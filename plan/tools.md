@@ -183,12 +183,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A34.** A shared fixture helper for the `tools/tests/test_mutate_*.py` files that
   copies the tool into a temporary repository and, on timeout, terminates the run before
   killing it. (From the mutate-lock tools self-review, 2026-12-15.)
-- [ ] **A38.** 36 committed entries prove nothing: their mutants leave a parameter or a
+- [ ] **A38.** 17 committed entries prove nothing: their mutants leave a parameter or a
   local unused, and -Werror refuses them (`tools/mutate.py --check-spec` names each since
-  A7; all 36 were compiled and none builds: bcm2835 11, i2s 3, rp2350 3, clocksim 3,
-  hatproto 3, usb 3, gpsdo, nmea, nvme and spi 2 each, pwm and sd 1 each). Give each `to`
-  a `(void)name` or a condition that keeps the use, and run it. (From the Windows PC's
-  tools batch 5, 2026-12-23.)
+  A7: bcm2835 11, usb 3, spi 2, sd 1). Give each `to` a use that keeps the fault its `why`
+  names (`&& false`, `|| true`, `* 0`), not only a `(void)name`, and run it. (From the
+  Windows PC's tools batch 5, 2026-12-23.)
+  - [x] The 19 of i2s, rp2350, clocksim, hatproto, gpsdo, nmea, nvme and pwm build and
+    are killed. (Batch 6, 2026-12-23.)
 - [ ] **A39.** How many of the tree's entries build at all is unknown beyond A38's 36:
   `--check --compile` over every spec, once, in parts that fit the time limits, and what
   it finds repaired. (From the Windows PC's tools batch 5, 2026-12-23.)
@@ -334,13 +335,19 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B4.** What a header change reaches, before a build: `check.py affected-tests
-  HEADER -p PRESET`, `test --dependents NAME` (the tests of every component linking it),
-  and `check.py includers HEADER` (targets and build steps per preset); a census of what
-  fails a concept builds only the targets that include its header. (From the 12g
-  page-heap chunks self-review, 2026-12-16; also 12g (i1) stack tables and (i3) lists
-  and bitmaps, 2026-12-16; 13j E8 sweep, 2026-12-14: the census built the whole
-  linux-gcc tree.)
+- [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
+  self-review, 2026-12-16; also 12g (i1) stack tables and (i3) lists and bitmaps,
+  2026-12-16; 13j E8 sweep, 2026-12-14: the census built the whole linux-gcc tree.)
+  - [x] `check.py includers HEADER` (units, targets, build steps), `check.py
+    affected-tests HEADER` (`--names` for `check.py test`) and `check.py build
+    --includers HEADER -k` (a census of what a changed header breaks: those objects
+    alone, nothing linked), each for `-p PRESET`, in under 2 s
+    (`tools/reach.py`). What they cannot know is on an `[INCOMPLETE]` line. Against what
+    ninja recorded for 752 built units of five presets, 16,382 pairs of unit and
+    header, none is missed. (The Windows PC's tools batch 6, 2026-12-23.)
+  - [ ] `test --dependents NAME`: the tests of every component that links it. A core
+    library's is most of the tree, so it prints the count first and refuses above a
+    limit (300 build steps, where `check.py test` warns today) unless `--yes` is given.
 - [ ] **B5.** `check.py build` plans explicit targets with the existing `test --plan`
   machinery: build-only consumers and link probes report their named scope without
   borrowing a CTest registration or falling back to a whole-tree target; a gate's plan

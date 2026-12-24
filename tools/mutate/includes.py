@@ -6,7 +6,8 @@ import os
 import re
 
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^">]+)[">]', re.M)
-SOURCES = ('.cpp', '.cc', '.c', '.S')
+BY_MACRO = re.compile(r'^[ \t]*#[ \t]*include[ \t]+([A-Za-z_]\w*)', re.M)
+SOURCES = ('.cpp', '.cc','.c', '.S')
 HEADERS = ('.hpp', '.h', '.ipp', '.inc')
 
 
@@ -15,29 +16,40 @@ class Includes:
 
     def __init__(self, root, files):
         self.root, self.files = root, set(files)
-        self.public, self.src, self.reads = {}, {}, {}
+        self.src, self.reads, self.called = {}, {}, {}
+        # {file: what it includes that is no tracked file}, and {file: macros it includes by}
+        self.unknown, self.by_macro = {}, {}
         for f in self.files:
-            if f.endswith(HEADERS) and '/include/' in f:
-                self.public.setdefault(f.split('/include/', 1)[1], []).append(f)
+            if f.endswith(HEADERS):
+                self.called.setdefault(os.path.basename(f), []).append(f)
             if f.endswith(SOURCES) and '/src/' in f:
                 self.src.setdefault(f.split('/src/', 1)[0], []).append(f)
+
+    def named(self, name):
+        """Every tracked header whose path ends in `name`: a target may add any directory to
+        its include path (quic adds tls's examples/, for credentials.hpp), so a public header
+        of the name does not rule the others out."""
+        return [f for f in self.called.get(os.path.basename(name), ()) if f.endswith('/' + name)]
 
     def included(self, path):
         """The tracked files that `path` includes. A name two components offer means both."""
         if path not in self.reads:
-            out = []
+            out, text = [], ''
             try:
                 with open(os.path.join(self.root, path), encoding='utf-8',
                           errors='replace') as f:
-                    names = INCLUDE.findall(f.read())
+                    text = f.read()
             except OSError:
-                names = []
-            for name in names:
+                pass
+            for name in INCLUDE.findall(text):
                 beside = os.path.normpath(os.path.join(os.path.dirname(path), name))
-                if beside in self.files:
-                    out.append(beside)
-                else:
-                    out += self.public.get(name, ())
+                found = [beside] if beside in self.files else self.named(name)
+                out += found
+                if not found:
+                    self.unknown.setdefault(path, []).append(name)
+            macros = BY_MACRO.findall(text)
+            if macros:
+                self.by_macro[path] = macros
             self.reads[path] = out
         return self.reads[path]
 
