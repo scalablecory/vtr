@@ -103,7 +103,9 @@ and checks the model's `violations` and `faults()` at zero.
   copy, which the next `poll()` stops and whose leases then come back; a chain whose last
   write is still out with ACTIVE clear (the manual's CS bit 28), not done until it lands; a
   destination that shares a cache line, refused; both priorities; an address past 32 bits;
-  errors an earlier owner left in DEBUG (the model's reset does not clear them).
+  errors an earlier owner left in DEBUG (the model's reset does not clear them); a second
+  init, which maps the control blocks once, a refused one, which leaves none mapped, and
+  one during a transfer, refused.
 - `poll()` is due after the cancel of a queued transfer, on each bus and the DMA channel,
   and a canceled wait for a chip select's idle time does not hold up another device.
 - By interrupt (decision 0215): the bus tests run their contract suite again with the

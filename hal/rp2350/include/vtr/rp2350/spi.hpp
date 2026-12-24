@@ -120,9 +120,11 @@ public:
   spi_master(B bus, B resets_bus, block_reset which, CS cs, std::uint32_t clk_hz) noexcept
       : r_(bus), resets_(resets_bus), block_(which), cs_(cs), clk_hz_(clk_hz) {}
 
-  // The SSP disabled as a master with its interrupts and DMA requests off; every chip
-  // select deselected. Call with the block out of reset and clk_peri running.
-  void open() noexcept {
+  // The SSP off as a master, its interrupts and DMA requests off, the selects released. Needs
+  // clk_peri and the block out of reset. False, touching nothing, while a DMA exchange runs.
+  [[nodiscard]] bool open() noexcept {
+    if (exch_.active)
+      return false;
     auto& b = r_.bus();
     b.template write<std::uint32_t>(spi_regs::cr1, 0);
     b.template write<std::uint32_t>(spi_regs::imsc, 0);
@@ -130,6 +132,7 @@ public:
     for (unsigned i = 0; i < cs_.count(); ++i)
       cs_.deselect(i);
     current_ = {};
+    return true;
   }
   // clk_peri changed (a reference switch): the next transfer reprograms the divider.
   void set_clock(std::uint32_t clk_hz) noexcept {

@@ -2,21 +2,22 @@
 
 What each test covers; the README's Verification summarises it.
 
-- `designware_i2c_test` (20 cases): decision 0088's I²C contract polled, by interrupt and
+- `designware_i2c_test` (22 cases): decision 0088's I²C contract polled, by interrupt and
   without lines; the SCL counts across clocks; start's checks; attach's refusals and the
   rate cap; IC_CON written disabled once per rate; transfers past the FIFOs both ways with
   the RX FIFO never overfilled and the interrupt mask zero when idle; probes; NAKs after a
   repeated START and past the first FIFO's worth; a stretch within the bound; SDA held for
   good (nine pulses, `bus_stuck`) and for three (a STOP, the transfer again); an idle bus
   left alone; SCL held (ABORT, forced disable, `bus_stuck`, then working); no lines; a
-  queued transfer's cancel making `poll()` due; a dropped link.
-- `designware_ssi_test` (19 cases): the SPI contract on native and GPIO selects, polled
+  queued transfer's cancel making `poll()` due; a start during a transfer refused, and a
+  bound device's transfer failing at once after a refused restart; a dropped link.
+- `designware_ssi_test` (21 cases): the SPI contract on native and GPIO selects, polled
   and by interrupt; the FIFO and word-size probes; the divider; CTRLR0 per mode, and SSTE
   cleared on a block that resets it to 1; attach's refusals; a native select's one burst
   and its refusal past the FIFO; GPIO transfers past the FIFO, TX and RX FIFOs of
   different depths, a FIFO running dry, setup, hold and idle times, active high; 4 and
   32-bit words; a queued transfer's cancel making `poll()` due, and a canceled idle wait not
-  delaying another device; a dropped link.
+  delaying another device; a second start as for I²C; a dropped link.
 - `designware_i2s_test` (21 cases): decision 0088's I²S contract polled and by interrupt;
   the build read from COMP_PARAM and start's refusals (all ones, no direction, a narrow APB
   or word); a direction the block lacks; open's refusals (format, widths, role, a rate off

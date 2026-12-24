@@ -196,7 +196,8 @@ public:
 
   // Stops every channel (CHANn_EN off with SET_UPDATE), masks and clears the reload
   // interrupts. Errors in the header comment; a refusal before any access for the first two.
-  pwm::result<void> start() noexcept;
+  // Any refusal but in_use leaves the block not started.
+  [[nodiscard]] pwm::result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return started_; }
   // Binds channel n: invalid_argument past pwm_channels, in_use when bound, fault before
   // start().

@@ -259,6 +259,45 @@ TEST_CASE("designware i2c: start checks the block; attach waits for it") {
   CHECK(clean(model));
 }
 
+TEST_CASE("designware i2c: start during a transfer is refused and the transfer completes") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  i2c::completion running, after;
+  start_detached(send(*d, filled(f, 3), message::write(3), running));
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::in_use); // queued
+  f.ctl.poll();
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::in_use); // on the bus
+  CHECK(f.ctl.started());
+  CHECK(f.model.enabled());
+  CHECK(f.run(send(*d, filled(f, 1, 9), message::write(1), after)));
+  CHECK(running.status.has_value());
+  CHECK(after.status.has_value());
+  CHECK(f.t50.got({1, 2, 3, 9}));
+  CHECK(f.ctl.start().has_value()); // nothing in flight
+  CHECK(clean(f.model));
+}
+
+TEST_CASE("designware i2c: after a refused restart a bound device's transfers fail at once") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  f.model.gone = true;
+  CHECK_EQ(f.ctl.start().error_or(no_error), error::fault);
+  CHECK(!f.ctl.started());
+  f.model.gone = false;
+  const time::instant before = f.model.clock.at;
+  i2c::completion c;
+  CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
+  CHECK_EQ(c.status.error_or(no_error), error::fault);
+  CHECK_EQ(c.buffer.size(), 2u);
+  CHECK(f.model.clock.at == before);
+  REQUIRE(f.ctl.start().has_value());
+  CHECK(f.run(send(*d, filled(f, 2), message::write(2), c)));
+  CHECK(c.status.has_value());
+  CHECK(f.t50.got({1, 2}));
+}
+
 TEST_CASE(
     "designware i2c: attach refuses 10-bit, a rate the counts cannot reach, and a full table") {
   fixture f;

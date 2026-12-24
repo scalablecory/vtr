@@ -473,10 +473,13 @@ public:
 
   // False for a function that is not NVMe, a BAR0 that is absent, I/O space or too small,
   // or one the bridge or mapper cannot reach. Memory decoding is turned on; bus mastering
-  // waits for start_dma.
+  // waits for start_dma. One object may probe function after function: each probe forgets
+  // what the last one found, and after a refused one there is no controller (reads give all
+  // ones). A probe between start_dma and stop_dma panics: a driver runs on the registers, and
+  // its shutdown would stop the new controller and leave the old one writing.
   template <class Map>
     requires machine::mmio_mapper<std::remove_cvref_t<Map>>
-  bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept;
+  [[nodiscard]] bool probe(pci::device<C>& dev, const pci::host_bridge& bridge, Map&& map) noexcept;
 
   std::uint32_t read32(std::uint32_t off) noexcept {
     return base_ && off % 4 == 0 && off + 4u <= len_
@@ -488,12 +491,15 @@ public:
       *reinterpret_cast<volatile std::uint32_t*>(base_ + off) = v;
   }
   void start_dma() noexcept {
-    if (dev_)
-      dev_->set_command(pci::cmd::bus_master);
+    if (!dev_)
+      return;
+    dev_->set_command(pci::cmd::bus_master);
+    dma_on_ = true;
   }
   void stop_dma() noexcept {
     if (dev_)
       dev_->set_command(0, pci::cmd::bus_master);
+    dma_on_ = false;
   }
   [[nodiscard]] std::uint64_t mapped() const noexcept { return len_; }
 
@@ -501,6 +507,7 @@ private:
   std::optional<pci::device<C>> dev_;
   volatile std::uint8_t* base_ = nullptr;
   std::uint64_t len_ = 0;
+  bool dma_on_ = false; // from start_dma to stop_dma: a driver runs
 };
 
 } // namespace vtr::nvme
