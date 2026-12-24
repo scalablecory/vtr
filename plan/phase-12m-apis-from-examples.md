@@ -1845,6 +1845,31 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
+      take their own memory, and an adapter that comes back by itself.
+      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
+      line, and no size chosen by hand.
+      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
+        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
+        `read_host_time` the same.
+      - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
+        breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
+        host's `hyperv_boot.hpp` and the demos write the same set-up.
+      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
+        processor and two equal rings unless the caller says otherwise.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
+        of `virtio`.
+      - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
+        answer in time" for the bus, the time service, a disk controller and an adapter
+        alike; wanted a text that names the device.
+      - `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
+        breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
+      - "Of the integration services: all but the time (shutdown" breaks 4: wanted
+        `co_await hv::shutdown_requested(...)`.
+      - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
+        the simulated host and in an image.
+      - Holds 5: the simulated host is a public header, and no example works around a
+        defect.
 - [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
       program that needs no file of `memcpy`.
       Target example: examples/uefi_target.cpp (new): the stick that tells what computer it

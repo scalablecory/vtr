@@ -692,6 +692,16 @@ parts of the same area, each closed as a batch.
     - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
           and keeps the first one's registers (`if (!common_)`). It is a hazard in the
           README; wanted: `probe` starts from nothing, with a test of two functions.
+  - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
+        not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
+        calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
+        the largest free piece of memory as a bar. It guessed the fields of a piece and of
+        the framebuffer (two wrong: `base` and `size` of a piece), did not know that
+        `reserve_framebuffer` returns nothing, and found no clock to wait by; the guide
+        has these now, and why sending the firmware away goes wrong by hand.
+  - [ ] `hyperv`, in the full form, since a program calls the drivers: an informed demo.
+        `today:` the kernel's drivers under Linux or Windows, and a file, a socket and
+        `time()`; without an operating system nothing that we know of but one's own driver.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,

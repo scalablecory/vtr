@@ -23,11 +23,13 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
   else
     say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error()).data()));
 
-  if (const auto picture = uefi::locate_framebuffer(*firmware->boot))
+  if (const auto picture = uefi::locate_framebuffer(*firmware->boot)) {
     say(vtr::x86_64::format(text, sizeof text, "screen: %u x %u\n", picture->width,
                             picture->height));
-  else
+    uefi::reserve_framebuffer(*firmware->boot, *picture); // so that nobody takes it for free
+  } else {
     say(vtr::x86_64::format(text, sizeof text, "screen: %s\n", describe(picture.error())));
+  }
 
   // From here on there is no firmware console, no file and no memory from the firmware.
   uefi::boot_firmware services{firmware->boot, image};
@@ -39,11 +41,16 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
   }
 
   const uefi::memory_map map{taken.map, taken.size, taken.desc_size};
-  if (const auto memory = uefi::validate(map))
+  if (const auto memory = uefi::validate(map)) {
     vtr::x86_64::print("memory: %u MiB are free, in %u pieces\n",
                        static_cast<unsigned>(memory->conventional_bytes >> 20),
                        memory->conventional_regions);
-  else
+    const auto pieces = uefi::select_conventional<32>(map);
+    if (pieces.count != 0) // a piece begins at `start` and has `pages` of 4 KiB
+      vtr::x86_64::print("the largest has %u MiB\n",
+                         static_cast<unsigned>(pieces.regions[0].pages >> 8));
+  } else {
     vtr::x86_64::print("memory: %s\n", describe(memory.error()));
-  firmware->runtime->reset_system(uefi::runtime_services::shutdown);
+  }
+  firmware->runtime->reset_system(uefi::runtime_services::shutdown); // does not return
 }

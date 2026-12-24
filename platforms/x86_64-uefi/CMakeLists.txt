@@ -78,7 +78,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     ARGS --expect-status 0
     EXPECT "clock:  .......... seconds since 1970" "clock:  [0-9]+ s" # the guide has the dots
            "screen: 1280 x 800" "memory: [1-9][0-9]+ MiB are free, in [1-9][0-9]* pieces"
-           "memory: ... MiB are free, in . pieces")
+           "memory: ... MiB are free, in . pieces" "the largest has ... MiB"
+           "the largest has [1-9][0-9]+ MiB")
   # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60

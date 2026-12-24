@@ -8,9 +8,17 @@ those few questions and sends it away in the right order.
 **You may not need it.** [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) and
 [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) are start-up code made with it:
 your program begins in `app_main` there, with memory, interrupts and a clock. Take this
-library when you write such start-up code yourself. For a tool that lives inside the
-firmware, with menus, files and drivers, take the firmware makers' own kit, EDK II. This
-library knows only what a program needs before it goes its own way.
+library when you write such start-up code yourself, in C++.
+
+- For a tool that lives inside the firmware, with menus, files and drivers, take EDK II,
+  the firmware makers' own kit, or the small gnu-efi.
+- A boot loader such as Limine sends the firmware away before your program starts, and
+  hands over the screen and the list of the memory.
+
+Sending it away is the step that goes wrong by hand. The firmware wants to be shown the
+latest list of its memory, and making room for the list changes the list. This library
+tries again when that happens, and never asks for anything that is forbidden after the
+first try.
 
 ## What you get
 
@@ -21,23 +29,30 @@ memory map.
 | --- | --- | --- |
 | `firmware_console(firmware->con_out)` | text on the firmware's screen | before |
 | `locate_framebuffer(*firmware->boot)` | the screen's address, size and color format | before |
-| `read_rtc(*firmware->runtime)` | the clock, in seconds since 1970 | before |
+| `reserve_framebuffer(*firmware->boot, picture)` | the screen's memory kept out of the map | before |
 | `find_rsdp(*firmware)`, `find_dtb(*firmware)` | where [`acpi`](../../libraries/platform/acpi/USAGE.md) or a device tree begins, 0 for none | before |
 | `exit_boot_services(services)` | the computer, and the memory map | |
 | `validate(map)` | how much memory is free, or what is wrong with the map | after |
-| `select_conventional<32>(map)` | the 32 largest free pieces | after |
-| `reset_system(...)` of `firmware->runtime` | power off, or a restart | always |
+| `select_conventional<32>(map)` | the 32 largest free pieces, the largest first | after |
+| `read_rtc(*firmware->runtime)` | the clock, in seconds since 1970 | always |
+| `reset_system(...)` of `firmware->runtime` | the power goes off (`shutdown`), or a restart (`cold`) | always |
 
-"Before" is before `exit_boot_services`. Nothing stops you from using the firmware's
-console after it, and then the computer hangs or worse.
+"Before" is before `exit_boot_services`, or rather before its first try: nothing stops you
+from using the firmware's console after it, even when it failed, and then the computer
+hangs or worse. "Always" ends when you make page tables of your own that leave out the
+firmware's memory.
 
 - **The screen stays.** After the firmware has gone you can still draw into the
-  framebuffer, for example with [`text-grid`](../../libraries/media/text-grid/USAGE.md).
-  Call `reserve_framebuffer` before you leave, or the map may give out the screen's own
-  memory as free.
+  framebuffer: `height` lines of `width` pixels from the address `base`, a new line every
+  `stride` pixels, and `format.bytes` bytes to a pixel.
+  [`text-grid`](../../libraries/media/text-grid/USAGE.md) writes text there.
 - **Take only memory that `select_conventional` gives.** Your stack, your program and the
-  map itself are in memory too, and are not in its list. Nor is anything below 1 MiB. Ask
-  `validate` first: a firmware's map can be wrong, and may give the same memory twice.
+  map itself are in memory too, and are not in its list. Nor is anything below 1 MiB,
+  which `validate` does count. Ask `validate` first: a firmware's map can be wrong, and
+  may give the same memory twice.
+- **There is no clock to wait by.** The firmware's `stall` goes with it, and `read_rtc`
+  counts whole seconds. The processor's timers are in
+  [`x86_64`](../x86_64/README.md) and [`aarch64`](../aarch64/README.md).
 - **The clock has no time zone here.** Virtual machines mostly keep UTC. A PC that also
   runs Windows mostly keeps local time, and then the seconds are off by your zone.
 
@@ -76,11 +91,13 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
   else
     say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error()).data()));
 
-  if (const auto picture = uefi::locate_framebuffer(*firmware->boot))
+  if (const auto picture = uefi::locate_framebuffer(*firmware->boot)) {
     say(vtr::x86_64::format(text, sizeof text, "screen: %u x %u\n", picture->width,
                             picture->height));
-  else
+    uefi::reserve_framebuffer(*firmware->boot, *picture); // so that nobody takes it for free
+  } else {
     say(vtr::x86_64::format(text, sizeof text, "screen: %s\n", describe(picture.error())));
+  }
 
   // From here on there is no firmware console, no file and no memory from the firmware.
   uefi::boot_firmware services{firmware->boot, image};
@@ -92,28 +109,34 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
   }
 
   const uefi::memory_map map{taken.map, taken.size, taken.desc_size};
-  if (const auto memory = uefi::validate(map))
+  if (const auto memory = uefi::validate(map)) {
     vtr::x86_64::print("memory: %u MiB are free, in %u pieces\n",
                        static_cast<unsigned>(memory->conventional_bytes >> 20),
                        memory->conventional_regions);
-  else
+    const auto pieces = uefi::select_conventional<32>(map);
+    if (pieces.count != 0) // a piece begins at `start` and has `pages` of 4 KiB
+      vtr::x86_64::print("the largest has %u MiB\n",
+                         static_cast<unsigned>(pieces.regions[0].pages >> 8));
+  } else {
     vtr::x86_64::print("memory: %s\n", describe(memory.error()));
-  firmware->runtime->reset_system(uefi::runtime_services::shutdown);
+  }
+  firmware->runtime->reset_system(uefi::runtime_services::shutdown); // does not return
 }
 ```
 
-QEMU, with 256 MiB and the firmware OVMF, shows this and then switches itself off. The dots
-stand for digits, which differ; in one run 217 MiB were free, in 9 pieces.
+QEMU, with 256 MiB and the firmware OVMF, shows this and then switches itself off. The
+dots stand for digits, which differ; in one run 217 MiB were free, in 9 pieces.
 
 <!-- expected: ../../platforms/x86_64-uefi/CMakeLists.txt#guides_uefi_qemu -->
 ```text
 clock:  .......... seconds since 1970
 screen: 1280 x 800
 memory: ... MiB are free, in . pieces
+the largest has ... MiB
 ```
 
-The first two lines are on the screen, written by the firmware. The third comes out of the
-serial port, because by then the screen is only pixels.
+The first two lines are on the screen, written by the firmware. The last ones come out of
+the serial port, because by then the screen is only pixels.
 
 **A program like this has no C library,** and the compiler wants a few functions of one
 all the same. Together with the end of a failed check they are in a second file. The two
@@ -131,6 +154,30 @@ extern "C" void* memcpy(void* to, const void* from, std::size_t size) {
   for (std::size_t i = 0; i < size; ++i)
     static_cast<char*>(to)[i] = static_cast<const char*>(from)[i];
   return to;
+}
+
+extern "C" void* memmove(void* to, const void* from, std::size_t size) {
+  if (to <= from)
+    return memcpy(to, from, size);
+  while (size-- > 0) // backwards, as the two may overlap
+    static_cast<char*>(to)[size] = static_cast<const char*>(from)[size];
+  return to;
+}
+
+extern "C" void* memset(void* to, int value, std::size_t size) {
+  for (std::size_t i = 0; i < size; ++i)
+    static_cast<char*>(to)[i] = static_cast<char>(value);
+  return to;
+}
+
+extern "C" int memcmp(const void* a, const void* b, std::size_t size) {
+  for (std::size_t i = 0; i < size; ++i) {
+    const int difference =
+        static_cast<const unsigned char*>(a)[i] - static_cast<const unsigned char*>(b)[i];
+    if (difference != 0)
+      return difference;
+  }
+  return 0;
 }
 
 extern "C" std::size_t strlen(const char* text) {
@@ -161,7 +208,11 @@ makes two files of it: `stick.efi`, and `stick.img`, a disk that starts it. A co
 starts what is at `EFI/BOOT/BOOTX64.EFI` on a stick with a FAT file system. It has to have
 Secure Boot off, because nobody has signed your program.
 
-For Arm the calls are the same, and the serial port and `format` come from `vtr::aarch64`.
+It also compiles the second file with `-fno-builtin`, if you ask for that as
+[this test's CMake file](../../platforms/x86_64-uefi/CMakeLists.txt) does.
+
+For Arm the calls to `uefi` are the same. The serial port and `format` come from
+`vtr::aarch64` in both files, and the file is `BOOTAA64.EFI`.
 
 ## Where it stands
 
@@ -181,7 +232,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5: a
   program that has no platform under it writes these functions itself. Wanted: a small
   library that has them.
-- "Other boot services (events, file access" breaks 4: a program cannot even read a file
-  from the stick that it came on. Wanted:
-  `uefi::read_file(*firmware, image, u"settings.txt")`.
+- "Other boot services (events, file access" breaks 4, and is from the
+  [README](README.md#not-supported): a program cannot even read a file from the stick that
+  it came on. Wanted: `uefi::read_file(*firmware, image, u"settings.txt")`.
 - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
