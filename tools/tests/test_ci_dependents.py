@@ -261,7 +261,8 @@ class Stage(unittest.TestCase):
                       self.out)
         self.assertIn('every stage has passed at this tree; not reached in the budget, for '
                       'the last line: 1 dependents (libraries/net/http)', last)
-        self.assertEqual(self.bases, 0)  # the next run comes back to http
+        # The base advances: http is the last line's, not the next outer run's backlog.
+        self.assertEqual(self.bases, 1)
 
     def test_a_second_round_takes_what_fits_once_the_first_has_built(self):
         # With tcp: 15 + 1.5 * (190 + 15) = 322.5, over; alone, once tcp and web have
@@ -295,12 +296,13 @@ class Stage(unittest.TestCase):
         status, last = self.outer(300)
         self.assertEqual(status, 1)
         self.assertIn('1 stages failed: linux-gcc-dependents', last)
+        self.assertEqual(self.bases, 0)  # a failure is tested again at the next run
         self.assertIn('not reached in the budget, for the last line: 1 dependents', last)
 
     def test_a_round_stopped_short_of_the_deadline_is_not_reached_not_over_budget(self):
         self.state = 'left'
         status, last = self.outer(300)
-        self.assertEqual((status, self.bases), (0, 0))
+        self.assertEqual((status, self.bases), (0, 1))
         self.assertIn('every stage has passed at this tree; not reached in the budget, for '
                       'the last line: 3 dependents (libraries/net/tcp, examples/web, '
                       'libraries/net/http)', last)
@@ -308,7 +310,7 @@ class Stage(unittest.TestCase):
     def test_nothing_starts_before_the_changed_components_own_tests_passed(self):
         Path(run.Ledger('test-linux-gcc').path).unlink()
         status, last = self.outer(1200)
-        self.assertEqual((status, self.rounds), (0, []))
+        self.assertEqual((status, self.rounds, self.bases), (0, [], 0))
         self.assertIn('3 dependents (libraries/net/tcp, libraries/net/http, examples/web)', last)
 
     def test_a_tree_wide_change_takes_every_component_nearest_the_root_first(self):

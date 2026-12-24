@@ -192,11 +192,14 @@ hardware is brought up one target per milestone (M10 to M17).
   components' own tests on one compiler (linux-gcc, only the targets those tests need),
   with format, deps, compliance and clang-tidy of the changed files, then fills what its
   budget leaves with their dependents, nearest first, as many as are predicted to fit; the
-  verdict names those it did not reach, which are the last line's (the lead, 2026-12-23).
-  After a change to a tree-wide file (`cmake/`, `tools/ci/`, the root `CMakeLists.txt` and
-  `CMakePresets.json`) every component is a dependent. linux-gcc's whole tree and tests,
-  every other compiler and preset (kvm-x86_64 among them: an image is another compiler),
-  and the full tidy are the last line's.
+  verdict names those it did not reach, which are the last line's, never a backlog for the
+  next outer run (the lead, 2026-12-23 and 2026-12-24). After a change to a tree-wide file
+  (`cmake/`, `tools/ci/`, the root `CMakeLists.txt` and `CMakePresets.json`) every
+  component is a dependent. The last line is one cold run inside its budget (the lead,
+  2026-12-24): linux-gcc's whole tree and tests; every other compiler and preset
+  (kvm-x86_64 among them: an image is another compiler) on what differs there, the
+  libraries' and hal's own tests, an architecture's, an image's QEMU tests; and the full
+  tidy.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.

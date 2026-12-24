@@ -148,9 +148,9 @@
  },
  {
   "file": "tools/ci/run.py",
-  "why": "the base advances with dependents not reached, so no later run comes back to them",
-  "from": "    if not left:\n        record_tidy_base(ch.stages, DEPENDENTS_BASES)",
-  "to": "    if True:\n        record_tidy_base(ch.stages, DEPENDENTS_BASES)",
+  "why": "the base stays with dependents not reached: the next outer run carries them as a backlog",
+  "from": "    record_tidy_base(ch.stages, DEPENDENTS_BASES)\n    note = ",
+  "to": "    if not left:\n        record_tidy_base(ch.stages, DEPENDENTS_BASES)\n    note = ",
   "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
  },
  {

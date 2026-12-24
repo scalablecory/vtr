@@ -193,7 +193,10 @@ class Interop(Junit):
         with patch.object(run.scope, 'evidence', lambda base, preset, names: seen.append(preset)):
             run.stage_preset('linux-gcc', [], run.Deadline(600), False, only={'case_1'})
             run.stage_preset('linux-gcc', [], run.Deadline(600), False)
-        self.assertEqual(seen, ['linux-gcc-changed', 'linux-gcc'])
+            # A last-line scope is the preset's own selection, not outer's changed one.
+            run.stage_preset('linux-clang', [], run.Deadline(600), False, only={'case_1'},
+                             tag='linux-clang')
+        self.assertEqual(seen, ['linux-gcc-changed', 'linux-gcc', 'linux-clang'])
 
     def test_an_ordinary_preset_stage_still_passes_all_skipped(self):
         self.statuses = {'case_1': 'notrun', 'case_2': 'notrun'}
@@ -480,6 +483,93 @@ class Changed(Fixture):
         r = self.stage('FAIL')
         self.assertEqual((r.state, self.presets), ('FAIL', [('linux-gcc', {'h2_test'})]))
         self.assertEqual(self.bases, 0)
+
+
+class LastScope(unittest.TestCase):
+    """The last line: linux-gcc's whole tree; on each other preset what differs there."""
+
+    def listing(self):
+        """A ctest listing whose tests' backtraces name the CMakeLists.txt defining each."""
+        dirs = ['libraries/net/tcp', 'hal/virtio', 'examples/web', 'platforms/pc',
+                'libraries/core/fmath', 'libraries/core/core', 'libraries/net/tcpx', '']
+        files = [os.path.join(run.ROOT, 'cmake/vtr.cmake')] + [
+            os.path.join(run.ROOT, d, 'CMakeLists.txt') for d in dirs]
+        # Node 0 is cmake/'s helper, called from each directory's node.
+        nodes = [{'file': 0, 'parent': None}] + [{'file': i + 1} for i in range(len(dirs))]
+        nodes += [{'file': 0, 'parent': i + 1} for i in range(len(dirs))]
+        at = {d: len(dirs) + 1 + i for i, d in enumerate(dirs)}
+
+        def test(name, d, *labels):
+            return {'name': name, 'backtrace': at[d],
+                    'properties': [{'name': 'LABELS', 'value': list(labels) +
+                                    ['build-target:' + name]}]}
+        return {'backtraceGraph': {'nodes': nodes, 'files': files}, 'tests': [
+            test('tcp_test', 'libraries/net/tcp'),
+            test('virtio_test', 'hal/virtio'),
+            test('tcp_example', 'libraries/net/tcp', 'example'),
+            test('tcp_bench_smoke', 'libraries/net/tcp', 'bench-smoke'),
+            test('tcp_footprint', 'libraries/net/tcp', 'footprint'),
+            test('tcp_sim', 'libraries/net/tcp', 'sim'),
+            test('web_test', 'examples/web'),
+            test('pc_boot', 'platforms/pc', 'qemu'),
+            test('fmath_test', 'libraries/core/fmath'),
+            test('core_test', 'libraries/core/core'),
+            test('tcpx_test', 'libraries/net/tcpx'),
+            test('color_test', 'libraries/net/tcp'),  # a numeric test's name
+            test('root_test', '')]}
+
+    def test_own_is_the_libraries_and_hal_s_own_tests(self):
+        self.assertEqual(run.scoped(self.listing(), 'own'), {
+            'tcp_test', 'virtio_test', 'fmath_test', 'core_test', 'tcpx_test',
+            'color_test'})
+
+    def test_arch_is_of_those_the_architecture_s_and_the_numeric_ones(self):
+        with patch.object(run, 'ARCH_DIRS', ('hal/virtio/', 'libraries/net/tcp/')):
+            self.assertEqual(run.scoped(self.listing(), 'arch'),
+                             {'virtio_test', 'tcp_test', 'fmath_test', 'color_test'})
+
+    def test_qemu_is_an_image_s_boot_tests(self):
+        self.assertEqual(run.scoped(self.listing(), 'qemu'), {'pc_boot'})
+
+    def test_every_preset_but_linux_gcc_has_a_scope(self):
+        self.assertEqual(set(run.LAST_SCOPE), {p for p, _ in run.PRESETS} - {'linux-gcc'})
+        self.assertEqual(run.WHOLE_TREE, ('linux-gcc',))
+        for d in run.ARCH_DIRS:  # each names a component's directory
+            self.assertTrue(os.path.isfile(os.path.join(run.ROOT, d, 'CMakeLists.txt')), d)
+
+    def test_a_scoped_stage_configures_lists_and_takes_its_scope(self):
+        calls, cmds = [], []
+        listed = self.listing()
+        with patch.object(run, 'run_cmd', lambda cmd, *a, **k: cmds.append(cmd) or (0, False)), \
+                patch.object(run, 'fresh_log', lambda name: name), \
+                patch.object(run, 'configured', lambda p: True), \
+                patch.object(run, 'listing', lambda bdir, select: listed), \
+                patch.object(run, 'stage_preset',
+                             lambda *a, **k: calls.append((a[0], k)) or 'staged'):
+            self.assertEqual(run.STAGES['linux-clang'](run.Deadline(60), False), 'staged')
+            self.assertEqual(run.STAGES['kvm-x86_64'](run.Deadline(60), True), 'staged')
+            run.STAGES['linux-gcc'](run.Deadline(60), True)
+        self.assertEqual(cmds, [['cmake', '--preset', 'linux-clang']])  # not when dry
+        self.assertEqual(calls[0], ('linux-clang', {'only': run.scoped(listed, 'own'),
+                                                    'tag': 'linux-clang'}))
+        self.assertEqual(calls[1], ('kvm-x86_64', {'only': {'pc_boot'}, 'tag': 'kvm-x86_64'}))
+        self.assertEqual(calls[2], ('linux-gcc', {}))  # the whole tree
+
+    def test_a_scoped_stage_that_cannot_configure_or_list_says_so(self):
+        with patch.object(run, 'configured', lambda p: False):
+            self.assertEqual(run.STAGES['linux-asan'](run.Deadline(60), True), 'not configured')
+        with patch.object(run, 'run_cmd', lambda *a, **k: (1, False)), \
+                patch.object(run, 'fresh_log', lambda name: '/nonexistent/log'):
+            r = run.STAGES['linux-asan'](run.Deadline(60), False)
+        self.assertEqual((r.state, r.note), ('FAIL', 'configure'))
+        with patch.object(run, 'run_cmd', lambda *a, **k: (0, False)), \
+                patch.object(run, 'fresh_log', lambda name: '/nonexistent/log'), \
+                patch.object(run, 'listing', lambda bdir, select: None):
+            r = run.STAGES['linux-asan'](run.Deadline(60), False)
+            self.assertEqual((r.state, r.note), ('FAIL', 'ctest -N'))
+            with patch.object(run, 'configured', lambda p: True):
+                self.assertEqual(run.STAGES['linux-asan'](run.Deadline(60), True),
+                                 'ctest failed to list')
 
 
 class Tiers(unittest.TestCase):
