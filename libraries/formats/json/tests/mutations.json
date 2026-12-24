@@ -1,4 +1,6 @@
 [
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "    requires(detail::character<T> || sizeof(T) > 8)", "to": "    requires(detail::character<T>)", "test": "json_gnu_test", "why": "a 128-bit integer is refused, not written through value(double)"},
+ {"file": "libraries/formats/json/include/vtr/json/fields.hpp", "from": "!character<T> && sizeof(T) <= 8;", "to": "!character<T>;", "test": "json_gnu_test", "why": "a 128-bit integer is no member of a described type"},
  {
   "file": "libraries/formats/json/include/vtr/json/fields.hpp",
   "from": "    if (c < 0x20 || c > 0x7e || c == '\"' || c == '\\\\')",
@@ -520,7 +522,7 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/writer.hpp",
-  "from": "  template <detail::character T>\n  void value(T) = delete;",
+  "from": "  template <std::integral T>\n    requires(detail::character<T> || sizeof(T) > 8)\n  void value(T) = delete;",
   "to": "",
   "test": "json_writer_test",
   "why": "a character is refused, not written as its code through value(double)",

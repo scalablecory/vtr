@@ -1,4 +1,5 @@
 [
+ {"file": "libraries/core/log/include/vtr/log/message.hpp", "from": "    (std::integral<std::remove_cvref_t<T>> && sizeof(std::remove_cvref_t<T>) <= 8) ||", "to": "    std::integral<std::remove_cvref_t<T>> ||", "test": "log_gnu_test", "why": "a 128-bit integer is refused, not cut to 64 bits"},
  {
   "file": "libraries/core/log/include/vtr/log/detail/logger_impl.hpp",
   "from": "    ring.drop();",

@@ -106,16 +106,18 @@ public:
   void value(T b) noexcept {
     write_scalar(b ? std::string_view("true") : std::string_view("false"));
   }
-  // Any integer type but `bool` and the character types. `signed char` and `unsigned
-  // char` are integers here (they are `std::int8_t` and `std::uint8_t`). One out-of-line
-  // copy per integer type: whether Clang inlines its digit loop into every caller otherwise
-  // turns on the size of the sink's write.
+  // Any integer type of up to 64 bits but `bool` and the character types. `signed char` and
+  // `unsigned char` are integers here (they are `std::int8_t` and `std::uint8_t`). One
+  // out-of-line copy per integer type: whether Clang inlines its digit loop into every
+  // caller otherwise turns on the size of the sink's write.
   template <std::integral T>
-    requires(!std::same_as<T, bool> && !detail::character<T>)
+    requires(!std::same_as<T, bool> && !detail::character<T> && sizeof(T) <= 8)
   [[gnu::noinline]] void value(T n) noexcept;
-  // A character is not a value: without this, `value('a')` would reach `value(double)`
-  // and write its code. Write it as a string (`value(std::string_view(&c, 1))`).
-  template <detail::character T>
+  // A character is not a value, nor is a compiler's 128-bit integer: without this, either
+  // would reach `value(double)`, `value('a')` as the character's code. Write a character as
+  // a string (`value(std::string_view(&c, 1))`).
+  template <std::integral T>
+    requires(detail::character<T> || sizeof(T) > 8)
   void value(T) = delete;
   void value(double d) noexcept;
   void null() noexcept { write_scalar("null"); }

@@ -1,4 +1,5 @@
 [
+ {"file": "libraries/time/nmea/include/vtr/nmea/writer.hpp", "from": "  template <std::integral T>\n    requires(sizeof(T) > 8)\n  writer& field(T) = delete;", "to": "", "test": "nmea_gnu_test", "why": "a 128-bit integer is refused, not written through field(char)"},
  {
   "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
   "from": "if (given_ != sum_)",

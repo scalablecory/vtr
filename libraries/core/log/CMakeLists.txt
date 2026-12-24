@@ -8,6 +8,10 @@ vtr_test(NAME log_text_test SOURCES tests/log_text_test.cpp DEPS log)
 vtr_test(NAME log_drain_test SOURCES tests/log_drain_test.cpp DEPS log executor)
 vtr_test(NAME log_paced_test SOURCES tests/log_paced_test.cpp DEPS log executor)
 vtr_test(NAME log_cores_test SOURCES tests/log_cores_test.cpp DEPS log)
+vtr_test(NAME log_gnu_test SOURCES tests/log_gnu_test.cpp DEPS log)
+if(TARGET log_gnu_test)
+  set_target_properties(log_gnu_test PROPERTIES CXX_EXTENSIONS ON)
+endif()
 # A malformed message template, or a call with the wrong number of arguments, must not
 # compile: each case is compiled and must fail with the library's own diagnostic (case 0,
 # well-formed, must compile).

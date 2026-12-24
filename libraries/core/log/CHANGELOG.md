@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A call with an integer of more than 64 bits does not compile. With the compiler's
+  extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an integer and
+  its low 64 bits were logged. Usage guide unchanged: it passes no such integer.
 - A usage guide (`USAGE.md`) and six examples whose output is tested. The per-test list
   moved from the README to `tests/README.md`.
 - Known hazards, now in the README; the code is as it was:
