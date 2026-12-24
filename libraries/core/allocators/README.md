@@ -1,40 +1,53 @@
 # allocators
 
-Status: preview (0.4.0). The allocator family is unreleased (its changes are under
-"Unreleased" in the CHANGELOG).
-Freestanding, header-only. Decisions 0014 and 0040 (the allocator family).
+Status: preview (0.4.0). Decisions 0014, 0040, 0113.
+
+Names: target `vtr::allocators`, include `<vtr/allocators/...>`, namespace `vtr::alloc`.
 
 Memory for code with no process-wide heap: providers hand out large regions, and the
 allocator family serves objects and coroutine frames from them. Every allocator of the
-family meets one concept and is passed by type, never erased, so a caller pays only for
-the allocator it picks.
+family meets one concept and is passed by type, so a caller pays only for the one it
+picks. Header-only and freestanding.
+[USAGE.md](USAGE.md) shows it in use.
 
-- backing-memory providers over caller-given spans, with a shared contract suite;
-- independent heaps (a first-fit free list);
-- lock-free page runs, the first level of the family, over chunks taken from the system
-  as they are needed and given back when wholly free (decision 0113);
-- bucketed pools with per-CPU state, the default for coroutine frames;
-- a single-instance pool for a coroutine called in a loop;
-- adapters to and from standard and pmr allocators.
+- Backing-memory providers over caller-given spans, with a shared contract suite.
+- Independent heaps (a first-fit free list) over a block of memory.
+- Lock-free page runs over chunks taken from the system as they are needed and given back
+  when wholly free.
+- Bucketed pools with per-CPU state, the default for coroutine frames.
+- A single-instance pool for a coroutine called in a loop.
+- Adapters to and from standard and pmr allocators.
 
-Coroutine frames take any of these (`coro`), the allocator's type a template argument, the
-default pool by default. Allocators are passed by type, never erased: the family's only
-type erasure is the pmr adapter. `held_allocator<A>` keeps one in a class (a pointer, or
-nothing for a stateless A), and `single_instance_over<A>` is a single-instance pool over a
-stateless A held as itself or a stateful one by reference (`allocator_ref`). The standard
-and pmr adapters store their A by value: pass a stateful allocator to them as
-`allocator_ref<A>`.
+API: `vtr/allocators/allocator.hpp` (the concept, `create`, `destroy`),
+`vtr/allocators/pool.hpp` (`default_pool`), `vtr/allocators/std_adapter.hpp`,
+`vtr/allocators/heap.hpp`, `vtr/allocators/pages.hpp`, `vtr/allocators/provider.hpp`,
+`vtr/allocators/single_instance.hpp`. Each header's comments are the reference.
+
+Examples: `examples/allocators_example.cpp` (sounds in fast memory while there is room),
+`examples/allocators_playlist.cpp` (a class that takes its memory from anywhere),
+`examples/allocators_jobs.cpp` (a list in the pool, and what the pool counts),
+`examples/allocators_speed.cpp` (the pool beside `malloc`) and
+`examples/allocators_playlist_test.cpp` (a test that counts and refuses).
+
+Coroutine frames take any allocator of the family (`coro`), the default pool by default.
+`held_allocator<A>` keeps one in a class (a pointer, or nothing for a stateless A), and
+`single_instance_over<A>` is a single-instance pool over a stateless A held as itself or a
+stateful one by reference (`allocator_ref`). The standard and pmr adapters store their A
+by value: pass a stateful allocator to them as `allocator_ref<A>`.
 
 The per-request arena, a bump allocator freed wholesale, is not here: it is
-`alloc::arena`, the `arena` component (decision 0114), which takes its pages from a buffer
-pool and its larger runs from this family's `default_pool`.
+`alloc::arena`, the `arena` component (decision 0114). It has no `deallocate`, so it is
+not an allocator of this family, and no coroutine frame's or container's.
 
-Examples: `examples/allocators_example.cpp`. Hosted provider: `allocators-hosted`
-(`mmap_provider`). Native provider: the UEFI platforms. Simulated provider with fault
-injection: `simulation` (`faulty_provider`).
+The system's pages come from the platform: in a hosted program from `allocators-hosted`
+(on Windows `allocators-windows`), in an image from the platform's own provider. A hosted
+program that does not use this repository's CMake helpers links the page source besides
+`vtr::allocators`: `vtr_allocators_hosted_pages`, or on Windows
+`vtr_allocators_windows_pages`. `simulation` has a provider and an allocator that fail on
+request (`faulty_provider`, `faulty_allocator`).
 
-Untrusted input: none
-Footprint gate: `allocators_footprint`
+Untrusted input: none.
+Footprint gate: `allocators_footprint`.
 
 ## Files
 
@@ -71,13 +84,25 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
 
-## Ownership
+- `examples/playlist.hpp`: the class that two of the examples share.
+
+## Ownership, cancellation, allocation
+
 Providers and heaps never track ownership beyond their own bookkeeping; freeing memory the
 heap did not allocate, or freeing twice, panics (block tags). Allocators of the family
 take back what they handed out, with its size: a foreign pointer or a wrong size is
-undefined (the page heap asserts its range).
+undefined (the page heap asserts its range). Nothing waits, so nothing can be cancelled.
 
-## Concurrency
+### Errors
+
+Nothing here throws. A provider answers `alloc_error` as a value, and an allocator
+`nullptr`: running out is the caller's to answer. The adapters differ, since their other
+side has no such answer: `std_allocator` and `memory_resource_adapter` panic when their
+allocator refuses, and `from_pmr` and `from_std` end the program when the resource or
+allocator under them throws (`std::allocator` does not: it is asked with `nothrow`).
+
+### Concurrency
+
 - `pages`, `untracked_pages`, `page_heap<concurrent>`, the chunk carver with `concurrent`
   and `default_pool` are thread-safe and lock-free. The memory orderings are stated in
   each header (release on every publication, acquire before every read of what was
@@ -133,8 +158,8 @@ undefined (the page heap asserts its range).
 
 ## Known hazards
 - **The free-list heap fragments.** It is first fit, so a long run of mixed sizes can
-  leave a request failing with enough memory free in pieces. Request paths take no heap
-  memory (phase 6c section 5 showed it); the heap is for setup and long-lived objects.
+  leave a request failing with enough memory free in pieces. It is for setup and
+  long-lived objects; no request path in the tree takes memory from it.
 - **Single-owner types are not thread-safe**: a heap, a `bucket_pool`, a
   `single_instance_pool` or a local chunk carver used from two threads, or from an
   interrupt handler, corrupts it.
@@ -148,10 +173,10 @@ undefined (the page heap asserts its range).
   an empty list, or `collect()`). A hosted thread's state outlives the thread (it is
   adopted by the next): blocks freed to an exited thread's state wait in its inbox until
   another thread adopts it, and in a process whose thread count shrinks and never grows
-  again, they and their chunks are held to the end.
-  So a burst that leaves a few blocks behind can keep all its memory: 25 blocks left of
-  100,000 of 64 bytes, one to a chunk, hold all 25 chunks, 6 MiB. The free blocks are used
-  again, by requests of their own size class only.
+  again, they and their chunks are held to the end. So a burst that leaves a few blocks
+  behind can keep all its memory: 25 blocks left of 100,000 of 64 bytes, one to a chunk,
+  hold all 25 chunks, 6 MiB. The free blocks are used again, by requests of their own size
+  class only.
 - **A burst's give-back is paid by the frees of the burst** (decision 0235): freeing n
   blocks looks at about n more, in any order, and one free looks at 1024 at most
   (`default_pool::max_free_steps`). Blocks freed in a scattered order cost a cache miss
@@ -179,9 +204,9 @@ undefined (the page heap asserts its range).
 - **A huge run goes back whole.** `allocate_huge`'s run is not returned in pieces: over
   the system pages, a run above half a chunk is the source's own and a piece of it would
   leak.
-- **`mapped_provider` believes its `Map`**: it reports the page sizes it is given, not what
-  the page tables hold. A platform's `mapped_page_sizes` is checked against the tables on
-  QEMU (`paging_qemu` and its AArch64 counterparts).
+- **`mapped_provider` believes its `Map`**: it reports the page sizes it is given, not
+  what the page tables hold. A platform's `mapped_page_sizes` is checked against the
+  tables on QEMU (`paging_qemu` and its AArch64 counterparts).
 - **A concurrent chunk carver's install race can retire a chunk** with its tail unused
   (counted in `retired()`).
 - **A single-instance pool held while its block is live** hands the same block out
@@ -199,35 +224,24 @@ undefined (the page heap asserts its range).
 - A system page heap that grows on a build with no MMU (decision 0113 item 6): there it is
   one region.
 - Growth of a heap beyond its region.
-- Decommit with no operating system: `mapped_provider::decommit` keeps the pages and says so.
+- Decommit with no operating system: `mapped_provider::decommit` keeps the pages and says
+  so.
 
 ## Verification
-- `allocators_test` (17 cases): the span and region providers against the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`, also run by `allocators-hosted`, the
-  simulated faulty provider and the no-OS platforms' `paging_demo`), `mapped_provider`
-  against it and the paging contract, their free list, bump and trimming, a randomized
-  heap workload, over-aligned requests refused. Mutations: `tests/mutations.json`.
-- `allocator_family_test` (also under linux-asan and linux-tsan): every member of the
-  family, its buckets, exhaustion and failure, four-thread runs (no block handed out
-  twice), cross-thread frees and thread exit, the adapters, and every allocator against
-  sizes 1 to 40000 at every alignment up to 64 KiB.
-- `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers; also under
-  linux-tsan): the chunk page heap's growth, give-back with one spare (a spare used again
-  is replaced, a current chunk wholly free when it retires goes back), a chunk given back
-  and taken again, runs above half a chunk from the source, a refusing source, chunks
-  below the first and outside the index window, a pop racing a give-back (deterministic,
-  and under four threads), and the gauge (its own heap's and the system pages').
-- `allocators_giveback_test` (9 cases; also under linux-asan and linux-tsan): the default
-  pool's chunks given back: the counted carver's spare and give-back, the current chunk
-  never empty until the bump moves on, a pool grown, emptied and given back (with the
-  system pages' gauge), a chunk freed on another thread held until its owner merges, two
-  threads trading blocks while chunks go back, and the carved and largest-carved counts.
-- `allocators_burst_test` (9 cases; also under linux-asan and linux-tsan): what giving a
-  burst back costs, in blocks looked at: in all and in one free, in four orders, for
-  small, mixed and large blocks and for blocks freed on another thread; none for a level
-  load.
+- `allocators_test` (17 cases): the providers against the shared contract, and the heap
+  under a random load.
+- `allocator_family_test`: every allocator of the family at sizes 1 to 40000 and
+  alignments up to 64 KiB, exhaustion, four threads, and the adapters.
+- `allocators_chunk_heap_test` (13 cases, 12 under the sanitizers): the page heap's
+  growth, give-back, refusals and races.
+- `allocators_giveback_test` (9 cases): the default pool's chunks given back.
+- `allocators_burst_test` (9 cases): what giving a burst back costs, in blocks looked at,
+  in all and in one free, in four orders; none for a level load.
+- The last four also run under linux-tsan, and the pool's under linux-asan.
+- The examples' output, compared line for line, but for the times of `allocators_speed`.
+- Mutations: `tests/mutations.json`.
 
-Per-test evidence is in `tests/README.md`.
+What each covers is in `tests/README.md`.
 
 ## Benchmarks
 
@@ -262,3 +276,15 @@ for its allocate and free (the loop's own cost included); the other rows unchang
 The compile-time bucket costs the same as the run-time one here: the size is a constant
 either way once inlined. The cross-thread figure includes a thread's start and exit
 amortized over 4096 blocks, so it bounds the inbox's cost from above.
+
+Beside other heaps, 2026-12-23, AMD Ryzen 9 5950X, not pinned, at a 1-minute load average
+of about 3. The first two rows are `allocators_speed` with clang 20 (linux-clang), the
+quickest of five; a dash is not measured:
+
+| Work | default_pool | glibc 2.39 `malloc` | `gheap` |
+|---|---|---|---|
+| a list of 100, a million times one out and one in | 5.5 ms | 13.2 ms | - |
+| a map of 100,000 random numbers built and destroyed | 26.4 ms | 16.8 ms | - |
+| the same map destroyed (GCC 14, `-O2`, as the rows below) | 13 ms | 1.6 ms | 1.4 ms |
+| a map of 400,000 destroyed | 652 ms | 18 ms | 10 ms |
+| a map of 1,600,000 destroyed | 20.1 s | 0.14 s | 0.10 s |

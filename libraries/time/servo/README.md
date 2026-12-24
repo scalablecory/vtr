@@ -29,11 +29,13 @@ The estimator (Kalman filter) decides what correction is wanted; these turn it i
 codes and keep the integrator honest when the actuator saturates. The GPSDO composes
 them (`gpsdo` library).
 
-Example: `examples/steer.cpp` (a PI loop removing a phase error, realized through a
-dithered EFC DAC and an NCO addend).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/steer.cpp` (a PI loop removing a
+phase error), `servo_limit.cpp` (the same loop with and without a known limit, drawn),
+`servo_between.cpp` (dithering), `servo_knob.cpp` (a learned tuning curve) and
+`servo_trouble.cpp` (the loop's failures, and a test over a hundred clocks).
 
-Untrusted input: none (control values, not bytes)
-Footprint gate: `servo_footprint`
+Untrusted input: none (control values, not bytes).
+Footprint gate: `servo_footprint`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation.
@@ -54,6 +56,14 @@ Values only; no allocation.
 - **A wrong EFC sign** (the oscillator rises with code where the model was told it falls)
   makes any loop unstable; the model learns the sign from data, but the loop must not
   start steering until the model has seen frequency at two codes.
+- **A tuning model fed at one setting forgets the slope.** `efc_model::learn` forgets
+  over some ten thousand updates. In nine simulated runs at nearly one code, with 0.01 ppm
+  of noise and an update a second, the slope was off by up to 11% after a day, and after
+  three days it had the wrong sign in three of them. Learn while the
+  codes vary, or refresh the slope with `set_gain`.
+- **Second-order dither is wrong near the ends of the range**: `sigma_delta<2>` needs
+  codes a few steps beyond the request, and one that is clamped loses its error (0.25 on
+  average for a request of 0.1). Order 1 is right up to the ends.
 - **Sigma-delta dither adds high-frequency phase noise** of about one code; choose the
   update rate and the DAC filter so it lies above the loop bandwidth.
 - **Non-finite input is held, not reported.** `pi_controller::update` returns its last
@@ -70,63 +80,24 @@ Values only; no allocation.
   measurement noise (differenced into frequency) it is overstated, which is safe.
 
 ## Not supported
-PID derivative action (phase measurements are too noisy for it), LQR/LQG gain design,
-gain scheduling policy (the caller switches gains bumplessly with `set_gains`), sigma-delta
+PID derivative action (phase measurements are too noisy for it), LQR/LQG gain design, gain
+scheduling policy (the caller switches gains bumplessly with `set_gains`), sigma-delta
 orders above 2. In `two_dac_actuator`: learning the coarse filter's time constant (it is
 configured, with a tolerated relative error), a ratio that drifts (with temperature or
 age: the estimate's variance only shrinks), changing the fine gain while running (set it
 from the EFC model at construction), and outlier rejection of the ratio estimates.
 
 ## Verification
-`tests/servo_test.cpp` (`servo_test`): the PI loop removes a frequency offset from a
-simulated oscillator and settles in its time constant; anti-windup keeps the integrator
-bounded through a long saturation and the loop recovers at the new limit at once; slew
-limits, bumpless gain changes and hand-over; sigma-delta averages within two codes of
-the request at every step, exact recovery after saturation, and second-order shaping
-(CIC^2-filtered error less than half of first order's); the EFC model learns a quadratic
-tuning curve from noisy data with a 20%-wrong prior and inverts it within 3e-12, and
-takes a measured gain at a code (`set_gain`) keeping its curvature and level; the NCO
-realizes 1/38 of an addend step on average; feed-forward learns a temperature
-coefficient.
-
-`tests/servo_two_dac_test.cpp` (`two_dac_test`), with the HAT's numbers (16-bit coarse DAC over
-4 V, 16-bit fine DAC over 40 mV, 1 ppm/V: 6.1e-13 a fine code, 100 fine codes a coarse
-one, 100 s coarse filter, excursion bound 1e-11), against a pin model whose ratio,
-filter and fine gain are set apart from the actuator's:
-- exact ratio, open loop: 66 steps carry the coarse code 262 codes up; the phase error
-  stays within the dither's (3.1e-13 s) and the frequency (100 s means) moves by under
-  1e-15 across a step;
-- a 1% ratio error, not learned: the frequency moves by 2.4e-12 per step, within the
-  9.4e-12 the actuator predicts for its 4-code steps and the 1e-11 bound; learned from
-  the steps: the ratio is 101 after the first fit, later steps move the frequency by
-  under 1e-15 and grow from 4 to 29 codes, held there by the slope within their first
-  second (instantaneous error 1.1e-11: the bound, the dither and the first step's error,
-  which no loop removes in open loop);
-- the coarse filter transient (a 40-code step, sampled at 20 Hz): phase within 6.1e-13 s;
-  instantaneous error 1.19e-11, the dither plus the step's slope within its first second;
-  a 10% time-constant error: steps of 3 codes, peak excursion 7.5e-12;
-- calibration from 2e-12-noise measurements: sigma 0.106 after one +/-30-code step,
-  0.0087 after twelve, estimate within 3 sigma of the truth; a 5% fine gain error still
-  converges to the true ratio (103.00);
-- saturation at both ends of both DACs, codes in range at every step, a request inside
-  the range met at once, a PI loop limited to `range()` holding its integrator there;
-  saturation sides with a negative gain; an invalid configuration (each requirement);
-- the fine DAC's dither: running error within 0.6 codes (first order) and 1.1 (second),
-  mean exact;
-- closed loop with `pi_controller` (100 s) and a `clocksim` OCXO aging -2e-13/s, a 1%
-  ratio error and 30 ps of measurement noise: 99 recentring steps, never saturated, the
-  phase differs from an ideal continuous actuator's by at most 3.5e-11 s (bound times
-  loop time constant: 1e-9 s).
-
-Mutations (`tools/mutate.py`, all killed): no fine compensation (open and closed loop);
-the compensation stepped at once, or the filter's end value instead of its interval
-average; steps not sized to the bound (ratio and time-constant cases); the time-constant
-or first-interval term left out of the size; no ratio learning (recentring and
-calibration); the fine-gain bias not counted; the applied fine codes not removed from
-the measurement; chained windows not moved into the next step's frame; the coarse step
-not limited to the range; the saturation side not mapped through the gain's sign; no
-dither; a non-finite request not held; a too-wide ratio accepted; a refused measurement
-not counted.
+- `servo_test` (`tests/servo_test.cpp`): the PI loop settles in its time constant,
+  recovers from saturation at once and changes gains without a bump; sigma-delta averages
+  stay within two codes of the request at every step; the EFC model learns a quadratic
+  tuning curve from noisy data and inverts it within 3e-12; the NCO's average and the
+  feed-forward's coefficient.
+- `two_dac_test` (`tests/servo_two_dac_test.cpp`), with the HAT's numbers against a pin
+  model: recentring steps leave the phase and frequency alone when the ratio is exact,
+  stay within the excursion bound when it is 1% wrong, and teach the ratio; the coarse
+  filter's transient, saturation, dither, and a closed loop with a `clocksim` OCXO.
+- Measured errors, and the mutations tried: `tests/README.md`.
 
 ## Benchmarks
 `benchmarks/servo_bench.cpp` (`servo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,

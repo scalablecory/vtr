@@ -38,6 +38,20 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - Most of the eleven 12m items ask the same: that the caller need not hold the library's
     work arrays. The PC's lead advises deciding it once, at `audio-process`.
   - The gate of twelve components took 5 min 07 s, 7 s over the inner limit.
+- `usage`: **batch 9 is closed:** `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`,
+  all "informed demo", each with a 12m item; 22 of 136 done. Two second readers and an
+  intent review ("letter only", for two findings; both fixed as proposed, not judged again).
+  The examples for boards (`regs_board`, `devicetree_image`, `pci_image`, `acpi_image`) are
+  built and were not booted. Two header comments are wrong and go with the defects below.
+- `usage`: **batch 8 is closed:** the ten time libraries, all "informed demo", each with a 12m
+  item; 35 of 136 done. Two second readers for seven of them; the intent review: serves, after
+  `gpsdo`'s guide was carried on to the oscillator. Each number that a reader had supplied
+  was run again by the author, and corrected or cut. `gpsdo_days` simulates nine days and
+  takes 8 to 20 s in the tests.
+- `usage`: **`core`, `allocators` and `buffer`,** from batch 1. The first two
+  were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
+  where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
+  numbers that go against the library too. The batch's gate runs when it closes.
 - Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
   entries of example files that it deleted, since `deps` fails on a stale one. It adds
   none. (Decided by the PC's lead; the alternative was to do it at each merge.)
@@ -50,11 +64,11 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 Please leave these to it, or say here that they are yours:
 
 - **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
-  - batch 1, core: `core`, `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`,
+  - batch 1, core: `sync`, `log`, `telemetry`, `random`,
     `time`, then `pools` and `arena`;
-  - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
-    `stability`, `gpsdo`, `hatproto`, `nmea`;
-  - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
+  - batch 5, network services: `dns` first, as the protocols' pilot, then `dhcp`, `dhcp6`,
+    `mdns`, `linklocal`; `ntp` waits, being on hello-web's path;
+  - batch 10, buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
 - **The four library defects that the guides' reviews found,** for the PC's `windows` worker,
   on the branch `speed`:
   - `vtr::coro`: `std::allocator_arg` with something that is not an `alloc::allocator` is
@@ -65,14 +79,21 @@ Please leave these to it, or say here that they are yours:
     left to give back.
   - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
     300 kB are freed and nothing is called. A finding to look into, not a bug.
-- **`default_pool` frees many small blocks in quadratic time,** found on 2026-12-24 while
-  its guide was being written, and started at once on the branch `tools`. Destroying a
-  `std::map` with random keys on it: 100,000 nodes 13 ms (glibc 1.6), 400,000 0.7 s (0.02),
-  1,600,000 21 s (0.14). When a chunk empties while the spare is held, `unlink_within`
-  (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks all of the CPU's
-  free blocks. Coroutine frames come from this pool: a server that lets go of very many at
-  once may meet it, which nobody has measured. If it belongs before M5's last line for you,
-  say so here; the PC does it first in any case.
+- **`default_pool` frees many small blocks in quadratic time when their order is
+  scattered,** found on 2026-12-24 while its guide was being written, and started at once on
+  the branch `tools`, with decision 0235 reserved. Destroying a `std::map` with random keys
+  on it: 100,000 nodes 13 ms (glibc 1.6), 400,000 0.7 s (0.02), 1,600,000 21 s (0.14); freed
+  in order or reversed, 400,000 blocks take 2 ms. When a chunk empties while the spare is
+  held, `unlink_within`
+  (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks the CPU's free
+  blocks until it has found the chunk's. If it belongs before M5's last line for you, say so
+  here; the PC does it first in any case.
+- **Defects that batch 9's guides found,** wrong answers without a sign (open under batch 9 in
+  12m), on the branch `pi`: `devicetree`'s `interrupt` for `interrupts-extended` and its
+  `clock_rate` behind a clock controller, `topology`'s 64 caches for 256 CPUs, `pci`'s
+  `secondary_reset` that says `done` too early.
+- `gpsdo` refuses a healthy receiver one to six times a simulated day with its default
+  settings (13e's open item on the CUSUM threshold), on the branch `speed`.
 - `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
   guides' authors asked of `tools/usage/`.
 - Phase 12n's open items.

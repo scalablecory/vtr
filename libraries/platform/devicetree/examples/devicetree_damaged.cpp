@@ -1,0 +1,62 @@
+// Damages a tree: cuts it short at every length, and inverts every byte of it in turn. Reads
+// what `parse` still accepts. Takes a .dtb file.
+#include <cstddef>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <print>
+#include <span>
+#include <string_view>
+#include <vector>
+#include <vtr/devicetree/devicetree.hpp>
+
+namespace dt = vtr::devicetree;
+
+// guide: read
+struct tally {
+  int read = 0;
+  std::map<std::string_view, int> refused;
+
+  void take(std::span<const std::byte> bytes) {
+    const auto tree = dt::blob::parse(bytes);
+    if (!tree) {
+      ++refused[dt::describe(tree.error())];
+      return;
+    }
+    tree->each_node([&](const dt::node& node) { // ask all there is to ask
+      node.each_property([](const dt::property& p) { return p.string() || p.cell(0) || true; });
+      (void)tree->cpu_reg(node, 0);
+      (void)tree->interrupt(node, 0);
+      (void)tree->clock_rate(node, 0);
+      return true;
+    });
+    ++read;
+  }
+};
+// guide: end
+
+void print(std::string_view how, const tally& result) {
+  std::println("{}: {} read", how, result.read);
+  for (const auto& [why, times] : result.refused)
+    std::println("  {:4} refused, {}", times, why);
+}
+
+int main(int argc, char** argv) {
+  std::ifstream file(argc > 1 ? argv[1] : "", std::ios::binary);
+  std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
+
+  // guide: damage
+  tally cut;
+  for (std::size_t size = 0; size < bytes.size(); ++size)
+    cut.take(std::as_bytes(std::span(bytes).first(size)));
+  print("cut short", cut);
+
+  tally wrong;
+  for (char& byte : bytes) {
+    byte = static_cast<char>(~byte);
+    wrong.take(std::as_bytes(std::span(bytes)));
+    byte = static_cast<char>(~byte);
+  }
+  print("one byte wrong", wrong);
+  // guide: end
+}

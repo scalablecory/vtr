@@ -6,7 +6,18 @@ vtr_library(NAME core KIND portable HEADER_ONLY)
 vtr_test(NAME core_test SOURCES tests/core_test.cpp DEPS core)
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
-vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core RUN FOOTPRINT core)
+vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core
+  OUTPUT examples/core_example.out FOOTPRINT core)
+vtr_example(NAME core_codes SOURCES examples/core_codes.cpp examples/png_size.hpp DEPS core
+  OUTPUT examples/core_codes.out)
+vtr_example(NAME core_sessions SOURCES examples/core_sessions.cpp DEPS core
+  OUTPUT examples/core_sessions.out)
+vtr_example(NAME core_two_lists SOURCES examples/core_two_lists.cpp DEPS core
+  OUTPUT examples/core_two_lists.out)
+vtr_example(NAME core_dma SOURCES examples/core_dma.cpp DEPS core
+  OUTPUT examples/core_dma.out)
+vtr_example(NAME core_png_test SOURCES examples/core_png_test.cpp DEPS core
+  OUTPUT examples/core_png_test.out)
 if(VTR_BUILD_TESTS AND NOT WIN32)
   # Strict pay-for-use (decision 0105): each vtr::raise instantiation is no larger than a
   # copy of its throw (tests/core_raise_probe.cpp), compiled with the preset's own flags,

@@ -13,6 +13,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   adds. A chunk's header grows from 64 to 1040 bytes. The hazard "Giving a pool chunk back
   walks the CPU's free lists" is now
   "A burst's give-back is paid by the frees of the burst".
+- A usage guide (`USAGE.md`) and five examples whose output is tested:
+  `allocators_example` (sounds in fast memory while there is room),
+  `allocators_playlist`, `allocators_jobs`, `allocators_speed` and
+  `allocators_playlist_test`. The old `allocators_example` only exercised what the tests
+  cover.
 - `paging.hpp` (decision 0205 item 11): the `paging_provider` concept (`page_sizes`,
   `allocate_huge`, `decommit`), `page_size_set`, and `mapped_provider`, which makes a no-OS
   provider one; `paging_contract` in the provider contract suite. Additions only:

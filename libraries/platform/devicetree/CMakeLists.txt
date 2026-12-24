@@ -9,8 +9,19 @@ if(TARGET devicetree_test)
   target_compile_definitions(devicetree_test PRIVATE
     VTR_DEVICETREE_CORPUS="${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus")
 endif()
-vtr_example(NAME devicetree_example SOURCES examples/devicetree_example.cpp DEPS devicetree RUN
-  FOOTPRINT devicetree)
+# The examples read the seed trees that describe whole boards.
+set(boards ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
+vtr_example(NAME devicetree_board SOURCES examples/devicetree_board.cpp DEPS devicetree
+  OUTPUT examples/devicetree_board.out FOOTPRINT devicetree
+  ARGS ${boards}/qemu_raspi4b ${boards}/qemu_zcu102 ${boards}/qemu_virt
+       ${CMAKE_CURRENT_LIST_DIR}/README.md)
+vtr_example(NAME devicetree_driver SOURCES examples/devicetree_driver.cpp DEPS devicetree
+  OUTPUT examples/devicetree_driver.out
+  ARGS ${boards}/qemu_raspi3b ${boards}/qemu_raspi4b ${boards}/qemu_virt ${boards}/qemu_zcu102)
+vtr_example(NAME devicetree_damaged SOURCES examples/devicetree_damaged.cpp DEPS devicetree
+  OUTPUT examples/devicetree_damaged.out ARGS ${boards}/qemu_raspi4b)
+vtr_example(NAME devicetree_image SOURCES examples/devicetree_image.cpp DEPS devicetree
+  BOARD aarch64)
 vtr_benchmark(NAME devicetree_bench SOURCES benchmarks/devicetree_bench.cpp DEPS devicetree)
 vtr_fuzz(NAME devicetree_fuzz SOURCES fuzz/devicetree_fuzz.cpp DEPS devicetree
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
