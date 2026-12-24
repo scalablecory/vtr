@@ -3,7 +3,7 @@
 ## 1. Header
 
 - 2026-12-23. `plan/tools.md` A38 (19 of 36), A39 (a sample), B4, B26, C17, C19, E2;
-  A40 and E20 filed. Brief: the lead's message for batch 6.
+  A40 and E20 (E23 since main's E20) filed. Brief: the lead's message for batch 6.
 - Branch `tools`, from 9874eb701, with origin/main a30f99bf2 merged in. Written before the
   merge, at the lead's request.
 - The lead's notes: a false skip in `ci.sh deps` costs more than the minutes it saves, so
@@ -89,7 +89,7 @@
 - script: `commit_checks.py` (section 6), and the merge-worker skill naming it.
 - script: A40, then the rest of A39 in parts: 6,277 C++ entries at 2 s each are about
   3.5 hours one after the other.
-- script: E20, the tool tests several at a time: 148 s of `ci.sh deps` to about 55 s. It
+- script: E23, the tool tests several at a time: 148 s of `ci.sh deps` to about 55 s. It
   is the largest saving left in that stage.
 - rule: the two lines of section 7.
 - code: the 13 names of C19, when their components are next gated.

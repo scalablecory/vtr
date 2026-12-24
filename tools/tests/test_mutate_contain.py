@@ -7,12 +7,14 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import runpy
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 
@@ -31,6 +33,33 @@ def load(name):
 
 
 contain = load('contain')
+
+
+# A command with this time limit runs out of time once it has started what it starts, however
+# long a loaded machine takes for that: `limit_ends_when` stands for the clock.
+LIMIT = 7777
+communicate = subprocess.Popen.communicate
+
+
+def limit_ends_when(pids):
+    """A Popen.communicate whose LIMIT is over when the file `pids` names two processes."""
+    def wait(self, input=None, timeout=None):
+        if timeout != LIMIT:
+            return communicate(self, input, timeout)
+        end = time.monotonic() + 60
+        while not pids.exists() or len(pids.read_text().split()) < 2:
+            if time.monotonic() > end:
+                raise AssertionError('the command started nothing in 60 s')
+            time.sleep(0.01)
+        return communicate(self, input, 0)
+    return mock.patch.object(subprocess.Popen, 'communicate', wait)
+
+
+def tool_with_limit(pids, *args):
+    """mutate.py with `args` under limit_ends_when, in a process of its own."""
+    sys.argv = [str(TOOLS / 'mutate.py'), *args]
+    with limit_ends_when(Path(pids)):
+        runpy.run_path(sys.argv[0], run_name='__main__')
 
 
 def alive(pid):
@@ -74,16 +103,6 @@ class Processes(unittest.TestCase):
             self.assertLess(time.monotonic(), end, 'waited 30 s for ' + what)
             time.sleep(0.01)
 
-    def with_limits(self, run):
-        """Calls run(seconds) with a longer time limit until the script had started both its
-        processes at its end: on a loaded machine that takes more than the first."""
-        for seconds in (1, 5, 25):
-            self.pids.unlink(missing_ok=True)
-            run(seconds)
-            if len(self.started()) == 2:
-                return
-            self.end_leftovers()
-
     def assert_ended(self):
         self.assertEqual(len(self.started()), 2)
         self.assertEqual([pid for pid in self.started() if alive(pid)], [])
@@ -99,10 +118,8 @@ class Run(Processes):
         self.assertEqual(contain.run(['sh', '-c', 'kill -KILL $$']).returncode, 137)
 
     def test_a_time_limit_ends_everything_the_command_started(self):
-        def run(seconds):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                contain.run(self.script(), timeout=seconds)
-        self.with_limits(run)
+        with limit_ends_when(self.pids), self.assertRaises(subprocess.TimeoutExpired):
+            contain.run(self.script(), timeout=LIMIT)
         self.assert_ended()
 
     def test_what_a_finished_command_left_behind_is_ended(self):
@@ -130,21 +147,26 @@ class Run(Processes):
 class StoppedRun(Processes):
     """mutate.py itself, on a file of the test's own."""
 
-    def start(self, *args, before='', **second):
-        """A run of three entries; the second's oracle is `before` and the script, and its
-        entry has the keys `second` too."""
+    def start(self, before='', limit=None):
+        """A run of three entries; the second's oracle is `before` and the script, with the
+        time limit LIMIT when `limit`."""
         self.file = self.dir / 'target.txt'
         self.file.write_text('keep alpha here\n')
         spec = self.dir / 'spec.json'
         entry = {'file': str(self.file), 'from': 'alpha', 'to': 'omega'}
         spec.write_text(json.dumps([
             dict(entry, cmd='grep -q alpha %s' % self.file, why='first'),
-            dict(entry, cmd=before + self.script(), why='second', **second),
+            dict(entry, cmd=before + self.script(), why='second',
+                 **({'timeout': LIMIT} if limit else {})),
             dict(entry, cmd='true', why='third')]))
+        tool = [str(TOOLS / 'mutate.py')] if not limit else [
+            '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import test_mutate_contain; '
+            'test_mutate_contain.tool_with_limit(*sys.argv[2:])',
+            str(Path(__file__).resolve().parent), str(self.pids)]
         p = subprocess.Popen(
-            [sys.executable, str(TOOLS / 'mutate.py'), '--spec', str(spec), '--no-baseline',
-             *args], cwd=TOOLS.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, env=dict(os.environ, VTR_MUTATE_SAVE=str(self.dir / 'save')))
+            [sys.executable, *tool, '--spec', str(spec), '--no-baseline'], cwd=TOOLS.parent,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            env=dict(os.environ, VTR_MUTATE_SAVE=str(self.dir / 'save')))
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
         self.addCleanup(p.stdout.close)
@@ -178,11 +200,9 @@ class StoppedRun(Processes):
         self.assertEqual(self.file.read_text(), 'keep alpha here\n')
 
     def test_a_timed_out_oracle_is_ended_before_the_next_entry(self):
-        def run(seconds):
-            out = self.start(timeout=seconds).communicate()[0]
-            self.assertIn('[INVALID] #1 ', out)
-            self.assertIn('[SURVIVED] #2 ', out)
-        self.with_limits(run)
+        out = self.start(limit=True).communicate()[0]
+        self.assertIn('[INVALID] #1 ', out)
+        self.assertIn('[SURVIVED] #2 ', out)
         self.assert_ended()
 
 
