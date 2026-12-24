@@ -105,6 +105,8 @@ The loop in `main` ends when nothing is on the bus. That is enough here, where t
 wait for nothing else. One that also sleeps for a second needs an
 [executor](../../io/executor/README.md), and a loop that ends when the task has.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Keep a number without power
 
 An AT24C02 is a memory of 256 bytes. This counts how often a device was started:

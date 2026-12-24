@@ -142,6 +142,8 @@ what the office has. Without any, the program above says so and ends. With too f
 is no room for the server's address: the client gives it back, and asks again after ten
 seconds.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Only the name servers
 
 The same client serves a network whose machines make their own addresses: it asks for the

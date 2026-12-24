@@ -63,6 +63,8 @@ hold more functions than its 16, and need debug information.
 Take this one for coroutines, for programs that run without an operating system, and where
 the installed program has no debug information.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## What then works
 
 This is a whole program; its `print_trace` follows below:

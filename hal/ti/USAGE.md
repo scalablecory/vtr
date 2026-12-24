@@ -63,6 +63,9 @@ The driver believes that it is talking to a real part: it checks the identity, w
 the start-up, starts a conversion and polls for the result, and the model takes as long
 over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_bus`.
 
+[In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
+library.
+
 ## Put it on a board
 
 What talks to the sensor stays as it is; what the bench made, the board now makes. Here it

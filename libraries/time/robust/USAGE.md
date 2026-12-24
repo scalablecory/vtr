@@ -73,6 +73,8 @@ What stays wrong for more than 15 readings looks like a real change, and is beli
 an hour at 85 C, 44 minutes would have passed. A value that the sensor only shows when it
 is broken is better refused by name, before this.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Find a change that no reading shows
 
 Look at the picture without the line: is there anything at minute 300? The machine draws

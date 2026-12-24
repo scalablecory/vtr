@@ -66,6 +66,8 @@ a `std::expected`: the sample, or a `section_error`. Link `vtr::signal-filter`.
 
 (`examples/filter_picture.cpp` draws the picture, with the same five numbers.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Filter more steeply
 
 One section takes away gently. For a steeper filter, a tool gives several sections, and a

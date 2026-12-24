@@ -142,6 +142,8 @@ it is. [`uefi.hpp`](../../../platforms/web-host/uefi/include/vtr/web_host/uefi.h
 this repository's web host is a whole one, with its loop, its entropy and its card. Link
 `vtr::dhcp` and `vtr::netstack`; for the office of this page also `vtr::simulation`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Know why there is no address
 
 "No network" is the call that you will get. The client goes on trying by itself, for as

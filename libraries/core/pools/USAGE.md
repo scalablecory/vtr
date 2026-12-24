@@ -65,6 +65,8 @@ has at the moment, lent out or not.
 Link `vtr::pools`. The headers are `<vtr/pools/paged_buffer_pool.hpp>` for this one,
 `<vtr/pools/buffer_pool.hpp>` for the next, and `<vtr/pools/object_pool.hpp>`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Have a fixed number
 
 On a board without an operating system, or where a job must never use more than its share,

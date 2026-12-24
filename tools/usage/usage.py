@@ -37,8 +37,10 @@ that no item lists. `--batch 13` takes 13a and 13b too.
 them on linux-gcc, writes the outputs (one that holds `...` is only compared) and syncs. Read
 the outputs it names: from then on they are the claim. `sync` rewrites the text of the
 blocks, never their markers or the prose around them, but for the sentence above the list of
-frictions. `check` fails when the index is stale, a guide's block is not its example's text,
-that sentence is missing, or an open phase 12l lists what is no component or one twice.
+frictions and the line that ends the first section, a link to "In your own program". That is
+a part of the index file whose code blocks are whole files, which `index` writes too.
+`check` fails when the index is stale, a guide's block is not its example's text, one of
+those two lines is missing, or an open phase 12l lists what is no component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -48,6 +50,7 @@ usage error."""
 import argparse
 import datetime
 import json
+import os
 import pathlib
 import re
 import sys
@@ -159,6 +162,7 @@ def evaluate(comp, root, tested, release, ratchet, apis, short=()):
     none = ['no USAGE.md']
     s = comp.steps
     s['guide'] = step(guide.shape_problems(comp.name, text) +
+                      guide.how_problems(text, index_from(d, root)) +
                       form_problems(comp.name, text, short) if there else none, there)
     s['blocks'] = step(guide.block_problems(d, text) if there else none, there)
     examples = guide.example_problems(d, tested, text)
@@ -287,7 +291,16 @@ def with_index(root, dirs):
     """(the index's text, what it should be)"""
     f = root / INDEX
     text = f.read_text(encoding='utf-8')
-    return text, generated_block.splice(text, index_body(root, dirs), INDEX, TOOL, 'PLAN.md')
+    try:
+        new = guide.with_files(f.parent, text)
+    except ValueError as e:
+        raise ValueError('%s: %s' % (INDEX, e)) from e
+    return text, generated_block.splice(new, index_body(root, dirs), INDEX, TOOL, 'PLAN.md')
+
+
+def index_from(d, root):
+    """The path of the index in a link of the guide in directory d."""
+    return pathlib.PurePath(os.path.relpath(root / INDEX, d)).as_posix()
 
 
 def cmd_index(root, dirs, out=print):
@@ -313,7 +326,7 @@ def cmd_sync(root, dirs, names, out=print):
     status = 0
     for name, d, text in guides(root, dirs, names):
         try:
-            new = guide.with_note(guide.synced(d, text))
+            new = guide.with_how(guide.with_note(guide.synced(d, text)), index_from(d, root))
         except ValueError as e:
             out('usage: %s: USAGE.md: %s' % (name, e))
             status = 1
@@ -368,7 +381,8 @@ def cmd_check(root, dirs, out=print):
         problems.append(str(e))
     for name, d, text in guides(root, dirs):
         problems += ['%s: USAGE.md: %s' % (name, p)
-                     for p in guide.block_problems(d, text) + guide.note_problems(text)]
+                     for p in guide.block_problems(d, text) + guide.note_problems(text) +
+                     guide.how_problems(text, index_from(d, root))]
         numbers += len(usage_numbers.loose(d, text))
     text, is_open = plan.read(root, plan.BATCHES)
     if is_open:
