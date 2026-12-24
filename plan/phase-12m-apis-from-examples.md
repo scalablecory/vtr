@@ -847,10 +847,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
       - Holds 3: the bus and the delay are types that the caller gives.
       - Holds 5: the simulated bus calls a chip as a wire would, faults included.
-  - [ ] Check: `rp2350`'s `give_up` (`hal/rp2350/include/vtr/rp2350/i2c.hpp`) returns
-        `timeout` after an abort that finished, without looking at the lines, where the
-        file's first comment says that after a timeout the bus is checked and recovered.
-        Seen by reading, not shown to do harm.
+  - [x] `rp2350`'s I2C looks at the lines after an abort that finished, as its contract said
+        (`give_up`, `hal/rp2350/include/vtr/rp2350/i2c.hpp`). The datasheet (12.2.10.4)
+        says only that the controller issues the STOP and flushes its FIFO, not that the
+        lines are free. A device that still held SDA made the next transaction fail.
 - [ ] Shared: a bus's operation without a program around it. Every guide of the
       asynchronous buses writes the loop that drives the controller, and a task that only
       stores what another one returned. Wanted: one `run(task)` that takes the task, the
@@ -878,11 +878,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::puts("a line is held low");` breaks 2: wanted `describe(number.error())`.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
-  - [ ] Defect: the Pi's BSC ends a transaction and starts a new one where the caller asked
-        for a repeated START, when `poll()` comes later than about a byte's time, and
-        reports success; only `missed_restarts()` counts it
-        (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`). A chip that forgets its register at a
-        STOP answers with the wrong one. Wanted: the completion says so, or an error.
+  - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
+        (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`), and `missed_restarts()` tells it from
+        other faults. It was a success, with another register's bytes from a chip that
+        forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
+        that do not mind; QEMU needs it. A read that ended before any poll saw how it began
+        is `fault` too, since nothing shows whether a STOP came before it.
 - [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
       line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
       display's command with a picture behind it, with no buffer sized by hand.
@@ -967,8 +968,6 @@ Each batch of 12l appends its components' items under its own heading below.
       comes and goes, directly in the port or behind a hub, in one loop over keys.
       - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
         wanted `const auto device = co_await usb::meet(host, time, stop);`.
-      - `auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down`
-        breaks 2: wanted `start()` that forgets them, the defect below.
       - `while (host.port().enabled && !stop.requested()) {` breaks 4: wanted `keys.run()`
         that returns `not_connected`.
       - `while (const auto key = keys.next())` breaks 1: wanted
@@ -982,15 +981,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
       - Holds 3: the same task runs on a board's controller and a simulated one.
       - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
-  - [ ] Defect: `hid::keyboard::start()` keeps the report that was last seen
-        (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`), so a key that is held
-        while the keyboard is pulled out does nothing when it is pressed first after the
-        keyboard is back. Shown on the simulated port: `a`, pulled out, back, `a` and `b`
-        gave only `b`. The guide's example makes a new `keyboard` each time instead.
-  - [ ] Check: on a Raspberry Pi, whether the DWC2 driver must wait for its writes to memory
-        (GAHBCFG bit 4 on the BCM2835, as a reader remembers Linux setting it) before a
-        transfer counts as done; `hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp` does not
-        set it. QEMU cannot show it. A suspicion, not looked up.
+  - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
+        pulled out (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`). It kept
+        them, and the first press of such a key was lost.
+  - [x] On a Raspberry Pi 1 to 3 the DWC2 waits for its writes to memory before a transfer
+        counts as done. The BCM2835 ARM Peripherals manual (15.2, USB_GAHBCFG) gives bit 4 as
+        "Wait for all outstanding AXI writes to complete before signalling (internally)
+        that DMA is done", and bits 2:1 as an inverted burst length; the driver wrote
+        Synopsys's burst type there, which left the wait off and made bursts of 1.
+    - [ ] Not seen on a board: QEMU ignores these bits. Phase 15's first Pi runs the USB
+          demos with it.
 
 ### Batches 11 and 12, audio, signals and pictures
 

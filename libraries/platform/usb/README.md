@@ -84,7 +84,7 @@ Footprint gate: `usb_footprint`.
 - `include/vtr/usb/detail/cdc_ecm_impl.hpp`: the bodies of `ecm_device`'s member
   functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
-  `parse_report`, `to_ascii`, `keyboard`.
+  `parse_report`, `to_ascii`, `keyboard`, which can be started again after an unplug.
 - `include/vtr/usb/scsi.hpp`: the SCSI commands a stick needs and the parsers of its
   answers, with no transport in it.
 - `include/vtr/usb/mass_storage.hpp`: `find_storage`, the transport's wrappers, and

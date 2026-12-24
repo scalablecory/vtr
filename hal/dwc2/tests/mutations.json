@@ -1,4 +1,6 @@
 [
+ {"file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp", "from": "bits::gahbcfg_dma_en | burst |", "to": "bits::gahbcfg_dma_en | (burst & 0) | bits::gahbcfg_hbstlen_incr4 |", "test": "dwc2_test", "filter": "what a device sent is in memory", "why": "GAHBCFG bits 4:1 are not the chip's: an IN completes on the BCM2835 before its data is in memory"},
+ {"file": "hal/dwc2/include/vtr/dwc2/dwc2.hpp", "from": "std::uint32_t burst = bits::gahbcfg_bcm2835_wait)", "to": "std::uint32_t burst = bits::gahbcfg_hbstlen_incr4)", "test": "dwc2_test", "filter": "init brings the core up", "why": "the default is not the BCM2835's wait for memory"},
  {
   "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
   "from": "case stage_kind::transfer:\n      if (pkts & 1)\n        p.toggle = !p.toggle;",

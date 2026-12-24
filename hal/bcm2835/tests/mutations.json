@@ -379,8 +379,8 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "        if ((st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 && rd(bsc_regs::dlen) == 0)",
-  "to": "        if ((st & bsc_regs::s_done) == 0)",
+  "from": "        if (!late_ && (st & bsc_regs::s_done) == 0 && (st & bsc_regs::s_txe) != 0 &&\n            rd(bsc_regs::dlen) == 0)",
+  "to": "        if (!late_ && (st & bsc_regs::s_done) == 0)",
   "test": "bcm2835_bsc_test",
   "why": "the next segment is chained only once every byte has left the FIFO"
  },
@@ -393,11 +393,20 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "          ++missed_restarts_; // it sent STOP: the next segment is a new transfer",
+  "from": "          ++missed_restarts_; // it sent STOP: what follows would be a new transfer",
   "to": "          // not counted",
   "test": "bcm2835_bsc_test",
   "why": "a repeated START that became STOP and START is counted"
  },
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "          if (!cfg_.restart_may_become_stop_start)\n            return missed(at_ + seg_len());", "to": "          if (false)\n            return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "comes too late is fault", "why": "a read after a STOP the caller did not allow is reported as a success"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "          if (!cfg_.restart_may_become_stop_start)\n            return missed(at_ + seg_len());", "to": "          if (true)\n            return missed(at_ + seg_len());", "test": "bcm2835_bsc_test", "filter": "a late repeated START goes on", "why": "the caller's leave for STOP and START has no effect"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "      late_ = !cfg_.restart_may_become_stop_start;", "to": "      late_ = false;", "test": "bcm2835_bsc_test", "filter": "ends on the bus, and is fault", "why": "a START queued in the STOP is reported as a repeated one"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "      late_ = !cfg_.restart_may_become_stop_start;", "to": "      late_ = true;", "test": "bcm2835_bsc_test", "filter": "a START queued in the STOP is taken once", "why": "the caller's leave does not reach a START queued in the STOP"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "        if (!late_ && (st & bsc_regs::s_done) == 0", "to": "        if ((st & bsc_regs::s_done) == 0", "test": "bcm2835_bsc_test", "filter": "is the last of its transaction", "why": "a transaction that is to be fault goes on with its next segment"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "        if (chained_ && !in_time_ && !cfg_.restart_may_become_stop_start) {", "to": "        if (false) {", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "a read whose START may have followed a STOP is reported as a success"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "    in_time_ = in_time_ || (began && (st & bsc_regs::s_done) == 0);", "to": "    (void)began;", "test": "bcm2835_bsc_test", "filter": "one transfer with a repeated START", "why": "a repeated START seen in time is taken for a missed one"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "false;", "test": "bcm2835_bsc_test", "filter": "needs no poll before the end", "why": "with interrupts every short read is fault"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp", "from": "clock_->now() - half_clocks(9) < wake_.at;", "to": "true;", "test": "bcm2835_bsc_test", "filter": "before any poll saw how it began", "why": "with interrupts a START queued too late is taken as in time"},
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
   "from": "    tout = tout < 1 ? 1 : tout > 0xffff ? 0xffff : tout;",
@@ -670,16 +679,16 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "18ull * left - 9;",
-  "to": "18ull * left + 9;",
+  "from": "18ull * left - 9)",
+  "to": "18ull * left + 9)",
   "test": "bcm2835_bsc_test",
   "filter": "a repeated START is queued in time",
   "why": "the look for a write segment's end comes while its last byte is on the wire"
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
-  "from": "wake_for_restart(left != 0 ? left : seg_len());",
-  "to": "wake_for_restart(left != 0 ? left : 16u);",
+  "from": "wake_for_restart(seen, left != 0 ? left : seg_len());",
+  "to": "wake_for_restart(seen, left != 0 ? left : 16u);",
   "test": "bcm2835_bsc_test",
   "filter": "interrupt-driven, it passes",
   "why": "a segment queued behind another is looked for from its own length"

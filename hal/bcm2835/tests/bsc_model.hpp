@@ -7,7 +7,8 @@
 //   counted when it leaves the FIFO for the wire, a read byte when it arrives.
 // - ST while a transfer is on queues a START behind it: when the counter reaches 0 the
 //   controller sends a repeated START with A, READ and the DLEN written before that ST,
-//   instead of STOP. With no START queued it sends STOP and sets DONE.
+//   instead of STOP. With no START queued it sends STOP and sets DONE. One queued while
+//   the STOP goes out begins a new transfer after it, and DONE stays set.
 // - A NACK (of the address or a byte) sets ERR, discards a queued START, sends STOP and
 //   sets DONE. A target holding SCL past TOUT clocks sets CLKT the same way.
 // - A write byte starts only when the FIFO holds one (SCL is held low meanwhile), a read
@@ -256,18 +257,18 @@ private:
     if ((v & r::c_st) == 0)
       return;
     const bool rd = (v & r::c_read) != 0;
-    if (phase != phase_t::idle && phase != phase_t::stop) {
-      pending = {true, rd, dlen, static_cast<std::uint8_t>(a)};
-      return;
-    }
-    if (phase == phase_t::stop)
-      step(); // the STOP in progress finishes first
-    // A new transfer.
+    pending = {true, rd, dlen, static_cast<std::uint8_t>(a)};
+    if (phase == phase_t::idle)
+      new_transfer();
+  }
+
+  void new_transfer() noexcept {
     ++transfers;
-    st |= r::s_ta; // DONE stays until written 1 (the manual: "cleared by writing 1")
-    read = rd;
-    counter = dlen;
-    addr = static_cast<std::uint8_t>(a);
+    st |= bsc_regs::s_ta; // DONE stays until written 1 (the manual: "cleared by writing 1")
+    read = pending.read;
+    counter = pending.len;
+    addr = pending.a;
+    pending = {};
     moved = 0;
     failing = std::exchange(fail_next, false);
     stalled = std::exchange(stall_next, false);
@@ -360,6 +361,8 @@ private:
       st |= r::s_done;
       st &= ~r::s_ta;
       phase = phase_t::idle;
+      if (pending.queued)
+        new_transfer();
       return;
     }
   }

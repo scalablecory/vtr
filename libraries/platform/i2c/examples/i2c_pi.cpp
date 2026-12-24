@@ -27,7 +27,9 @@ i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease b
     return std::unexpected(i2c::error::fault);
 
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
-  pi::bsc bus(registers(0x3f80'4000), clock, {.core_hz = core_hz});
+  // The last field: this memory allows it, not every chip does, and QEMU needs it.
+  pi::bsc bus(registers(0x3f80'4000), clock,
+              {.core_hz = core_hz, .restart_may_become_stop_start = true});
   auto memory = bus.attach({.address = i2c::address::seven(0x50), .max_hz = 100'000});
   if (!memory)
     return std::unexpected(memory.error());

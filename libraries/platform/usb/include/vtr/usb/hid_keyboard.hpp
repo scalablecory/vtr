@@ -172,7 +172,9 @@ public:
   // Brings up function `f` of enumerated device `d` (both stay where they are while the
   // keyboard runs). `scratch`: the requests' (no data stages); released (back to its
   // pool) when start() ends. Errors: the requests' (host.hpp); SET_PROTOCOL must be
-  // taken; invalid_argument for no scratch, or an endpoint outside 8 to 64 bytes.
+  // taken; invalid_argument for no scratch, or an endpoint outside 8 to 64 bytes. Started
+  // again (the keyboard was pulled out, or it is another), next() gives the release of each
+  // key that was still down; the events not yet taken stay in front of them.
   task<io::result<void>> start(device& d, const keyboard_function& f, vtr::lease scratch,
                                io::cancel_token stop) {
     if (scratch.empty() || f.in.max_packet < 8 || f.in.max_packet > max_report_packet)
@@ -203,6 +205,7 @@ public:
     dev_ = &d;
     in_address_ = f.in.address;
     poll_period = time::milliseconds(f.in.interval == 0 ? 1 : f.in.interval);
+    change_to(report{}); // the keyboard sends only what is down from now on
     ready_ = true;
     co_return io::result<void>{};
   }
@@ -263,25 +266,29 @@ private:
       return;
     }
     ++stats_.reports;
+    change_to(*r);
+  }
+  // Queues the events between the last report and `r`, which becomes the last.
+  void change_to(const report& r) noexcept {
     // Modifiers first (a shift pressed with a letter in one report applies to it).
     for (std::uint8_t bit = 0; bit < 8; ++bit) {
-      const bool was = (last_.modifiers >> bit) & 1, now = (r->modifiers >> bit) & 1;
+      const bool was = (last_.modifiers >> bit) & 1, now = (r.modifiers >> bit) & 1;
       if (was != now)
-        push({static_cast<std::uint8_t>(usage_left_control + bit), now, r->modifiers, 0});
+        push({static_cast<std::uint8_t>(usage_left_control + bit), now, r.modifiers, 0});
     }
     // Slot 0 means no key; parse_report took no error usages. A usage repeated in one
     // report is one key: only its first slot counts.
     for (std::size_t i = 0; i < 6; ++i) {
       const auto k = last_.keys[i];
-      if (k != 0 && first_slot(last_, i) && !r->holds(k))
-        push({k, false, r->modifiers, 0});
+      if (k != 0 && first_slot(last_, i) && !r.holds(k))
+        push({k, false, r.modifiers, 0});
     }
     for (std::size_t i = 0; i < 6; ++i) {
-      const auto k = r->keys[i];
-      if (k != 0 && first_slot(*r, i) && !last_.holds(k))
-        push({k, true, r->modifiers, to_ascii(k, r->modifiers)});
+      const auto k = r.keys[i];
+      if (k != 0 && first_slot(r, i) && !last_.holds(k))
+        push({k, true, r.modifiers, to_ascii(k, r.modifiers)});
     }
-    last_ = *r;
+    last_ = r;
   }
   static bool first_slot(const report& r, std::size_t i) noexcept {
     for (std::size_t j = 0; j < i; ++j)

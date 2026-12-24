@@ -16,6 +16,8 @@
 //    halts the channel (CHHLTD with XFERCOMPL, STALL, NAK on an interrupt endpoint,
 //    XACTERR or BBLERR) as the core does. NAKs on bulk and control endpoints are retried.
 //    Writing CHDIS with CHENA halts the channel at the next step;
+//  - GAHBCFG bit 4 as the BCM2835 has it (BCM2835 ARM Peripherals 15.2): without it an IN's
+//    bytes are not in memory yet when its channel halts;
 //  - each step() is a (micro)frame: HFNUM counts and GINTSTS.SOF is raised. A channel with
 //    HCSPLT.SPLTENA does one start or complete split with the TT of the hub that HCSPLT names
 //    (sim_tt.hpp) and halts: ACK, NYET, NAK, or how the packet ended. An interrupt endpoint's
@@ -131,6 +133,7 @@ struct sim_options {
   bool external_dma = false; // GHWCFG2 says no internal DMA
   bool reset_sticks = false;
   bool mode_sticks = false;
+  bool bcm2835_bus = true; // GAHBCFG bit 4 is the BCM2835's wait for its writes to memory
 };
 
 class sim_dwc2 {
@@ -614,6 +617,14 @@ private:
       tt.clear(addr, request.value);
   }
 
+  // What a device sent goes to memory. On the BCM2835's bus without the wait, it is still
+  // under way when the channel halts: the driver, and so the test, never sees it.
+  void store(std::byte* to, const std::byte* from, std::size_t n) {
+    if (o_.bcm2835_bus && (s.peek(dwc2::reg::gahbcfg::offset) & bits::gahbcfg_bcm2835_wait) == 0)
+      return;
+    std::memcpy(to, from, n);
+  }
+
   // One packet of channel c's stage.
   bool step_channel(unsigned c) {
     const auto hc = static_cast<std::uint32_t>(hcchar_[c]);
@@ -730,7 +741,7 @@ private:
           return true;
         }
         if (n > 0)
-          std::memcpy(mem, cs.response.data() + cs.sent, n);
+          store(mem, cs.response.data() + cs.sent, n);
         cs.sent += n;
         cs.toggle = !cs.toggle;
         advance(static_cast<std::uint32_t>(n), true);
@@ -786,7 +797,7 @@ private:
         return true;
       }
       if (!data.empty())
-        std::memcpy(mem, data.data(), data.size());
+        store(mem, data.data(), data.size());
       toggle = !toggle;
       advance(static_cast<std::uint32_t>(data.size()), true);
       if (data.size() < mps || size == 0 || pkts == 0)
