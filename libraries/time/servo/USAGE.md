@@ -3,7 +3,7 @@
 Your clock is 40 ms behind. Set it, and time jumps: two events in a log change places, a
 timer fires early. Better to let it run a little fast until it has caught up. How fast,
 and when to ease off? Ease off late and it runs past; a clock that also loses time by
-itself never quite arrives.
+itself is still behind by a little in the end.
 
 `pi_controller` decides that once for each measurement. It learns what the clock loses by
 itself, and it knows how far it may turn the knob. The same loop fits other things that
@@ -60,12 +60,18 @@ loses, and it goes on being made up for.
 To use it on your clock, put your measurement in place of `off`, and give `change` to what
 sets the rate (on Linux, `clock_adjtime`). The second argument of `update`, 1.0 here, is
 the seconds since the last measurement: 4 if you measure each 4 seconds, and 8 after one
-that was missed.
+that was missed. `change` is the whole correction to the clock's own rate, not something
+to add to the last one. `clock_adjtime` wants it in millionths, times 65536.
 
 The time constant, also in seconds, is the one number to choose. Short follows quickly,
 and follows the noise of the measurement too; long is calm and slow. Keep it at 5 times
 the interval between measurements or more: close to one interval the loop swings to and
 fro, and below that it need not settle at all. Link `vtr::servo`.
+
+For something other than a clock, one more step. The time constant is true where an output
+of 1 moves the measurement by 1 each second, as a rate does a clock. If a valve lets in
+0.2 litres a second when it is opened by 1, divide `kp` and `ki` of the gains by 0.2;
+without that, a loop can take hours or never come to rest.
 
 ## Tell it how far the knob turns
 
@@ -114,9 +120,14 @@ on average 3.098
 (0.1 is 25.6 of 256 parts and the request has 25, hence 3.098. More fraction bits come
 closer; there can be 30.) The error is carried from one step to the next, so the average
 does not drift away from what you asked for. This one is in `vtr/servo/actuator.hpp`.
-Something slow has to smooth the steps: the eye here, a filter behind a DAC.
+
+Something slow has to smooth the steps: the eye here, a filter behind a DAC. There is one
+4 in ten, so call it a thousand times a second for an eye; at 60 it blinks.
 `sigma_delta<2>` pushes the flicker to higher frequencies, where a filter takes out more
-of it. `nco_actuator` does this for the rate register of a network card's clock.
+of it, but swings further, over steps 2 to 5 for 3.1. Near the ends of the range it has no
+room for that and the average is wrong: 0.25 when asked for 0.1. Stay some steps away from
+them, or use `sigma_delta<1>`. `nco_actuator` does this for the rate register of a network
+card's clock.
 
 ## Learn what the knob does
 
@@ -142,10 +153,13 @@ before: for +0.5 ppm, code 49151 gives +0.8750 ppm
 after:  for +0.5 ppm, code 40180 gives +0.4992 ppm
 ```
 
-`learn` can go on for as long as the program runs: the oldest measurements fade over some
-ten thousand new ones, so the model follows an oscillator that ages slowly. Give it two
-settings at least before the loop relies on it: from one, it cannot tell a frequency that
-sits high from a knob that pulls hard.
+Give it two settings at least before the loop relies on it: from one, it cannot tell a
+frequency that sits high from a knob that pulls hard. That holds later too. The oldest
+measurements fade over some ten thousand new ones, and a loop that has settled stays near
+one setting. Go on calling `learn` there, and the model forgets what the knob does: after
+a day of one a second, some were wrong by a half, and after three days they had the sign
+wrong. Learn while the settings vary, then stop, and go through a few settings again when
+the oscillator has aged.
 
 For a coarse DAC and a fine one that work on the same pin there is `two_dac_actuator`: it
 moves the coarse one without a bump in the frequency.
@@ -250,8 +264,12 @@ on them. The numbers have no units and the loop says nothing about its state, wh
 the reader to find the two mistakes that people make.
 
 - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
-  breaks 2: three bare numbers, of which one means nothing here. Wanted:
-  `{.time_constant = 30s, .at_most = 500e-6}`, with the step limit left out.
+  breaks 3: it is made for a clock, and what an output of 1 does to anything else has no
+  place in it. And three bare numbers, of which one means nothing here. Wanted:
+  `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`, without the step limit.
+- `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell` breaks 2:
+  told the same setting for a day, it forgets the slope. Wanted: a model that keeps what a
+  new measurement says nothing about.
 - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4: the
   controller knows that it is at its limit, and does not say. Wanted:
   `steering.limited()`, and a count of the measurements it refused.

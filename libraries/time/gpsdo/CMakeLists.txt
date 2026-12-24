@@ -30,7 +30,16 @@ vtr_example(NAME gpsdo_first SOURCES examples/gpsdo_first.cpp DEPS gpsdo clocksi
   OUTPUT examples/gpsdo_first.out FOOTPRINT gpsdo)
 vtr_example(NAME gpsdo_liar SOURCES examples/gpsdo_liar.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_liar.svg)
+vtr_example(NAME gpsdo_learn SOURCES examples/gpsdo_learn.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_learn.out)
+vtr_example(NAME gpsdo_dac SOURCES examples/gpsdo_dac.cpp DEPS gpsdo clocksim servo
+  OUTPUT examples/gpsdo_dac.out)
 vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_timer.out)
 vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_trouble.out)
+if(TARGET gpsdo_trouble)
+  # 144 runs of two hours each: 30 s at -O0 (linux-gcc, AMD Ryzen 9 5950X), as the tests
+  # above.
+  target_compile_options(gpsdo_trouble PRIVATE -O2)
+endif()

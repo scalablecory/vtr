@@ -10,7 +10,7 @@ This library takes the readings one at a time and keeps the best answer so far. 
 and the line also tell how far off that answer may be, which is the half of it that people
 usually leave out.
 
-![A clock's error found from scattered readings; the orange band of what is possible widens while the network is down, and closes again](examples/estimation_network.svg)
+![A clock's error found from scattered readings; the orange band, right 19 times in 20, widens while the network is down, and closes again](examples/estimation_network.svg)
 
 ## A first program
 
@@ -50,8 +50,10 @@ weight says how much to trust each one, so a second and better gauge can simply 
 with a weight of its own. With a weight of one over the error squared, `predict_variance`
 is in real units, and twice its square root holds about 19 times in 20.
 
-That is the error of the gauge. Nobody can say from this whether the tank will be used in
-the same way tomorrow. Link `vtr::estimation`.
+That holds when each reading is wrong by an amount of its own. A gauge that sticks, or
+always reads high, is off by more than this says: with errors that last some ten hours it
+held for 6 tanks in 10. And it is the error of the gauge only. Nobody can say from this
+whether the tank will be used in the same way tomorrow. Link `vtr::estimation`.
 
 ## Follow something that moves by itself
 
@@ -130,8 +132,10 @@ for (int minute = 1; minute <= 1000; ++minute) {
 
 Each minute is one equation, and `rls` keeps the values that fit all of them best. The
 meter was wrong by up to 5 W, and even the lamp of 9 W is found. It works because each
-thing is off sometimes: what is always on together is one thing for the meter. With 0.99
-in place of 1.0 it forgets slowly, and follows a fridge that gets old.
+thing is off sometimes, and not always together with another: what is always on together
+is one thing for the meter. With less than 1.0 as the last argument it forgets, and can
+follow a fridge that gets old. 0.99 is a memory of 100 readings, less than two hours here,
+and a lamp that is off all night is lost again; months need something like 0.99999.
 
 ## When it goes wrong
 
@@ -156,15 +160,21 @@ double surprise(double told) {
 
 <!-- output: examples/estimation_trouble.out -->
 ```text
-told 5 ms: 0.95, told 1 ms: 24.00, told 20 ms: 0.06
+told 5 ms: 1.02, told 1 ms: 24.00, told 20 ms: 0.06
 starts again after 8 refused: knows after 7 minutes
 never starts again:           knows after 809 minutes
 949 of 1000 tanks were empty within the time given
 ```
 
 (`fresh()` gives a new filter, begun like the one above, and `offset_only` is `{{1, 0}}`.)
-About 1 is right. At 24 the readings are much worse than it was told, and at 0.06 much
-better. Watch this number in a program that runs for long; `robust::nis_monitor` does.
+About 1 is right. Far above, the readings are worse than it was told, as at 24 here, or
+the clock changes more than `wander` says; far below, the reverse. Watch this number in a
+program that runs for long; `robust::nis_monitor` does.
+
+**It is sure of a wrong answer from the start.** `init` returns false, and leaves a filter
+that is certain of 0, when a variance is 0 or negative. `{1, 0}`, for "the rate is known",
+does that: a clock that was 1 s off was said to be right within 0.2 ms after the first
+reading. Look at what `init` returns, and give what you know a small variance, not none.
 
 **It refuses what is true.** `update` believes each reading, so people look with `preview`
 first and leave out what is far off. Then somebody sets the clock, and all readings are
@@ -238,8 +248,9 @@ anything else you bring the two matrices, and need to know what they are.
 - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
   breaks 2: two functions with a 2 in their name, and the 60 twice. Wanted:
   `clock.pass(60s)` on an `estimation::clock_filter`.
-- `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 1: variances,
-  squared by the reader. Wanted: `{.offset_within = 1.0, .rate_within = 1e-4}`.
+- `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: variances,
+  squared by the reader, and a `bool` that nobody looks at when they are refused. Wanted:
+  `{.offset_within = 1.0, .rate_within = 1e-4}`.
 - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: every user has to
   write the test, and the way out of it. Wanted: `clock.update_unless_absurd(reading)`.
 - "Extended and unscented filters" breaks 4: anything that turns or that is seen at an

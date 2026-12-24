@@ -18,14 +18,12 @@ int main() {
   about.measurement_variance = 2.1e-9 * 2.1e-9;         // a pulse is off by about 2 ns
   gpsdo::discipline loop(about);
 
-  double steering = 0; // the change of frequency that the quartz is held at
   auto mode = gpsdo::mode::warmup;
   for (int second = 0; second < 14 * hour; ++second) {
     // What you measure: the quartz's time at the pulse, less the time the pulse stands for.
     const auto pulse = gps.pps(second);
     const double seen = quartz.phase() + pulse.error + pulse.qerr;
     const auto now = loop.update({.valid = pulse.valid, .second = second, .phase = seen});
-    steering += now.request;
     loop.applied(now.request);
 
     if (now.m != mode) {
@@ -37,6 +35,6 @@ int main() {
     if (second == 4 * hour - 1)
       std::printf("       if GPS goes now, in 8 hours it will be within %.0f ns\n",
                   3 * loop.holdover_sigma(8 * hour) * 1e9);
-    quartz.step(1, 25, 0, steering);
+    quartz.step(1, 25, 0, loop.steering());
   }
 }

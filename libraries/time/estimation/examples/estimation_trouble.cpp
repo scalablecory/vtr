@@ -68,8 +68,10 @@ int minutes_lost(int give_up_after) {
 } // namespace
 
 int main() {
-  std::printf("told 5 ms: %.2f, told 1 ms: %.2f, told 20 ms: %.2f\n", surprise(0.005),
-              surprise(0.001), surprise(0.020));
+  // One after the other: they share the random numbers, and arguments have no fixed order.
+  std::printf("told 5 ms: %.2f", surprise(0.005));
+  std::printf(", told 1 ms: %.2f", surprise(0.001));
+  std::printf(", told 20 ms: %.2f\n", surprise(0.020));
   std::printf("starts again after 8 refused: knows after %d minutes\n", minutes_lost(8));
   std::printf("never starts again:           knows after %d minutes\n", minutes_lost(1'000'000));
 

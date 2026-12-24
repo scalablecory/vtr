@@ -69,6 +69,10 @@ most sensors it is about 10 standard deviations: only what is far out is refused
 arguments, `hampel` refuses from 3 on, for when you would rather lose a good reading than
 keep a bad one. Link `vtr::robust`.
 
+What stays wrong for more than 15 readings looks like a real change, and is believed: of
+an hour at 85 C, 44 minutes would have passed. A value that the sensor only shows when it
+is broken is better refused by name, before this.
+
 ## Find a change that no reading shows
 
 Look at the picture without the line: is there anything at minute 300? The machine draws
@@ -77,7 +81,7 @@ nothing special. That they keep being high is.
 
 <!-- example: examples/robust_creep.cpp#creep -->
 ```cpp
-robust::cusum creep(0.5, 8); // ignore half a spread, then add up to 8 of them
+robust::cusum creep(0.5, 8); // ignore half a spread; call when the rest makes 8 spreads
 for (std::uint64_t minute = 0; minute < readings; ++minute) {
   const double watts = reading(int(minute));
   std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"2\" fill=\"#257de0\"/>\n",
@@ -98,15 +102,17 @@ time, and calls when the sum passes 8; a second sum does the same for readings b
 spread is one standard deviation. `alarm` says where it began, by how much, and with
 `direction` which way, +1 for up. With a sum of 8 it calls without a reason about once in
 10,000 readings, a week of minutes, and finds a shift of one spread in 16 on average; with
-5 it takes 10, and calls for nothing once in 500. After an alarm it begins again from
-zero, so a change that stays is reported again and again. `cusum` is in
-`vtr/robust/change.hpp`.
+5 it takes 10, and calls for nothing once in 500. That is for readings that do not follow
+the one before. Where they do, it calls far more often: once in 500 already for a sum of 8
+and a correlation of 0.3 from one to the next. So try it on a good week first. After an
+alarm it begins again from zero, so a change that stays is reported again and again.
+`cusum` is in `vtr/robust/change.hpp`.
 
 You need to know the usual value and the spread. Take them from a time when all was well,
-with an `exact_moments normal` from `vtr/robust/moments.hpp`: `normal.add(reading)` for
-each, then `normal.mean().to_double()`, and the square root of
-`normal.variance().to_double()`. They stay as they are from then on, so a thermostat that
-somebody turns is an alarm too.
+with a `weighted_moments normal` from `vtr/robust/moments.hpp`: `normal.add(watts)` for
+each, then `normal.mean()`, and the square root of `normal.variance()`. (`exact_moments`
+beside it is for integers, and drops what is behind the point.) They stay as they are from
+then on, so a thermostat that somebody turns is an alarm too.
 
 What `hampel` throws out should not get here. Number the readings that you do add, 0, 1, 2
 and so on: a gap in the numbers makes the shift come out too small.
@@ -140,9 +146,10 @@ sorted, it is 20.3 and 320.2 ms
 ```
 
 A hundred thousand times went by, and each `p2_quantile` (`vtr/robust/quantile.hpp`) kept
-five numbers. It is an
-estimate, and here a very good one. It is worse for the first hundred values, and where
-the times come in separate heaps with nothing between them; for the last word, sort.
+176 bytes. It is an estimate, and here a very good one. For the slowest hundredth it needs
+some thousands of values: after 1000 it can be a quarter off, after 3000 a few hundredths.
+Nor is it good where the times grow as the day goes on, or come in separate heaps with
+nothing between them. For the last word, sort.
 
 ## When it goes wrong
 
@@ -170,9 +177,10 @@ std::printf("window of all readings:      %3d refused\n", refused_all);
 std::printf("window of the accepted ones: %3d refused\n", refused_accepted);
 ```
 
-**It refuses a reading that is nearly the same.** After half an hour without any change,
-the usual distance is zero, and so the smallest change is a wild one. Give the step of
-your sensor, times 4, as the third argument:
+**It refuses a reading that is nearly the same.** When more than half of the window is the
+same reading, the usual distance is zero. One unit is taken in its place, here a hundredth
+of a degree, and what is 15 of them away is a wild one: a sensor with steps of 0.10 C is
+refused at its second step. Give the step, times 4, as the third argument:
 
 <!-- example: examples/robust_trouble.cpp#still -->
 ```cpp
@@ -197,7 +205,7 @@ two steps after a still half hour: refused, or accepted when told of the steps
 
 The sums of a `cusum` or a `p2_quantile` do not survive a NaN, and nothing reports it:
 from then on there is no alarm and no sensible answer. Check for it before you add. The
-first two readings are never refused, as there is nothing to compare them with.
+first three readings are never refused, as there is too little to compare them with.
 
 ## Testing your program
 
@@ -243,5 +251,7 @@ What makes the window awkward is that its memory is yours and its numbers are in
   the reader has to declare and never uses. Wanted: `robust::rolling_window<31> last;`.
 - `const robust::hampel odd(15, 1);` breaks 2: a fraction in units of a typical distance.
   Wanted: `robust::hampel odd{.sigmas = 10, .step = 10}`.
+- "A NaN stays" breaks 3: one bad number ends the watching, and nothing says so. Wanted:
+  `creep.add` that leaves it out and counts it.
 - "rolling windows over doubles" breaks 4: most readings are not integers, and the reader
   has to scale them. Wanted: the window for `double`.

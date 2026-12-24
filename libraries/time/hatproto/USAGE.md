@@ -11,7 +11,7 @@ clock locked to GPS this second, or on its own, and how far off can it be?
 | Wire | From the board | To the board |
 |---|---|---|
 | SPI, bytes | a record each second: `frame_decoder`, `decode` | requests, settings, firmware: `encode_frame` |
-| Serial, text | the most important of it, a line each second | commands: `format_command` |
+| Serial, text | the most important of it, a line each second; this library does not read it | commands: `format_command` |
 
 ## A first program
 
@@ -69,8 +69,12 @@ the decoder, so take what you need before you ask for the next one. `next` moves
 of `bytes` past what it has read; call it until it gives nothing, as here.
 
 `second.mode` is `warm_up`, `acquire`, `lock`, `holdover` or `recovery`, in the order of
-the words above. Trust the time in `lock`; in `holdover` the board goes on from what it
-has learned, and the uncertainty grows.
+the words above. In `holdover` the board goes on from what it has learned, and the
+uncertainty grows. In any of them, compare the uncertainty with what you need.
+
+TAI is the scale of the atomic clocks, which has no leap seconds. It is 37 seconds ahead
+of UTC since 2017, so subtract 37 for Unix time; the record does not carry that number,
+and [timebase](../timebase/USAGE.md) has the table.
 
 The numbers are whole numbers in small units, 1/65536 of a nanosecond for times, so that
 both ends agree to the last bit. The uncertainty is one standard deviation: about a third
@@ -109,6 +113,8 @@ damaged on the way
 ```
 
 The second line has another speed than the one its checksum was made for, and is refused.
+It is a weak checksum, the one of all GPS receivers: two characters that change places
+pass. So read what the board answers.
 The library knows how a command is written, not which ones there are; those are in
 [the protocol](../../../design/hardware/gpsdo-hat-protocol.md).
 
@@ -176,8 +182,8 @@ std::printf("%d of 10000 arrive, %d of them wrong; %llu failed the checksum\n", 
 
 One record in twenty is lost, and none of the others is wrong. (526 are lost and 480
 failed the checksum; the rest were damaged where the decoder looks for a beginning.) That
-is what the checksum is for: it always catches one damaged byte, and heavier damage all
-but once in about four thousand million.
+is what the checksum is for: it always catches one damaged byte in the contents, and other
+damage all but once in about four thousand million.
 
 ## Where it stands
 
@@ -192,5 +198,7 @@ where it would begin.
   Wanted: `if (const auto second = frame->as<hatproto::epoch>())`.
 - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: each program needs this
   line. Wanted: `second.time_uncertainty.ns()`.
+- "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: a Pi with only the
+  serial line connected cannot read what the board says on it. Wanted: a decoder for each.
 - "a terminal user needs a tool to append it" breaks 4: nobody can type a command into a
   serial terminal. Wanted: a small command-line program for the Pi.

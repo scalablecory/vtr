@@ -36,7 +36,7 @@ int main() {
   };
 
   // guide: creep
-  robust::cusum creep(0.5, 8); // ignore half a spread, then add up to 8 of them
+  robust::cusum creep(0.5, 8); // ignore half a spread; call when the rest makes 8 spreads
   for (std::uint64_t minute = 0; minute < readings; ++minute) {
     const double watts = reading(int(minute));
     std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"2\" fill=\"#257de0\"/>\n",

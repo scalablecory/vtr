@@ -3,8 +3,9 @@ second  7250: GPS is refused, off by 0 ns
 second  7500: GPS is used, off by 545 ns
 second 10800: GPS is used, off by 999 ns
 
-lie grows by  one receiver   two   three   four
-1.000 ns/s     5399.0 ns     0.3     0.3    0.2
-0.100 ns/s      539.9 ns     0.3     0.3    0.2
-0.010 ns/s       54.0 ns     0.3     0.3    0.3
-0.001 ns/s        5.5 ns     5.4     0.4    0.3
+the worst of nine tries, in ns
+lie grows by  one receiver     two   three   four
+1.000 ns/s         5399.1   682.6     0.3    0.3
+0.100 ns/s          540.2     2.3     0.4    0.3
+0.010 ns/s           54.3     1.7     0.4    0.4
+0.001 ns/s            6.8     5.1     2.5    3.0

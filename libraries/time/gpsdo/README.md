@@ -122,8 +122,9 @@ NCO addend (`servo`) and reports what was realized with `applied()`.
 
 [USAGE.md](USAGE.md) shows it in use. Examples: `examples/gpsdo_first.cpp` (warm-up, lock,
 eight hours of holdover and recovery), `gpsdo_liar.cpp` (four references of which one
-drifts away, drawn), `gpsdo_timer.cpp` (`pps_phase`) and `gpsdo_trouble.cpp` (a step with
-one reference, and a drifting one among one to four).
+drifts away, drawn), `gpsdo_learn.cpp` (`characterizer`), `gpsdo_dac.cpp` (from a timer's
+count to a DAC's code, with `servo`), `gpsdo_timer.cpp` (`pps_phase`) and
+`gpsdo_trouble.cpp` (a step with one reference, and a drifting one among one to four).
 
 Untrusted input: the converter's result registers (`decode_result` and the conversion after it, fuzzed by `gpsdo_capture_fuzz`); otherwise capture counts and measurements, not bytes.
 Footprint gate: `gpsdo_footprint`.
@@ -248,13 +249,14 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   "the maximum length of the reference index is 20 bits". `refid_bits` takes either; a
   wrong width shows as refusals (`coarse_mismatch`), not as a wrong period.
 - **A healthy source is refused now and then.** With the default `cusum_h` and a correct
-  noise model the monitor quarantines a good PPS two to eight times a day (nine simulated
-  days), for one `monitor_config::recover` window each time; `fault::step` alone therefore
-  does not mean that the receiver moved. The phase after the return tells:
+  noise model the monitor quarantines a good PPS one to eight times a day (simulated), for
+  one `monitor_config::recover` window each time; `fault::step` alone therefore does not
+  mean that the receiver moved. The phase after the return tells:
   `discipline_output::phase` is then the size of the step.
-- **Two references are not always enough.** One of two that drifts away as slowly as the
-  local oscillator wanders (1 ps/s in `examples/gpsdo_trouble.cpp`) is followed. Three or
-  four independent ones held in the same run.
+- **Two references are not enough.** One of two that drifts away is followed sooner or
+  later: at 1 ns/s by up to 683 ns within 90 minutes (the worst of nine seeds in
+  `examples/gpsdo_trouble.cpp`), and at 0.1 ns/s by 0.1 to 8 us within a day, in nine
+  simulated days of nine. Three or four independent ones stayed within 3 ns.
 
 ## Not supported
 Feed-forward from features other than the oscillator's temperature (supply voltage),

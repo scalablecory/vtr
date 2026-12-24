@@ -56,6 +56,13 @@ Values only; no allocation.
 - **A wrong EFC sign** (the oscillator rises with code where the model was told it falls)
   makes any loop unstable; the model learns the sign from data, but the loop must not
   start steering until the model has seen frequency at two codes.
+- **A tuning model fed at one setting forgets the slope.** `efc_model::learn` forgets
+  over some ten thousand updates; with 100,000 at nearly one code and 0.01 ppm of noise
+  the slope was off by up to a half, and with 300,000 its sign was wrong. Learn while the
+  codes vary, or refresh the slope with `set_gain`.
+- **Second-order dither is wrong near the ends of the range**: `sigma_delta<2>` needs
+  codes a few steps beyond the request, and one that is clamped loses its error (0.25 on
+  average for a request of 0.1). Order 1 is right up to the ends.
 - **Sigma-delta dither adds high-frequency phase noise** of about one code; choose the
   update rate and the DAC filter so it lies above the loop bandwidth.
 - **Non-finite input is held, not reported.** `pi_controller::update` returns its last

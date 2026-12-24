@@ -1,10 +1,10 @@
 # oscillator: know your crystal, and leave it alone for a week
 
-The quartz crystal in a watch, a logger or a cheap board is cut to run fastest at room
-temperature. Put it outdoors for the winter and near freezing it loses a second a day. The
-usual cure is to ask a better clock often. When there is none, in a field, a boat or a
-tunnel, a thermometer will do: the crystal does nearly the same thing each time that it is
-as cold.
+The quartz crystal in a watch, a logger or the clock chip of a board (the 32 kHz kind) is
+cut to run fastest at room temperature. Put it outdoors for the winter and near freezing
+it loses a second a day. The usual cure is to ask a better clock often. When there is
+none, in a field, a boat or a tunnel, a thermometer will do: the crystal does nearly the
+same thing each time that it is as cold.
 
 This library learns what that is while a better clock is there, and tells you the rate
 from then on. For a machine with a GPS receiver and more than one oscillator, it also
@@ -59,11 +59,10 @@ second, so 1e-6 is 1 ppm. The temperature that goes with a comparison is that of
 since the one before. If you have measured rates and not offsets, add them up: `off` grows
 by the rate times the seconds.
 
-`model` can be told how large each effect may be and how well you compare. A week of
-comparisons made such settings almost irrelevant in our trials, with comparisons good to
-10 us, 1 ms or 50 ms. If you set `phase_noise`, how well you compare, also set
-`tempco_sigma` and `tempco2_sigma`: alone it made the model hold on to its first guess for
-weeks.
+`model` has settings for how large each effect may be and how well you compare. Leave them
+alone: in our trials with watch crystals the defaults did as well as true values or
+better. `phase_noise`, how well you compare, made the model hold on to its first guess for
+weeks when it was the only one that was set.
 
 How well you compare matters itself: with comparisons good to 1 ms, the rate at 5 C came
 out right to about 0.01 s a day after a week, and with 50 ms to 0.5 s. `frequency` wants
@@ -100,17 +99,20 @@ for (double now, off, celsius; std::scanf("%lf %lf %lf", &now, &off, &celsius) =
 ```
 
 The second week was up to 9 degrees colder. The average rate of the first week was no
-longer true, and the clock lost four seconds. Corrected, it was 24 ms off. Nine made-up
-crystals were off by 34 ms at most and the best by less than 1. What is left is what no
-thermometer sees, as a crystal wanders by itself. They were made to follow the model's
-curve, a parabola. A real one follows it closely, not exactly, so let the week of learning
-have some cold in it too.
+longer true, and the clock lost four seconds. Corrected, it was 24 ms off. Of 300 such
+made-up crystals half were within 14 ms, and the worst was 72 ms off. What is left is what
+no thermometer sees, as a crystal wanders by itself. It takes good comparisons, to 10 us
+here; with some that are only good to 50 ms, half a second is usual.
+
+They were made to follow the model's curve, a parabola. A real 32 kHz crystal follows it
+closely, not exactly, so let the week of learning have some cold in it too. The crystals
+of some megahertz that drive a processor follow another curve, which this one fits only
+over a small range.
 
 ## Use the better of two oscillators
 
-One of them is quiet from second to second, the other holds its rate over hours, and
-either may start to fail. Compare both with the pulse of a GPS receiver and ask which is
-the steadier now, over the time that you care about:
+A board has two, and either may start to fail. Compare both with one reference, better
+than either, and ask which is the steadier now, over the time that you care about:
 
 <!-- example: examples/oscillator_choose.cpp#choose -->
 ```cpp
@@ -149,8 +151,17 @@ second 6062: the second
 ```
 
 The first began to fail at second 3000, and was dropped 28 seconds later. `choose` stays
-with what it has unless another is clearly better, so two that are equally good do not
-take turns. At second 6000 a pulse is missing. It answers "cannot tell" for a minute and
+with what it has unless another is clearly better, so two that are equally good seldom
+take turns.
+
+The reference here is perfect. The pulse of a GPS receiver jitters by some nanoseconds,
+the same for both, and hides what is smaller: with 1 ns this failure was noticed after six
+minutes, and with 5 ns not at all. The jitter counts for less over longer times, which
+`pps_statistics` takes as its two numbers, and a receiver that reports a correction for
+each pulse helps too. Each `steadiness` here takes 67 KB, hence the `static`, and longer
+times take more.
+
+At second 6000 a pulse is missing. It answers "cannot tell" for a minute and
 then goes on, instead of taking a hole for a jump. With a pulse lost every few minutes,
 the longer times never get an answer; `adev(i)` is the number behind the choice, for each
 time.
@@ -225,6 +236,9 @@ living room.
   or made up. Wanted: `clock.predict(now, degrees)` with an uncertainty.
 - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: pointers to
   look after, and the choice is an index into them. Wanted: `best.choose(first, second)`.
+- `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67 KB for each
+  oscillator, too much for many a board, because it keeps four statistics and the choice
+  reads one. Wanted: only what `choose` needs.
 - `constexpr std::size_t over_16_s = 4;` breaks 2: the time is asked for by its place in
   the row 1, 2, 4, 8, 16. Wanted: the seconds as the argument.
 - Held by the release check: `vtr/oscillator/model.hpp model_config`.

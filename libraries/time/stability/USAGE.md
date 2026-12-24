@@ -72,20 +72,22 @@ For readings each 10 seconds, write `10'000'000'000` for the second argument, th
 distance in nanoseconds. The spans count readings, not seconds: 1 is then 10 seconds, and
 an hour is 360. `storage` is the past that the estimator looks back on: a power of two,
 and more than twice the longest span. Each entry is 8 bytes. The sums are integers, so a
-long run adds no rounding. Link `vtr::stability`.
+long run adds no rounding, but whole nanoseconds are a jitter of their own: for a very
+good clock count in picoseconds, with `1'000'000'000'000` as the second argument. Link
+`vtr::stability`.
 
 A day has only eight and a half times 10,000 seconds, so the last line is much less
 certain than the first. `vtr/stability/confidence.hpp` says how much:
-`edf_avar(86400, 10000, -2)` is what the readings are worth there (-2 stands for a rate
-that wanders, 2 for readings that jitter, 0 for the usual noise of a crystal), and
+`edf_avar(86400, 10000, -2)` is what the readings are worth there (2 stands for readings
+that jitter, -2 for a rate that wanders; 1, 0 and -1 lie between), and
 `chi2_interval(variance, that, 0.05)` gives the bounds of the variance that hold 19 times
 in 20. For the last line the true number is between 0.65 and 2.2 times the one printed.
 
 ## Find the bad one of three clocks
 
 Nothing in the room is better than what you want to test. Then take three, read them with
-one counter, and compare each pair. Each clock appears in two of the three comparisons,
-and that is enough to tell them apart.
+one counter, all at the same moment, and compare each pair. Each clock appears in two of
+the three comparisons, and that is enough to tell them apart.
 
 <!-- example: examples/stability_three.cpp#pair -->
 ```cpp
@@ -130,21 +132,26 @@ for (std::size_t i = 0; i < spans.size(); ++i) {
 }
 ```
 
-The picture above is what it draws, the counter here being worse than any of the three.
+The picture above is what it draws, the counter here being worse than all three from 100
+seconds on.
 Crystal 1 is the one to trust for up to ten minutes, and the receiver after that; crystal
 2 is never the best. (`curve` turns a variance into a point: the deviation is its square
 root.)
 
 The three have to be independent, and of about the same class: what is left for a very
-good clock beside two poor ones is their error. `three_cornered_hat` does not hide that.
-It can give a negative variance, which no clock has, and `curve::add` leaves that point
-out. `n_cornered_hat` takes more clocks than three.
+good clock beside two poor ones is their error. It shows when the variance comes out
+negative, which no clock has; `curve::add` leaves such a point out, and crystal 1 has none
+at 3 and 10 seconds for that reason. It can as well come out positive and just as wrong.
+`n_cornered_hat` takes more clocks than three.
 
 ## Find out how long you can lose the reference
 
 The antenna cable gets cut. The clock goes on at the rate it had: how far off is it in an
 hour? You need not cut anything. A record from a good day has the answer for a loss at
-each of its seconds.
+each of its seconds, as long as the clock ran by itself while you compared it. If
+something steered it, take the steering out of the record first (`gpsdo::steering_ledger`
+of [gpsdo](../gpsdo/USAGE.md) does it), or the answer is far too good: 48 times, in one
+trial.
 
 <!-- example: examples/stability_holdover.cpp#holdover -->
 ```cpp
@@ -183,8 +190,9 @@ alone for   typically off by   at worst   tried
 If 10 us is what your system can stand, this clock lasted nearly four hours at worst. That
 is for a day like the one recorded: a room that warms up is not in it unless you recorded
 one. `holdover<4, 2>` lets the clock keep the change of its rate as well, which helps an
-oscillator that ages steadily. The history has to hold the hour, the longest time alone
-and one more sample, again as a power of two.
+oscillator that ages steadily and hurts one that does not: try both on your record. The
+history has to hold the hour, the longest time alone and one more sample, again as a power
+of two.
 
 ## When it goes wrong
 
@@ -209,15 +217,17 @@ over        rate changes by
 10000 s     2.9e-10
 ```
 
-The error says which it is: `too_few_samples` goes away with time;
-`history_too_small` does not, because `storage` cannot hold twice the span;
-`invalid_m` is a span of zero; `overflow` means that a sum outgrew 256 bits. A `storage`
-whose size is not a power of two stops the program at once.
+The error says which it is: `too_few_samples` goes away with time; `history_too_small`
+does not, because `storage` must hold more than twice the span (a `holdover` says
+`too_few_samples` for both, so compare `storage.size()` with its `span()`); `invalid_m` is
+a span of zero; `overflow` means that a sum outgrew 256 bits. A `storage` whose size is
+not a power of two stops the program at once.
 
 One wild reading in 86,400 made this clock look six times worse at the short spans. The
 library believes what you push, so throw out first what cannot be; `vtr::robust` helps.
 And push one value for each second: a missing one moves all that follow. Fill the gap, or
-start again: `history.clear()`, then `steadiness.reset(history)`.
+start again: `history.clear()`, then `steadiness.reset(history)`. A `holdover` has
+no `reset`: make a new one.
 
 ## Testing your program
 
@@ -268,6 +278,9 @@ number is, without knowing the kind of the noise by its number.
   or `{.sample_every = 1s}`.
 - `using history = stability::history<loss.moments>;` breaks 1: how the holdover keeps its
   sums is the library's business. Wanted: no such line.
+- "A `holdover` does not say that its history is too small" breaks 3: it answers
+  `too_few_samples` for ever, and it cannot be reset. Wanted: `history_too_small` and
+  `loss.reset(record)`.
 - "gaps in the data (a missing sample must be filled by the caller or the record split)"
   breaks 4: real records have holes. Wanted: `history.skip()`.
 - Held by the release check: `tests/confidence_test.cpp`.

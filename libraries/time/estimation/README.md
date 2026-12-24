@@ -54,6 +54,9 @@ their state, U and D (a 3-state filter is about 120 bytes).
   with `preview` and an NIS gate first. **A gate needs a way out**: after a real step
   every measurement is refused until the process noise has widened the gate, which can
   take hours; count the refusals in a row and call `init` again.
+- **An `init` that is refused leaves a filter certain of its state.** `ud_kalman::init`
+  returns false for a covariance that is not positive definite (a variance of 0) and keeps
+  the covariance it had, which is zero in a new filter; check what it returns.
 - **A NaN stays.** Neither the filters nor the regressions check a measurement for one.
   `weighted_line` divides by zero until it has two different x.
 

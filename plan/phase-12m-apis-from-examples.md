@@ -113,8 +113,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
       - "gaps in the data (a missing sample must be filled by the caller or the record
         split)" breaks 4: wanted `history.skip()`.
-      - Holds 3: another estimator, a window, a drift in the holdover or a fourth clock is
-        another type or argument, and the loop stays.
+      - "A `holdover` does not say that its history is too small" breaks 3: wanted
+        `history_too_small`, as the other estimators answer, and `loss.reset(record)`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
@@ -124,12 +124,15 @@ Each batch of 12l appends its components' items under its own heading below.
       constant in seconds of `std::chrono`, one limit, and a line of output when the
       steering has been at its limit for a minute.
       - `servo::pi_controller steer(servo::pi_gains::from_time_constant(30), -500e-6, 500e-6, 1);`
-        breaks 2: wanted `{.time_constant = 30s, .at_most = 500e-6}`.
+        breaks 3: made for a clock only, and bare numbers; wanted
+        `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
+      - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
+        breaks 2: at one setting the model forgets the slope (300,000 updates gave the
+        wrong sign with 0.01 ppm of noise); wanted one that keeps what a new measurement
+        says nothing about.
       - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
         wanted `steering.limited()`, and a count of the measurements refused.
       - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
-      - Holds 3: gains, limits and a known rate change while the loop runs; the order of
-        the dither and the number of bits are arguments.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
       says how sure it is, and whose `phase_noise` can be set alone (today that makes it
@@ -140,6 +143,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `clock.predict(now, degrees)` with an uncertainty.
       - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
         `best.choose(first, second)`.
+      - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
+        for each oscillator, with four statistics of which the choice reads one; wanted
+        only what `choose` needs.
       - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
       - Holds 3: with or without a thermometer, with forgetting, another span or window
         and more oscillators are an argument each.
@@ -167,9 +173,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `robust::rolling_window<31> last;`.
       - `const robust::hampel odd(15, 1);` breaks 2: wanted
         `robust::hampel odd{.sigmas = 10, .step = 10}`.
+      - "A NaN stays" breaks 3: wanted `creep.add` that leaves it out and counts it.
       - "rolling windows over doubles" breaks 4: wanted the window for `double`.
-      - Holds 3: the window's length, the limits and the quantile are arguments, and the
-        parts work alone or one after the other.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
       that takes times and errors, and leaves out what cannot be, with a way back.
@@ -178,8 +183,10 @@ Each batch of 12l appends its components' items under its own heading below.
       within ten readings.
       - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
         breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
-      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 1: wanted
-        `{.offset_within = 1.0, .rate_within = 1e-4}`.
+      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
+        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
+        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
+        a refusal that cannot be missed.
       - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
         `clock.update_unless_absurd(reading)`.
       - "Extended and unscented filters" breaks 4: wanted the extended filter.
@@ -204,21 +211,22 @@ Each batch of 12l appends its components' items under its own heading below.
 - [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
       Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
-      with no noise parameter and no sum kept by the caller.
+      with no noise parameter and nothing for the caller to report back.
       - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
-        breaks 1: wanted `gpsdo::quartz::ovenized`, and a call that learns them.
-      - `steering += now.request;` breaks 1: wanted
+        breaks 1: wanted `gpsdo::quartz::ovenized`, and for one receiver what
+        `characterizer` does for several.
+      - `loop.applied(now.request);` breaks 1: wanted
         `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
+      - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
+        steps, and without this the loop left lock 24 to 51 times a simulated day; wanted
+        `gpsdo::discipline loop(about, times)`.
+      - "A healthy source is refused now and then" breaks 3: one to eight times a simulated
+        day with the default `cusum_h` and a correct noise model; wanted once a month. Find
+        out whether the limit is too low or the model's innovations too wide.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
         breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
       - "receiver time-jump detection from receiver messages" breaks 4: wanted
-        `phase_sample::trusted`.
-      - Holds 3: the oscillator, the actuator, the capture and the number of clocks are the
-        caller's, and each part works alone.
-      - Holds 5: no example reaches inside the library or works around a defect.
-      - A healthy pulse is refused two to eight times a simulated day with the default
-        `cusum_h` and a correct noise model (README, "A healthy source is refused now and
-        then"): find out whether the limit is too low or the model's innovations too wide.
+        `phase_sample::jumped`.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
         `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
         `vtr/gpsdo/clock_ensemble.hpp member_config`,
@@ -238,6 +246,8 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
       - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
         `second.time_uncertainty.ns()`.
+      - "Parsing the `$PVTRT`, `$PVTRS` and `$PVTRX` sentences" breaks 4: wanted a decoder
+        for each, for a Pi with only the serial line.
       - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
         for the Pi.
       - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.

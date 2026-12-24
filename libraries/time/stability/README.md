@@ -179,6 +179,12 @@ time). No I/O, no coroutines.
 - **An estimator does not see that its history was cleared.** After `history::clear` it
   adds nothing until the count passes where it was. Call its `reset(history)`; a
   `holdover`, which has none, is made anew.
+- **A `holdover` does not say that its history is too small.** It answers
+  `too_few_samples` for ever, where the other estimators answer `history_too_small`:
+  compare the size of the storage with `span()`.
+- **A steered clock's record flatters its holdover.** `holdover` takes the record for a
+  clock that ran free; from a disciplined one it answers far too little (87 ns for 4.2 us
+  in one simulation). Take the steering out first (`gpsdo::steering_ledger`).
 
 ## Not supported
 EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its
