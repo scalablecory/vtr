@@ -66,7 +66,8 @@ Claude's reading, the protocol both leads follow:
   in place of four numbers, a refusal, a line to test on). Only additions as far as
   `netstack` is concerned: its calls stay as they are, and turning them to the new ones is
   yours. Also `examples/web-app/gem_link.hpp`, which is to follow its PHY by the library's
-  class, and later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+  class, a `format` for MAC addresses in async-io's `address.hpp` (nothing else there), the
+  include line of `hal/cadence/tests/sim_gem.hpp`, decision 0240, and later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
   `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
