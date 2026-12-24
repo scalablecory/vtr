@@ -2753,8 +2753,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::round(volts / reference * 65536)` breaks 4: wanted `dac.write_volts(3.3)`.
       - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
+      - Holds 2: the calls (probe, measure, write) say what they do, and each error has a
+        text for a person.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+      - Holds 5: no example goes around a defect, and the models are public.
 - [ ] `e1000` ([guide](../hal/e1000/USAGE.md)): a card that starts in one call, and a
       cable that a program can wait for.
       Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on

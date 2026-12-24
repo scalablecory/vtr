@@ -27,7 +27,7 @@ bool show_io_card_on_pi(std::uint32_t clock_hz, int (*print)(const char*, ...)) 
   pi::system_clock<registers> clock{registers(0x3f00'3000)};
   // bcm2835_emmc: the Pi's controller; sdio_slot: with the card's interrupt
   vtr::sdhci::host<vtr::sdhci::sdio_slot<vtr::sdhci::bcm2835_emmc<registers>>> slot;
-  if (!slot.init(registers(0x3f30'0000), vtr::time::clock_ref(clock),
+  if (!slot.init(vtr::sdhci::bcm2835_emmc(registers(0x3f30'0000)), vtr::time::clock_ref(clock),
                  {.base_clock_hz = clock_hz, .card_detect_broken = true}))
     return false;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};

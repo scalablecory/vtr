@@ -137,7 +137,7 @@ library.
 ```cpp
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
-using slot_type = vtr::sdhci::host<registers>;
+using slot_type = vtr::sdhci::host<vtr::sdhci::bcm2835_emmc<registers>>;
 
 struct no_sleep { // the loop asks the slot again and again
   bool poll() noexcept { return false; }
@@ -186,6 +186,10 @@ and a console. This repository's
   chip's other one is `bcm2835::sdhost`, and a `vtr::sd::card` takes that as well. On a Pi
   with Wi-Fi this one is also the only way to the Wi-Fi chip, so the card and the Wi-Fi
   cannot both have it. A start-up that gave it the Wi-Fi's wires has to take them away.
+- **`bcm2835_emmc` is the name of the Pi's controller,** up to the Pi 3. It can lose the
+  second of two quick writes to one register, and with this name the driver waits between
+  them. Without it everything works on QEMU, and perhaps not on your board. Another
+  board's slot is `vtr::sdhci::host<registers>`.
 - **`card_detect_broken` is true on a Pi:** nothing tells the controller whether a card is
   in. So an empty slot is found only because nobody answers.
 - **The clock is a number that you must get right.** With one that is too low, the card

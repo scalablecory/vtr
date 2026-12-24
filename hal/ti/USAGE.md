@@ -5,6 +5,18 @@ one of 65536 steps. Each hangs on a few wires and a data sheet. This library has
 data sheets: you write `measure()` and `write(code)`, and try the whole program on models
 of the chips before the board exists.
 
+Two bytes read from a TMP117 and multiplied by 0.0078125 are a temperature too, and for a
+quick look that is enough. What this adds is the rest: another chip at the address, a
+reading before there is one, a wire that comes off, a conversion that never ends. Under
+Linux, its own `tmp117` driver reads the sensor.
+
+| Where it works today | |
+|---|---|
+| Models of both chips, on simulated buses | tried: the programs whose output is shown here |
+| The TMP117 on an RP2350, the chip of a Raspberry Pi Pico 2 | compiled, not tried |
+| The DAC8830 on a board | not shown, not tried |
+| Another board | yours to connect: two small classes, [below](#put-it-on-a-board) |
+
 ## A first program
 
 A thermometer. The first function is the program; the second is a bench with a sensor
@@ -130,6 +142,13 @@ code and a memory map, and this has not run on a chip yet. For one that `hal/` d
 know, `controller` is a class with `write_read(address, write, read) noexcept`, which
 returns a `serial_bus::bus_result<void>`, and `delay` one with `wait_us(n) noexcept`.
 
+What the wires need:
+
+- **The address** is set by the sensor's pin ADD0: 0x48 when it is tied to ground, 0x49 to
+  the supply, 0x4a to SDA, 0x4b to SCL.
+- **SDA and SCL** want a pull-up resistor each, a few kilohms. The chip's own, which this
+  code turns on, are too weak for more than a short wire on a desk.
+
 ## Read it without stopping the program
 
 `measure()` waits, 124 ms at the default of eight averages (`averaging::x8`). A program
@@ -175,9 +194,14 @@ the sensor does not start
 
 Averaging 32 conversions takes half a second and quiets the last digit, and the loop
 turned 496 times meanwhile. (On the bench, `work` moves the simulated clock on by a
-millisecond.) `tmp117` is short for `vtr::ti::tmp117`. With `mode::continuous` the sensor
-converts by itself, once a second unless `cycle` says otherwise: leave out
-`start_one_shot()` and look for `data_ready()` as here.
+millisecond.) `tmp117` is short for `vtr::ti::tmp117`. Each look is a transfer of five
+bytes, which hold a loop for about 0.1 ms on a 400 kHz bus: with less time than that, look
+less often.
+
+With `mode::continuous` the sensor converts by itself, once a second unless `cycle` says
+otherwise: leave out `start_one_shot()` and look for `data_ready()` as here. A look that
+says yes also clears the flag, so read then, and not a turn later. A sensor that lost its
+power for a moment goes on with the factory's settings, and nothing tells you.
 
 Several sensors share one controller: give each its own `i2c_device`, with its address,
 and its own `sensor`.
@@ -209,9 +233,12 @@ turn into one.
 ```cpp
 constexpr double reference = 4.096; // volts, on the DAC's VREF pin
 
+// False: the voltage is no number or below 0 and the pin keeps what it has, or the write failed.
 bool set_volts(auto& dac, double volts) {
+  if (!(volts >= 0))
+    return false;
   const double code = std::round(volts / reference * 65536);
-  return dac.write(static_cast<std::uint16_t>(std::clamp(code, 0.0, 65535.0))).has_value();
+  return dac.write(static_cast<std::uint16_t>(std::min(code, 65535.0))).has_value();
 }
 ```
 
@@ -221,11 +248,19 @@ asked for 0.5000 V, the pin holds 0.5000 V
 asked for 2.5000 V, the pin holds 2.5000 V
 asked for 3.3000 V, the pin holds 3.3000 V
 asked for 5.0000 V, the pin holds 4.0959 V
+asked for -1.0000 V: refused, the pin holds 4.0959 V
 ```
 
 The highest code is one step below the reference, which is where 5 V ends up. When a write
 fails, the pin holds an unknown mix of old and new: `dac.code()` is then empty until a
-write succeeds.
+write succeeds. Write again before you rely on the voltage.
+
+- **The chip never answers.** It has no data output, so a write to a DAC that is not there
+  succeeds. If the voltage matters, measure it.
+- **The pin is not a supply.** Its output has no amplifier behind it: it can steer
+  another circuit, and not drive a motor or a lamp. The reference needs a buffer, too,
+  because the load on it changes with the code.
+- After power-on the pin is at 0 V, and the chip wants 10 µs before the first write.
 
 ## When it goes wrong
 
@@ -244,7 +279,8 @@ void report(const char* fault, auto& bus, auto& delay) {
 }
 ```
 
-`device_error` is `vtr::serial_bus::device_error`. `not_ready` comes from `probe()` when
+`device_error` is `vtr::serial_bus::device_error`. `wrong_id` is another chip at the
+address, and `bad_value` a reading outside -60 to 160 °C. `not_ready` comes from `probe()` when
 the part does not finish starting, and from `measure()` when it does not finish a
 conversion. After either, a refused address or a glitch, wait as long as your program can
 afford, then `probe()` and `configure()` again: a sensor that lost its power has lost its

@@ -87,6 +87,13 @@ wait at once (no retry). No coroutines.
 - **The DAC8830's output is unknown after a failed write.** The driver says so
   (`code()` empty) but does not rewrite by itself; the caller (the two-DAC actuator, L5)
   must rewrite before relying on the output.
+- **A DAC8830 that is not there takes every write.** The part has no data output, so
+  `write` succeeds on a loose wire or an empty footprint, and `code()` holds the code.
+- **A TMP117 that lost its power for a moment converts with the EEPROM's settings again.**
+  In continuous mode nothing reports it: the readings are good, their cycle and averaging
+  are the factory's. `measure` and `start_one_shot` write the averaging each time.
+- **Neither driver has met its part.** The models are this library's reading of the data
+  sheets.
 
 ### Datasheet questions
 - TMP117: the temperature range accepted (-60 to +160 °C) is wider than the part's
@@ -108,8 +115,7 @@ wait at once (no retry). No coroutines.
   [tests/README.md](tests/README.md).
 - `ti_tmp117_fuzz`: a sensor whose every byte and acknowledgement comes from the input;
   every operation ends within its bound of waits and every reading returned is plausible.
-- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by
-  `ti_test`; the earlier ones are listed in the commit message that added them.
+- Mutations: `tests/mutations.json` (`tools/mutate.py --spec`), each killed by `ti_test`.
 
 ## Benchmarks
 `ti_bench` (a DAC write, a TMP117 read, over a bus that answers at once): 0.2 and 0.1
