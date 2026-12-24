@@ -73,12 +73,14 @@
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp",
-  "from": "if (k != 0 && first_slot(*r, i) && !last_.holds(k))",
+  "from": "if (k != 0 && first_slot(r, i) && !last_.holds(k))",
   "to": "if (k != 0 && !last_.holds(k))",
   "test": "usb_hid_test",
   "filter": "repeated in one report",
   "why": "a usage repeated in one report is pressed once"
  },
+ {"file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp", "from": "    change_to(report{}); // the keyboard sends", "to": "    (void)0; // the keyboard sends", "test": "usb_hid_test", "filter": "held while the keyboard is pulled out", "why": "a key held over an unplug is ignored when it is pressed first"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp", "from": "    change_to(report{}); // the keyboard sends", "to": "    last_ = {}; // the keyboard sends", "test": "usb_hid_test", "filter": "held while the keyboard is pulled out", "why": "a key held over an unplug is never released"},
  {
   "file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp",
   "from": "error |= r.keys[i] >= usage_error_rollover && r.keys[i] <= usage_error_undefined;",

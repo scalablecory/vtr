@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: a BSC transaction whose repeated START came too late, and went out as STOP and
+  START, is `fault`; it was a success, and could hand over another register's bytes.
+  `bsc_config::restart_may_become_stop_start` keeps the old way for devices that accept it,
+  and QEMU's BSC needs it. Known hazard, new: "A late `poll()` ends a write-then-read as
+  `fault`".
 - Breaking: `allocate_framebuffer` and `parse_framebuffer` take an `fb_window`, the end of the
   ARM's memory and the first peripheral register, where they took the first alone, and
   refuse a framebuffer that reaches the registers (`fb_error::overlaps_registers`).

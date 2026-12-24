@@ -313,6 +313,10 @@ no clock comes
 After the pause two buffers come at once, and they are fine: they were waiting. The gap is
 in front of the third.
 
+The loop moves the port's own clock. A program that also uses an executor must tie the two
+clocks together, or it hangs: [the adc guide](../adc/USAGE.md) shows how, under "Testing
+your program".
+
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).

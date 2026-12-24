@@ -204,8 +204,9 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - The bus and DMA models read the manual where it is silent; phase 15 checks each on
   silicon: the BSC's DLEN counting a byte when it is loaded (not when acknowledged), a
   NACK dropping a queued START and ending with STOP and DONE, DONE staying until written
-  1; SPI0's half-clock lead and lag; the DMA engine's DEBUG.LITE on channels 7 to 14 and
-  WAITING_FOR_OUTSTANDING_WRITES on a pause.
+  1, a START written while the STOP goes out taken after it; SPI0's half-clock lead and
+  lag; the DMA engine's DEBUG.LITE on channels 7 to 14 and WAITING_FOR_OUTSTANDING_WRITES
+  on a pause.
 - **An empty SD slot may answer.** The Raspberry Pi kernel's driver says that SDHOST
   "doesn't report any errors for a disconnected interface": a response reads as 0, and data
   too if the lines are low. `sd::card` therefore takes no data command as done whose
@@ -232,15 +233,24 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   (`unsupported`, `machine::owns_dma_lines`), because a CPU write to those bytes would put
   old data over what the engine wrote. A pool's buffers are whole lines when their size is
   a multiple of 64; a borrowed or offset lease may not be.
-- The BSC's repeated START is queued in the last byte's time on the wire. A poll that
-  comes later gives STOP and START (the transaction still completes; `missed_restarts()`
-  counts it): a device that loses its register pointer at a STOP needs `poll()` called
-  within a byte time (90 µs at 100 kHz) while a write-then-read runs.
-- QEMU 11's BSC ends a transfer the moment DLEN reaches 0, so every repeated START is
-  STOP and START there; it keeps TA after a NACK and does not count the NACKed byte, so a
-  data NACK reads as the byte before it (at the first data byte, as nack_address).
-  QEMU's DMA runs a whole chain at the CS write and has no DREQ pacing, no lite channels
-  (DEBUG reads 0) and no pause.
+- **A late `poll()` ends a write-then-read as `fault`.** The BSC's repeated START is
+  queued in the last written byte's time on the wire, so while such a transaction runs
+  `poll()` must come at least once a byte: every 90 µs at 100 kHz, every 22 µs at 400 kHz
+  (with interrupts, at most 45 µs and 11 µs after `next_due()`). Later, the controller
+  sends STOP and START instead. A device that forgets its register pointer at a STOP would
+  then answer with another register, so the transaction is `fault`, and
+  `missed_restarts()` goes up, which it does for no other failure. `transferred` counts
+  the bytes before the START that was missed; those were written. Send the transaction
+  again if that is safe: it is for a read, and for a write followed by a read only when
+  the write does no more than set the register pointer. Where every device on the bus
+  accepts STOP and START (an EEPROM does), `bsc_config::restart_may_become_stop_start`
+  lets the transaction go on and succeed. A loop slower than the bounds above gets `fault`
+  most of the time, also when the START was in time and no poll saw it.
+- QEMU 11's BSC ends a transfer the moment DLEN reaches 0, so every repeated START is STOP
+  and START there, and a write-then-read needs `restart_may_become_stop_start`; it keeps
+  TA after a NACK and does not count the NACKed byte, so a data NACK reads as the byte
+  before it (at the first data byte, as nack_address). QEMU's DMA runs a whole chain at
+  the CS write and has no DREQ pacing, no lite channels (DEBUG reads 0) and no pause.
 - How long the RNG discards samples after `init()` is not known: Linux waits without a bound
   and names no time. `rng::read()` gives up after `rng_max_polls`, and
   `random::hardware_source` tries again. To measure on a board: the time from `init()` until
@@ -250,7 +260,7 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   PWM and no PCM, and wires no DMA to its PL011: those three run on register models only.
 - The BSC interrupts neither when a write segment's last byte leaves its FIFO nor at any
   other moment that a repeated START could be queued from, so with interrupts too it is
-  queued by a timed poll (`next_due()`), and a late one is counted in `missed_restarts()`.
+  queued by a timed poll (`next_due()`), and can be missed as above.
 
 ### SDHOST's registers
 From Linux (`drivers/mmc/host/bcm2835.c`, v6.12, and the Raspberry Pi kernel's

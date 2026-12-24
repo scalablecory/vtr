@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: on the BCM2835 to BCM2837 an IN could complete before its last bytes were in memory,
+  and bursts were of one word: GAHBCFG bits 4:1 were written as Synopsys defines them, and
+  that chip has its own (a wait for its writes, and an inverted burst length). `init` writes
+  that chip's now. Known hazard, new: "On another chip than the BCM2835 to BCM2837, give
+  `init` its burst bits"; a caller on one passes `bits::gahbcfg_hbstlen_incr4` to keep what
+  it had.
 - Fixed: over a domain that is not coherent, an IN into a buffer that shares a cache line
   with a neighbour could lose received bytes behind a success. It goes through the bounce
   buffer now. A bulk or interrupt IN whose buffer cannot be used directly asks for at most
