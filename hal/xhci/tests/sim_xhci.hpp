@@ -1190,9 +1190,10 @@ private:
     e.kicked = false;
     write_endpoint(id, d);
   }
-  bool reachable(unsigned id) {
+  function* reached(unsigned id) { // the device on the slot's path, if at the slot's address
     const slot_state& s = slots_[id - 1];
-    return s.f != nullptr && find(s.root_port, s.route) == s.f;
+    function* on = find(s.root_port, s.route);
+    return on && on->address == (s.state == slot_ctx::default_ ? 0u : id) ? on : nullptr;
   }
   bool& device_toggle(function* f, unsigned d) { return dev_toggle_[{f, d}]; }
 
@@ -1246,12 +1247,11 @@ private:
       violation("data stage TRBs do not add up to wLength");
     if (s.request_type == 0 && s.request == usb::request::set_address)
       violation("SET_ADDRESS sent through the transfer ring");
-    slot_state& sl = slots_[id - 1];
-    if (!reachable(id)) {
+    function* f = reached(id);
+    if (f == nullptr) {
       halt(id, 1, td.front().at, cc::transaction);
       return true;
     }
-    function* f = sl.f;
     bytes out, in;
     if (!s.in())
       for (const auto& x : data) {
@@ -1341,7 +1341,6 @@ private:
 
   // One packet of the bulk or interrupt TD at e.deq.
   bool run_packet(unsigned id, unsigned d, endpoint& e, const trb& t) {
-    slot_state& s = slots_[id - 1];
     const bool in = (d & 1) != 0;
     const unsigned epnum = d / 2;
     if (ctl::type_of(t.control) != trb_type::normal) {
@@ -1354,7 +1353,8 @@ private:
       return false;
     for (const auto& x : td)
       check_trb(x.t);
-    if (!reachable(id)) {
+    function* f = reached(id);
+    if (f == nullptr) {
       halt(id, d, e.deq, cc::transaction);
       return true;
     }
@@ -1368,7 +1368,6 @@ private:
     std::uint32_t left = (t.status & 0x1ffff) - e.off;
     for (std::size_t i = 1; i < td.size(); ++i)
       left += td[i].t.status & 0x1ffff;
-    function* f = s.f;
     bool& dev = device_toggle(f, d);
     if (in) {
       bytes pkt;

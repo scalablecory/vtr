@@ -2082,6 +2082,14 @@ Done:
     claimed by the Linux lead (`plan/claims.md`, 2026-12-24). They delete it at their end,
     not after a run that raises or is killed. The change is three lines, as in
     `examples/https/interop_test.py`.
+- [ ] **J63.** A runner for a closing list of checks: a line for each with its status, and an
+  exit status that is the worst of them. Workers write one each time, and two reported a
+  failed gate as "exit code 0", the status of an `echo`. (From the usage-cpus self-review,
+  2026-12-24.)
+- [ ] **J64.** The guides' demo images take one file for each guide, with one function, from
+  a list in CMake. `guides_demo.cpp` holds the code of six guides in one `app_main`, whose
+  order matters; one that hangs hides the others, and every batch conflicts there. (From
+  the usage-cpus self-review, 2026-12-24.)
 - [x] **J62.** `usage.py numbers [NAME...]` lists each number with a unit in a `USAGE.md`'s
   text that neither a tested example's output nor the component's README holds, and
   `usage.py check` says how many there are, which is no failure. Sceptical readers had
@@ -2112,6 +2120,9 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
+  than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
+  usage-cpus self-review, 2026-12-24.)
 - [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
   has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
   2026-12-24.)
