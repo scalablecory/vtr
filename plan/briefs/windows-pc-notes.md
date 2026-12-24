@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`mdns` sends a large set of services as several messages, never as IP fragments.**
+  `hello_web`'s `.text` is 6,272 bytes smaller on kvm-x86_64 and 6,144 on qemu-aarch64 (the
+  send coroutine is compiled once, not seven times), so the README's and the showcase's
+  numbers want `readme_image.py measure`. The TTL of 255 is set when `run` starts, and a
+  socket that refuses it ends `run` with an exception. For your hosts: `mdns::config::mtu` is
+  1500 unless a host sets it from its link; none does yet (12h).
+- **For `.claude/rules/drivers.md`:** each service of a host is tried twice in one boot, over
+  a new channel and over a new connection, before its model is called complete.
 - **`drivers-again`: a driver that is started a second time means the new device, or refuses.**
   The probes of `e1000` and `nvme`, `bcm2835`'s `dma_channel::init`, `rp2350`'s
   `spi_master::open` (now a bool) and `start` of every `designware` and `rp1` block are

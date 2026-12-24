@@ -3,8 +3,8 @@
 - Status: accepted (first cut; revisit in phase 7 with multishot and registered buffers)
 - Date: 2026-12-06
 - Phase: 1
-- Governs: `hal/arm/`, `libraries/io/async-io/`, `libraries/platform/adc/`,
-  `libraries/storage/block/`, `libraries/storage/partition/`
+- Governs: `hal/arm/`, `libraries/io/async-io/`, `libraries/platform/adc/`, `libraries/storage/block/`,
+  `libraries/storage/partition/`
 
 ## Context
 The I/O contracts must serve io_uring, VirtIO and a native TCP/IP stack without hiding what

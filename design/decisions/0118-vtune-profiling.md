@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented 2026-12-20, before the owner could accept it)
 - Date: 2026-12-20
 - Phase: ad-hoc vtune-profile
-- Governs: `.claude/skills/profile-vtune/`, `tools/`
+- Governs: `tools/`, `.claude/skills/profile-vtune/`
 
 ## Context
 

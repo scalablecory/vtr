@@ -4,10 +4,10 @@
 - Date: 2026-12-16
 - Phase: 12h (12g until 2026-12-17), item (j) ("One arena type"); replaces 0100 items 4,
   5, 8 and 9 and 0113 item 10 once built
-- Governs: `examples/`, `libraries/core/allocators/`, `libraries/core/arena/`,
-  `libraries/core/pools/`, `libraries/net/http/`, `libraries/net/http2/`,
-  `libraries/net/uri/`, `libraries/net/web-json/`, `libraries/net/web/`,
-  `platforms/web-host/`, `showcases/hello-web.md`
+- Governs: `libraries/core/arena/`, `libraries/core/allocators/`, `libraries/core/pools/`,
+  `libraries/net/http/`,
+  `libraries/net/http2/`, `libraries/net/uri/`, `libraries/net/web/`,
+  `libraries/net/web-json/`, `platforms/web-host/`, `examples/`, `showcases/hello-web.md`
 
 ## Context
 

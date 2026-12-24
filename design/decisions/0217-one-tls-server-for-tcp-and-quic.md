@@ -5,8 +5,8 @@
   tls_stream_bench on 2026-12-23)
 - Date: 2026-12-22
 - Phase: 11
-- Governs: `libraries/net/quic/`, `libraries/security/tls-stream/`,
-  `libraries/security/tls/`, `platforms/web-host/`
+- Governs: `libraries/net/quic/`, `libraries/security/tls/`, `libraries/security/tls-stream/`,
+  `platforms/web-host/`
 
 ## Context
 Decision 0075 made QUIC mode a compile-time mode of the TLS state machines

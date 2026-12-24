@@ -4,7 +4,15 @@
   recommendations of "Open questions")
 - Date: 2026-12-14
 - Phase: 12g
-- Governs: `cmake/`, `examples/`, `hal/`, `libraries/`, `platforms/`, `tests/`, `tools/`
+- Governs: `examples/hello-web/`, `tests/hello-minimal/`, `platforms/web-host/`, `libraries/net/web/`,
+  `libraries/formats/json/`, `libraries/net/web-json/`,
+  `libraries/net/ntp/`, `libraries/net/dns/`, `libraries/net/http/`, `libraries/net/http2/`,
+  `libraries/net/http3/`, `libraries/security/x509/`, `hal/uefi/`,
+  `cmake/vtr-app.cmake`, `libraries/media/text-grid/`, `tools/font/`,
+  `libraries/core/log/`, `hal/linux/log-linux/`, `hal/x86_64/`, `hal/aarch64/`,
+  `platforms/x86_64-uefi/`, `platforms/aarch64-uefi/`,
+  `platforms/uefi-common/src/display.cpp`, `platforms/uefi-common/demo/display_demo.cpp`,
+  `tools/test-runner/`
 
 ## Context
 The owner's priority (2026-12-14, `plan/rules.md` "Priority") is the hello-web showcase,

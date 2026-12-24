@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
-- Governs: `hal/dwc2/`, `hal/xhci/`, `libraries/platform/usb/`,
+- Governs: `libraries/platform/usb/`, `hal/dwc2/`, `hal/xhci/`,
   `platforms/aarch64-kernel/`, `tests/freestanding/driver_options.cpp`
 
 ## Context

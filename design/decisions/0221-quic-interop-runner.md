@@ -4,8 +4,8 @@
   suites; implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 11
-- Governs: `examples/hello-web/`, `libraries/net/quic/`, `tools/ci/run.py`,
-  `tools/gate.py`, `tools/interop/`, `tools/tests/test_ci_labels.py`
+- Governs: `examples/hello-web/`, `libraries/net/quic/`, `tools/interop/`,
+  `tools/ci/run.py`, `tools/gate.py`, `tools/tests/test_ci_labels.py`
 
 ## Context
 `plan/rules.md` "External test evidence" asks each protocol library for the known suites

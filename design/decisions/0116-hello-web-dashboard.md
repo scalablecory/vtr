@@ -5,8 +5,8 @@
   2026-12-18); amendments A3 to A6 proposed (2026-12-22)
 - Date: 2026-12-17
 - Phase: 12g
-- Governs: `examples/hello-web/`, `libraries/net/http3/`, `libraries/net/web/`,
-  `platforms/web-host/`, `showcases/hello-web.md`, `tests/hello-minimal/`
+- Governs: `examples/hello-web/`, `libraries/net/web/`, `platforms/web-host/`,
+  `libraries/net/http3/`, `showcases/hello-web.md`, `tests/hello-minimal/`
 
 ## Context
 

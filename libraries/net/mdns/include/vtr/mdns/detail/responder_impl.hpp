@@ -49,7 +49,7 @@ bool responder<Socket, Timers, Observer, Frames, MaxServices>::set_services(
     if (!build_instance(e))
       return false;
   }
-  if (message_size(list) > pool_->buffer_size()) // what does not fit is not sent at all
+  if (message_size(list) > message_room()) // its name could never be probed for
     return false;
   svc_.n = list.size();
   return true;
@@ -76,6 +76,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   const run_end at_end{this};
   if constexpr (with_services)
     svc_.running = true;
+  set_hops();
   // Nothing of an earlier run counts: the name may be another host's by now, so an address
   // that has not changed is probed for and announced as a new one is. (An answer planned in
   // it goes with the first address, and without one none is sent.)
@@ -380,25 +381,34 @@ std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::message_si
   requires(with_services)
 {
   const std::size_t host = name_.size + 8; // a rename adds "-N"
-  constexpr std::size_t enum_name = 30;    // _services._dns-sd._udp.local
-  std::size_t question = std::max(host, enum_name);
-  std::size_t need = 12 + (host + 14) +       // header, A
-                     (host + 10 + host + 10); // NSEC
-  if constexpr (dual_stack)
-    need += max_ipv6_addresses * (host + 26);
+  std::size_t need = host_probe_size(host, true, dual_stack ? max_ipv6_addresses : 0);
   for (const service& s : list) {
     const std::size_t type = s.type ? std::strlen(s.type) + 8 : 0; // with .local, as sent
     // The label at its longest: a rename appends " (N)" (rename_service, up to 63 bytes).
     const std::size_t label = s.instance ? std::strlen(s.instance) : 0;
     const std::size_t inst = 1 + std::min<std::size_t>(63, label + 13) + type;
-    question = std::max(question, inst);
-    need += (type + 10 + inst) +                                   // PTR
-            (inst + 16 + host) +                                   // SRV
-            (inst + 10 + std::max<std::size_t>(1, s.txt.size())) + // TXT
-            (enum_name + 10 + type) +                              // enumeration PTR
-            (inst + 10 + inst + 9);                                // NSEC
+    // No single record is larger with its question: not a PTR, nor an NSEC (its name twice).
+    need = std::max(need, service_probe_size(inst, host, std::max<std::size_t>(1, s.txt.size())));
   }
-  return need + question + 4; // an answer to another port repeats one question (6.7)
+  return header_size + need;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::probe_until(
+    std::size_t first) const noexcept
+  requires(with_services)
+{
+  const std::size_t room = message_room();
+  std::size_t size = header_size, until = first;
+  for (; until <= svc_.n; ++until) {
+    size += until == 0 ? host_probe_size(name_.size, !address_.v4.is_any(), count_v6(address_))
+                       : service_probe_size(svc_.s[until - 1].instance.size, name_.size,
+                                            txt_of(*svc_.s[until - 1].def).size());
+    if (size > room && until != first) // the first one fits: set_services() has seen to it
+      break;
+  }
+  return until;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -473,7 +483,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::act(time::instant now)
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::write_records(
-    dns::writer& w, const dns::name& n, const address_set& s, mask m, std::uint16_t cls,
+    message_writer& w, const dns::name& n, const address_set& s, mask m, std::uint16_t cls,
     std::uint32_t ttl) noexcept {
   if (m & a_bit) {
     std::byte b[4];
@@ -501,7 +511,7 @@ std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::srv_rdata(
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::write_services(
-    dns::writer& w, svc_mask m, bool flush, std::uint32_t ttl_cap, bool old) const noexcept {
+    message_writer& w, svc_mask m, bool flush, std::uint32_t ttl_cap, bool old) const noexcept {
   if constexpr (with_services) {
     const auto unique = static_cast<std::uint16_t>(dns::class_in | (flush ? cache_flush : 0));
     for (std::size_t s = 0; s < svc_.n; ++s) {
@@ -572,7 +582,7 @@ vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::goodby
   const address_set old = announced_set_;
   const dns::name old_name = announced_name_;
   const auto n = static_cast<std::uint16_t>(count(gone) + std::popcount(services));
-  auto fill = [&](dns::writer& w) {
+  auto fill = [&](message_writer& w) {
     w.write_header({0, dns::flag_qr | dns::flag_aa, 0, n, 0, 0});
     write_records(w, old_name, old, gone, dns::class_in, 0);
     write_services(w, services, false, 0, true);
@@ -589,33 +599,48 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
                                                                        step_frames&) {
   const mask all = records_of(address_);
   const svc_mask svcs = all_services();
-  const std::size_t nsvc = std::popcount(svcs & ~(svc_shared)) / 2; // services: SRV + TXT
   const unsigned fams = families_of(address_);
   if (pending_ == pending::probe) {
     if (step_ == 1)
       last_qu_ = timers_->now();
-    const auto qd = static_cast<std::uint16_t>(1 + nsvc);
-    const auto ns = static_cast<std::uint16_t>(count(all) + 2 * nsvc);
-    auto fill = [&](dns::writer& w) {
-      w.write_header({0, 0, qd, 0, ns, 0});
-      // QU on the first probe (RFC 6762 8.1); every record we propose in the authority
-      // section, for the tie-break (8.2): the host's, then each instance's SRV and TXT.
+    // The names that one message asks for: all without services. A name's question and all
+    // the records that we propose for it are in one message, for the tie-break (8.2).
+    std::size_t from = 0, until = 1;
+    auto fill = [&](message_writer& w) {
+      const bool host = from == 0;
+      const auto questions = static_cast<std::uint16_t>(until - from);
+      const auto proposed_records =
+          static_cast<std::uint16_t>((host ? count(all) : 0) + 2 * (questions - (host ? 1 : 0)));
+      w.write_header({0, 0, questions, 0, proposed_records, 0});
+      // QU on the first probe (RFC 6762 8.1).
       const auto qc =
           static_cast<std::uint16_t>(dns::class_in | (step_ == 1 ? unicast_response : 0));
-      w.write_question(name_, dns::type_any, qc);
+      if (host)
+        w.write_question(name_, dns::type_any, qc);
+      svc_mask its = 0;
       if constexpr (with_services)
-        for (std::size_t s = 0; s < svc_.n; ++s)
+        for (std::size_t s = host ? 0 : from - 1; s + 1 < until; ++s) {
           w.write_question(svc_.s[s].instance, dns::type_any, qc);
-      write_records(w, name_, address_, all, dns::class_in, cfg_.ttl);
-      write_services(w, svcs & ~svc_shared, false, ~std::uint32_t{0}, false);
+          its |= svc_bit(s, svc_srv) | svc_bit(s, svc_txt);
+        }
+      if (host)
+        write_records(w, name_, address_, all, dns::class_in, cfg_.ttl);
+      write_services(w, its, false, ~std::uint32_t{0}, false);
     };
-    if (co_await emit_groups(fams, fill))
+    bool sent = false;
+    do {
+      if constexpr (with_services)
+        until = probe_until(from);
+      sent = co_await emit_groups(fams, fill);
+      from = until;
+    } while (sent && from <= service_count());
+    if (sent)
       ++stats_.probes;
     else
       --step_;
   } else if (pending_ == pending::announce) {
     const auto an = static_cast<std::uint16_t>(count(all) + std::popcount(svcs));
-    auto fill = [&](dns::writer& w) {
+    auto fill = [&](message_writer& w) {
       w.write_header({0, dns::flag_qr | dns::flag_aa, 0, an, 0, 0});
       write_records(w, name_, address_, all, dns::class_in | cache_flush, cfg_.ttl);
       write_services(w, svcs, true, ~std::uint32_t{0}, false);
@@ -646,32 +671,43 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-template <class Fill>
 vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_to(endpoint to,
                                                                                   unsigned fams,
-                                                                                  Fill& fill) {
+                                                                                  filler fill) {
   bool ok = true;
   for (unsigned f = 0; f < (fams == 0 ? 1u : families); ++f) {
     if (fams != 0 && !(fams & (1u << f)))
       continue;
-    vtr::lease l = pool_->try_acquire();
-    if (l.empty()) {
-      ++stats_.send_failures;
-      ok = false;
-      continue;
-    }
-    dns::writer w(l.spare());
-    fill(w);
-    if (!w.ok()) {
-      ok = false;
-      continue;
-    }
-    l.commit(static_cast<std::uint32_t>(w.size()));
-    auto r = co_await sock_->send_to(std::move(l), fams == 0 ? to : group_of(f));
-    if (!r.status) {
-      ++stats_.send_failures;
-      ok = false;
-    }
+    [[maybe_unused]] unsigned first = 0; // the record that the next datagram begins with
+    do {
+      vtr::lease l = pool_->try_acquire();
+      if (l.empty()) {
+        ++stats_.send_failures;
+        ok = false;
+        break;
+      }
+      std::size_t size = 0; // 0: it does not fit
+      if constexpr (with_services) {
+        message_writer w(l.spare().first(std::min(l.spare().size(), message_room())), first);
+        fill.write(fill.context, w);
+        size = w.finish() ? w.size() : 0;
+        first = w.next();
+      } else {
+        message_writer w(l.spare());
+        fill.write(fill.context, w);
+        size = w.ok() ? w.size() : 0;
+      }
+      if (size == 0) {
+        ok = false;
+        break;
+      }
+      l.commit(static_cast<std::uint32_t>(size));
+      auto r = co_await sock_->send_to(std::move(l), fams == 0 ? to : group_of(f));
+      if (!r.status) {
+        ++stats_.send_failures;
+        ok = false;
+      }
+    } while (with_services && first != 0);
   }
   co_return ok;
 }

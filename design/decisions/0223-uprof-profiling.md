@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 12j
-- Governs: `.claude/skills/profile-uprof/`, `tools/perf/uprof.py`
+- Governs: `tools/perf/uprof.py`, `.claude/skills/profile-uprof/`
 
 ## Context
 The owner asked on 2026-12-23 that uProf support join the repository beside the VTune

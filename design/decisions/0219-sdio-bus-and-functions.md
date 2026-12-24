@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
-- Governs: `hal/sdhci/`, `libraries/storage/sd/`, `libraries/storage/sdio/`
+- Governs: `libraries/storage/sdio/`, `libraries/storage/sd/`, `hal/sdhci/`
 
 ## Context
 Phase 13f asks for the SDIO bus and function protocol. Its first user is the Wi-Fi chip of

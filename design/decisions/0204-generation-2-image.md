@@ -5,8 +5,8 @@
   could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `platforms/hyperv-x86_64/`, `platforms/x86_64-uefi/`, `tools/image-builder/`,
-  `tools/test-runner/`
+- Governs: `tools/image-builder/`, `tools/test-runner/`, `platforms/x86_64-uefi/`,
+  `platforms/hyperv-x86_64/`
 
 ## Context
 

@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
-- Governs: `hal/hyperv/`, `platforms/hyperv-x86_64/`, `platforms/web-host/`
+- Governs: `hal/hyperv/`, `platforms/web-host/`, `platforms/hyperv-x86_64/`
 
 ## Context
 

@@ -600,18 +600,21 @@ QEMU models the blocks of the first six items; the last has register models.
           root ports, `hub_device::enumerate_port` its hub's; the contract for both
           (`vtr/usb/testing/next_port.hpp`) runs over `xhci`, `dwc2` and `usb`'s model.
           The model only: no QEMU device fails its enumeration.
-      - [ ] Behind a hub a device can still be at address 0 while a root port, or
-            another hub's port, is enumerated: when a coroutine frame was refused, or the
-            hub did not disable its port (hazard in `usb`'s README). Only that hub's
-            object knows, and a root port's reset cannot wait for a request. Design: the
-            host has a record {the hub's `device`, port}, which `hub_device` sets before
-            its port reset and clears after SET_ADDRESS or the disable. `enumerate` first
-            sends the disable that is owed, and fails if the hub refuses it. The host
-            drops the record with the hub's address, and a host type without hubs has
-            neither record nor request.
-      - [ ] Mutations not proven again since the models of `xhci` and `usb` changed: 96
-            entries of `xhci`, 93 of `usb` and 28 of `dwc2`, 40 to 110 minutes. Run them
-            in parts of under 20 minutes, one component at a time.
+      - [x] Several hubs, and root ports beside them, on one controller: `usb::shared_bus`
+            (`vtr/usb/shared_bus.hpp`) lets one of them at a time have a device at address
+            0. It keeps the record {the hub's control pipe, port} across a refused
+            coroutine frame and a hub that did not disable its port; the next enumeration
+            first sends that disable, and fails if the hub refuses it. The record goes with
+            the hub's address. The next-port contract runs over `usb`'s model from hub to
+            hub and over `xhci`'s with two hubs and a root port; four images without it are
+            the same size. It gives the addresses too, each once.
+        - [ ] Only what goes through the `shared_bus` is covered. A program that has a hub
+              and a root port and no such bus still has the hazard (`usb`'s README), and
+              no image uses one yet: the models only, no QEMU run.
+      - [x] The mutations proven again after the models of `xhci` and `usb` changed: all of
+            `xhci`'s and `dwc2`'s, and `usb`'s but 33 (of #81 to #116), which no change
+            since touches. One survived: `xhci`'s test of a transfer that waits as the
+            controller halts polled once too often, and is stricter now.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

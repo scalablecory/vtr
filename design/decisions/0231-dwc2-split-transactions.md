@@ -3,8 +3,8 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 13f
-- Governs: `hal/dwc2/`, `libraries/platform/usb/`, `platforms/aarch64-kernel/`,
-  `platforms/rpi-3b/`
+- Governs: `hal/dwc2/`, `libraries/platform/usb/`, `platforms/rpi-3b/`,
+  `platforms/aarch64-kernel/`
 
 ## Context
 Every port of a Raspberry Pi 3B is behind the high-speed hub of its LAN9514. A full- or
