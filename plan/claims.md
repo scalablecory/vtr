@@ -63,4 +63,6 @@ Claude's reading, the protocol both leads follow:
   mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
+- **PC lead, 12l batch 13a** (2026-12-24): guides, examples and READMEs of `hal/linux`, but
+  for `uring`, while its datagram path is claimed above.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
