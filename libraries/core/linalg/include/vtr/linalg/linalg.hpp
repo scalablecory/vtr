@@ -135,41 +135,10 @@ template <std::size_t N>
 class ldlt {
 public:
   // False when a pivot is not positive (A not positive definite, to working precision).
-  constexpr bool factor(const matrix<N, N>& a) noexcept {
-    ok_ = false;
-    l_ = matrix<N, N>::identity();
-    for (std::size_t j = 0; j < N; ++j) {
-      double dj = a(j, j);
-      for (std::size_t k = 0; k < j; ++k)
-        dj -= l_(j, k) * l_(j, k) * d_[k];
-      if (!(dj > 0.0))
-        return false;
-      d_[j] = dj;
-      for (std::size_t i = j + 1; i < N; ++i) {
-        double v = a(i, j);
-        for (std::size_t k = 0; k < j; ++k)
-          v -= l_(i, k) * l_(j, k) * d_[k];
-        l_(i, j) = v / dj;
-      }
-    }
-    ok_ = true;
-    return true;
-  }
+  constexpr bool factor(const matrix<N, N>& a) noexcept;
   [[nodiscard]] constexpr bool ok() const noexcept { return ok_; }
   template <std::size_t K>
-  [[nodiscard]] constexpr matrix<N, K> solve(matrix<N, K> b) const noexcept {
-    for (std::size_t c = 0; c < K; ++c) {
-      for (std::size_t i = 0; i < N; ++i) // L y = b
-        for (std::size_t k = 0; k < i; ++k)
-          b(i, c) -= l_(i, k) * b(k, c);
-      for (std::size_t i = 0; i < N; ++i) // D z = y
-        b(i, c) /= d_[i];
-      for (std::size_t i = N; i-- > 0;) // L^T x = z
-        for (std::size_t k = i + 1; k < N; ++k)
-          b(i, c) -= l_(k, i) * b(k, c);
-    }
-    return b;
-  }
+  [[nodiscard]] constexpr matrix<N, K> solve(matrix<N, K> b) const noexcept;
   [[nodiscard]] constexpr const matrix<N, N>& l() const noexcept { return l_; }
   [[nodiscard]] constexpr const std::array<double, N>& d() const noexcept { return d_; }
   // log det A = sum log d_i.
@@ -190,27 +159,7 @@ private:
 template <std::size_t N>
 class cholesky {
 public:
-  constexpr bool factor(const matrix<N, N>& a) noexcept {
-    ok_ = false;
-    l_ = {};
-    for (std::size_t j = 0; j < N; ++j) {
-      double s = a(j, j);
-      for (std::size_t k = 0; k < j; ++k)
-        s -= l_(j, k) * l_(j, k);
-      if (!(s > 0.0))
-        return false;
-      const double ljj = fmath::sqrt(s);
-      l_(j, j) = ljj;
-      for (std::size_t i = j + 1; i < N; ++i) {
-        double v = a(i, j);
-        for (std::size_t k = 0; k < j; ++k)
-          v -= l_(i, k) * l_(j, k);
-        l_(i, j) = v / ljj;
-      }
-    }
-    ok_ = true;
-    return true;
-  }
+  constexpr bool factor(const matrix<N, N>& a) noexcept;
   [[nodiscard]] constexpr bool ok() const noexcept { return ok_; }
   // Solves L y = b (whitening).
   template <std::size_t K>
@@ -249,25 +198,7 @@ struct ud {
 
   // Factors a symmetric positive definite P (reads its upper triangle). False when P is
   // not positive definite.
-  constexpr bool factor(const matrix<N, N>& p) noexcept {
-    matrix<N, N> a = p;
-    u = matrix<N, N>::identity();
-    d = {};
-    for (std::size_t j = N; j-- > 0;) {
-      const double dj = a(j, j);
-      if (!(dj > 0.0))
-        return false;
-      d[j] = dj;
-      for (std::size_t i = 0; i < j; ++i)
-        u(i, j) = a(i, j) / dj;
-      for (std::size_t i = 0; i < j; ++i)
-        for (std::size_t k = 0; k <= i; ++k) {
-          a(k, i) -= u(k, j) * dj * u(i, j);
-          a(i, k) = a(k, i);
-        }
-    }
-    return true;
-  }
+  constexpr bool factor(const matrix<N, N>& p) noexcept;
   // U D U^T.
   [[nodiscard]] constexpr matrix<N, N> compose() const noexcept {
     matrix<N, N> p;
@@ -282,167 +213,63 @@ struct ud {
   }
 };
 
+namespace detail {
+template <std::size_t R, std::size_t C>
+constexpr bool all_finite(const matrix<R, C>& m) noexcept {
+  for (const double v : m.a)
+    if (!fmath::isfinite(v))
+      return false;
+  return true;
+}
+// Infinite, or a NaN, when a value is, and infinite when the sum of its squares is.
+template <std::size_t R, std::size_t C>
+constexpr std::array<double, C> column_norms(const matrix<R, C>& m) noexcept {
+  std::array<double, C> norms{};
+  for (std::size_t j = 0; j < C; ++j) {
+    double s = 0.0;
+    for (std::size_t i = 0; i < R; ++i)
+      s += m(i, j) * m(i, j);
+    norms[j] = fmath::sqrt(s);
+  }
+  return norms;
+}
+} // namespace detail
+
 // Least squares min |A x - b|, M >= N, by Householder QR.
 template <std::size_t M, std::size_t N>
 struct lstsq_result {
   vector<N> x;
   double residual_norm2 = 0.0; // |A x - b|^2
-  bool full_rank = false;
+  bool full_rank = false;      // x is the answer; when false, x is zero
+  // False when a value of A or b is a NaN or infinite, or the squares of the values are too
+  // large for a double (from about 1e150). full_rank is false then too, whatever the rank.
+  bool finite = true;
 };
 
-// rcond: a column whose remaining norm falls below rcond times the largest column norm
-// counts as dependent (the result then has full_rank false and x is not meaningful).
+// rcond: a column counts as dependent (the result then has full_rank false and x zero) when
+// the columns before it leave at most rcond of its own norm. So neither a column's unit nor
+// that of the others matters: ones beside seconds since 1970 are two columns, in either order.
 template <std::size_t M, std::size_t N>
-constexpr lstsq_result<M, N> lstsq(matrix<M, N> a, vector<M> b, double rcond = 1e-12) noexcept {
-  static_assert(M >= N, "linalg::lstsq: needs at least as many rows as unknowns");
-  lstsq_result<M, N> r;
-  double max_norm = 0.0;
-  for (std::size_t j = 0; j < N; ++j) {
-    double s = 0.0;
-    for (std::size_t i = 0; i < M; ++i)
-      s += a(i, j) * a(i, j);
-    max_norm = fmath::sqrt(s) > max_norm ? fmath::sqrt(s) : max_norm;
-  }
-  std::array<double, N> diag{};
-  for (std::size_t k = 0; k < N; ++k) {
-    // Householder vector for column k, rows k..M-1, scaled to avoid overflow.
-    double scale = 0.0;
-    for (std::size_t i = k; i < M; ++i)
-      scale = fmath::fabs(a(i, k)) > scale ? fmath::fabs(a(i, k)) : scale;
-    if (!(scale > rcond * max_norm) || max_norm == 0.0)
-      return r; // rank deficient
-    double s = 0.0;
-    for (std::size_t i = k; i < M; ++i) {
-      a(i, k) /= scale;
-      s += a(i, k) * a(i, k);
-    }
-    double alpha = fmath::sqrt(s);
-    if (a(k, k) > 0)
-      alpha = -alpha;
-    // v = x - alpha e1, stored in a(k.., k); H = I - 2 v v^T / (v^T v)
-    a(k, k) -= alpha;
-    const double vtv = s - 2.0 * alpha * (a(k, k) + alpha) + alpha * alpha;
-    diag[k] = alpha * scale;
-    if (fmath::fabs(diag[k]) <= rcond * max_norm)
-      return r;
-    for (std::size_t j = k + 1; j < N; ++j) {
-      double t = 0.0;
-      for (std::size_t i = k; i < M; ++i)
-        t += a(i, k) * a(i, j);
-      t = 2.0 * t / vtv;
-      for (std::size_t i = k; i < M; ++i)
-        a(i, j) -= t * a(i, k);
-    }
-    double t = 0.0;
-    for (std::size_t i = k; i < M; ++i)
-      t += a(i, k) * b[i];
-    t = 2.0 * t / vtv;
-    for (std::size_t i = k; i < M; ++i)
-      b[i] -= t * a(i, k);
-  }
-  // R x = (Q^T b)[0..N): R's diagonal is diag, above it a(i, j).
-  for (std::size_t i = N; i-- > 0;) {
-    double v = b[i];
-    for (std::size_t j = i + 1; j < N; ++j)
-      v -= a(i, j) * r.x[j];
-    r.x[i] = v / diag[i];
-  }
-  for (std::size_t i = N; i < M; ++i)
-    r.residual_norm2 += b[i] * b[i];
-  r.full_rank = true;
-  return r;
-}
+constexpr lstsq_result<M, N> lstsq(matrix<M, N> a, vector<M> b, double rcond = 1e-12) noexcept;
 
 // Non-negative least squares (Lawson and Hanson's active-set algorithm): min |A x - b|
-// subject to x >= 0. Converges in finitely many steps; bounded here by 3N outer and
-// 3N inner iterations. Columns entering the passive set are solved by lstsq.
+// subject to x >= 0. Converges in finitely many steps; bounded here by 3N + 1 outer and
+// N + 1 inner iterations. Columns entering the passive set are solved by lstsq.
 template <std::size_t M, std::size_t N>
 struct nnls_result {
-  vector<N> x;
-  double residual_norm2 = 0.0;
+  vector<N> x;                 // never negative; zero when `finite` is false
+  double residual_norm2 = 0.0; // |A x - b|^2
+  // x is the best answer, to rounding. False when the iterations ran out: x is then the
+  // best one so far. False too when `finite` is.
   bool converged = false;
+  bool finite = true; // as lstsq_result's
 };
 
+// The search ends when no column at zero has a gradient above the rounding error that the
+// gradient itself can have, so data that fit exactly end it too.
 template <std::size_t M, std::size_t N>
-constexpr nnls_result<M, N> nnls(const matrix<M, N>& a, const vector<M>& b) noexcept {
-  nnls_result<M, N> r;
-  std::array<bool, N> passive{};
-  vector<N> x;
-  auto subproblem = [&](vector<N>& z) -> bool {
-    // Least squares over the passive columns only (others fixed at zero): solve with
-    // the inactive columns zeroed and their unknowns pinned by identity rows.
-    matrix<M + N, N> ap;
-    vector<M + N> bp;
-    for (std::size_t i = 0; i < M; ++i) {
-      for (std::size_t j = 0; j < N; ++j)
-        ap(i, j) = passive[j] ? a(i, j) : 0.0;
-      bp[i] = b[i];
-    }
-    double scale = 0.0;
-    for (const double v : a.a)
-      scale = fmath::fabs(v) > scale ? fmath::fabs(v) : scale;
-    for (std::size_t j = 0; j < N; ++j)
-      ap(M + j, j) = passive[j] ? 0.0 : (scale > 0 ? scale : 1.0);
-    const auto s = lstsq(ap, bp);
-    z = s.x;
-    for (std::size_t j = 0; j < N; ++j)
-      if (!passive[j])
-        z[j] = 0.0;
-    return s.full_rank;
-  };
-  for (std::size_t outer_it = 0; outer_it < 3 * N + 1; ++outer_it) {
-    // Gradient w = A^T (b - A x).
-    vector<M> res = b - a * x;
-    vector<N> w = transpose(a) * res;
-    std::size_t best = N;
-    double wmax = 0.0;
-    double wscale = 0.0;
-    for (std::size_t j = 0; j < N; ++j)
-      wscale = fmath::fabs(w[j]) > wscale ? fmath::fabs(w[j]) : wscale;
-    for (std::size_t j = 0; j < N; ++j)
-      if (!passive[j] && w[j] > wmax && w[j] > 1e-14 * (wscale + 1e-300)) {
-        wmax = w[j];
-        best = j;
-      }
-    if (best == N) { // Kuhn-Tucker conditions hold
-      r.converged = true;
-      break;
-    }
-    passive[best] = true;
-    for (std::size_t inner = 0; inner < 3 * N + 1; ++inner) {
-      vector<N> z;
-      if (!subproblem(z)) {
-        passive[best] = false; // dependent column: leave it out
-        break;
-      }
-      bool feasible = true;
-      for (std::size_t j = 0; j < N; ++j)
-        if (passive[j] && z[j] <= 0.0)
-          feasible = false;
-      if (feasible) {
-        x = z;
-        break;
-      }
-      // Step from x toward z as far as feasibility allows; drop the columns that hit 0.
-      double alpha = 1.0;
-      for (std::size_t j = 0; j < N; ++j)
-        if (passive[j] && z[j] <= 0.0) {
-          const double t = x[j] / (x[j] - z[j]);
-          alpha = t < alpha ? t : alpha;
-        }
-      for (std::size_t j = 0; j < N; ++j) {
-        x[j] += alpha * (z[j] - x[j]);
-        if (passive[j] && x[j] <= 1e-300) {
-          passive[j] = false;
-          x[j] = 0.0;
-        }
-      }
-    }
-  }
-  r.x = x;
-  const vector<M> res = b - a * x;
-  r.residual_norm2 = dot(res, res);
-  return r;
-}
+constexpr nnls_result<M, N> nnls(const matrix<M, N>& a, const vector<M>& b) noexcept;
 
 } // namespace vtr::linalg
+
+#include <vtr/linalg/detail/linalg_impl.hpp> // IWYU pragma: export
