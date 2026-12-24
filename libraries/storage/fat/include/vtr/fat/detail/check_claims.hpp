@@ -8,8 +8,8 @@
 
 namespace vtr::fat {
 
-template <class V, bool Fix>
-task<result<std::uint32_t>> checker<V, Fix>::fat_next(std::uint32_t cluster) {
+template <class V, check_job Job>
+task<result<std::uint32_t>> checker<V, Job>::fat_next(std::uint32_t cluster) {
   std::uint32_t next = 0;
   std::uint64_t m = 0;
   while (!v.fat_peek(cluster, next, m))
@@ -20,8 +20,8 @@ task<result<std::uint32_t>> checker<V, Fix>::fat_next(std::uint32_t cluster) {
 
 // A chain of exactly the clusters the size needs; for a directory, whose entry has no size,
 // one that ends, from a cluster that begins with the directory's own "." and "..".
-template <class V, bool Fix>
-task<result<bool>> checker<V, Fix>::proves(const claim& what) {
+template <class V, check_job Job>
+task<result<bool>> checker<V, Job>::proves(const claim& what) {
   const layout& geo = v.l_;
   // A directory has at most 65536 entries.
   const std::uint64_t bytes = what.directory ? 65536u * 32 : what.size;
@@ -51,9 +51,18 @@ task<result<bool>> checker<V, Fix>::proves(const claim& what) {
   co_return proven;
 }
 
-template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::reserve(std::uint32_t first) {
+template <class V, check_job Job>
+task<result<void>> checker<V, Job>::reserve(std::uint32_t first, const found_file* gives_way) {
   for (std::uint32_t c = first; v.l_.valid_cluster(c);) {
+    if constexpr (settles) {
+      if (gives_way != nullptr && (reserved(c) || extra.yields(c))) {
+        if (extra.waiting_count < extra.waiting.size()) // else a later survey finds it again
+          extra.waiting[extra.waiting_count++] = *gives_way;
+        break;
+      }
+      if (reserved(c) && extra.yield(c))
+        break; // the next survey's files keep away from it
+    }
     if (reserved(c)) { // another entry's chain, joined past its first cluster
       ++fixed.undecided;
       break;
@@ -67,8 +76,8 @@ task<result<void>> checker<V, Fix>::reserve(std::uint32_t first) {
   co_return result<void>{};
 }
 
-template <class V, bool Fix>
-void checker<V, Fix>::second_name(const claim& what) noexcept {
+template <class V, check_job Job>
+void checker<V, Job>::second_name(const claim& what) noexcept {
   if (v.l_.type == fat_type::fat32 && what.first == v.l_.root_cluster)
     return; // the root keeps its chain against any entry
   for (std::size_t i = 0; i < shared_count_; ++i)
@@ -83,13 +92,9 @@ void checker<V, Fix>::second_name(const claim& what) noexcept {
     shared_[shared_count_++].first = what.first;
 }
 
-template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::survey_dir(const frame& in, pending& stack) {
-  file dir;
-  dir.root = in.root;
-  dir.first_cluster = in.first;
-  dir.attributes = attr::directory;
-  dir_cursor at = v.list(dir);
+template <class V, check_job Job>
+task<result<void>> checker<V, Job>::survey_dir(const frame& in, pending& stack) {
+  dir_cursor at = slots_of(in);
   for (;;) {
     slot_pos p;
     std::uint64_t m = 0;
@@ -110,20 +115,29 @@ task<result<void>> checker<V, Fix>::survey_dir(const frame& in, pending& stack) 
     if (entry[0] == std::byte{0xe5} || is_dot(entry) ||
         (std::to_integer<unsigned>(entry[11]) & attr::volume_id) != 0) // a long name's part too
       continue;
-    const claim what = claim_of(in, entry);
+    found_file self{.entry = p, .what = claim_of(in, entry)};
+    std::memcpy(self.name.data(), entry, self.name.size());
+    const claim& what = self.what;
     auto sound = co_await proves(what);
     if (!sound)
       co_return std::unexpected(sound.error());
     if (!*sound)
       continue;
-    if (reserved(what.first)) {
+    const found_file* gives_way = nullptr;
+    if constexpr (settles) {
+      if (!what.directory && extra.how.on_shared != shared_clusters::refuse)
+        gives_way = &self;
+      else if (what.directory && reserved(what.first) && extra.yield(what.first))
+        continue; // the next survey's files keep away from it
+    }
+    if (reserved(what.first) && gives_way == nullptr) {
       second_name(what);
       continue;
     }
     for (std::size_t i = 0; i < shared_count_; ++i)
       if (shared_[i].first == what.first)
         shared_[i] = what;
-    if (auto x = co_await reserve(what.first); !x)
+    if (auto x = co_await reserve(what.first, gives_way); !x)
       co_return x;
     if (what.directory &&
         !stack.push(
@@ -133,23 +147,30 @@ task<result<void>> checker<V, Fix>::survey_dir(const frame& in, pending& stack) 
   co_return result<void>{};
 }
 
-template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::survey() {
+template <class V, check_job Job>
+task<result<void>> checker<V, Job>::survey() {
   for (;;) {
     const std::size_t shared = shared_count_, words = check_bitmap_words(v.l_);
     fixed.undecided = 0;
+    if constexpr (settles) {
+      extra.yield_added = false;
+      extra.waiting_count = 0;
+    }
     std::fill_n(bits.begin() + static_cast<std::ptrdiff_t>(words), words, std::uint64_t{0});
     for (claim& start : shared_)
       start = {.first = start.first};
     frame root{.root = true, .sound = true};
     if (v.l_.type == fat_type::fat32) {
       root.first = v.l_.root_cluster;
-      if (auto x = co_await reserve(root.first); !x)
+      if (auto x = co_await reserve(root.first, nullptr); !x)
         co_return x;
       fixed.undecided = 0; // a root chain that loops is the repair's to end
     }
     if (auto x = co_await walk(root, true); !x)
       co_return x;
+    if constexpr (settles)
+      if (extra.yield_added)
+        continue;
     // Two entries at one cluster are compared once the first is known to be one of two.
     if (shared_count_ == shared)
       break;

@@ -158,7 +158,15 @@ struct fs {
   }
 };
 
+inline constexpr std::size_t fat12_blocks = 8192;  // 4 MiB
+inline constexpr std::size_t fat16_blocks = 40960; // 20 MiB
+inline constexpr std::size_t fat32_blocks = 81920; // 40 MiB, one sector a cluster
+
+// On fat16_blocks without a cluster size: one sector, not format's own choice, so that small
+// files have chains of several clusters.
 inline fat::result<fat::layout> format(disk& d, fat::format_options o = {}) {
+  if (o.sectors_per_cluster == 0 && d.media.size() == fat16_blocks * 512)
+    o.sectors_per_cluster = 1;
   std::vector<std::byte> scratch(64 * 512);
   return wait(d.dev, fat::format(d.dev, std::span(scratch), o));
 }
@@ -179,10 +187,6 @@ inline void expect_clean(const fat::check_report& r) {
 inline bool same(const fat::result<std::vector<std::byte>>& got, std::span<const std::byte> want) {
   return got && got->size() == want.size() && std::equal(want.begin(), want.end(), got->begin());
 }
-
-inline constexpr std::size_t fat12_blocks = 8192;  // 4 MiB
-inline constexpr std::size_t fat16_blocks = 40960; // 20 MiB
-inline constexpr std::size_t fat32_blocks = 81920; // 40 MiB, one sector a cluster
 
 inline fat::format_options fat32_options() {
   return {.type = fat::format_options::type_choice::fat32, .sectors_per_cluster = 1};

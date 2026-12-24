@@ -35,7 +35,7 @@
   "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
   "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
   "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp:on_client_hello": 171,
-  "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 198,
+  "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 174,
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp:describe": 160,
   "tools/audio-artifacts/export.cpp:run": 237
  }

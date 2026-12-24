@@ -32,6 +32,15 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`fat` after a power cut that tears a directory sector** (`fat-defects`, and its guide):
+  a new file in a deleted one's slot no longer claims the old cluster, a `format` cut short
+  no longer mounts, and `repair()` takes options for what it cannot decide: `copy` or `empty`
+  for files that share clusters, `keep_tails` for a lost size, and a note for each file.
+  - **Behaviour:** `format` without a cluster size takes the specification's, not the
+    smallest; code that relied on one-sector clusters must ask for them. A file marked
+    read-only refuses writes. `set_time()` holds over a mount.
+  - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
+    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the

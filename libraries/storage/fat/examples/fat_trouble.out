@@ -1,0 +1,15 @@
+a new card:                saved
+a note:                    saved
+a name with a ?:           a file cannot have that name
+in a missing directory:    there is no such file, or no such directory
+mounted to read:           the file or the card is marked read-only, or was opened so
+never formatted:           the card has no FAT file system, or a broken one
+a full card:               the card is full, or its first directory is
+after removing a file:     saved
+170 small files, then
+  one more:                the card is full, or its first directory is
+  in a directory:          saved
+pulled out:                the card does not answer: it is out, or worn out
+put in again:              the card was pulled out too early, and needs a repair
+bad sectors:               the card does not answer: it is out, or worn out
+a small file, elsewhere:   saved
