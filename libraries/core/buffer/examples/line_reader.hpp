@@ -10,10 +10,8 @@
 // guide: reader
 class line_reader {
 public:
-  // Takes the packet, or leaves it with the caller when eight wait already.
-  bool add(vtr::lease&& packet) {
-    return !packets_.full() && packets_.push_back(std::move(packet));
-  }
+  // Takes the packet out of your lease. When eight wait already, it leaves it with you.
+  bool add(vtr::lease& packet) { return !packets_.full() && packets_.push_back(std::move(packet)); }
   // The next whole line, once its end has arrived.
   std::optional<std::string> next() {
     const auto end = packets_.find(std::byte{'\n'});
