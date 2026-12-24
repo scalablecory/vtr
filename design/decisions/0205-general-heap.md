@@ -150,8 +150,10 @@ Three records written after or beside that research bind the design:
     where it was 1904 (glibc 720). Past the bound a page that empties sends back the free
     pages of one segment that has the average or more. Returning on to a margin below the
     bound, to be called less often, was tried and takes more calls, since the pages are
-    wanted again: 397 in the test's slow waves with half the bound as margin, 190 with a
-    quarter, 82 with none.
+    wanted again: in the test's 100 slow waves 397 with half the bound as margin, 190 with a
+    quarter and 82 with none, before the raise's halving was right; with it, 107 with none,
+    and the margins were not counted again. The average matters where segments are unevenly
+    empty; with blocks freed at random, returning any segment's takes up to 7% more calls.
   - A page returned and wanted again within the delay raises the bound by one, and each
     delay that has passed halves the raise, whatever happened meanwhile; `give_back()` ends
     it. So a program that swings pays at first and then keeps its peak, never more than the

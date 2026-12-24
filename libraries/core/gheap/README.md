@@ -189,7 +189,7 @@ What each covers is in `tests/README.md`.
 
 - `gheap_page_test` (7 cases), `gheap_heap_test` (10), `gheap_store_test` (16): blocks
   whole and apart under churn, refusals at every provider call, the cache and its delay.
-- `gheap_retention_test` (17): the bound on free pages after bursts, swings and idle time,
+- `gheap_retention_test` (18): the bound on free pages after bursts, swings and idle time,
   whichever heap frees, and the provider's calls counted.
 - `gheap_hardening_test` (19): a panic for each check.
 - `gheap_remote_test` (5), `gheap_system_test` (17), `gheap_reentry_test` (1): threads

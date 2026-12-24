@@ -9,8 +9,8 @@ compilers, and what threads share under linux-tsan.
 - `gheap_retention_test`: the bound on free pages in segments in use, with a clock the test
   drives. It holds after a burst, for each of eight heaps, after an idle hour, while pages go
   back steadily, for a loop that heeds `collect()`'s answer, and for what other heaps freed
-  once the owner collects. The provider's calls are counted: at the bound, in slow waves, in a
-  fast swing, in freeing everything, and none below the floor or between full and half. A
+  once the owner collects. The provider's calls are counted: at the bound, in slow waves, over
+  segments unevenly empty, in a fast swing, in freeing everything, and none below the floor or between full and half. A
   provider that refuses is asked once, and over one that never takes pages the heap and the
   store are smaller. On linux-asan and linux-tsan too.
 - `gheap_hardening_test`: a panic for each check, by name, from every way to give up a

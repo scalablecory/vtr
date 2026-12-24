@@ -114,6 +114,28 @@ TEST_CASE("gheap retention: slow waves about the bound take a call or so each") 
   CHECK(one.provider.offers - offers <= 110);
 }
 
+TEST_CASE("gheap retention: segments with a few scattered free pages wait for emptier ones") {
+  program one;
+  one.grow(full);
+  std::vector<std::vector<void*>> of(full / 31); // each segment's blocks, by address
+  std::sort(one.blocks.begin(), one.blocks.end());
+  for (std::size_t i = 0; i < full; ++i)
+    of[i / 31].push_back(one.blocks[i]);
+  one.blocks.clear();
+  for (std::size_t i = 0; i < of.size(); ++i)
+    for (std::size_t at = 0; at < 31; ++at) {
+      const bool goes = i % 5 < 2 ? at % 10 == 5 : at >= 2; // 3 apart, or 29 in a row
+      if (goes)
+        one.heap.deallocate(of[i][at]);
+      else
+        one.blocks.push_back(of[i][at]);
+    }
+  CHECK(one.bounded());
+  const std::size_t returned = one.store.stats().returned / page;
+  CHECK(returned > 300);
+  CHECK(one.provider.offers <= returned / 20);
+}
+
 TEST_CASE("gheap retention: freeing everything takes few calls for the pages freed") {
   program one({.cache_bytes = 0, .heap_free_bytes = floor_bytes}); // segments go at once
   one.grow(full);

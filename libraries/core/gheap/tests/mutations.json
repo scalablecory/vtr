@@ -234,7 +234,7 @@
   "test": "gheap_retention_test", "filter": "waves about the bound"},
  {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a segment with few free pages costs a call too",
   "from": "    if (pages * segments_ >= kept) {", "to": "    if (pages != 0) {",
-  "test": "gheap_retention_test", "filter": "waves about the bound"},
+  "test": "gheap_retention_test", "filter": "scattered free pages"},
  {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a heap whose provider keeps its pages looks for some at each free: the store does not ask the provider again, so only the work shows it",
   "from": "  if (kept <= plain || bound_.refused) [[likely]]", "to": "  if (kept <= plain) [[likely]]", "expect": "survives",
   "test": "gheap_retention_test", "filter": "asked once"},
