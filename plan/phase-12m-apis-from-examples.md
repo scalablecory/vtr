@@ -693,10 +693,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
         breaks 1: wanted `json::fields<settings>()`.
       - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
-      - `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5`
-        breaks 5: wanted a reader that hands a number out only when what ends it is there.
-        One line in `read_number`, with `unexpected_end` when the text ends inside a list or
-        an object; a reader of the guide found it.
+      - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
+        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`). A reader
+        of the guide found it.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
         `in.find("now")`.
       - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
