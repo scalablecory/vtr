@@ -361,6 +361,12 @@ parts of the same area, each closed as a batch.
         text is a project that a test builds (`tests/consumer/`). `throw-trace`'s fresh
         reader had to guess all of that. Behind it, no program outside the tree that takes
         memory linked, and two `add_subdirectory` calls failed: both work now.
+    - [ ] A project that requires a library with a fuzz target (`async-io`, `time`) builds
+          that target and the test harness with its own: `vtr_fuzz` in `cmake/vtr.cmake`
+          does not ask for `VTR_BUILD_TESTS`, as `vtr_test` does. `tests/consumer/`
+          requires only `coro` and `pools`, which have none. Seen with `iocp`'s first
+          program as a project of its own, on Windows, where it builds and runs
+          (RelWithDebInfo and Debug, by hand: no test does it).
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

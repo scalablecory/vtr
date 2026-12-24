@@ -3,9 +3,11 @@
 // runs alone.
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -44,6 +46,8 @@ struct desk {
   iocp::tcp_listener door;
   vtr::paged_buffer_pool<> buffers{2048};
   int orders = 0;
+  io::accept_gate gate{}; // the accept loop's
+  std::uint64_t accept_errors = 0;
 
   vtr::task<void> serve(iocp::tcp_stream till) {
     try {
@@ -55,23 +59,28 @@ struct desk {
       const int length = std::snprintf(receipt, sizeof receipt, "number %d, %u letters", ++orders,
                                        static_cast<unsigned>(order.size()));
       co_await say(till, std::move(order), {receipt, static_cast<std::size_t>(length)});
-    } catch (const vtr::failure& e) { // this till is gone, and the others stay
+    } catch (const std::exception& e) { // this till is gone, and the others stay
       std::printf("a till: %s\n", e.what());
     }
   }
+};
 
-  // Until the door is closed.
-  vtr::task<void> open() {
-    for (;;) {
-      auto till = co_await door.accept();
-      if (till)
-        loop.spawn(serve(std::move(*till)));
-      else if (till.error() == io::error::closed)
-        co_return;
-      else // Windows has no socket for it now: do not ask again at once
-        (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
+// What io::accept_loop asks the desk.
+struct doorman {
+  desk& at;
+  // Takes the till in, or says no, and then the loop closes its connection.
+  bool admit(iocp::tcp_stream& till, io::cancel_token) noexcept {
+    try {
+      return at.loop.spawn(at.serve(std::move(till)));
+    } catch (const vtr::out_of_space&) { // no memory for serve's coroutine
+      return false;
     }
   }
+  // For the times when Windows has no socket for the next till: how long to wait.
+  vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
+  std::uint64_t active() const noexcept { return 0; } // 0: we do not count, so always wait
+  std::uint64_t& accept_errors() noexcept { return at.accept_errors; }
+  io::accept_gate& gate() noexcept { return at.gate; }
 };
 
 vtr::task<void> order(iocp::port& port, io::ipv4_endpoint at, vtr::buffer_pool& buffers,
@@ -93,7 +102,7 @@ int main() {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
 
   desk d{loop, iocp::tcp_listener::listen(port, {this_machine, 0})}; // 0: any free port
-  loop.spawn(d.open());
+  loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));         // until the door is closed
   vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "soup"), port);
   vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "dumplings"), port);
 

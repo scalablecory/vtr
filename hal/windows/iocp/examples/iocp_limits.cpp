@@ -4,9 +4,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -69,28 +71,30 @@ struct desk {
     const char* how = nullptr;
     try {
       how = co_await talk(till);
-    } catch (const vtr::failure&) { // a reset, or a write after one
+    } catch (const vtr::connection_failure&) { // a reset, or a write after one
       how = "it broke off";
+    } catch (const std::exception&) {
+      how = "something went wrong here";
     }
     std::printf("%s\n", how);
     --tills;
     ++ended;
   }
 
-  vtr::task<void> open() {
-    for (;;) {
-      auto till = co_await door.accept();
-      if (till && tills == most_tills)
-        std::puts("one too many"); // and the end of this pass closes its connection
-      else if (till) {
-        ++tills;
-        if (!loop.spawn(serve(std::move(*till))))
-          --tills; // out of memory: the connection is closed
-      } else if (till.error() == io::error::closed)
-        co_return;
-      else
-        (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
+  // The doorman's admit.
+  bool let_in(iocp::tcp_stream& till) noexcept {
+    if (tills == most_tills) {
+      std::puts("one too many");
+      return false;
     }
+    ++tills;
+    try {
+      if (loop.spawn(serve(std::move(till))))
+        return true;
+    } catch (const vtr::out_of_space&) { // no memory for serve's coroutine
+    }
+    --tills;
+    return false;
   }
 
   // Lets nobody in any more, and sends home who is there.
@@ -99,6 +103,19 @@ struct desk {
     closing.request_cancel();
   }
   // guide: end
+
+  io::accept_gate gate{}; // the accept loop's
+  std::uint64_t accept_errors = 0;
+};
+
+// What io::accept_loop asks the desk.
+struct doorman {
+  desk& at;
+  bool admit(iocp::tcp_stream& till, io::cancel_token) noexcept { return at.let_in(till); }
+  vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
+  std::uint64_t active() const noexcept { return at.tills; }
+  std::uint64_t& accept_errors() noexcept { return at.accept_errors; }
+  io::accept_gate& gate() noexcept { return at.gate; }
 };
 
 struct visits {
@@ -167,7 +184,7 @@ int main() {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   desk d{loop, iocp::tcp_listener::listen(port, {this_machine, 0})};
   visits v{port, d};
-  loop.spawn(d.open());
+  loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));
   vtr::exec::run(loop, v.all(), port);
   vtr::exec::drain(loop, port);
 }

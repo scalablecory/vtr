@@ -1312,8 +1312,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `co_await to.write("coming", stop);`.
       - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `iocp::loop loop;`.
-      - `else if (till.error() == io::error::closed)` breaks 1: wanted
-        `co_await io::accept_each(door, loop, serve);`.
+      - `loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));` breaks 1: the policy
+        is a class with five functions, two members beside it, and a `try` around
+        `spawn`. Wanted `loop.spawn(io::accept_each(door, loop, serve));`.
       - `io::linked_cancel_source stop(closing.token()); // when the desk closes, or`
         breaks 1: wanted
         `io::time_limit stop(loop, vtr::time::milliseconds(200), closing.token());`.
@@ -1322,6 +1323,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::signal(SIGINT, &on_signal);` breaks 4: wanted `co_await iocp::ctrl_c(port);`.
       - "It does no name resolution" breaks 4: wanted
         `co_await iocp::connect(port, "example.com", 443);`.
+      - "A link-local IPv6 address (`fe80::`) is out of reach" breaks 4:
+        `io::ipv6_endpoint` has no scope number, and both `iocp` (`src/port.cpp`) and
+        `uring` (`src/net.cpp`) give the system 0. From reading, not run. Right for the
+        native stack, which has one interface; a PC has several.
       - "A port belongs to one thread" breaks 3: wanted a listener that shares its
         connections out among the ports of several threads.
       - Holds 2: a failure throws a kind that says what happened, and a cancel is a value.

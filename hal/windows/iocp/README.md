@@ -134,6 +134,8 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   data goes through rio.
 - Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
+- A link-local IPv6 address (`fe80::`) is out of reach on a machine with several network
+  cards: `io::ipv6_endpoint` has no scope number, and Windows is told 0.
 - Keeping a multicast send from this machine's own receivers: Windows gives
   `multicast_loop` to the socket that receives, where Linux gives it to the one that sends.
 

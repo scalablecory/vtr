@@ -1,30 +1,35 @@
 # iocp: serve many connections from one Windows thread
 
 A server on Windows that waits for a hundred clients has a hundred conversations half
-done. With a blocking socket and a thread for each, the code is easy to read, and closing
-it down is not: a thread that sits in `recv` hears nobody but its client. With an I/O
+done. With a blocking socket and a thread for each, the code is easy to read, but there are
+a hundred threads, and each lock between them is yours to get right. With an I/O
 completion port, one thread serves them all, and each conversation becomes a set of
 `OVERLAPPED` structures and a `switch` over what has just completed. With this library, a
 conversation is a function again. It says `co_await` where it waits, and any wait can have
 a time limit.
 
-**Look at the others first.**
+What speaks for it: a port has one thread, so what your connections share needs no lock.
+That is enough while your program mostly waits, and too little when it computes. You see
+what a connection takes from memory, and a client that finds none left is turned away
+while the others go on. And [vtr's HTTP server](../../../libraries/net/http/README.md),
+its TLS and its DNS resolver run over these sockets.
 
-- **For a few connections, take blocking sockets.** They need no library, and they are as
-  quick: on a Ryzen 9 5950X, sending and receiving a small UDP packet took 5.4 µs with
-  them and 5.5 µs here, both ends in one program.
+**You need Clang 20 on Linux.** Your program is built there, in WSL for example, against
+Microsoft's C++ library and the Windows SDK, and runs on Windows. Nobody has built it with
+Visual Studio's compiler or on Windows itself.
+
+**The others may suit you better.**
+
+- **For a few connections, take blocking sockets,** with a thread for each. They need no
+  library. A thread is stuck in `recv` until something comes, but a receive timeout ends
+  that, and so does closing the socket from another thread.
 - **[Asio](https://think-async.com/Asio/)** uses a completion port on Windows too, has
-  coroutines, and has been in use for many years. It looks up host names, talks to pipes,
-  handles Ctrl+C, and lets several threads run one loop. This library does none of that.
-  If you need several threads for one loop, take Asio.
+  coroutines, and has been in use for many years, with Visual Studio as well. It looks up
+  host names, reads files, talks to pipes, handles Ctrl+C, and lets several threads run
+  one loop. This library does none of that, but for files: [`ioring`](../ioring/README.md)
+  reads and writes them on the same port. We have not measured one against the other.
 - **The completion port itself** also lets several threads serve it, and gives you all of
   Winsock, `TransmitFile` for one.
-
-What speaks for this one: a port has one thread, so what your connections share needs no
-lock. That is enough while your program mostly waits, and too little when it computes. A
-read or a write makes no coroutine frame. And [vtr's HTTP
-server](../../../libraries/net/http/README.md), its TLS and its DNS resolver run over
-these sockets. We have not measured it against Asio.
 
 ## A first program
 
@@ -37,9 +42,11 @@ A restaurant's order desk. Tills connect, send an order and get a receipt.
 // runs alone.
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/io/accept_loop.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 
@@ -78,6 +85,8 @@ struct desk {
   iocp::tcp_listener door;
   vtr::paged_buffer_pool<> buffers{2048};
   int orders = 0;
+  io::accept_gate gate{}; // the accept loop's
+  std::uint64_t accept_errors = 0;
 
   vtr::task<void> serve(iocp::tcp_stream till) {
     try {
@@ -89,23 +98,28 @@ struct desk {
       const int length = std::snprintf(receipt, sizeof receipt, "number %d, %u letters", ++orders,
                                        static_cast<unsigned>(order.size()));
       co_await say(till, std::move(order), {receipt, static_cast<std::size_t>(length)});
-    } catch (const vtr::failure& e) { // this till is gone, and the others stay
+    } catch (const std::exception& e) { // this till is gone, and the others stay
       std::printf("a till: %s\n", e.what());
     }
   }
+};
 
-  // Until the door is closed.
-  vtr::task<void> open() {
-    for (;;) {
-      auto till = co_await door.accept();
-      if (till)
-        loop.spawn(serve(std::move(*till)));
-      else if (till.error() == io::error::closed)
-        co_return;
-      else // Windows has no socket for it now: do not ask again at once
-        (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
+// What io::accept_loop asks the desk.
+struct doorman {
+  desk& at;
+  // Takes the till in, or says no, and then the loop closes its connection.
+  bool admit(iocp::tcp_stream& till, io::cancel_token) noexcept {
+    try {
+      return at.loop.spawn(at.serve(std::move(till)));
+    } catch (const vtr::out_of_space&) { // no memory for serve's coroutine
+      return false;
     }
   }
+  // For the times when Windows has no socket for the next till: how long to wait.
+  vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
+  std::uint64_t active() const noexcept { return 0; } // 0: we do not count, so always wait
+  std::uint64_t& accept_errors() noexcept { return at.accept_errors; }
+  io::accept_gate& gate() noexcept { return at.gate; }
 };
 
 vtr::task<void> order(iocp::port& port, io::ipv4_endpoint at, vtr::buffer_pool& buffers,
@@ -127,7 +141,7 @@ int main() {
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
 
   desk d{loop, iocp::tcp_listener::listen(port, {this_machine, 0})}; // 0: any free port
-  loop.spawn(d.open());
+  loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));         // until the door is closed
   vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "soup"), port);
   vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "dumplings"), port);
 
@@ -148,33 +162,47 @@ orders: 2
   turns the loop until its coroutine has ended, and `drain` until every spawned one has.
   Whatever was spawned moves only while one of the two runs. There is one thread, and it
   sleeps while nobody has anything to say.
-- **`loop.spawn(serve(...))` starts a conversation** and does not wait for it, so the desk
-  is back at its door at once.
+- **`io::accept_loop` stands at the door,** and asks the `doorman` about each till that
+  comes. A till that left before its turn costs nobody any time. When Windows has no
+  socket for the next one, the loop waits for `backoff()` and tries again.
+- **`loop.spawn(serve(...))` starts a conversation** and does not wait for it, so the loop
+  is back at the door at once. The call can throw: `serve`'s own memory is taken before
+  its `try` begins, which is why `admit` has one too.
 - **A read lends its buffer to Windows** and gives it back in `got.buffer`, with what came
   behind what was there already. TCP may cut a text anywhere, so `hear` reads until the
   other end has said all, which is a read of 0 bytes. A read keeps the bytes behind the
   end of a line, too: they are the start of the next one.
 - **A write sends the whole buffer** or fails, so nothing loops around it.
 - **A connection that breaks throws** a `vtr::connection_failure`, and a stream that was
-  closed or shut down a `vtr::state_conflict`. Both are a `vtr::failure`, whose `catch` in
-  `serve` keeps it to that one till. Without it the program ends. What a program expects
-  comes as a value: `got.status` holds none when the read was canceled or no memory was
-  left, and `got.status.error()` says which.
+  closed or shut down a `vtr::state_conflict`. Both are a `vtr::failure`, and that is a
+  `std::exception`. The `catch` in `serve` keeps it to that one till. Without it, the
+  first client that breaks off ends the program. What a program expects comes as a value:
+  `got.status` holds none when the read was canceled or no memory was left, and
+  `got.status.error()` says which.
 - **`drain` before the end.** The spawned functions hold sockets of this port, and must
   be gone before it is.
 
-Link `vtr::iocp`, `vtr::executor` and `vtr::pools`. The memory for coroutines and buffers
-needs one more, which [`coro`'s guide](../../../libraries/core/coro/USAGE.md) names. For
-IPv6, take `tcp6_listener` and `tcp6_stream`: they serve IPv4 tills as well.
+Link `vtr::iocp`, `vtr::executor` and `vtr::pools`.
 
 To listen for other machines, write `io::ipv4_address{}`, which is any address of this
 machine, instead of `this_machine`. Windows' firewall may then ask the person at the
-screen.
+screen. With `tcp6_listener` and `tcp6_stream`, the any address `io::ipv6_address{}` is
+open to IPv6 and to IPv4 tills, and a single IPv6 address to IPv6 only. On a machine with
+several network cards, an address that starts with `fe80::` cannot be reached: it needs
+the number of the card, which an endpoint has no place for.
+
+One coroutine may read a stream while another writes to it. More than one of each at a
+time is not for a stream of bytes: nothing says whose come first. When the stream is
+destroyed, the operations on it end, and no coroutine may touch it after that, so let the
+one that owns it be the last.
 
 Windows may hold a small write back until the one before has arrived. For short questions
 and answers on a connection that stays open, turn that off with
 `listen(port, at, 128, {.nodelay = true})`, and `connect(port, at, {}, {.nodelay = true})`
 at the other end.
+
+[In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
+this library.
 
 ## Send home who does not talk
 
@@ -215,28 +243,30 @@ vtr::task<void> serve(iocp::tcp_stream till) {
   const char* how = nullptr;
   try {
     how = co_await talk(till);
-  } catch (const vtr::failure&) { // a reset, or a write after one
+  } catch (const vtr::connection_failure&) { // a reset, or a write after one
     how = "it broke off";
+  } catch (const std::exception&) {
+    how = "something went wrong here";
   }
   std::printf("%s\n", how);
   --tills;
   ++ended;
 }
 
-vtr::task<void> open() {
-  for (;;) {
-    auto till = co_await door.accept();
-    if (till && tills == most_tills)
-      std::puts("one too many"); // and the end of this pass closes its connection
-    else if (till) {
-      ++tills;
-      if (!loop.spawn(serve(std::move(*till))))
-        --tills; // out of memory: the connection is closed
-    } else if (till.error() == io::error::closed)
-      co_return;
-    else
-      (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
+// The doorman's admit.
+bool let_in(iocp::tcp_stream& till) noexcept {
+  if (tills == most_tills) {
+    std::puts("one too many");
+    return false;
   }
+  ++tills;
+  try {
+    if (loop.spawn(serve(std::move(till))))
+      return true;
+  } catch (const vtr::out_of_space&) { // no memory for serve's coroutine
+  }
+  --tills;
+  return false;
 }
 
 // Lets nobody in any more, and sends home who is there.
@@ -245,6 +275,10 @@ void close() {
   closing.request_cancel();
 }
 ```
+
+The `doorman` is the one of the first program, but `admit` returns `at.let_in(till)`, and
+`active()` returns `at.tills`. When Windows is out of sockets, the loop now waits for one
+that this desk closes, and not for a time.
 
 A friendly till comes first. Then one that is silent, one that hangs up, one that breaks
 the connection, one that talks without end, and three at a time where two may be in. At
@@ -269,10 +303,11 @@ sent home, the desk closes
 - **A canceled read is no exception.** `patience.expired()` tells whether the time was up.
 - **A stream closes when it goes**, and what was written still goes out, unless there are
   bytes that you have not read ("When it goes wrong" has that). For the till that is one
-  too many, that is all it takes: `till` goes at the end of the pass.
+  too many, the accept loop does it, when `admit` says no.
 - **To stop the server**, close the door and cancel `closing`, from any coroutine of this
   loop. Each conversation ends at the read or write where it waits, for both were given
-  the token. `drain` in `main` waits for them.
+  the token. One that waits for something else goes on until that is done. `drain` in
+  `main` waits for them all.
 
 `say` here is the one of the first program, with a token, and tells whether all was sent.
 `closing` is an `io::cancel_source`, a member of the desk like `most_tills` and `tills`.
@@ -307,11 +342,14 @@ vtr::task<void> elsewhere(iocp::port& port, Work work) {
 
 `co_await elsewhere(port, cook)` then waits like any other wait. The `doorbell` is the one
 thing here that other threads may touch. `ring()` can be called from any of them, at any
-time, and it cannot fail. An exception in the work comes out of the `co_await`.
+time, and it cannot fail. An exception in the work comes out of the `co_await`, whatever
+its type, and that is why `serve` catches `std::exception`.
 
-A thread for each call is fine for a few calls in a second. For many, keep the threads,
-and give each result back through a queue with one doorbell; `<vtr/iocp/doorbell.hpp>`
-says how to ring it only when somebody sleeps.
+`elsewhere` takes no token, for a function that computes cannot be called back: when the
+desk closes, it waits until the work is done. Each call makes a thread and a doorbell,
+with the objects that Windows keeps for both. That is fine for a few calls in a second.
+For many, keep the threads, and give each result back through a queue with one doorbell;
+`<vtr/iocp/doorbell.hpp>` says how to ring it only when somebody sleeps.
 
 Ctrl+C is another thread too: Windows makes one for it.
 
@@ -349,8 +387,10 @@ private:
 
 A coroutine that says `co_await keys.pressed()` goes on when somebody pressed it, and can
 then close the desk as above. A second Ctrl+C ends the program at once, because `signal`
-on Windows forgets the handler after the first. In the example a soup cooks elsewhere, a
-second one burns, and then somebody presses the keys:
+on Windows forgets the handler after the first. Ctrl+Break is not handled here and ends
+the program at once, and so do closing the window, logging off and shutting Windows down,
+as Microsoft describes them; Windows' `SetConsoleCtrlHandler` hears of those. In the
+example a soup cooks elsewhere, a second one burns, and then somebody presses the keys:
 
 <!-- output: examples/iocp_threads.out -->
 ```text
@@ -368,26 +408,29 @@ A connection that sends back what it gets, for a thousand rounds:
 // Sends back what it gets. Both waits are the port's, so this one frame is all it takes.
 vtr::task<void> echo(std::allocator_arg_t, frames&, iocp::tcp_stream stream,
                      vtr::buffer_pool& buffers) {
-  for (;;) {
-    vtr::lease buffer = buffers.try_acquire();
-    if (!buffer)
-      co_return; // out of memory
-    auto got = co_await stream.read(std::move(buffer));
-    if (!got.status || *got.status == 0)
-      co_return;
-    auto sent = co_await stream.write(std::move(got.buffer));
-    if (!sent.status)
-      co_return;
+  try {
+    for (;;) {
+      vtr::lease buffer = buffers.try_acquire();
+      if (!buffer)
+        co_return; // out of memory
+      auto got = co_await stream.read(std::move(buffer));
+      if (!got.status || *got.status == 0)
+        co_return;
+      auto sent = co_await stream.write(std::move(got.buffer));
+      if (!sent.status)
+        co_return;
+    }
+  } catch (const vtr::failure&) { // the other end broke off
   }
 }
 ```
 
 <!-- output: examples/iocp_cost.out -->
 ```text
-a stream:                 32 bytes
-the echo's frame:        368 bytes
-frames for 1000 rounds:    1
-an operation under way:  408 bytes
+a stream:                  32 bytes
+an operation under way:   408 bytes
+the echo, 1000 rounds:   1 frame(s), the largest 368 bytes
+the same in two parts:   1 frame(s), the largest 472 bytes
 ```
 
 `frames` counts the coroutine's memory. Without the first two parameters, the memory comes
@@ -396,10 +439,16 @@ from vtr's own pool and nobody counts.
 - **Where does it allocate?** One frame for the coroutine when the connection starts. The
   thousand reads and writes made no more: they live in that frame while they wait. What
   Windows works with is a record of 408 bytes that belongs to the port. The port takes
-  them 16 KiB at a time, when more operations are under way than ever before.
-- **How large is the coroutine?** 368 bytes here, with Clang 20 and optimization. What you
-  declare in it comes on top, such as a `char line[4096]`. `spawn` adds a small frame of
-  its own.
+  them 16 KiB at a time, when more operations are under way than ever before. `connect`
+  is a coroutine, and takes a frame.
+- **How large is the coroutine?** 368 bytes here. What you declare in it comes on top, such
+  as a `char line[4096]`. `spawn` adds a small frame of its own.
+- **And one that calls others?** In the last line, a coroutine of its own does each round,
+  as `hear` and `say` do in the desk. Clang puts it inside the one that calls it when it
+  optimizes, so there is one frame still, and a larger one. Do not count on that: without
+  optimization, each call takes a frame from vtr's pool and gives it back.
+- **Is error handling simple?** One `catch` for each connection, in the coroutine that you
+  spawn. It costs nothing in the frame.
 - **What does an idle connection hold?** Its buffer, which is the largest part. A read
   that waits has lent it to Windows, so 1,000 silent clients hold 1,000 buffers. Start
   them with small ones.
@@ -439,11 +488,13 @@ vtr::task<io::outcome<iocp::tcp_stream>> connect_within(vtr::exec::executor& loo
 
 - **A port in use** is a `vtr::state_conflict`, an address that is not this machine's a
   `vtr::invalid_argument`. The text does not say which port or address, so print it
-  beside. A listener here never shares its port with another program.
+  beside. A listener here never shares its address and port with another program. One on
+  a single address does not stop another program from listening on the same port of any
+  address.
 - **A full buffer** cannot be read into. That is what `order.spare().empty()` is for.
 - **`vtr panic: exception escaped the detached task a caller (class
   vtr::connection_failure)`**: a coroutine that you spawned let an exception out, and there
-  is nobody to give it to. Catch `vtr::failure` in it. The name is the second argument of
+  is nobody to give it to. Catch `std::exception` in it. The name is the second argument of
   `spawn`, if you give one.
 - **`vtr panic: assertion failed: s.payload.owner == nullptr`**: the port was destroyed
   while a coroutine still waited on one of its sockets. Close, cancel, then `drain`.
@@ -489,9 +540,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `co_await to.write("coming", stop);`.
 - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: three objects, where
   the program wants one. Wanted: `iocp::loop loop;`.
-- `else if (till.error() == io::error::closed)` breaks 1: every server writes the same
-  loop around `accept`, and one that forgets the pause spins. Wanted:
-  `co_await io::accept_each(door, loop, serve);`.
+- `loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));` breaks 1: the loop is there,
+  but it wants a class with five functions, two members of the desk, and a `try` around
+  `spawn`. Wanted: `loop.spawn(io::accept_each(door, loop, serve));`.
 - `io::linked_cancel_source stop(closing.token()); // when the desk closes, or` breaks 1:
   a time limit takes two objects. Wanted:
   `io::time_limit stop(loop, vtr::time::milliseconds(200), closing.token());`.
@@ -502,5 +553,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "It does no name resolution" breaks 4: `connect` takes an address, not a name, and
   Windows' own lookup blocks the thread. Wanted:
   `co_await iocp::connect(port, "example.com", 443);`.
+- "A link-local IPv6 address (`fe80::`) is out of reach" breaks 4. Wanted:
+  `co_await iocp::connect(port, io::ipv6_endpoint{address, 443, card});`.
 - "A port belongs to one thread" breaks 3: a server that needs more than one core runs a
   port on each, and shares out the connections itself. Wanted: a listener that does.
