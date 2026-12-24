@@ -183,6 +183,13 @@ most 5.9%.
 The two doorbell rows are of 2026-12-23, on the same machine: WSL's load at most 0.58,
 Windows' CPU use before each run at most 4.8%.
 
+One reading of the clock takes 21.2 ns (21.1-21.2); with the frequency asked for and three
+divisions each time it took 23.9 (23.8-23.9). Medians of five rounds, the two in turn,
+2026-12-23, load at most 0.84. An idle pass of the executor's loop over the port
+(`windows_loop_bench` in `tests/windows`), one timer and one read waiting, takes 727 ns
+(722-731). With the older clock three rounds of five gave 1,048 to 1,195 and two 725 and
+734; why is not known, so no gain is claimed there.
+
 `iocp_wait_bench`, how many microseconds late 1,000 waits of each length ended:
 
 | | High-resolution timer: median, 90%, 99%, most | System tick: median, 90%, 99%, most |

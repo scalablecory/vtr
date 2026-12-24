@@ -557,9 +557,15 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         their sends and commit once a pass, as datagrams do (WR-H6, S; 2026-12-23).
         `iocp_port_test` has the clock's bounds, `rio_batch_test` each way to leave a send
         behind.
-    - [ ] Numbers before and after from a quiet machine, in both READMEs: a clock reading,
-          an idle pass of the event loop, stream sends (`iocp_bench`, `windows_loop_bench`,
-          `rio_bench`).
+    - [x] Numbers before and after from a quiet machine, in both READMEs (2026-12-23): a
+          clock reading 23.9 to 21.2 ns; 16 small writes 7% faster, 64 KiB writes one at a
+          time and bulk 17%; a lone small write and 16 large ones the same.
+    - [ ] The 17% may come from both ends sharing one loop, where a later send finds the
+          receive posted: measure with the peer on a thread or machine of its own.
+    - [ ] rio's README compares `rio` with `iocp` as it was before the batches: take that
+          table again.
+    - [ ] An idle pass took 725 ns in some runs and up to 1,195 in others with the older
+          clock: the cause is not known.
 
 ## On the owner's Windows machine (from phase 15)
 
