@@ -162,6 +162,12 @@ Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repea
 last line waits for M5, Claude declares milestones, open findings go into the next phase,
 hardware is brought up one target per milestone (M10 to M17).
 
+- **A budget is the run's length** (the owner, 2026-12-23): "a 20 minute budget is
+  intended to be the budget for testing. not to be a point where you restart testing and
+  make it take even longer than 20 minutes. ensure you are optimizing with that in mind."
+  Claude's reading: one run of a tier finishes within its budget, cold builds after a
+  header-wide change included; resuming a run that stopped at the budget is not a pass
+  but a defect in the tier (what it builds, checks and runs) to fix.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.
