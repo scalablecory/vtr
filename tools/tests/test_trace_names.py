@@ -240,6 +240,7 @@ class Elf(unittest.TestCase):
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         ci.ROOT = self.dir
         ci.STATE = os.path.join(self.dir, 'state')
+        ci.RUN = 'fixture-run'  # the pool runs inside one tier run
         ledger = ci.Ledger('size')
 
         def fingerprint():

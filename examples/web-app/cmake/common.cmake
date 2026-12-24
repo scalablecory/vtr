@@ -27,10 +27,27 @@ set(m1_require_tls --require "vtr::tls::server<" --require "vtr::tls::stream_sta
 
 if(NOT VTR_FREESTANDING)
   # The twins' hand-written tests take vtr_test's time scale (vtr.cmake: three times under
-  # ASan, twenty under an emulator); `seconds` is the plain build's limit.
+  # ASan, twenty under an emulator); `seconds` is the plain build's limit. Each runs a twin
+  # whose target name begins its own (m1_sim_https_budget runs m1_sim_https): the longest
+  # such target is its build-target label (cmake/README.md, "Test labels"), so a stage
+  # that builds only what its tests run builds the twin.
   function(m1_sim_props test labels seconds)
     math(EXPR t "${seconds} * ${VTR_TEST_TIME_SCALE}")
-    set_tests_properties(${test} PROPERTIES LABELS "${labels}" TIMEOUT ${t})
+    string(REPLACE "_" ";" parts "${test}")
+    set(binary "")
+    set(prefix "")
+    foreach(p IN LISTS parts)
+      string(APPEND prefix "${p}")
+      if(TARGET ${prefix})
+        set(binary ${prefix})
+      endif()
+      string(APPEND prefix "_")
+    endforeach()
+    if(NOT binary)
+      message(FATAL_ERROR "m1_sim_props: no twin target begins the test name ${test}")
+    endif()
+    set_tests_properties(${test} PROPERTIES LABELS "${labels};build-target:${binary}"
+      TIMEOUT ${t})
   endfunction()
   # The link fault matrix, one test per row after the first (the target's own test runs the
   # clean row): `binary`'s "<prefix> fault matrix: <row>" as test <binary>_<row>.

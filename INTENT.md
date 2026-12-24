@@ -110,6 +110,17 @@ Things are made actually usable by people, and the hello-web showcase should shi
   addresses being advertised, because that is what someone reading it needs.
 - Examples and screenshots make plain what the feature does for the person looking.
 
+## Testing
+
+- A tier's budget is the length of one run, cold builds included, not a point at which
+  testing pauses to be resumed (2026-12-23). Unconfirmed reading: a run that hits its
+  budget is a defect of the tier to fix, never a reason for a second run.
+- Each library is tested alone well enough that a change needs no end-to-end run across
+  half a dozen compilers to be trusted; every compiler belongs in the longest run, the
+  last line (2026-12-23). Unconfirmed reading: the outer tier runs the changed
+  components' own tests on one compiler; their dependents, every compiler and the images
+  are the last line's.
+
 ## Turned down
 
 - Waiting for a free buffer, slot or frame: a workaround for a fixed size (decision 0124).
@@ -133,8 +144,8 @@ Things are made actually usable by people, and the hello-web showcase should shi
 
 The owner's answers of 2026-12-22, in full: `plan/adhoc/anti-monkeys-paw.md`. Earlier
 directions: `plan/rules.md` (arenas, streaming, connection counts, real peers, the share
-of memory), `plan/adhoc/gap-review.md` (one way to do I/O, best-in-class APIs),
-`plan/phase-13i-general-heap.md` (pools without a ceiling), `plan/phase-12g-showcase.md`
-(what is shown), `plan/phase-12h-showcase-performance.md` (connection tables),
-`plan/phase-12d-application-libraries.md` (response fields) and decision 0040
-(allocators).
+of memory, a budget is the run's length), `plan/adhoc/gap-review.md` (one way to do I/O,
+best-in-class APIs), `plan/phase-13i-general-heap.md` (pools without a ceiling),
+`plan/phase-12g-showcase.md` (what is shown), `plan/phase-12h-showcase-performance.md`
+(connection tables), `plan/phase-12d-application-libraries.md` (response fields) and
+decision 0040 (allocators).

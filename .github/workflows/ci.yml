@@ -1,8 +1,10 @@
 name: ci
-# The outer tier (tools/ci.sh outer; CLAUDE.md, "Three tiers of testing") on every push and
-# pull request, one stage per job so that the stages run side by side on GitHub's
-# runners. Each job runs `tools/ci.sh outer --only <stages>` with a budget that fits a
-# cold four-core runner; exit 3 (the budget came first) fails the job like a failure.
+# The outer tier's stages and the last line's other compilers and the kvm images
+# (tools/ci.sh; CLAUDE.md, "Three tiers of testing") on every push and pull request, one
+# stage per job so that the stages run side by side on GitHub's runners. Each job runs
+# `tools/ci.sh last-line --only <stages>` (the last line holds every stage) with a budget
+# that fits a cold four-core runner; exit 3 (the budget came first) fails the job like a
+# failure. A job past the tier's own budget passes and is recorded as over budget.
 #
 # ccache is cached between runs. The tier's ledgers (build/ci-state/) are not: they
 # fingerprint files by size and modification time, which a fresh checkout changes, so a
@@ -33,7 +35,7 @@ jobs:
           path: .ccache
           key: ccache-${{ matrix.stage }}-${{ github.sha }}
           restore-keys: ccache-${{ matrix.stage }}-
-      - run: tools/ci.sh outer --only ${{ matrix.stage }} --budget 13000
+      - run: tools/ci.sh last-line --only ${{ matrix.stage }} --budget 13000
       # The terminal excerpt is intentionally short; retain complete owned logs.
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -58,10 +60,10 @@ jobs:
           key: ccache-checks-${{ github.sha }}
           restore-keys: ccache-checks-
       # Same checkout: compiler contracts must be current before Tidy consumes them.
-      - run: tools/ci.sh outer --only format,regenerate,deps,compliance --budget 13000
+      - run: tools/ci.sh last-line --only format,regenerate,deps,compliance --budget 13000
       - run: python3 tools/ci/prepare-tidy.py
-      - run: tools/ci.sh outer --only linux-clang --budget 13000
-      - run: tools/ci.sh outer --only tidy --budget 13000
+      - run: tools/ci.sh last-line --only linux-clang --budget 13000
+      - run: tools/ci.sh last-line --only tidy --budget 13000
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
