@@ -5,7 +5,7 @@
 - Phase: 12g (item (j), parts j1 and j2)
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/net/dhcp/`,
   `libraries/net/mdns/`, `libraries/net/ntp/`, `libraries/net/web/`, `platforms/web-host/`,
-  `examples/hello-web/`
+  `examples/hello-web/`, `tests/freestanding/log_probe.cpp`
 
 ## Context
 
@@ -169,7 +169,26 @@ operations anywhere but in the operation's own frame.
 
 ## Evidence
 
-To be filled from the first build: the token's size on both pointer widths, the frame
-sizes of an instrumented HTTP request's and TLS handshake's coroutines in each mode (on,
-off at run time, compiled out), `log_call_site_footprint` for a compiled-out operation,
-and log_bench's ns per operation in each mode.
+- The token is at most 24 bytes on both pointer widths: `static_assert`s in
+  `tests/freestanding/log_probe.cpp` (built on qemu-cortex-m, qemu-riscv32, kvm-x86_64
+  and qemu-aarch64) and `libraries/core/log/tests/log_footprint_probe.cpp`; a check in
+  `log_operation_test` on linux-gcc.
+- A compiled-out operation's start, progress and ends are no larger than an empty
+  function (`log_call_site_footprint`'s `probe_operation_compiled_out`).
+- Coroutine frames (`tools/frames/frames.py list`, the images against the merge base
+  9bfd1c04df72, Clang). Compiled out (hello_minimal, no event log): all 24 frames the
+  same on kvm-x86_64 and qemu-aarch64. Compiled in (hello_web, every operation at info),
+  kvm-x86_64 then qemu-aarch64: `http::connection::one_request` 11216 -> 11272 and 12440
+  -> 12496 (+56: the request's token in its report); `stream_request` +40 on both;
+  `https_server::run_tls` 13040 -> 13128 and 14448 -> 14536 (+88: the connection's +56
+  and the handshake's token); `tls::stream_state::run_handshake` 568, unchanged. Off at
+  run time is the compiled-in frame: a level is a test at the call, not a member.
+- Images (`footprint.py diff --symbols`): hello_minimal +0 on kvm-x86_64 and
+  qemu-aarch64; hello_web +20,968 symbol bytes on kvm-x86_64, +18,878 on qemu-aarch64
+  (the console's operation line and elapsed time, 32 more sites, the stamped `push`
+  instantiations, the hosts' operation calls), its EFI file 1,701,888 -> 1,720,832 bytes.
+- Ring peaks in the twins (`peak_recording`): hello.cpp's boot with the NTP ensemble and
+  1, 4 or 8 requests at once 14, 14 and 18 records; the events app with 1, 4 or 8
+  fetching requests at once 3, 12 and 18; log's 64-record ring kept, the tests holding
+  the peak to half of it.
+- log_bench's ns per operation: to be measured in a quiet window.

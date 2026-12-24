@@ -41,7 +41,7 @@ void logger<Config, Sinks>::push(const site& where, const Stamp& stamp, const A&
   slot->where = &where;
   slot->core = static_cast<std::uint8_t>(core);
   slot->text_used = 0;
-  std::size_t i = 0;
+  [[maybe_unused]] std::size_t i = 0; // unused by a record with no field
   (detail::put_field(*slot, i++, args), ...);
   ring.commit();
   if (core == 0 && waker_ != nullptr)
