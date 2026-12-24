@@ -556,7 +556,8 @@ private:
   // makes that durable (a sync, only when it changes one): a power cut that tears the entry
   // written there next must not leave its name on a deleted entry's cluster or, for a new
   // directory's `cluster`, on a number mixed from two. `end` (lba 0: none) is a slot that the
-  // directory now ends at, though something stands there: it becomes the end mark.
+  // directory now ends at, though something stands there: it becomes the end mark, as does each
+  // of the slots that holds an entry from behind the old end.
   task<result<void>> set_claims(std::span<const slot_pos> slots, std::uint32_t cluster,
                                 slot_pos end);
 

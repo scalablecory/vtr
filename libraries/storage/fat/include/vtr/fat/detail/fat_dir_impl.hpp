@@ -447,10 +447,12 @@ task<result<void>> volume<D, CacheSectors>::set_claims(std::span<const slot_pos>
       s = *r;
     }
     std::byte* p = s + at.offset;
-    if (i < slots.size() && first_cluster(p) == want)
+    // A slot that is neither deleted nor empty stood behind the directory's end.
+    const bool behind = i == slots.size() || (p[0] != std::byte{0} && p[0] != std::byte{0xe5});
+    if (!behind && first_cluster(p) == want)
       continue;
     (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there
-    if (i == slots.size())
+    if (behind)
       p[0] = std::byte{0};
     store_le16(p + 20, static_cast<std::uint16_t>(want >> 16));
     store_le16(p + 26, static_cast<std::uint16_t>(want));

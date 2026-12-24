@@ -203,14 +203,16 @@ TEST_CASE("fat: an entry behind the directory's end does not come back when the 
       store_le16(stale + 26, static_cast<std::uint16_t>(victim));
       store_le32(stale + 28, 400);
     }
-    const auto fill = [](fs<>& f) {
+    const auto fill = [](fs<>& f) { // the last one's four slots are in the second sector
       for (int i = 0; i < in_first; ++i)
         if (!f.create(numbered("/N", i)))
           return;
-      (void)f.sync();
+      if (f.sync() && f.create("/New, with a name of forty-one characters"))
+        (void)f.sync();
     };
     const auto expect_none = [](fs<>& f) {
-      CHECK(f.list("/").size() <= in_first + 1);
+      for (const std::string& name : f.list("/"))
+        CHECK(!name.starts_with("STALE"));
       expect_clean(f.check());
       CHECK(same(f.get("/d/V"), victim_bytes(0)));
     };
@@ -219,7 +221,7 @@ TEST_CASE("fat: an entry behind the directory's end does not come back when the 
       fs f(d);
       REQUIRE(f.mount());
       fill(f);
-      CHECK_EQ(f.list("/").size(), in_first + 1uz);
+      CHECK_EQ(f.list("/").size(), in_first + 2uz);
       expect_none(f);
     }
     cut_each_write<disk>(

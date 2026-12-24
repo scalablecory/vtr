@@ -228,10 +228,10 @@ on a directory of a few thousand slots.
 - **A torn directory sector**: a power cut that leaves one sector part old and part new,
   which a card may or may not rule out, can mix the bytes of the size being written: a
   file that grew or shrank comes back with a wrong one, 0 at worst, and a plain `repair()`
-  frees the clusters past it, those that an earlier `sync()` had made durable too, counting
-  them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them, and the bytes
-  of appends that were never synced with them: nothing on the volume tells the two apart.
-  A size that needs as many clusters as the chain has shows no trace at all.
+  frees the clusters past it, those that an earlier `sync()` had made durable too,
+  counting them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them, and
+  the bytes of appends that were never synced with them: nothing on the volume tells the
+  two apart. A size that needs as many clusters as the chain has shows no trace at all.
   `research/fat-torn-sector/torn_sector.cpp` shows it, and how often.
 - **Other systems may believe an entry of size 0.** After a power cut a new file can stand
   there without a size and name a cluster of another one. This library and a repair take
