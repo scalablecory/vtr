@@ -11,7 +11,12 @@ vtr_test(NAME spi_nor_test SOURCES tests/spi_nor_test.cpp DEPS spi-nor pools sim
 vtr_test(NAME spi_nor_open_test SOURCES tests/spi_nor_open_test.cpp DEPS spi-nor pools simulation)
 vtr_fuzz(NAME sfdp_fuzz SOURCES fuzz/sfdp_fuzz.cpp DEPS spi-nor
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_example(NAME spi_nor_example SOURCES examples/spi_nor_example.cpp
-  DEPS spi-nor pools simulation RUN FOOTPRINT spi-nor)
+vtr_example(NAME spi_nor_first SOURCES examples/spi_nor_first.cpp examples/bench.hpp
+  examples/chip_facts.hpp DEPS spi-nor pools simulation OUTPUT examples/spi_nor_first.out
+  FOOTPRINT spi-nor)
+vtr_example(NAME spi_nor_update SOURCES examples/spi_nor_update.cpp examples/bench.hpp
+  DEPS spi-nor pools simulation OUTPUT examples/spi_nor_update.out)
+vtr_example(NAME spi_nor_pi SOURCES examples/spi_nor_pi.cpp examples/chip_facts.hpp
+  DEPS spi-nor pools bcm2835 BOARD aarch64)
 vtr_benchmark(NAME spi_nor_bench SOURCES benchmarks/spi_nor_bench.cpp
   DEPS spi-nor pools simulation)
