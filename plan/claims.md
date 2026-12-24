@@ -78,7 +78,8 @@ Claude's reading, the protocol both leads follow:
   `libraries/storage/`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`.
+  `skyworks` and `ti`. Also `xhci-defects`: headers and tests of `hal/xhci`, `hal/dwc2` and
+  `libraries/platform/usb`, where after a failed device the next port's requests reach it.
 - **PC lead, 12l batch 13a** (2026-12-24): guides, examples and READMEs of `hal/linux`, but
   for `uring`, while its datagram path is claimed above.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
