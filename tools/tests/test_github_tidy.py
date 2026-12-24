@@ -106,7 +106,7 @@ class ColdChecks(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
         matrix = re.search(r'stage: \[(.*?)\]', workflow)[1].split(', ')
         self.assertNotIn('linux-clang', matrix)
-        self.assertEqual(workflow.count('outer --only linux-clang --budget 13000'), 1)
+        self.assertEqual(workflow.count('last-line --only linux-clang --budget 13000'), 1)
 
 
 if __name__ == '__main__':

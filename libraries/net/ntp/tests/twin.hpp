@@ -5,6 +5,7 @@
 // engine sees only packets and its own clock's readings, as over a network.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -30,6 +31,11 @@ struct server_model {
   double root_delay = 0.0, root_dispersion = 0.0002;
   std::uint32_t reference_id = ntp::code("GPS\0");
   double silent_from = -1, silent_to = -1; // no replies in [from, to)
+  std::vector<unsigned> lose{};            // the requests lost (0: the first sent)
+  unsigned answer_every = 1;               // only every Nth request is answered
+  std::uint32_t kiss = 0;                  // answers only with this kiss-o'-death,
+  double kiss_until = 1e300;               // until then
+  double synchronized_from = 0.0;          // says it is unsynchronized before
 };
 
 struct config {
@@ -145,6 +151,10 @@ private:
     if (!rq)
       return;
     const server_model& m = servers_[s];
+    const auto number = static_cast<unsigned>(eng_.stats(i).sent) - 1;
+    if (std::find(m.lose.begin(), m.lose.end(), number) != m.lose.end() ||
+        (number + 1) % m.answer_every != 0)
+      return;
     if (lost(m.p.loss) || lost(m.p.loss))
       return;
     if (m.silent_from >= 0 && t_ >= m.silent_from && t_ < m.silent_to)
@@ -165,12 +175,22 @@ private:
     r.receive = *ntp::to_timestamp(base_ + ntp::from_seconds(t2 + bias), leaps_);
     r.transmit = *ntp::to_timestamp(base_ + ntp::from_seconds(t3 + bias), leaps_);
     r.reference = r.receive;
+    if (m.kiss != 0 && t_ < m.kiss_until) {
+      r.leap = 3;
+      r.stratum = 0;
+      r.reference_id = m.kiss;
+    } else if (t_ < m.synchronized_from) {
+      r.leap = 3;
+      r.stratum = 16;
+    }
     flight_.push_back({s, t4, r});
   }
   void arrive(std::size_t k) {
     const flight f = flight_[k];
     flight_.erase(flight_.begin() + static_cast<std::ptrdiff_t>(k));
     const auto out = eng_.reply(ids_[f.server], f.reply, local_now(), leaps_);
+    if (out.reschedule)
+      next_send_[f.server] = t_ + eng_.interval(ids_[f.server]);
     if (!out.adjust)
       return;
     if (chosen_.size() < servers_.size())

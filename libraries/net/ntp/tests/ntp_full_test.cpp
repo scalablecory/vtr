@@ -448,9 +448,10 @@ TEST_CASE("ntp twin: with 30% loss each way the bounds hold, widened as B6 says"
     twin::world<8> w(c, s);
     w.run(12 * 3600);
     // Half the exchanges fail: the burst may not deliver the four samples the first
-    // selection needs, so the step may wait for the first polls (decision 0056 B6 as
-    // amended; seeds 1 to 12: the step at up to 198 s, 1 ms from up to 624 s, up to
-    // 471 us from 30 minutes, the frequency within 1e-6 from up to 1536 s).
+    // selection needs even with its lost requests made up for, so the step may wait for
+    // the first polls (decision 0056 B6 as amended; seeds 1 to 12: the step at up to
+    // 12 s, 1 ms from up to 560 s, up to 289 us from 30 minutes, the frequency within
+    // 1e-6 from up to 1440 s).
     check_bounds(
         "30% loss", w,
         {.step_by = 300, .within_1ms_by = 900, .after_30 = 600e-6, .f_1 = 2000, .rms = 100e-6});

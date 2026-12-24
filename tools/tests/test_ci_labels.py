@@ -211,7 +211,7 @@ class EmptySelections(unittest.TestCase):
 
     def test_a_stage_whose_selection_lists_no_test_fails(self):
         run.stage_build = lambda *a, **k: None
-        run.test_units = lambda preset, select: []
+        run.test_units = lambda preset, select, only=None: []
         self.assertIn('matches no test', run.stage_preset('linux-tsan', ['-R', 'x'],
                                                           run.Deadline(60), True))
         r = run.stage_preset('linux-tsan', ['-R', 'x'], run.Deadline(60), False)

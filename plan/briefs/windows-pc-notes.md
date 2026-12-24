@@ -48,6 +48,15 @@ owner unless it says so.
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
+- `speed` (8e7a2554a, 2026-12-23), merged into `hyperv`. **hello-web could be without a clock
+  for about a minute after boot:** one lost request of NTP's first burst cost a whole poll.
+  Now up to four more requests make up for lost ones while no source has set the clock: 8 s
+  instead of 70 s in the simulator. No QEMU boot has run with it yet.
+  - Another driver of `ntp::engine` must honour `reply_outcome::reschedule`, and `request`
+    may return nullopt within a burst.
+  - `ntp-rate-kiss.patch` comes with it, not urgent: it also touches hello-web's twin.
+  - hello_web is 1,690,112 bytes, 1,536 of them from this. The root README says so; for
+    `showcases/hello-web.md` run `tools/readme_image.py measure`.
 - `windows` (ff7087e44, 2026-12-23), merged into `hyperv`, so merging `hyperv` brings both.
   WR-H6: the clock's scale is found once (a reading 24 to 21 ns), and Registered I/O streams
   hand over their sends once a pass. 434 Windows tests are registered, and all pass but
@@ -68,7 +77,10 @@ owner unless it says so.
   A38, B4, C17, C19, B26 and the text-only part of E2; main's E20, E21, E22 and E23. Main at
   4ebc309fd is merged in. What it changes for others:
   - **`ci.sh deps` takes 40 s, not 148 s,** on the PC: the tool tests run side by side, one
-    file for each core, at most 8 (E23). A new tool test must share nothing with another.
+    file for each core, at most 8. A new tool test must share nothing with another. Main's
+    E23 names the same 165 s: measure again with this before a ledger is built.
+  - Main now has an E21, E22 and E23 of its own. The branch's items of those numbers are
+    renumbered with its next push; if you merge before it, keep both, main's as they are.
   - Main's E20 (three mutate tests that fail under load) is done here: when merging, drop
     main's open block for the branch's done one.
   - `run.py ctest` no longer runs a test whose program is older than its build: it lists it
@@ -110,12 +122,9 @@ Please leave these to it, or say here that they are yours:
 - `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
   to decision 0088; DWC2's reads into a shared cache line. WR-T8 has already found repairs
   that lost good files, in exFAT and FAT; do not start on them.
-- `speed`: **hello-web can be without a clock for about a minute after boot.** A source of
-  `ntp` needs all four replies of its first burst: with one lost it is not selected, and
-  asks again 64 s later. In the QEMU labs with IPv6 the first request can leave before the
-  global address is usable. The worker repairs what is `ntp`'s own, and reports what the
-  network stack or the hosts would have to change, which it leaves alone.
-- Not taken: WR-C10, WR-T7 and WR-T11.
+- `speed`: what is left of NTP's slow start inside `ntp`; decision 0056's numbers; WR-C10.
+- Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
+  ("Known gaps").
 
 ## Fixes in files the PC does not edit
 
@@ -146,6 +155,14 @@ and 13g's lines are ticked.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
+- The other half of NTP's slow start is in the network stack and the hosts, with sub-items
+  in `plan/phase-13-precision-time.md`:
+  - `stack::ipv6_source_for` gives a link-local source for a global destination while the
+    global address is tentative; it should give none. Read in the code; the QEMU labs show
+    the effect.
+  - The hosts add NTP servers before they have a usable address.
+  - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
+  - Router solicitation stops after three losses, for up to 30 minutes; RFC 7559 goes on.
 - WR-T7 (phase 11) is the one of the whole-repository review's findings to do first: no
   fuzz target reaches an open QUIC connection, though any client that finishes a handshake
   can send to one.
