@@ -19,6 +19,7 @@ _spec = importlib.util.spec_from_file_location('ci_dependents_subject', ROOT / '
 run = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(run)
 dependents, cost = run.dependents, run.cost
+REAL_TIDY_BASE, REAL_RECORD = run.tidy_base, run.record_tidy_base
 
 MANIFEST = [  # manifest order: every dependency before its dependents
     {'name': 'core', 'dir': 'libraries/core/core', 'deps': []},
@@ -309,10 +310,80 @@ class Stage(unittest.TestCase):
                       'libraries/net/http)', last)
 
     def test_nothing_starts_before_the_changed_components_own_tests_passed(self):
+        # And the tier fails: it tested nothing of the change.
         Path(run.Ledger('test-linux-gcc').path).unlink()
         status, last = self.outer(1200)
-        self.assertEqual((status, self.rounds, self.bases), (0, [], 0))
+        self.assertEqual((status, self.rounds, self.bases), (1, [], 0))
+        self.assertIn('1 stages failed: linux-gcc-dependents', last)
+        self.assertIn("not started: the changed components' own tests have not all passed "
+                      'at this tree (1: core_test)', self.out)
         self.assertIn('3 dependents (libraries/net/tcp, libraries/net/http, examples/web)', last)
+
+    def test_a_tree_wide_change_deferred_by_linux_gcc_changed_is_tested_here(self):
+        # The sequence on main after a merge: linux-gcc-changed's base is its last
+        # completed run's, and from there a tree-wide file changed, so it defers every
+        # test to this stage; this stage has no base of its own yet and falls back to
+        # HEAD's first parent, from which only tcp changed, whose own tests linux-gcc-changed
+        # never ran. It takes linux-gcc-changed's change too, so it starts, nearest first.
+        since = {'old': ['cmake/vtr.cmake', 'libraries/net/tcp/src/a.cpp'],
+                 'parent': ['libraries/net/tcp/src/a.cpp']}
+        stages = run.Ledger('stages')
+        stages.data[run.CHANGED_BASES] = [{'commit': 'old', 'run': 'fixture-run'}]
+        stages.save()
+        heads = {('rev-parse', 'HEAD'): 'head', ('merge-base', 'HEAD', 'main'): 'head',
+                 ('rev-parse', 'HEAD^1'): 'parent'}
+        recorded = []
+        with patch.object(run, 'TIERS', {'outer': (
+                ['linux-gcc-changed', 'linux-gcc-dependents'], 1200)}), \
+                patch.object(run, 'tidy_base', REAL_TIDY_BASE), \
+                patch.object(run, 'record_tidy_base',
+                             lambda ledger, key, tested_from=None: recorded.append(
+                                 (key, tested_from)) or REAL_RECORD(ledger, key, tested_from)), \
+                patch.object(run, 'git_out', lambda *a: heads.get(a, 'ok')), \
+                patch.object(run, 'changed_since', lambda base: since[base]):
+            status, last = self.outer(1200)
+        self.assertEqual(status, 0)
+        self.assertIn('a tree-wide file: every component is a dependent', self.out)
+        self.assertIn("with linux-gcc-changed's since old", self.out)
+        self.assertEqual([r[0] for r in self.rounds],
+                         [['http_test', 'other_test', 'tcp_test', 'web_sim']])
+        self.assertEqual(recorded, [(run.CHANGED_BASES, 'old'), (run.DEPENDENTS_BASES, None)])
+
+    def test_the_change_taken_from_linux_gcc_changed_is_its_newest_counting_run_s(self):
+        since = {'abc': ['libraries/net/tcp/src/a.cpp'], 'old': ['cmake/vtr.cmake']}
+        stages = run.Ledger('stages')
+        stages.data[run.CHANGED_BASES] = [
+            {'commit': 'x', 'run': 'fixture-run', 'from': 'old'},
+            {'commit': 'y', 'run': 'an-unfinished-run', 'from': 'gone'}]  # does not count
+        stages.save()
+        with patch.object(run, 'changed_since', lambda base: since[base]):
+            ch = run.Change(run.Deadline(60), False, run.DEPENDENTS_BASES, 'dependents',
+                            also=run.CHANGED_BASES)
+        self.assertIsNone(ch.early)
+        self.assertEqual(ch.changed, ['cmake/vtr.cmake', 'libraries/net/tcp/src/a.cpp'])
+        self.assertIsNone(ch.dirs)  # tree-wide
+        since['old'] = None  # git cannot diff against it: a failure, not a smaller change
+        with patch.object(run, 'changed_since', lambda base: since[base]):
+            ch = run.Change(run.Deadline(60), False, run.DEPENDENTS_BASES, 'dependents',
+                            also=run.CHANGED_BASES)
+        self.assertEqual((ch.early.state, ch.early.note),
+                         ('FAIL', 'git cannot diff against old (changed-bases)'))
+
+    def test_a_tree_wide_change_some_of_whose_tests_ran_passes_naming_the_rest(self):
+        self.changed = ['cmake/vtr.cmake']
+        status, last = self.outer(300)  # http (182 s to build) does not fit with the rest
+        self.assertEqual(status, 0)
+        self.assertTrue(self.rounds)
+        self.assertIn('not reached in the budget, for the last line: 1 dependents '
+                      '(libraries/net/http)', last)
+
+    def test_a_tree_wide_change_none_of_whose_tests_ran_fails(self):
+        self.changed = ['cmake/vtr.cmake']
+        self.prices.update({'c other': 100, 'c web': 100})  # nothing fits 60 s
+        status, last = self.outer(60)
+        self.assertEqual((status, self.rounds, self.bases), (1, [], 0))
+        self.assertIn('a tree-wide change, and no dependent fit what the budget left: none '
+                      'of its tests ran', self.out)
 
     def test_a_tree_wide_change_takes_every_component_nearest_the_root_first(self):
         self.changed = ['cmake/vtr.cmake']

@@ -910,11 +910,14 @@ def tidy_base(ledger, key=TIDY_BASES, what='tidy'):
     return git_out('rev-parse', 'HEAD^1'), "HEAD's first parent"
 
 
-def record_tidy_base(ledger, key=TIDY_BASES):
+def record_tidy_base(ledger, key=TIDY_BASES, tested_from=None):
+    """Records HEAD as the stage KEY's next base; TESTED_FROM, the base its change was
+    taken from this time (linux-gcc-dependents reads linux-gcc-changed's)."""
     head = git_out('rev-parse', 'HEAD')
     if head:
         bases = ledger.data.setdefault(key, [])
-        bases.append({'commit': head, 'run': RUN})
+        bases.append(dict({'commit': head, 'run': RUN},
+                          **({'from': tested_from} if tested_from else {})))
         del bases[:-20]
         ledger.save()
 
@@ -986,9 +989,14 @@ class Change:
     """What changed for a stage keyed on KEY in the stages ledger: the files since its
     last completed run (else the merge base with main), the linux-gcc manifest and the
     owning directories (change_dirs: None after a tree-wide change). `early` is set
-    instead when the stage ends before testing: a Result, or for a dry run a value."""
+    instead when the stage ends before testing: a Result, or for a dry run a value.
+    With ALSO (a stages-ledger key), the change also holds what changed since the base
+    the newest counting run of that stage took its change from: linux-gcc-dependents
+    tests the dependents of everything linux-gcc-changed tested or deferred to it, even
+    when its own base is newer (it has no record yet, and falls back to HEAD's first
+    parent, as on main after a merge)."""
 
-    def __init__(self, dl, dry, key, what):
+    def __init__(self, dl, dry, key, what, also=None):
         self.stages, self.early = Ledger('stages'), None
         self.base, why = tidy_base(self.stages, key, what)
         self.changed = changed_since(self.base)
@@ -997,6 +1005,16 @@ class Change:
             self.early = 'git cannot diff' if dry else Result(
                 'FAIL', 'git cannot diff against %s (%s)' % (self.base, why))
             return
+        other = next((b['from'] for b in reversed(self.stages.data.get(also, []))
+                      if 'from' in b and self.stages.counts(b)), None) if also else None
+        if other and other != self.base:
+            more = changed_since(other)
+            if more is None:
+                self.early = 'git cannot diff' if dry else Result(
+                    'FAIL', 'git cannot diff against %s (%s)' % (other, also))
+                return
+            self.changed = sorted(set(self.changed) | set(more))
+            why += "; with linux-gcc-changed's since %s" % other[:10]
         if not configured('linux-gcc'):
             if dry:
                 self.early = 'not configured'
@@ -1034,12 +1052,12 @@ def stage_changed(dl, dry):
     stages, dirs, head, bdir = ch.stages, ch.dirs, ch.head, ch.bdir
     if dirs is None:
         if not dry:
-            record_tidy_base(stages, CHANGED_BASES)
+            record_tidy_base(stages, CHANGED_BASES, ch.base)
         return 0 if dry else Result('clean', head + ': a tree-wide file: every component is '
                                     'a dependent, tested nearest first by linux-gcc-dependents')
     if not dirs:
         if not dry:
-            record_tidy_base(stages, CHANGED_BASES)
+            record_tidy_base(stages, CHANGED_BASES, ch.base)
         return 0 if dry else Result('clean', head + ': no component changed')
     p = subprocess.run(['ctest', '--show-only=json-v1'] + select, cwd=bdir,
                        capture_output=True, text=True)
@@ -1050,14 +1068,14 @@ def stage_changed(dl, dry):
                                   (' and %d more' % (len(dirs) - 6) if len(dirs) > 6 else ''))
     if not only:
         if not dry:
-            record_tidy_base(stages, CHANGED_BASES)
+            record_tidy_base(stages, CHANGED_BASES, ch.base)
         return 0 if dry else Result('clean', head + ' (no test is defined there; the last '
                                     "line's linux-gcc builds them)")
     r = stage_preset(preset, select, dl, dry, only=only)
     if dry:
         return r
     if r.state in ('ok', 'clean'):
-        record_tidy_base(stages, CHANGED_BASES)
+        record_tidy_base(stages, CHANGED_BASES, ch.base)
     r.note = head + '; ' + r.note
     return r
 
@@ -1115,11 +1133,15 @@ def stage_dependents(dl, dry):
     budget leaves (tools/ci/dependents.py); every component after a TREE_WIDE change. What
     it does not reach is listed in the tier's verdict; the last line's linux-gcc runs it.
     Its base advances at every run that gets past the changed components' own tests and
-    fails none: the next outer run starts from the next change, not from this backlog."""
+    fails none: the next outer run starts from the next change, not from this backlog.
+    Its change also holds linux-gcc-changed's (Change's ALSO), so a tree-wide change that
+    stage deferred here is tree-wide here too. It fails, rather than passing having tested
+    nothing, when the changed components' own tests have not passed at this tree, and
+    when no test of a tree-wide change fit what the budget left."""
     if dry:
         return FILLS
     preset, select = 'linux-gcc', selection('linux-gcc')
-    ch = Change(dl, dry, DEPENDENTS_BASES, 'linux-gcc-dependents')
+    ch = Change(dl, dry, DEPENDENTS_BASES, 'linux-gcc-dependents', also=CHANGED_BASES)
     if ch.early is not None:
         return ch.early
     if ch.dirs == []:
@@ -1144,9 +1166,13 @@ def stage_dependents(dl, dry):
     ledger = Ledger('test-' + preset)
     own = {n for g in own_dirs for n in groups.get(g, {})}
     fps = dict(test_units(preset, select, own | {n for g in order for n in groups[g]}) or [])
-    if any(not ledger.done(n, fps.get(n)) for n in own):
-        return Result('ok', ch.head + ": not started: the changed components' own tests "
-                      'have not all passed at this tree', unreached=order)
+    unpassed = sorted(n for n in own if not ledger.done(n, fps.get(n)))
+    if unpassed:
+        # Not a pass: the change's own tests did not run here (linux-gcc-changed failed, was
+        # left, or was not selected), so the tier tested nothing of it.
+        return Result('FAIL', ch.head + ": not started: the changed components' own tests "
+                      'have not all passed at this tree (%d: %s)' % (
+                          len(unpassed), ', '.join(unpassed[:5])), unreached=order)
     prices, costs = cost.tree_prices(ch.bdir), cost.test_costs(ch.bdir)
     done, rounds, left, timing = [], 0, order, []
     while left:
@@ -1181,6 +1207,11 @@ def stage_dependents(dl, dry):
         done += taken
         ledger = Ledger('test-' + preset)
         fps.update(dict(test_units(preset, select, {n for g in left for n in groups[g]}) or []))
+    if tree_wide and not rounds and left:
+        # linux-gcc-changed deferred every test to this stage: a run that tested none of
+        # them did not test the change, whatever it passed before (the lead, 2026-12-24).
+        return Result('FAIL', '%s: a tree-wide change, and no dependent fit what the '
+                      'budget left: none of its tests ran' % ch.head, unreached=left)
     # Advanced whatever was reached (the lead, 2026-12-24): what this run did not reach is
     # the last line's, never a backlog for the next outer run.
     record_tidy_base(ch.stages, DEPENDENTS_BASES)

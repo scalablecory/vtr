@@ -1192,6 +1192,18 @@ Done:
       outer`; it must end inside 1,200 s, and its `linux-gcc-dependents` line's predicted
       against actual round times say whether 1.5 holds. Then a tree-wide one (a comment in
       `cmake/vtr.cmake`).
+    - [x] Fixed: a tree-wide change passed outer having run no test (the lead, on main at
+      4412a2da7, 2026-12-24). linux-gcc-changed's base was its last completed run's, and
+      from there a tree-wide file changed, so it deferred every test to the dependents.
+      The dependents had no base of their own and fell back to HEAD's first parent,
+      from which the change was not tree-wide; they then waited on own tests that
+      linux-gcc-changed never ran, and "not started" counted as a pass. Now
+      linux-gcc-changed records the base it took its change from, and the dependents'
+      change also holds what changed since that base (`Change`'s `also`), so a deferred
+      tree-wide change is tree-wide there too. The dependents fail, not pass, when the
+      change's own tests have not passed, or when no test of a tree-wide change fit.
+      The exact sequence is a case of `tools/tests/test_ci_dependents.py`, with 5 more;
+      `tools/tests/ci_dependents_mutations.json`, 9, all killed.
     - [ ] Predictions take a ccache hit's cold cost from the tree's mean compile (10.4 s
       on linux-gcc, 376 of its 1,335 compiles last recorded as hits): a per-command
       record of the longest time each command took (`build/ci-state/`) would price them
