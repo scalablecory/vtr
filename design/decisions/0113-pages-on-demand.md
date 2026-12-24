@@ -397,33 +397,34 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   items 3 and 4 that reaches the provider. `default_pool` and `cpu_arena` keep their
   per-CPU chunks for the program's life (0040: a CPU's free lists hold blocks from every
   chunk, so a chunk cannot be known empty without a count per chunk); that is the one pool
-  here that does not give pages back, recorded as a hazard.
-  Built (`default_pool` gives its chunks back, decided by Claude under the delegation,
-  2026-12-16: no exception to memory following load): a CPU's arena chunks are tracked
-  pages (`chunk_carver<pages, local>`), and each chunk's header counts its blocks carved
-  and its blocks out: raised on a carve and on a pop from a free list, lowered on a push.
-  The current chunk counts one more while it is current, so a block taken and freed on a
+  here that does not give pages back, recorded as a hazard. Built (`default_pool` gives
+  its chunks back, decided by Claude under the delegation, 2026-12-16: no exception to
+  memory following load): a CPU's arena chunks are tracked pages
+  (`chunk_carver<pages, local>`), and each chunk's header counts its blocks carved and its
+  blocks out: raised on a carve and on a pop from a free list, lowered on a push. The
+  current chunk counts one more while it is current, so a block taken and freed on a
   lightly used CPU never empties it; when the bump moves on the count drops by one, and a
   chunk then at 0 is handled at once. A block freed on another CPU stays counted until its
   owner merges the inbox, so no chunk goes back while an inbox holds a pointer into it. An
   empty chunk is kept as the CPU's one spare with its blocks on the free lists (no walk,
   and no recarving when a load hovers at a chunk boundary) unless the spare is held and
   empty too; then the chunk's blocks are unlinked from the free lists (a walk that stops
-  once the carved count is found) and it goes back to the pages. A CPU whose blocks are
-  all back holds its current chunk and at most one spare. Cost, `allocators_bench` under
-  `insn.py --by-function` (linux-clang) against main: allocate and free of 256 bytes, at
-  either bucket path, 36.7 to 40.7 instructions (+4.0: the allocation's mask and
-  increment, 18 to 20, the free's decrement and test, 18 to 20), a block freed on another
-  thread, merged and reused 100.6 to 113.2, the local carver's allocate 53.4 to 57.4 (the
-  two counts), the concurrent carver's 59.4 unchanged. With allocation's fast path inlined
-  into each caller the first fell to 30.7, but hello_web's .text grew 12,064 bytes on
-  kvm-x86_64 (coroutine ramps no longer inlined), so `pool_allocate` stays out of line.
-  Made a leaf with its cold paths out of line (no registers saved), the three fell to
-  34.7, 82.6 and 29.4.
-  hello_web (`footprint.py diff --symbols` against main): .text +1,888 on kvm-x86_64 and
-  +4,096 on qemu-aarch64 (symbols +1,708 and +2,364: the give-back's `chunk_emptied`,
-  `keep`, `unlink_within` and `give_back`, 463 and 532 bytes; the carver's allocate +183
-  and +156 with the counts and tracked pages; a free site a few bytes more).
+  once the carved count is found; replaced by decision 0235, since the walks of a burst
+  freed in a scattered order were quadratic) and it goes back to the pages. A CPU whose
+  blocks are all back holds its current chunk and at most one spare. Cost,
+  `allocators_bench` under `insn.py --by-function` (linux-clang) against main: allocate
+  and free of 256 bytes, at either bucket path, 36.7 to 40.7 instructions (+4.0: the
+  allocation's mask and increment, 18 to 20, the free's decrement and test, 18 to 20), a
+  block freed on another thread, merged and reused 100.6 to 113.2, the local carver's
+  allocate 53.4 to 57.4 (the two counts), the concurrent carver's 59.4 unchanged. With
+  allocation's fast path inlined into each caller the first fell to 30.7, but hello_web's
+  .text grew 12,064 bytes on kvm-x86_64 (coroutine ramps no longer inlined), so
+  `pool_allocate` stays out of line. Made a leaf with its cold paths out of line (no
+  registers saved), the three fell to 34.7, 82.6 and 29.4. hello_web
+  (`footprint.py diff --symbols` against main): .text +1,888 on kvm-x86_64 and +4,096 on
+  qemu-aarch64 (symbols +1,708 and +2,364: the give-back's `chunk_emptied`, `keep`,
+  `unlink_within` and `give_back`, 463 and 532 bytes; the carver's allocate +183 and +156
+  with the counts and tracked pages; a free site a few bytes more).
 - **11. The simulator injects refusals at the pool**: `sim::faulty_allocator<A>` (an
   allocator of the family that refuses with a probability or after a count, as
   `faulty_provider` does for providers) is the `A` of the twin's pools; the twin runs with
@@ -849,7 +850,7 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - The chunk's first page costs 1/512 of memory in use (4 KiB a 2 MiB chunk).
 - `default_pool` gives its chunks back with a per-chunk count (item 10, "Built"): a chunk
   goes back only when every block in it is back, so one long-lived block holds 256 KiB,
-  and giving one back walks the CPU's free lists.
+  and the frees of a burst pay for giving it back (decision 0235).
 - The provider's interface does not change (0014); its implementations gain a real
   free.
 - Revisit reserve-and-commit (A1) if a host needs memory that is not identity mapped

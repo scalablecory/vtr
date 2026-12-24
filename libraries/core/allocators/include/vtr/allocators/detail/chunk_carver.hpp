@@ -22,14 +22,18 @@
 // padding (align - 16), which is what the shared-chunk threshold counts.
 // allocate<Size, Align>() rounds at compile time.
 //
-// Counted chunks (`local` only, for the default pool's per-CPU state, decision 0113): every
-// shared chunk's header counts the blocks carved from it and the blocks out (`live`: one
-// per block carved, which the owner lowers and raises as blocks go to and come back from
-// its free lists: count_freed, count_taken), plus one while the chunk is current, so the
-// current chunk never reads empty. A chunk whose count reaches 0 is kept as the spare, its
-// blocks left on the owner's free lists (keep), when there is no spare or the spare has a
-// block out again; otherwise the owner takes its blocks off its free lists and it goes back
-// to the source (give_back). A lone chunk is never counted or given back.
+// Counted chunks (`local` only, for the default pool's per-CPU state, decisions 0113 and
+// 0235): every shared chunk's header counts the blocks carved from it and the blocks out,
+// plus one while the chunk is current, so the current chunk never reads empty. The count out
+// is in two parts. `live` is what the owner lowers and raises as blocks go to and come back
+// from its free lists (count_freed, count_taken); `rest` holds what is above count_step when
+// blocks are carved. When `live` reaches 0 the owner calls recount, which moves up to
+// count_step from `rest`: so the owner gets a call about every count_step blocks that a
+// chunk gets back, not only when it is empty. `live` is 0 only when `rest` is. A chunk that
+// is empty is kept as the spare (keep) when there is no spare or the spare has a block out
+// again; otherwise the owner takes its blocks off its free lists and it goes back to the
+// source (give_back). A lone chunk is never counted or given back. `Extra` is the owner's
+// own record in each chunk's header.
 #pragma once
 
 #include <cstddef>
@@ -54,25 +58,34 @@ struct chunk_carver_options {
   const void* owner = nullptr;
 };
 
+// Nothing of the owner's in the chunks' headers.
+struct no_extra {};
+
 // The chunk carver (see the top of this file).
-template <allocation_source Source = pages, sync_policy Sync = concurrent>
+template <allocation_source Source = pages, sync_policy Sync = concurrent, class Extra = no_extra>
 class chunk_carver {
   struct chunk {
     chunk* next;
+    chunk* prev;       // `local` only: the chunk before it on the list, or nullptr
     std::size_t size;  // bytes, header included (what the source was asked for)
     std::size_t align; // the alignment the source was asked for
     const void* owner;
     typename Sync::template atomic<std::size_t> used; // payload bytes handed out, padding included
     // Counted chunks only (`local`; the top of this file): blocks carved from the chunk, and
-    // the blocks out (not on the owner's free lists) plus one while the chunk is current.
+    // the blocks out (not on the owner's free lists) plus one while the chunk is current,
+    // in two parts.
     std::size_t carved;
     std::size_t live;
+    std::size_t rest;
+    [[no_unique_address]] Extra extra;
   };
   static constexpr std::size_t header = align_up(sizeof(chunk), alignment);
 
 public:
   static constexpr bool deallocate_is_noop = true;
   static constexpr std::size_t header_bytes = header; // at the start of every chunk
+  // Counted chunks: how many blocks a chunk gets back between two calls of recount.
+  static constexpr std::size_t count_step = 128;
 
   explicit chunk_carver(Source source = {}, chunk_carver_options options = {}) noexcept
       : source_(source), chunk_bytes_(options.chunk_bytes), owner_(options.owner),
@@ -128,11 +141,11 @@ private:
         if (void* p = take(c, n, align))
           return p;
       // Full, or no chunk yet: install the spare, or a new chunk.
-      void* p = nullptr;
+      void* block = nullptr;
       chunk* fresh = spare_.exchange(nullptr, std::memory_order_acquire);
       if (fresh) {
-        p = take(fresh, n, align);
-        if (!p) {
+        block = take(fresh, n, align);
+        if (!block) {
           retired_.fetch_add(1, std::memory_order_relaxed);
           fresh = nullptr;
         }
@@ -141,23 +154,27 @@ private:
         fresh = new_chunk(chunk_bytes_, aligned_ ? chunk_bytes_ : alignment);
         if (!fresh)
           return nullptr;
-        p = take(fresh, n, align); // fits: with its padding, at most half the payload
+        block = take(fresh, n, align); // fits: with its padding, at most half the payload
       }
       if (current_.compare_exchange_strong(c, fresh, std::memory_order_acq_rel,
                                            std::memory_order_acquire)) {
         if constexpr (!Sync::is_concurrent) {
-          ++fresh->live; // current
-          if (c)
-            --c->live;
+          count_out(*fresh); // current
+          if (c) {
+            if (c->rest)
+              --c->rest;
+            else
+              --c->live;
+          }
         }
-        return p;
+        return block;
       }
       // Another thread installed a chunk first: offer ours as the next spare.
       chunk* expected = nullptr;
       if (!spare_.compare_exchange_strong(expected, fresh, std::memory_order_release,
                                           std::memory_order_relaxed))
         retired_.fetch_add(1, std::memory_order_relaxed);
-      return p;
+      return block;
     }
   }
 
@@ -187,7 +204,10 @@ public:
   // Counted chunks (the top of this file), for the default pool's owner of the chunks only:
   // `block` is one it gave out from a shared chunk of a carver with aligned chunks of
   // `ChunkBytes`. count_taken: a block of the chunk came off a free list. count_freed: one
-  // went onto a free list; true when the chunk is now empty (call keep, then give_back).
+  // went onto a free list; true when recount is due. recount: true when the chunk is empty
+  // (call keep, then give_back). count_taken_again: count_taken for a block that was put
+  // aside (in `Extra`) and not on a free list, so that `live` does not grow past count_step
+  // and the frees to come are noticed in time.
   template <std::size_t ChunkBytes>
   static void count_taken(const void* block) noexcept {
     ++chunk_at<ChunkBytes>(block)->live;
@@ -197,8 +217,26 @@ public:
     return --chunk_at<ChunkBytes>(block)->live == 0;
   }
   template <std::size_t ChunkBytes>
+  static bool recount(const void* block) noexcept {
+    chunk* c = chunk_at<ChunkBytes>(block);
+    c->live = c->rest < count_step ? c->rest : count_step;
+    c->rest -= c->live;
+    return c->live == 0;
+  }
+  template <std::size_t ChunkBytes>
+  static void count_taken_again(const void* block) noexcept {
+    count_out(*chunk_at<ChunkBytes>(block));
+  }
+  // The blocks out, plus one while the chunk is current.
+  template <std::size_t ChunkBytes>
   static std::size_t live_blocks(const void* block) noexcept {
-    return chunk_at<ChunkBytes>(block)->live;
+    const chunk* c = chunk_at<ChunkBytes>(block);
+    return c->live + c->rest;
+  }
+  // The owner's record in the chunk.
+  template <std::size_t ChunkBytes>
+  static Extra& extra(const void* block) noexcept {
+    return chunk_at<ChunkBytes>(block)->extra;
   }
   template <std::size_t ChunkBytes>
   static std::size_t carved_blocks(const void* block) noexcept {
@@ -229,14 +267,12 @@ public:
     static_assert(!Sync::is_concurrent, "counted chunks are the owner's: local only");
     chunk* c = chunk_at<ChunkBytes>(block);
     VTR_ASSERT(c->live == 0 && c != kept_);
-    chunk* first = list_.load(std::memory_order_relaxed);
-    if (first == c) {
+    if (c->next)
+      c->next->prev = c->prev;
+    if (c->prev)
+      c->prev->next = c->next;
+    else
       list_.store(c->next, std::memory_order_relaxed);
-    } else {
-      while (first->next != c)
-        first = first->next;
-      first->next = c->next;
-    }
     const std::size_t size = c->size, align = c->align;
     chunks_.fetch_sub(1, std::memory_order_relaxed);
     reserved_.fetch_sub(size, std::memory_order_relaxed);
@@ -255,6 +291,12 @@ private:
     static_assert(is_pow2(ChunkBytes));
     const auto a = reinterpret_cast<std::uintptr_t>(block) & ~(std::uintptr_t{ChunkBytes} - 1);
     return reinterpret_cast<chunk*>(a);
+  }
+  static void count_out(chunk& c) noexcept {
+    if (c.live < count_step) [[unlikely]]
+      ++c.live;
+    else
+      ++c.rest;
   }
   [[nodiscard]] std::size_t payload() const noexcept { return chunk_bytes_ - header; }
   static std::byte* data(chunk* c) noexcept { return reinterpret_cast<std::byte*>(c) + header; }
@@ -278,7 +320,7 @@ private:
       } else {
         c->used.store(start + n, std::memory_order_relaxed);
         ++c->carved;
-        ++c->live;
+        count_out(*c);
         return data(c) + start;
       }
     }
@@ -294,12 +336,15 @@ private:
     void* m = source_.allocate(bytes, align);
     if (!m)
       return nullptr;
-    auto* c = ::new (m) chunk{nullptr, bytes, align, owner_, {}, 0, 0};
+    auto* c = ::new (m) chunk{nullptr, nullptr, bytes, align, owner_, {}, 0, 0, 0, {}};
     c->used.store(0, std::memory_order_relaxed);
     c->next = list_.load(std::memory_order_relaxed);
     while (!list_.compare_exchange_weak(c->next, c, std::memory_order_release,
                                         std::memory_order_relaxed)) {
     }
+    if constexpr (!Sync::is_concurrent)
+      if (c->next)
+        c->next->prev = c;
     chunks_.fetch_add(1, std::memory_order_relaxed);
     reserved_.fetch_add(bytes, std::memory_order_relaxed);
     return c;
