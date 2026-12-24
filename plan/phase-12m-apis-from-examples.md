@@ -2413,14 +2413,33 @@ Each batch of 12l appends its components' items under its own heading below.
         and so on). What makes a line one that is shut takes that type, so the plain
         `exec::interrupt_source` does not compile there.
       - Held by `executor_interrupt_gate_test`, `executor_interrupt_spin_test`,
-        `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bus_irq_raspi3b_qemu` and
-        `kernel_guides_virt_qemu`.
+        `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bcm_raspi3b_qemu` and
+        `kernel_level_spi_virt_qemu`.
       - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
             a line) is shown harmless, or to bring one empty interrupt at most. QEMU's model
             accepts it; phase 15 has the board.
 
 ### Batch 15, device drivers
 
+- [ ] `designware` ([guide](../hal/designware/USAGE.md)): a block that the chip's library
+      hands out ready, and a bus that serves itself.
+      Target example: examples/designware_target.cpp (new): the freezer on a Pico 2, with
+      the bus served by a task beside another one.
+      - `{.clock_hz = clock_hz, .fifo_depth = 16}, wires);` breaks 1: wanted `rp2350` to
+        hand out the block with its clock, its depth, its pins and its reset, as
+        `rp1::i2c_block` does in part. 13f has the port of `rp2350`'s own `i2c_master` onto
+        this driver, which is the place.
+      - `while (!now.has_value())` breaks 3: wanted one task that serves any bus driver: it
+        waits for the interrupt or `next_due()`, then calls `poll()`. Every driver of
+        decision 0088 has this loop, and each program writes it.
+      - `std::puts(done.status.error() == spi::error::unsupported ? "  too long for this select"`
+        breaks 2: wanted an error that says too long, and the longest length from the device.
+      - "no public register list" breaks 4: wanted a run of the sound and DMA blocks on a
+        board (phase 15).
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1 reads
+            0: `fifo_depth` in the configuration says what the block does not
+            (`designware_i2c_test`).
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include
       them, and a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
