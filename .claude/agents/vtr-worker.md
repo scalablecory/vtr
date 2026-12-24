@@ -344,7 +344,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `--no-edit`. Never push.
 - Run a new fuzz target for real at its first commit, not at the close-out:
   `tools/fuzz/campaign.py --seconds 120 --jobs 1 TARGET`. Its first run in a worktree
-  builds the whole linux-fuzz tree (about 30 minutes), and its merge drops hand-written
+  builds the targets it names (about 5 minutes for two), and its merge drops hand-written
   seeds: check that they are still in the corpus. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a

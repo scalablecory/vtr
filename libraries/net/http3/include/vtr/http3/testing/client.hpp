@@ -29,6 +29,8 @@ struct exchange {
   std::string authority = "vtr";
   std::vector<std::pair<std::string, std::string>> fields; // lowercase names
   std::string body;
+  // Sent after the body as a trailing HEADERS frame (none when empty).
+  std::vector<std::pair<std::string, std::string>> trailers;
   bool open_ended = false; // the request's stream is left open after its frames (no FIN)
   // What came back: the status (0 until a HEADERS frame decoded), the response's fields,
   // its body; `done` at the stream's end or reset (`reset`, `reset_code`), or at the
@@ -37,6 +39,7 @@ struct exchange {
   std::uint64_t stop_code = 0;
   std::uint16_t status = 0;
   std::vector<std::pair<std::string, std::string>> response_fields;
+  std::vector<std::pair<std::string, std::string>> response_trailers; // a trailing HEADERS
   std::string response_body;
   std::size_t data_frames = 0;
   std::size_t received = 0; // octets of the response's stream read so far (frames included)
@@ -167,9 +170,28 @@ private:
                                                                         {":path", x.path}};
     for (const auto& [n, v] : x.fields)
       lines.emplace_back(n, v);
+    std::vector<std::byte> out;
+    put_frame(out, frame_type::headers, encode(*id, lines));
+    if (!x.body.empty())
+      put_frame(out, frame_type::data, std::as_bytes(std::span(x.body.data(), x.body.size())));
+    if (!x.trailers.empty()) {
+      lines.clear();
+      for (const auto& [n, v] : x.trailers)
+        lines.emplace_back(n, v);
+      put_frame(out, frame_type::headers, encode(*id, lines));
+    }
+    queue_.push_back({*id, std::move(out), !x.open_ended});
+    open_.emplace_back(*id, &x);
+    flush(c);
+  }
+
+  // A field section of `lines` for stream `id`.
+  std::vector<std::byte>
+  encode(quic::stream_id id,
+         const std::vector<std::pair<std::string_view, std::string_view>>& lines) {
     std::vector<std::byte> section(qpack::encoder::max_prefix_size), ins;
     std::vector<std::byte> body;
-    encoder_.begin_section(*id);
+    encoder_.begin_section(id);
     for (const auto& [n, v] : lines) {
       const std::size_t room = qpack::encoder::max_line_size(n, v);
       const std::size_t at = body.size();
@@ -180,13 +202,7 @@ private:
     }
     section.resize(encoder_.end_section(section.data()));
     section.insert(section.end(), body.begin(), body.end());
-    std::vector<std::byte> out;
-    put_frame(out, frame_type::headers, section);
-    if (!x.body.empty())
-      put_frame(out, frame_type::data, std::as_bytes(std::span(x.body.data(), x.body.size())));
-    queue_.push_back({*id, std::move(out), !x.open_ended});
-    open_.emplace_back(*id, &x);
-    flush(c);
+    return section;
   }
 
   void flush(quic::connection& c) {
@@ -259,7 +275,8 @@ private:
       }
       if (!p.last)
         continue;
-      if (type == frame_type::headers && x.status == 0) {
+      if (type == frame_type::headers) {
+        const bool trailing = x.status != 0; // a HEADERS after the head: its trailers
         std::vector<char> bytes(16384);
         std::vector<qpack::field_line> fields(128);
         const auto d = decoder_.decode(payload, {bytes, fields, ~std::uint64_t{0}});
@@ -269,7 +286,9 @@ private:
         }
         for (std::size_t i = 0; i < d->count; ++i) {
           const std::string name(fields[i].name), value(fields[i].value);
-          if (name == ":status")
+          if (trailing)
+            x.response_trailers.emplace_back(name, value);
+          else if (name == ":status")
             x.status = static_cast<std::uint16_t>(std::stoi(value));
           else
             x.response_fields.emplace_back(name, value);

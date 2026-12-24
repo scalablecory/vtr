@@ -428,6 +428,103 @@ TEST_CASE("http3 server: a streaming handler's writes arrive as DATA frames, in 
 }
 
 namespace {
+
+// Buffered: the request's trailers back as the body, "name=value;" each.
+struct trailer_echo {
+  void operator()(const http::request& rq, http::response& rs) {
+    std::string text;
+    for (const http::field& f : rq.trailers())
+      text += std::string(f.name) + "=" + std::string(f.value) + ";";
+    (void)rs.write(text);
+  }
+};
+
+// Streaming: reads the body to its end, then sends the request's trailer count as the body
+// and `count` trailers t0..tN (past the inline ones when count is over four) and a
+// framing field add_trailer must refuse. `status` 204 makes a response without content.
+struct trailer_streamer {
+  std::size_t count = 2;
+  std::uint16_t status = 200;
+  bool refused_length = false;
+  std::size_t request_trailers = 99;
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head&, Body& body, Out& out) {
+    for (;;) {
+      auto piece = co_await body.read();
+      if (!piece || piece->empty())
+        break;
+    }
+    request_trailers = body.trailers().size();
+    out.status = status;
+    static constexpr std::string_view names[] = {"t0", "t1", "t2", "t3", "t4", "t5"};
+    for (std::size_t i = 0; i < count; ++i)
+      (void)out.add_trailer(names[i], "v");
+    refused_length = !out.add_trailer("Content-Length", "1");
+    if (write_body)
+      (void)co_await out.write(std::to_string(request_trailers));
+    finished = co_await out.finish();
+  }
+  bool write_body = true; // false: finish() sends the head
+  bool finished = false;  // what finish() returned
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a buffered handler is given its request's trailers") {
+  trailer_echo h;
+  scenario<trailer_echo> sc(h);
+  auto x = get("/t");
+  x.method = "POST";
+  x.body = "body";
+  x.trailers = {{"x-checksum", "abc"}, {"x-more", "1"}};
+  sc.app.requests.push_back(x);
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK_EQ(sc.app.requests[0].response_body, std::string("x-checksum=abc;x-more=1;"));
+}
+
+TEST_CASE("http3 server: a streaming handler's trailers end its response, past the inline ones") {
+  trailer_streamer h{.count = 6};
+  REQUIRE(h.count > 4); // past response_stream::inline_trailers
+  scenario<trailer_streamer> sc(h);
+  auto x = get("/t");
+  x.method = "POST";
+  x.body = "body";
+  x.trailers = {{"x-checksum", "abc"}};
+  sc.app.requests.push_back(x);
+  REQUIRE(sc.run());
+  const auto& got = sc.app.requests[0];
+  CHECK(got.done);
+  CHECK(!got.reset);
+  CHECK_EQ(got.status, 200u);
+  CHECK_EQ(got.response_body, std::string("1")); // the request's one trailer
+  CHECK(h.refused_length);
+  CHECK_EQ(got.response_trailers.size(), 6u);
+  REQUIRE(got.response_trailers.size() == 6);
+  CHECK_EQ(got.response_trailers[0].first, std::string("t0"));
+  CHECK_EQ(got.response_trailers[5].first, std::string("t5"));
+  CHECK_EQ(got.response_trailers[5].second, std::string("v"));
+  CHECK_EQ(got.data_frames, 1u);
+}
+
+TEST_CASE("http3 server: a streaming response without content drops its trailers") {
+  for (const bool write_body : {true, false}) { // the head sent by a write, or by finish()
+    trailer_streamer h{.count = 1, .status = 204};
+    h.write_body = write_body;
+    scenario<trailer_streamer> sc(h);
+    sc.app.requests.push_back(get("/t"));
+    REQUIRE(sc.run());
+    const auto& got = sc.app.requests[0];
+    CHECK(got.done);
+    CHECK(!got.reset);
+    CHECK_EQ(got.status, 204u);
+    CHECK(got.response_trailers.empty());
+    CHECK_EQ(h.request_trailers, 0u);
+    CHECK(h.finished);
+  }
+}
+
+namespace {
 // Streams the peer it was given ("peer <address>"), or "no peer" when called without one.
 struct peer_streamer {
   template <class Body, class Out>

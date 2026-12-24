@@ -35,7 +35,10 @@
 // stream's remaining input then refused with STOP_SENDING (H3_NO_ERROR, 4.1.2). A
 // Content-Length that disagrees with the DATA received is H3_MESSAGE_ERROR (4.1.2). The
 // body is gathered into the arena (the buffered handler kind, decision 0125 item 8); a
-// request is offered (poll) once its stream's end is read.
+// request is offered (poll) once its stream's end is read. A trailing HEADERS section is
+// checked as a head's regular fields are (4.2; a pseudo-header field in it, 4.3, is
+// H3_MESSAGE_ERROR), its decoded size held to the same limit (431), and its fields copied
+// into the arena as the head's trailers (http::request_head::trailers()).
 //
 // Pulled bodies (config::offer_heads, the pulled handler kinds): a request is offered once
 // its head is decoded, and its stream is read no further than read_body asks: QUIC
@@ -44,7 +47,7 @@
 // buffer; poll reports event_kind::body when more input came after a read found none.
 // max_body is the caller's to enforce on a pulled body. The head says how the body is
 // framed: length (content-length), none (the stream ended with the head) or chunked
-// (until the stream's end). Trailers are decoded and dropped, as a gathered body's; ones
+// (until the stream's end). Trailers are kept as a gathered body's are (below); ones
 // too large or refused memory reset the stream (H3_EXCESSIVE_LOAD, H3_INTERNAL_ERROR). A
 // request answered or released before its body ended is refused the rest with
 // STOP_SENDING (H3_NO_ERROR, 4.1.2). gather() turns an offered request back to gathering:
@@ -224,6 +227,12 @@ public:
   // nothing changed, when the head has not gone, the stream has ended, the connection is
   // closed, the peer reset the stream, or the heap refused.
   bool respond_data(quic::stream_id stream, std::span<const std::byte> body, bool end) noexcept;
+  // Ends the response with a trailer section (RFC 9114 4.1): `trailers` as one HEADERS
+  // frame after the DATA, then the stream's end. Names are sent lowercased; pseudo-header,
+  // connection-specific and framing fields are dropped, as respond's are. None (an empty
+  // span): only the end, as respond_data({}, true). False, with nothing changed, as
+  // respond_data (a response without content ended with its head, so it is refused too).
+  bool respond_trailers(quic::stream_id stream, std::span<const http::field> trailers) noexcept;
   // Response octets queued on `stream` that QUIC has not taken yet (the steps' back-
   // pressure: a writer waits while it is past its bound). 0 for an unknown stream.
   [[nodiscard]] std::size_t pending_output(quic::stream_id stream) const noexcept;
@@ -285,6 +294,7 @@ private:
   bool answer_here(stream_record& s, std::uint16_t status) noexcept;
   // Queues a HEADERS frame on `s`, with `after` more octets of the stream's queue reserved
   // behind it; false (nothing changed) when the heap refused, or the connection failed.
+  // Status 0: a trailer section (no :status, no content-length).
   bool encode_head(stream_record& s, std::uint16_t status, std::span<const http::field> fields,
                    std::uint64_t content_length, std::size_t after) noexcept;
   bool encode_response(stream_record& s, std::uint16_t status, std::span<const http::field> fields,
@@ -300,6 +310,8 @@ private:
   void retry_blocked() noexcept;
   head_result build_head(stream_record& s, std::span<const qpack::field_line> lines,
                          std::span<http::field> fields) noexcept;
+  bool keep_trailers(stream_record& s, std::span<const qpack::field_line> lines,
+                     std::span<http::field> fields) noexcept;
   bool data_payload(stream_record& s, std::span<const std::byte> payload) noexcept;
   void request_end(stream_record& s) noexcept;
   void offer(stream_record& s) noexcept;
