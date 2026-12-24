@@ -60,10 +60,11 @@ are written); other mutation runs were not recorded.
 - `kernel_usb_hotplug_raspi3b_qemu`: the hub watcher over the DWC2 sees one keyboard plugged
   in and another pulled out, from the hub's status-change endpoint.
 - The board examples of the libraries' usage guides, linked as they are:
-  `kernel_guides_virt_qemu` (`demo/guides_demo.cpp`: `devicetree`, `pci`, `regs`, and
-  `aarch64`, which ends the program in the report of a null pointer) and
-  `kernel_guides_raspi3b_qemu` (`demo/guides_pi_demo.cpp`: a count in QEMU's EEPROM, its
-  flash chip's identity, a lamp's pin and a button armed, a word typed on a USB keyboard).
+  `kernel_guides_virt_qemu` (`demo/guides_demo.cpp`: `devicetree`, `pci`, `regs`, `xhci`,
+  `arm` with barcodes that the test types, and `aarch64`, which ends the program in the
+  report of a null pointer) and `kernel_guides_raspi3b_qemu` (`demo/guides_pi_demo.cpp`:
+  the board and its heat from QEMU's firmware, a count in QEMU's EEPROM, its flash chip's
+  identity, a lamp's pin and a button armed, a word typed on a USB keyboard).
 
 ## Footprint gates
 

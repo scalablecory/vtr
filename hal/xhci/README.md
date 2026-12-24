@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0091.
 
+Names: target `vtr::xhci`, include `<vtr/xhci/...>`, namespace `vtr::xhci`.
+
 A driver for USB host controllers that follow the eXtensible Host Controller Interface
 1.2: QEMU's `qemu-xhci`, and on hardware the Pi 4's VL805 and the Pi 5's RP1 controllers
 (phase 15). `xhci::host<Bus, Dma, Allocator>` is a `usb::host_controller`; each root port
@@ -9,6 +11,7 @@ is a `usb::root_hub` through `port_view` (`host.root_port(n)`), so the USB core'
 enumeration, hub driver, class drivers and the ECM supervisor
 (`libraries/platform/usb`) run over it unchanged. It takes the pages it needs, as the
 controller asks and devices come, from the allocator (the page heap by default).
+[USAGE.md](USAGE.md) shows it in use.
 
 - Bring-up: the legacy support handoff from firmware, halt, HCRST and CNR, each wait
   bounded; DCBAA, scratchpad buffers, the command ring, interrupter 0 with one event
@@ -43,8 +46,13 @@ data-structure layouts); the contracts are in the headers' comments. The composi
 the controller's MSI-X, MSI or INTx and calls `poll()` when it fires (a level-triggered
 line is re-armed after); `poll()` alone works without an interrupt.
 
-Untrusted input: what the controller writes into the event ring (transfer events with their pointers, codes and residues, command completions, port changes), fuzzed by `xhci_event_fuzz`, and its capability registers and extended capability list (where its register sets are), fuzzed by `xhci_caps_fuzz`
-Footprint gate: `kernel_xhci_footprint`
+Examples: `examples/xhci_first.cpp` (what is plugged in), `examples/xhci_watch.cpp` (what
+comes and goes), `examples/xhci_stick.cpp` (a stick read), `examples/xhci_drawer.cpp`
+(devices that fail, and the next one), `examples/xhci_faults.cpp` (a controller that does
+not start, or stops) and `examples/xhci_board.cpp` (the board's side, booted on QEMU).
+
+Untrusted input: what the controller writes into the event ring (transfer events with their pointers, codes and residues, command completions, port changes), fuzzed by `xhci_event_fuzz`, and its capability registers and extended capability list (where its register sets are), fuzzed by `xhci_caps_fuzz`.
+Footprint gate: `kernel_xhci_footprint`.
 
 ## Files
 
@@ -191,32 +199,17 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
 
 ## Verification
 - `xhci_test`: 118 cases, 109 of them over the register model `tests/sim_xhci.hpp`, which
-  records every violation of xHCI 1.2 by the driver's rings, contexts, commands and
-  toggles: bring-up and its refusals, enumeration at every speed, the CDC-ECM packet
-  contract, ring wrap and TRB splitting, reconfiguration, hubs with TTs, a HID keyboard,
-  and (in `xhci_error_test.cpp`) every error, cancellation race and forged event;
-  `xhci_pages_test.cpp` has the pages taken, refused and given back, 127 devices, 255 root
-  ports and 1023 scratchpads; `xhci_hub_loss_test.cpp` has a hub that leaves while a
-  device behind it is enumerated; `xhci_configure_test.cpp` has endpoints dropped, kept or
-  refused under transfers, and reads under requests that reset their toggle;
-  `xhci_quarantine_test.cpp` has a controller that does not halt and writes late, and
-  Disable Slot and Stop Endpoint failing; `xhci_restart_test.cpp` has an endpoint that
-  starts late, or never, under Stop Endpoint; `xhci_caps_test.cpp` puts each register set
-  and extended capability at and past the end of the register window.
+  records every violation of xHCI 1.2 by the driver: bring-up, every speed, hubs, errors,
+  cancellation races, forged events, refused pages and a controller that does not halt.
 - `xhci_next_port_test`: 10 cases of an enumeration that ends early, in every way, and
   what the next port gives: root ports, a hub's, and one after the other.
-- `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model: the
-  block contract, a stick pulled out during a read, a lost status.
-- `xhci_event_fuzz`: hostile transfer, command and port events with transfers in flight.
-- `xhci_caps_fuzz`: hostile capability registers and extended capabilities, through
-  init, the port calls, a poll and shutdown: no access leaves the register window.
-- QEMU `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): `kernel_xhci_net_virt_qemu`,
-  `kernel_xhci_kbd_virt_qemu`, `kernel_xhci_hub_virt_qemu`,
-  `kernel_xhci_hotplug_virt_qemu`, seven with a stick
-  (`kernel_xhci_storage_*virt_qemu`) and the footprint checks.
+- `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model.
+- `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
+- QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`
+  tests, with a network function, a keyboard, a hub, hot-plug and sticks, and
+  `kernel_guides_virt_qemu`, which boots `examples/xhci_board.cpp`.
 
-Per-test evidence is in `tests/README.md`; the mutation specs, each killed by
-`xhci_test`, are in `tests/mutations.json`.
+Per-test evidence is in `tests/README.md`, the mutations in `tests/mutations.json`.
 
 ## Benchmarks
 

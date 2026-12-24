@@ -101,8 +101,7 @@
     "virtio": ["no Names: line"],
     "x509": ["no Names: line"],
     "x509-crypto": ["no Names: line"],
-    "x86_64-uefi": ["no Names: line"],
-    "xhci": ["no Names: line"]
+    "x86_64-uefi": ["no Names: line"]
   }},
   "test-files": {"held": {
     "aarch64": ["tests/crypto_features_test.cpp", "tests/drivers_test.cpp"],

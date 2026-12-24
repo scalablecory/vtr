@@ -2032,3 +2032,27 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+- [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
+      a change of a port that a program can wait for.
+      Target example: examples/xhci_target.cpp (new): the watch, without its table of
+      ports, its pause or its addresses, on public headers.
+      - `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item above, wanted `#include <vtr/xhci/testing/sim_xhci.hpp>`.
+      - `return "no xHCI controller at this address";` breaks 2: the shared item above,
+        wanted `describe(started.error())`.
+      - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
+        breaks 1: wanted `co_await controller.meet(port)`.
+      - `if (!controller.port(port).connected) {` breaks 4: wanted
+        `const unsigned port = co_await controller.port_changed(stop);`. The driver clears
+        each port's change bits and keeps one count for all ports, which its own resets
+        raise too (`host_stats::port_changes`): a stick that took a keyboard's place while
+        another device hung was never reported.
+      - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: wanted
+        `usb::root_watcher`, `hub_watcher`'s twin for root ports: tries again after a
+        contact that broke, with a limit, and hands over one device at a time. With the
+        moment at which a device has its address it could meet the next port while one
+        hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
+      - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
+        that asks the driver for `next_due()`.
+      - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
+        transfers.
