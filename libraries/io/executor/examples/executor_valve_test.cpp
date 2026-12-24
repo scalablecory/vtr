@@ -2,7 +2,7 @@
 #include "valve.hpp"
 
 #include <cstdio>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/sim/world.hpp>
 
 using namespace vtr;
@@ -20,8 +20,6 @@ struct valve_case {
   int seconds; // how long it takes
 };
 
-task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }
-
 void check(const valve_case& c) {
   sim::world world;
   sim::virtual_clock clock(world);
@@ -29,8 +27,7 @@ void check(const valve_case& c) {
   exec::executor ex{time::clock_ref(clock)};
   world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
 
-  bool open = false;
-  exec::run(ex, keep(open_in_time(ex, c.turns, stop.token()), open), world);
+  const bool open = exec::run(ex, open_in_time(ex, c.turns, stop.token()), world);
   const auto took = world.now() - time::instant{};
   const bool right = open == c.opens && took == time::seconds(c.seconds);
   std::printf("%-22s %s\n", c.name, right ? "ok" : "WRONG");
