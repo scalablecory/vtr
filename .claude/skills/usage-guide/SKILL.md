@@ -74,6 +74,8 @@ the one that a real caller has over the one that shows a feature.
   share names both.
 - Write one program that uses the component beside another one, as a real program does. An
   example's peer greets, stays silent, hangs up and resets, each once.
+- An example that must call something "so that it works" before each run names a defect: file
+  it before the guide goes to a reader. A claim from a sweep says which party was watched.
 - A cost section measures the call that the guide recommends, not the cheapest one.
 
 ## 3. Grade it

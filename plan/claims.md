@@ -49,6 +49,11 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
+- **PC lead, `parse-lookahead`** (2026-12-24): headers, source and tests of
+  `libraries/core/parse`: a parser that looks ahead over a cut panics. Its users only read.
+- **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
+  `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
+  of stops as a testing header.
 - **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
   `libraries/storage/sd`: their headers, source and tests.
 - **PC lead, `fat-create`** (2026-12-24): headers, source and tests of `libraries/storage/fat`

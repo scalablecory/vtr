@@ -201,7 +201,16 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   `plan/upkeep.md`, "Slow and load-sensitive tests"; if you see it, keep dnsmasq's log and
   `/proc/PID/wchan` before you kill it.
 
+- **A list for `rules/protocols.md`, "What a protocol library's tests hold":** eleven cases,
+  as text to paste, in section 9 of `plan/self-reviews/2026-12-24-12l-batch-5-network-services.md`.
+  Sceptical readers found fourteen kinds of defect in four libraries whose gates passed, and
+  the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
+  `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
+  has none for a second `run`.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
+  - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
+    gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside
