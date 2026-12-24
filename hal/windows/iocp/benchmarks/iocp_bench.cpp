@@ -1,5 +1,6 @@
 // What the port costs over the Windows calls beneath it, all on loopback: a UDP datagram
-// through the awaiters and through plain blocking calls, a TCP round trip, and bulk TCP.
+// through the awaiters and through plain blocking calls, a TCP round trip, and bulk TCP. Also
+// one reading of the port's clock.
 #include <array>
 #include <cstring>
 #include <thread>

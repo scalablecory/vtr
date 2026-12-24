@@ -36,7 +36,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   engine knows of a socket.
 - `src/engine.cpp`: the queue, the port's hook and the closing connections.
 - `src/registered_pool.cpp`: registering memory, and the pool's growth.
-- `src/stream.cpp`, `src/datagram.cpp`: the sockets' operations.
+- `src/stream.cpp`, `src/datagram.cpp`: the sockets' operations. Each has a `commit()`, which
+  hands Windows the requests that it queued.
 
 ## Ownership, cancellation, allocation
 
@@ -184,6 +185,8 @@ Mutations: `tests/mutations.json`; those of the port's hook are in iocp's.
 - `rio_contract_test` (20 cases): the stream and datagram contracts of `vtr/io/testing/`,
   over IPv4 and IPv6, unchanged.
 - `rio_stream_test` (20 cases): the closes, what a cancel does, and the limits.
+- `rio_batch_test` (9 cases): a stream's sends go in batches and none is left behind; a
+  commit that Windows refuses (**by injection only**).
 - `rio_slot_test` (12 cases): when a stream waits in its slot and when with a buffer, a
   message longer than the slot, no buffer when data arrives, and the slots' memory.
 - `rio_growth_test` (10 cases): growth of the buffers and the queue, and what a refusal

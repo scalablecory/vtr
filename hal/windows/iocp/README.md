@@ -148,7 +148,8 @@ anywhere else. Mutations: `tests/mutations.json`.
   4 KiB socket buffers.
 - `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
   with an accept in flight.
-- `iocp_port_test` (29 cases): deadlines, slots, a refused connect with a deadline, a
+- `iocp_port_test` (31 cases): the clock against Windows' counter, and its scale at seven
+  frequencies over 292 years; deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine, a machine without a free port, a port destroyed
   before its socket, addresses, options, packet sources and error codes.
 - `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other

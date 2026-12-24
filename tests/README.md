@@ -38,7 +38,8 @@ the test that proves it.
   `integration/http_failure_test.cpp` compiles and runs there too.
   `layers_test.cpp` (`iocp_layers_test`, 9 cases) runs DNS, NTP and DHCP, and
   `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of port
-  unreachables. Mutations: `windows/mutations.json`.
+  unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
+  (`windows_loop_bench`) measures an idle pass of the event loop over the port.
 
 A new kind of cross-library test gets its directory here when its first test is written.
 

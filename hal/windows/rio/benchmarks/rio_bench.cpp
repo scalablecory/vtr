@@ -1,6 +1,7 @@
 // Registered I/O sockets against iocp's, the same work through each on one port: TCP
-// exchanges on one and on many connections, bulk TCP, and UDP datagrams in bursts. All on
-// loopback, both ends in this program.
+// exchanges on one and on many connections, bulk TCP, and UDP datagrams in bursts; and, on
+// rio alone, small and large sends with one or many writes outstanding. All on loopback, both
+// ends in this program.
 #include <cstring>
 #include <memory>
 #include <vector>
