@@ -104,15 +104,8 @@ io::result<void> sdhost<B>::set_bus_width(std::uint8_t width) noexcept {
 
 template <regs::bus B>
 bool sdhost<B>::poll() noexcept {
-  if (!ready_) { // what was submitted since is refused
-    bool any = false;
-    while (sd::request* r = q_.pop_front()) {
-      r->status = std::unexpected(io::error::closed);
-      r->on_complete(*r);
-      any = true;
-    }
-    return any;
-  }
+  if (!ready_) // what was submitted since is refused
+    return close_all(nullptr);
   bool any = false;
   for (int round = 0; round < 64; ++round) {
     if (!ready_) // a completion shut the host down
@@ -154,12 +147,22 @@ void sdhost<B>::shutdown() noexcept {
   write(sdhost_regs::hblc, 0);
   write(sdhost_regs::hsts, sdhost_regs::sts_errors | sdhost_regs::sts_events);
   write(sdhost_regs::vdd, 0);
-  if (cur_ != nullptr)
-    finish(std::unexpected(io::error::closed));
-  while (sd::request* r = q_.pop_front()) {
+  (void)close_all(std::exchange(cur_, nullptr));
+}
+
+template <regs::bus B>
+bool sdhost<B>::close_all(sd::request* running) noexcept {
+  intrusive_list<sd::request> closed;
+  if (running != nullptr)
+    closed.push_back(*running);
+  while (sd::request* r = q_.pop_front())
+    closed.push_back(*r);
+  const bool any = !closed.empty();
+  while (sd::request* r = closed.pop_front()) {
     r->status = std::unexpected(io::error::closed);
     r->on_complete(*r);
   }
+  return any;
 }
 
 template <regs::bus B>

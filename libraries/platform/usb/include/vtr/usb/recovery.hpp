@@ -52,15 +52,16 @@
 namespace vtr::usb::cdc {
 
 // The ECM function of enumerated device `d`: its configurations read into `scratch` in
-// turn until one has it (find_ecm). unsupported if none has; not_connected or canceled
-// if a read failed so (the rest are not tried).
+// turn until one has it (find_ecm). unsupported if none has; not_connected, timed_out or
+// canceled if a read failed so (the rest are not tried).
 template <host_controller H, io::timer_service T>
 task<io::result<ecm_function>> find_function(H& h, T& timers, device& d, vtr::lease& scratch,
                                              io::cancel_token stop) {
   for (std::uint8_t i = 0; i < d.descriptor.configurations; ++i) {
     auto r = co_await read_configuration(h, timers, d, i, scratch, stop);
     if (!r) {
-      if (r.error() == io::error::not_connected || r.error() == io::error::canceled)
+      if (r.error() == io::error::not_connected || r.error() == io::error::timed_out ||
+          r.error() == io::error::canceled)
         co_return std::unexpected(r.error());
       continue;
     }

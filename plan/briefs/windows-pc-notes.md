@@ -20,6 +20,19 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The guides of `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx`, and what their
+  readers found wrong in the drivers** (12l batch 15). What reaches your code:
+  `usb::control()` says `timed_out` at its own limit, and `canceled` only when the caller
+  stopped it; `lan95xx` and `ecm_device` say `not_connected` before their first start, where
+  they said `closed`. A USB disk's flush fails once when the stick may have lost what was
+  written before it (a reset, a power loss, `detach()`): write it again. `hello_web` and
+  `hello_minimal` on kvm-x86_64 are 624 bytes of `.text` smaller, so the README's and the
+  showcase's numbers have drifted once more; both files are yours. `web_app_rpi_3b` is 2 KB
+  larger, mostly a wait in `sdhci` that the next batch makes smaller.
+- **`io::within` and `exec::run`** (decision 0243): a limit for any call that takes a
+  `cancel_token`, which says `timed_out`; and a `run` that gives back a task's result, in
+  `<vtr/exec/run.hpp>`. `event_loop.hpp`'s `run` no longer takes a simulated source, whose
+  time it left standing; everything in the tree that includes it still compiles.
 - **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
   `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
   opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for

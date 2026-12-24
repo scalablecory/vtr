@@ -77,17 +77,9 @@ Claude's reading, the protocol both leads follow:
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
-  after a few milliseconds) and `hal/e1000` (a card taken out makes `shutdown` panic),
-  `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
-  sdhost: a function that ends all requests at once and resumes a waiting program before
-  its own state is clear lets that program start the device again and then wipes it. And
-  `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
-  Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
-  interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
-  `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
-  readers found. And `usb`'s disk (`mass_storage.hpp`): after a reset of the stick a flush
-  says that writes are saved which the stick may have forgotten.
+  `skyworks` and `ti`. All but `ti`'s have landed, with the driver fixes that were claimed
+  here; what stays is `ti`'s guide, later corrections, and one more change to `hal/sdhci`'s
+  host: only the BCM2835's block is to pay for the wait between two writes to a register.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a

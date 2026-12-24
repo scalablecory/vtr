@@ -35,6 +35,11 @@ the function model (`tests/sim_lan95xx.hpp`):
 - a device gone, detached and started again (its address kept, the link down and up, a
   receive loop going on, `run()` reading again); a detach with the notification read in
   flight; a notification read that fails at once retried a period later;
+- an address given with `use_address` kept by each later start, one that failed included;
+  `run()` begun before the first start follows the link once the device is up; sends and
+  receives before it say `not_connected`, and `closed` after a `stop()`;
+- a receive canceled two packets into a frame of five, whose rest would read as a frame of
+  its own: the next receive gives the next whole frame;
 - endpoint sizes.
 
 `lan95xx_frames` holds the frames of `lan95xx_test` to `frames.json`.

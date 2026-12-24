@@ -4,6 +4,27 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `msc::disk` repeated a flush after the stick had reported a reset, and called
+  writes saved that the reset may have taken from its cache. The next flush, or `fua`
+  write, fails once (`io_failure`, `writes_lost`) when a write had completed since the last
+  good one. So it does after a medium that went and after `detach()` or another `start()`.
+  Hazard: "The first flush on another stick can fail for the last one's writes".
+- Fixed: sense data of a deferred error, which is about an earlier write, was taken for the
+  command's own. A command that got one it had recovered from passed for done, though the
+  stick had not carried it out. The command is repeated, and the next flush fails.
+- Fixed: `cdc::ecm_device::run` begun before the first `start()` returned at once, so
+  nobody followed the link of an adapter that was plugged in later. It waits for the start.
+- Fixed: `cdc::ecm_device` before its first `start()` failed receives and sends with
+  `closed`, which ends `net::receive_loop` for good. It says `not_connected`, as after a
+  loss, so the loop waits for the adapter.
+- Fixed: a receive that was canceled, or failed, inside a frame left the rest of it to the
+  next receive, which delivered it as a frame. The rest is dropped (`rx_discarded`).
+- Fixed: a control request that ran into `request_limit` said `canceled`, as if its caller
+  had stopped it. It says `timed_out` now, and so do `enumerate`, `read_configuration`,
+  the hub's requests and the class drivers' `start`. What read `canceled` as a stop went
+  wrong: `hub_watcher::run` ended when its hub took longer than 5 s for one request, and
+  `cdc::hub_path` counted a function behind a silent hub as present for good. The watcher
+  goes on now, and the supervisor takes the silent hub for a loss.
 - `usb::root_watcher` (`vtr/usb/root_watch.hpp`): what is plugged into a controller's root
   ports and what is pulled out, told to a sink. It enumerates each device, in two tries,
   with addresses from a `shared_bus` of its own. One mute device no longer holds up the

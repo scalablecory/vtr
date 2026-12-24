@@ -1960,8 +1960,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         that returns `not_connected`.
       - `while (const auto key = keys.next())` breaks 1: wanted
         `co_await keys.pressed(stop)`.
-      - `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
-        breaks 2: wanted `timed_out` from the library's own limit.
+      - [x] A request that outlives the library's own limit says `timed_out`, not
+        `canceled`, and the guides' programs no longer tell the two apart themselves.
       - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
         brings its own.
       - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
@@ -2792,6 +2792,137 @@ and is not changed, so nothing that is new here is used by an image yet.
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+- [ ] `e1000` ([guide](../hal/e1000/USAGE.md)): a card that starts in one call, and a
+      cable that a program can wait for.
+      Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
+      the model, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
+        shared items above.
+      - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
+        each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
+        library, with the memory in its object.
+      - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
+        wanted `co_await card.link_change(stop)`, for every packet device.
+      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
+      - A frame that the card drops because no buffer waits is counted by the card and
+        read by nobody: wanted it in `nic_stats`.
+      - Holds 3: the same `check_socket` runs on the model and on both chips.
+      - Holds 4: the same program sleeps until a frame comes, copies none, and names one
+        chip, so its image has the code of one.
+- [ ] `nvme` ([guide](../hal/nvme/USAGE.md)): a drive that starts in one call, has a time
+      limit, and lets the processor sleep.
+      Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
+      the loading of a picture, without the guard, on public headers.
+      - `return "it does not answer in time";` breaks 2, and
+        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
+        5: the shared items above.
+      - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
+        `drive.start(device, bridge, map, dma)`, with its memory in the object.
+      - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
+        breaks 1: a reader's first write failed for want of the `commit` after it. Wanted
+        `write_blocks(place, bytes, block_write::fua)` on a span, for every block device.
+      - `disk.shutdown();` breaks 4: a request has no time limit. Wanted
+        `{.time_limit = seconds(30)}`, for `virtio`'s disk too, whose guide has the same
+        guard.
+      - `init` has no clock: `config::ready_polls` counts register reads, and the limit
+        that the controller reports (CAP.TO, up to 127 s) is not used, so a drive that is
+        slow after a power cut can be refused. Wanted a clock in `init`, as `xhci` has it.
+      - `struct no_sleep { // the loop asks the drive again and again` breaks 4: wanted
+        `{.vector = 0}`, an MSI-X interrupt for the completions.
+      - `using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;` breaks 4:
+        gone when `fat` takes a converted device (13j's E9).
+      - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
+        breaks 1: wanted `block::load(disk, first, into)`, for every block device.
+      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
+      - Holds 3: the same functions run on the model and on a PC.
+- [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
+      the card in one type.
+      Target example: examples/sdhci_target.cpp (new): the door's log on a Pi's slot, on
+      public headers, with one card type.
+      - `case unsupported: // a slot that cannot tell whether a card is in it says this too`
+        breaks 2: wanted `not_connected` where nobody answers CMD8, ACMD41 or CMD5, and
+        `describe(met.error())`, the shared item on errors.
+      - `if (!pi::route(pins, pi::pin_groups::card_sdhci))` breaks 1: wanted
+        `pi::card_slot slot(clock)`, in `bcm2835`, with address, clock and flag.
+      - `struct no_sleep { // the loop asks the slot again and again` breaks 4: wanted the
+        interrupt in `init`, as `virtio` has it.
+      - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
+        breaks 4: gone when `fat` takes a converted device (13j's E9).
+      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
+        wanted `co_await log.append(line)`, in `fat`.
+      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - Holds 3: the same `report` runs on the model and on QEMU's Pi.
+- [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
+      lines.
+      Target example: examples/dwc2_target.cpp (new): the program that reads a keyboard
+      in any socket, without its sink, its addresses or its board code, on public headers.
+      - `co_await vtr::usb::enumerate(hub.host(), hub.timers(), *speed, 1, scratch, board, {});`
+        breaks 1: wanted `const auto hub = co_await usb::start_hub(host, time);`, in `usb`.
+      - `const auto address = static_cast<std::uint8_t>(socket + 1); // the hub has 1`
+        breaks 1: wanted `hub.meet(socket)`, which takes a free address.
+      - `vtr::task<bool> connected(std::uint8_t socket, vtr::io::cancel_token stop) {`
+        breaks 1: wanted `usb::keyboards keys(hub)`, for `xhci`'s ports too.
+      - `if (!firmware.set_power_domain(pi::power_device::usb_hcd, true))` breaks 1: wanted
+        `pi::usb_port port(clock)`, in `bcm2835`.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
+        in `init`, as `virtio` has it.
+      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
+        transfers, as for `xhci`.
+      - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
+        their errors, and `text()` of the examples is one `switch` over them.
+      - Holds 3: the same `list_sockets` runs on the model and on QEMU's Pi.
+- [ ] `cadence` ([guide](../hal/cadence/USAGE.md)): a network card that sets its own speed,
+      and a serial port that a program can wait for.
+      Target example: examples/cadence_target.cpp (new): the list of a network's machines
+      on the model and on a board, on public headers.
+      - `using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches`
+        breaks 4: wanted the GEM over `noncoherent_dma`, as the Pi's drivers have it.
+      - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
+        wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
+        transmit clock.
+      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
+        errors.
+      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
+        `co_await port.read_line(line)`, for every serial port.
+      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
+        shared item on models.
+      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
+        has not the component's name.
+      - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
+- [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
+      finds its chip, its address and its cable by itself.
+      Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
+      without the card, the path and the keeper, on public headers.
+      - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
+        breaks 1: wanted `pi::network_socket socket(usb, time);`, in `bcm2835`.
+      - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
+        plugged in without a hub has no path. Wanted the finder as a parameter, as
+        `hub_path` has it.
+      - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
+        breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
+      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
+        `dwc2`'s item.
+      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
+            during an attempt, does not hold `no_buffer_space` when the pool had no scratch
+            buffer, and is never cleared after a start that succeeded.
+      - [ ] A chip that takes nothing of any frame (its transmitter answers NAK for good) is
+            never started again: only `tx_timeouts` counts it.
+      - [ ] `receive_room()` before the first start is smaller than after it (1526, then
+            2048 at high speed), so a pool sized by it too early is refused later.
+      - [ ] To check in the manual, or on a real Pi: MAC_CR.RCVOWN in half duplex (is it
+            wanted set, so that the chip does not hear itself?), LED_GPIO_CFG (never
+            written: do the socket's lamps work?), and HW_CFG.RXDOFF, which the driver
+            expects to be 0 after a reset.
+      - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does not
+        start.
+      - Holds 3: the same `wake` runs on the model and compiles for the board.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of

@@ -47,6 +47,7 @@ architectures use the system QEMU on `PATH`.
 | `--dtb FILE` | the device tree for a kernel image (`VTR_DTB_<name>` in CMake) |
 | `--serial N` | which serial port is the console on a kernel image (raspi: 1 is the mini UART) |
 | `--device D`, `--blockdev B` | an extra QEMU `-device` or `-blockdev` (repeatable) |
+| `--more-netdev N` | an extra QEMU `-netdev` (repeatable) for a `--device` to name, without the virtio card that `--netdev` brings |
 | `--drive D` | an extra QEMU `-drive` (repeatable); `{tmp}` in it, as in `--input`, is the run's own directory |
 | `--blank-disk MIB`, `--disk-text OFFSET=TEXT` | a sparse image of zeros at `{tmp}/disk.img` for a `--drive`, with TEXT at byte OFFSET (repeatable) |
 | `--disk-holds OFFSET=TEXT`, `--disk-unchanged` | after the run that image must have TEXT at byte OFFSET (repeatable), or be as it was in every byte (it is read whole) |

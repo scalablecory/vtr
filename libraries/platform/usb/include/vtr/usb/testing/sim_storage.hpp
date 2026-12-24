@@ -355,9 +355,10 @@ private:
     const unsigned key = static_cast<unsigned>(sense_.key);
     bytes b;
     if (descriptor_sense)
-      put(b, {0x72, key, sense_.code, sense_.qualifier, 0, 0, 0, 0});
+      put(b, {0x72u + sense_.deferred, key, sense_.code, sense_.qualifier, 0, 0, 0, 0});
     else
-      put(b, {0x70, 0, key, 0, 0, 0, 0, 10, 0, 0, 0, 0, sense_.code, sense_.qualifier, 0, 0, 0, 0});
+      put(b, {0x70u + sense_.deferred, 0, key, 0, 0, 0, 0, 10, 0, 0, 0, 0, sense_.code,
+              sense_.qualifier, 0, 0, 0, 0});
     return b;
   }
   bytes capacity_data(bool wide) const {

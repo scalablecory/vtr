@@ -99,8 +99,8 @@
  },
  {
   "file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp",
-  "from": "if (w1 & gem_bits::tx_errors)\n      ++stats_.tx_errors;",
-  "to": "if (false)\n      ++stats_.tx_errors;",
+  "from": "if (w1 & gem_bits::tx_errors) {\n      ++stats_.tx_errors;",
+  "to": "if (w1 & gem_bits::tx_errors) {",
   "test": "cadence_gem_test",
   "why": "gem: transmit error bits are counted"
  },
@@ -282,5 +282,14 @@
  {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (!wait_tx_stopped()) {\n    failed_ = true;", "to": "  if (!wait_tx_stopped()) {\n    (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "a transmitter that does not stop fails the device: io_failure"},
  {"file": "hal/cadence/include/vtr/cadence/gem.hpp", "from": "    return failed_ ? io::error::io_failure : io::error::closed;", "to": "    return io::error::closed;", "test": "cadence_gem_test", "filter": "contract: a transmitter that does not stop fails receive and transmit", "why": "a failed device's operations carry io_failure, not closed"},
  {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  failed_ = false;", "to": "  (void)0;", "test": "cadence_gem_test", "filter": "a transmitter that does not stop after an error fails the device until init", "why": "init clears the failure"},
- {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "  if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "cadence_gem_test", "filter": "contract: an 802.1Q-tagged frame of the MTU is sent whole", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"}
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (!io::frame_fits(capabilities().mtu, l.bytes()))", "to": "  if (l.size() == 0 || l.size() > capabilities().mtu + 14u)", "test": "cadence_gem_test", "filter": "contract: an 802.1Q-tagged frame of the MTU is sent whole", "why": "an 802.1Q-tagged frame of the MTU is sent (frame_fits)"},
+ {"file": "hal/cadence/include/vtr/cadence/gem_regs.hpp", "from": "isr_tx_underrun | isr_tx_retry_limit |", "to": "isr_tx_retry_limit |", "test": "cadence_gem_test", "filter": "a frame that underran", "why": "gem: an underrun wakes a sleeping program"},
+ {"file": "hal/cadence/include/vtr/cadence/gem_regs.hpp", "from": "isr_tx_underrun | isr_tx_retry_limit |", "to": "isr_tx_underrun |", "test": "cadence_gem_test", "filter": "past its retry limit", "why": "gem: a frame past its retry limit wakes a sleeping program"},
+ {"file": "hal/cadence/include/vtr/cadence/gem_regs.hpp", "from": "| isr_tx_corrupt |", "to": "|", "test": "cadence_gem_test", "filter": "cut by a bus error", "why": "gem: a frame cut by a bus error wakes a sleeping program"},
+ {"file": "hal/cadence/include/vtr/cadence/gem_regs.hpp", "from": "isr_rx_overrun | isr_resp_not_ok;", "to": "isr_rx_overrun;", "test": "cadence_gem_test", "filter": "refused bus access", "why": "gem: a refused bus access wakes a sleeping program"},
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (tx_error_seen_) {", "to": "  if (false && tx_error_seen_) {", "test": "cadence_gem_test", "filter": "is not dropped for it", "why": "gem: an error of a frame that came back does not drop the next frame"},
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": "  if (failed_)\n    io::raise", "to": "  if (false)\n    io::raise", "test": "cadence_gem_test", "filter": "fails the next send", "why": "gem: a send that finds the transmitter stuck throws"},
+ {"file": "hal/cadence/include/vtr/cadence/detail/gem_impl.hpp", "from": " || mid == gem_bits::modid_mask)", "to": ")", "test": "cadence_gem_test", "filter": "init failures are reported", "why": "gem: a bus that reads all ones is no GEM"},
+ {"file": "hal/cadence/include/vtr/cadence/uart.hpp", "from": ".raw() & (u::rxrst | u::txrst); ++i)", "to": ".raw() & (u::rxrst & u::txrst); ++i)", "test": "cadence_test", "filter": "only after the reset is over", "why": "uart: init waits for the end of the reset"},
+ {"file": "hal/cadence/include/vtr/cadence/uart.hpp", "from": "      if (i == uart_max_polls)\n        return false;\n    r_.", "to": "      if (i == 20 * uart_max_polls)\n        return false;\n    r_.", "test": "cadence_test", "filter": "only after the reset is over", "why": "uart: the wait for the reset has its bound"}
 ]

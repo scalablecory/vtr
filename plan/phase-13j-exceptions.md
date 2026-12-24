@@ -704,12 +704,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       no test reaches it.
                 - [ ] The drivers' own examples and benchmarks call `receive` and
                       `try_transmit` without a catch (a model's failure would panic
-                      them; none injects one): `hal/cadence` (`gem_example`,
-                      `gem_bench`), `hal/dwc2` (`dwc2_example`), `hal/e1000`
-                      (`e1000_example`, `e1000_bench`), `hal/lan95xx`
-                      (`lan95xx_example`, `lan95xx_bench`), `hal/virtio`
+                      them; none injects one): `hal/cadence` (`gem_bench`), `hal/e1000`
+                      (`e1000_bench`), `hal/lan95xx` (`lan95xx_bench`), `hal/virtio`
                       (`virtio_first`, `virtio_bench`), `hal/xhci` (`xhci_stick`).
-                      An example shows the catch the README's Errors asks for.
+                      An example shows the catch the README's Errors asks for; the
+                      examples of the guides of `cadence`, `dwc2`, `e1000` and
+                      `lan95xx` do.
                       - `platforms/aarch64-kernel/demo/gem_demo.cpp`,
                         `usb_demo.cpp`, `xhci_demo.cpp`: catch `vtr::failure` around
                         each `receive` and `try_transmit`, print the kind and code, and

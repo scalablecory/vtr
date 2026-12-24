@@ -15,9 +15,9 @@
 //    is longer than the buffer size, EOP on the last) and writes the descriptors back; a
 //    write of TDT sends every descriptor up to it (frames into `sent`) and writes DD back
 //    where RS asks; with VTR_BARRIER_TRACE, a tail that moves with no dma_wmb since the
-//    last one is a violation;
-//  - surprise removal (options::removed): STATUS reads all ones and the rings stop; the
-//    other registers still answer (a real removed function answers every read so).
+//    last one is a violation. Without a link nothing is sent until it is back;
+//  - surprise removal (options::removed): STATUS and CTRL read all ones and the rings stop;
+//    the other registers still answer (a real removed function answers every read so).
 // Device addresses are host pointers (host_dma). Every DMA the model makes is checked
 // against the mappings the driver holds; a rule the driver breaks is recorded in
 // `violations` (the tests require none).
@@ -128,9 +128,10 @@ public:
     bool queue_never_enables = false; // 82576: RXDCTL/TXDCTL.ENABLE never reads back
     bool cable = true;
     bool record_tx = true; // keep sent frames in `sent` (the benchmark does not)
-    // Surprise removal: STATUS reads all ones (a PCIe read with no device answering), and
-    // the device takes no frame and sends none.
+    // Surprise removal: STATUS and CTRL read all ones (a PCIe read with no device
+    // answering), and the device takes no frame and sends none.
     bool removed = false;
+    bool removed_by_reset = false; // it leaves the bus as the next CTRL.RST is written
   };
 
   explicit sim_nic(host_dma& d, options o = options()) : dma_(&d), o_(o) {
@@ -355,7 +356,7 @@ private:
   }
 
   void process_tx() {
-    if (o_.removed || !(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
+    if (o_.removed || !lu_ || !(reg32(reg::tctl::offset) & bits::tctl_en) || !tx_queue_enabled())
       return;
     const std::uint32_t n = tdlen() / desc_bytes;
     const std::uint32_t tail = reg32(Chip::tdt::offset);
@@ -496,6 +497,7 @@ private:
       return;
     lu_ = up;
     raise_icr(bits::icr_lsc);
+    process_tx(); // what waited for the link
   }
   void mdic_write(std::uint32_t v) {
     const std::uint32_t phy = v >> bits::mdic_phy_shift & 0x1f,
@@ -585,14 +587,19 @@ private:
   }
 
   void declare() {
-    add<reg::ctrl>(nullptr, [](void* c, slot& sl, std::uint64_t v) noexcept {
-      auto& m = self(c);
-      if (v & bits::ctrl_rst) {
-        m.reset();
-        if (m.o_.reset_sticks)
-          sl.value |= bits::ctrl_rst;
-      }
-    });
+    add<reg::ctrl>(
+        [](void* c, slot& sl) noexcept -> std::uint64_t {
+          return self(c).o_.removed ? 0xffffffffu : sl.value;
+        },
+        [](void* c, slot& sl, std::uint64_t v) noexcept {
+          auto& m = self(c);
+          if (m.o_.removed || !(v & bits::ctrl_rst))
+            return;
+          m.reset();
+          if (m.o_.reset_sticks)
+            sl.value |= bits::ctrl_rst;
+          m.o_.removed = m.o_.removed_by_reset;
+        });
     add<reg::status>([](void* c, slot&) noexcept -> std::uint64_t {
       auto& m = self(c);
       if (m.o_.removed)

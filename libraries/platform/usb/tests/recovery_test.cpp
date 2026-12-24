@@ -472,6 +472,51 @@ TEST_CASE("usb: review P13BU-11 a function behind a hub comes back after port an
   CHECK_EQ(x.rx_closed, 0u);
 }
 
+task<void> silent_hub(recovery<hub_path_t>& x) {
+  bench& b = x.b;
+  co_await b.ex.sleep_for(time::milliseconds(100));
+  b.hc.hang = true;
+  co_await b.ex.sleep_for(time::seconds(7)); // longer than request_limit
+  CHECK(!x.e.ready());
+  b.hc.hang = false;
+  CHECK(co_await until_up(x, time::seconds(20)));
+  x.stop.request_cancel();
+}
+
+TEST_CASE("usb: a hub that does not answer within a request's limit is lost, and brought back") {
+  bench b;
+  usb::testing::hub_model hm;
+  b.hc.attach(&hm);
+  hm.plug(2, &b.fn);
+  recovery<hub_path_t> x(b, b.pool);
+  REQUIRE(x.up());
+  REQUIRE(b.run(scenario(x, silent_hub(x)), time::seconds(60), 400'000));
+  CHECK_EQ(x.sup.stats().losses, 1u);
+  CHECK_EQ(x.sup.stats().recoveries, 1u);
+  CHECK_EQ(b.pool.available(), b.pool.count());
+}
+
+task<void> find_in_silence(bench& b, io::result<cdc::ecm_function>& out) {
+  device d;
+  io::result<void> r{};
+  co_await do_enumerate(b, 1, d, r);
+  if (!r)
+    co_return;
+  d.descriptor.configurations = 9;
+  b.hc.hang = true;
+  lease buf = b.pool.try_acquire();
+  out = co_await cdc::find_function(b.hc, b.ex, d, buf, {});
+}
+
+TEST_CASE("usb: a device that is silent is not asked for its other configurations") {
+  bench b;
+  io::result<cdc::ecm_function> found = std::unexpected(io::error::closed);
+  const auto before = b.w.now();
+  REQUIRE(b.run(find_in_silence(b, found), time::seconds(60), 400'000));
+  CHECK(!found && found.error() == io::error::timed_out);
+  CHECK((b.w.now() - before).ns < 2 * request_limit.ns);
+}
+
 // --- waits that pace the loops (finding P13B-C1) --------------------------------------------
 
 // Lets the device run for `span` and stops it.
@@ -499,6 +544,24 @@ TEST_CASE("usb: P13B-C1 the ECM reader and the supervisor run on their periods, 
   CHECK(x.e.ready());
   CHECK_EQ(x.sup.stats().losses, 0u);
   CHECK_EQ(x.e.in_flight(), 0u);
+}
+
+task<void> plugged_in_later(recovery<root>& x) {
+  co_await x.b.ex.sleep_for(time::milliseconds(500));
+  x.b.hc.attach(&x.b.fn);
+  CHECK(co_await until_up(x, time::seconds(10)));
+  x.b.fn.notify_connection(false);
+  co_await x.b.ex.sleep_for(time::milliseconds(300));
+  CHECK(!x.e.link_up());
+  x.stop.request_cancel();
+}
+
+TEST_CASE("usb: a function plugged in after its loops began comes up, and its link is followed") {
+  bench b;
+  b.hc.detach();
+  recovery<root> x(b);
+  REQUIRE(b.run(paced_scenario(x, plugged_in_later(x)), time::seconds(30), 200'000));
+  CHECK_EQ(x.sup.stats().recoveries, 1u);
 }
 
 } // namespace

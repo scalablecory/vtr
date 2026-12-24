@@ -10,17 +10,22 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   that runs under TSan. Among its cases:
   - "arming never fails: 5000 sleeps and deadlines at once all fire on time";
   - "pause_until waits out every period, and cancellation ends it at once";
+  - "within ends a sleep at its limit, and leaves no timer armed" (async-io's `within`);
   - "drain waits for a scope's children through the spawned task that owns it";
   - "spawn and task_scope::spawn run the task to its first suspension before they return",
     the eager start that `http::serve`'s connection tasks rely on;
   - "a task that yields has the loop look at timers and sources before its next turn" and
     "tasks that yield share a pass, up to its budget", on a clock that only computing
     moves.
-- `executor_refused_test.cpp`: `run` without memory for its starter throws, starts nothing
-  and works again after. Programs over `run`, `spawn`, `task_scope`, `when_all` and
-  `when_any` run once for each frame they take, with that frame refused, and once more
-  with every later one refused too: each program is told and ends, and each task that
-  began has ended.
+- `executor_run_test.cpp`: `run.hpp`'s `run`, with a device that answers after a time, once
+  simulated and once real. Results of each form, one that can only be moved included; the
+  time of simulated sources with an executor and without; the three ways in which nothing
+  can come any more, which panic; an exception that leaves the task.
+- `executor_refused_test.cpp`: `event_loop.hpp`'s `run` without memory for its starter
+  throws, starts nothing and works again after. Programs over `run`, `spawn`,
+  `task_scope`, `when_all` and `when_any` run once for each frame they take, with that
+  frame refused, and once more with every later one refused too: each program is told and
+  ends, and each task that began has ended.
 - `executor_exception_test.cpp`: a scope whose child throws cancels the sibling on its
   token, joins the one without it, rethrows the first and counts the second; a join after
   a rethrow returns; `when_any` ends on a throw; `exec::when_all` cancels the others on

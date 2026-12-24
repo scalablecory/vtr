@@ -21,7 +21,8 @@
 // an Ethernet header (14 bytes), and an empty one, is dropped and counted. The transfer is
 // then submitted again; the receive completes with the next frame. A device that never
 // ends an over-long frame does not hold the receive: after `discard_limit` transfers of
-// it the receive fails with message_too_long (the next one goes on discarding).
+// it the receive fails with message_too_long (the next one goes on discarding). A receive
+// that is canceled or fails inside a frame loses that frame: its rest is dropped, too.
 //
 // Halted endpoints (USB 2.0 9.4.5): a bulk endpoint that answers STALL stays halted until
 // the host sends CLEAR_FEATURE(ENDPOINT_HALT), after which it starts again at DATA0. A
@@ -46,14 +47,14 @@
 // 6.3.1), reported through link_changed(). A function without the endpoint is taken as
 // always connected.
 //
-// Loss and recovery: a transfer that fails with not_connected marks the function gone().
-// detach() tears it down: sends and receives throw io_failure (not_connected) from then
-// on, so a receive loop backs off rather than stops; the link goes down, every transfer in
-// flight is canceled, and detach() returns once each has completed (the leases back).
-// start() may bring up the function again, enumerated anew (recovery.hpp): only one with
-// the MAC address and segment size the device had is taken (address_unavailable
-// otherwise), and the link comes up. link_changed() reports an outage between two calls
-// as a down, then an up. What throws and what is a value: README, Errors.
+// Loss and recovery: a transfer that fails with not_connected marks the function gone(). detach()
+// tears it down: sends and receives throw io_failure (not_connected) from then on, as before the
+// first start, so a receive loop backs off rather than stops; the link goes down, every transfer in
+// flight is canceled, and detach() returns once each has completed (the leases back). start() may
+// bring up the function again, enumerated anew (recovery.hpp): only one with the MAC address and
+// segment size the device had is taken (address_unavailable otherwise), and the link comes up.
+// link_changed() reports an outage between two calls as a down, then an up. What throws and what is
+// a value: README, Errors.
 //
 // The member functions' bodies are in detail/cdc_ecm_impl.hpp, included at the end.
 #pragma once
@@ -203,10 +204,11 @@ public:
   // between two calls is reported as down, then up at the next call.
   std::optional<bool> link_changed() noexcept;
 
-  // Reads notifications until `stop` (returns at once without the endpoint, or before
-  // start). While the function is detached it reads nothing and waits for a start; a
-  // function started again without the endpoint is taken as connected. A halt's clear whose
-  // coroutine frame is refused is counted (`no_memory`) and made after the next read.
+  // Reads notifications until `stop` (returns at once for a started function without the
+  // endpoint). Before the first start, and while the function is detached, it reads nothing
+  // and waits for a start; a function that starts meanwhile without the endpoint is taken as
+  // connected. A halt's clear whose coroutine frame is refused is counted (`no_memory`) and
+  // made after the next read.
   task<void> run(io::cancel_token stop);
   time::duration notify_period = time::milliseconds(100);
 
@@ -285,7 +287,6 @@ private:
   std::size_t rx_ops_ = 0, notify_ops_ = 0; // receives and notification reads in flight
   bool ready_ = false;
   bool started_ = false; // start() succeeded once: a restart keeps the MAC and segment size
-  bool lost_ = false;    // detached: sends and receives fail with not_connected
   bool gone_ = false;    // a transfer failed with not_connected
   bool link_up_ = false, reported_ = true;
   bool bounced_ = false; // the link went and came back since link_changed() last reported

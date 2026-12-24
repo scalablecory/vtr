@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide, [USAGE.md](USAGE.md), with examples that are tested; they replace
+  `lan95xx_example`.
+- `device::use_address` gives the address for each later `start()`. The USB library's
+  supervisor starts the device without one, which failed for good on a Raspberry Pi, whose
+  chip has no address of its own, unless an earlier start had been given it and succeeded.
+- Fixed: a `run()` begun before the first `start()` returned at once, so nobody followed
+  the link. It waits for the start.
+- Fixed: before the first `start()` receives and sends failed with `closed`, which ends
+  `net::receive_loop` for good. They say `not_connected`, as after a loss, so the loop
+  waits for the chip; `closed` is for after `stop()`.
+- Fixed: a receive that was canceled, or failed, inside a frame left the rest of it to the
+  next receive, which could deliver it as a frame. The rest is dropped.
 - With Clang the coroutine frames are far smaller: `start()` 3.8 KB, not 33 KB, and
   `run()` 400 bytes while it waits, not 13.9 KB. A register access takes a frame of its
   own.

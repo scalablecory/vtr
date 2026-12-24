@@ -56,7 +56,7 @@ result under GCC, for these reasons:
 | `examples/hosted-http-client/client_app.hpp` (1) | `&& co_await fetch(c, "POST", ..., body, ...)` | the early objects are `string_view`s of literals and of `body`, which the first fetch does not change; the second fetch's frame is not created early |
 | `examples/reverse-proxy/proxy_app.hpp` (4) | a chain `&& co_await request(..., "GET", "/big", ...)` | as above: literal `string_view`s and scalars |
 | `examples/web-app/sim/https.cpp` (1) | `? 1 : 0` | scalars only |
-| `hal/lan95xx/examples/lan95xx_example.cpp`, `hal/lan95xx/fuzz/rx_fuzz.cpp`, `libraries/platform/usb/tests/hid_test.cpp` (1 each) | `\|\| !co_await read_configuration(..., buf, {})`, and `is_lan95xx(d.descriptor)` | an empty `cancel_token` and a span over a fixed buffer; `is_lan95xx` takes the descriptor by reference |
+| `hal/lan95xx/fuzz/rx_fuzz.cpp`, `libraries/platform/usb/tests/hid_test.cpp` (1 each) | `\|\| !co_await read_configuration(..., buf, {})`, and `is_lan95xx(d.descriptor)` | an empty `cancel_token` and a span over a fixed buffer; `is_lan95xx` takes the descriptor by reference |
 | `libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp` (2) | `\|\| stop.requested() \|\| !bound_` | scalars only |
 | `libraries/net/http/tests/http_test.cpp` (3) | `? 1 : 0`, and `\|\| !co_await out.flush()` | scalars only |
 | `libraries/platform/usb/tests/recovery_test.cpp` (1) | `&& co_await until_up(x, time::seconds(10))` | `time::seconds(10)` is a constant |

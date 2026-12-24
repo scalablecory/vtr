@@ -548,6 +548,177 @@ TEST_CASE("mass storage: a stick without a cache command flushes at once") {
   CHECK(g.flush().kind == thrown::io_failure); // any other failure is one
 }
 
+// --- writes the stick lost -----------------------------------------------------------------------
+
+namespace {
+
+constexpr scsi::sense reset_reported{scsi::sense_key::unit_attention, scsi::code_reset, 0};
+
+// The stick has no power for a moment, and reports it with `how` at the next command.
+void power_blink(rig& f, scsi::sense how = reset_reported) {
+  f.stick.lose_unflushed();
+  f.stick.attentions = {how};
+}
+
+// The next flush fails for lost writes, and the one after it, with nothing new written, does not.
+void fails_one_flush(rig& f) {
+  const std::uint64_t before = f.drive.stats().writes_lost;
+  const auto first = f.flush();
+  CHECK(first.kind == thrown::io_failure);
+  REQUIRE(!first.ok());
+  CHECK(first.code() == io::error::io_failure);
+  CHECK_EQ(f.drive.stats().writes_lost, before + 1);
+  CHECK(f.flush().ok());
+  CHECK_EQ(f.drive.stats().writes_lost, before + 1);
+}
+
+} // namespace
+
+TEST_CASE("mass storage: a reset reported before, on or between the writes fails one flush") {
+  enum class place : std::uint8_t { before_flush, on_flush, between_writes };
+  for (const place at : {place::before_flush, place::on_flush, place::between_writes}) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    power_blink(f);
+    if (at == place::before_flush)
+      CHECK(f.reads_as(3, 0)); // the read is repeated, and the write is gone
+    if (at == place::between_writes)
+      REQUIRE(f.write(4, 1, 8).ok());
+    CHECK_EQ(f.drive.stats().attentions, at == place::on_flush ? 0u : 1u);
+    fails_one_flush(f);
+    CHECK_EQ(f.drive.stats().attentions, 1u);
+    CHECK(f.reads_as(3, 0));
+    REQUIRE(f.write(3, 1, 9).ok()); // the caller writes it again
+    CHECK(f.flush().ok());
+    f.stick.lose_unflushed();
+    CHECK(f.reads_as(3, 9));
+  }
+}
+
+TEST_CASE("mass storage: a reset with nothing written since the last good flush fails nothing") {
+  rig f;
+  REQUIRE(f.start().has_value());
+  power_blink(f);
+  CHECK(f.flush().ok());
+  REQUIRE(f.write(3, 1, 9).ok());
+  CHECK(f.flush().ok());
+  power_blink(f);
+  CHECK(f.flush().ok());
+  power_blink(f);
+  REQUIRE(f.write(4, 1, 8).ok()); // reported before the write was carried out
+  CHECK(f.flush().ok());
+  f.stick.lose_unflushed();
+  CHECK(f.reads_as(3, 9));
+  CHECK(f.reads_as(4, 8));
+  CHECK_EQ(f.drive.stats().writes_lost, 0u);
+}
+
+TEST_CASE("mass storage: every kind of reset counts, and of commands cleared the power loss") {
+  for (std::uint8_t kind = 0; kind <= 7; ++kind) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    power_blink(f, {scsi::sense_key::unit_attention, scsi::code_reset, kind});
+    fails_one_flush(f);
+  }
+  for (std::uint8_t kind = 0; kind <= 3; ++kind) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    f.stick.attentions = {{scsi::sense_key::unit_attention, scsi::code_commands_cleared, kind}};
+    CHECK_EQ(f.flush().ok(), kind != scsi::qualifier_power_loss);
+  }
+}
+
+TEST_CASE("mass storage: a fua write after a reset fails once for the writes before it") {
+  rig f;
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.write(3, 1, 9).ok());
+  power_blink(f);
+  const auto r = f.write(4, 1, 8, io::block_write::fua);
+  CHECK(r.kind == thrown::io_failure);
+  CHECK_EQ(f.drive.stats().writes_lost, 1u);
+  CHECK(f.write(4, 1, 8, io::block_write::fua).ok());
+}
+
+TEST_CASE("mass storage: a disk started again, or with its medium gone, still tells the loss") {
+  {
+    rig f; // the port is reset and the stick enumerated again; it reports nothing
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    f.stick.lose_unflushed();
+    REQUIRE(f.start().has_value());
+    fails_one_flush(f);
+    REQUIRE(f.start().has_value()); // nothing written since
+    CHECK(f.flush().ok());
+  }
+  const scsi::sense changed{scsi::sense_key::unit_attention, scsi::code_medium_changed, 0};
+  for (const bool flushed : {false, true}) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    power_blink(f, changed);
+    CHECK(f.read(3).code() == io::error::not_connected);
+    if (flushed) // it fails before the bus, and has told it
+      CHECK(f.flush().code() == io::error::not_connected);
+    REQUIRE(f.find_medium().has_value());
+    if (flushed)
+      CHECK(f.flush().ok());
+    else
+      fails_one_flush(f);
+  }
+}
+
+TEST_CASE("mass storage: a flush that is canceled leaves the loss to be told") {
+  rig f;
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.write(3, 1, 9).ok());
+  power_blink(f);
+  CHECK(f.reads_as(3, 0));
+  f.stick.status_faults = {status_fault::never};
+  io::cancel_source src;
+  exec::executor::deadline later(f.ex, src, f.world.now() + time::seconds(1));
+  static constexpr auto flush = [](rig& r, io::cancel_token stop, bool& canceled) -> task<void> {
+    const auto done = co_await r.drive.flush(stop);
+    canceled = !done && done.error() == io::error::canceled;
+  };
+  bool canceled = false;
+  REQUIRE(f.run(flush(f, src.token(), canceled)));
+  CHECK(canceled);
+  f.stick.status_faults.clear();
+  fails_one_flush(f);
+}
+
+TEST_CASE("mass storage: a deferred error is an earlier write's, and the command goes again") {
+  for (const bool described : {false, true}) {
+    rig f;
+    f.stick.descriptor_sense = described;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 9).ok());
+    power_blink(f, {scsi::sense_key::medium_error, 0x0c, 0, true}); // a write error
+    CHECK(f.reads_as(4, 0));
+    fails_one_flush(f);
+    // One that the unit recovered from lost nothing, but its command was not carried out.
+    REQUIRE(f.write(4, 1, 6).ok());
+    f.stick.attentions = {{scsi::sense_key::recovered_error, 0x0c, 1, true}};
+    REQUIRE(f.write(5, 1, 7).ok());
+    CHECK(f.reads_as(5, 7));
+    CHECK(f.flush().ok());
+  }
+}
+
+TEST_CASE("mass storage: a stick without a cache command loses nothing in a reset") {
+  rig f;
+  f.stick.not_supported = {scsi::op::synchronize_cache_10};
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.write(3, 1, 9).ok());
+  f.stick.attentions = {reset_reported};
+  CHECK(f.reads_as(3, 9));
+  CHECK(f.flush().ok());
+  CHECK_EQ(f.drive.stats().writes_lost, 0u);
+}
+
 // --- the transport ------------------------------------------------------------------------------
 
 TEST_CASE("mass storage: a failed command that ends its data short, not stalled, is the same") {
