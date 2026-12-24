@@ -87,7 +87,9 @@ Claude's reading, the protocol both leads follow:
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
   reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
   `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
-  `platforms/rp2350-gpsdo-hat`. Also a `describe(error)` for the enumerations that have none
+  `platforms/rp2350-gpsdo-hat`. Decision 0243, and three new headers: `bytes.hpp` in
+  `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
+  `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
   in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
 - **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
   `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
