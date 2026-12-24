@@ -2415,8 +2415,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bcm_raspi3b_qemu` and
         `kernel_level_spi_virt_qemu`.
       - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
-            a line) is shown harmless, or to bring one empty interrupt at most. QEMU's model
-            accepts it; phase 15 has the board.
+            a line) is shown harmless, or to bring one empty interrupt at most. The
+            specification (1.0.0, "Interrupt Completion") does not say what a gateway does
+            with it. QEMU's model accepts it; phase 15 has the board.
 
 ### Batch 15, device drivers
 
