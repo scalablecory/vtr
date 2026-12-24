@@ -17,11 +17,12 @@ caller and failure transport. The independent
 bypass ordering, borrowed-node lifecycle, typed bind errors/detail validity and
 access-aware cross-stage aliasing. Written resolutions preceded implementation.
 
-The [two-stage example](../../../libraries/media/contour/examples/chain.cpp)
-compiled and ran early using `tools/probe.py`, before migrating the WAV caller.
-It queries storage, supplies two disjoint named workspaces, binds both bands and
-the cascade, updates a live target, advances windows using frame counts, and
-coordinates reset/unbind. All setup/process results are checked.
+The two-stage example (`contour/examples/chain.cpp` then; today's is
+[contour_two.cpp](../../../libraries/media/contour/examples/contour_two.cpp)) compiled and
+ran early using `tools/probe.py`, before migrating the WAV caller. It queries storage,
+supplies two disjoint named workspaces, binds both bands and the cascade, updates a live
+target, advances windows using frame counts, and coordinates reset/unbind. All
+setup/process results are checked.
 
 The [source review](../../../plan/reviews/2026-12-12-contour-api-code.md) found
 CR-R1: process-time stage-owned alias rejection lost detail. The report was

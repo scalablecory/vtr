@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
+  example that only called the API. The README has the common sections; its hazards are
+  titled: stable coefficients can be unstable in motion, `evaluate` keeps what it is
+  given, projection is no fade.
+
 ## 0.1.0 — 2026-12-11
 
 Experimental normalized binary64 section arithmetic, named caller-owned state,

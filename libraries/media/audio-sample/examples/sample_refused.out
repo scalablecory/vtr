@@ -1,0 +1,5 @@
+a sample of 1.2    too loud for this format
+  as float32       fine
+a sample of 0/0    infinite, or not a number
+5 bytes of 16 bit  it ends inside a sample
+5 samples into 8   the output is too small

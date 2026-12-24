@@ -5,6 +5,9 @@ want its samples, without trusting that it is well formed or that it fits in mem
 library writes and checks the WAV container; opening the file and moving its bytes is
 your program's part, so it also runs where there are no files.
 
+![The sound of the first program: three bell notes, C, E and G, one after the other,
+fading together](examples/wav_picture.svg)
+
 ## A first program
 
 Three bell notes, in a file you can play.
