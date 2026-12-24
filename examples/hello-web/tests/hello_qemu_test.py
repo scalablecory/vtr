@@ -89,7 +89,8 @@ over HTTP/3 on UDP 443 on one connection, pinning the printed key; port 80 annou
 and a client follows Alt-Svc from curl's HTTP/2 answer to HTTP/3 for the same body. Then
 decision 0222's curl (`--http3-only`, h3_fetch.check_curl) GETs the checks' paths on one
 QUIC connection, each answer `%{http_version}` 3, and follows Alt-Svc from HTTPS over TCP
-to HTTP/3 (`--alt-svc`). Without that curl the test is skipped.
+to HTTP/3 (`--alt-svc`). Without that curl every other check runs and the test then exits
+77 (skipped).
 
 usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns NAME] [--ipv6]
                           [--dns6-only | --dns6-late | --dns4-only] [--mdns-conflict]
@@ -1090,10 +1091,12 @@ def main():
         print('SKIP: chronyd not installed')
         sys.exit(77)
     curl_h3 = h3_fetch.curl_h3() if h3 else None
+    # Without that curl every other check still runs; the test exits 77 at the end, as
+    # hello_linux_test.py does, so a skip is never a pass.
+    skipped = []
     if h3 and curl_h3 is None:
-        print('SKIP: curl with HTTP/3 is not built (tools/interop/fetch-curl-h3.sh, '
-              'decision 0222)')
-        sys.exit(77)
+        skipped.append('curl with HTTP/3 is not built (tools/interop/fetch-curl-h3.sh, '
+                       'decision 0222)')
     netns.reexec_in_netns(mount=True)
     netns.setup_tap('tap0', HOST_ADDR + '/24')
     six = []
@@ -1193,7 +1196,7 @@ def main():
                     hosts.append(slaac)
                 h3_problem = h3_fetch.check_host(hosts, 443, checks, pem, pin, announced,
                                                  lambda s: print('hello_qemu: ' + s))
-                if h3_problem is None:  # curl too, on hello-web's own HTTP/3 (decision 0222)
+                if h3_problem is None and curl_h3:  # curl, on hello-web's HTTP/3 (0222)
                     h3_problem = h3_fetch.check_curl(curl_h3, hosts, 443, checks, pem, pin,
                                                      lambda s: print('hello_qemu: ' + s),
                                                      tempfile.mkdtemp(prefix='vtr-hello-'))
@@ -1282,6 +1285,9 @@ def main():
         sys.stdout.write(output(out))
         sys.stdout.write(dns.read_log()[-2000:])
         sys.exit('hello_qemu FAILED: ' + problem)
+    if skipped:
+        print('SKIP: every other check passed; not run: ' + '; '.join(skipped))
+        sys.exit(77)
     print('hello_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
 
 
