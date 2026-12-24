@@ -46,6 +46,13 @@ Claude's reading, the protocol both leads follow:
   corrections to the batch's guides as `core-defects` lands.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
+- **PC lead, `dhcp-defects`** (2026-12-24): `libraries/net/dhcp`'s headers, source and tests:
+  a pause after a refused request, and offers of addresses that no host may have. The web
+  host uses this client; its API does not change.
+- **PC lead, `bus-defects`** (2026-12-24): `hal/bcm2835`'s `bsc.hpp`, `hal/rp2350`'s
+  `i2c.hpp`, `hal/dwc2`, `libraries/platform/usb`'s `hid_keyboard.hpp`, with their tests,
+  guides and READMEs; the guides of `i2c` and `i2s`; the bus demos of
+  `platforms/aarch64-kernel`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
 - **PC lead, `core-defects`** (2026-12-24): headers, source and tests of

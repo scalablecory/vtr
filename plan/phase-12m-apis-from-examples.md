@@ -86,8 +86,8 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
         same for `when_all`.
       - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
-      - `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: wanted a
-        compile error (the defect in phase 13j, "Coroutine frames").
+      - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
+        error where it is named, so no example checks that itself.
       - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
