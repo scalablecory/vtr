@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`crypto`: a cipher's `seal` and `open` refuse a result that lies over what they still
+  read** (0242 item 3): the content at another offset, and for `seal` the associated data or
+  the nonce. They lost the content, or made a box that nobody can open, and answered `true`.
+  Now it is `false` with nothing written; in place, both beginning together, is as before. By
+  reading, no call of `tls`, `quic` or the tickets does what is refused. `hello_web`'s
+  symbols grow by 267 bytes (kvm-x86_64) and 292 (qemu-aarch64), and a seal of 64 bytes by 29
+  instructions of 1,080.
+
 - **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
   `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
   opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for

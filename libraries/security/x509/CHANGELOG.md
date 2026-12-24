@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fix: `verify_chain` takes a `const` verifier, whose `verify` is `const`. It did not
+  compile, and the error came from inside.
 - A usage guide (`USAGE.md`) and three examples whose output is tested, in place of
   `validate.cpp`, whose verifier accepted every signature.
 - Known hazards, now in the README; the code is as it was: "A valid chain is no proof of

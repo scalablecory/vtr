@@ -1058,6 +1058,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
         `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
         `tests/x25519_test.cpp`.
+      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in a
+            quiet window, at cfca41241 against 36a483949: the check for overlapping bytes
+            (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
       one call. Target example: examples/x509_target.cpp (new): the first program for a
@@ -1074,7 +1077,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
         breaks 1: wanted one call that makes the key and the certificate, in
         `x509-crypto`, as `x509` knows no algorithm.
-      - `bool is_signed = true;` breaks 5: wanted a signer that can say no to `issue`.
+      - [x] `bool is_signed = true;` broke 5: a signer can say no to `issue` now, which
+            throws (0242 item 12).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 3: the verifier, the signer, the clock and the trusted ones are the
         program's.
@@ -1092,9 +1096,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
         breaks 1: wanted functions that take text as it is, with `crypto`'s.
       - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
-        `x509_crypto::verify_chain`, which takes no verifier. And `x509::verify_chain`
-        should take a `const` one, or refuse it by its concept: today the error comes from
-        inside (`invalid conversion from 'const void*' to 'void*'`, `path.hpp`).
+        `x509_crypto::verify_chain`, which takes no verifier. `x509::verify_chain` takes a
+        `const` one now (0242 item 13).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
         draws a warning.
