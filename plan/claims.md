@@ -51,6 +51,8 @@ Claude's reading, the protocol both leads follow:
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, `parse-lookahead`** (2026-12-24): headers, source and tests of
   `libraries/core/parse`: a parser that looks ahead over a cut panics. Its users only read.
+- **PC lead, `linalg-defects`** (2026-12-24): `libraries/core/linalg`'s headers and
+  tests: `nnls`' false "not converged", and a NaN that passes.
 - **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
   `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
   of stops as a testing header.
