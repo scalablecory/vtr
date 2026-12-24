@@ -151,7 +151,7 @@ constexpr bool whole(std::string_view code) {
 }
 
 // Takes codes until `wanted` whole ones have come, or the line ends. Returns how many came.
-// The scanner beeps when it gets a BEL.
+// What the last read brought behind them is gone. The scanner beeps when it gets a BEL.
 vtr::task<int> take_codes(vtr::io::byte_stream auto& scanner, auto& buffers, int wanted,
                           void (*sell)(std::string_view code)) {
   std::array<char, 13> code{};
@@ -175,6 +175,8 @@ vtr::task<int> take_codes(vtr::io::byte_stream auto& scanner, auto& buffers, int
         auto beep = buffers.try_acquire();
         beep.append(1)[0] = std::byte{'\a'};
         co_await vtr::io::write_all(scanner, std::move(beep));
+        if (taken == wanted)
+          break; // one read can bring more codes than are wanted
       }
       size = 0;
     }

@@ -796,6 +796,10 @@ parts of the same area, each closed as a batch.
         outputs alone, `x86_64` named two of the four things that a PC must have, and
         `rp2350` kept quiet about an input that sticks (erratum E9). Corrected, with four
         frictions more in 12m.
+  - [x] After a merge the image of `arm`'s guide failed once: its till sold every code that
+        one `read` brought, more than it was asked for, and the image wrote past its list.
+        No reader had seen it. The till stops now, and `arm_queue` has two codes in one
+        `read`.
   - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
         fail, that the firmware slows the processor above `max_temperature`, and that an
         output of a lost RP1 stays for as long as the chip has power.
