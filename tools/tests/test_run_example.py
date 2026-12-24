@@ -1,0 +1,129 @@
+"""tools/usage/run_example.py: an example's output against the file that states it.
+Mutations: tools/tests/usage_mutations.json."""
+import contextlib
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(TOOLS / 'usage'))
+import cmake_tests  # noqa: E402
+import run_example as rx  # noqa: E402
+
+
+class Matching(unittest.TestCase):
+    def test_every_line_must_be_there_in_order(self):
+        self.assertTrue(rx.matches('a\nb\n', 'a\nb\n'))
+        for printed in ('a\n', 'b\na\n', 'a\nb\nc\n', 'a\nx\nb\n', 'a b\n', ''):
+            with self.subTest(printed):
+                self.assertFalse(rx.matches('a\nb\n', printed))
+
+    def test_the_last_line_end_and_windows_line_ends_do_not_count(self):
+        self.assertTrue(rx.matches('a\nb', 'a\r\nb\r\n\n'))
+
+    def test_dots_stand_for_text_within_a_line(self):
+        self.assertTrue(rx.matches('took ... us (ok)', 'took 12.5 us (ok)'))
+        self.assertTrue(rx.matches('n=...', 'n='))
+        self.assertFalse(rx.matches('took ... us', 'took 1\n2 us'))
+        self.assertFalse(rx.matches('took ... us', 'it took 12 us'))
+        self.assertFalse(rx.matches('a.c ...', 'abc x'))
+
+    def test_a_line_of_dots_stands_for_any_lines(self):
+        for printed in ('a\nz', 'a\nb\nz', 'a\nb\nc\nz\nz'):
+            with self.subTest(printed):
+                self.assertTrue(rx.matches('a\n...\nz', printed))
+        self.assertFalse(rx.matches('a\n...\nz', 'a\nb'))
+        self.assertTrue(rx.matches('a\n...', 'a'))
+
+    def test_an_expected_text_without_a_word_checks_nothing(self):
+        for text in ('', '\n', '...\n', '... ...\n---\n'):
+            self.assertTrue(rx.checks_nothing(text), text)
+        self.assertFalse(rx.checks_nothing('...\nn=...\n'))
+
+
+class Program(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.expected = Path(d.name) / 'a.out'
+
+    def run_it(self, code, *options):
+        """(exit status, output) for a program that is this Python code."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = rx.main([*options, str(self.expected), '--', sys.executable, '-c', code])
+        return status, out.getvalue()
+
+    def test_the_output_and_the_exit_status_must_both_be_right(self):
+        self.expected.write_text('hello\n')
+        self.assertEqual(self.run_it('print("hello")'), (0, 'hello\n'))
+        status, out = self.run_it('print("help")')
+        self.assertEqual(status, 1)
+        self.assertIn('-hello\n+help', out)
+        status, out = self.run_it('print("hello"); raise SystemExit(3)')
+        self.assertEqual(status, 1)
+        self.assertIn('exit status 3', out)
+
+    def test_a_missing_or_empty_expected_output_is_refused(self):
+        status, out = self.run_it('print("hello")')
+        self.assertEqual(status, 2)
+        self.assertIn('--write', out)
+        self.expected.write_text('...\n')
+        self.assertEqual(self.run_it('print("hello")')[0], 2)
+
+    def test_write_keeps_what_a_good_run_printed(self):
+        self.assertEqual(self.run_it('print("new")', '--write')[0], 0)
+        self.assertEqual(self.expected.read_text(), 'new\n')
+        self.assertEqual(self.run_it('print("bad"); raise SystemExit(1)', '--write')[0], 1)
+        self.assertEqual(self.expected.read_text(), 'new\n')
+
+    def test_write_leaves_a_file_with_dots_alone(self):
+        self.expected.write_text('took ... us\n')
+        self.assertEqual(self.run_it('print("took 3 us")', '--write')[0], 2)
+        self.assertEqual(self.expected.read_text(), 'took ... us\n')
+
+    def test_a_difference_shows_a_matched_pattern_as_equal(self):
+        diff = rx.difference('t=...\nb\n', 't=5\nc\n')
+        self.assertIn(' t=5', diff)
+        self.assertIn('-b', diff)
+
+
+class Registration(unittest.TestCase):
+    """cmake/vtr.cmake's vtr_example, read by tools/cmake_tests.py in a project of its own."""
+
+    def commands(self, call, **variables):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'CMakeLists.txt').write_text(
+                'project(x VERSION 0.1.0 LANGUAGES CXX)\ninclude(%s/cmake/vtr.cmake)\n%s\n'
+                % (TOOLS.parent, call))
+            it = cmake_tests.Interp({
+                'CMAKE_SOURCE_DIR': d, 'CMAKE_CURRENT_SOURCE_DIR': d, 'PROJECT_SOURCE_DIR': d,
+                'CMAKE_BINARY_DIR': d + '/b', 'CMAKE_HOST_SYSTEM_NAME': 'Linux',
+                'CMAKE_SYSTEM_NAME': 'Linux', **variables}, d)
+            it.run_file(d + '/CMakeLists.txt', new_scope=True)
+            return [w.replace(d + '/', '') for w in it.words['a_runs']]
+
+    def test_output_runs_the_comparison(self):
+        words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out ARGS 1)')
+        self.assertTrue(words[1].endswith('tools/usage/run_example.py'))
+        self.assertEqual(words[2:], ['a.out', '--', '$<TARGET_FILE:a>', '1'])
+
+    def test_a_driver_gets_the_program_with_its_emulator(self):
+        words = self.commands('vtr_example(NAME a SOURCES a.cpp OUTPUT a.out DRIVER d.py)',
+                              CMAKE_CROSSCOMPILING_EMULATOR='emu;-L')
+        self.assertEqual(words[2:4] + words[5:],
+                         ['a.out', '--', 'd.py', 'emu', '-L', '$<TARGET_FILE:a>'])
+
+    def test_run_alone_is_the_program(self):
+        self.assertEqual(self.commands('vtr_example(NAME a SOURCES a.cpp RUN)'), ['a'])
+
+    def test_a_driver_without_an_output_is_refused(self):
+        with self.assertRaises(cmake_tests.Unsupported):
+            self.commands('vtr_example(NAME a SOURCES a.cpp DRIVER d.py)')
+
+
+if __name__ == '__main__':
+    unittest.main()

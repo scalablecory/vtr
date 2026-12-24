@@ -137,6 +137,8 @@ tools/       build, test, lint, footprint and QEMU tooling
 - [showcases/README.md](showcases/README.md): the showcases, hello-web first.
 - [libraries/README.md](libraries/README.md) and [hal/README.md](hal/README.md): every
   component by area, each linking to its own README.
+- [libraries/USAGE.md](libraries/USAGE.md): the usage guides, each library in a real
+  program, and how far each one is from shippable.
 - [examples/hello-web/README.md](examples/hello-web/README.md): the demo's builds,
   variants (HTTPS, mDNS) and tests.
 - [examples/web-app/README.md](examples/web-app/README.md): the M1 application and its

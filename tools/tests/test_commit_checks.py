@@ -14,7 +14,7 @@ _spec = importlib.util.spec_from_file_location('commit_checks', TOOLS / 'commit_
 commit_checks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(commit_checks)
 
-EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec']
+EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'usage']
 # Stands for each check: prints its arguments, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
@@ -34,7 +34,8 @@ class CommitChecks(unittest.TestCase):
         for _, cmd, _ in commit_checks.CHECKS:
             self.write(cmd[0], SCRIPT)
         for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
-                  'README.md', 'tools/a.py', 'libraries/a.hpp', 'libraries/a_mutations.json'):
+                  'README.md', 'tools/a.py', 'libraries/a.hpp', 'libraries/a_mutations.json',
+                  'libraries/a/USAGE.md', 'libraries/a/examples/a.out'):
             self.write(f, 'one\n')
         self.commit()
 
@@ -79,7 +80,9 @@ class CommitChecks(unittest.TestCase):
                 ('tools/a.py', ['docs', 'decisions', 'py_lint', 'check-spec']),
                 ('tools/plan.py', EVERY),
                 ('libraries/a.hpp', ['docs', 'decisions', 'check-spec']),
-                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec'])):
+                ('libraries/a_mutations.json', ['docs', 'decisions', 'check-spec']),
+                ('libraries/a/USAGE.md', ['docs', 'decisions', 'usage']),
+                ('libraries/a/examples/a.out', ['docs', 'decisions', 'check-spec', 'usage'])):
             with self.subTest(path):
                 text = (self.root / path).read_text()
                 self.write(path, text + '\n')

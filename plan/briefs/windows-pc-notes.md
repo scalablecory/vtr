@@ -12,8 +12,8 @@ owner unless it says so.
 
 ## To merge
 
-**`hyperv` holds all of it**, on main at e80852a47: `speed` (8b5bf37bd), `pi` (2116aba0f)
-and `usage` (b26cea38d). Merging `hyperv` merges the three; their own branches need nothing.
+**`hyperv` holds all of it**, on main at e80852a47: `speed`, `pi`, `usage` and `tools` as
+they are pushed. Merging `hyperv` merges the four; their own branches need nothing.
 
 - `speed`: **a full NTP client that missed a server's rate on a loaded host** (phase 13,
   measured 2026-12-13 as 15 to 40 ppm).
@@ -46,6 +46,17 @@ and `usage` (b26cea38d). Merging `hyperv` merges the three; their own branches n
     says why not in the CHANGELOG. Nothing changes for a component without one.
   - `vtr_example` takes `OUTPUT` and `DRIVER`; every build tree reconfigures once.
   - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
+- `tools`, batch 10 (C4, C6, C18, B7, B8, B13, B15, D3):
+  - **`check.py gate` now stops at a lint failure, a deps failure or its first failed
+    build,** names the steps that did not run, and exits 1. `--keep-going` runs everything.
+    A failed test or release check stops nothing.
+  - A gate whose release step could not configure linux-gcc used to pass without that step;
+    it fails now. A gate that passed on such a machine did not check the release fields.
+  - `check.py test --show REGEX` prints matching lines of a test's log, and a failed
+    `CHECK_EQ`'s values reach the summary. A test ended by a signal names it. The kill for
+    lack of memory was tested with a made-up count only.
+  - `footprint.py diff --symbols --disasm REGEX` says what changed inside a function.
+  - `tools/mutate/contain.py` takes a file descriptor as its second argument.
 
 Asked before, and not known here to be done:
 
@@ -66,10 +77,10 @@ Please leave these to it, or say here that they are yours:
 - `usage`: **phase 12l's three pilots,** claimed on 2026-12-23: `color`, `wav` and `hal/ti`.
   The rest of batch 1 waits for their reviews. **Phase 12n** has started beside them, and
   comes on the same branch.
-- `tools`, batch 10: what a gate and `check.py` say and when (B7, B8, B13, B15, C4, C6), and
-  D3. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
+- `tools`: J22, the keep test that fails under load (`plan/tools.md`), first. E9, E10 and
+  E16 are taken to be the Linux outer-tier worker's.
 - `pi`: nothing at the moment; its worker builds 12n.
-- `speed`: J22, the keep test that fails under load (`plan/tools.md`).
+- `speed`: nothing at the moment.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
@@ -80,6 +91,9 @@ batches 5 to 9 are filed (the Linux lead, 2026-12-23).
 
 - 12l-usage-machinery: `merge-worker`, `vtr-worker.md`, `new-library`, `.claude/README.md`
   and `rules/cmake.md`.
+- `tools` batch 10: `vtr-worker.md:194` ("a gate's tests run before its lint") is no longer
+  true; at line 366, "rerun only the failed steps" should count the `NOT RUN` steps too; and
+  line 106 can name `footprint.py diff --symbols --disasm REGEX`.
 
 ## Known gaps
 

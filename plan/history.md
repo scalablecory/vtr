@@ -8,6 +8,12 @@ Until 2026-12-09 this record was the "Last updated" line of `PLAN.md` (one line 
 7,269 characters). It was moved here split at its semicolons, grouped by phase, each
 fragment capitalized, wording otherwise kept (review 2026-12-09, P-1).
 
+## Phase 12l, usage for every library, started (2026-12-23)
+
+Batch 0, the machinery: `tools/usage/usage.py`, the guide's template and procedure,
+examples whose output a test compares, the generated `libraries/USAGE.md`, and the release
+check that keeps a guide current. No component has a guide yet.
+
 ## Phase 12k, speed from the whole-repository review, accepted in M6 (2026-12-23)
 
 - The owner took the lead's recommendations: 12k in M6 beside 12h and 12j; its items 1,

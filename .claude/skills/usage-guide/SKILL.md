@@ -1,0 +1,131 @@
+---
+name: usage-guide
+description: Writing or updating a vtr component's usage guide (USAGE.md), its tested real-world examples and its shippable or informed-demo grade, and bringing its README to the common shape; the per-component and per-batch procedure of phase 12l. Use for a batch of phase 12l, for a new component's guide, and when a change to a library makes its guide stale.
+---
+
+# A component's usage guide
+
+The bar is the owner's: usage with "beautiful exciting UX with a confident flexibility and
+feature set". The guide is judged by whether a person enjoys reading it and then writes
+the program, not by whether the steps say `ok`.
+
+Read first: `plan/phase-12l-usage.md` ("What each component gets", "The rubric"),
+`.claude/skills/new-library/usage-template.md`, `.claude/rules/readme.md`, and one
+finished guide of the same kind (`libraries/USAGE.md` lists them).
+`tools/usage/usage.py status NAME` says what is left, with reasons, at any point.
+
+## 1. Find the tasks
+
+Read the README, the public headers, the examples and the tests. Then list what someone
+uses this for, from evidence, before you write any code:
+
+- its callers in the tree (`git grep 'vtr/<name>/' -- libraries hal examples platforms`),
+  hello-web and the collector first: what do they do with it, and what do they wrap
+  around it?
+- the first page of the documentation of two or three comparable libraries: which tasks
+  do they lead with? Take the tasks, never the text or code.
+
+Choose the first program and two to five tasks. Prefer the one that a real caller has
+over the one that shows a feature.
+
+## 2. Write the examples, then the guide
+
+- Write each example as you wish it read. Where it does not compile, change it to what
+  the API takes and note the wished-for line: that is a friction.
+- Build and run on linux-gcc, then write the `.out` file (the template says how). A
+  hand-checked result (a value from the standard, a second tool) beats one copied from the
+  program.
+- Rewrite or delete the examples that are there. One that only exercises the API is a
+  test: check that a test covers it, then remove it. A `FOOTPRINT` moves to the smallest
+  one left.
+- Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
+- Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
+
+## 3. Grade it
+
+Use the rubric's five points and grade the API as it is. "Informed demo" is the
+expected grade for most and no fault of the guide; "shippable" is a claim that a second
+reader checks.
+
+A friction is the example's line and the point it breaks, never an opinion alone:
+
+```markdown
+- `parser.feed(std::as_bytes(std::span(text)))` breaks 1: the text has to be made bytes by
+  hand. Wanted: `parser.feed(text)`.
+```
+
+- Give each friction its own item, in the guide's "Where it stands".
+- Something missing altogether (point 4) is shown by the line that stands in for it.
+- Fix no API here, public header, source or test of the library. A defect found is an open
+  item in the component's phase.
+
+For an informed demo, add one item to `plan/phase-12m-apis-from-examples.md`. So does a
+component of either grade that has a `config-valid` or `test-files` entry in
+`tools/check-release/ratchet.json`:
+
+```markdown
+- [ ] `<name>` ([guide](../libraries/<area>/<name>/USAGE.md)): <the change that would help
+      most, in a sentence>.
+      Target example: examples/<name>_target.cpp (new): <what it does that today's cannot>.
+      - `<friction code, as in the guide>` breaks <point>: wanted `<line>`.
+      - Held by the release check: `<item in ratchet.json>`.
+```
+
+The target example is written in 12m, not here. Leave its path out of backticks: the file
+does not exist yet.
+
+## 4. Bring the README up to date
+
+- Check every claim against the code: features, entry points, `## Files`, limits, frames,
+  hazards, "Not supported", the errors, the decision numbers. Fix or remove what is stale;
+  move history to the CHANGELOG. A claim that is right where the code is wrong is a defect
+  to record, not to reword.
+- Give it the sections and lines of `.claude/rules/readme.md`, and remove the component's
+  entries under `headings` and `names-line` in `tools/check-release/ratchet.json`. Never
+  add one.
+- Link the guide in the opening: `[USAGE.md](USAGE.md) shows it in use.`
+- Verification is at most fifteen lines; the rest goes to `tests/README.md`.
+- Add a line to the CHANGELOG for the guide and the examples.
+
+## 5. The newcomer check
+
+Start a fresh `general-purpose` agent for each component, with nothing but the guide's
+path and one of its tasks changed a little:
+
+> Read only `<path>/USAGE.md`; open no other file of the repository. Write a program that
+> <a variation of a task>, to `<scratch path>`. Then list each point where you had to
+> guess, and what you guessed.
+
+Compile and run what it wrote with `tools/probe.py FILE` (`--link <name>` when the
+component has a `src/`). What stopped it, and each guess it had to make, is fixed in the
+guide, or becomes a friction when the API is the cause. Record in the batch's notes: the
+component, the task, whether it compiled and what changed.
+
+## 6. Close the component, then the batch
+
+For each component:
+
+```sh
+tools/check.py test --component-set NAME
+tools/check-release/check_release.py build/linux-gcc --only NAME
+tools/usage/usage.py index
+tools/usage/usage.py status NAME
+```
+
+Every step says `ok`. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the
+intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's words, a
+second reader for every shippable grade and a sample of the others,
+`usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
+only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
+
+## When the library changes later
+
+The guide is the library's best showcase, and stays it:
+
+- An example's text changed: `tools/usage/usage.py sync NAME`, then read the prose around
+  the block.
+- A shorter way to do a task, or a new feature that a user would reach for: the example
+  and the guide take it in the same commit.
+- A friction is gone: remove its item. When the last one goes, regrade.
+- A public header changed and the guide is as good as before: say why in the CHANGELOG,
+  `- Usage guide unchanged: <why>`. The release check asks for the one or the other.
