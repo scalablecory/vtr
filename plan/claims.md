@@ -69,8 +69,11 @@ Claude's reading, the protocol both leads follow:
   `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/nvme`: `init` gives up on a slow drive
-  after a few milliseconds.
+  `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
+  after a few milliseconds), `hal/e1000` (a card taken out makes `shutdown` panic) and
+  `hal/virtio`'s block device; and in any driver under `hal/` the function that ends all
+  requests at once: one that resumes a waiting program before its own state is clear lets
+  that program start the device again and then wipes it.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
