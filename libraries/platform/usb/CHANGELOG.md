@@ -10,7 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   frame ended or a hub that did not disable its port, and an address is given once.
   `hub_device` on it takes 0 for "a free address" and has `forget(port)`, which
   `hub_watcher` calls. Hazards: a `shared_bus` knows only what goes through it; an address
-  that is given back goes to the next device; a hub that does not turn off a port left at
+  that is given back goes to the next device; a `hub_device` on it is not destroyed while
+  it is `busy()`; a hub that does not turn off a port left at
   address 0 blocks every enumeration on its bus.
   - Usage guide unchanged: it has one device and no hub, and a program without a shared
     bus is the same, byte for byte.

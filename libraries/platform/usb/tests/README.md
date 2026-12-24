@@ -101,7 +101,7 @@ the way is refused once.
 ## usb_shared_bus_test
 
 `tests/usb_shared_bus_test.cpp`: a hub on the root port and one on that hub's port, on a
-`shared_bus`.
+`shared_bus`. The mutation entries are in `shared_bus_mutations.json`.
 
 - The next-port contract for two ports of one hub, and from either hub to the other. After
   each way to end early there is one device at address 0 at a time, a refused frame and a
@@ -112,8 +112,11 @@ the way is refused once.
 - An address in use is refused, before the port is reset; the port's own may be given
   again. With all 127 in use the next device is refused, until one is given back.
 - A port left at address 0: nobody is enumerated while its hub refuses to turn it off, and
-  then it is off first. A hub that is gone owes nothing; one whose `hub_device` was
-  destroyed is still asked.
+  then it is off first, after the longest time that its reset can take. A port that was
+  turned off is not turned off again. A hub that is gone owes nothing, whether its loss is
+  known or not; one that is enumerated again is not asked before. One whose `hub_device`
+  was destroyed is still asked, and one that is driven by another knows its port.
+- A hub is `busy()` while it is asked, and is not started then.
 - A hub gives its ports' addresses back when it is started again or destroyed, and
   `hub_watcher` a port's once `disconnected()` has ended, or once the port of a device
   that the sink did not take is off.

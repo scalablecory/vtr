@@ -305,8 +305,10 @@ the hubs and root ports on it, and has no `reset_port`.
   | supervisor with `root_path`, between looks; recovering | 1,040; 4,432, 6 | 1,720; 3,648, 63 |
   | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
-  `tests/frames.json` and `tests/mass_storage_frames.json` hold the frames to their sizes
-  (`usb_frames`, `usb_mass_storage_frames`).
+  On a `shared_bus` a hub's enumeration that waits for its turn holds 3,200 bytes with
+  Clang. `tests/frames.json`, `tests/mass_storage_frames.json` and
+  `tests/shared_bus_frames.json` hold the frames to their sizes (`usb_frames`,
+  `usb_mass_storage_frames`, `usb_shared_bus_frames`).
 
 ## Known hazards
 
@@ -338,8 +340,12 @@ the hubs and root ports on it, and has no `reset_port`.
   turn.
 - On a `shared_bus` an address is free once it is given back (`forget`, `give_back`), and
   the next device may get it: whatever still uses the old `device` then talks to the new.
+  A `hub_device` that is destroyed or started again gives its ports' addresses back: do so
+  only once the hub is gone, was enumerated again, or has its ports off.
+- A `hub_device` on a `shared_bus` is not destroyed while it is `busy()` (it panics when
+  another's turn is just asking the hub to turn a port off).
 - A hub on a `shared_bus` that answers with an error when it is to turn off a port left at
-  address 0 blocks every enumeration on that bus until it does so, is started again, or
+  address 0 blocks every enumeration on that bus until it does so, is enumerated again, or
   its own address is given back.
 - Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
   hub and every device behind it (simple and leaves no stale address, but slower than
@@ -405,8 +411,8 @@ models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once. `usb_frames`,
 `usb_mass_storage_frames`: the frames' sizes. The examples of the usage guide run as
 tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on
-`examples/usb_pi.cpp`. The cases each test covers are in `tests/README.md`; the mutation
-specs, each killed, are in `tests/mutations.json` and `tests/mass_storage_mutations.json`.
+`examples/usb_pi.cpp`. The cases of each test, and which mutation spec is its, are in
+`tests/README.md`.
 
 ## Benchmarks
 
