@@ -28,6 +28,7 @@ struct calibration {
 };
 
 // Two unknowns and five measurements: the line that misses the measurements the least.
+// Nothing if there is no such line, or if it misses them by 2 g and more.
 std::optional<calibration> calibrate(const vector<5>& readings, const vector<5>& grams) {
   matrix<5, 2> measured;
   for (std::size_t i = 0; i < 5; ++i) {
@@ -35,8 +36,8 @@ std::optional<calibration> calibrate(const vector<5>& readings, const vector<5>&
     measured(i, 1) = 1;
   }
   const auto fit = vtr::linalg::lstsq(measured, grams);
-  if (!fit.full_rank)
-    return std::nullopt; // the readings are all the same: is the sensor connected?
+  if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))
+    return std::nullopt;
   return calibration{fit.x[0], fit.x[1]};
 }
 
@@ -48,8 +49,10 @@ int main() {
       std::printf("%3.0f g is shown as %5.1f g\n", grams[i], scale->grams(readings[i]));
     std::printf("an apple: %.1f g\n", scale->grams(104310));
   }
-  if (!calibrate({{8388607, 8388607, 8388607, 8388607, 8388607}}, grams))
-    std::puts("no wire: this cannot be calibrated");
+  if (!calibrate({{3999812, 4000247, 3999951, 4000096, 4000283}}, grams))
+    std::puts("a loose wire: refused");
+  if (!calibrate(readings, {{0, 100, 200, 40, 800}}))
+    std::puts("40 typed for 400: refused");
 }
 ```
 
@@ -61,7 +64,8 @@ int main() {
 400 g is shown as 399.3 g
 800 g is shown as 800.3 g
 an apple: 176.1 g
-no wire: this cannot be calibrated
+a loose wire: refused
+40 typed for 400: refused
 ```
 
 `lstsq` stands for least squares: of all lines, it finds the one with the smallest sum of
@@ -70,6 +74,10 @@ measurement, each column belongs to an unknown. The column of ones is there for 
 offset. For a curve, use a `matrix<5, 3>` with one more column for the square of the
 reading; `fit.x` has the unknowns in the order of the columns. As many rows as unknowns
 work too: then it solves the equations. Link `vtr::linalg`.
+
+`full_rank` is false when the readings are all the same. A loose wire gives noise instead,
+and through noise there is always a line. So look at how far the line misses, too: without
+that test the mistyped 40 would sell the apple as 115 g.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -107,6 +115,9 @@ lstsq:    73 g oats     8 g almonds    42 g honey   -26 g raisins
 nnls:     64 g oats     9 g almonds    26 g honey     0 g raisins
 ```
 
+That 0 is no proof that there are no raisins. A granola with 5 g of them can have the same
+label: it says too little to tell honey from raisins, whichever function you ask.
+
 Both kinds of matrix can be `constexpr`, and so can the solution: then the compiler finds
 it, and the program holds only the result.
 
@@ -114,35 +125,38 @@ it, and the program holds only the result.
 
 Nothing here throws. Look at what each answer says of itself, and at your data before:
 
-- **`full_rank` is false** when the measurements do not determine the unknowns, as with
-  the loose wire above. `x` is zero then, not a guess.
+- **`full_rank` is false** when the measurements do not determine the unknowns, as when
+  all readings are the same. `x` is zero then, not a guess.
 - **Measurements that barely determine them pass.** Two readings a hair apart give a line,
   and a small error in one of them turns it far around. Measure over the whole range that
   you will use.
-- **`full_rank` is also false when one column is 1,000,000,000,000 times as large as
-  another.** Next to a column of ones, times in milliseconds since 1970 are too large, and
-  so are the squares of readings around a million. Subtract the first reading from each:
-  that also makes the result more exact.
-- **A NaN in the second argument** of `lstsq` gives a NaN in `x`, with `full_rank` true;
-  one in the matrix makes `full_rank` false. `nnls` gives zeros for both. Check what a
-  sensor sends before you calculate with it.
-- **`converged` of `nnls` can be false for a right answer**, when the data fit exactly.
-  Judge by `residual_norm2`, which is the sum of the squared misses here too.
+- **Large numbers that lie close together cost digits**, as times in milliseconds since
+  1970 do. Subtract the first one from each before you fit.
+- **A NaN, an infinity or a number above 1e150** makes `finite` false, and with it
+  `full_rank`, or `converged` of `nnls`. So one test finds a sensor that sent nonsense,
+  too.
+- **`nnls` has no `full_rank`.** With fewer equations than unknowns it gives one of
+  endlessly many answers, and nothing says so. `converged` is false only when it stopped
+  before it was done.
+- **A list that is too short compiles.** In a `vector<5>` with three numbers the other two
+  are 0, and zeros are measurements like any others. A list that is too long does not
+  compile.
 
 ## Testing your program
 
 Make up the answer, calculate the measurements from it, and see whether your function
-finds it again; `calibrate` above takes and returns plain numbers. The library's own tests
-solve thousands of random problems, and compare `nnls` with a search through all
-combinations.
+finds it again; `calibrate` above takes and returns plain numbers. Then give it what
+should be refused: noise, a mistyped number, the same reading five times. The library's
+own tests compare it with exact fractions, in every order of the columns and with their
+units far apart, and `nnls` with a search through all combinations as well.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The methods are the stable ones, tested on random problems, and vtr's clocks are steered
-with them. A fit takes more lines than it should. `full_rank` lets a NaN pass, and
-`converged` says true for one and sometimes false for a right answer.
+The methods are the stable ones, tested against exact answers, and vtr's clocks are
+steered with them. A fit takes more lines than it should, and whether the answer is good
+is left to you.
 
 There is more in the header: `ldlt` and `cholesky` solve equations with a symmetric
 positive definite matrix, and `ud` is for Kalman filters.
@@ -151,10 +165,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `measured(i, 1) = 1;` breaks 1: filling a matrix hides that this is a straight line.
   Wanted: `fit_line(readings, grams)`, and `fit_polynomial<2>` for a curve.
-- `if (!fit.full_rank)` breaks 2: when you forget this line, zeros look like a result.
-  Wanted: a `std::optional`, which is empty then.
-- "Columns of very different size count as dependent." breaks 2: a good set of
-  measurements is refused because of its units. Wanted: columns that `lstsq` scales
-  itself.
-- "`converged` says little." breaks 2: true for a NaN, and sometimes false for the right
-  answer. Wanted: false for a NaN, and true whenever nothing better exists.
+- `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: when you forget
+  this line, zeros or nonsense look like a result, and the limit is a sum of squares.
+  Wanted: a `std::optional`, and a `typical_miss()` in the unit of the measurements.
+- "`converged` does not mean that there is one answer." breaks 2: one of endlessly many
+  looks like the only one. Wanted: a `full_rank` in the result of `nnls`, too.

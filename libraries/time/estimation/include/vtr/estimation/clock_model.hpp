@@ -93,8 +93,9 @@ constexpr noise_fit fit_noise(const std::array<avar_point, K>& pts) noexcept {
     used += p.avar > 0 && p.tau > 0 ? 1 : 0;
   if (used < 5)
     return {};
-  // Column scaling: divide each basis function by its value at the median tau, so the
-  // columns are comparable whatever the units and NNLS's rank test is meaningful.
+  // Column scaling: divide each basis function by its value at the median tau. nnls takes
+  // the column with the largest gradient first, which would otherwise follow tau's size;
+  // its rank test needs no scaling.
   double tm = 0;
   for (std::size_t k = 0, seen = 0; k < K; ++k)
     if (pts[k].avar > 0 && pts[k].tau > 0 && seen++ == used / 2)

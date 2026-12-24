@@ -6,7 +6,7 @@ each killed by `total_edf_test`.
 
 ## stability_test
 
-`tests/stability_test.cpp` (19 cases): every estimator equals the exact value from
+`tests/stability_test.cpp` (20 cases): every estimator equals the exact value from
 `tests/reference.py`, an independent `fractions.Fraction` implementation written from the
 published definitions (no prefix sums, scaling or orthogonal polynomials; holdover by
 normal equations), on a 256-sample series with drift, random walk and white noise (values
@@ -17,9 +17,10 @@ Also: exact invariances (a frequency offset leaves AVAR, TOTVAR, MTOTVAR unchang
 frequency drift leaves HVAR, HTOTVAR and order-2 holdover unchanged); running sums that
 wrap 64 bits every 16 samples give the same results as 128-bit ones; `update` after
 several pushes equals `update` after each; samples lost from the ring; DAVAR following a
-16-fold noise step and returning to exactly a fresh window's value; overflow; error
-cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR, Theo1(m)
-~ AVAR(0.75 m)).
+16-fold noise step and returning to exactly a fresh window's value; overflow, GCODEV's sum
+in 64 and 128 bits included (its mutation is in `wide`'s `tests/mutations.json`); error
+cases; ratio conversions; white-FM expectations (TOTVAR ~ AVAR, HTOTVAR ~ HVAR, Theo1(m) ~
+AVAR(0.75 m)).
 
 ## stability_windowed_test
 

@@ -4,10 +4,12 @@
 // instantiation runs over each buffer in turn. Where a buffer ends exactly between
 // decisions, the next buffer starts the next pointer run. Where it ends inside one (a CR
 // whose line feed is in the next buffer), the same kernel runs over a seam_iterator from the
-// first undecided byte, across the seam, until the iterator stands in a later buffer and
-// the kernel yields; pointers then take over there. So the slow instantiation decides one
-// lookahead's worth of bytes per seam, never a token's body. It is a separate instantiation,
-// kept out of line and marked cold.
+// first undecided byte, across the seam, for one decision: once the iterator has moved, the
+// kernel yields and pointers take over where it stands. That may be the same buffer still (a
+// lookahead of four that moved the kernel by one byte): the next undecided byte then starts
+// another seam run. So the slow instantiation decides at most a lookahead's worth of bytes
+// per seam, never a token's body, and never scans over a seam to the end of a token that
+// began before it. It is a separate instantiation, kept out of line and marked cold.
 //
 // The buffers are spans of char (a std::byte buffer is converted at the call) and must stay
 // valid while the sink keeps views into them. Empty buffers are allowed anywhere.
@@ -27,14 +29,13 @@ namespace vtr::parse {
 struct seam_end {};
 
 // A forward iterator over the bytes of a list of buffers, crossing each seam. It counts the
-// bytes it has passed (for distance()) and remembers the buffer it started in (for
-// yield_now()). The list must outlive it.
+// bytes it has passed (for distance() and yield_now()). The list must outlive it.
 class seam_iterator {
 public:
   // At `at`, a pointer into buffers[index] or its end (then at the next byte after it).
   seam_iterator(std::span<const std::span<const char>> buffers, std::size_t index,
                 const char* at) noexcept
-      : buffers_(buffers), index_(index), start_(index), at_(at) {
+      : buffers_(buffers), index_(index), at_(at) {
     for (std::size_t i = index; i < buffers.size(); ++i)
       left_ += buffers[i].size();
     if (index < buffers.size())
@@ -66,8 +67,6 @@ public:
                ? static_cast<std::size_t>(buffers_[index_].data() + buffers_[index_].size() - at_)
                : 0;
   }
-  // Whether it stands in a later buffer than the one it started in.
-  [[nodiscard]] bool crossed() const noexcept { return index_ != start_; }
 
 private:
   // Moves past the end of each buffer it stands at the end of.
@@ -80,14 +79,16 @@ private:
 
   std::span<const std::span<const char>> buffers_;
   std::size_t index_;      // the buffer `at_` points into; buffers_.size() at the end
-  std::size_t start_;      // the buffer it was constructed in
   const char* at_;         // the current byte
   std::size_t offset_ = 0; // bytes passed
   std::size_t left_ = 0;   // bytes from `at_` to the end of the last buffer
 };
 
 // The kernel helpers for the seam iterator (kernel.hpp).
-inline bool yield_now(const seam_iterator& it) noexcept { return it.crossed(); }
+
+// Once it has moved, wherever it stands: a second decision from here could begin with a scan
+// that crosses the seam, and its bytes would be no span.
+inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() != 0; }
 inline bool available(const seam_iterator& it, seam_end, std::size_t count) noexcept {
   return it.left() >= count;
 }
@@ -101,7 +102,8 @@ inline std::size_t distance(const seam_iterator& from, const seam_iterator& to) 
 }
 inline std::size_t distance(const seam_iterator& from, seam_end) noexcept { return from.left(); }
 // [first, last) as a span. A kernel hands the sink pieces that lie in one buffer: one that
-// crosses a seam is a broken kernel, and panics.
+// crosses a seam is a broken kernel, and panics. A kernel is not broken this way if it hands
+// over what a scan passed before it returns need_more (kernel.hpp).
 inline std::span<const char> span_of(const seam_iterator& first,
                                      const seam_iterator& last) noexcept {
   const std::size_t count = last.offset() - first.offset();

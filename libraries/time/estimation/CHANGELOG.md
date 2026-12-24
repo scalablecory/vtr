@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Usage guide unchanged: `fit_noise`'s comment says what its column scaling is for, now
+  that `linalg::nnls` tests each column against its own norm.
 - A usage guide, `USAGE.md`, and its examples: a tank's level, a clock followed over a
   network, appliances told apart on one meter, and what a filter gets wrong. They replace
   `clock_filter.cpp`.

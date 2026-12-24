@@ -10,6 +10,38 @@ vtr_test(NAME usb_test SOURCES tests/usb_test.cpp tests/recovery_test.cpp
   tests/usb_hub_watch_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_hid_test SOURCES tests/hid_test.cpp DEPS usb executor pools simulation)
 vtr_test(NAME usb_mass_storage_test SOURCES tests/usb_mass_storage_test.cpp DEPS usb executor simulation)
+vtr_test(NAME usb_refused_test SOURCES tests/usb_refused_test.cpp
+  DEPS usb executor pools simulation allocators)
+if(TARGET usb_refused_test)
+  # It brings a page source of its own, in place of the build's, and the default pool has to
+  # use that one under the sanitizers as well.
+  set_target_properties(usb_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(usb_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
+# The drivers' coroutine frames, as linux-gcc and linux-clang build them, against
+# tests/frames.json and tests/mass_storage_frames.json. Mirrored in
+# libraries/storage/sd/CMakeLists.txt: change both.
+set(usb_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(usb_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(usb_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND usb_frames_key AND TARGET usb_test)
+  add_test(NAME usb_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:usb_test> ${usb_frames_key})
+  set_tests_properties(usb_frames PROPERTIES LABELS "build-target:usb_test"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+  add_test(NAME usb_mass_storage_frames COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/mass_storage_frames.json
+    $<TARGET_FILE:usb_mass_storage_test> ${usb_frames_key})
+  set_tests_properties(usb_mass_storage_frames PROPERTIES
+    LABELS "build-target:usb_mass_storage_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME usb_mass_storage_fuzz SOURCES fuzz/mass_storage_fuzz.cpp DEPS usb executor simulation

@@ -103,16 +103,12 @@ same code run with an iterator that steps from one to the next. The rules:
 - **Ask before you look ahead.** `available(pos, end, 2)` says whether two bytes are
   there. If not, return `need_more` and leave `pos` at the first byte that you could not
   decide.
-- **Do not wait for the end of something long.** Hand out the part that you have, and
-  remember where you are in a member, as `in_code_` does. The next piece goes on from
-  there.
-- **Ask `yield_now(pos)` at the start of each round** of your loop, and return `yielded`
-  when it is true. It becomes true when the iterator has stepped into the next piece, and
-  returning is the way back to the fast pointer.
-- **Look no further ahead than two bytes.** Remember a longer word as a state, one byte
-  after another. With `available(pos, end, 4)` the slow iterator starts up to three bytes
-  before the end of a piece, a `find` from there runs into the next one, and `span_of`
-  over both ends the program.
+- **Do not wait for the end of something long.** Hand out the part that you have before
+  you return `need_more`, and remember where you are in a member, as `in_code_` does. The
+  next piece goes on from there.
+- **Ask `yield_now(pos)` before every decision**, so at the start of each round of your
+  loop, and return `yielded` when it is true. It becomes true as soon as the slow iterator
+  has moved, and returning is the way back to the fast pointer.
 - Return `done` when a message is complete, and `failed` when it is wrong.
 
 `find` looks for the first byte of a kind. `vector = false` has it look at one byte after
@@ -162,8 +158,8 @@ is also the answer when the text simply ended. What your function `print` throws
 through to the caller.
 
 One mistake ends the program: `span_of` over bytes from two pieces, because a view cannot
-lie in both. It means that your `run` went on after `yield_now` was true, looked more than
-two bytes ahead, or used a position from an earlier round of its loop.
+lie in both. It means that your `run` went on after `yield_now` was true, waited for the
+end of something long, or used a position from an earlier round of its loop.
 
 ## Testing your program
 
@@ -223,9 +219,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   Wanted: `run` returns after each decision, and `run_segments` calls it again.
 - `using namespace vtr::parse;` breaks 2: without it the compiler says that `available`
   was not declared, and nothing says why. Wanted: `pos.available(2)`.
-- "a span across a seam is broken, and panics" breaks 2: a parser that looks further ahead
-  than two bytes compiles, and ends the program on some cuts. Wanted: a `find` that stops
-  at the end of its piece.
+- "a span across a seam is broken, and panics" breaks 2: a parser that breaks one of the
+  rules compiles, and ends the program on some cuts. Wanted: rules that the compiler or
+  the library keeps.
 - `std::string left; // what cannot be decided yet: an ESC at the very end` breaks 4:
   every program that reads into one buffer needs these lines. Wanted:
   `vtr::parse::feeder<uncolor>` with `feed(piece, print)`.

@@ -94,9 +94,10 @@ struct is_out_array<std::span<const T>> : std::true_type {};
 template <class T, std::size_t N>
 struct is_out_array<std::array<T, N>> : std::true_type {};
 
-// An integer member: any integral type but bool and the character types.
+// An integer member: any integral type of up to 64 bits but bool and the character types.
 template <class T>
-concept integer_member = std::integral<T> && !std::same_as<T, bool> && !character<T>;
+concept integer_member =
+    std::integral<T> && !std::same_as<T, bool> && !character<T> && sizeof(T) <= 8;
 
 template <class T>
 concept has_json_member = requires {

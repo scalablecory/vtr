@@ -1,4 +1,8 @@
 [
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "  rx.reset(); // back to the pool before the goodbyes take theirs\n  if (announced_)", "to": "  rx.reset(); // back to the pool before the goodbyes take theirs\n  if (announced_ && state_ == state::serving)", "test": "mdns_test", "filter": "a stop at any moment leaves no record at a neighbor", "why": "a stop between the two announcements says goodbye too"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "      write_records(w, name_, address_, all, dns::class_in | cache_flush, cfg_.ttl);", "to": "      write_records(w, name_, address_, all, dns::class_in, cfg_.ttl);", "test": "mdns_test", "filter": "neighbors know that one alone", "why": "another address replaces the old one at the neighbors"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp", "from": "      set_label(++rename_);\n      next = probe_after(cfg_.conflict_wait);", "to": "      set_label(++rename_);\n      next = probe_after(cfg_.conflict_wait / 10);", "test": "mdns_test", "filter": "a rival for every name", "why": "a new name waits (RFC 6762 8.1)"},
+ {"file": "libraries/net/mdns/include/vtr/mdns/detail/responder_answer.hpp", "from": "probe ? time::milliseconds(250) : time::seconds(1);", "to": "probe ? time::milliseconds(250) : time::milliseconds(100);", "test": "mdns_test", "filter": "a thousand queries a second", "why": "a flood of queries gets a record multicast once a second (RFC 6762 6)"},
  {
   "file": "libraries/net/mdns/include/vtr/mdns/detail/responder_impl.hpp",
   "from": "      if (i >= 0)\n        return static_cast<mask>(2u << i);\n      return std::nullopt;",

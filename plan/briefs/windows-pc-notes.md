@@ -30,6 +30,15 @@ Since a596484f9:
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`core-cache` is being removed** (WR-C6 in `plan/upkeep.md`): no program uses it, and
+  `default_pool` does the same work about as fast. Left for you: `core_cache` in the `TSAN`
+  pattern of `tools/ci/run.py` and in its tests, which does no harm. If something of yours
+  needs a fixed part of memory for each core, say so here before it is merged.
+- **`parse`: a kernel that looks more than two bytes ahead could panic where a peer cut its
+  bytes.** No kernel in the tree could: `http`'s, the only one, gave no panic and no other
+  result in 5 million cut heads, before and after. A seam run now ends as soon as it has
+  moved; `http`'s heads cost the same instructions within 0.01%. `seam_iterator::crossed` is
+  gone, and `kernel.hpp` states the two rules that a kernel keeps.
 - **`mdns` and `linklocal`: seven defects, and their guides.** What your paths meet:
   - `mdns::valid_hostname` takes letters, digits and inner hyphens only (RFC 1123 2.1).
     `linux_common.hpp` and `mdns_option.hpp` still name only the length when they refuse
@@ -48,7 +57,47 @@ Since a596484f9:
     smallest; code that relied on one-sector clusters must ask for them. A file marked
     read-only refuses writes. `set_time()` holds over a mount.
   - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
-    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
+    not link `fat`.
+  - **A safer create** (`fat-create`): no cut mixes two files' clusters any more, where up
+    to 68 of 5,000 did. A new file's first bytes, `mkdir` and a truncation to 0 cost one
+    more write and flush at their sync; an append costs nothing. A volume object is 104
+    bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
+    system writes to it. The PC goes on with the same questions for `exfat`.
+- **Silent wrong answers in `wide` and `linalg` are fixed** (`math-defects`):
+  - A signed `add_overflow(total, x, total)` never reported an overflow; `stability`'s
+    `gcodev` sums that way, and could be wrong with a 64 or 128 bit sum, not by default.
+  - `wide`, `json`, `log` and `nmea` cut an `__int128` to 64 bits in a program compiled as
+    gnu++23, which is CMake's default and not ours. `wide` converts it whole, the other
+    three no longer compile. `consumer_every_library` now compiles all public headers with
+    extensions on and off, so **a new public header has to compile both ways.**
+  - `nnls` said "not converged" for one exact problem in ten, and `lstsq` refused a trend
+    over seconds since 1970; both have `finite`, false for a NaN or an infinity.
+  - **The image's documented size:** `hello_web.efi` is 1,695,232 bytes, 1,258,026 of them
+    code, and the minimal one 351,232, measured on main at 21763f588; `protocol-list` adds 48.
+    The README and the showcase say 1,689,088, 1,253,514 and 350,720. They are yours; say so
+    here if the PC may run `readme_image.py measure` after its merges.
+- **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
+  `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
+  run at each moment and runs the same object again; `sweep_events` lets something happen at
+  each. `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list with it. It found
+  one defect, `dns`'s doubled wait overflowing after 32 rounds of servers that fail at once.
+  The fix is one line, and entry 411 of `examples/hello-web/tests/mutations.json`, which
+  quoted the line, changed with it.
+- **The eight Windows libraries have guides** (12l batch 13b), and what they measured bears on
+  a Windows web host and on QUIC there: keep **one** receive waiting on an `iocp` UDP socket.
+  Windows charges 6,800 cycles a packet with 32 waiting and 2,900 with one, about what
+  `recvfrom` takes (2,700). `rio` receives for 700 however many buffers wait, but answers for
+  only a tenth less. `ci.sh release` checks the Windows components too now, and
+  `consumer_every_library` runs on windows-clang.
+- **`usb` and `sd`: much smaller frames with Clang, and what a refused frame left behind**
+  (`usb-frames`). A stick's `start()` peaks at 2,952 bytes, not 49,200, the hub watcher waits
+  in 1,200, not 14,680; no transfer allocates more, a start and a recovery do. A refused
+  frame no longer leaves a disk or card busy for good, nor ends `hub_watcher::run` or
+  `cdc::supervisor::run`: they count it in `no_memory` and try again. Yours, if you want it
+  shown: that counter in `examples/web-app/rpi_usb.hpp`'s statistics. The Pi images' `.text`
+  grows by 2 to 8 KB (open in 12h). N61 in `plan/tools.md` proposes a check in the outer
+  tier that no coroutine frame of the tree passes 16 KB: `http2::detail::serve_counted`
+  (60 KB) and `http::serve_connection` (45 KB) are in its list, and are yours.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -207,6 +256,9 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
   `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
   has none for a second `run`.
+- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+  once after every failure. At the limit of open files `accept` answers `no_descriptors`
+  each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
   - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
   - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
@@ -215,6 +267,33 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     start, and one case gives the least that should be enough. (From `dns`.)
   - `agents/vtr-worker.md`: `tools/decisions.py check` before the first gate, beside
     `check.py precheck`. (From `dns`.)
+  - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
+    `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/protocols.md`, with the list and `stop_sweep.hpp` (all from `protocol-list`):
+    - A sweep allows no state that the README would call a hazard: a sweep that allows a
+      state says that the state is right. `dhcp`'s passed a lease left at the server.
+    - Its network has a latency longer than its step, so that a stop comes between each
+      message and its answer. On a link without one that window was never tested.
+    - Before a library is held to the list, look up which later RFCs update the ones it
+      implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
+    - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
+    or Clang elides the frame that the test refuses; assert that one was refused.
+  - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
+    gate for each command where a quiet window may come.
+  - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
+    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`; where
+    `frames.py list` still shows it in the caller, also make its task a variable and
+    `co_await std::move(step)`. That step can then be refused a frame on Clang too: test
+    what is left. (From `dhcp-frames` and `usb-frames`.)
+  - `rules/errors.md`, the service loop: it holds for every loop of `run`, the one that
+    cleans up after the watch too. List each `co_await` in a loop that must not end with the
+    `try` that holds it: that found in minutes what searching by scenario missed. And
+    `rules/tests.md`: a coroutine frame is a resource that runs out. (From `usb-frames`.)
+  - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
+    sends an interim one, marked so. (From `fat-create`.)
+  - `rules/tools.md`: a tool that reads one preset names it in its output, with what it
+    leaves out. (From `gate-windows`.)
   - `agents/vtr-worker.md`: an Edit's replacement text must not end in a space, because the
     tool drops it; that joined words in CMake lines more than once.
   - The `measure` skill: before a comparison is reported, say what each side does to the

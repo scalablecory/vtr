@@ -1,4 +1,8 @@
 [
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    wait = wait * 2; // saturates", "to": "    wait = time::duration{static_cast<std::int64_t>(static_cast<std::uint64_t>(wait.ns) * 2)}; // saturates", "test": "dns_sweep_test", "filter": "a hundred rounds of servers that fail", "why": "a wait doubled past its type is no wait, and an answer on its way is not read"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  while (!stop.requested() && timers_->now() < until) {\n    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), until);", "to": "  while (!stop.requested() && timers_->now() < until + wait) {\n    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "test": "dns_sweep_test", "filter": "a thousand forged answers a second", "why": "an ignored answer does not begin the wait anew"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    io::linked_cancel_source src(stop);\n    typename Timers::deadline dl(*timers_, src.source(), until);", "to": "    io::linked_cancel_source src{io::cancel_token{}};\n    typename Timers::deadline dl(*timers_, src.source(), until);", "test": "dns_sweep_test", "filter": "a lookup stopped at any moment", "why": "a stop ends the wait for an answer"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  io::linked_cancel_source src(stop);\n  typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "to": "  io::linked_cancel_source src{io::cancel_token{}};\n  typename Timers::deadline dl(*timers_, src.source(), timers_->now() + wait);", "test": "dns_sweep_test", "filter": "a lookup stopped at any moment", "why": "a stop ends the TCP retry, whichever step it is at"},
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
   "from": "  if (!h || !h->is_response() || h->id != id || h->opcode() != 0 || h->qdcount != 1)",
@@ -85,8 +89,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    wait = time::duration{wait.ns * 2};",
-  "to": "    (void)0;",
+  "from": "    wait = wait * 2; // saturates: rounds",
+  "to": "    (void)0; // rounds",
   "test": "dns_test",
   "why": "the wait doubles every round"
  },

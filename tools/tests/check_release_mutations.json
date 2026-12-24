@@ -1,6 +1,6 @@
 [
   {"file": "tools/check-release/check_release.py", "why": "--only does not find a component that another preset alone has",
-   "from": "    comps = components(manifest + more)\n    names", "to": "    comps = components(manifest)\n    names",
+   "from": "        return comps, comps, [], []\n", "to": "        return comps, comps, [], []\n    comps = components(manifest)\n",
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Chosen"},
   {"file": "tools/check-release/check_release.py", "why": "a name that no preset has passes, with nothing checked",
    "from": "    for name in unknown:\n        bad += 1\n", "to": "    for name in unknown:\n",
@@ -17,8 +17,8 @@
   {"file": "tools/check-release/check_release.py", "why": "the matrices' scopes are read from the named components alone",
    "from": "    return ([c for c in comps if c['name'] in only], comps, notes,", "to": "    return ([c for c in comps if c['name'] in only], [c for c in comps if c['name'] in only], notes,",
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Chosen"},
-  {"file": "tools/check-release/check_release.py", "why": "a whole run does not name the components it did not check",
-   "from": "        return comps, comps, ['[unchecked] in", "to": "        return comps, comps, [] and ['[unchecked] in",
+  {"file": "tools/check-release/check_release.py", "why": "a whole run leaves out the components that another preset alone has",
+   "from": "        return comps, comps, [], []\n", "to": "        return components(manifest), comps, [], []\n",
    "cmd": "python3 -m unittest -q tools/tests/test_check_release.py -k Chosen"},
   {"file": "tools/check-release/check_release.py", "why": "the Windows tests' case counts are not checked",
    "from": "    for preset in ('windows-clang', 'linux-gcc'):", "to": "    for preset in ('linux-gcc',):",

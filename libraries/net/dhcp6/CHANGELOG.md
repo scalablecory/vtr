@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The hazard "Release is sent once" names a second way to leave a binding at the server: a
+  stop between a Request and its Reply.
+
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, the name servers
   alone, why there is no address, what can go wrong with one, a program's test on a
   simulated network, and the memory that the client takes. The README has the common shape.

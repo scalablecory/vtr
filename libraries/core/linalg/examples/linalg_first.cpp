@@ -13,6 +13,7 @@ struct calibration {
 };
 
 // Two unknowns and five measurements: the line that misses the measurements the least.
+// Nothing if there is no such line, or if it misses them by 2 g and more.
 std::optional<calibration> calibrate(const vector<5>& readings, const vector<5>& grams) {
   matrix<5, 2> measured;
   for (std::size_t i = 0; i < 5; ++i) {
@@ -20,8 +21,8 @@ std::optional<calibration> calibrate(const vector<5>& readings, const vector<5>&
     measured(i, 1) = 1;
   }
   const auto fit = vtr::linalg::lstsq(measured, grams);
-  if (!fit.full_rank)
-    return std::nullopt; // the readings are all the same: is the sensor connected?
+  if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))
+    return std::nullopt;
   return calibration{fit.x[0], fit.x[1]};
 }
 
@@ -33,6 +34,8 @@ int main() {
       std::printf("%3.0f g is shown as %5.1f g\n", grams[i], scale->grams(readings[i]));
     std::printf("an apple: %.1f g\n", scale->grams(104310));
   }
-  if (!calibrate({{8388607, 8388607, 8388607, 8388607, 8388607}}, grams))
-    std::puts("no wire: this cannot be calibrated");
+  if (!calibrate({{3999812, 4000247, 3999951, 4000096, 4000283}}, grams))
+    std::puts("a loose wire: refused");
+  if (!calibrate(readings, {{0, 100, 200, 40, 800}}))
+    std::puts("40 typed for 400: refused");
 }

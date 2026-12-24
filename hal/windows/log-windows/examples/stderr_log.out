@@ -1,0 +1,4 @@
++0.000 I dhcp lease 10.0.2.15 for 86400s
++0.000 N ntp  synchronized, offset -312.000 us
++0.000 W tls  handshake failed: alert 40
++0.000 E http GET /fail 500

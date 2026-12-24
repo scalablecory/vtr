@@ -191,7 +191,8 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
 
 - `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
   rate limits, known answers, conflicts and renames, goodbyes, a dry pool, a second run,
-  askers from off the subnet; the codec's limits (`tests/mdns_codec_test.cpp`).
+  askers from off the subnet; the codec's limits (`tests/mdns_codec_test.cpp`); stops
+  and events at each 50 ms, floods and rivals (`tests/mdns_sweep_test.cpp`, 7 cases).
 - `mdns_frames`: the coroutine frames against `tests/frames.json`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes and unicast sources.

@@ -1,0 +1,5 @@
+a port in use: address in use
+not our address: address unavailable
+a read into a full buffer: invalid argument
+to nobody, for 0.3 s: none after ... s
+to nobody, without a limit: connection refused after ... s

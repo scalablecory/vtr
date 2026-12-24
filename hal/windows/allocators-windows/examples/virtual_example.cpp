@@ -1,17 +1,16 @@
-// allocators-windows: the Windows memory provider (VirtualAlloc2), the counterpart of the
-// Linux one; regions go back to the system on deallocate.
+// A megabyte from Windows, aligned for a device or for huge tables, and given back.
 #include <cstdio>
 #include <vtr/allocators_windows/virtual_provider.hpp>
 
 int main() {
-  vtr::alloc::virtual_provider p;
-  auto r = p.allocate(1 << 20, 4096);
-  if (!r)
+  vtr::alloc::virtual_provider windows;
+  const auto got = windows.allocate(1 << 20, 1 << 21); // 1 MiB, at a multiple of 2 MiB
+  if (!got) {
+    std::puts("Windows has no more memory to promise");
     return 1;
-  (*r)[0] = std::byte{1}; // the memory is usable
-  std::printf("committed %zu bytes (page %zu); provider holds %zu\n", r->size(), p.page_size(),
-              p.mapped_bytes());
-  p.deallocate(*r, 4096);
-  std::printf("after deallocate: %zu\n", p.mapped_bytes());
-  return p.mapped_bytes() == 0 ? 0 : 1;
+  }
+  (*got)[0] = std::byte{1};
+  std::printf("%zu bytes of ours, in pages of %zu\n", windows.mapped_bytes(), windows.page_size());
+  windows.deallocate(*got, 1 << 21);
+  std::printf("%zu bytes of ours\n", windows.mapped_bytes());
 }

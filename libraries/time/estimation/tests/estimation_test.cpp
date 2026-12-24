@@ -1,6 +1,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <vtr/estimation/clock_model.hpp>
@@ -198,6 +199,25 @@ TEST_CASE("estimation: the noise fit skips points that are not positive") {
   CHECK(std::fabs(fit.noise.q1 / truth.q1 - 1) < 1e-6);
   CHECK(std::fabs(fit.noise.q2 / truth.q2 - 1) < 1e-6);
   pts[1].avar = pts[2].avar = -1.0;
+  CHECK(!fit_noise(pts).ok);
+}
+
+TEST_CASE("estimation: a fit to a point that is not finite is not ok") {
+  const clock_noise truth{1e-18, 1e-22, 3e-26, 0.0};
+  std::array<avar_point, 6> pts{};
+  double tau = 1.0;
+  for (auto& p : pts) {
+    p.tau = tau;
+    p.avar = model_avar(truth, 0.0, tau);
+    tau *= 10.0;
+  }
+  REQUIRE(fit_noise(pts).ok);
+  for (const double bad : {std::numeric_limits<double>::infinity(), 1e300}) {
+    auto one = pts;
+    one[3].tau = bad;
+    CHECK(!fit_noise(one).ok);
+  }
+  pts[3].avar = std::numeric_limits<double>::infinity();
   CHECK(!fit_noise(pts).ok);
 }
 

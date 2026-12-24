@@ -104,7 +104,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
   for (auto& e : cache_)
     e = {};
-  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_cleared_ = false;
+  need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_set_ = false;
+  new_count_ = 0;
   l_ = {};
   l_.sector_size = ss_; // for the first read
   l_.total_sectors = g.block_count;
@@ -202,25 +203,34 @@ task<result<void>> volume<D, CacheSectors>::sync() {
   // need_flush_ is set by every write, including data evicted between syncs: the
   // first group's flush also covers those, so nothing written earlier can land after
   // the FAT that names it.
-  for (kind k : {kind::data, kind::fat, kind::dir}) {
-    if (k == kind::fat && fsinfo_dirty_ && l_.fsinfo_sector != 0) {
+  enum class pass : std::uint8_t { data, fats, new_files, directories };
+  for (const pass now : {pass::data, pass::fats, pass::new_files, pass::directories}) {
+    if (now == pass::fats && fsinfo_dirty_ && l_.fsinfo_sector != 0) {
       if (auto r = co_await write_fsinfo(); !r)
         co_return r;
     }
-    for (std::size_t i = 0; i < CacheSectors; ++i) {
-      cache_entry& e = cache_[i];
-      if (!e.valid || !e.dirty || group(e) != k)
-        continue;
-      if (auto r = co_await write_back(i); !r)
-        co_return std::unexpected(r.error());
+    if (now == pass::new_files && !hide_new_sizes())
+      continue; // the directories need one write only
+    const kind k = now == pass::data ? kind::data : now == pass::fats ? kind::fat : kind::dir;
+    result<void> written{};
+    for (std::size_t i = 0; i < CacheSectors && written; ++i) {
+      const cache_entry& e = cache_[i];
+      if (e.valid && e.dirty && group(e) == k)
+        written = co_await write_back(i);
     }
-    if (need_flush_) {
+    if (written && need_flush_) {
       ++stats_.flushes;
       if (auto r = co_await dev_->flush(); !r)
-        co_return std::unexpected(error::io);
-      need_flush_ = false;
+        written = std::unexpected(error::io);
+      else
+        need_flush_ = false;
     }
+    if (now == pass::new_files)
+      show_new_sizes();
+    if (!written)
+      co_return written;
   }
+  new_count_ = 0;
   co_return result<void>{};
 }
 
@@ -462,13 +472,18 @@ task<result<void>> volume<D, CacheSectors>::truncate(file& f, std::uint64_t size
     tail = l_.is_eoc(*n) || !l_.valid_cluster(*n) ? 0 : *n;
   }
   f.size = static_cast<std::uint32_t>(size);
-  if (keep == 0)
-    f.first_cluster = 0;
   f.cached_index = f.cached_cluster = 0;
-  if (auto r = co_await update_entry(f); !r)
-    co_return r;
-  if (auto r = co_await sync(); !r) // the entry no longer reaches the tail
-    co_return r;
+  for (;;) {
+    if (auto r = co_await update_entry(f); !r)
+      co_return r;
+    if (f.first_cluster == 0)
+      break; // not synced: an entry of size 0 has no claim on the cluster it still names
+    if (auto r = co_await sync(); !r) // the entry no longer reaches the tail
+      co_return r;
+    if (keep != 0)
+      break;
+    f.first_cluster = 0; // after the size, or a torn write joins the size and another number
+  }
   if (last != 0)
     if (auto r = co_await fat_put(last, l_.eoc()); !r)
       co_return r;

@@ -166,6 +166,11 @@ A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the
   moves calls `start_over()`.
 - **A stopped `run` may take seconds to end.** Up to 7 s, when the stop comes during the
   probes and a release is due. The client must live until then.
+- **A stop can leave a lease at the server.** A stop between the REQUEST and its ACK does
+  not wait for the ACK, and what was not received cannot be given back. Nor does a release
+  arrive if the server's link address takes longer than `release_linger` (100 ms) to
+  resolve. The address stays the client's until the lease ends: asked again, a server
+  gives it the same one (RFC 2131 4.3.1).
 - **Whoever answers is believed.** DHCP has no authentication: any host on the link can
   give this one an address, a router and a name server.
 
@@ -177,11 +182,13 @@ option 121. Only the first name server of a lease is kept, and only the first ro
 hostname is sent when an address is asked for or confirmed, and not in a renewal.
 
 ## Verification
-`dhcp_test` runs the client against scripted servers on a simulated segment, in four
+`dhcp_test` runs the client against scripted servers on a simulated segment, in five
 files: `tests/dhcp_test.cpp` (53 cases: the codec, binding and renewal, silence, NAK,
 conflicts, expiry, release, INIT-REBOOT, link return, options, buffers and frames),
 `tests/dhcp_refusal_test.cpp` (29 cases: a server that refuses once or always, or is away,
 addresses no host may have, a stored address, stops, reruns and `start_over`),
+`tests/dhcp_sweep_test.cpp` (13 cases: a stop, a link's return, a lost address or an empty
+pool at each quarter of a second, each frame refused, a stranger's replies, a year),
 `tests/dhcp_lease_times_test.cpp` (8 cases: T1, short leases, and that the end of a lease
 ends its connections) and `tests/dhcp_readdress_test.cpp` (4 cases: another hardware
 address). `dhcp_frames` checks the frames' sizes in that binary. `dhcp_message_fuzz`

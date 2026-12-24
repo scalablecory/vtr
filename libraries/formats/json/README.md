@@ -180,6 +180,7 @@ second top-level value, nesting past `max_depth`). `error`'s `domain_of` and `to
   error where a `,` or close is due: the container's).
 - `json_writer_test` (15 cases): structure, escapes, numbers, characters refused, a full
   sink at every length, `buffer_sink` at its exact size, misuse panicking, a round trip.
+- `json_gnu_test` (1 case), with the compiler's extensions on: `__int128` is refused.
 - `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()`
   against a full read, the text rewritten and read back the same.
 - `json_fuzz_check_test` (3 cases): the fuzz target's `skip()` oracle

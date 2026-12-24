@@ -39,6 +39,34 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
 - [ ] R4. The DNS resolver's answer cache (`Slots = 8`, compile time) grows or is sized
       at run time; NIC rings (virtio-net, e1000) size from the device's maximum; the UEFI
       memory map keeps every conventional region, not the largest 32.
+- From phase 12g, (c) Every HTTP version from one route table (moved to M6 by the lead, 2026-12-24: decision 0124 item 5, accepted by the owner, places HTTP/2 connection storage in M6):
+  - [ ] Growth with load: the pools have no ceiling of their own; where the
+    composition has a growing allocator (the general heap, phase 13i) they grow
+    from it until the system is out of memory and give memory back when idle. What
+    bounds memory is the protocol layer's limits, not the pools: concurrent
+    connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
+    the flow-control windows, the body limit (the owner, 2026-12-15).
+  - [ ] A request's body in its request arena rather than a connection buffer (its
+    head and trailers already are). Partly done by 11b's L4: a body past the buffer
+    is gathered into the stream's arena (`gather`). Still open: a buffered or
+    awaited body that fits takes a connection buffer of its own for the request
+    (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
+    stream ends ("the lease stays, as the stream's body buffer").
+  - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
+    block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
+    connection's coroutine frame from the default pool, not an `object_pool` sized
+    by the connection budget: a static pool of `max_https_connections` would add
+    about 1.4 MB of .bss until the field block and decoded list move to leases or
+    the request arena.
+  - [ ] The input buffer is held for the connection's life, not returned between
+    frames: a lease per read (taken when bytes are ready, returned once the frames
+    in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
+    - [ ] Not built: a read owns its lease until it completes, and
+      `source_bound_stream` went with decision 0124. What it needs is a
+      readiness wait as an optional refinement of `io::byte_stream` on uring, the
+      netstack's TCP socket and the simulated stream, with a contract suite, then
+      http2 opting in; an idle connection would then hold no pool buffer (it holds
+      one now).
 
 ## Security and TLS diagnostics (the owner, 2026-12-19)
 
@@ -985,13 +1013,37 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     (`mdns` is done, below), but each has one call site: `ntp`'s `run` 1,304 bytes and
     `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of which 37,776 are
     the test's own handler.
-  - [ ] The same cause is larger in storage and USB, where every call awaited at once lies
-    in the caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair`
-    66,112, `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248;
-    `fat`'s `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir`
-    25,600, `remove` 19,560; `usb`'s `msc::disk::start` 49,048 (`exchange`, 4,680, again
-    and again), `hub_watcher::run` 14,152, `cdc::supervisor::run` 13,352; `sd`'s
-    `high_speed_card::read` 10,312. Looked at only.
+  - [x] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
+    they run, with Clang too. The most frame memory at once over the simulated hosts, on
+    linux-clang: `msc::disk::start` 49,200 bytes to 2,952, a read 9,856 to 1,976;
+    `hub_watcher` waiting 14,680 to 1,296; `cdc::supervisor` watching 7,080 to 1,040
+    (13,984 to 1,592 behind a hub); a read of `sd::card` 5,872 to 1,944, of
+    `high_speed_card` 10,456 to 2,168. No transfer takes more allocations. The GCC numbers
+    and the counts are in the two READMEs; `usb_frames`, `usb_mass_storage_frames` and
+    `sd_frames` hold the sizes, and `usb_refused_test` and `sd_refused_test` show what a
+    refused frame leaves.
+    - Fixed with it, each with a test that fails on the old code: a refused frame left
+      `msc::disk` and both cards in use for good, a card in a data state, a stick without
+      the recovery it needed; it ended `hub_watcher::run` and `cdc::supervisor::run`; and a
+      device whose `enumerate_port` it broke off answered at address 0 for the next one.
+    - [ ] The images' code grew, since each such step has a `destroy` function of its own.
+      Sum of the symbols on qemu-aarch64-kernel: `kernel_usb_demo` +1,904 bytes, the
+      hot-plug demo +5,540, USB storage +6,892 (over xHCI +5,204), `rpi_3b_sd` +4,712,
+      `web_app_rpi_3b` +7,252, `web_app_rpi_3b_lan` +6,168. `.text`, which grows in steps
+      of 2 KB: +2,048 to +8,192. An image without USB or SD: +0.
+    - [ ] `ecm_device::run` and `hid::keyboard::run` still end when the frame of a halt's
+      clear is refused, and the first leaves `notify_ops_` one too high, so `detach()` would
+      time out from then on. Found by reading, no test yet. With Clang that frame is a part
+      of `run`'s; with GCC it is taken then.
+    - [ ] The supervisor's new counter `no_memory` is not in the statistics that
+      `examples/web-app/rpi_usb.hpp` writes.
+    - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`
+      13,856, `read_notification` 13,688 (linux-clang).
+  - [ ] The same cause is larger in storage, where every call awaited at once lies in the
+    caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair` 66,112,
+    `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
+    `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir` 25,600,
+    `remove` 19,560. Looked at only.
   - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`
@@ -1030,6 +1082,22 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     `web::mdns` (`mdns_option.hpp`) name only the length when they refuse a name.
   - [x] `linklocal` counts the conflicts that lead to the rate limit anew after an address
     that was held for a minute.
+- From phase 12l batch 5's self-review, its list of what to try on a network service
+  (batch `protocol-list`, 2026-12-24):
+  - [x] `simulation` has sweeps that stop a run, or let something happen to it, at every
+    moment (`vtr/net/testing/stop_sweep.hpp`), each fault of a toy found by them.
+  - [x] `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list
+    (`tests/<name>_sweep_test.cpp`). One defect: `dns`'s doubled wait overflowed after 32
+    rounds of servers that fail at once. What is left out, and why, is in the READMEs.
+  - [ ] `dns` does not remember a failure: a lookup repeated while the servers answer
+    SERVFAIL asks each of them again at once. RFC 9520 3.2 wants a resolution failure
+    cached for 1 s at least and 5 minutes at most. It is a design change (what a cached
+    failure is, whether a program can ask past it) and needs a row in
+    `research/protocols/standards.md`. RFC 9520 3.1 also allows three queries at most to a
+    server for a lookup; `config::attempts` takes any number.
+  - [ ] `dhcp` and `dhcp6`, stopped between a Request and its answer, leave the lease at
+    the server until it ends. The cure is to wait for the answer, and in `dhcp` for the
+    address check, before a stop ends.
 
 ## Code size
 
@@ -1487,6 +1555,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
         (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
         against 634.2 ns.
+  - [x] A kernel of any lookahead reads an input the same at every cut (`parse_cuts_test`,
+        `parse_seam_fuzz`). With more than two bytes it panicked at some cuts, found while
+        its guide was written. No kernel in the tree could reach that: `http`'s waits only
+        at a CR or a version, and takes no span from there (5.0 million runs over 32,767
+        short heads, every two cuts near the end and one byte at a time, before and after
+        the fix). Instructions on the pointer path are unchanged (`insn.py`, Clang 20).
 
 ## Benchmarks carried from 13k
 

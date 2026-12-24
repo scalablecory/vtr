@@ -33,8 +33,7 @@ Examples: `examples/uncolor.hpp`, a kernel that takes a terminal's color codes o
 text, run over three pieces (`examples/parse_first.cpp`), over reads into one buffer
 (`examples/parse_stream.cpp`) and over every cut (`examples/parse_check.cpp`).
 
-Untrusted input: none (the kernels are their protocols', each fuzzed there:
-`http_request_parser_fuzz` for the HTTP/1.1 request head).
+Untrusted input: where a peer cuts its bytes, fuzzed by `parse_seam_fuzz`.
 Footprint gate: `parse_footprint`.
 
 ## Files
@@ -57,14 +56,16 @@ there is nothing to cancel.
 
 Nothing throws (every call is `noexcept` but `run_segments`, which passes on what a
 kernel throws, and `check_splits`, which passes on `std::bad_alloc` and what its callable
-throws). A kernel that asks `span_of` for a span across a seam is broken, and panics. One
-that asks `available` for more than two bytes gets there through `find`, which crosses the
-seam when it starts before the last byte of a buffer (`check_splits` finds it).
+throws). A kernel that asks `span_of` for a span across a seam is broken, and panics. No
+lookahead leads there, however the input is cut, for a kernel that keeps the two rules of
+`kernel.hpp`: it checks `yield_now` before every decision, and hands over what a scan
+passed before it returns `need_more`. One that holds a token back until its end arrives
+breaks the second; `check_splits` finds it.
 
 ## Limits and frames
 
-No limits of its own: a kernel's lookahead is its own (`available`). No coroutine
-frames.
+No limits of its own: a kernel's lookahead is its own (`available`). A lookahead of n
+costs at most n - 1 short runs over the seam iterator at each seam. No coroutine frames.
 
 ## Known hazards
 
@@ -84,8 +85,13 @@ frames.
   offset, the byte classes, the seam iterator, the panic of a span across a seam, a small
   kernel's seam runs (only the undecided bytes), `run_segments`' stopping points, and
   `check_splits` on a kernel that agrees and on one that does not.
+- `parse_cuts_test` (6 cases): a kernel that looks four bytes ahead, at every two cuts,
+  one byte in each buffer with empty ones between, buffers one at a time, and its seam
+  runs.
+- `parse_seam_fuzz`: that kernel against its rule over the whole text, cut by the input.
 - `parse_first_runs`, `parse_stream_runs` and `parse_check_runs`: what the examples print.
-- The HTTP/1.1 request kernel's tests are `http`'s (`http_request_parser_test`).
+- The HTTP/1.1 request kernel's tests and fuzz target (`http_request_parser_fuzz`) are
+  `http`'s.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

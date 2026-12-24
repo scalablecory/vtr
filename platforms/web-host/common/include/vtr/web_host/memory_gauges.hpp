@@ -37,16 +37,20 @@ struct pool_gauge {
 };
 
 // The pools a host lists for /metrics (the header comment), in the order listed. Its
-// entries take pages from the heap as pools join (a page holds 64; it doubles past that).
-// A join the heap refuses leaves that pool out and counts it (unlisted()): exhaustion is a
-// value here, never a wait (decision 0124). Single core: the host's executor lists and
-// reads. Neither copied nor moved: the host view's hook refers to its owner.
-class pool_registry {
+// entries take pages from `Pages` as pools join (a page holds 64; it doubles past that):
+// the hosts' `pool_registry` takes them from the heap (alloc::pages); a test passes a
+// source that refuses (static `allocate(bytes)`, null when refused, and `deallocate(p,
+// bytes)`, as alloc::pages has). A join the source refuses leaves that pool out and counts
+// it (unlisted()): exhaustion is a value here, never a wait (decision 0124). Single core:
+// the host's executor lists and reads. Neither copied nor moved: the host view's hook
+// refers to its owner.
+template <class Pages>
+class basic_pool_registry {
 public:
-  pool_registry() noexcept = default;
-  pool_registry(const pool_registry&) = delete;
-  pool_registry& operator=(const pool_registry&) = delete;
-  ~pool_registry() { alloc::pages::deallocate(entries_, capacity_ * sizeof(pool_gauge)); }
+  basic_pool_registry() noexcept = default;
+  basic_pool_registry(const basic_pool_registry&) = delete;
+  basic_pool_registry& operator=(const basic_pool_registry&) = delete;
+  ~basic_pool_registry() { Pages::deallocate(entries_, capacity_ * sizeof(pool_gauge)); }
 
   // Lists `pool` under `name` (static text); both must outlive the registry. Out of line:
   // a host lists a dozen pools, one call each.
@@ -74,7 +78,7 @@ public:
     }
     return {entries_, count_};
   }
-  // Pools left out because the heap refused the registry's room for them.
+  // Pools left out because the page source refused the registry's room for them.
   [[nodiscard]] std::uint64_t unlisted() const noexcept { return unlisted_; }
 
   // `memory` of /metrics (Metrics: web::server_metrics): the page heap's gauge where the
@@ -86,30 +90,36 @@ public:
   void fill_memory(Metrics& out, const alloc::arena_memory& arenas) const noexcept;
 
 private:
-  // Doubles the entries' room (a page first); false, nothing changed, when the heap refuses.
+  // Doubles the entries' room (a page first); false, nothing changed, when the source
+  // refuses.
   [[gnu::noinline]] bool grow() noexcept {
     const std::size_t more =
         capacity_ == 0 ? alloc::page_bytes / sizeof(pool_gauge) : capacity_ * 2;
-    auto* room = static_cast<pool_gauge*>(alloc::pages::allocate(more * sizeof(pool_gauge)));
+    auto* room = static_cast<pool_gauge*>(Pages::allocate(more * sizeof(pool_gauge)));
     if (room == nullptr)
       return false;
     if (count_ != 0)
       std::memcpy(static_cast<void*>(room), entries_, count_ * sizeof(pool_gauge));
-    alloc::pages::deallocate(entries_, capacity_ * sizeof(pool_gauge));
+    Pages::deallocate(entries_, capacity_ * sizeof(pool_gauge));
     entries_ = room;
     capacity_ = more;
     return true;
   }
 
-  // The entries, from the heap (null before the first add); read() rewrites their counts,
+  // The entries, from `Pages` (null before the first add); read() rewrites their counts,
   // which is why a const read writes through the pointer.
   pool_gauge* entries_ = nullptr;
   std::size_t count_ = 0, capacity_ = 0; // entries listed, and room for; changed by add
-  std::uint64_t unlisted_ = 0;           // adds the heap refused
+  std::uint64_t unlisted_ = 0;           // adds the source refused
 };
 
+// The hosts' registry, its entries from the heap; also declared in <vtr/web/host_view.hpp>.
+using pool_registry = basic_pool_registry<alloc::pages>;
+
+template <class Pages>
 template <class Metrics>
-void pool_registry::fill_memory(Metrics& out, const alloc::arena_memory& arenas) const noexcept {
+void basic_pool_registry<Pages>::fill_memory(Metrics& out,
+                                             const alloc::arena_memory& arenas) const noexcept {
   auto& memory = out.memory.emplace();
 #if !VTR_ALLOC_PAGES_FROM_NEW && VTR_ALLOC_PAGE_CHUNK_BYTES > 0
   const alloc::page_gauge pages = alloc::system_pages_gauge();

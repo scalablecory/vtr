@@ -125,7 +125,9 @@ Claude's reading, added once from what the pilots' reviews showed (2026-12-23):
 
 Short form (Claude's choice, by what a program does with them; a batch may add one here
 with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uefi`,
-`x86_64`, `aarch64`, `riscv`.
+`x86_64`, `aarch64`, `riscv`, and from batch 13b the Windows sides of components whose own
+guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
+`throw-trace-windows`.
 
 ## Who does it
 
@@ -219,8 +221,10 @@ parts of the same area, each closed as a batch.
       - A friction starts with its line of code, which an example must still have.
   - [ ] The newcomer check (step 3) leaves nothing in the tree that `status` could read:
         the batch's notes entry records it, and the lead checks that when a batch closes.
-  - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
-        whether its test starts one from WSL.
+  - [x] `OUTPUT` runs a Windows program from WSL: `iocp`'s six examples (batch 13b) are
+        compared so in the `windows-clang` preset.
+  - [x] `usage.py refresh` builds and runs the examples on the preset that registers them,
+        windows-clang for a Windows component (`plan/tools.md`, C62).
 - [x] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
       `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
@@ -360,6 +364,11 @@ parts of the same area, each closed as a batch.
         program also got vtr's fuzz targets and its test harness, found in the first real
         use from outside. Now a test requires every library that a hosted build has
         (`consumer_every_library`) and refuses any target that is no library.
+    - [x] `consumer_every_library` runs for Windows too (windows-clang). It found that such
+          a project could not require `log-windows` or `iphelper`, whose CMake files named
+          a test that it does not have.
+    - [ ] That test only configures. No test builds and runs a project for Windows; `iocp`'s
+          first program did as one, by hand (RelWithDebInfo and Debug).
   - [x] `unwind` and `cxxabi`: informed demos, in the short form. One image shows a throw,
         its destructors and its `what()`, another a panic two calls deep with its
         functions named; both boot in tests (`guides_qemu`, `guides_panic_qemu`). Cut: a
@@ -383,8 +392,8 @@ parts of the same area, each closed as a batch.
         agent's remover of C comments was right however it is cut, once it had
         `check_splits`' header, which the guide did not name. It would write a loop over
         the bytes instead, and the guide now says when that is better. Its doubts led to
-        a limit that nobody had written down: a parser that looks further ahead than two
-        bytes panics on some cuts (12m).
+        a defect: a parser that looked further ahead than two bytes ended the program on
+        some cuts (fixed).
   - [x] `wide`: an informed demo. Clock ticks, a standard deviation without rounding and a
         factorial that stops in time; the results were checked in Python. A fresh agent's
         largest Fibonacci number in 192 bits was right at once. Changed: what an
@@ -395,8 +404,8 @@ parts of the same area, each closed as a batch.
         check compiled and ran. Cut: "works for anything that you can count", and errors
         by weekday, which are not independent.
   - [x] `linalg`: an informed demo. A scale's calibration and the ingredients of a granola.
-        The README claimed that columns are scaled; they are not. `nnls` calls some right
-        answers not converged, and both functions let a NaN pass (12m). A fresh agent's
+        Writing it showed that `nnls` called right answers not converged, and that both
+        functions let a NaN pass; a reader found more, now fixed (12m). A fresh agent's
         thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
@@ -550,7 +559,68 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
 - [ ] Batch 13a, the Linux backends: `hal/linux`.
-- [ ] Batch 13b, the Windows backends: `hal/windows`.
+- [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
+      each tried by a fresh reader.
+  - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing
+        game from the guide, with clients that keep their connection; it compiled as
+        written and ran three times of three. What it had to guess (what a write sends,
+        which failures are values, a time limit for each message, `drain` as the only
+        loop) is in the guide now, and so is a trap that its program avoided: a stream
+        closed with bytes unread resets the connection, and the answer is lost.
+  - [x] The test files of `iocp`, `ioring`, `allocators-windows` and `random-windows` are
+        named for their component, as the release check's `test-files` asks. A pure move:
+        every test of the four and of `rio` passes on windows-clang.
+  - [x] The gate's release step and `check_release.py --only` look at the components of
+        `hal/windows`, and `usage.py refresh` runs the examples of the preset that
+        registers them (`plan/tools.md`, C62).
+  - [x] What the release check then found, each fixed with its component's guide:
+    - [x] `rio` has a CHANGELOG entry for 0.1.0.
+    - [x] `iphelper` has a benchmark: how long each question holds its thread. The
+          alternative was an exemption in the checker, which has none.
+    - [x] `ioring` and `allocators-windows` have a CHANGELOG entry for 0.1.0.
+    - [x] `throw-trace-windows` has a footprint gate that runs,
+          `throw_trace_windows_unselected`. It reads the names in the program's PDB. Its name
+          is not `..._footprint`, since the top-level project turns such tests off on
+          Windows.
+  - [x] `rio`: an informed demo. A fresh agent wrote a collector for sensors from the
+        guide. It did not compile as written (`port` of an endpoint is a function; the
+        guide showed no endpoint printed), and with that one line changed it ran, 120 of
+        120 packets. It would not use `rio` for so small a load, as the guide advises. The
+        guide now says what a turn of the loop is, what `dry` does and does not prove,
+        what a place in `sends` costs, and which failures are values.
+  - [x] `iphelper`: an informed demo. A fresh agent wrote a monitor of the address and the
+        name servers from the guide, with an event in place of a coroutine. It compiled as
+        written and ran; no change of the network happened while it did. It would call
+        Windows itself for so small a tool. The guide now has a version with an event, says
+        at the top of its section that a new name server alone brings no call, and says
+        what the count of `name_servers` means.
+  - [x] `ioring`: an informed demo. A fresh agent wrote a store of 200 records from the
+        guide, with 24 writes at a time and one flush. It compiled as written and ran three
+        times of three. It found that `load` in the guide lost the good page when the other
+        could not be read, and that a cached read may hold the thread, against the guide's
+        opening; both are put right. The guide now shows several writes with one flush, and
+        says which writes a flush answers for.
+  - [x] `allocators-windows`, `log-windows`, `random-windows` and `throw-trace-windows`, in
+        the short form: informed demos. A fresh agent wrote one program with all four, a
+        ticket booth, as a project of its own. It did not configure (`log-windows`, above),
+        and it had to guess the header of `find`. With both put right it ran, with every
+        function and line of the traces correct. It would call Windows itself for the memory
+        and for a few random bytes, as those guides say. The guides now name the header, say
+        where the `.pdb` comes from and that the first trace takes some 50 ms to name, and
+        that `printf` beside the log mixes the order.
+  - [x] `iphelper_bench`, measured in a quiet window on 2026-12-24, for the README.
+  - [x] `rio`'s UDP rows, measured again in the same window, for the README and the guide:
+        `rio_bench --repeat 5` with the filters `iocp: UDP`, `rio:  UDP` and
+        `each burst one`, in turn, five rounds (20 s). `rio` is as it was (5,712 ns, before
+        5,728), and so is one segmented send, whose ranges overlap (2,660, before 2,916).
+    - [x] The same row of `iocp` had read 10,127 ns, against 9,542 on 2026-12-22. It was not
+          the library: four builds in turn (86bb3af41, 1fb41d89b, 0fca9ee05 and this one),
+          ten rounds in a quiet window on 2026-12-24, gave 9,420, 9,338, 9,306 and 9,293 ns,
+          and `rio` 5,658, 5,653, 5,620 and 5,648. What made the machine slower that
+          morning is not known.
+  - [x] The findings of a sceptical reader on the seven guides that had none: worked in,
+        with a server in `rio`'s guide that forged addresses cannot fill, and blocking calls
+        in its comparison.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,

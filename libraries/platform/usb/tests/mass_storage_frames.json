@@ -1,0 +1,46 @@
+{
+ "why": "Per-coroutine frame budgets of msc::disk (usb_mass_storage_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A transfer holds its own frame, and on GCC those of what it awaits. The reset recovery, the clear of a halt and the steps of start() and find_medium() take frames of their own while they run: called where they are awaited, or without noinline, they would be part of their callers' under Clang (coro's VTR_CORO_AWAIT_ELIDABLE), and so would each further call site of run() or exchange(). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::usb::msc::disk<.*>::",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::usb::msc::disk<>::become_ready": 384,
+   "vtr::usb::msc::disk<>::bring_up": 576,
+   "vtr::usb::msc::disk<>::clear": 320,
+   "vtr::usb::msc::disk<>::data_in": 576,
+   "vtr::usb::msc::disk<>::data_out": 512,
+   "vtr::usb::msc::disk<>::empty_cache": 192,
+   "vtr::usb::msc::disk<>::exchange": 384,
+   "vtr::usb::msc::disk<>::find_medium": 320,
+   "vtr::usb::msc::disk<>::measure": 320,
+   "vtr::usb::msc::disk<>::read": 384,
+   "vtr::usb::msc::disk<>::read_protection": 256,
+   "vtr::usb::msc::disk<>::recover": 448,
+   "vtr::usb::msc::disk<>::run": 320,
+   "vtr::usb::msc::disk<>::stages": 640,
+   "vtr::usb::msc::disk<>::start": 256,
+   "vtr::usb::msc::disk<>::status": 512,
+   "vtr::usb::msc::disk<>::sync": 256,
+   "vtr::usb::msc::disk<>::write": 384
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::usb::msc::disk<>::become_ready": 1920,
+   "vtr::usb::msc::disk<>::bring_up": 2752,
+   "vtr::usb::msc::disk<>::clear": 640,
+   "vtr::usb::msc::disk<>::data_in": 448,
+   "vtr::usb::msc::disk<>::data_out": 384,
+   "vtr::usb::msc::disk<>::empty_cache": 1856,
+   "vtr::usb::msc::disk<>::exchange": 1536,
+   "vtr::usb::msc::disk<>::find_medium": 256,
+   "vtr::usb::msc::disk<>::measure": 1792,
+   "vtr::usb::msc::disk<>::read": 1920,
+   "vtr::usb::msc::disk<>::read_protection": 1792,
+   "vtr::usb::msc::disk<>::recover": 704,
+   "vtr::usb::msc::disk<>::run": 1728,
+   "vtr::usb::msc::disk<>::stages": 1344,
+   "vtr::usb::msc::disk<>::start": 192,
+   "vtr::usb::msc::disk<>::status": 384,
+   "vtr::usb::msc::disk<>::sync": 1792,
+   "vtr::usb::msc::disk<>::write": 3584
+  }
+ }
+}
