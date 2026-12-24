@@ -118,16 +118,28 @@ vtr_fuzz(NAME crypto_aead_fuzz SOURCES fuzz/aead_fuzz.cpp DEPS crypto CORPUS ${C
 vtr_fuzz(NAME crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS crypto random
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus_verify)
 vtr_benchmark(NAME crypto_bench SOURCES benchmarks/crypto_bench.cpp DEPS crypto random)
-vtr_example(NAME crypto_example SOURCES examples/digest.cpp DEPS crypto RUN FOOTPRINT crypto)
+vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
+  OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
+vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto
+  OUTPUT examples/crypto_webhook.out DRIVER examples/crypto_webhook.py)
+# The examples that make a key take it from the system (examples/system_entropy.hpp).
+set(crypto_system_random random-linux)
+if(WIN32)
+  set(crypto_system_random random-windows)
+endif()
+vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp examples/system_entropy.hpp
+  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_backup.out)
+vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp examples/system_entropy.hpp
+  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no
 # P-384, Ed25519, RSA or AEAD code.
-vtr_example(NAME crypto_tls_keys_example SOURCES examples/tls_keys.cpp DEPS crypto random RUN)
-if(TARGET crypto_tls_keys_example AND VTR_BUILD_TESTS)
+vtr_test(NAME crypto_tls_minimal_test SOURCES tests/tls_minimal_test.cpp DEPS crypto random)
+if(TARGET crypto_tls_minimal_test)
   add_test(NAME crypto_footprint_tls_minimal COMMAND ${Python3_EXECUTABLE}
-    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_keys_example>
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:crypto_tls_minimal_test>
     --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
     --forbid "chacha20" --forbid "aes" --require "x25519" --require "p256_params"
     --require "hmac_drbg")
   set_tests_properties(crypto_footprint_tls_minimal PROPERTIES
-    LABELS "footprint;build-target:crypto_tls_keys_example" TIMEOUT 60)
+    LABELS "footprint;build-target:crypto_tls_minimal_test" TIMEOUT 60)
 endif()

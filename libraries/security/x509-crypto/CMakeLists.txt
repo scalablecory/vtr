@@ -33,17 +33,29 @@ vtr_benchmark(NAME x509_crypto_bench SOURCES benchmarks/x509_crypto_bench.cpp DE
 if(TARGET x509_crypto_bench)
   target_include_directories(x509_crypto_bench PRIVATE ${x509_dir}/examples)
 endif()
-vtr_example(NAME x509_crypto_example SOURCES examples/verify_chain.cpp DEPS x509-crypto RUN
-  FOOTPRINT x509-crypto)
-if(TARGET x509_crypto_example)
-  target_include_directories(x509_crypto_example PRIVATE ${x509_dir}/examples)
+vtr_example(NAME x509_crypto_first SOURCES examples/x509_crypto_first.cpp DEPS x509-crypto
+  OUTPUT examples/x509_crypto_first.out FOOTPRINT x509-crypto)
+# Its key comes from the system (crypto's examples/system_entropy.hpp).
+set(x509_crypto_system_random random-linux)
+if(WIN32)
+  set(x509_crypto_system_random random-windows)
+endif()
+vtr_example(NAME x509_crypto_document SOURCES examples/x509_crypto_document.cpp
+  DEPS x509-crypto random ${x509_crypto_system_random}
+  OUTPUT examples/x509_crypto_document.out)
+if(TARGET x509_crypto_document)
+  target_include_directories(x509_crypto_document PRIVATE ${x509_dir}/examples
+    ${CMAKE_CURRENT_SOURCE_DIR}/../crypto/examples)
+endif()
+if(TARGET x509_crypto_first)
+  target_include_directories(x509_crypto_first PRIVATE ${x509_dir}/examples)
   if(VTR_BUILD_TESTS)
     # Pay-for-use: a verifier for P-256 only links no RSA, Ed25519 or P-384 code.
     add_test(NAME x509_crypto_footprint_p256 COMMAND ${Python3_EXECUTABLE}
-      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:x509_crypto_example>
+      ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:x509_crypto_first>
       --forbid "p384_params" --forbid "ed25519" --forbid "rsa_p" --forbid "rsa_public_op"
       --require "p256_params")
     set_tests_properties(x509_crypto_footprint_p256 PROPERTIES
-      LABELS "footprint;build-target:x509_crypto_example" TIMEOUT 60)
+      LABELS "footprint;build-target:x509_crypto_first" TIMEOUT 60)
   endif()
 endif()
