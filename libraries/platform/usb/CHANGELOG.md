@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::root_watcher` (`vtr/usb/root_watch.hpp`): what is plugged into a controller's root
+  ports and what is pulled out, told to a sink. It enumerates each device, in two tries,
+  with addresses from a `shared_bus` of its own. One mute device no longer holds up the
+  others for 5 s. Hazards: `root_watcher` does not see a device that failed exchanged for
+  another within 100 ms; a sink's `disconnected()` that never returns keeps its port dead.
+  - Usage guide unchanged: it has one port; `xhci`'s guide shows the watcher.
+- `usb::testing::sim_host`: a control request that a function answers with an error ends as
+  `io_failure`, as on a real controller, not as a stall's `unsupported`.
+  - Usage guide unchanged: none of its devices answers with an error.
 - `usb::shared_bus` and `enumerate_root` (`vtr/usb/shared_bus.hpp`): several hubs, and
   root ports beside them, on one controller, each driven by a task of its own. One of them
   at a time has a device at address 0, also after an enumeration that a refused coroutine

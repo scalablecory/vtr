@@ -303,19 +303,13 @@ void gpio_bank<W, Edges>::handle_pin(std::uint32_t n) noexcept
     ++e_.stray;
 }
 
-// Ends the waits that have nothing to report. An edge wait ends as if its pin were disarmed,
-// which edge_awaiter gives as fault while `lost` is set; its pin stays armed.
+// Ends the waits that have nothing to report. The pins stay armed.
 template <window W, bool Edges>
 void gpio_bank<W, Edges>::end_waits() noexcept
   requires Edges
 {
   for (std::uint32_t n = 0; n < count; ++n) {
-    gpio::edge_latch& latch = e_.latches[n];
-    if (latch.waiting() && !latch.pending()) {
-      const gpio::edge kinds = latch.armed();
-      latch.disarm();
-      latch.arm(kinds);
-    }
+    e_.latches[n].end(gpio::error::fault);
     if (level_awaiter* w = e_.levels.find(n); w != nullptr)
       w->settle(std::unexpected(gpio::error::fault));
   }
@@ -333,8 +327,7 @@ bool gpio_bank<W, Edges>::poll() noexcept
     else
       for (std::uint32_t m = ints; m != 0; m &= m - 1)
         handle_pin(static_cast<std::uint32_t>(__builtin_ctz(m)));
-    e_.lost = e_.gone != gone_before;
-    if (e_.lost)
+    if (e_.gone != gone_before)
       end_waits();
     e_.ack_owed = false;
     blocks_.io_.acknowledge(0); // after the causes are cleared: one still high sends anew

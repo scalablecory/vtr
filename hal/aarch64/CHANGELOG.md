@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Breaking: `bind_spi(id, line)` binds an edge-triggered SPI only. A level SPI takes
+  `bind_level_spi(source, id, line)`, whose `source` is an `aarch64::interrupt_source`,
+  new: its `wait` unmasks the line (decision 0237), and an `exec::interrupt_source` does
+  not compile there. A driver no longer calls `rearm_spi` before it waits.
+  Usage guide unchanged: its program has software lines only.
+
 - A usage guide (`USAGE.md`), whose example is booted on QEMU's virt, in place of the
   example that printed a page table.
 

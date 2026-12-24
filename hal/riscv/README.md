@@ -15,8 +15,8 @@ run them against simulated registers. [USAGE.md](USAGE.md) shows it in use.
 - Interrupt lines handed to an `exec::interrupt_source` through the machine software
   interrupt.
 - Device lines through a PLIC, linked only when a board calls `plic::setup`; a source
-  stays claimed until its driver completes it with `plic::enable_line`, so a level
-  source does not storm.
+  stays claimed until its driver waits again on a `plic::interrupt_source`, which
+  completes it (decision 0237), so a level source does not storm.
 - A guard region below the main stack (PMP entry 0, locked, no access).
 - Exception reports that name a stack overflow when the faulting address is in the guard.
 - An NS16550 console and semihosting exit.
@@ -51,8 +51,8 @@ generic over a `regs` bus, so the host tests run them against simulated register
   bus, as two 32-bit halves.
 - `include/vtr/riscv/ns16550.hpp`: the NS16550A UART's transmit side over a `regs` bus.
 - `include/vtr/riscv/plic.hpp`: the PLIC driver's API (`plic::config`, `setup`,
-  `enable_line`, `lines`, `empty_claims`) and `detail::claim_all`, the claim loop
-  bounded at 1023 claims, generic over the claim read.
+  `interrupt_source`, `enable_line`, `lines`, `empty_claims`) and `detail::claim_all`, the
+  claim loop bounded at 1023 claims, generic over the claim read.
 - `src/machine.cpp`: the machine: traps, time, idle, the PMP stack guard and exit.
 - `src/plic.cpp`: the PLIC driver: claim, hand to the sink, complete.
 - `src/unwind_registers.cpp`: `vtr_unwind_capture` and `vtr_unwind_restore`, the
@@ -120,7 +120,7 @@ generic over a `regs` bus, so the host tests run them against simulated register
 QEMU's PLIC does not forward a level-triggered source again while it stays asserted after
 its claim completes (a PLIC gateway does), so `rv_plic_qemu` shows the held claim with an
 edge: the device is serviced and asserts again while its claim is open, and the
-interrupt arrives only on `enable_line`. It also checks that the enable bit never
+interrupt arrives only on the next wait. It also checks that the enable bit never
 clears, starts from a threshold left at 1, and fires an enabled source that is not
 routed. QEMU accepts a completion for a disabled source, which a conforming PLIC
 ignores, so the order "complete, then disable" for that stray source is not checked by

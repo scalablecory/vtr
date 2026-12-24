@@ -109,19 +109,19 @@ std::uint64_t ticks() noexcept;
 // Line L of the sink is bit L of a pending word: self_interrupt sets it and raises the
 // machine software interrupt, whose handler hands every set bit to the sink. Device lines
 // come from an external interrupt controller (plic.hpp), numbered after these.
-void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
-[[nodiscard]] exec::interrupt_source* interrupt_sink() noexcept;
+void set_interrupt_sink(exec::interrupt_sink* sink) noexcept;
+[[nodiscard]] exec::interrupt_sink* interrupt_sink() noexcept;
 // The machine external interrupt's handler (an interrupt controller's): hands what fired
 // to `sink` (which may be null) and returns how many lines it raised. Installed with
 // interrupts masked; null (the default) treats the interrupt as spurious.
-using external_handler = unsigned (*)(exec::interrupt_source* sink) noexcept;
+using external_handler = unsigned (*)(exec::interrupt_sink* sink) noexcept;
 void set_external_handler(external_handler h) noexcept;
 using msi_message = machine::msi_message;
 struct soft_lines {
   [[nodiscard]] unsigned lines() const noexcept;
   // No MSIs on this machine: {0, 0} for every line.
   [[nodiscard]] msi_message message_for(unsigned) const noexcept { return {}; }
-  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+  void set_sink(exec::interrupt_sink* s) noexcept { set_interrupt_sink(s); }
 };
 static_assert(machine::interrupt_lines<soft_lines, exec::interrupt_source>);
 void self_interrupt(unsigned line) noexcept;

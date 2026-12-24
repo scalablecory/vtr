@@ -208,6 +208,43 @@ TEST_CASE("gpio: an edge latch ignores what it is not armed for; disarm empties 
   CHECK(!l.pending());
 }
 
+TEST_CASE("gpio: a driver ends a wait with its own error, and the latch stays armed") {
+  gpio::edge_latch latch;
+  latch.arm(edge::rising);
+  latch.end(error::fault); // nobody waits: nothing to end
+  gpio::result<edge_event> ev{std::unexpected(error::busy)};
+  auto t = wait_latch(latch, ev);
+  t.handle().resume();
+  CHECK(!latch.service()); // the end before the wait does not reach it
+  latch.end(error::fault);
+  CHECK(latch.service());
+  CHECK_EQ(ev.error_or(error::busy), error::fault);
+  CHECK_EQ(latch.armed(), edge::rising);
+  latch.deliver(edge::rising); // kept for the next wait
+  CHECK(latch.pending());
+}
+
+TEST_CASE("gpio: an end loses no edge that is latched, and a cancel wins over it") {
+  gpio::edge_latch latch;
+  latch.arm(edge::rising);
+  gpio::result<edge_event> ev{std::unexpected(error::busy)};
+  auto t = wait_latch(latch, ev);
+  t.handle().resume();
+  latch.deliver(edge::rising);
+  latch.end(error::fault);
+  CHECK(latch.service());
+  CHECK(ev.has_value() && ev->seen == edge::rising);
+
+  io::cancel_source stop;
+  gpio::edge_awaiter canceled(latch, stop.token());
+  REQUIRE(!canceled.await_ready());
+  canceled.await_suspend(std::noop_coroutine());
+  latch.end(error::fault);
+  stop.request_cancel();
+  CHECK(latch.service());
+  CHECK_EQ(canceled.await_resume().error_or(error::busy), error::canceled);
+}
+
 TEST_CASE("gpio: an edge latched before the wait completes it without suspending") {
   gpio::edge_latch l;
   l.arm(edge::rising);

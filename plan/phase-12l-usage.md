@@ -969,6 +969,19 @@ parts of the same area, each closed as a batch.
         the device, `stop` waited for devices that hang, and an exchange meanwhile went
         unseen. The first two are fixed, the third is the driver's (12m) and the guide
         says for how long. The first page now says where the driver works today.
+  - [x] `designware`: an informed demo, read and corrected. `today:` Linux, which has
+        drivers for all four blocks; not measured: nobody takes these drivers for speed.
+        Writing it found that `i2c_controller::start()` could only fail on the RP2040 and
+        RP2350 (12m), fixed. A fresh agent wrote two sensors on one bus; it was right the
+        first time, but `when_all` and the time between two rounds came from the headers,
+        so that program is in the guide now. A second reader held the guide against the
+        code: 14 points, all corrected but one, which the README lists for phase 15 (how a
+        real block counts the bytes of a refused transfer). Those that cost something on a
+        board: the block's select 0 moves in every transfer with a pin as select; a wire
+        lost in mid-transfer is not asked again; a wire is let go of, never driven high; an
+        interrupt handler has to turn the interrupt off; the block's clock, reset and pins
+        are the program's. The example took the sensor's 0x8000, "not measured yet", for
+        -256 degrees.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

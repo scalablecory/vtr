@@ -4,11 +4,12 @@
 // never.
 //
 // - While the timer holds the line, unserved, other tasks run and one interrupt was taken.
-// - Served and enabled, the line brings the one interrupt that the NVIC had pended when the
-//   handler returned, with nothing to serve, and then the timer's next one.
+// - Each wait opens the line (decision 0237). The one after the timer was served, 20 ms late,
+//   brings the one interrupt that the NVIC had pended when the handler returned, with nothing
+//   to serve, and the one after that the timer's next.
 // - Pulses on a line that is shut (line 1, by the NVIC's software trigger, not through
-//   self_interrupt, which opens the line) wait for enable_line, and come as one.
-// - self_interrupt reaches a line that nobody enabled again.
+//   self_interrupt, which opens the line) wait for the next wait, and come as one.
+// - self_interrupt reaches a line that nobody opened again.
 //
 // A wait that nothing ends would hang the image: a guard ends it after 5 s with "FAILED".
 #include <vtr/coro/detached.hpp>
@@ -51,36 +52,34 @@ task<void> guard(exec::executor& ex) {
   platform::finish(1);
 }
 
-task<void> driver(exec::executor& ex, exec::interrupt_source& irq) {
+task<void> driver(exec::executor& ex, platform::interrupt_source& irq) {
   dual_timer::start(2'000'000); // 100 ms at 20 MHz
   (void)co_await irq.wait(timer_line);
   co_await ex.sleep_for(time::milliseconds(20));
   check("held and not served, others run", dual_timer::holds() && taken() == 1);
 
   dual_timer::serve();
-  platform::enable_line(timer_line);
   (void)co_await irq.wait(timer_line);
   check("one more, with nothing to serve", !dual_timer::holds() && taken() == 2);
-  platform::enable_line(timer_line);
   (void)co_await irq.wait(timer_line);
   check("the next one", dual_timer::holds() && taken() == 3);
   dual_timer::stop();
   dual_timer::serve();
 
   pulse();
+  co_await ex.sleep_for(time::milliseconds(5)); // polled: the wait finds it, and opens nothing
   (void)co_await irq.wait(pulse_line);
   check("a pulse", taken() == 4);
   pulse();
   pulse();
   co_await ex.sleep_for(time::milliseconds(5));
   check("two pulses on a shut line wait", taken() == 4);
-  platform::enable_line(pulse_line);
   (void)co_await irq.wait(pulse_line);
   co_await ex.sleep_for(time::milliseconds(5));
   check("and come as one", taken() == 5);
 
   platform::self_interrupt(pulse_line);
-  (void)co_await irq.wait(pulse_line);
+  co_await ex.sleep_for(time::milliseconds(5)); // no wait, which would open the line too
   check("self_interrupt on a shut line", taken() == 6);
 }
 } // namespace
@@ -88,7 +87,7 @@ task<void> driver(exec::executor& ex, exec::interrupt_source& irq) {
 int vtr::platform::app_main() noexcept {
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);
   platform::idle_source idle;
   start_detached(guard(ex));

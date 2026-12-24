@@ -86,6 +86,17 @@ and a third root port, on one `usb::shared_bus`. The next-port contract from one
 the other, from a hub to the root port and back, here with one device at address 0 at a
 time in every case; and a device on each of the three, enumerated at once.
 
+## xhci_root_watch_test
+
+`tests/xhci_root_watch_test.cpp`: `usb::root_watcher`'s contract
+(`vtr/usb/testing/root_watch.hpp`) on two USB 2 ports and a USB 3 one, which is the other
+half of the first's socket, with one `run()` and with two. A USB 3 device exchanged
+between two looks, which its port does not show, is told as gone and the new one as
+connected. A stick that moves from the USB 2 half to the USB 3 one is gone before it is
+connected. A second try whose device has its address goes on beside another `run()`'s try.
+A hub on the watcher's bus takes turns with the root ports. The mutation entries,
+`host::has`'s among them, are in `libraries/platform/usb/tests/root_watch_mutations.json`.
+
 ## xhci_storage_test
 
 `tests/xhci_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on
@@ -110,6 +121,8 @@ a read, and a status that never comes, with the recovery after it.
 - `kernel_xhci_hotplug_virt_qemu`: devices added to and removed from usb-hub's ports
   through the monitor, seen on its status-change endpoint; a usb-net put in a removed
   keyboard's place, at its address, answers ARP;
+- `kernel_xhci_watch_virt_qemu`: `usb::root_watcher` on the root ports; a stick is plugged
+  in through the monitor and read, and a keyboard pulled out;
 - `kernel_xhci_storage_virt_qemu` and six more (`4k`, `3tib`, `readonly`, `empty`,
   `units`, `pull`): usb-storage as a block device with FAT and exFAT on it
   (`libraries/platform/usb/tests/README.md`);

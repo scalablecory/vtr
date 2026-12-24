@@ -69,18 +69,21 @@ Claude's reading, the protocol both leads follow:
   `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `usb::root_watcher`.
+  `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
+  after a few milliseconds) and `hal/e1000` (a card taken out makes `shutdown` panic),
+  `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
+  sdhost: a function that ends all requests at once and resumes a waiting program before
+  its own state is clear lets that program start the device again and then wipes it.
+- **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
+  enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
+  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), `hal/ti`
+  and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
+  and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
+  `virtio` follow when the work on them has landed.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
-- **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
-  `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
-  lists under "Drivers called a second time". Then a wait that opens its interrupt line
-  (12m, decision 0237): `libraries/io/executor`'s interrupt source, `hal/riscv`,
-  `hal/aarch64`, the demos of `platforms/`, `examples/web-app/kernel.cpp` and `rpi.cpp`;
-  `exec::interrupt_source` keeps its name and its uses. Also later corrections to the guides of 12l
-  batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
-  `rp1`, `rp2350`, `sifive`).
+- **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
+  `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/security/crypto`, `x509` and `x509-crypto` (12l batch 6), and later
   corrections to those of `json`, `uri`, `field-coding` and `web-json`. The rest of batches
@@ -97,5 +100,6 @@ Claude's reading, the protocol both leads follow:
   `examples/`, decisions 0238 (the wasm target) and 0239 (the theme library, if it needs
   one). In `libraries/media/color` only additions: colour-vision simulation ((j6)'s
   matrix), a contrast ratio and hex text in and out, each in a header of its own with its
-  tests. (j6) itself, hello-web's theme, stays yours.
+  tests; the hex text calls a new header in `libraries/core/charconv` (integers in base
+  16), where nothing else changes. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

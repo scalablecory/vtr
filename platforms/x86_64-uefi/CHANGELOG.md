@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `setup_demo` with `setup_x2apic_qemu` and `setup_xapic_qemu`: the local APIC set up a
+  second time.
 - `guides_demo` with `guides_qemu`: the image examples of the usage guides of `acpi`,
   `cxxabi`, `x86_64` and `xhci`, booted; the last makes it this platform's first image with
   USB. `guides_panic_demo` with `guides_panic_qemu`: the panic of `unwind`'s.

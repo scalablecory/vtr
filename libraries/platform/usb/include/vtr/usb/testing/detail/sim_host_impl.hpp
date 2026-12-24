@@ -535,7 +535,8 @@ inline bool sim_host::step(chan& c) {
         return false;
       }
       if (answer != reply::ack) {
-        finish(c, std::unexpected(io::error::unsupported));
+        finish(c, std::unexpected(answer == reply::stall ? io::error::unsupported
+                                                         : io::error::io_failure));
         return true;
       }
       reset_toggles(f, t.setup);

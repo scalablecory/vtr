@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `edge_latch::end(error)`: a driver whose hardware failed ends a wait with its own error,
+  and the latch stays armed.
+  Usage guide unchanged: it is for programs that use pins, and only a driver calls this.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
   door's lamp, a push button that bounces, a chip's ready line with a limit, and the button
   on a Raspberry Pi 3, which QEMU boots. The README has the common sections.

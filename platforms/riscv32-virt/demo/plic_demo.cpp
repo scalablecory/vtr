@@ -1,11 +1,11 @@
 // A device interrupt through the PLIC on RV32: QEMU virt's goldfish RTC raises its alarm
 // on PLIC source 11, which the platform routes to a sink line. A task arms the alarm,
-// waits on the line (the run loop sleeps in WFI meanwhile), services the device and
-// completes the claim (enable_line), three times.
+// waits on the line (the run loop sleeps in WFI meanwhile) and services the device, three
+// times. Each wait completes the claim of the interrupt before (decision 0237).
 //
 // Between the first and second alarms the source stays claimed: the device is serviced,
-// re-armed and asserts again while the driver sleeps, and nothing arrives until
-// enable_line completes the claim; then the held alarm arrives at once. The source's
+// re-armed and asserts again while the driver sleeps, and nothing arrives until the next
+// wait completes the claim; then the held alarm arrives at once. The source's
 // enable bit stays set throughout (a conforming PLIC ignores a completion for a disabled
 // source, review RV-2). Before routing, the threshold is left at 1 (as a boot stage might)
 // and the UART's source, enabled but not routed, fires once: setup must reset the
@@ -50,7 +50,7 @@ int alarms = 0;
 bool late = false, held_then_delivered = false, enabled_throughout = true;
 std::uint32_t device_while_held = 0;
 
-task<void> alarm_task(exec::executor& ex, exec::interrupt_source& irq, int n) {
+task<void> alarm_task(exec::executor& ex, riscv::plic::interrupt_source& irq, int n) {
   goldfish_rtc::reg(goldfish_rtc::irq_enabled) = 1;
   bool held = false; // the previous round left an alarm asserting, claimed
   for (int i = 0; i < n; ++i) {
@@ -77,7 +77,6 @@ task<void> alarm_task(exec::executor& ex, exec::interrupt_source& irq, int n) {
       device_while_held = platform::interrupts_taken().device;
       enabled_throughout &= source_enabled(platform::rtc_source);
     }
-    platform::enable_line(rtc_line);
   }
 }
 } // namespace
@@ -85,24 +84,26 @@ task<void> alarm_task(exec::executor& ex, exec::interrupt_source& irq, int n) {
 int vtr::platform::app_main() noexcept {
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  riscv::plic::interrupt_source irq(ex);
   platform::interrupt_lines lines;
 #ifdef VTR_DEMO_NO_SINK
-  // Routed before a sink exists: a source that fired would be held with no waiter to
-  // complete it, so setup refuses (review RV-7).
+  // Routed while the interrupts go to another sink: a source that fired would be held with no
+  // waiter to complete it, so setup refuses, as it does with none (review RV-7).
+  exec::interrupt_source other(ex);
+  lines.set_sink(&other);
   static constexpr std::uint16_t early[] = {platform::rtc_source};
-  platform::route_device_lines(early);
+  platform::route_device_lines(irq, early);
 #endif
   lines.set_sink(&irq);
 #ifdef VTR_DEMO_OVERLAP
   // Device lines on top of the software lines would share them (review RV-7).
   static constexpr std::uint16_t overlap[] = {platform::rtc_source};
-  riscv::plic::setup({platform::plic_base, platform::plic_context, overlap, 0});
+  riscv::plic::setup(irq, {platform::plic_base, platform::plic_context, overlap, 0});
 #endif
   // A threshold a boot stage left at 1 would hide every priority-1 source.
   mmio(platform::plic_base + riscv::plic::context_offset + 0x1000u * platform::plic_context) = 1;
   static constexpr std::uint16_t sources[] = {platform::rtc_source};
-  platform::route_device_lines(sources);
+  platform::route_device_lines(irq, sources);
   platform::print("riscv32-virt: PLIC source %u on line %u\n",
                   static_cast<unsigned>(platform::rtc_source), rtc_line);
 
