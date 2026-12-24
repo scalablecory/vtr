@@ -10,6 +10,31 @@ vtr_test(NAME sd_test SOURCES tests/sd_test.cpp tests/sd_high_speed_test.cpp
   tests/sd_exchange_test.cpp DEPS sd executor pools simulation)
 vtr_test(NAME sd_volume_test SOURCES tests/sd_volume_test.cpp
   DEPS sd executor pools simulation block fat)
+vtr_test(NAME sd_refused_test SOURCES tests/sd_refused_test.cpp
+  DEPS sd executor pools simulation allocators)
+if(TARGET sd_refused_test)
+  # It brings a page source of its own, in place of the build's, and the default pool has to
+  # use that one under the sanitizers as well.
+  set_target_properties(sd_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(sd_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
+# The card's coroutine frames in sd_test, as linux-gcc and linux-clang build it, against
+# tests/frames.json. Mirrored in libraries/platform/usb/CMakeLists.txt: change both.
+set(sd_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(sd_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(sd_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND sd_frames_key AND TARGET sd_test)
+  add_test(NAME sd_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:sd_test> ${sd_frames_key})
+  set_tests_properties(sd_frames PROPERTIES LABELS "build-target:sd_test"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME sd_response_fuzz SOURCES fuzz/response_fuzz.cpp DEPS sd executor pools simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME sd_bench SOURCES benchmarks/sd_bench.cpp DEPS sd executor pools simulation)
