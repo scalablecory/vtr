@@ -26,12 +26,12 @@ behind it:
 - **What it computes.** In its tests it gives the published answers of NIST, of the RFCs,
   and of [Wycheproof](https://github.com/C2SP/wycheproof), a collection of inputs that
   broke other libraries, wherever its functions can express the question.
-- **What its time tells.** How long it takes must not tell your key.
-  [Valgrind checks](tests/README.md#crypto_ct_test-and-crypto_ct_planted) that no secret
-  decides a branch or a place in memory, on x86-64 Linux, as GCC 14 and Clang 20 build it
-  with `-O2`, `-O3` and `-Os`. That a multiplication always takes the same time is assumed. On Arm, RISC-V and Windows
-  nothing is checked. On a Cortex-M3, which multiplies small numbers faster, an agreement,
-  a signature or a locked box may tell something of the key.
+- **What its time tells.** How long it takes must not tell your key. [Valgrind
+  checks](tests/README.md#crypto_ct_test-and-crypto_ct_planted) that no secret decides a
+  branch or a place in memory, on x86-64 Linux, as GCC 14 and Clang 20 build it with
+  `-O2`, `-O3` and `-Os`. That a multiplication always takes the same time is assumed. On
+  Arm, RISC-V and Windows nothing is checked. On a Cortex-M3, which multiplies small
+  numbers faster, an agreement, a signature or a locked box may tell something of the key.
 - **It has no FIPS validation.**
 
 What it is for: programs that have no libsodium below them, such as this repository's TLS
@@ -186,9 +186,10 @@ using system_entropy = vtr::random::getrandom_source;
 #endif
 ```
 
-Link `vtr::random-linux` or `vtr::random-windows`, too; for macOS there is none. `fill` returns `false` if there
-are none, and then there must be no key: what it leaves in the buffer may be zeros. On
-Linux it waits while the machine boots, until the system has enough.
+Link `vtr::random-linux` or `vtr::random-windows`, too; for macOS there is none. `fill`
+returns `false` if there are none, and then there must be no key: what it leaves in the
+buffer may be zeros. On Linux it waits while the machine boots, until the system has
+enough.
 
 <!-- example: examples/crypto_backup.cpp#box -->
 ```cpp
@@ -315,8 +316,8 @@ they are the whole secret:
 ## Take an update only from its maker
 
 A device that takes a program from the network must not take everybody's. The maker signs
-with a private key that never leaves the maker's computer. The device needs the public key only,
-and whoever takes the device apart can sign nothing with it.
+with a private key that never leaves the maker's computer. The device needs the public key
+only, and whoever takes the device apart can sign nothing with it.
 
 <!-- example: examples/crypto_update.cpp#update -->
 ```cpp
@@ -436,9 +437,9 @@ them. A protocol of your own from these parts is easily one that looks right and
 | `seal` returns `false` | `out` is not 16 bytes longer than the content, or that is over 256 GiB (64 GiB with AES) | your own mistake: send nothing |
 | `fill` returns `false` | the system has no random bytes | stop: no key, no nonce |
 
-The library's functions that return a `bool` are `[[nodiscard]]`: a compiler warns when you do not
-look at it. A key in a `crypto::secret` is erased when the object goes; a program that
-crashes or calls `std::exit` may leave it in memory.
+The library's functions that return a `bool` are `[[nodiscard]]`: a compiler warns when
+you do not look at it. A key in a `crypto::secret` is erased when the object goes; a
+program that crashes or calls `std::exit` may leave it in memory.
 
 ## Testing your program
 

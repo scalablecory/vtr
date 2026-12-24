@@ -26,9 +26,10 @@ behind it:
 - **What it decides.** It is run against 535 cases of
   [x509-limbo](https://x509-limbo.com/), a collection of good and bad chains that other
   libraries are compared with. 475 come out as the collection says. Most of the other 60
-  are about things that this library does not do. In 21 it takes a certificate that the
-  collection refuses, `*.co.uk` for one; [the list](tests/README.md#x509_limbo_test) says
-  why.
+  are about things that this library does not do, the withdrawn certificates among them:
+  it would take those. In 21 it decides otherwise on purpose and takes a certificate that
+  the collection refuses, `*.co.uk` for one; [the
+  list](tests/README.md#x509_limbo_test) says which.
 - **What it leaves out.** Among other things it does not ask whether a certificate was
   withdrawn, and does not read PEM files. [The others](README.md#not-supported).
 

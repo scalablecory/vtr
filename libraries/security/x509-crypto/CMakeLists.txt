@@ -49,7 +49,7 @@ if(TARGET x509_crypto_bench)
 endif()
 vtr_example(NAME x509_crypto_first SOURCES examples/x509_crypto_first.cpp DEPS x509-crypto
   OUTPUT examples/x509_crypto_first.out FOOTPRINT x509-crypto)
-# Its key comes from the system (crypto's examples/system_entropy.hpp).
+# Its key comes from the system (x509's examples/system_entropy.hpp).
 set(x509_crypto_system_random random-linux)
 if(WIN32)
   set(x509_crypto_system_random random-windows)
@@ -58,8 +58,7 @@ vtr_example(NAME x509_crypto_document SOURCES examples/x509_crypto_document.cpp
   DEPS x509-crypto random ${x509_crypto_system_random}
   OUTPUT examples/x509_crypto_document.out)
 if(TARGET x509_crypto_document)
-  target_include_directories(x509_crypto_document PRIVATE ${x509_dir}/examples
-    ${CMAKE_CURRENT_SOURCE_DIR}/../crypto/examples)
+  target_include_directories(x509_crypto_document PRIVATE ${x509_dir}/examples)
 endif()
 if(TARGET x509_crypto_first)
   target_include_directories(x509_crypto_first PRIVATE ${x509_dir}/examples)

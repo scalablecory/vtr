@@ -54,9 +54,8 @@ set(x509_system_random random-linux)
 if(WIN32)
   set(x509_system_random random-windows)
 endif()
+# examples/system_entropy.hpp is crypto's, copied so that x509 builds without its examples:
+# change both.
 vtr_example(NAME x509_device SOURCES examples/x509_device.cpp examples/own_certificate.hpp
+  examples/system_entropy.hpp
   DEPS x509 crypto random ${x509_system_random} OUTPUT examples/x509_device.out)
-if(TARGET x509_device)
-  target_include_directories(x509_device PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../crypto/examples)
-endif()

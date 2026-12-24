@@ -1711,6 +1711,15 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G69.** The release step says how the CHANGELOG line that keeps a guide must look: a
+  line that begins with "Usage guide unchanged: ", as `UNCHANGED` in
+  `tools/usage/usage_current.py` matches it. When the words stand in the middle of a line
+  it names that line. The step failed for `random`, `random-linux` and `random-windows`
+  with the right words in the wrong place. (From the 12l usage-formats self-review,
+  2026-12-24.)
+- [ ] **G70.** `usage.py sync` names a sentence that says what a line it inserts says ("In
+  your own program", "The list below") when one stands beside it already. It inserted a
+  second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
 - [ ] **G68.** `usage.py examples NAME`: formats a component's examples, builds them on both
   compilers and the board preset, writes their outputs, and prints a line for each and what
   changed. (From the 12m setup-again self-review, 2026-12-24.)
@@ -1950,6 +1959,11 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
+  prints each benchmark as it is counted. At the limit it stops valgrind and names the case
+  it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
+  `json_bench` ran 72 minutes and printed nothing: one case parses 64 KB, 10,000 times.
+  (From the 12l usage-formats self-review, 2026-12-24.)
 - [ ] **H61.** A mode of the bench runner for a quiet window: a list of binaries and filters
   in, one table of median and range with the load out; it reads a Windows program's CRLF.
   `window.sh` and `summary.py` were written by hand and changed between two windows. (From

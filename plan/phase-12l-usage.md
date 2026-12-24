@@ -591,6 +591,14 @@ parts of the same area, each closed as a batch.
         a certificate that comes with a bill is met by anybody with any certificate; the
         page did not say that only the key is taken from the certificate; "as this
         repository's TLS" was false, for TLS has code of its own. All corrected.
+  - [x] An intent review of `json`, `uri`, `field-coding`, `web-json`, `crypto`, `x509` and
+        `x509-crypto` (2026-12-24): it serves the ask, no findings. One number was
+        corrected after it: the 21 chains that `x509` takes and x509-limbo refuses are
+        those by choice, without the withdrawn ones. Decided by Claude, and the owner's to
+        change: `json`, `uri` and `web-json` name the better-known library before their
+        own first program (the alternative: after it); an outside review counts among
+        what keeps the security libraries from "shippable" (the alternative: grade the
+        interface alone, and state the review beside it).
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
   - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
