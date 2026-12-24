@@ -217,6 +217,12 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   149-153,191,197,202,205,213,214,216,218,220-223,227,229,312,313,315-317,380,390,397,398,400-402,406,306,308-311,318,319,321-326,328-333,335-340,342-347,349-354,381-383,385-389,403,405,239-243,246`
   (the numbers are those of 2026-12-23: later entries go to the end). (From the Windows
   PC's tools batch 8, 2026-12-23.)
+- [ ] **A61.** An oracle that skips on this machine (exfatprogs is missing on the PC)
+  makes `mutate.py` refuse the whole selection. It should leave out the entries of that
+  oracle, name them, and not exit as a full pass. (The Pi worker, 2026-12-23; also tools
+  batch 8: the entries of `hello_web_qemu`, `hello_web_hyperv_qemu` and
+  `hello_web_hyperv_on_kvm_qemu` in `examples/hello-web/tests/mutations.json` and
+  `platforms/hyperv-x86_64/tests/mutations.json` do not run without a curl with HTTP/3.)
 
 Done:
 
@@ -1233,7 +1239,10 @@ Done:
   - [ ] `--lines A-B` refills or checks only those lines (tools batch 5, 2026-12-15;
     the host HTTPS handshake's dashboard self-review, 2026-12-22: a whole-item rewrap
     made a one-line edit a 160-line reflow);
-  - [ ] it keeps a new plan item's hanging indent (small-items sweep, 2026-12-18);
+  - [ ] it keeps a new plan item's hanging indent (small-items sweep, 2026-12-18), and
+    refills all of an item that starts with `- [ ]`: it took the first line alone, put
+    its overflow at 6 spaces, and called an item whose fourth line held 105 characters
+    "already wrapped" (tools batch 8, 2026-12-23);
   - [ ] it stops at a `// ---` divider line (12g (c) no-MMU region, 2026-12-17);
   - [ ] it keeps a "Built (" line as its own paragraph inside a list item
     (`default_pool` give-back, 2026-12-17);
@@ -1456,6 +1465,9 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
+  lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
+  worker, 2026-12-23.)
 
 Done:
 
@@ -1564,12 +1576,12 @@ Done:
 - [ ] **J20.** `--no-ping` in hello-web's IPv6 labs too (`hello_lab.py`'s
   `dnsmasq_options`), once `libraries/net/ntp` recovers from a first request without a
   reply: as that repair's regression test, and 3 s a boot. The repair is on the PC's
-  branch `speed` (1ba966e79, pushed as 8e7a2554a); netstack's half, a link-local source address while the
-  global one is tentative, is open and the Linux lead's. Until then the ping stays: with
-  `--no-ping`, 5 of 8 boots had no time 30 s after the routes. DHCPv6's DNS server was
-  known before the SLAAC address was usable, so NTP's first request left from the
-  link-local address and got no reply; a source needs all four of its first burst, and the
-  next poll is 64 s later. (From tools batch 8, 2026-12-23.)
+  branch `speed` (1ba966e79, pushed as 8e7a2554a); netstack's half, a link-local source
+  address while the global one is tentative, is open and the Linux lead's. Until then the
+  ping stays: with `--no-ping`, 5 of 8 boots had no time 30 s after the routes. DHCPv6's
+  DNS server was known before the SLAAC address was usable, so NTP's first request left
+  from the link-local address and got no reply; a source needed all four of its first
+  burst, and the next poll was 64 s later. (From tools batch 8, 2026-12-23.)
 - [ ] **J21.** `--no-ping` as `netns.Dnsmasq`'s default, for the other labs that boot an
   image or a host by DHCP (the web app's `m1_test.py` first): dnsmasq holds every offer
   3 s to ping the address. Run each test five times after it: an earlier lease can
