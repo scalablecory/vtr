@@ -188,7 +188,7 @@ TEST_CASE("exfat: a lookup finds the sound set of a name behind a damaged one") 
 }
 
 TEST_CASE("exfat: repair brings a set back with the clusters behind its first") {
-  for (const std::uint64_t length : {std::uint64_t{2 * cb + 100}, std::uint64_t{3 * cb + 1},
+  for (const std::uint64_t length : {std::uint64_t{2 * cb + 101}, std::uint64_t{3 * cb + 1},
                                      std::uint64_t{1} << 40, ~std::uint64_t{0}}) {
     sets v;
     v.lengths(v.at("/run"), length);

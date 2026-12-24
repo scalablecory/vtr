@@ -106,7 +106,7 @@ TEST_CASE("exfat: a lookup finds the set a listing finds, whatever the entries h
   sound.make(names);
   std::mt19937 random(20261223);
   const auto below = [&random](std::size_t n) { return static_cast<std::size_t>(random()) % n; };
-  unsigned found = 0, missing = 0, wrong_hash = 0, moved = 0;
+  unsigned found = 0, missing = 0, broken = 0, wrong_hash = 0, moved = 0;
   for (int round = 0; round < 300; ++round) {
     edited copy;
     copy.drive.media = sound.drive.media;
@@ -151,8 +151,10 @@ TEST_CASE("exfat: a lookup finds the set a listing finds, whatever the entries h
       const auto got = f.stat("/dir/" + name);
       REQUIRE(got.has_value() == want.has_value());
       if (!want) {
-        CHECK(got.error() == exfat::error::not_found);
+        const bool damaged = got.error() == exfat::error::corrupt; // a set of that name is there
+        CHECK(damaged ? f.check().bad_sets != 0 : got.error() == exfat::error::not_found);
         ++missing;
+        broken += damaged;
         continue;
       }
       CHECK(same_place(*got, *want));
@@ -166,6 +168,8 @@ TEST_CASE("exfat: a lookup finds the set a listing finds, whatever the entries h
   }
   CHECK(found > 5000); // the edits left something to find, and each kind did something
   CHECK(missing > 100);
+  CHECK(broken > 50);
+  CHECK(missing - broken > 50);
   CHECK(wrong_hash > 100);
   CHECK(moved > 20);
 }

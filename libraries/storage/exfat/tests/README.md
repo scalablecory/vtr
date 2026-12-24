@@ -120,23 +120,27 @@ to 0 never names the bytes of the new file that reuses its clusters in the same 
 
 `tests/exfat_mend_test.cpp`, on images damaged field by field without a new checksum:
 
-- A lookup: `corrupt` for a name whose set is damaged (also as a directory in a path),
-  `not_found` for the names beside it, and the sound set of two with one name.
-- A file with a chain and one without, with five lengths (0, 44, a whole number of
-  clusters, 2^40, all ones): each comes back with exactly its clusters, bounded by the next
-  file's or by a free one, or with a lost cluster that follows; the counts and the notes.
+- A lookup: `corrupt` for a name whose set is damaged (also as a directory in a path, and
+  for remove, create, mkdir and both names of a rename), `not_found` for the names beside
+  it, and the sound set of two with one name; a listing counts the damaged sets; a
+  directory that holds only one is not removed as empty.
+- A file with a chain and one without, with lengths in the last cluster, past it, 2^40 and
+  all ones: each comes back with its clusters, bounded by the next file's; the counts and
+  the notes. Without a chain and before lost clusters, no more than the length needs; with
+  one, clusters that the length does not need stay; length 0 is an empty file.
 - A chain that goes on into another file, a free cluster, none, or itself ends before it.
 - A first cluster that is another file's (its first or a later one), free or out of range:
   the set is deleted and named; none: an empty file; two torn sets with one first cluster:
   the first has it, and a note without room is counted.
 - A set whose NameHash, name or name length is wrong as well is deleted without a note.
-- A torn directory in a torn directory, with a torn file in it and one outside.
+- A torn directory in a torn directory, with a torn file in it and one outside; one of one
+  and of two clusters, full and not, with a file's data right behind it.
 - The read-only mark through `open` and `handle`; the times.
 
 ## exfat_torn_test
 
 `tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with
-each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,500 draws a shape,
+each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,000 draws a shape,
 500 under a sanitizer. What the code did before each fix, 5,000 draws (`any`,
 `new_prefix`):
 
@@ -149,6 +153,12 @@ each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,500 draws
 
 The last row holds because of the set checksum; those three cases guard it, and that the
 sets repair() brings back take nothing either.
+
+Where a recovered file ends was chosen by a sweep of its own, one log grown from 240 to 300
+bytes, 100 to 400, 500 to 530, 1000 to 1100, 3000 to 5000, 4080 to 4112 and 65,000 to 66,000,
+5,000 draws each and shape: 5,164 sets came back, none with fewer bytes than were synced. The
+larger length found was the old or the new one in all but 36, and longer than the old one
+there.
 
 ## exfat_cache_test
 

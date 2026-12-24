@@ -157,25 +157,29 @@ be lost, torn or reordered):
 9. **Repair brings back a file whose entry set was torn, with every synced byte and an end
    that is not sure.** An update changes a set's lengths, first cluster, flags, times and
    checksum, never its name, so a set whose entries, name and NameHash are right and whose
-   checksum is wrong is taken for a torn one. Its lengths may mix old bytes and new, so
-   neither is trusted: the file gets the clusters that the bitmap marks and no other set
-   has, along its chain or, without one, those that follow its first, and its length is
-   the end of the last. After the bytes that were written it so holds whatever its clusters
-   held before: the rest of a cluster, or more when lost clusters follow. It never takes a
-   cluster from another file. A set whose first cluster is free, out of range or another
-   file's is deleted, and what it had is lost. Each is counted
-   (`repair_report::recovered`, `notes`) and gets a `repair_note` with its name, the length
-   found and the one given; damage of another kind in the same fields looks alike and is
-   treated alike. **What an application does:** it gives its records a length and a
-   checksum of their own, reads a recovered file up to the first record that is not whole,
-   and truncates it there. A torn directory comes back the same way, before the files.
+   checksum is wrong is taken for a torn one. Its two lengths may mix old bytes and new;
+   the larger is never less than what was synced (`detail/check_torn.hpp` says why, and no
+   sweep found one that was), and is the length the file gets, with the clusters that the
+   bitmap marks and no other set has: along its chain or, without one, those that follow
+   its first. A chain of more clusters than that is kept whole, and the length is then its
+   end. The length can be too long: what follows the synced bytes is an append that was
+   not synced, or whatever its clusters held before. It never takes a cluster from another
+   file. A set whose first cluster is free, out of range or another file's is deleted, and
+   what it had is lost. Each is counted (`repair_report::recovered`, `notes`) and gets a
+   `repair_note` with its name, the length found and the one given; damage of another kind
+   in the same fields looks alike and is treated alike, and then the length found may be
+   too short. **What an application does:** it gives its records a length and a checksum
+   of their own, reads a recovered file up to the first record that is not whole, and
+   truncates it there. A torn directory comes back too, before the files, with the
+   clusters that hold its entries.
 10. **A set behind a directory's end stays unseen.** A cut can write a directory's later
-   sector and not the one before it, whose end mark then hides the later one's sets. When a
-   new set takes the end mark, the entry behind it becomes the end first, durably (a sync,
-   only where something stands there).
-11. **`format` cut short** leaves the old volume whole, no volume, or the new one: both old
-   boot sectors lose their signature before anything else is written, and the new boot
-   regions are written when all they describe is durable.
+    sector and not the one before it, whose end mark then hides the later one's sets. When
+    a new set takes the end mark, the entry behind it becomes the end first, durably (a
+    sync, only where something stands there).
+11. **`format` cut short** leaves the old volume whole, no volume, or the new one: both
+    old boot sectors lose their signature before anything else is written, and the new
+    boot regions are written when all they describe is durable. An old FAT volume is left
+    whole or without a boot sector.
 
 A torn set cannot be made rarer at no cost: the checksum, the modify time and the lengths
 lie in 62 bytes of one sector and must change together. Writing a new copy of the set and
@@ -239,12 +243,17 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
-- **A torn directory sector hides the file being changed in it until a repair, and the file
-  comes back longer than it was** (points 6 and 9): exFAT's set checksum makes any partial
-  set invalid. Of cuts that tear the sector while a synced log grows, 4 to 11% do this,
-  by how the device tears. Until `exfat::repair()` runs the file is not listed, and
+- **A torn directory sector hides the file being changed in it until a repair** (points 6
+  and 9): exFAT's set checksum makes any partial set invalid. Of cuts that tear the sector
+  while a synced log grows, 4 to 11% do this, by how the device tears. Until
+  `exfat::repair()` runs the file is not listed (`dir_cursor::damaged` counts it), and
   opening it fails with `corrupt`. A directory whose set is updated in place (point 3)
   hides with everything below it, and comes back with it.
+- **A file that a repair brought back can hold another file's bytes at its end, a deleted
+  one's too** (point 9): its length can be longer than what was written to it, and the
+  rest of its clusters is what they held before. Do not hand such a file on, or trust its
+  end, before it was truncated to what the application knows to be its own; the
+  `repair_note` names it. The same can follow a damaged length that is not a power cut's.
 - **A contiguous file with both lengths past the volume stops a repair** (`corrupt`): it
   has no chain, so nothing says where it ends, and a guess could take the next file's
   clusters. The volume stays readable and refuses writes.
@@ -271,10 +280,10 @@ neither check nor repair runs; one in another directory, like any critical prima
 file there, is reported by the checker as an invalid directory and deleted by repair,
 while listing skips it), vendor extension and allocation entries (a set holding them is
 read, and its clusters are not counted by the checker), timestamps from a clock (the
-composition sets one with `set_time()`, which holds over a mount; access times are not updated; 10 ms and UTC
-offset fields are written as zero), PercentInUse (left as found; `format` writes 0xFF,
-"not available"), the volume label after formatting, rename replacing an existing name,
-TRIM.
+composition sets one with `set_time()`, which holds over a mount; access times are not
+updated; 10 ms and UTC offset fields are written as zero), PercentInUse (left as found;
+`format` writes 0xFF, "not available"), the volume label after formatting, rename
+replacing an existing name, TRIM.
 
 ## Verification
 
@@ -298,7 +307,7 @@ TRIM.
   cannot be told apart leaving the volume as it was.
 - `exfat_mend_test`: sets whose checksum alone is wrong: what a lookup says, the clusters
   each comes back with, which are deleted, the notes; the read-only mark and the times.
-- `exfat_torn_test`: every byte of a torn sector old or new, 2,500 draws a case: no file
+- `exfat_torn_test`: every byte of a torn sector old or new, 2,000 draws a case: no file
   gets another's cluster, a growing file and a directory keep what was synced, sets behind
   a directory's end stay unseen, and a cut `format` leaves nothing unclean that mounts.
 - Interop with `mkfs.exfat` and `fsck.exfat -n`, both ways, and `fsck.exfat -n` calling

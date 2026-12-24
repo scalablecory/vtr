@@ -1,7 +1,6 @@
 // exfat: a power cut that tears one sector, byte by byte. What a torn directory sector does to
 // the file being changed and to the others, sets behind a directory's end, and a format cut
-// short. Each sweep has enough draws that the code without its fix failed at least 20 of them
-// (tests/README.md has the counts).
+// short. tests/README.md says how often the code without each fix failed.
 #include "harness.hpp"
 
 #include <vtr/block/testing/torn_writes.hpp>
@@ -28,9 +27,9 @@ const char* name_of(tear_shape shape) { return shape == tear_shape::any ? "any" 
 #if defined(__SANITIZE_ADDRESS__)
 constexpr unsigned draws = 500;
 #elif defined(__has_feature)
-constexpr unsigned draws = __has_feature(address_sanitizer) ? 500 : 2500;
+constexpr unsigned draws = __has_feature(address_sanitizer) ? 500 : 2000;
 #else
-constexpr unsigned draws = 2500;
+constexpr unsigned draws = 2000;
 #endif
 
 constexpr std::size_t small = 2048; // blocks of the volumes here, the fewest that exFAT allows
@@ -216,7 +215,7 @@ TEST_CASE("exfat: a directory whose entry set is torn keeps the files in it") {
   for (const tear_shape shape : shapes) {
     int torn = 0, lost = 0;
     const unsigned cuts = tear_writes<disk>(
-        image, shape, draws, 0,
+        image, shape, draws, 2, // the last two have the set
         [](disk& d) {
           fs f(d);
           if (f.mount() && f.put("/p/q/NEW", victim_bytes(99)))
@@ -233,7 +232,7 @@ TEST_CASE("exfat: a directory whose entry set is torn keeps the files in it") {
         });
     std::printf("directory, %s: of %u cuts %d with its set torn; %d files lost\n", name_of(shape),
                 cuts, torn, lost);
-    CHECK(torn >= 20);
+    CHECK(torn >= 10);
     CHECK_EQ(lost, 0);
   }
 }

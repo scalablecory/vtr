@@ -5,12 +5,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - `repair()` brings back a file or directory whose entry set a torn sector left with a
-  wrong checksum, with all its clusters and an end that is not sure; it deleted the set and
-  freed them, synced bytes included. `repair_report::recovered` and `notes` count such
-  sets, and a `repair_note` names each. Hazard: a torn directory sector hides the file
-  being changed in it until a repair, and the file comes back longer than it was.
+  wrong checksum, with every synced byte and an end that is not sure; it deleted the set
+  and freed its clusters. `repair_report::recovered` and `notes` count such sets, and a
+  `repair_note` names each. Hazards: a torn directory sector hides the file being changed
+  in it until a repair; a file that a repair brought back can hold another file's bytes at
+  its end, a deleted one's too.
 - Looking up a name whose entry set is there and damaged fails with `corrupt`, not
-  `not_found`.
+  `not_found`, `dir_cursor::damaged` counts such sets in a listing, and a directory that
+  holds one is not removed as empty.
 - Fixed: entry sets that a power cut left behind a directory's end came back when new files
   moved the end, and named clusters that other files had by then.
 - Fixed: `format` cut short over an exFAT volume left the old boot region over new contents,

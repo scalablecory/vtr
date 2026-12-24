@@ -666,6 +666,10 @@ Each batch of 12l appends its components' items under its own heading below.
             mix the number. Not seen in a sweep: found by reading `check_settle.hpp`.
       - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
             at all: the synced bytes past it are hidden and no report counts them.
+      - [ ] `format` cut short over an exFAT volume leaves that one's backup boot region
+            (sector 12) in force for a while: `exfat` then mounts it over a part of the new
+            FAT volume. `exfat`'s own `format` clears both signatures first
+            (`detail::retire`). Found by reading.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
@@ -678,9 +682,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] A cut during `format` leaves nothing that mounts and is not clean.
       - [x] A file marked read-only is not written; `set_time()` holds over a mount and
             refuses a time that exFAT cannot write.
-      - [ ] A recovered file without a chain also takes lost clusters that follow its own,
-            as many as there are: a large file whose removal was cut just behind it makes it
-            that much longer. Found by reading, not seen in a sweep.
+      - [ ] A length damaged otherwise than by a torn write can be too short, and a file
+            without a chain then loses what lies past it in `repair()`; before, the whole
+            file went. Nothing on the volume tells the two apart.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
