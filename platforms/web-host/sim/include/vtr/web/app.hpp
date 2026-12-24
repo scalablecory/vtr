@@ -183,6 +183,11 @@ struct environment {
   // Set by run when the application asks for the event log: what the host logged, drained
   // by its task on `ex` (the last log_records records).
   const vtr::log::recording_sink<log_records>* log = nullptr;
+  // Likewise: the most records that waited in the event log's ring (sim_host's
+  // peak_recording), and the records its full ring refused, `log_dropped(log_part)`.
+  const std::size_t* log_peak = nullptr;
+  std::uint64_t (*log_dropped)(void* part) noexcept = nullptr;
+  void* log_part = nullptr;
   // Set by run when the application asks for the live log too (web::live_log): its feed.
   const web::log_feed* live_log = nullptr;
   // Likewise: the status line a display would show now (web_host::format_status), written

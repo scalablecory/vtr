@@ -97,6 +97,28 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   CHECK(request < fetch);
 }
 
+TEST_CASE("hello-web events twin: the event log's ring drops nothing while fetching requests "
+          "come at once") {
+  for (const std::size_t at_once : {1u, 4u, 8u}) {
+    twin t;
+    REQUIRE(t.env.log_peak != nullptr);
+    std::vector<reply> got(at_once);
+    for (reply& out : got)
+      t.sim.ex.spawn(get(t.sim.hosts[3]->net, t.client_pool, "/fetch", &out));
+    REQUIRE(t.sim.run_until(
+        [&] { return std::ranges::all_of(got, [](const reply& r) { return r.code != 0; }); },
+        seconds(120)));
+    // A fetch the fetcher has no room for is a 503 at once (eight at once: two).
+    for (const reply& r : got)
+      CHECK((r.code == 200 || r.code == 503));
+    (void)t.logged();
+    CHECK_EQ(t.env.log_dropped(t.env.log_part), 0u);
+    // Half the ring stays free: a burst twice the largest seen (18 records, eight at once)
+    // still fits.
+    CHECK(*t.env.log_peak <= log::config::ring_records / 2);
+  }
+}
+
 TEST_CASE("hello-web events twin: an awaited route that throws is logged once, as an error") {
   twin t;
   CHECK_EQ(t.request("/fetch/fail").code, 500);

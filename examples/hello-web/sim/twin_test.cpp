@@ -5,6 +5,7 @@
 // duplication, reordering) in their own cases. Host 1 serves DNS, 2 the application, 4 is
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include <vector>
 #include <vtr/dns/testing/server.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/log/logger.hpp>
 #include <vtr/log/recording.hpp>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
@@ -919,6 +921,30 @@ TEST_CASE("hello-web twin: NTP's level changed while the host runs takes its deb
   const std::uint64_t again = t.env.ntp->slews;
   REQUIRE(t.sim.run_until([&] { return t.env.ntp->slews >= again + 1; }, seconds(1200)));
   CHECK(since(at_debug, &all) >= 1u);
+}
+
+TEST_CASE("hello-web twin: the event log's ring drops nothing through the boot, the NTP "
+          "ensemble and requests that come at once") {
+  constexpr std::size_t ring_records = vtr::log::config::ring_records; // the host's
+  for (const std::size_t at_once : {1u, 4u, 8u}) {
+    twin t(1, {}, four);
+    REQUIRE(t.env.log_peak != nullptr);
+    std::vector<reply> got(at_once);
+    for (reply& out : got)
+      t.sim.ex.spawn(get(t.sim.hosts[2]->net, t.client_pool, "/", &out));
+    REQUIRE(t.synchronize());
+    REQUIRE(t.sim.run_until(
+        [&] { return std::ranges::all_of(got, [](const reply& r) { return r.code != 0; }); },
+        seconds(120)));
+    (void)t.sim.run_until([] { return false; }, seconds(600)); // the ensemble refines
+    for (const reply& r : got)
+      CHECK_EQ(r.code, 200);
+    CHECK_EQ(t.env.log_dropped(t.env.log_part), 0u);
+    CHECK(t.logged_line("W log dropped").empty());
+    // Half the ring stays free: a burst twice the largest seen (18 records, the boot with
+    // eight at once) still fits.
+    CHECK(*t.env.log_peak <= ring_records / 2);
+  }
 }
 
 TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refinement are logged") {
