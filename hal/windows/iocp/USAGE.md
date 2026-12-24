@@ -530,9 +530,8 @@ It is ready to try: a server with TCP and UDP, time limits and a clean end. Its 
 on one Windows 11 machine, over loopback only. What a finished one would have first is a
 way to look up a name, and less to write by hand.
 
-The list below is what we want to improve, each with the one of the five points that it
-breaks. What is in quotation marks is from the README. What comes after "Wanted" does not
-exist yet.
+"Breaks 1" means the first of the five points, and what is in quotation marks is from the
+README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

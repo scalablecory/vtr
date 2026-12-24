@@ -1346,8 +1346,21 @@ Each batch of 12l appends its components' items under its own heading below.
         measurement on a network card.
       - Holds 2: a failure throws a kind that says what happened, and what is expected is
         a value.
-      - Holds 4: `iocp`'s UDP socket and the simulated one take the same calls.
+      - Holds 4: the UDP socket of `iocp` and the simulated one take the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `iphelper` ([guide](../hal/windows/iphelper/USAGE.md)): a watch that takes a
+      doorbell, and a test in which the network changes.
+      Target example: examples/iphelper_target.cpp (new): a responder that follows the
+      machine from one network to the next, name servers included.
+      - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
+        breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
+        `ring()`, so that `iphelper` does not depend on `iocp`.
+      - `char text[32] = {};` breaks 1: wanted `io::text(address).c_str()`. In `async-io`.
+      - "Word of a change of the name servers alone" breaks 4: wanted a call for that, too.
+      - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
+        virtual machine whose network it may change.
+      - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
+      - Holds 3: a program without coroutines uses the same reads and the same watch.
 
 ### Batch 14, CPUs and SoCs
 

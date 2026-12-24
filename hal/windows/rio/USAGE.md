@@ -8,7 +8,8 @@ round of answers in a queue that one call hands over. In plain C++ that is a com
 queue, registered memory, offsets and a rule for every step. Here it is a UDP socket.
 
 The gain, on a Ryzen 9 5950X, with both ends in one program and nothing on a real network.
-Each row is one packet of 1,200 bytes, sent and received, in bursts of 32:
+Each row is one packet of 1,200 bytes, sent and received, in bursts of 32, with a
+coroutine for each receive and each send:
 
 | | |
 |---|---|
@@ -23,8 +24,9 @@ Each row is one packet of 1,200 bytes, sent and received, in bursts of 32:
   Here, what finds no empty buffer is lost. [`iocp`](../iocp/USAGE.md) has such a socket,
   used the same way, and so have Winsock and
   [Asio](https://think-async.com/Asio/).
-- **Not to send one large thing fast,** on its own. Windows cuts a send for an ordinary
-  socket too, with its option `UDP_SEND_MSG_SIZE`. `iocp` does not offer it.
+- **To send one large thing,** a plain Winsock socket does as well: its option
+  `UDP_SEND_MSG_SIZE` has Windows cut a send, as below. Of vtr's sockets, only `rio`'s do
+  that.
 - **Registered I/O by hand** makes the same calls to Windows, and leaves you free in how
   you use threads. Here one thread does it all. We have not measured one against the
   other.
@@ -173,7 +175,9 @@ int main() {
 - **The `engine`** is the part that belongs to Registered I/O: one queue for all its
   sockets, served by the same `port` and `loop` as everything else in the program. If
   `port`, `loop`, `spawn` and `drain` are new to you, [`iocp`'s guide](../iocp/USAGE.md)
-  introduces them.
+  introduces them. The loop turns: it lets each coroutine that has something to do run
+  until it waits, tells Windows what they asked for, takes what has come, and sleeps when
+  there is nothing.
 - **`receives` is how many empty buffers Windows has.** The socket keeps that many with it
   all the time. A packet is copied out of its buffer into yours, and the buffer goes back
   when the loop turns next. So a packet that you keep takes no place from the next one.
@@ -185,9 +189,14 @@ int main() {
   `io::error::no_buffer_space` in its status. Here that player hears the next news.
 - **`tell` copies the text before it first waits**, so `news` may be gone when `tell_all`
   returns.
-- **A socket that fails throws** a `vtr::failure`, for a packet that is larger than
-  `send_size` too. What is expected comes as a value: `move.status` holds none after
-  `stop`, or when there was no memory.
+- **What a program expects comes as a value,** in the `status`: after `stop` it holds
+  `io::error::canceled`, and when `sends` were too few `no_buffer_space`. What it does not
+  expect throws a `vtr::failure`: a packet larger than `send_size`, a closed socket, or an
+  error of Windows'. No memory for a coroutine is a `vtr::out_of_space`, which is a
+  `vtr::failure` as well.
+- **A player is an address,** and `io::format(player, text)` writes it into a
+  `char text[32] = {}`. It is not a player for good: Windows may give the port of one that
+  has left to the next.
 - **A packet may get lost, as with any UDP.** A completed send says that Windows has it,
   not that the player does.
 
@@ -198,8 +207,9 @@ this library.
 
 ## Make room for the burst
 
-How many receives are enough? As many packets as can come while your program is busy with
-something else, until the loop turns again. A hundred packets at once, at three sockets:
+How many receives are enough? As many packets as can come between two turns of the loop. If
+100,000 come in a second and your slowest coroutine runs for 5 ms, that is 500, and more
+when they come in bursts. A hundred packets at once, at three sockets:
 
 <!-- example: examples/rio_bursts.cpp#depth -->
 ```cpp
@@ -222,23 +232,29 @@ iocp's socket: 100 of 100 arrived
 ```
 
 The second half of a burst that meets half the receives is gone, and Windows tells nobody
-how much that was. `stats().dry` counts the times when every receive was used up, and the
-next packet would have been lost. **If it is not 0, double `receives`.** `SO_RCVBUF`,
-which makes an ordinary socket's buffer larger, does nothing here.
+how much that was. `stats().dry` counts the times when every receive was used up. When it
+is not 0, packets may have been lost here: a hundred at a socket with a hundred receives
+count, too, and all arrive. **Double `receives` until it stays at 0.** `SO_RCVBUF`, which
+makes an ordinary socket's buffer larger, does nothing here.
 
-Room costs memory, and memory that Windows keeps in RAM: `receive_size` and 64 bytes more
-for each receive. For packets of 1,200 bytes, 1,000 receives are 1.3 MB. A burst on a
-network can be longer than you think. With 200,000 packets a second in bursts of 32, 128
-receives lost 1% and 512 none in most runs, but 5% in one
-([README](README.md#benchmarks)). An ordinary socket with a buffer of 4 MiB lost none, and
-took about twenty times as much of the processor.
+Room costs memory that Windows keeps in RAM: `receive_size` and 64 bytes for each receive,
+and `send_size` and 128 bytes for each send, each size rounded up to 64. For packets of
+1,200 bytes, 1,000 receives are 1.3 MB.
+
+No depth is safe for good. We sent 200,000 packets a second in bursts of 32 to a program
+that only received, with Windows' own calls and not through this library. 128 receives lost
+1%, and 512 lost none in most runs but 5% in one. An ordinary socket with a buffer of 4 MiB
+lost none, and its program took about twenty times as many processor cycles for each packet
+([README](README.md#benchmarks)). The table at the top is another measurement: sending
+counts there, too.
 
 ## Send one large thing as many packets
 
 A batch is many packets, to anyone, of any size. There is a second saving, for one player
 who gets a lot: give Windows one buffer, and it cuts the buffer into packets of one size.
 That is called segmentation, and is not a batch: it is one send. It needs one place in
-`sends`, and `send_size` must hold all of it.
+`sends`, and `send_size` must hold all of it. Every place in `sends` then takes that much
+RAM, so give large things a socket of their own; one engine serves several.
 
 <!-- example: examples/rio_segments.cpp#cut -->
 ```cpp
@@ -273,8 +289,10 @@ vtr::task<bool> send_map(rio::udp_socket& from, io::ipv4_endpoint to,
 
 Windows cuts, and adds nothing. Packets can get lost or arrive in another order, so each
 has to say which one it is, and the program lays the numbers out where the packets will
-begin. The last packet is shorter when the bytes do not divide. The largest send is one of
-64 KiB, less the headers.
+begin. One byte is enough for 256 packets. The last packet is shorter when the bytes do not
+divide. The largest send that we have tried is one of 38,400 bytes. What the player does
+with the packets is in [`rio_segments.cpp`](examples/rio_segments.cpp), but for asking
+again for one that is lost.
 
 Both savings go together: one such send for each player, spawned as in `tell_all`, are one
 call.
@@ -314,13 +332,13 @@ locked in RAM for it:    53248 bytes
 ```
 
 - **Where does it allocate?** When the socket is made: all its buffers at once, locked in
-  RAM. A receive or a send allocates nothing. It waits in the frame of the coroutine that
-  asked for it.
-- **How large is the coroutine?** 464 bytes for this server, once. `tell`, in the first
-  program, is a coroutine for each packet, which takes a frame from vtr's pool and gives
-  it back when the packet is out. So does `spawn`.
-- **Is error handling simple?** One `catch` for each coroutine that you spawn. A socket
-  stays usable after a throw.
+  RAM. A receive or a send itself allocates nothing. It waits in the frame of the
+  coroutine that asked for it. But a batch as in `tell_all` takes two frames for each
+  packet, one for `tell` and one for `spawn`, from vtr's pool, and gives them back when
+  the packet is out.
+- **How large is the coroutine?** 464 bytes for this server, once.
+- **Is error handling simple?** One `catch` for each coroutine that you spawn. After a
+  packet that was too large, or an error of Windows', the socket goes on.
 
 ## And TCP?
 
@@ -359,8 +377,8 @@ whole of it.
 
 ## When it goes wrong
 
-- **Packets are missing.** Look at `stats().dry` first. Then at `got.status` of your sends:
-  `no_buffer_space` says that `sends` is too small.
+- **Packets are missing.** Look at `stats().dry` first. Then at the `status` of your sends,
+  where `no_buffer_space` says that `sends` is too small.
 - **A packet arrives cut short.** It was longer than `receive_size`, and
   `status->truncated` says so.
 - **`message too long`**, thrown by a send: the packet is larger than `send_size`.
@@ -375,11 +393,13 @@ whole of it.
 
 ## Testing your program
 
-`rio::udp_socket` and `iocp::udp_socket` are used the same way, and so are the simulated
-sockets of [`vtr::simulation`](../../../libraries/io/simulation/README.md). Write your
-server as a template over `io::datagram_socket`, and a test on Linux can lose, delay and
-reorder its packets, in no time at all. What such a test cannot show is a burst that is too
-long. For that, send one on `127.0.0.1` as `rio_bursts.cpp` does, and look at `dry`.
+`receive_from` and `send_to` are the same for `rio`'s sockets, for `iocp`'s, and for the
+simulated ones of [`vtr::simulation`](../../../libraries/io/simulation/README.md). Write
+the part of your server that uses only these two as a template over `io::datagram_socket`,
+and a test on Linux can lose, delay and reorder its packets, in no time at all.
+`send_segments` and `stats` are `rio`'s alone. What a simulated test cannot show is a burst
+that is too long. For that, send one on `127.0.0.1` as `rio_bursts.cpp` does, and look at
+`dry`.
 
 ## Where it stands
 
@@ -389,9 +409,8 @@ It is ready to try. Its tests ran on one Windows 11 machine, over loopback only:
 saves on a real network card is not known, and that is what a finished one would have
 first.
 
-The list below is what we want to improve, each with the one of the five points that it
-breaks. What is in quotation marks is from the README. What comes after "Wanted" does not
-exist yet.
+"Breaks 1" means the first of the five points, and what is in quotation marks is from the
+README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

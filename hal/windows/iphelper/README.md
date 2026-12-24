@@ -18,7 +18,7 @@ when they may have changed. On Linux a host reads the same from `/etc/resolv.con
 - `change_watch`: calls a function when an address, an interface or a route may have
   changed.
 
-API: `vtr/iphelper/network.hpp`. Example: `examples/show_network.cpp`.
+API: `vtr/iphelper/network.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
@@ -82,4 +82,7 @@ The last two are skipped on a machine without a network. Mutations:
 
 ## Benchmarks
 
-None: nothing here runs per request.
+Nothing here runs per request. `iphelper_bench` measures how long each question holds the
+thread that asks, which decides whether a server may ask on its loop: the name servers,
+the default interface, one interface, and a watch made and destroyed. Not yet measured on
+a quiet machine; until then the probe's figure above stands.

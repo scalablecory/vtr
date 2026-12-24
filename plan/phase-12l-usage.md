@@ -520,16 +520,26 @@ parts of the same area, each closed as a batch.
   - [x] The gate's release step and `check_release.py --only` look at the components of
         `hal/windows`, and `usage.py refresh` runs the examples of the preset that
         registers them (`plan/tools.md`, C62).
-  - [ ] What the release check then found, each fixed with its component's guide: no
-        CHANGELOG entry for 0.1.0 (`rio`, `ioring`, `allocators-windows`), no benchmark
-        (`iphelper`), and a footprint gate that is no registered test
-        (`throw-trace-windows`).
+  - [ ] What the release check then found, each fixed with its component's guide:
+    - [x] `rio` has a CHANGELOG entry for 0.1.0.
+    - [x] `iphelper` has a benchmark: how long each question holds its thread. The
+          alternative was an exemption in the checker, which has none.
+    - [ ] No CHANGELOG entry for 0.1.0 (`ioring`, `allocators-windows`), and a footprint
+          gate that is no registered test (`throw-trace-windows`).
+  - [x] `rio`: an informed demo. A fresh agent wrote a collector for sensors from the
+        guide. It did not compile as written (`port` of an endpoint is a function; the
+        guide showed no endpoint printed), and with that one line changed it ran, 120 of
+        120 packets. It would not use `rio` for so small a load, as the guide advises. The
+        guide now says what a turn of the loop is, what `dry` does and does not prove,
+        what a place in `sends` costs, and which failures are values.
+  - [x] `iphelper`: an informed demo. No fresh reader has tried its guide yet.
+  - [ ] `iphelper_bench`, measured in a quiet window, for the README.
   - [ ] `rio`'s UDP rows, measured again in a quiet window: the README's are of 2026-12-22,
         before the engine's memory grew with use. `rio_bench` with `--repeat 5` and the
         filters `iocp: UDP`, `rio:  UDP` and `each burst one`, in turn, five rounds
         (15 s). The guide's table takes them.
-  - [ ] `rio`, `ioring`, `iphelper`, `allocators-windows`, `log-windows`,
-        `random-windows`, `throw-trace-windows`.
+  - [ ] `ioring`, `allocators-windows`, `log-windows`, `random-windows`,
+        `throw-trace-windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
