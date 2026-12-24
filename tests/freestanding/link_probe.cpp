@@ -69,6 +69,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/ip/ipv4.hpp>
 #include <vtr/ip/reassembler.hpp>
+#include <vtr/mdns/browse.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -161,12 +162,41 @@ int network_calls() {
   phy::link_follower port(phy::c22_phy(bus, 3));
   return port.poll(now) || port.trouble() != phy::error::absent ? 26 : 0;
 }
+
+// One place, so that the table asks nobody for memory.
+struct one_block {
+  alignas(16) std::byte room[640];
+  void* allocate(std::size_t n, std::size_t) noexcept { return n <= sizeof room ? room : nullptr; }
+  void deallocate(void*, std::size_t, std::size_t) noexcept {}
+};
+
+// mdns::browse_table: a service that is announced without its host, and the questions for it.
+int browsing_calls() {
+  using namespace vtr;
+  static std::array<std::byte, 512> message;
+  static one_block memory;
+  mdns::browse_table<alloc::allocator_ref<one_block>> table(
+      {.seed = random::key{1, 2}, .type = "_ipp._tcp"}, time::instant{}, memory);
+  dns::name type, name;
+  type.assign("_ipp._tcp.local");
+  name.assign("Laser._ipp._tcp.local");
+  dns::writer w(message);
+  w.write_header({0, 0x8400, 0, 1, 0, 0});
+  w.write_record(type, dns::type_ptr, dns::class_in, 4500,
+                 std::as_bytes(std::span(name.bytes, name.size)));
+  table.heard(std::span(message).first(w.size()), {}, time::instant{});
+  const time::instant due = table.next_due(time::instant{});
+  return table.known() != 1 || table.take_news(due) || table.write_question(message, due) == 0 ? 27
+                                                                                               : 0;
+}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
   if (const int failed = throws_and_catches(); failed != 0)
     return failed;
   if (const int failed = network_calls(); failed != 0)
+    return failed;
+  if (const int failed = browsing_calls(); failed != 0)
     return failed;
   // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
   // its expected/error and floating arithmetic paths link on constrained targets.

@@ -548,6 +548,20 @@ TEST_CASE("mdns-browse: a service that the program must still hear the end of is
   CHECK_EQ(std::string(f.news[1].name), "Laser");
 }
 
+TEST_CASE("mdns-browse: a complete service that the program is yet to be told of is not pushed "
+          "out") {
+  follower f(2);
+  for (std::uint32_t i = 1; i <= 3; ++i) {
+    auto one = message().printer("P" + std::to_string(i), "printer.local", laser);
+    f.table.heard(one.bytes(), source(i), f.now);
+  }
+  CHECK_EQ(f.table.stats().left_out, 1u);
+  f.work();
+  REQUIRE(f.news.size() == 2);
+  CHECK_EQ(std::string(f.news[0].name), "P1");
+  CHECK_EQ(std::string(f.news[1].name), "P2");
+}
+
 TEST_CASE("mdns-browse: questions about invented services go out at six a second at most") {
   follower f(32);
   for (int s = 0; s < 60; ++s)

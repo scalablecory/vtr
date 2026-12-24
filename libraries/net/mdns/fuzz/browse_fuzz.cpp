@@ -8,6 +8,7 @@
 //   [delay: 1 byte, x100 ms, from 200 on x1 min] [flags: 1 byte] [length: 2 bytes, big-endian]
 //   [message]
 // flags: bits 0-2 the source; bit 3 the program looks at the news after it.
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>

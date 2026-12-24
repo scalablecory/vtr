@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `browse_table` (`browse.hpp`) follows who offers a service as they come, move and
+  go, without sockets of its own, and `text_error` says what is wrong with a name or a
+  service (decision 0244). An observer of the responder with `heard(message, from)` is given
+  other hosts' messages, so that both share port 5353.
+
 - Added: a usage guide, `USAGE.md`, and its examples: a name and a service, a name tag to
   copy, two machines of one name, why nobody finds a machine, what others remember, a
   small finder over the `dns` codec, strangers, the costs, and a program's test on a

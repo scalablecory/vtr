@@ -103,8 +103,9 @@ they are, and grows by nothing.
   can be bound once; or of a machine and a loop, where nobody has a name. One
   `machine_name` has any number of browsers, one for each type of service. A second one
   costs its object, the frame of its `run`, its questions, and one more reading of each
-  response that comes. The responder hands each response on to an observer that has
-  `heard(message, from)`, and one without it compiles to today's code. What it knows is in
+  message that comes. The responder hands what others send to the group on to an observer
+  that has `heard(message, from)`, and one without it compiles to today's code (measured:
+  +0 for `hello_web` and `hello_minimal`, on x86-64 and AArch64). What it knows is in
   `mdns::browse_table`, a plain machine without sockets and with time as an argument, in
   `mdns`:
   - each service found has a place of its own from the frame pool, or from an allocator
@@ -117,8 +118,9 @@ they are, and grows by nothing.
   - a service is told of when it is whole: name, host, port and address;
   - names are what strangers send, and UTF-8 is legal in them: "Küche" stays "Küche". A
     question mark replaces only a control character (U+0000 to U+001F, U+007F to U+009F),
-    a mark that turns the direction of writing (U+202A to U+202E, U+2066 to U+2069), and
-    each byte that is not UTF-8. The raw bytes are in `label()`.
+    the end of a line or paragraph (U+2028, U+2029), a mark that turns the direction of
+    writing (U+202A to U+202E, U+2066 to U+2069), and each byte that is not UTF-8. The raw
+    bytes are in `label()`.
 - **8. The network's rules for one who keeps asking** (RFC 6762) hold from the first
   commit: the first question after 20 to 120 ms, the second a second or more later, then
   twice the pause up to an hour, with the known answers in it (5.2, 7.1); a record asked
