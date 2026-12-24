@@ -6,6 +6,7 @@ vtr_test(NAME wav_test SOURCES tests/test.cpp DEPS wav)
 vtr_benchmark(NAME wav_bench SOURCES benchmarks/bench.cpp DEPS wav)
 vtr_example(NAME wav_chime SOURCES examples/wav_chime.cpp DEPS wav
   OUTPUT examples/wav_chime.out FOOTPRINT wav)
+vtr_example(NAME wav_picture SOURCES examples/wav_picture.cpp OUTPUT examples/wav_picture.svg)
 vtr_example(NAME wav_record SOURCES examples/wav_record.cpp DEPS wav
   OUTPUT examples/wav_record.out)
 # The meter reads what the recorder wrote, in the directory both tests run in.

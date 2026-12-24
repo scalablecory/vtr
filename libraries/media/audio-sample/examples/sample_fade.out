@@ -1,0 +1,5 @@
+ tone      plain  with dither
+-20 dB    -20 dB    -20 dB
+-40 dB    -41 dB    -40 dB
+-50 dB   silence    -50 dB
+-60 dB   silence    -60 dB

@@ -1,0 +1,10 @@
+cut short: 0 read
+  3091 refused, device tree: shorter than its header or its totalsize
+one byte wrong: 1831 read
+    35 refused, device tree: a block lies outside the blob
+     4 refused, device tree: bad magic
+   933 refused, device tree: bad structure token
+     4 refused, device tree: shorter than its header or its totalsize
+     1 refused, device tree: unbalanced nodes
+     4 refused, device tree: unsupported version
+   279 refused, device tree: unterminated name

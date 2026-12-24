@@ -1,0 +1,4 @@
+ben reads "anna: lunch at 12"
+chris reads "anna: lunch at 12"
+the name "anna" keeps 1024 bytes
+  (its memory is free again)

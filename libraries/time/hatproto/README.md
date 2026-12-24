@@ -1,7 +1,8 @@
 # hatproto
 
-Status: experimental (0.1.0). Item L2 of `plan/adhoc/gpsdo-hat.md`; the protocol is
-`design/hardware/gpsdo-hat-protocol.md`.
+Status: experimental (0.1.0). The protocol is `design/hardware/gpsdo-hat-protocol.md`.
+
+Names: target `vtr::hatproto`, include `<vtr/hatproto/...>`, namespace `vtr::hatproto`.
 
 The host protocol of the GPSDO HAT, between its RP2350 and a Raspberry Pi: the binary
 frames of the SPI link and the `$PVTR` text sentences of the UART. Both ends use it (the
@@ -19,11 +20,13 @@ frame; it does not parse the receiver's NMEA.
 - `$PVTRT`, `$PVTRS`, `$PVTRX` formatters and the `$PVTRC` command formatter and parser,
   with the NMEA checksum.
 
-Example: `examples/round_trip.cpp`.
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/hatproto_read.cpp` (a second's
+record from an SPI transfer), `hatproto_command.cpp` (a `$PVTRC` line, both ends) and
+`hatproto_noise.cpp` (ten thousand frames over a link that damages bytes).
 
 Untrusted input: frames from the SPI link (`hatproto_frame_fuzz`, the frame decoder and
 every payload decoder) and `$PVTRC` lines from the UART (`hatproto_command_fuzz`).
-Footprint gate: `hatproto_footprint`
+Footprint gate: `hatproto_footprint`.
 
 API: `vtr/hatproto/frame.hpp` (`encode_frame`, `seal_frame`, `frame_decoder`),
 `vtr/hatproto/payloads.hpp` (each payload type's `encode`, `decode` and `check`),

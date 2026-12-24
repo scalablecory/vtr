@@ -1,0 +1,4 @@
+average                30.0 ms
+half were faster than  20.3 ms
+99% were faster than  320.2 ms
+sorted, it is 20.3 and 320.2 ms

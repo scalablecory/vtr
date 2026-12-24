@@ -1,0 +1,4 @@
+160 by 80: fine
+40 by 40: text_grid: the framebuffer holds too few cells for a grid
+640 by 480: text_grid: fewer cells of storage than the grid needs
+2 characters are not in the font

@@ -384,6 +384,10 @@ class TestNames(unittest.TestCase):
         self.assertIn('no-such-preset', presets.unread)
         self.assertFalse(presets.examples_whole)
 
+    def test_both_compilers_presets_are_read(self):
+        # An example may print other numbers under each compiler, one expected output each.
+        self.assertLessEqual({'linux-gcc', 'linux-clang'}, set(check_release.PRESETS))
+
 
 class Usage(unittest.TestCase):
     """usage_findings: what of a usage guide is not current. The parts have their own tests

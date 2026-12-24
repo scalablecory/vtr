@@ -1,0 +1,3 @@
+5 kHz at 48000 samples a second    fine
+5 kHz at 8000 samples a second     invalid_parameter
+a circuit that oscillates          unrepresentable

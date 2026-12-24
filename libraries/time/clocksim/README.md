@@ -2,12 +2,14 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::clocksim`, include `<vtr/clocksim/...>`, namespace `vtr::clocksim`.
+
 The simulated twin of the GPSDO's physics (`design/hardware/gpsdo.md`): every
 disciplining, holdover and integrity algorithm is tested against it with fixed seeds
 before any hardware exists.
 
 - `normal_source`: seeded normal deviates (splitmix64, Marsaglia polar).
-- `flicker<K>`: approximately 1/f noise from K first-order relaxation processes, one per
+- `flicker<K>`: approximately 1/f noise from K first-order relaxation processes, two per
   decade from a lower corner.
 - `oscillator`: phase and frequency of a crystal oscillator with white, random-walk and
   random-run FM discretized exactly (the Zucca-Tavella covariance), flicker FM, drift,
@@ -19,7 +21,7 @@ before any hardware exists.
   the qErr it reports (or none), and outages.
 - `capture_count`: a counter clocked by a simulated oscillator.
 
-The GPSDO HAT's twin, `hat.hpp` (`design/hardware/gpsdo-hat.md`; ad-hoc plan item L8):
+The GPSDO HAT's twin, `hat.hpp` (`design/hardware/gpsdo-hat.md`):
 - `as6500_channel`: one AS6500 stop channel (delay, timing noise, gain error, a one-cycle
   and a 64-cycle INL; REFID and TSTOP as CHANNELn's six SPI bytes). The capture tests in
   `gpsdo` use it too.
@@ -35,7 +37,7 @@ The GPSDO HAT's twin, `hat.hpp` (`design/hardware/gpsdo-hat.md`; ad-hoc plan ite
   the converters with the PIO's coarse windows, and faults (stuck or empty converter, an
   OCXO frequency step). `write_dacs()` then `step()`: one second, whose record carries the
   converter bytes of each input, the PPS's qErr, the three sensor registers and the
-  truth. Item F4's composition twin drives it the same way.
+  truth. The twin of `platforms/rp2350-gpsdo-hat` drives it the same way.
 
 All parameters are illustrative; the target parts' datasheet values go into the
 parameter structs when known. `hat_defaults()` holds the HAT's, with their sources:
@@ -49,22 +51,12 @@ parameter structs when known. `hat_defaults()` holds the HAT's, with their sourc
 | EFC chain | REF7040 4.096 V, 2 ppm/K, 37 ppm/1000 h, 0.23 ppm p-p; 1 k / 100 k (0.1 %, 25 ppm/K); 47 k / 440 nF; 7 uV offset; 0.57 uV p-p | notes_ocxo.md, r5 |
 | Board | OCXO flank +12 K (900 s), TCXO +6 K (300 s), reference +4 K (300 s); TMP117 offsets within 0.1 K, 4 mK noise | illustrative; TMP117 datasheet accuracy |
 
-Example: `examples/free_run.cpp` (an OCXO and a TCXO free-running for an hour, and a
-receiver's PPS sawtooth removed by its qErr).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/clocksim_first.cpp` (three
+oscillators free-running for a week), `clocksim_outage.cpp` (a loop through three hours
+without GNSS, drawn) and `clocksim_hundred.cpp` (the same loop over a hundred seeds).
 
-Untrusted input: none (a simulator; its inputs are the test's parameters)
-Footprint gate: `clocksim_footprint`
-
-## Not supported
-Flicker PM, phase noise above the 1 Hz sample rate, multipath models, leap-second
-behaviour, PHY and network timestamp paths (NTP and PTP are out of scope).
-
-In the HAT's twin: the ensemble outputs (Si5340, their read-backs) and the Pi's inputs
-(items L6 and F3); the XIN mux (the PIO counts in the OCXO's domain from power-on, where
-the board runs on the TCXO until the OCXO is warm); the OCXO's supply sensitivity
-(8e-12/mV); CLK_OUT's behaviour in an outage (it keeps its model); which pulse the qErr
-belongs to and its sign (the model takes the edge's own, the bench settles it); the
-converter's FIFO depth and SPI timing (L7's register models).
+Untrusted input: none (a simulator; its inputs are the test's parameters).
+Footprint gate: `clocksim_footprint`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. Header-only; nothing is linked unless a test uses it.
@@ -72,7 +64,7 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
 ## Limits and frames
 - Flicker covers about K/2 decades from its lower corner (default K = 16 poles, two per
   decade, from 1 s; one per decade rippled enough to read as random walk).
-- The receiver keeps at most 8 outage intervals.
+- The receiver keeps at most 8 outage intervals and 8 time jumps.
 - Capture counts use double time: exact to well under one count for runs up to about
   10^7 s at 240 MHz.
 
@@ -80,6 +72,22 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
 - **The flicker generator is an approximation** (within roughly a factor 1.5 of flat
   between its corners, tested); use it for qualitative effects, not for verifying an
   estimator's flicker response to better than that.
+- **The ninth outage is dropped without a word**: `add_outage` returns nothing, where
+  `add_jump` returns whether the jump was kept. A test with more must leave out the pulses
+  itself.
+- **Two models with one seed have the same noise**, so a comparison between them looks far
+  too good. Give each its own seed.
+
+## Not supported
+Flicker PM, phase noise above the 1 Hz sample rate, multipath models, leap-second
+behaviour, PHY and network timestamp paths (NTP and PTP are out of scope).
+
+In the HAT's twin: the ensemble outputs (Si5340, their read-backs) and the Pi's inputs;
+the XIN mux (the PIO counts in the OCXO's domain from power-on, where the board runs on
+the TCXO until the OCXO is warm); the OCXO's supply sensitivity (8e-12/mV); CLK_OUT's
+behaviour in an outage (it keeps its model); which pulse the qErr belongs to and its sign
+(the model takes the edge's own, the bench settles it); the converter's FIFO depth and SPI
+timing.
 
 ## Verification
 - `clocksim_test`: the oscillator's Allan variance against the model's formula, flicker
@@ -95,7 +103,7 @@ Values only; no allocation. Header-only; nothing is linked unless a test uses it
 - The results table, the findings the twin made, and per-test evidence:
   `tests/README.md`; mutation specs: `tests/mutations.json`.
 
-## Performance
+## Benchmarks
 `benchmarks/clocksim_bench.cpp` (`clocksim_bench`). 2026-12-16, Intel Core i7-4810MQ
 (Haswell, 2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned,
 under the measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other

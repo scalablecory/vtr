@@ -1,0 +1,3 @@
+as in the data sheet: DAC at 22937, locked, off by 6 ns
+pulls a third more:   DAC at 25376, locked, off by 7 ns
+too fast for the DAC: DAC at     0, not locked, off by 425232 ns

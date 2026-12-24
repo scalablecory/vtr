@@ -243,9 +243,61 @@ parts of the same area, each closed as a batch.
         program from each guide (an eight-color palette for a dark page, a mono 8-bit
         converter, two sensors steering the DAC with one failing): all three compiled and
         ran right the first time, and what each had to guess is now in the guides.
-  - [ ] The phase's other guides of something one looks at have no picture yet:
-        `contour`, `text-grid`, and a waveform in `wav`'s.
-  - [ ] The four other kinds' pilots (step 1, "More pilots") are not written.
+  - [x] The phase's other guides of something one looks at have their pictures: the two
+        boosts in `contour`'s, a screen in `text-grid`'s, a waveform in `wav`'s.
+  - [x] Two of the four other kinds' pilots, `coro` and `gheap`: guides, examples, READMEs
+        in the common shape, evidence moved to each `tests/README.md`; both are informed
+        demos, each with a 12m item. `coro_cost` prints frame bytes and allocations, and
+        its test compares them with GCC's numbers and with Clang's. A fresh agent wrote a
+        program from each guide (three sensors, one failing, with frames in a fixed block;
+        500 documents loaded on another thread): both compiled and ran right the first
+        time, `coro`'s on both compilers, and what each had to guess is now in the guides.
+        Claims cut or corrected: a frame lasts as long as its task, not until the
+        coroutine ends; an arena is no frame allocator, and what is none is ignored;
+        `when_all`'s own frames remain under Clang; the README's "fixed frame pools and
+        size-class sets" did not exist; `vtr::coro` alone does not link; `destroy()`
+        inside a `when_all` panics; a heap's memory in use is `held` less `returned`; a
+        block can be more than a quarter larger than asked for; a pool is not always
+        faster than the heap; `collect()` returns no gaps between blocks.
+  - [x] Their two reviews (the grades right) and the corrections. `gheap`'s opening sold
+        what plain `malloc` does better, giving memory back; it now leads with a write to
+        a freed note, which this heap names and glibc does not notice, and shows glibc's
+        numbers and answers beside its own. Corrected: `collect()`'s `false`, how far into
+        a freed block a write is found, that Linux overcommits, which time limits
+        `vtr::executor` has, an `on_failure` that lets an exception out, a buffer in a
+        scope. Both test ordinary behaviour first. The wish for a limit on the heap is
+        gone: a limit belongs to the work let in (`INTENT.md`, "Limits"). A fresh agent
+        wrote an address book from `gheap`'s new guide, with a bug on request: it
+        compiled, ran right and was caught the first time.
+  - [ ] The other two, `throw-trace` and `dns`, are not written.
+  - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of
+        the last three sounds from the guide: it compiled and ran right the first time,
+        and the header names, the codes that go with each kind and an object in two lists
+        are now in the guide. Claims cut or corrected: that a file cut short is tested by
+        a view of the whole one (AddressSanitizer sees nothing past a view); that every
+        vtr library is written with it; that a failure is 24 bytes everywhere; that the
+        example's memory map is a Raspberry Pi's; the README's cross-core queues "in phase
+        7", which `sync` has. Found: a copied list element copies its links (12m).
+  - [x] `allocators`: an informed demo. The guide was first written around `default_pool`
+        as the faster `malloc`; measuring showed that this holds for a queue and not for a
+        large container, so it leads with memory chosen by place instead. A fresh agent
+        wrote an image viewer's thumbnails in a block of its own, and an undo history with
+        a test: both compiled and ran right the first time. Claims cut or corrected: that
+        AddressSanitizer finds a block leaked from the pool, or one given back with the
+        wrong size; that an arena serves containers and frames (the README); that the pool
+        suits large containers. Found: freeing many blocks to `default_pool` takes
+        quadratic time (13i), and `from_pmr` and `from_std` end the program when what is
+        under them throws (12m).
+  - [x] The second reader of `core` and `allocators` left both grades and corrected the
+        guides: `session` could still be assigned; `core` allocates when it throws; the
+        pool's slow case is scattered order, not many blocks; AddressSanitizer does find a
+        double free of a large block, and `free_list_heap` misses one after the block's
+        reuse. `allocators` gained a section on which memory to choose, `malloc` first.
+  - [x] `buffer`: an informed demo. A fresh agent wrote a sound recorder's pool and a
+        reader of packets, for which it guessed two header names and the shape of a slice:
+        the guide now gives them, and `spare()` with `commit()`. Claim cut: that what a
+        slice's last copy calls stays on its thread. Found: nothing in the tree uses
+        `share`, `chain` or `io_vector` (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
@@ -257,16 +309,82 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
-- [ ] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
+- [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
-- [ ] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
+  - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the
+        general libraries open with everyday things (an oil tank, a freezer, a watch) and
+        not with this project's clocks; `hatproto`'s guide says first that it is of use
+        only with the HAT.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide. Six compiled at
+        once: `nmea`, `stability`, `servo`, `oscillator`, `clocksim`, `gpsdo`. Four did
+        not, each at a name that the guide had not given: `timebase`, `robust` and
+        `estimation` (a header), `hatproto` (an enumerator). The guides name them now.
+  - [x] Second readers for seven guides (all but `timebase`, `clocksim`, `nmea`). The
+        claims that would have hurt a reader: two receivers are "often enough"; a clock
+        that is set may be measured as set; a timer's steps need no `bias_allowance`;
+        `efc_model::learn` may run for ever; a steered clock's record tells its holdover;
+        `exact_moments` for readings with a fraction. Then every number in the guides was
+        reproduced by their author, and about ten that came out different were corrected.
+  - [x] Intent review: "letter only" at first, because `gpsdo`'s guide stopped before the
+        oscillator and wished for a call that exists; "serves" after both were added.
+  - [ ] The READMEs of `gpsdo` and `stability` still have more than a hundred lines of
+        detail before their first section. The headings check does not see it.
+  - [ ] No fresh reader has tried the guides of `timebase`, `robust`, `estimation` and
+        `hatproto` again since the names that stopped the first ones were added.
+- [x] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
       `topology`.
+  - [x] Grades: all six are informed demos, each with a 12m item; none was near
+        shippable.
+  - [x] `machine` has the full guide and not the short form (Claude's choice): it is a
+        support for drivers, and its first paragraph sends application authors away, but
+        its console and its DMA buffer are programs that a driver's author writes. The
+        alternative was a page on what drivers bring along.
+  - [x] The inputs are real where the tree or QEMU has them: the fuzz seeds' device trees,
+        and ACPI tables and PCI configuration space saved from QEMU 11.1.4's `q35`, beside
+        the examples. The boards of `machine` and of two `pci` programs are models, and
+        the text says so.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide, and all six
+        compiled the first time. Five gave the right answers: a watchdog (`regs`), devices
+        in use with their interrupts (`devicetree`), the HPET (`acpi`), thread pairs
+        (`topology`), sending over DMA (`machine`). The sixth, a card reset and started
+        again (`pci`), stopped because the guide did not name `snapshot`; after the
+        corrections another agent's program (one of two cards reset, the other untouched)
+        ran right the first time. What each had to guess is in the guides now; no second
+        newcomer has read the other five since.
+  - [x] Intent review: "letter only" at first, for the bound of the first `regs` driver
+        (1000 looks, less than a byte takes at an ordinary baud rate, so it could cut a
+        text on a port that works) and for `machine`'s table of HAL backends, which was
+        out of date. Both corrected as it proposed; it has not judged again.
+  - [x] Second reader: a sample of three guides had 24 wrong or incomplete statements, so
+        the other three were read too, with 24 more. The confirmed ones are corrected, in
+        the example where the code was at fault. The kinds that repeated: an example's
+        bound or check too small for a real device; "any", "each" or "one call answers"
+        where the library has a limit; a result counter that the text did not name; the
+        barriers, which no guide had.
+  - [x] Claims cut before that: `regs`, "most drivers use it" and a claim on machine code
+        beyond the compilers tested; `devicetree`, "none of it can be probed for";
+        `topology`, "the answers are right" and a container with "ten processors less";
+        `machine`, that a real cache may write a line back "by luck".
+  - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock
+        rate behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for
+        an absent vendor or before the devices behind a switch are ready.
 - [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
-- [ ] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
+- [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
-- [ ] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
-      `contour`, `text-grid`, `wav`.
+- [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
+      `contour`, `text-grid`, `wav`. With batch 11, eleven new guides, all informed demos:
+      most have the reader set up arrays or keep a state that only the library uses.
+      - A fresh agent wrote a program from each of the eleven guides. Ten compiled as
+        written; `text-grid`'s guessed the name of a cell's member, which the guide shows
+        now. What the others had to guess (array sizes for stereo, what a refusal
+        returns) is in the guides.
+      - The intent review said "serves", no findings. A second reader checked all eleven
+        guides and agreed with the four grades it sampled (`gain-curve`, `audio-meter`,
+        `audio-dynamics`, `text-grid`); its twelve wrong statements are corrected.
+      - Claude's choice: the examples write the sounds (a WAV that the reader plays), and
+        no clip is stored in the tree. The alternative, short clips of before and after,
+        is heard without a compiler and adds binary files.
 - [ ] Batch 13a, the Linux backends: `hal/linux`.
 - [ ] Batch 13b, the Windows backends: `hal/windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
