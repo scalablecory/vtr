@@ -346,7 +346,17 @@ std::expected<void, error> c45_phy<B>::reset() noexcept {
 }
 
 template <mdio45_bus B>
+std::expected<void, error> c45_phy<B>::identify_once() noexcept {
+  if (devices_ == 0)
+    if (const auto id = identify(); !id)
+      return std::unexpected(id.error());
+  return {};
+}
+
+template <mdio45_bus B>
 std::expected<void, error> c45_phy<B>::restart_autoneg() noexcept {
+  if (const auto known = identify_once(); !known)
+    return known;
   if (!has(mmd::an))
     return std::unexpected(error::unsupported);
   const auto c = answered(mmd::an, c45::ctrl1);
@@ -372,6 +382,8 @@ std::expected<void, error> c45_phy<B>::set_loopback(bool on) noexcept {
 
 template <mdio45_bus B>
 std::expected<link_status, error> c45_phy<B>::status() noexcept {
+  if (const auto known = identify_once(); !known)
+    return std::unexpected(known.error());
   link_status s;
   const auto pma = latched(mmd::pma_pmd);
   if (!pma)

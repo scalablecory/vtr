@@ -15,7 +15,8 @@
 namespace vtr::ethernet {
 
 inline constexpr std::size_t header_size = 14;
-inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd;
+inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd,
+                               type_vlan = 0x8100; // a tag follows (frame.hpp's parse_tag)
 
 struct header {
   io::mac_address destination;
@@ -145,17 +146,9 @@ public:
   // nothing will say more of it: count the frame as dropped).
   bool want_request(io::ipv4_address ip, time::instant now) noexcept {
     entry* e = find(ip);
-    if (!e) {
-      std::size_t resolving = 0;
-      for (const auto& other : entries_)
-        resolving += other.valid && !other.complete;
-      e = resolving < (N + 1) / 2 ? room() : nullptr;
-      if (!e)
-        return false;
-      *e = entry{ip, {}, {}, now, now, 0, true, false, true};
-      earliest_ = std::min(earliest_, now);
-    }
-    if (!e->asking)
+    if (!e)
+      e = start(ip, now);
+    if (!e || !e->asking)
       return false;
     if (now < e->next_retry || e->retries > cfg_.max_retries)
       return false;
@@ -164,6 +157,10 @@ public:
     earliest_ = std::min(earliest_, e->next_retry);
     return true;
   }
+
+  // Starts to resolve `ip` if it is not known, for next_due() to ask: false if it is refused, as
+  // for want_request.
+  bool begin(io::ipv4_address ip, time::instant now) noexcept { return find(ip) || start(ip, now); }
 
   // Records a mapping learned from an ARP packet. `create` adds a new entry (when the
   // packet was addressed to us); otherwise only existing entries are updated (RFC 826).
@@ -234,6 +231,33 @@ public:
       if (e.valid && e.asking && e.next_retry < earliest_)
         earliest_ = e.next_retry;
   }
+  // What is due at `now`, one at a time and without callbacks, instead of service(): a request to
+  // send, or an address that did not answer and is dropped. Call it until there is nothing.
+  struct due {
+    io::ipv4_address ip;
+    bool failed = false;
+  };
+  std::optional<due> next_due(time::instant now) noexcept {
+    if (now < earliest_)
+      return std::nullopt;
+    earliest_ = time::instant::max();
+    for (auto& e : entries_) {
+      if (!e.valid || !e.asking)
+        continue;
+      if (now >= e.next_retry) {
+        earliest_ = now; // there may be more
+        if (e.retries > cfg_.max_retries) {
+          e.valid = false;
+          return due{e.ip, true};
+        }
+        ++e.retries;
+        e.next_retry = now + cfg_.retry;
+        return due{e.ip, false};
+      }
+      earliest_ = std::min(earliest_, e.next_retry);
+    }
+    return std::nullopt;
+  }
   void clear() noexcept {
     for (auto& e : entries_)
       e.valid = false;
@@ -241,6 +265,18 @@ public:
   }
 
 private:
+  // A new entry that is being resolved, unless too many are.
+  entry* start(io::ipv4_address ip, time::instant now) noexcept {
+    std::size_t resolving = 0;
+    for (const auto& other : entries_)
+      resolving += other.valid && !other.complete;
+    entry* const e = resolving < (N + 1) / 2 ? room() : nullptr;
+    if (e) {
+      *e = entry{ip, {}, {}, now, now, 0, true, false, true};
+      earliest_ = std::min(earliest_, now);
+    }
+    return e;
+  }
   entry* find(io::ipv4_address ip) noexcept {
     for (auto& e : entries_)
       if (e.valid && e.ip == ip)

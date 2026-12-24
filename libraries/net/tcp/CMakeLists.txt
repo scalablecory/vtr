@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(tcp_sources src/tcp.cpp src/tcp_input.cpp src/tcp_output.cpp src/tcp_timers.cpp
   src/tcp_recovery.cpp)
-vtr_library(NAME tcp KIND portable DEPS core time async-io ip SOURCES ${tcp_sources})
+vtr_library(NAME tcp KIND portable DEPS core time async-io ip random SOURCES ${tcp_sources})
 # The per-build features (decision 0042), chosen for a build tree: -DVTR_TCP_SACK=0 and so
 # on (each 0 or 1; empty, the default, keeps the header's default). They are public
 # definitions of vtr::tcp, so the netstack and every composition linking it see the same
@@ -38,7 +38,7 @@ foreach(variant IN ITEMS "no_timestamps:VTR_TCP_TIMESTAMPS=0" "no_rack:VTR_TCP_R
   list(GET parts 1 defs)
   string(REPLACE "," ";" defs "${defs}")
   vtr_test(NAME tcp_test_${suffix} SOURCES ${tcp_test_sources} ${tcp_sources}
-    DEPS core time async-io ip)
+    DEPS core time async-io ip random)
   if(TARGET tcp_test_${suffix})
     target_include_directories(tcp_test_${suffix} PRIVATE include)
     target_compile_definitions(tcp_test_${suffix} PRIVATE ${defs})
@@ -56,7 +56,7 @@ foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_EC
   list(GET parts 1 defs)
   string(REPLACE "," ";" defs "${defs}")
   vtr_fuzz(NAME tcp_connection_${suffix}_fuzz SOURCES fuzz/connection_fuzz.cpp ${tcp_sources}
-    DEPS core time async-io ip CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+    DEPS core time async-io ip random CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
   if(TARGET tcp_connection_${suffix}_fuzz)
     target_include_directories(tcp_connection_${suffix}_fuzz PRIVATE include)
     target_compile_definitions(tcp_connection_${suffix}_fuzz PRIVATE ${defs})
@@ -64,9 +64,9 @@ foreach(variant IN ITEMS "minimal:VTR_TCP_TIMESTAMPS=0,VTR_TCP_SACK=0,VTR_TCP_EC
 endforeach()
 vtr_benchmark(NAME tcp_bench SOURCES benchmarks/tcp_bench.cpp DEPS tcp)
 # The usage guide's programs (USAGE.md), their output checked.
-vtr_example(NAME tcp_loss SOURCES examples/tcp_loss.cpp examples/tcp_line.hpp DEPS tcp
+vtr_example(NAME tcp_loss SOURCES examples/tcp_loss.cpp DEPS tcp
   FOOTPRINT tcp OUTPUT examples/tcp_loss.out)
-vtr_example(NAME tcp_trouble SOURCES examples/tcp_trouble.cpp examples/tcp_line.hpp DEPS tcp
+vtr_example(NAME tcp_trouble SOURCES examples/tcp_trouble.cpp DEPS tcp
   OUTPUT examples/tcp_trouble.out)
-vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp examples/tcp_page.hpp DEPS tcp ip
+vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp DEPS tcp ip random
   OUTPUT examples/tcp_page.out)

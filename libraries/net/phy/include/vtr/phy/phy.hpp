@@ -40,6 +40,20 @@ enum class error : std::uint8_t {
   unsupported,   // a mode the PHY does not have (forced 1000 Mb/s, or a speed it lacks)
 };
 
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::bus:
+    return "the management bus did not answer; its clock or its pins may be set up wrong";
+  case error::absent:
+    return "no PHY answered; it may have no power, be held in reset, or be at another address";
+  case error::reset_timeout:
+    return "the PHY did not finish its reset";
+  case error::unsupported:
+    return "the PHY cannot do what was asked of it; compare the speeds with its data sheet";
+  }
+  return "unknown error";
+}
+
 // A reset completes within 0.5 s (22.2.4.1.1); each read is a full MDIO frame (at least
 // 64 bit times at 2.5 MHz, about 26 us), so this bound is well past it on any bus.
 inline constexpr std::uint32_t reset_polls = 100'000;
@@ -181,6 +195,7 @@ public:
   // An error leaves the last state as it is: the caller decides what a PHY that is `absent`
   // does to the link.
   std::expected<std::optional<link_status>, error> link_changed() noexcept;
+  [[nodiscard]] const link_status& last() const noexcept { return last_; } // what it last found
 
   // One register as the bus has it: all ones from a PHY that is not there.
   std::expected<std::uint16_t, error> read(std::uint8_t reg) noexcept;
@@ -213,13 +228,14 @@ public:
 
   [[nodiscard]] std::uint8_t port() const noexcept { return port_; }
 
+  // Asks which parts this PHY has, on which status() and restart_autoneg() depend: the first of
+  // them does it if the program has not. Call it again if another PHY may have come.
   std::expected<c45_identity, error> identify() noexcept;
 
   // PMA/PMD control 1 reset, a bounded wait for it to clear.
   std::expected<void, error> reset() noexcept;
 
-  // Auto-negotiation enabled and restarted in the AN MMD; unsupported without one (as
-  // identify() found).
+  // Auto-negotiation enabled and restarted in the AN MMD; unsupported without one.
   std::expected<void, error> restart_autoneg() noexcept;
 
   // PMA/PMD control 1 local loopback.
@@ -233,7 +249,9 @@ public:
   // As c22_phy's: while up, the PMA/PMD's latched bit is read once first, so a drop
   // between two calls is reported.
   std::expected<std::optional<link_status>, error> link_changed() noexcept;
+  [[nodiscard]] const link_status& last() const noexcept { return last_; } // what it last found
 
+  // A part the PHY has, once identify() or status() has asked it.
   [[nodiscard]] bool has(std::uint8_t devad) const noexcept { return devices_ & (1u << devad); }
 
   std::expected<std::uint16_t, error> read(std::uint8_t devad, std::uint16_t reg) noexcept;
@@ -243,10 +261,11 @@ private:
   // read(), or `absent` if the MMD is gone (its control 1 too reads all ones).
   std::expected<std::uint16_t, error> answered(std::uint8_t devad, std::uint16_t reg) noexcept;
   std::expected<bool, error> latched(std::uint8_t devad) noexcept;
+  std::expected<void, error> identify_once() noexcept;
 
   B* bus_;
   std::uint8_t port_;
-  std::uint32_t devices_ = 0;
+  std::uint32_t devices_ = 0; // from identify(); 0 before it, as every PHY has a PMA/PMD
   link_status last_{};
 };
 

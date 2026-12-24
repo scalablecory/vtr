@@ -88,6 +88,37 @@ inline std::uint32_t checksum_add_wide(std::uint32_t sum, std::span<const std::b
   return sum + native_sum_to_be(native_tail(a0 + a1, p, n));
 }
 
+// Copies `d` to `out` and sums it, in one pass. They may overlap: 16 bytes are read before they
+// are written, going up, so only an `out` inside `d` past its start needs the copy first.
+inline std::uint32_t checksum_copy_wide(std::uint32_t sum, std::byte* out,
+                                        std::span<const std::byte> d) noexcept {
+  const std::byte* p = d.data();
+  std::size_t n = d.size();
+  if (n == 0)
+    return sum;
+  if (std::bit_cast<std::uintptr_t>(out) - std::bit_cast<std::uintptr_t>(p) < n) {
+    if (out != p)
+      std::memmove(out, p, n);
+    return checksum_add_wide(sum, {out, n});
+  }
+  std::uint64_t a0 = 0, a1 = 0;
+  for (; n >= 16; p += 16, out += 16, n -= 16) {
+    std::uint64_t w0, w1;
+    std::memcpy(&w0, p, 8);
+    std::memcpy(&w1, p + 8, 8);
+    std::memcpy(out, &w0, 8);
+    std::memcpy(out + 8, &w1, 8);
+    a0 += (w0 & 0xffffffff) + (w0 >> 32);
+    a1 += (w1 & 0xffffffff) + (w1 >> 32);
+  }
+  std::byte tail[16];
+  if (n != 0) {
+    std::memcpy(tail, p, n);
+    std::memcpy(out, tail, n);
+  }
+  return sum + native_sum_to_be(native_tail(a0 + a1, tail, n));
+}
+
 #if VTR_IP_HAVE_SSE2
 // 64 bytes at a time: 16-bit lanes widened to 32-bit accumulators. A block is at most
 // 32 KiB, so a lane gains at most 2048 words of 0xffff: no overflow.

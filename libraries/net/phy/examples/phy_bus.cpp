@@ -86,7 +86,6 @@ int main() {
   // guide: end
 
   device.stuck = true;
-  const auto address = phy::find_c22(bus);
-  std::printf("stuck: %s\n",
-              !address && address.error() == phy::error::bus ? "the bus failed" : "not noticed");
+  if (const auto address = phy::find_c22(bus); !address)
+    std::printf("stuck: %s\n", phy::describe(address.error()));
 }

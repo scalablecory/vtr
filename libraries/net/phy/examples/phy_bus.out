@@ -1,2 +1,2 @@
 PHY 7: maker 005043, model 12, revision 2
-stuck: the bus failed
+stuck: the management bus did not answer in time; if it stays so, look at the network device's clock and its MDIO pins

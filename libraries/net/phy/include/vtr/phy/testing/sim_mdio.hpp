@@ -24,14 +24,17 @@
 
 namespace vtr::phy::testing {
 
+// What the other end of a clause 22 PHY's cable can do.
 struct partner {
   std::uint16_t abilities = c22::an_10_hd | c22::an_10_fd | c22::an_100tx_hd | c22::an_100tx_fd;
   bool gig_fd = true, gig_hd = false;
   bool pause = false, asym_pause = false;
 };
 
+// The bus. A PHY is there once it is added; all about it is public, to be set or looked at.
 class sim_mdio {
 public:
+  // A clause 22 PHY: what it is, then its state.
   struct c22_model {
     bool present = false;
     std::uint16_t id1 = 0x0141, id2 = 0x0cc2; // a Marvell 88E1111's, as QEMU's GEM answers
@@ -51,6 +54,7 @@ public:
     std::map<std::pair<std::uint8_t, std::uint16_t>, std::uint16_t> mmd{};
     unsigned resets = 0, an_restarts = 0;
   };
+  // A clause 45 PHY.
   struct c45_model {
     bool present = false;
     std::uint32_t devices = (1u << mmd::pma_pmd) | (1u << mmd::pcs) | (1u << mmd::an);
@@ -71,42 +75,44 @@ public:
   long gone_from = -1; // and from which every PHY is gone: reads all ones, writes lost
   long accesses = 0;   // made so far; a test may set it back
 
-  void add_c22(std::uint8_t a) {
-    c22p[a].present = true;
-    reset22(c22p[a]);
+  void add_c22(std::uint8_t address) {
+    c22p[address].present = true;
+    reset22(c22p[address]);
   }
-  void add_c45(std::uint8_t a) {
-    c45p[a].present = true;
-    reset45(c45p[a]);
+  void add_c45(std::uint8_t address) {
+    c45p[address].present = true;
+    reset45(c45p[address]);
   }
-  // The cable of the PHY at `a` (both kinds): pulled out, the link bits drop and latch.
-  void set_cable(std::uint8_t a, bool in) {
-    c22_model& p = c22p[a];
+  // The cable of the PHY at `address` (both kinds): pulled out, the link bits drop and latch; put
+  // in, a PHY whose auto-negotiation is on negotiates by itself.
+  void set_cable(std::uint8_t address, bool in) {
+    c22_model& p = c22p[address];
     p.cable = in;
     if (!in) {
       p.link_latch = false;
       p.an_done = false;
       p.regs[c22::bmsr] &= static_cast<std::uint16_t>(~c22::bmsr_an_complete);
-    } else if (p.qemu_gem) {
-      p.an_done = true;
-      p.regs[c22::bmsr] |= c22::bmsr_an_complete;
+    } else if (p.qemu_gem || (p.present && (p.regs[c22::bmcr] & c22::bmcr_an_enable))) {
+      complete_an(p);
     }
-    c45_model& q = c45p[a];
+    c45_model& q = c45p[address];
     q.cable = in;
     if (!in) {
       q.pma_latch = false;
       q.pcs_latch = false;
       q.an_done = false;
+    } else {
+      q.an_done = q.an_enabled;
     }
   }
 
   // --- the bus -------------------------------------------------------------------------
-  std::expected<std::uint16_t, mdio_error> read(std::uint8_t a, std::uint8_t reg) {
+  std::expected<std::uint16_t, mdio_error> read(std::uint8_t address, std::uint8_t reg) {
     if (failing())
       return std::unexpected(mdio_error::timeout);
-    if (a > max_address || reg > max_c22_register)
+    if (address > max_address || reg > max_c22_register)
       return std::unexpected(mdio_error::bad_frame);
-    c22_model& p = c22p[a];
+    c22_model& p = c22p[address];
     if (gone_ || !p.present)
       return std::uint16_t{0xffff};
     switch (reg) {
@@ -125,17 +131,18 @@ public:
       return p.regs[reg];
     }
   }
-  std::expected<void, mdio_error> write(std::uint8_t a, std::uint8_t reg, std::uint16_t v) {
+  std::expected<void, mdio_error> write(std::uint8_t address, std::uint8_t reg,
+                                        std::uint16_t value) {
     if (failing())
       return std::unexpected(mdio_error::timeout);
-    if (a > max_address || reg > max_c22_register)
+    if (address > max_address || reg > max_c22_register)
       return std::unexpected(mdio_error::bad_frame);
-    c22_model& p = c22p[a];
+    c22_model& p = c22p[address];
     if (gone_ || !p.present)
       return {};
     switch (reg) {
     case c22::bmcr:
-      write_bmcr(p, v);
+      write_bmcr(p, value);
       return {};
     case c22::bmsr:
     case c22::id1:
@@ -145,26 +152,26 @@ public:
     case c22::estatus:
       return {}; // read only
     case 13:
-      p.mmd_devad = v;
+      p.mmd_devad = value;
       return {};
     case 14:
       if (p.mmd_devad & 0x4000)
-        p.mmd[{static_cast<std::uint8_t>(p.mmd_devad & 0x1f), p.mmd_addr}] = v;
+        p.mmd[{static_cast<std::uint8_t>(p.mmd_devad & 0x1f), p.mmd_addr}] = value;
       else
-        p.mmd_addr = v;
+        p.mmd_addr = value;
       return {};
     default:
-      p.regs[reg] = v;
+      p.regs[reg] = value;
       return {};
     }
   }
-  std::expected<std::uint16_t, mdio_error> read45(std::uint8_t a, std::uint8_t devad,
+  std::expected<std::uint16_t, mdio_error> read45(std::uint8_t address, std::uint8_t devad,
                                                   std::uint16_t reg) {
     if (failing())
       return std::unexpected(mdio_error::timeout);
-    if (a > max_address || devad > max_address)
+    if (address > max_address || devad > max_address)
       return std::unexpected(mdio_error::bad_frame);
-    c45_model& p = c45p[a];
+    c45_model& p = c45p[address];
     if (gone_ || !p.present || !(p.devices & (1u << devad)))
       return std::uint16_t{0xffff};
     if (reg == c45::devs1)
@@ -194,34 +201,34 @@ public:
     const auto it = p.regs.find({devad, reg});
     return it == p.regs.end() ? std::uint16_t{0} : it->second;
   }
-  std::expected<void, mdio_error> write45(std::uint8_t a, std::uint8_t devad, std::uint16_t reg,
-                                          std::uint16_t v) {
+  std::expected<void, mdio_error> write45(std::uint8_t address, std::uint8_t devad,
+                                          std::uint16_t reg, std::uint16_t value) {
     if (failing())
       return std::unexpected(mdio_error::timeout);
-    if (a > max_address || devad > max_address)
+    if (address > max_address || devad > max_address)
       return std::unexpected(mdio_error::bad_frame);
-    c45_model& p = c45p[a];
+    c45_model& p = c45p[address];
     if (gone_ || !p.present || !(p.devices & (1u << devad)))
       return {};
     if (devad == mmd::pma_pmd && reg == c45::ctrl1) {
-      if (v & c45::ctrl1_reset) {
+      if (value & c45::ctrl1_reset) {
         reset45(p);
         if (p.reset_sticks)
           p.ctrl1 |= c45::ctrl1_reset;
         return {};
       }
-      p.ctrl1 = v;
+      p.ctrl1 = value;
       return {};
     }
     if (devad == mmd::an && reg == c45::ctrl1) {
-      p.an_enabled = v & c45::an_ctrl_enable;
-      if (v & c45::an_ctrl_restart) {
+      p.an_enabled = value & c45::an_ctrl_enable;
+      if (value & c45::an_ctrl_restart) {
         ++p.an_restarts;
         p.an_done = p.cable;
       }
       return {};
     }
-    p.regs[{devad, reg}] = v;
+    p.regs[{devad, reg}] = value;
     return {};
   }
 

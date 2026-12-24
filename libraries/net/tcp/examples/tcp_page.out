@@ -1,7 +1,7 @@
 HTTP/1.0 200 OK
 
 The door is closed.
-(8 packets, the browser is CLOSED)
+the browser is CLOSED
 a silent visitor: ESTABLISHED
 the next one: refused
 the place is free after 21 s
