@@ -343,12 +343,10 @@ private:
   friend class stack;
   friend class udp6_socket;
   udp_socket(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
-  // send_to's and send_from's body, with the IP source `given` when Given, else the
-  // interface's address (detail/stack_udp_send.hpp; inlined into each, in a file of its own,
-  // so send_to's code does not change with send_from).
-  template <bool Given>
-  [[gnu::always_inline]] inline send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to,
-                                                     io::ipv4_address given) noexcept;
+  // send_to's and send_from's one body (src/stack_udp.cpp), from the IP source `source`,
+  // which the caller has chosen: send_to the interface's address, send_from the one it
+  // was given and checked.
+  send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address source) noexcept;
   stack* s_ = nullptr;
   detail::handle_id id_{};
 };

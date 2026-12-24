@@ -120,7 +120,7 @@
   "from": "            out[cur].append(line.strip())", "to": "            out[cur].append(line)",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/compile.py", "why": "a C++ mutant that does not build is called built",
-  "from": "    if p.returncode != 0:\n        errs", "to": "    if False:\n        errs",
+  "from": "        if p.returncode != 0:\n            errs", "to": "        if False:\n            errs",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/spec.py", "why": "an unregistered test passes the spec check",
   "from": "           if n not in known]", "to": "           if False]",
@@ -1017,5 +1017,10 @@
  {"file": "tools/ci/run.py", "why": "ci.sh status is refused beside a mutation run", "from": "    if mode != 'status':\n        held", "to": "    if True:\n        held", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"},
  {"file": "tools/mutate/cli.py", "from": " and not p.startswith(own)}", "to": "}", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py", "why": "the run's own files are named as changed"},
  {"file": "tools/mutate/cli.py", "why": "--only new and branch need a --spec", "from": "    if (a.by_test or names_no_index(a.only)) and", "to": "    if a.by_test and", "cmd": "python3 -m unittest -q tools/tests/test_mutate_since.py"},
- {"file": "tools/mutate/cli.py", "why": "an index beside new selects in every spec", "from": "words <= {'new', 'branch'}", "to": "words & {'new', 'branch'}", "cmd": "python3 -m unittest -q tools/tests/test_mutate_since.py"}
+ {"file": "tools/mutate/cli.py", "why": "an index beside new selects in every spec", "from": "words <= {'new', 'branch'}", "to": "words & {'new', 'branch'}", "cmd": "python3 -m unittest -q tools/tests/test_mutate_since.py"},
+ {"file": "tools/mutate/compile.py", "why": "a header mutant is compiled through the oracle's first unit only, so one that only another test source instantiates is called built", "from": "        return [first] + [u for u in self.units if u is not first and self.of_test(u, test)", "to": "        return [first] + [u for u in self.units if False and self.of_test(u, test)", "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/compile.py", "why": "a test's units that do not include the header are compiled for its mutant too", "from": "                          and path in deps.get(self.output(u), ())]", "to": "                          and True]", "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/compile.py", "why": "the first unit is compiled twice, or another test's units are taken", "from": "if u is not first and self.of_test(u, test)", "to": "if True", "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/compile.py", "why": "a unit of the list that fails is not reported: only the first decides", "from": "    for unit, p in zip(units, done):", "to": "    for unit, p in zip(units[:1], done):", "cmd": "python3 -m unittest -q tools/tests/test_mutate_compile.py"},
+ {"file": "tools/mutate/cli.py", "why": "the refusal's command line lacks --yes, so pasting it is refused again", "from": "    return shlex.join(['tools/mutate.py'] + argv + ['--yes'])", "to": "    return shlex.join(['tools/mutate.py'] + argv)", "cmd": "python3 -m unittest -q tools/tests/test_mutate_cli.py -k ten_minutes"}
 ]
