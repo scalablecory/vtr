@@ -68,8 +68,9 @@ auto c = co_await sensor->transfer(std::move(lease), i2c::message::write_read(1,
 ```
 
 Examples: `examples/designware_freezer.cpp` (a thermometer over the I²C model, and a bus
-that gets stuck), `examples/designware_freezer_pico2.cpp` (the same for an RP2350, compiled
-and not run), `examples/designware_flash.cpp` (the SPI block's own select and a pin's).
+that gets stuck), `examples/designware_two_sensors.cpp` (two on one bus, asked at once),
+`examples/designware_freezer_pico2.cpp` (the first for an RP2350, compiled and not run),
+`examples/designware_flash.cpp` (the SPI block's own select and a pin's).
 
 Standards: RP2350 datasheet 12.2 (DW_apb_i2c, its registers in 12.2.17), RP2040 datasheet
 4.10 (DW_apb_ssi v4.01a, its registers in 4.10.13, DMACR, DMATDLR and DMARDLR included),

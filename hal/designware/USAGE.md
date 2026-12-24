@@ -3,7 +3,7 @@
 A thermometer hangs in a freezer, at the end of a cable. One day it misses a clock pulse in
 the middle of an answer. From then on it holds the data wire down and waits, and nothing
 else gets through, until somebody turns the power off. This library has a driver that gives
-the sensor its missing pulses and asks again.
+the sensor its missing pulses, and then asks the next question as if nothing had happened.
 
 It drives blocks that chip makers buy from Synopsys instead of drawing their own. Your
 chip's manual tells you whether you have one: the registers of the I²C block are called
@@ -14,7 +14,7 @@ chip's manual tells you whether you have one: the registers of the I²C block ar
 | Where | |
 |---|---|
 | a PC, on models of the blocks | yes: all examples below |
-| a Raspberry Pi Pico 2 | it compiles for one; nobody has run it there |
+| a Raspberry Pi Pico 2 | I²C compiles for one; nobody has run it there. Its SPI is another block: see [`rp2350`](../rp2350/USAGE.md) |
 | a Raspberry Pi 5 | no: nothing here starts on that board. [`rp1`](../rp1/USAGE.md) hands out its blocks |
 | any other chip | not tried |
 
@@ -24,6 +24,8 @@ run on real chips for years. This library is for a program without an operating 
 ## A first program
 
 This runs on your PC. A model plays the block, and what goes wrong with a cable.
+`freezer::ask`, shown below it, asks the sensor for the temperature, or says why there is
+none.
 
 <!-- example: examples/designware_freezer.cpp -->
 ```cpp
@@ -61,7 +63,7 @@ vtr::task<void> show(const char* when, i2c::device auto& sensor, vtr::lease buff
   if (now)
     std::printf("%s: %.2f C\n", when, *now);
   else
-    std::printf("%s: %s\n", when, freezer::reason(now.error()));
+    std::printf("%s: %s\n", when, now.error());
 }
 
 int main() {
@@ -78,7 +80,7 @@ int main() {
   if (!sensor)
     return 1;
   const auto log = [&](const char* when) {
-    drive(bus, block, show(when, *sensor, vtr::lease::borrow(storage)));
+    designware::testing::drive(bus, block, show(when, *sensor, vtr::lease::borrow(storage)));
   };
 
   log("noon");
@@ -108,7 +110,9 @@ four o'clock: -18.25 C
 
 At one o'clock the wire was stuck, and the log has a temperature all the same. At three it
 stays stuck: the driver gives up after nine pulses, says so, and works again as soon as the
-wire is free. The part that goes onto the board is in the header:
+wire is free.
+
+The part that asks is in the header. It goes onto the board as it is:
 
 <!-- example: examples/designware_freezer.hpp -->
 ```cpp
@@ -117,6 +121,7 @@ wire is free. The part that goes onto the board is in the header:
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/i2c/i2c.hpp>
@@ -124,18 +129,7 @@ wire is free. The part that goes onto the board is in the header:
 namespace freezer {
 namespace i2c = vtr::i2c;
 
-// Asks a TMP117 for its temperature: register 0, two bytes, in steps of 1/128 of a degree.
-// `buffer` is empty, with room for 3 bytes.
-vtr::task<i2c::result<double>> ask(i2c::device auto& sensor, vtr::lease buffer) {
-  buffer.append(3)[0] = std::byte{0}; // the register, then room for what it holds
-  const auto done = co_await sensor.transfer(std::move(buffer), i2c::message::write_read(1, 2));
-  if (!done.status)
-    co_return std::unexpected(done.status.error());
-  const auto bytes = done.buffer.bytes();
-  const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |
-                                               std::to_integer<unsigned>(bytes[2]));
-  co_return steps / 128.0;
-}
+using reading = std::expected<double, const char*>; // degrees, or why there are none
 
 constexpr const char* reason(i2c::error error) {
   switch (error) {
@@ -148,19 +142,99 @@ constexpr const char* reason(i2c::error error) {
   }
 }
 
+// Asks a TMP117 for its temperature: register 0, two bytes, in steps of 1/128 of a degree.
+// `buffer` is empty, with room for 3 bytes.
+vtr::task<reading> ask(i2c::device auto& sensor, vtr::lease buffer) {
+  buffer.append(3)[0] = std::byte{0}; // the register, then room for what it holds
+  const auto done = co_await sensor.transfer(std::move(buffer), i2c::message::write_read(1, 2));
+  if (!done.status)
+    co_return std::unexpected(reason(done.status.error()));
+  const auto bytes = done.buffer.bytes();
+  const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |
+                                               std::to_integer<unsigned>(bytes[2]));
+  if (steps == -32768) // what the register holds until the sensor has measured once
+    co_return std::unexpected("it has not measured yet");
+  co_return steps / 128.0;
+}
+
 } // namespace freezer
 ```
+
 
 `drive` lets the model's time go by until the task has ended. Link `vtr::designware` and
 `vtr::coro`. The models come with the library, in `vtr/designware/testing/`.
 
+The driver allocates nothing. The tasks do: [`coro`'s guide](../../libraries/core/coro/USAGE.md)
+says where their memory comes from, and how to choose another place.
+
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
+
+## Ask two sensors at once
+
+`vtr::when_all` starts both questions and waits for both answers. The driver sends one after
+the other.
+
+<!-- example: examples/designware_two_sensors.cpp#both -->
+```cpp
+vtr::task<void> show(const char* where, i2c::device auto& sensor, vtr::lease buffer) {
+  const auto now = co_await freezer::ask(sensor, std::move(buffer));
+  if (now)
+    std::printf("  %s: %.2f C\n", where, *now);
+  else
+    std::printf("  %s: %s\n", where, now.error());
+}
+
+// Asks both at once. Each transfer has a buffer of its own until it ends.
+vtr::task<void> show_both(i2c::device auto& freezer, i2c::device auto& cellar,
+                          std::array<std::byte, 6>& storage) {
+  const std::span<std::byte> bytes(storage);
+  co_await vtr::when_all(show("freezer", freezer, vtr::lease::borrow(bytes.first(3))),
+                         show("cellar", cellar, vtr::lease::borrow(bytes.last(3))));
+}
+```
+
+<!-- example: examples/designware_two_sensors.cpp#rounds -->
+```cpp
+auto freezer = bus.attach({.address = i2c::address::seven(0x48), .max_hz = 400'000});
+auto cellar = bus.attach({.address = i2c::address::seven(0x49), .max_hz = 400'000});
+if (!freezer || !cellar)
+  return 1;
+for (int minute = 0; minute < 3; ++minute) {
+  std::printf("minute %d\n", minute);
+  const auto next = block.clock.now() + vtr::time::seconds(60);
+  block.set_sda_hold(minute == 1 ? -1 : 0); // in minute 1 something holds the data wire
+  designware::testing::drive(bus, block, show_both(*freezer, *cellar, storage));
+  cool.steps = 1552;      // it has measured: 12.125 degrees
+  block.advance_to(next); // nothing to do until then
+}
+std::printf("transfers that met a held wire: %d\n", static_cast<int>(bus.stats().recoveries));
+```
+
+<!-- output: examples/designware_two_sensors.out -->
+```text
+minute 0
+  freezer: -18.25 C
+  cellar: it has not measured yet
+minute 1
+  freezer: something holds a wire down
+  cellar: something holds a wire down
+minute 2
+  freezer: -18.25 C
+  cellar: 12.12 C
+transfers that met a held wire: 2
+```
+
+- **A held wire stops everybody.** Both fail in minute 1, and nothing tells you which of the
+  two sensors holds it.
+- **Each transfer needs its own buffer** until it has ended.
+- **A controller takes eight transfers at a time,** the running one included. The ninth ends
+  at once with `no_buffer_space`.
 
 ## Put it on a board
 
 On a Raspberry Pi Pico 2 the model goes, and the chip's clocks, pins and addresses come in.
-`ask` and `reason` stay as they are:
+`ask` stays as it is:
 
 <!-- example: examples/designware_freezer_pico2.cpp#board -->
 ```cpp
@@ -178,13 +252,12 @@ struct chip_clock {
   }
 };
 
-vtr::task<void> keep(vtr::task<i2c::result<double>> work,
-                     std::optional<i2c::result<double>>& out_now) {
+vtr::task<void> keep(vtr::task<freezer::reading> work, std::optional<freezer::reading>& out_now) {
   out_now = co_await std::move(work);
 }
 
 // Shows the temperature every minute. Returns false if the chip does not start.
-bool watch_freezer(void (*show)(i2c::result<double>)) {
+bool watch_freezer(void (*show)(freezer::reading)) {
   const registers resets(rp::base::resets);
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
                                 registers(rp::base::pll_sys), registers(rp::base::pll_usb),
@@ -212,7 +285,7 @@ bool watch_freezer(void (*show)(i2c::result<double>)) {
   static std::array<std::byte, 3> storage;
   while (true) {
     const auto next = clock.now() + vtr::time::seconds(60);
-    std::optional<i2c::result<double>> now; // empty until the task has ended
+    std::optional<freezer::reading> now; // empty until the task has ended
     if (!vtr::start_detached(keep(freezer::ask(*sensor, vtr::lease::borrow(storage)), now)))
       return false; // no memory for the task
     while (!now.has_value())
@@ -225,7 +298,8 @@ bool watch_freezer(void (*show)(i2c::result<double>)) {
 ```
 
 The build compiles this for the chip and does not link it. An image also needs start-up
-code and a memory map.
+code, a memory map, and memory for the tasks. When that memory runs out, the call of `ask`
+throws `vtr::out_of_space`.
 
 - **`fifo_depth` is for a chip that keeps it secret.** The block has a register that says
   how much it can hold. On the Pico and the Pico 2 that register reads 0, and without the
@@ -233,29 +307,40 @@ code and a memory map.
 - **`clock_hz` is the clock of the block,** not of the bus. With a wrong number the bus runs
   too fast or too slow, and nothing says so.
 - **Without the wires the driver cannot free the bus.** Leave the last argument out and a
-  stuck wire is `arbitration_lost`, every time.
-- **Each wire needs a resistor to 3.3 V,** a few thousand ohms. Most sensor boards have them.
-  For a long cable make `max_hz` smaller, 100'000 or less.
-- **For another chip** you write what `registers`, `chip_clock` and `wires` are here: a
-  [bus](../../libraries/platform/regs/USAGE.md), a class with `now()`, and the six
-  functions of `i2c_lines` in `vtr/designware/i2c_bus.hpp`.
+  held data wire is `arbitration_lost`, every time.
+- **Each wire needs a resistor to 3.3 V,** a few thousand ohms. Put them at the chip's end.
+  Many sensor boards have their own, but those go away with the cable, and then a missing
+  sensor can look like a stuck wire. For a long cable make `max_hz` smaller, 100'000 or less.
+
+**For another chip**, do these before `start()`, because the driver does not: give the block
+its clock, take it out of reset, and connect its pins. Then write what `registers`,
+`chip_clock` and `wires` are here:
+
+- a [bus](../../libraries/platform/regs/USAGE.md) for the registers;
+- a class with `now()`;
+- the six functions of `i2c_lines` in `vtr/designware/i2c_bus.hpp`. **`pull_sda(false)` and
+  `pull_scl(false)` let go of the wire. They must never drive it high:** with a sensor that
+  pulls it low, that is a short circuit.
 
 ### When the program has other work
 
 Call `bus.poll()` in your loop, and do the rest between two calls. It never waits for the
-bus. **If your other work takes long, it can cost a transfer:** each has a time limit, twice
-the time that its bytes take and 27 ms more. A late call finds a short transfer finished,
-like the one above. One that is longer than what the block can hold stands still until the
-next call, and ends as `timeout` when that comes after the limit. On the SPI block the limit
-is twice the time and 2 ms. `stretch_bound` and `slack` in the configuration change it.
+bus.
+
+**If your other work takes long, it can cost a transfer.** Each has a time limit: twice the
+time that its bytes take, and 27 ms more. On the SPI block it is 2 ms more. `slack` in the
+configuration makes it longer. What a late call finds:
+
+- A short transfer that an earlier call had handed to the block is finished.
+- One that is longer than what the block can hold has stood still since the last call. After
+  the limit it ends as `timeout`.
+- A held wire is still held: to free it takes about twenty calls.
 
 To sleep in between, set `.interrupts = true`. Then call `poll()` after each interrupt of
 the block, **and at `bus.next_due()` at the latest**: a sensor that stops answering raises
-no interrupt.
-
-The library allocates nothing. A controller takes eight transfers at a time, the running one
-included; the ninth ends at once with `no_buffer_space`. The buffer belongs to the transfer
-until it has ended.
+no interrupt. The block keeps its interrupt up until `poll()` has run. If your handler only
+sets a flag, it has to turn the interrupt off as well, or it is called again without end.
+Turn it on again after `poll()`.
 
 ## Read more than the SPI block can hold
 
@@ -327,6 +412,10 @@ struct pin_select {
 };
 ```
 
+- **With a pin as select, connect nothing to the block's select 0.** The block moves that
+  wire too, in every such transfer, and a chip there would answer at the same time as yours.
+- **Attach every chip before the first transfer.** `attach` puts the pin at its resting
+  level. Until then its chip may listen to what is meant for another.
 - **The block's own selects come first in the count.** With `.native_selects = 2`, the
   first pin is `.chip_select = 2`.
 - **`start()` finds out how much the block holds.** After it, `bus.tx_depth()` says so.
@@ -340,18 +429,29 @@ Everything comes back in the transfer's `status`, as an `i2c::error` or an `spi:
 |---|---|
 | nobody has this address, or the cable is out | `nack_address` |
 | the sensor refuses a byte | `nack_data`; `transferred` says how many it took |
-| a sensor holds the data wire down | nothing, when at most nine pulses free it; else `bus_stuck` |
-| a sensor holds the clock wire for more than 25 ms | `clock_stretch_timeout`, or `timeout` without the wires |
+| the data wire is held down when a transfer begins | nothing, when at most nine pulses free it; else `bus_stuck` |
+| the data wire is lost in the middle of a transfer | `arbitration_lost`, even when the pulses freed it: ask again |
+| the clock wire is held for more than 25 ms | `clock_stretch_timeout`, then `bus_stuck` until it is free; without the wires, `timeout` |
 | the block does not move | `timeout` |
-| the block is another one, or keeps its size secret | `start()` returns `fault` |
+| the I²C block is another one, or keeps its size secret | `start()` returns `fault` |
+| the SPI block is another one | `fault` if you are lucky: `start()` has to write there to find out |
 | you call `start()` during a transfer | `in_use`, and the transfer goes on |
 | an SPI transfer is too long for the block's own select | `unsupported`, before anything is sent |
-| no chip on the SPI bus | no error: SPI cannot tell. The bytes are all 0xff or all 0 |
+| no chip on the SPI bus | no error: SPI cannot tell. Often the bytes are all 0xff or all 0 |
 
-After each of these you can ask again. `bus.stats()` counts what the driver did about it:
-`recoveries` is how often it found a wire down. When that number grows, look at the cable.
+After an error you can ask again, with two exceptions:
 
-A transfer that has begun cannot be canceled. It ends by itself, at the latest at its bound.
+- After a failed `start()` everything is `fault`, until another `start()` succeeds.
+- When `timeout` comes every time, the block itself hangs. Reset it the way your chip does
+  that, and call `start()`.
+
+`bus.stats().recoveries` counts the transfers that met a held wire, so one fault can count
+several times. When the number grows, look at the cable.
+
+What a real block reports when the data wire is held, only our model has shown so far.
+
+A transfer that has begun cannot be canceled. It ends by itself as long as you call
+`poll()`: at its time limit, or up to 25 ms later if the I²C block is slow to stop.
 
 ## What else is in it
 
@@ -376,10 +476,11 @@ see what this driver does with the block:
 - **`i2c_model`**: `connect(address, sensor)` puts a sensor on the bus. `set_sda_hold(n)`
   has something hold the data wire for `n` pulses, or for good with -1.
   `set_scl_stuck(true)` does it with the clock. `stall_next = true` stops the block.
+  `advance_to(t)` lets time pass between two tasks.
 - **`ssi_model`**: `connect_native(0, chip)` and `connect_gpio(0, chip)`, for the two kinds
   of select.
-- **`drive(bus, block, task)`** runs a task to its end and returns true, or false if it
-  cannot end.
+- **`testing::drive(bus, block, task)`** runs a `vtr::task<void>` to its end and returns
+  true, or false if it cannot end.
 
 ## Where it stands
 

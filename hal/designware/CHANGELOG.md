@@ -6,8 +6,8 @@
   their IC_COMP_PARAM_1 is not implemented and reads 0. `i2c_config::fifo_depth` gives the
   depth for such a block; one that tells its depths is believed. `i2c_model` has the case as
   an option (`tells_depth`), and `i2c_model::lines`, the two wires for a bus clear.
-- `USAGE.md`, with `designware_freezer`, `designware_flash` and a board file for an RP2350.
-  They replace the one example there was.
+- `USAGE.md`, with `designware_freezer`, `designware_two_sensors`, `designware_flash` and a
+  board file for an RP2350. They replace the one example there was.
 - Breaking: every `start()` is `[[nodiscard]]`. The I²C and SPI controllers' is `in_use`,
   touching nothing, while a transfer is queued or running.
 - Fixed: a second `start()` of the I²C or SPI controller disabled the block under a running

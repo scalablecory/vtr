@@ -32,7 +32,7 @@ vtr::task<void> show(const char* when, i2c::device auto& sensor, vtr::lease buff
   if (now)
     std::printf("%s: %.2f C\n", when, *now);
   else
-    std::printf("%s: %s\n", when, freezer::reason(now.error()));
+    std::printf("%s: %s\n", when, now.error());
 }
 
 int main() {
@@ -49,7 +49,7 @@ int main() {
   if (!sensor)
     return 1;
   const auto log = [&](const char* when) {
-    drive(bus, block, show(when, *sensor, vtr::lease::borrow(storage)));
+    designware::testing::drive(bus, block, show(when, *sensor, vtr::lease::borrow(storage)));
   };
 
   log("noon");

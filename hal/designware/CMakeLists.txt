@@ -30,5 +30,8 @@ vtr_example(NAME designware_freezer SOURCES examples/designware_freezer.cpp
             DEPS designware coro OUTPUT examples/designware_freezer.out FOOTPRINT designware)
 vtr_example(NAME designware_freezer_pico2 SOURCES examples/designware_freezer_pico2.cpp
             DEPS designware coro regs rp2350 BOARD arm)
+vtr_example(NAME designware_two_sensors SOURCES examples/designware_two_sensors.cpp
+            examples/designware_freezer.hpp
+            DEPS designware coro OUTPUT examples/designware_two_sensors.out)
 vtr_example(NAME designware_flash SOURCES examples/designware_flash.cpp
             DEPS designware coro OUTPUT examples/designware_flash.out)

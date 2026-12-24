@@ -12,7 +12,7 @@
 #include <vtr/rp2350/i2c.hpp>
 #include <vtr/rp2350/timer.hpp>
 
-bool watch_freezer(void (*show)(vtr::i2c::result<double>));
+bool watch_freezer(void (*show)(freezer::reading));
 
 // guide: board
 namespace rp = vtr::rp2350;
@@ -29,13 +29,12 @@ struct chip_clock {
   }
 };
 
-vtr::task<void> keep(vtr::task<i2c::result<double>> work,
-                     std::optional<i2c::result<double>>& out_now) {
+vtr::task<void> keep(vtr::task<freezer::reading> work, std::optional<freezer::reading>& out_now) {
   out_now = co_await std::move(work);
 }
 
 // Shows the temperature every minute. Returns false if the chip does not start.
-bool watch_freezer(void (*show)(i2c::result<double>)) {
+bool watch_freezer(void (*show)(freezer::reading)) {
   const registers resets(rp::base::resets);
   rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
                                 registers(rp::base::pll_sys), registers(rp::base::pll_usb),
@@ -63,7 +62,7 @@ bool watch_freezer(void (*show)(i2c::result<double>)) {
   static std::array<std::byte, 3> storage;
   while (true) {
     const auto next = clock.now() + vtr::time::seconds(60);
-    std::optional<i2c::result<double>> now; // empty until the task has ended
+    std::optional<freezer::reading> now; // empty until the task has ended
     if (!vtr::start_detached(keep(freezer::ask(*sensor, vtr::lease::borrow(storage)), now)))
       return false; // no memory for the task
     while (!now.has_value())
