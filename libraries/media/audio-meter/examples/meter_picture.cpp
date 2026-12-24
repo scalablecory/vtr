@@ -14,8 +14,7 @@ constexpr int columns = 560, per_column = 300; // 7 seconds at 24000 samples a s
 // A drum twice a second under three chords that swell and die away.
 float music(int i) {
   const double t = i / 24000.0, beat = std::fmod(t, 0.5), chord = std::fmod(t, 7.0 / 3);
-  const double drum =
-      std::exp(-9 * beat) * std::sin(330 * beat + 25 * (1 - std::exp(-30 * beat)));
+  const double drum = std::exp(-9 * beat) * std::sin(330 * beat + 25 * (1 - std::exp(-30 * beat)));
   const double swell = std::pow(std::sin(chord * 1.346), 2);
   const double strings =
       std::sin(1382 * t) + std::sin(1742 * t) + std::sin(2071 * t) + std::sin(690 * t);

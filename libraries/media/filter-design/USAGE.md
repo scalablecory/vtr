@@ -86,9 +86,7 @@ is short for `vtr::filter_design`.
 using result = std::expected<design::section, design::error>;
 
 // `hz` as the textbook's w, bent so that it comes out of `bilinear` in the right place.
-double corner(double rate, double hz) {
-  return 2 * rate * std::tan(std::numbers::pi * hz / rate);
-}
+double corner(double rate, double hz) { return 2 * rate * std::tan(std::numbers::pi * hz / rate); }
 
 // Butterworth, 12 dB an octave: 1 / (1 + 1.41 s/w + (s/w)^2), and (s/w)^2 over the same.
 result low_pass(double rate, double hz) {
@@ -145,8 +143,8 @@ std::expected<crossover, design::error> tweeter(double rate, double c1, double c
   if (!parts)
     return std::unexpected(parts.error());
   const auto first = design::bilinear({0, parts->first, 0}, {1, parts->first, 0}, rate, true);
-  const auto second = design::bilinear({0, 0, parts->quadratic},
-                                       {1, parts->linear, parts->quadratic}, rate);
+  const auto second =
+      design::bilinear({0, 0, parts->quadratic}, {1, parts->linear, parts->quadratic}, rate);
   if (!first || !second)
     return std::unexpected(design::error::unrepresentable);
   return crossover{*first, *second};

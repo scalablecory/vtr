@@ -53,8 +53,8 @@ int main() {
   const std::array telephone{*band, *band};
 
   audio::cascade effect;
-  std::array<audio::section_state, 2> states; // one for each filter and channel
-  std::array<double, 1> scratch;              // one for each channel
+  std::array<audio::section_state, 2> states;                // one for each filter and channel
+  std::array<double, 1> scratch;                             // one for each channel
   if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud
     return 1;
 

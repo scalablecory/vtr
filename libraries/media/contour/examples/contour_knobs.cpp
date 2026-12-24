@@ -26,8 +26,8 @@ double response(const filters& all, double hz) {
 
 int main() {
   std::puts("bass treble   30 Hz  60 Hz 120 Hz 400 Hz  1 kHz  3 kHz  8 kHz 16 kHz");
-  for (const auto [bass, treble] : {std::array{0, 0}, {2, 0}, {4, 0}, {6, 0}, {10, 0},
-                                    {10, 2}, {10, 4}, {10, 6}, {10, 10}}) {
+  for (const auto [bass, treble] :
+       {std::array{0, 0}, {2, 0}, {4, 0}, {6, 0}, {10, 0}, {10, 2}, {10, 4}, {10, 6}, {10, 10}}) {
     const auto all = vtr::contour::prepare(48000, from_screen(bass, treble));
     if (!all)
       return 1;

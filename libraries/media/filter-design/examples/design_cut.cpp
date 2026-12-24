@@ -15,9 +15,7 @@ namespace design = vtr::filter_design;
 using result = std::expected<design::section, design::error>;
 
 // `hz` as the textbook's w, bent so that it comes out of `bilinear` in the right place.
-double corner(double rate, double hz) {
-  return 2 * rate * std::tan(std::numbers::pi * hz / rate);
-}
+double corner(double rate, double hz) { return 2 * rate * std::tan(std::numbers::pi * hz / rate); }
 
 // Butterworth, 12 dB an octave: 1 / (1 + 1.41 s/w + (s/w)^2), and (s/w)^2 over the same.
 result low_pass(double rate, double hz) {

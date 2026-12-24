@@ -90,7 +90,7 @@ for (int i = 0; i < std::ssize(sound); ++i) {
     return 1;
   fast = *f;
   slow = *s;
-  const bool loud = fast.value > 3 * slow.value + 0.001; // 0.001: not the hum
+  const bool loud = fast.value > 3 * slow.value + 0.001;        // 0.001: not the hum
   if (loud && (beats.empty() || i / rate > beats.back() + 0.1)) // one beat, not its echoes
     beats.push_back(i / rate);
 }

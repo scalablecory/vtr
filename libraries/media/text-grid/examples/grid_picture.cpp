@@ -36,8 +36,8 @@ int main() {
               "shape-rendering=\"crispEdges\">\n"
               "<rect x=\"-12\" y=\"-12\" width=\"%d\" height=\"%d\" rx=\"6\" "
               "fill=\"#%02x%02x%02x\"/>\n",
-              width + 24, height + 24, width + 24, width + 24, height + 24, black.red,
-              black.green, black.blue);
+              width + 24, height + 24, width + 24, width + 24, height + 24, black.red, black.green,
+              black.blue);
   // For each colour one path: every run of its pixels, a line of pixels at a time.
   for (const rgb& ink : palette) {
     bool any = false;

@@ -7,7 +7,7 @@ namespace design = vtr::filter_design;
 int main() {
   const auto show = [](const char* what, const auto& result) {
     std::printf("%-34s %s\n", what,
-                result                                                     ? "fine"
+                result                                               ? "fine"
                 : result.error() == design::error::invalid_parameter ? "invalid_parameter"
                                                                      : "unrepresentable");
   };

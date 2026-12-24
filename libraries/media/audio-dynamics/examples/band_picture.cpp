@@ -53,9 +53,14 @@ int main() {
   std::vector<extent> before(columns), after(columns);
   std::vector<double> gain(columns);
   int now = 0;
-  for (const auto& [hz, loudness] :
-       {std::array{55.0, 0.15}, {73.4, 0.6}, {82.4, 0.15}, {98.0, 0.15},
-        {73.4, 0.6}, {55.0, 0.15}, {98.0, 0.15}, {41.2, 0.15}})
+  for (const auto& [hz, loudness] : {std::array{55.0, 0.15},
+                                     {73.4, 0.6},
+                                     {82.4, 0.15},
+                                     {98.0, 0.15},
+                                     {73.4, 0.6},
+                                     {55.0, 0.15},
+                                     {98.0, 0.15},
+                                     {41.2, 0.15}})
     for (int i = 0; i < rate / 2; ++i, ++now) {
       const double turn = 2 * std::numbers::pi * hz * i / rate;
       double sample =

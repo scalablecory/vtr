@@ -36,8 +36,7 @@ public:
       return false;
     if (!sound.active_bank())
       return sound.bind(next.effect, 1, {from, to}).has_value();
-    return sound.transition_to(next.effect, {.fade_frames = 480, .warmup_frames = 480})
-        .has_value();
+    return sound.transition_to(next.effect, {.fade_frames = 480, .warmup_frames = 480}).has_value();
   }
   bool play(std::span<float> block) {
     return sound.process(block, block).why != audio::reason::failed;
@@ -57,8 +56,7 @@ int main() {
   int next = 0, waited = 0;
   for (int count = 0; count < 100; ++count) {
     if (next < 4 && count >= 1 + next) { // four presses, a hundredth of a second apart
-      const auto filter =
-          vtr::filter_design::peaking(rate, sounds[next].hz, 0.7, sounds[next].db);
+      const auto filter = vtr::filter_design::peaking(rate, sounds[next].hz, 0.7, sounds[next].db);
       if (filter && radio.choose(*filter))
         std::printf("block %d: %s\n", count, sounds[next++].name);
       else

@@ -22,8 +22,8 @@ std::expected<crossover, design::error> tweeter(double rate, double c1, double c
   if (!parts)
     return std::unexpected(parts.error());
   const auto first = design::bilinear({0, parts->first, 0}, {1, parts->first, 0}, rate, true);
-  const auto second = design::bilinear({0, 0, parts->quadratic},
-                                       {1, parts->linear, parts->quadratic}, rate);
+  const auto second =
+      design::bilinear({0, 0, parts->quadratic}, {1, parts->linear, parts->quadratic}, rate);
   if (!first || !second)
     return std::unexpected(design::error::unrepresentable);
   return crossover{*first, *second};

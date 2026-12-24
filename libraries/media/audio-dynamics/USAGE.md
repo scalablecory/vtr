@@ -53,7 +53,7 @@ int main() {
   const struct {
     const char* name;
     double hz, loudness;
-  } notes[]{{"A", 55, 0.15},   {"D", 73.4, 0.6}, {"E", 82.4, 0.15}, {"G", 98, 0.15},
+  } notes[]{{"A", 55, 0.15},  {"D", 73.4, 0.6}, {"E", 82.4, 0.15}, {"G", 98, 0.15},
             {"D", 73.4, 0.6}, {"A", 55, 0.15},  {"G", 98, 0.15},   {"E", 41.2, 0.15}};
   for (const auto& note : notes) {
     double before = 0, after = 0;

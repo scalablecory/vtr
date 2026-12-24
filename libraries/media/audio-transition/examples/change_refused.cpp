@@ -37,9 +37,9 @@ int main() {
   const auto ask = [&](const char* what, bank& target) {
     const auto answer = player.transition_to(target, {.fade_frames = 100});
     std::printf("%-22s %s\n", what,
-                !answer                                    ? why(answer.error())
+                !answer                                   ? why(answer.error())
                 : *answer == change::admission::unchanged ? "sounds the same: nothing to do"
-                                                           : "changing");
+                                                          : "changing");
   };
   ask("one without filters", unbound);
   ask("the same settings", three);

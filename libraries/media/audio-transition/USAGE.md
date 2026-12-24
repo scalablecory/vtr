@@ -125,8 +125,7 @@ public:
       return false;
     if (!sound.active_bank())
       return sound.bind(next.effect, 1, {from, to}).has_value();
-    return sound.transition_to(next.effect, {.fade_frames = 480, .warmup_frames = 480})
-        .has_value();
+    return sound.transition_to(next.effect, {.fade_frames = 480, .warmup_frames = 480}).has_value();
   }
   bool play(std::span<float> block) {
     return sound.process(block, block).why != audio::reason::failed;
