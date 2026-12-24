@@ -1,0 +1,37 @@
+{
+ "why": "Per-coroutine frame budgets of the volume's operations and its repair (exfat_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. Under Clang a call awaited at once is part of its caller's frame, once for each place that awaits it (coro's VTR_CORO_AWAIT_ELIDABLE), but for the coroutines that are `noinline`: sector, load, sync, find, truncate, dir_is_empty, and the checker's walk, settle_broken and rewrite. Raise a budget only with the reason in the commit; examples/exfat_cost.cpp shows what an operation takes in all. Keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::exfat::(volume<.*>::(mount|open|mkdir|rename|remove|find|truncate|create_entry|write|sync|sector)|checker<.*>::(run|walk|scan|settle_broken|rewrite))\\(",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::exfat::volume<>::create_entry": 4480,
+   "vtr::exfat::volume<>::find": 3008,
+   "vtr::exfat::volume<>::mkdir": 3712,
+   "vtr::exfat::volume<>::mount": 640,
+   "vtr::exfat::volume<>::open": 4096,
+   "vtr::exfat::volume<>::remove": 2240,
+   "vtr::exfat::volume<>::rename": 4992,
+   "vtr::exfat::volume<>::sector": 256,
+   "vtr::exfat::volume<>::sync": 384,
+   "vtr::exfat::volume<>::truncate": 1024,
+   "vtr::exfat::volume<>::write": 320
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::exfat::checker<>::rewrite": 960,
+   "vtr::exfat::checker<>::run": 832,
+   "vtr::exfat::checker<>::scan": 6144,
+   "vtr::exfat::checker<>::settle_broken": 1088,
+   "vtr::exfat::checker<>::walk": 7808,
+   "vtr::exfat::volume<>::create_entry": 6144,
+   "vtr::exfat::volume<>::find": 5760,
+   "vtr::exfat::volume<>::mkdir": 9728,
+   "vtr::exfat::volume<>::mount": 3776,
+   "vtr::exfat::volume<>::open": 10880,
+   "vtr::exfat::volume<>::remove": 3648,
+   "vtr::exfat::volume<>::rename": 12352,
+   "vtr::exfat::volume<>::sector": 576,
+   "vtr::exfat::volume<>::sync": 640,
+   "vtr::exfat::volume<>::truncate": 3904,
+   "vtr::exfat::volume<>::write": 2624
+  }
+ }
+}

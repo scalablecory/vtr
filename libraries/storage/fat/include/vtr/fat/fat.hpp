@@ -290,7 +290,7 @@ public:
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
   // fresh clusters), the FATs and FSInfo, directories, which go out twice when a file has got
   // its first cluster since the last sync.
-  task<result<void>> sync();
+  [[gnu::noinline]] task<result<void>> sync();
 
   // --- paths --------------------------------------------------------------------------------
   // The root directory as a file handle (for list()).
@@ -352,7 +352,7 @@ public:
 
   // Sets the size. Shrinking makes the new size durable (a sync) before the clusters past
   // it are freed; growing zero-fills.
-  task<result<void>> truncate(file& f, std::uint64_t size);
+  [[gnu::noinline]] task<result<void>> truncate(file& f, std::uint64_t size);
 
   // --- the FAT
   // ------------------------------------------------------------------------------------
@@ -380,9 +380,14 @@ private:
   // hold more after it: another partition) is corrupt, never read or written. Every LBA
   // the volume computes from a checked layout is inside it; this also refuses one from a
   // caller's handle (file::entry), and stays true if a layout check is ever loosened.
-  task<result<std::byte*>> sector(std::uint64_t lba, kind k, access a);
+  //
+  // `noinline`, here and on other coroutines of the volume and its checker, gives a call a
+  // frame of its own while it runs. Clang would otherwise put one into the caller's frame for
+  // each place that awaits it. They are the ones where that saves most, and none runs for
+  // each cached sector (tests/frames.json holds the sizes).
+  [[gnu::noinline]] task<result<std::byte*>> sector(std::uint64_t lba, kind k, access a);
   // Brings `lba` into the cache (only called when it is not there: it suspends on I/O).
-  task<result<void>> load(std::uint64_t lba, kind k) {
+  [[gnu::noinline]] task<result<void>> load(std::uint64_t lba, kind k) {
     auto s = co_await sector(lba, k, access::read);
     if (!s)
       co_return std::unexpected(s.error());
@@ -534,8 +539,9 @@ private:
 
   // The first entry of `dir` named `name` (its long name, or its short name as text,
   // compared case-insensitively), or whose short name is `sn`; not_found if none.
-  task<result<entry_info>> search(const file& dir, const name16* name, const short_name* sn);
-  task<result<entry_info>> find(const file& dir, std::string_view name) {
+  [[gnu::noinline]] task<result<entry_info>> search(const file& dir, const name16* name,
+                                                    const short_name* sn);
+  [[gnu::noinline]] task<result<entry_info>> find(const file& dir, std::string_view name) {
     name16 want;
     if (!to_utf16(name, want) || want.size == 0 || name == "." || name == "..")
       co_return std::unexpected(error::invalid_name);

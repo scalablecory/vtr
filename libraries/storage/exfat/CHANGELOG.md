@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- With an optimizing Clang an operation takes at most 22 KB of coroutine frames at once,
+  not 58, so a board with 64 KB can repair a card: nine coroutines are no longer part of
+  their callers' frames. A sector that is not cached takes two frames from the pool for it.
 - A usage guide, `USAGE.md`, with a first program, a card as it comes, and a recorder that
   keeps its records through power cuts. Its examples replace `exfat_example`.
 - Fixed: a `rename`, or a `create` or `mkdir` in a directory that had to grow, which a device

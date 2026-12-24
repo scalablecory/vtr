@@ -72,8 +72,7 @@ Claude's reading, the protocol both leads follow:
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
   `usb::root_watcher`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
-  `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
-  frames are to shrink (a repair takes 58 KB with Clang).
+  `libraries/storage/`.
 - **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
   `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
   lists under "Drivers called a second time". Then a wait that opens its interrupt line
@@ -95,8 +94,8 @@ Claude's reading, the protocol both leads follow:
   website. i'd like you to claim these and have another background task work on it."):
   12g's (j6a) and the whole of phase 12o. New: a component `theme` in `libraries/media/`, a
   WebAssembly host layer in `hal/` with its preset and toolchain file, the studio in
-  `examples/`,
-  decisions 0238 (the wasm target) and 0239 (the theme library, if it needs one). In
-  `libraries/media/color` only additions: colour-vision simulation ((j6)'s matrix), a
-  contrast ratio and hex text in and out, each in a header of its own with its tests. (j6) itself, hello-web's theme, stays yours.
+  `examples/`, decisions 0238 (the wasm target) and 0239 (the theme library, if it needs
+  one). In `libraries/media/color` only additions: colour-vision simulation ((j6)'s
+  matrix), a contrast ratio and hex text in and out, each in a header of its own with its
+  tests. (j6) itself, hello-web's theme, stays yours.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
