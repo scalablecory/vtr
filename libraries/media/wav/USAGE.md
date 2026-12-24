@@ -65,6 +65,8 @@ length in frames (a frame is one sample for each channel), and `encode`, from th
 underneath, turns the samples into bytes. Link `vtr::wav`, which brings `audio_sample`
 along.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Record without knowing how long it will last
 
 A recording is written while it happens, and a WAV header states the length. So write the

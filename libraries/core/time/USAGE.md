@@ -86,6 +86,8 @@ and an executor has its own `now()`. In a program that has nothing else from vtr
 
 All of this is in `<vtr/time/time.hpp>`. Link `vtr::time`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Keep many timers in one list
 
 A stove full of pots, and you want to know when the next is done. The list is in

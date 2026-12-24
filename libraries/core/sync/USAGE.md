@@ -67,6 +67,8 @@ clock that jumps to the next thing that happens. Your program passes its event s
 there, and `task`s stay as they are. Link `vtr::sync`, and `vtr::simulation` for the
 clock.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Make the fast one wait for the slow one
 
 A scanner reads a page in 10 ms and the disk needs 50 to save it. If the scanner just went

@@ -75,10 +75,8 @@ a frame destroyed after the arena's release would be read there. A
 coroutine passes its allocator on to its children by type, or a single-instance pool over
 it (`alloc::single_instance_over<A>`) to a child called in a loop. `when_all`'s wrapper
 frames and a detached starter's come from the default pool whatever the tasks name. The
-default pool takes its memory from the platform's pages: a hosted program that does not
-use this repository's CMake helpers links the page source besides `vtr::coro`,
-`vtr_allocators_hosted_pages` (`allocators-hosted`) or, on Windows,
-`vtr_allocators_windows_pages`.
+default pool takes its memory from the platform's pages, whose source `vtr::coro` links
+in a hosted program, through `vtr::allocators`.
 
 ### Errors
 

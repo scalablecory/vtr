@@ -117,6 +117,8 @@ guide](../adc/USAGE.md) has one, under "Testing your program".
 
 A transfer allocates nothing. Each call of a task takes its frame from the heap.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Send a command, then read the answer
 
 Most chips want a command first. `write_read` drops what arrives during the command, and

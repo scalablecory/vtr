@@ -126,6 +126,8 @@ you get a
 usual ones are in `pci::reg`, and the calls above find what is in a list of capabilities
 for you. Link `vtr::pci`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Give every device its address
 
 A PC's firmware does this for you. On many boards nobody has: all bridges are closed, and

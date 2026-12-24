@@ -75,6 +75,8 @@ processor). Link `vtr::audio-meter`.
 
 (`examples/meter_picture.cpp` draws the picture: a reading for each column.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Show a level that moves
 
 A meter on a screen shows the last moment, not the whole evening. So read it twenty times

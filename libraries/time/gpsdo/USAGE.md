@@ -112,6 +112,8 @@ add its square to `measurement_variance`: then it never did in nine days. This h
 price. With 3 ns allowed, a jump of 5 ns is still noticed within a minute and a half, but
 one of 2 ns is not, nor in most tries a drift of 0.01 ns each second.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Ask four receivers, and let one lie
 
 This is the picture above. All four are read against the same quartz:

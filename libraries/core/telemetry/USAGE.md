@@ -67,6 +67,8 @@ there is one header, and it needs no operating system.
 comes out as 18446744073709551611, and 36.9 as 36. Report a temperature in tenths of a
 degree above -100, say, and name it so.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Report many parts at once
 
 Each part of a program knows its own numbers. Give it a function that hands them to
