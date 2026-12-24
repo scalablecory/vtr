@@ -240,12 +240,13 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   sends STOP and START instead. A device that forgets its register pointer at a STOP would
   then answer with another register, so the transaction is `fault`, and
   `missed_restarts()` goes up, which it does for no other failure. `transferred` counts
-  the bytes before the START that was missed; those were written. Send the transaction
-  again if that is safe: it is for a read, and for a write followed by a read only when
-  the write does no more than set the register pointer. Where every device on the bus
-  accepts STOP and START (an EEPROM does), `bsc_config::restart_may_become_stop_start`
-  lets the transaction go on and succeed. A loop slower than the bounds above gets `fault`
-  most of the time, also when the START was in time and no poll saw it.
+  the bytes before the START that was missed. Those were written, and what followed them,
+  if it was a write too, may have been. Send the transaction again if that is safe: it is
+  for a read, and for a write followed by a read only when the write does no more than set
+  the register pointer. Where every device on the bus accepts STOP and START (an EEPROM
+  does), `bsc_config::restart_may_become_stop_start` lets the transaction go on and
+  succeed. A loop slower than the bounds above gets `fault` most of the time, also when
+  the START was in time and no poll saw it.
 - QEMU 11's BSC ends a transfer the moment DLEN reaches 0, so every repeated START is STOP
   and START there, and a write-then-read needs `restart_may_become_stop_start`; it keeps
   TA after a NACK and does not count the NACKed byte, so a data NACK reads as the byte

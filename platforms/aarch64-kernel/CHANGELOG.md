@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- The two bus demos set `restart_may_become_stop_start`, which QEMU's I2C controller needs
+  and most real boards should not have.
 - The board code of the libraries' usage guides, booted as it is: `kernel_guides_virt_qemu`
   (`devicetree`, `pci`, `regs`) and `kernel_guides_raspi3b_qemu` (`i2c`, `spi`, `gpio`,
   `usb`).

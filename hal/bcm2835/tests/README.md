@@ -66,8 +66,9 @@ and checks the model's `violations` and `faults()` at zero.
   counter apart from its register, a START queued while active taken as a repeated
   START, a NACK dropping it; faults: stall, early DONE, a stretch past the bound): the
   I²C contract suite; CDIV, DEL and CLKT for 100 and 400 kHz, CLKT saturated; one
-  transfer with a repeated START; a START queued too late (STOP and START, counted) and
-  one queued while the STOP goes out (taken once); segments of one byte chained one
+  transfer with a repeated START; a START that comes too late, one queued while the STOP
+  goes out and one whose segment ended unseen (each `fault` and counted, or taken once and
+  a success where the board allows STOP and START); segments of one byte chained one
   START at a time; 40- and 45-byte transfers through the 16-byte FIFO; a refused
   repeated START (nack_address after the bytes before it); NACKs at the last byte before
   a restart and mid-segment; unsupported shapes; stretching inside the bound; a stall

@@ -356,9 +356,9 @@ gave up after 11 ms
 ```
 
 Time stands still in the simulator until the loop in `main` moves it on, so all of this
-takes no real time, and it is the same in every run. The bus has a clock of
-its own. A program that also uses an executor must tie the two together, or it hangs: [the
-adc guide](../adc/USAGE.md) shows how, under "Testing your program".
+takes no real time, and it is the same in every run. The bus has a clock of its own. A
+program that also uses an executor must tie the two together, or it hangs: [the adc
+guide](../adc/USAGE.md) shows how, under "Testing your program".
 
 ## Where it stands
 
