@@ -311,6 +311,13 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   the host never says that it is done. A pool that is to go on needs that many leases
   more.
 - **A `storvsc` destroyed without `stop()` loses memory,** as a `netvsc` does.
+- **The host tells the time once in 5 s.** After a reading it is silent for that long, also
+  to a channel opened anew and after the bus was left and connected again, so a second
+  `read_host_time` waits, or fails with `host_timeout`. Keep the first reading and call its
+  `unix_ns_at`: the reference time runs on. A reset of the machine ends the silence.
+- **A `read_host_time` given up can lose the service.** When its deadline or a cancellation
+  falls between the agreement on a version and the reading, about 1 ms, Hyper-V may withdraw
+  the channel (2 of 3 tries). Whether it offers it again before a reset is not known.
 
 ## Not supported
 - Arm64 Hyper-V: discovery, hypercalls and register access differ (decision 0200, item 2).

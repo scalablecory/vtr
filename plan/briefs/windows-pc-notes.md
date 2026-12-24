@@ -28,9 +28,16 @@ Since a596484f9:
   gone. `arm`'s `port.connect()` over an open stream closes the old one.
 - **main did not build whole on the hosted presets from 56c7063df to a5532893d** (an example
   with an Arm instruction in it); db8e540b7 mends it.
-- **For `.claude/agents/vtr-worker.md`,** two lines from that: a new example or test is built
-  on every preset that its CMake condition admits, in the commit that adds it; and a report
-  that ran part of a gate says what the missing steps would have built.
+- **For `.claude/agents/vtr-worker.md`:** a new example or test is built on every preset that
+  its CMake condition admits, in the commit that adds it; a report that ran part of a gate
+  says what the missing steps would have built; the release step after the first commit runs
+  also when a public header changed; and a check run of a fuzz target uses `--no-merge`.
+  **For `.claude/rules/tests.md`:** a mutant that restores an old order moves the line, and
+  does not copy it.
+- **Hyper-V tells the time once in 5 s** (decision 0209, measured): after a reading it is
+  silent, on a new channel or connection too, until 5.0 s later or a reset. The web host asks
+  once a boot, so it is not affected. A reading given up in the 1 ms after the versions are
+  agreed can lose the service until a reset.
 - **`exfat` has a usage guide. Three things only you can try,** since this PC has no
   `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
   here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in

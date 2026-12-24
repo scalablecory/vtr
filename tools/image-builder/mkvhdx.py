@@ -10,8 +10,11 @@ The same input gives the same file: every GUID is taken from a hash of the conte
 disks made from one image therefore have the same identity, as two copies of a file do;
 give a VM only one of them.
 
-usage: mkvhdx.py esp.img disk.vhdx [--raw disk.raw]
+usage: mkvhdx.py esp.img disk.vhdx [--raw disk.raw] [--first-bytes TEXT]
 --raw also writes the disk as it is inside the VHDX, for `qemu-img compare`.
+--first-bytes puts TEXT at the start of the disk, for a program that writes only to a disk
+with its own mark there. Those are the bytes where a BIOS finds its boot code: UEFI firmware
+does not use them (UEFI 5.2.3, table 5-3), and no partition covers them.
 """
 import argparse
 import hashlib
@@ -27,6 +30,7 @@ SECTOR = 512
 GPT_ENTRIES, GPT_ENTRY_BYTES = 128, 128
 GPT_TABLE_SECTORS = GPT_ENTRIES * GPT_ENTRY_BYTES // SECTOR
 FIRST_USABLE = 2 + GPT_TABLE_SECTORS
+BOOT_CODE_BYTES = 440  # of the MBR; the disk's signature follows
 ESP_TYPE = uuid.UUID('C12A7328-F81F-11D2-BA4B-00A0C93EC93B')
 
 # The file: the header section, then the log, the metadata, the BAT and the blocks.
@@ -95,9 +99,12 @@ def _gpt_header(own, other, table, disk_guid, last_usable, table_crc):
     return fields[:16] + struct.pack('<I', zlib.crc32(fields)) + fields[20:]
 
 
-def gpt_disk(esp):
-    """The disk, whole MiB, with `esp` as its one partition."""
+def gpt_disk(esp, first_bytes=b''):
+    """The disk, whole MiB, with `esp` as its one partition and `first_bytes` at its start."""
     check_esp(esp)
+    if len(first_bytes) > BOOT_CODE_BYTES:
+        raise ValueError('more than %d first bytes: the partition table would lose some'
+                         % BOOT_CODE_BYTES)
     first = MIB // SECTOR
     last = first + len(esp) // SECTOR - 1
     size = (MIB + len(esp) + MIB + MIB - 1) // MIB * MIB
@@ -113,6 +120,7 @@ def gpt_disk(esp):
     last_usable = end - GPT_TABLE_SECTORS - 1
 
     disk = bytearray(size)
+    disk[:len(first_bytes)] = first_bytes
     # The protective MBR: one partition of type 0xEE over all but itself.
     struct.pack_into('<B3sB3sII', disk, 446, 0, b'\x00\x02\x00', 0xEE, b'\xff\xff\xff', 1, end)
     disk[510:512] = b'\x55\xaa'
@@ -203,11 +211,14 @@ def main(argv=None):
     ap.add_argument('esp')
     ap.add_argument('vhdx')
     ap.add_argument('--raw', help='also write the disk alone')
+    ap.add_argument('--first-bytes', metavar='TEXT', default='',
+                    help="put TEXT at the disk's start, where UEFI leaves %d bytes unused"
+                    % BOOT_CODE_BYTES)
     args = ap.parse_args(argv)
     with open(args.esp, 'rb') as f:
         esp = f.read()
     try:
-        disk = gpt_disk(esp)
+        disk = gpt_disk(esp, args.first_bytes.encode())
     except ValueError as e:
         sys.exit('mkvhdx: %s: %s' % (args.esp, e))
     with open(args.vhdx, 'wb') as f:

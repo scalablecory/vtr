@@ -123,7 +123,10 @@ checks that each answer is one:
 - `hyperv_time_sync_test`: every answer's bytes, from copies of the messages' exact size;
   versions agreed and refused; readings that cannot be true; and a reading taken from a
   host that is honest, silent, gives no time, a probe first or nonsense, withdraws the
-  service, or is not waited for.
+  service, or is not waited for. A second reading within 5 s waits for the host.
+- `hyperv_diary_test`: the usage guide's program started twice in one boot, which asks for
+  the time once. `guides_hyperv_demo` does the same on a real Hyper-V: ten boots of 0.6 to
+  0.7 s on 2026-12-24 (Windows build 26300), each with its diary written.
 - `hyperv_time_sync_fuzz`: any message after any agreement, and whole readings with
   messages changed or cut. On 2026-12-22, one minute: 1.2 million runs, no finding.
 

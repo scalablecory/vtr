@@ -19,10 +19,11 @@ namespace hv = vtr::hyperv;
 // What the program works with. The start-up code has made these, and its loop polls them.
 struct vm_devices {
   vtr::exec::executor& loop;
-  hv::vmbus& bus;                 // the way to the host's devices
-  hv::vmbus_interrupts& channels; // tells their drivers that something has come
-  hv::storvsc& controller;        // the disk controller
-  std::uint32_t vp;               // the number of this processor
+  hv::vmbus& bus;                     // the way to the host's devices
+  hv::vmbus_interrupts& channels;     // tells their drivers that something has come
+  hv::storvsc& controller;            // the disk controller
+  std::uint32_t vp;                   // the number of this processor
+  std::optional<hv::host_time>& told; // the time, once the host has told it; lasts until power off
 };
 
 // Memory that the host works in. It is static, because a host that stops answering keeps it.
@@ -32,18 +33,20 @@ vtr::lease lend(hv::page (&memory)[Pages]) {
 }
 inline hv::page time_memory[4], disk_memory[32], block_memory[1];
 
-// Seconds since 1970, as the host believes them. Nothing when it offers no time. Ask once, as the
-// host may have the memory for a while longer, and add what the loop's clock has counted since.
+// Seconds since 1970, as the host believes them. Nothing when it offers no time. It is asked once,
+// because it stays silent for 5 s after it has told the time. The loop's clock counts from there.
 inline vtr::task<std::optional<std::int64_t>> ask_time(vm_devices& vm) {
-  const auto service = vm.bus.find_offer(hv::time_sync_class);
-  if (!service)
-    co_return std::nullopt;
-  const auto latest = vm.loop.now() + vtr::time::seconds(5);
-  const auto told = co_await hv::read_host_time(vm.loop, vm.bus, vm.channels, *service,
-                                                lend(time_memory), vm.vp, latest);
-  if (!told)
-    co_return std::nullopt;
-  co_return told->unix_ns_at(vm.loop.now()) / 1'000'000'000;
+  if (!vm.told) {
+    const auto service = vm.bus.find_offer(hv::time_sync_class);
+    if (!service)
+      co_return std::nullopt;
+    const auto latest = vm.loop.now() + vtr::time::seconds(10);
+    vm.told = co_await hv::read_host_time(vm.loop, vm.bus, vm.channels, *service, lend(time_memory),
+                                          vm.vp, latest);
+    if (!vm.told)
+      co_return std::nullopt;
+  }
+  co_return vm.told->unix_ns_at(vm.loop.now()) / 1'000'000'000;
 }
 
 // Writes `now` into the disk's block 0, after the word "switched", and returns what was there.
