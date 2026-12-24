@@ -1,0 +1,18 @@
+an honest server:                  ok             after 0.0 s
+it says nothing:                   timed_out      after 6.0 s
+it fails:                          server_failure after 0.0 s
+its answer is cut short:           server_failure after 0.0 s
+it sends garbage:                  timed_out      after 6.0 s
+five forged answers, then its own: ok             after 0.0 s
+a thousand forged ones a second:   timed_out      after 6.0 s
+two servers, both say nothing:     timed_out      after 12.0 s
+with a second, honest server
+the first says nothing:            ok             after 2.0 s
+  and the next name:               ok             after 2.0 s
+the first fails:                   ok             after 0.0 s
+  and the next name:               ok             after 0.0 s
+the first forges:                  ok             after 2.0 s
+  and the next name:               ok             after 2.0 s
+on your side
+no buffer is free:                 no_resources   after 6.0 s
+you cancel after 1.5 s:            canceled       after 1.5 s

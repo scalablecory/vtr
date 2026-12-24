@@ -306,6 +306,8 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+  - [ ] `dns`, the pilot of the protocol kind: an informed demo, written; its two reviews
+        are to come.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

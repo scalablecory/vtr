@@ -201,6 +201,35 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 5, the network services
 
+- [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that asks
+      whom the machine asks, outcomes with texts, and no waiting for a server that is known
+      to be dead. Target example: examples/dns_target.cpp (new): the `host` of today's
+      first program in fifteen lines, `localhost` and the names of `/etc/hosts` included.
+      - `dns::resolver<udp_sockets, vtr::exec::executor> resolver(sockets, loop, buffers,`
+        breaks 1: wanted `dns::resolver resolver(sockets, loop, buffers, {.seed = secret});`.
+        GCC 14 refuses it because the constructors' `requires` names the private `has_tcp`;
+        Clang 20 accepts it.
+      - `const std::size_t count = dns::parse_resolv_conf(text, addresses);` breaks 1:
+        wanted `resolver.set_servers(vtr::system_name_servers());`.
+      - `udp_sockets sockets{vtr::uring::udp_socket_source{&ring}};` breaks 1: wanted
+        `vtr::uring::udp_socket_source sockets(ring);`, once the resolver converts to
+        decision 0096 (phase 13j, E9).
+      - `const char* in_words(dns::status code) {` breaks 2: wanted
+        `dns::describe(found.code)`, as the first shared item has it for errors.
+      - `ran &= no_buffer("no buffer is free:");` breaks 2: wanted `no_resources` at once.
+        Decision 0124 answers exhaustion at once and never waits it out, and this waits out
+        every round.
+      - `vtr::alloc::default_pool, tcp_streams>;` breaks 3: wanted
+        `dns::resolver resolver(sockets, streams, loop, buffers, {.seed = secret});`.
+      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a
+        resolver that starts with the server that answered last.
+      - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
+      - "search lists, `/etc/hosts`" breaks 4: wanted
+        `resolver.add_host("printer", address)`, and a reader for the file.
+      - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/dns/resolver.hpp config`.
+
 ### Batch 6, security
 
 ### Batch 7, storage

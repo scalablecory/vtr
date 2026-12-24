@@ -66,7 +66,7 @@ kernel sockets; against dnsmasq in `ntp_interop_chrony`), with its simulated twi
 
 The receive's wait when the pool has no buffer for the answer (`co_await wait_out(until,
 stop)` before `co_return a` in the UDP attempt) survives: the send's own check, which
-waits, fails first in practice (README, "Known hazards"). It is not in `mutations.json`.
+waits too, fails first in practice. It is not in `mutations.json`.
 
 ## Mutations not in mutations.json
 
