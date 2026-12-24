@@ -51,7 +51,9 @@ rings (512 bytes each by default) and holds at most one read and one write await
 awaiter (in the caller's frame) owns the lease until the operation completes, and a
 canceled or closed operation hands the lease back unchanged. `stream` is a handle: moving
 it leaves the source closed; closing it does not stop the port (`stop` does, and what
-waits throws `state_conflict` (`closed`)).
+waits throws `state_conflict` (`closed`)). A port has one stream: `connect` makes a new
+one, closes the last one's handle, open or not, and ends what waits on it at the next
+poll.
 
 ### Errors
 The PL011 stream is a converted stream (decision 0096): a read or write on a closed
@@ -77,9 +79,11 @@ due is counted once in `drain_waits` and looked at again at the next poll (kicke
   composition that runs a stream on the console UART prints nothing meanwhile (as
   `platforms/aarch64-kernel/demo/uart_demo.cpp` does); a panic's text is let through
   on purpose.
-- `stream = port.connect()` over a stream that is still open gives a closed one: the
-  assignment closes the old handle after the new one is made, and both are the same
-  port's. Close the old one first.
+- **What arrives before `open` may be lost.** With the FIFOs off, `open` drops the one
+  character that waits: QEMU's PL011 takes no more until DR is read, and would stop for
+  good. A real one has nobody who waits for that read, so it only loses what comes too
+  fast. With the FIFOs on, what waits is kept, and raises no interrupt that `open` leaves
+  standing; `connect` kicks the poller for it (`uart` alone: call `service` once).
 
 ## Not supported
 - The PL011's DMA: this component moves a byte per register access. `port` takes a device
@@ -95,7 +99,9 @@ due is counted once in `drain_waits` and looked at again at the next poll (kicke
 - `arm_test` drives the GIC and PL011 against register models (the PL011's written from
   DDI 0183, counting misuse); two ports back to back pass the shared byte
   stream contract, BREAK as end of stream, with level and edge receive interrupts; the
-  console's `put_some` fills the transmit FIFO and takes nothing while it is full.
+  console's `put_some` fills the transmit FIFO and takes nothing while it is full;
+  characters typed before `open` do not stop the port, `connect` over an open stream
+  gives an open one, and an overrun counts once.
 - `arm_pl031_test`: the PL031's count read with no write, a stopped counter and another
   part refused; booted on `qemu-aarch64` by `hello_web_qemu` (the clock seeded from it).
 - Booted on `qemu-aarch64-kernel`: loopback, typed input and bulk transfers through the

@@ -10,8 +10,8 @@
 // UART finishes the characters before it) and arrives as a received character with BE
 // set and data 0. Each FR read also steps the line, so a driver polling FR for the
 // transmitter to drain sees it drain. Driver mistakes are counted as `misuse`: a write
-// to DR with the transmit FIFO full, a read of DR with the receive FIFO empty, a change
-// of LCR_H, IBRD or FBRD while the UART is enabled.
+// to DR with the transmit FIFO full, a read of DR with the receive FIFO empty and the UART
+// enabled, a change of LCR_H, IBRD or FBRD while the UART is enabled.
 //
 // DMA: rx_request() and tx_request() are the single requests DMACR lets out (2.4.3: one for
 // each character waiting, one for each free entry), for a model of an engine to look at.
@@ -19,6 +19,8 @@
 
 #include <cstdint>
 #include <deque>
+#include <string_view>
+#include <utility>
 #include <vtr/arm/pl011.hpp>
 #include <vtr/regs/sim.hpp>
 
@@ -67,7 +69,13 @@ public:
   // raised only when a character arrives into an empty FIFO and stays until ICR clears
   // it or the FIFO is read empty, and there is no receive timeout. A driver that clears
   // RX after draining, or waits for RX while characters sit in the FIFO, stalls on it.
+  // A change of LCR_H.FEN empties the receive FIFO, too.
   bool edge_rx = false;
+  // With edge_rx: what was typed at QEMU and has not reached the UART. QEMU stops giving
+  // characters when the UART is full (one character with the FIFOs off), and begins again
+  // only when DR is read, not when FEN empties the FIFO. type() adds to it.
+  std::deque<std::uint8_t> host;
+  bool host_stopped = false;
   // Characters that arrive just after an FR read found the receive FIFO empty (the moment
   // between a drain's last look and what the driver does next).
   std::deque<std::uint16_t> arrive_on_empty;
@@ -100,17 +108,24 @@ public:
       ++breaks_sent;
     }
   }
-  // A character arrives from the line (data with its flag bits); a full FIFO overruns.
+  // A character arrives from the line (data with its flag bits); a full FIFO overruns: the
+  // interrupt is raised, and the next character that finds room carries OE.
   void receive(std::uint16_t character) noexcept {
     if (rx.size() >= depth) {
       latched |= pl011::int_oe;
+      lost_before_ = true;
       return;
     }
     if (character & pl011::dr_be)
       latched |= pl011::int_be;
-    rx.push_back(character);
+    rx.push_back(character | (std::exchange(lost_before_, false) ? pl011::dr_oe : 0));
     if (edge_rx && rx.size() == 1)
       latched |= pl011::int_rx;
+  }
+  // Types `text` at QEMU's end of the line (see host).
+  void type(std::string_view text) noexcept {
+    host.insert(host.end(), text.begin(), text.end());
+    feed();
   }
 
   [[nodiscard]] std::uint32_t raw_status() const noexcept {
@@ -132,15 +147,27 @@ private:
   static pl011_model& self(void* c) noexcept { return *static_cast<pl011_model*>(c); }
   static std::uint64_t read_dr(void* c, space::slot&) noexcept {
     auto& m = self(c);
-    if (m.rx.empty()) {
+    std::uint16_t v = 0;
+    if (!m.rx.empty()) {
+      v = m.rx.front();
+      m.rx.pop_front();
+    } else if (m.enabled()) {
       ++m.misuse;
-      return 0;
     }
-    const std::uint16_t v = m.rx.front();
-    m.rx.pop_front();
     if (m.edge_rx && m.rx.empty())
       m.latched &= ~pl011::int_rx;
+    m.host_stopped = false;
+    m.feed();
     return v;
+  }
+  // Gives the UART what the host typed, until it is full.
+  void feed() noexcept {
+    const std::size_t room = (reg(0x02c) & (1u << 4)) != 0 ? depth : 1;
+    while (!host_stopped && !host.empty()) {
+      receive(host.front());
+      host.pop_front();
+      host_stopped = rx.size() >= room;
+    }
   }
   static void write_dr(void* c, space::slot&, std::uint64_t v) noexcept {
     auto& m = self(c);
@@ -182,6 +209,8 @@ private:
       ++m.misuse;
     if ((v & 1) && !(m.last_lcr_ & 1))
       m.break_pending = true;
+    if (m.edge_rx && ((v ^ m.last_lcr_) & (1u << 4)) != 0)
+      m.rx.clear();
     m.last_lcr_ = v;
     sl.value = v;
   }
@@ -193,6 +222,7 @@ private:
     self(c).latched &= ~static_cast<std::uint32_t>(v);
   }
   std::uint64_t last_lcr_ = 0;
+  bool lost_before_ = false; // an overrun since the last character that was kept
 };
 
 } // namespace vtr::arm::testing

@@ -203,6 +203,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A65.** `mutate.py`: several replacements in one file by one entry (`"edits": [[from,
+  to], ...]`). A mutant that restores an old order has to move a line; one that only copies
+  it back survives, since the new line repairs it (`netvsc`, `storvsc`). (From the
+  probe-again self-review, 2026-12-24.)
 - [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
   a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
   gates. (From the protocol-list self-review, 2026-12-24.)
@@ -607,6 +611,10 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
+  built, with their presets. `--only release,lint` passed for an example that no hosted
+  compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
+  2026-12-24.)
 - [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
   `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
   "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a

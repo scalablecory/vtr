@@ -5,8 +5,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 ## Unreleased
 
 - [USAGE.md](USAGE.md), a guide, with the examples `bcm2835_mast` and `bcm2835_mast_pi` in
-  place of `firmware_example`. "The watchdog's tick is Linux's" says now that a time above
-  16.0 s is shortened without a word.
+  place of `firmware_example`.
+- Breaking: `pm::watchdog_start` returns whether it started the watchdog. A time above
+  `watchdog_max_ms` (15,999) is refused and changes nothing; it was shortened to 16 s
+  without a word.
+- Fixed: after an answer that never came, each later firmware call waited a second before
+  it gave `abandoned`. Now the first of them waits, and the others are refused at once
+  until the late answer is there.
 - Breaking: a BSC transaction whose repeated START came too late, and went out as STOP and
   START, is `fault`; it was a success, and could hand over another register's bytes.
   `bsc_config::restart_may_become_stop_start` keeps the old way for devices that accept it,

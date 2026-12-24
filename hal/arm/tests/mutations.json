@@ -157,5 +157,77 @@
   "test": "arm_test",
   "filter": "put_some fills the transmit FIFO",
   "why": "put_some stops at a full transmit FIFO instead of writing DR into it"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "    if (fifos_were_off)\n",
+  "to": "    if (false && fifos_were_off)\n",
+  "test": "arm_test",
+  "filter": "characters typed before the FIFOs were on",
+  "why": "open reads DR after it turned the FIFOs on: QEMU takes no character until then"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "    if (fifos_were_off)\n",
+  "to": "    if (true || fifos_were_off)\n",
+  "test": "arm_test",
+  "filter": "characters in a FIFO that was on before open are kept",
+  "why": "open drops no character of a FIFO that was on"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011.hpp",
+  "from": "      // DR.OE marks the same loss",
+  "to": "      if (v & dr_oe)\n        ++e.overruns;\n      // DR.OE marks the same loss",
+  "test": "arm_test",
+  "filter": "one overrun counts once",
+  "why": "an overrun is counted by its interrupt, not by the next character's flag as well"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      current_->p_ = nullptr;",
+  "to": "      (void)0;",
+  "test": "arm_test",
+  "filter": "connect over an open stream gives an open one",
+  "why": "connect takes the port away from the last stream's handle"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "        p_->current_ = this;",
+  "to": "        (void)0;",
+  "test": "arm_test",
+  "filter": "connect over an open stream gives an open one",
+  "why": "the port follows a handle that moves"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      p_->current_ = nullptr;",
+  "to": "      (void)0;",
+  "test": "arm_test",
+  "filter": "connect over an open stream gives an open one",
+  "preset": "linux-asan",
+  "why": "the port forgets a handle that closed: connect would write into one that is gone"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      reader_->ended_ = true;",
+  "to": "      (void)0;",
+  "test": "arm_test",
+  "filter": "a new stream ends what waits on the old one",
+  "why": "a read that waits on the last stream does not take the new one's bytes"
+ },
+ {
+  "file": "hal/arm/include/vtr/arm/pl011_stream.hpp",
+  "from": "      writer_->ended_ = true;",
+  "to": "      (void)0;",
+  "test": "arm_test",
+  "filter": "a new stream ends what waits on the old one",
+  "why": "a write that waits on the last stream ends with it"
+ },
+ {
+  "file": "hal/arm/examples/arm_scanner.hpp",
+  "from": "        if (taken == wanted)",
+  "to": "        if (taken == wanted && false)",
+  "test": "arm_queue_runs",
+  "why": "the till sells no more codes than it was asked for, though one read brought more"
  }
 ]

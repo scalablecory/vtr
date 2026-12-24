@@ -26,7 +26,7 @@ you do not link it yourself.
 - **Interrupts as something to wait for.** The handler itself sets one bit; your code runs
   afterwards, outside the handler. An interrupt that comes while nobody waits is kept for
   the next `wait`; two of them count as one. A device that holds its interrupt until it is
-  told needs [one more function](#a-device-that-holds-its-interrupt).
+  told needs [one more call](#a-device-that-holds-its-interrupt).
 - **A chip that sleeps** (`WFI`) until the next interrupt or deadline, by
   `cortex_m::idle_source`. An interrupt just before it falls asleep is not lost.
 - **A clock and the serial port:** `cortex_m::timer_clock`, `cortex_m::print`.
@@ -126,62 +126,50 @@ In a program that goes on, call `cm::set_interrupt_sink(nullptr)` before it goes
 ### A device that holds its interrupt
 
 `self_interrupt` is over at once. Most devices are not like that: they keep their
-interrupt raised until the program has told them that it was seen. **Tell them inside the
-handler.** From the coroutine is too late: the handler starts again as soon as it ends,
-for ever, and nothing else runs. We tried that with the program below, without its call of
-`seen()`: it hung before the first litre.
+interrupt raised until the program has told them that it was seen. So the handler shuts
+the line, and your coroutine **tells the device, and then calls `enable_line`.** Without
+that call there is no second interrupt.
 
 A water meter raises an interrupt for each litre and holds it. A timer of the board stands
 for the meter, since it does the same:
 
 <!-- example: examples/cortex_m_meter.cpp -->
 ```cpp
-// A water meter that raises an interrupt for each litre, and keeps it raised until the program
-// has told the meter that it was seen. Most devices do. The telling belongs into the handler.
+// A water meter that raises an interrupt for each litre, and holds it until the program has told
+// the meter that it was seen. Most devices do.
 #include <cstdint>
 #include <vtr/coro/task.hpp>
 #include <vtr/cortex_m/cortex_m.hpp>
-#include <vtr/cortex_m/interrupt_hook.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/time/time.hpp>
 
 namespace cm = vtr::cortex_m;
 
-constexpr unsigned meter_interrupt = 5; // the chip's number for it
-constexpr unsigned meter_line = 4;      // the line that the coroutine waits for, 0 to 7
+constexpr unsigned meter_line = 0;
 
-volatile std::uint32_t& at(std::uintptr_t address) noexcept {
-  return *reinterpret_cast<volatile std::uint32_t*>(address);
-}
-
-// The bench: a timer of the board stands for the meter, with a litre each half second.
+// The bench: a timer of the board, on line 0, stands for the meter, with a litre each half second.
 namespace meter {
-constexpr std::uintptr_t registers = 0x5000'2000;
+volatile std::uint32_t& at(std::uintptr_t offset) noexcept {
+  return *reinterpret_cast<volatile std::uint32_t*>(0x5000'2000 + offset);
+}
 void start() noexcept {
-  at(registers + 0x00) = 10'000'000; // at 20 MHz
-  at(registers + 0x08) = 0xe2;       // on, for ever, 32 bits, with its interrupt
+  at(0x00) = 10'000'000; // at 20 MHz
+  at(0x08) = 0xe2;       // on, for ever, 32 bits, with its interrupt
 }
-void stop() noexcept { at(registers + 0x08) = 0; }
-void seen() noexcept {
-  at(registers + 0x0c) = 1; // "I have seen it": now the meter lets go
-  // The answer to a question comes after the write has arrived.
-  [[maybe_unused]] const std::uint32_t holds = at(registers + 0x10);
-}
+void stop() noexcept { at(0x08) = 0; }
+bool has_litre() noexcept { return at(0x10) != 0; }
+void seen() noexcept { at(0x0c) = 1; } // now the meter lets go
 } // namespace meter
 
-// Runs inside the handler. A coroutine cannot do this: while the meter holds its interrupt, the
-// handler starts again as soon as it ends, and nothing else runs.
-void litre_came() noexcept {
-  meter::seen();
-  cm::self_interrupt(meter_line); // wakes the coroutine, after the handler
-}
-VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)
-
 vtr::task<void> count(vtr::exec::interrupt_source& interrupts) {
-  for (int litres = 1; litres <= 3; ++litres) {
+  for (int litres = 0; litres < 3;) {
     co_await interrupts.wait(meter_line);
-    cm::print("meter: %d\n", litres);
+    if (meter::has_litre()) { // ask: an interrupt may come with nothing behind it
+      cm::print("meter: %d\n", ++litres);
+      meter::seen();
+    }
+    cm::enable_line(meter_line); // the handler shut it
   }
   meter::stop();
 }
@@ -191,12 +179,7 @@ void read_meter() {
   vtr::exec::executor executor{vtr::time::clock_ref(clock)};
   vtr::exec::interrupt_source interrupts(executor);
   cm::set_interrupt_sink(&interrupts);
-
-  // Lets the meter's interrupt through, at the lowest priority, as the others here are.
-  *reinterpret_cast<volatile std::uint8_t*>(0xe000'e400 + meter_interrupt) = 0xff;
-  at(0xe000'e100 + 4 * (meter_interrupt / 32)) = 1u << (meter_interrupt % 32);
   meter::start();
-
   cm::idle_source idle;
   vtr::exec::run(executor, count(interrupts), idle, interrupts);
   cm::set_interrupt_sink(nullptr); // `interrupts` ends here
@@ -210,9 +193,14 @@ meter: 2
 meter: 3
 ```
 
-`VTR_CORTEX_M_INTERRUPT_HOOK` stands in one file of the program, outside every function.
-**A program can have one,** for one interrupt. Keep the function short, and let nothing in
-it wait.
+**Ask the device whether it has something.** After `enable_line` one more interrupt comes
+for nothing, since the processor has remembered the one that the meter held too long. What
+comes while the line is shut is not lost: it waits for `enable_line`, and two count as
+one.
+
+If a device cannot wait for a coroutine,
+[`interrupt_hook.hpp`](include/vtr/cortex_m/interrupt_hook.hpp) runs a function of yours
+inside the handler, for one interrupt of the program.
 
 ### A program of your own
 
@@ -230,11 +218,12 @@ It needs a compiler for these chips, `arm-none-eabi-g++`. The variable
 4. `tools/test-runner/qemu_run.py --arch cortex-m --timeout 60 --image
    build/qemu-cortex-m/vtr/mps2-an505/mine.elf` runs it.
 
-**There is no real switch in this program.** The lines are inputs of the board's interrupt
-controller, 80 to 87, to which QEMU connects nothing, and `self_interrupt` raises one.
-With a real switch, its pin has to be set up to raise the interrupt, and if the pin holds
-it, a function like `litre_came` above has to let it go. There is no driver for the
-board's pins here.
+**There is no real switch in this program.** The eight lines are the inputs 5 to 12 of the
+board's interrupt controller. The first is the timer of the water meter; nothing uses the
+others, and `self_interrupt` raises one of them. For another device, change `line_base` in
+[`startup.cpp`](../../platforms/mps2-an505/src/startup.cpp) to its number. For a real
+switch, its pin has to be set up to raise the interrupt, and the alarm needs an
+`enable_line`, as the meter has it. There is no driver for the board's pins here.
 
 ### For another chip
 
@@ -259,10 +248,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `cm::set_interrupt_sink(&interrupts);` breaks 2: without this line the interrupts are
   taken and thrown away, and the program waits forever with nothing said. Wanted: `run`
   does it.
-- `VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)` breaks 2: a program
-  without it hangs at the first interrupt of a device that holds it, and says nothing; and
-  there is one for a program, though it may have two devices. Wanted: the handler shuts
-  the line until the coroutine has served the device.
+- `cm::enable_line(meter_line); // the handler shut it` breaks 2: a program that forgets
+  it gets one interrupt and no other, and nothing says so. Wanted: the next `wait` does
+  it.
+- `constexpr unsigned meter_line = 0;` breaks 4: the lines are eight neighbouring inputs,
+  so two devices with numbers far apart cannot both have one. Wanted: a program names its
+  interrupts, as `riscv`'s does.
 - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
   every program begins with a clock, an executor and an idle source. Wanted:
   `vtr::platform::run(house());`.

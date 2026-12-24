@@ -452,6 +452,9 @@ QEMU models the blocks of the first six items; the last has register models.
             unmapping them.
       - [ ] `rp2350`: `spi_master::open` during a DMA exchange disables the block, and the
             exchange stays active until it is aborted.
+- [ ] `gpio::edge_latch::end(error)`: a latch can end a wait only as `disarmed`, so `rp1`
+      turns that into `fault` in an awaiter of its own when its chip is gone. In the latch it
+      would be smaller, and serve every bank behind a bus.
 
 ## Portable buses and protocols
 
