@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `testing/torn_writes.hpp`, sweeps of power cuts that tear the write they interrupt
+  (was the `fat` tests' own; used by `fat` and `exfat`).
 - New: `testing/kept_files.hpp`, whether a file system's repair kept the files that the
   damage did not touch (used by the `fat` and `exfat` repair fuzz targets).
 - New: `sector_cache.hpp`, a file system's cache slot and which one it gives up (used by
