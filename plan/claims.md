@@ -38,9 +38,6 @@ Claude's reading, the protocol both leads follow:
   (`libraries/io/async-io`'s datagram socket, `hal/linux` uring UDP, the netstack's IP
   layer, the simulator's datagram), `tools/interop/`, `examples/hello-web/qns`, decision
   0125; phase 11's QUIC, HTTP/3 and external-evidence items, WR-T7.
-- **Linux lead, the tiers** (worker branch, 2026-12-23): `tools/ci/`, `tools/ci.sh`,
-  `tools/tests/test_ci_*.py`, `tools/tests/test_deps_reach.py`, their mutation specs;
-  `plan/tools.md` E25 to E28.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
