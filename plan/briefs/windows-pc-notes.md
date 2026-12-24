@@ -48,6 +48,22 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   `gpsdo`'s guide was carried on to the oscillator. Each number that a reader had supplied
   was run again by the author, and corrected or cut. `gpsdo_days` simulates nine days and
   takes 8 to 20 s in the tests.
+- `pi`: **the four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
+  reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
+  a clock controller, where it gave the input clock's rate; `topology` holds 832 caches;
+  `pci`'s reset waits for a vendor of 0000, and the new `restore_subtree` waits behind switches.
+  - `topology_view::restore` returns how many functions did not answer, and is `[[nodiscard]]`.
+  - **On a real Pi 3B the web app now serves without its SD card,** and says why: the trees
+    that the Pi's firmware loads do not give the rate, and it no longer guesses. 15d has the
+    item: ask the firmware's mailbox. On QEMU the card works as before.
+  - Twenty boot tests of `qemu-aarch64-kernel` pass on the merge (Pi 3B, 4B, Zero 2 W, virt,
+    ZCU102; PCI, AER, SD, USB, GEM). The images that link the changed code grow by 4 KB;
+    hello_web by nothing. Some 490 small corpus files come with it.
+- `speed`: **`gpsdo`'s default threshold is 15, not 8:** a good receiver is refused once in 190
+  simulated days, not one to six times a day. A lying one is found later (a drift of 0.1 ns/s
+  after 35 s, not 27), and one of 0.002 ns/s with a single receiver no longer. Decision 0032
+  is amended. The firmware's own copy of the value is gone. No threshold helps against noise
+  that lasts minutes: 13e has an item to measure the real receiver's on the bench.
 - `usage`: **`core`, `allocators` and `buffer`,** from batch 1. The first two
   were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
   where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
@@ -88,12 +104,12 @@ Please leave these to it, or say here that they are yours:
   (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks the CPU's free
   blocks until it has found the chunk's. If it belongs before M5's last line for you, say so
   here; the PC does it first in any case.
-- **Defects that batch 9's guides found,** wrong answers without a sign (open under batch 9 in
-  12m), on the branch `pi`: `devicetree`'s `interrupt` for `interrupts-extended` and its
-  `clock_rate` behind a clock controller, `topology`'s 64 caches for 256 CPUs, `pci`'s
-  `secondary_reset` that says `done` too early.
-- `gpsdo` refuses a healthy receiver one to six times a simulated day with its default
-  settings (13e's open item on the CUSUM threshold), on the branch `speed`.
+- **Defects that the core guides' second reader found,** next for the worker of `coro-gheap`:
+  `vtr::sync` reads freed memory when an event is set and destroyed before the woken task has
+  run (the other primitives share the path); a moved-from `chain` keeps its size; `random`'s
+  `between` for ranges near 64 bits; `from_pmr` and `from_std`, which end the program when
+  memory runs out. Whether http's pipeline or `live_log` can meet the first is being checked,
+  and you get what is found.
 - `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
   guides' authors asked of `tools/usage/`.
 - Phase 12n's open items.
@@ -102,7 +118,11 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
-None waiting: you have filed those up to 12l's machinery and `tools` batch 11.
+- `showcases/hello-web.md` gives the image as 1,687,040 bytes, the root README as 1,682,944,
+  which is what `readme_image.py measure --check` found on 2026-12-24 on a branch from
+  21327dcd7. The page wants measuring again (`tools/readme_image.py measure --build`), best
+  after `coro-gheap` and `pool-release` are in `hyperv`: they add about 100 and 1,500 bytes
+  of code, and the second makes the file 2,048 bytes larger.
 
 ## Known gaps
 

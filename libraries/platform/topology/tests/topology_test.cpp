@@ -128,7 +128,8 @@ TEST_CASE("topology: identical caches are recorded once") {
 TEST_CASE("topology: caches past the model are counted") {
   machine m;
   for (unsigned i = 0; i < max_caches + 3; ++i)
-    m.add_cache({2, cache_type::unified, 64, 1 << 20, ids({i})});
+    m.add_cache({static_cast<std::uint8_t>(1 + i / max_cpus), cache_type::unified, 64, 1 << 20,
+                 ids({i % static_cast<unsigned>(max_cpus)})}); // each another one
   CHECK_EQ(m.cache_count, max_caches);
   CHECK_EQ(m.caches_ignored, 3u);
 }

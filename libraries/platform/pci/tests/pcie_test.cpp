@@ -289,6 +289,20 @@ TEST_CASE("pci: a root port's AER names the function an error message came from"
   CHECK(!pci::read_errors(rp).any());
 }
 
+TEST_CASE("pci: error reporting on a root port without AER says that nothing will interrupt") {
+  static sim s;
+  const auto p = port(s);
+  pci::device<sim> rp(s, {0, 1, 0});
+  CHECK(!pci::enable_error_reporting(rp));
+  // What can be on is on: the port forwards and records.
+  CHECK_EQ(rp.read16(pci::reg::bridge_control) & pci::bridge_ctl::serr, pci::bridge_ctl::serr);
+  CHECK_EQ(s.get32(p.rp, 0x40 + pci::pcie_reg::device_control) & 0xfu, 0xfu);
+  // An endpoint without AER sends its messages all the same.
+  s.pcie(p.dev, pci::port_type::endpoint);
+  pci::device<sim> endpoint(s, {1, 0, 0});
+  CHECK(pci::enable_error_reporting(endpoint));
+}
+
 TEST_CASE("pci reset: a root port's reset holds, waits for the link and 100 ms, then for retries") {
   static sim s;
   auto p = port(s, false, 300'000); // the device answers retries for 300 ms
@@ -333,6 +347,15 @@ TEST_CASE("pci reset: a device that never stops retrying times out after the rea
   CHECK(run.finished_at <= 2'000u + 100'000u + 1'000'000u + 2'000u);
   CHECK(run.polls < 1'200u); // a poll a millisecond, not a spin
   (void)p;
+}
+
+TEST_CASE("pci reset: a device whose vendor reads zero is not ready, as the scans take it") {
+  static sim s;
+  const auto p = port(s);
+  s.set32(p.dev, 0, 0);
+  s.snapshot(); // the reset brings the zero back
+  s.set32(p.rp, pci::reg::primary_bus, 0x00010100);
+  CHECK(run_reset(s).state == pci::reset_state::timed_out);
 }
 
 TEST_CASE("pci reset: an empty root port reports no device after the settle time") {

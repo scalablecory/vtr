@@ -92,7 +92,81 @@ Kalman filter form:
 - Revisit if the target MCU lacks a double-precision FPU and the estimator rate rises
   above a few hundred Hz.
 
+## Amendment (auto-accepted, 2026-12-24): how often a good source may be refused
+
+Decided by Claude and implemented before the owner could review it.
+
+Item 7's CUSUM had a threshold (`monitor_config::cusum_h`) of 8, in standard deviations.
+On independent errors that is a false alarm in 9.6e3 samples (Siegmund's approximation of
+the run length; measured 9.3e3): a good receiver was quarantined five times a day, and two
+receivers of which one drifts by 0.1 ns/s followed it by 0.1 to 5.7 us in a day (with 15,
+by less than 0.5 ns).
+
+1. **The rate.** The default refuses one receiver by mistake at most once in 100 days, at
+   one sample a second, its errors independent and as large as the filter was told. The
+   reason: each refusal is a minute of holdover and a line in a log that somebody has to
+   judge. A clock with four receivers then has at most one in 25 days, few enough to look
+   at each, and there is room for a noise that is told a little too small (below).
+2. **The threshold** that gives it is 15: 1.05e7 samples or 121 days by the
+   approximation, where 14 gives 45. The firmware's own 15 had been chosen for the same
+   rate; it now uses the default, so there is one constant.
+3. **Errors that last** break the rate at any threshold; the remedy is `bias_allowance`,
+   three times their standard deviation. Its default stays 0: the library cannot know
+   them.
+
+Measured with a simulated receiver of 2 ns white noise (told 2.1) and a quartz of q1
+1e-24 and q2 1e-29. 15 was chosen on seeds 1 to 15; the table's figures come from other
+seeds, in brackets the worst try:
+
+| | threshold 8 | threshold 15 |
+|---|---|---|
+| A good receiver refused | 5 times a day (40 days) | 31 times in 5996 days, once in 193 |
+| Drift of 1 ns/s refused after (301 tries) | 8 s (14) | 13 s (17) |
+| Drift of 0.1 ns/s | 27 s (40) | 35 s (47) |
+| Drift of 0.01 ns/s | 148 s (9622) | 189 s (267) |
+| Output moved until then, at 0.01 ns/s | 0.02 ns (101) | 0.03 ns (0.19) |
+| Jump of 2 ns | 17 s (1176) | 33 s (103) |
+| Jump of 5 ns | 5 s (11) | 9 s (17) |
+| Jump of 20 ns | 4 s (4) | 4 s (4) |
+| One of four drifts by 0.01, 0.1, 1 ns/s, refused after (41 tries) | 138, 27, 8 s | 166, 35, 13 s |
+
+At the faster drifts and the jumps the output moved less than 0.1 ns before the refusal
+with 15 (up to 4 ns with 8). The long tails of 8 are false alarms: the monitor takes back
+the source at the line it has settled on, which by then is the drift's.
+
+What is lost: with one receiver, a drift of 2 ps/s was refused at some time in 94 of 101
+tries of six hours with 8, and in 11 with 15. The output followed it by up to 44 ns
+either way. At 3 ps/s 15 still refuses it in 92 of 101.
+
+The noise told too small, on seeds 1 to 6 and 300 days: by 10%, one refusal in 37 days
+(with 8, 22 a day); by 20%, one in 1.7 days.
+
+An error that lasts, added to the 2 ns and told to the filter, refusals a day of 200 days
+on seeds 500 to 503 (1 ns over 100 s means a standard deviation of 1 ns and a time
+constant of 100 s):
+
+| | 8 | 15 | 30 | 15, allowing twice it | 15, three times |
+|---|---|---|---|---|---|
+| 0.5 ns over 10 s | 45 | 1.0 | 0 | 0 | 0 |
+| 0.5 ns over 100 s | 54 | 12 | 1.1 | 0.08 | 0 |
+| 0.5 ns over 1000 s | 18 | 1.6 | 0.1 | 0 | 0 |
+| 1 ns over 10 s | 208 | 45 | 1.4 | 0.003 | 0 |
+| 1 ns over 100 s | 129 | 74 | 39 | 0.8 | 0.007 |
+| 1 ns over 1000 s | 36 | 19 | 10 | 0.02 | 0 |
+
+(The two last columns: 300 days on seeds 700 to 705.) What an allowance hides: with 3 ns,
+a jump of 5 ns is refused after 43 s (86), one of 2 ns never, and a drift of 0.01 ns/s in
+13 of 101 tries of five hours; with 6 ns, a jump of 5 ns never and one of 10 ns after 6 s.
+
+Alternatives: a higher threshold instead of an allowance (30 still refuses 39 times a day
+at 1 ns over 100 s, and finds a small shift at half the speed); a default allowance (it
+would hide small faults from users whose errors are independent); estimating the
+correlation in the loop, which is phase 12m's wish and would make the allowance
+unnecessary to know.
+
 ## Evidence
+- Siegmund, "Sequential Analysis" (1985), for the CUSUM's run length: with k = 0.5 and
+  b = h + 1.166, two-sided, e^b - b - 1 samples.
 - Bierman, "Factorization Methods for Discrete Sequential Estimation" (1977); Thornton
   and Bierman, "Gram-Schmidt algorithms for covariance propagation" (1975).
 - Zucca and Tavella, "The clock model and its relationship with the Allan and related

@@ -456,11 +456,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `loop.applied(now.request);` breaks 1: wanted
         `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
       - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock 22 to 53 times a simulated day; wanted
-        `gpsdo::discipline loop(about, times)`.
-      - "A healthy source is refused now and then" breaks 3: one to six times a simulated
-        day with the default `cusum_h` and a correct noise model; wanted once a month. Find
-        out whether the limit is too low or the model's innovations too wide.
+        steps, and without this the loop left lock up to three times a simulated day;
+        wanted `gpsdo::discipline loop(about, times)`.
+      - "An error that lasts looks like a fault" breaks 3: with 1 ns that lasts for some
+        100 s, 66 to 82 refusals a simulated day, until the caller sets `bias_allowance`
+        to three times it; wanted a loop that estimates it from its innovations'
+        correlation, and reports it.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
         breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
       - "receiver time-jump detection from receiver messages" breaks 4: wanted
@@ -546,8 +547,6 @@ Each batch of 12l appends its components' items under its own heading below.
         `tree.cpus()` and `tree.console()`.
       - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: wanted
         devices in use only, unless asked.
-      - `const auto clock = tree.clock_rate(node, 0);` breaks 5: wanted no answer behind a
-        clock controller, and the controller named instead.
       - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: wanted
         `tree.dma_address(node, address, size)`.
       - `return true; // go on to the next node` breaks 2: wanted
@@ -556,16 +555,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
       - "a caller leaves the reserved regions out itself" breaks 4: wanted
         `tree.usable_memory()`.
-      - "`interrupt` reads `interrupts` only" breaks 5: wanted both properties read.
       - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
-  - [ ] Defect: `blob::interrupt` answers nothing for a node with `interrupts-extended`,
-        which the specification puts before `interrupts` when a node has both. No tree of
-        the fuzz corpus has the property; a test needs one that does.
-  - [ ] Defect: `blob::clock_rate` takes any provider without a `clock-frequency` for a
-        gate and answers with the rate of that provider's first clock. A PL011 on
-        `<&cprman 19>`, with the controller fed by a 19.2 MHz oscillator, gives 19200000
-        (a review's tree), a baud rate that is wrong with no sign.
-        Callers: `examples/web-app/rpi.cpp` and the demos of `platforms/aarch64-kernel`.
+      - Holds 5: an interrupt or a rate that the tree does not say is no answer.
+  - [x] Fixed: `blob::interrupt` reads `interrupts-extended`, before `interrupts` when a
+        node has both, and follows a nexus that is a device's interrupt parent
+        (`tests/devicetree_references_test.cpp`; four new seeds for the two fixes).
+  - [x] Fixed: `blob::clock_rate` has no answer behind a clock controller; it gave the
+        rate of the controller's own clock. `examples/web-app/rpi.cpp` says so on its
+        console, and phase 15d has the item for a Pi's own firmware.
 - [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
       and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
       the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
@@ -599,21 +596,20 @@ Each batch of 12l appends its components' items under its own heading below.
         `if (const auto msix = device.msix())`.
       - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
         breaks 1: wanted `pci::open(device, host, map)`, or a reason.
-      - `found.restore(b, port);` breaks 4: wanted a reset that saves, waits for each
-        device behind a switch and restores, with the interrupts too, also where the
-        firmware gave the addresses.
+      - `pci::subtree_restore restoring(b, found, port, b.now);` breaks 4: wanted one
+        reset that saves and restores, with the interrupts too, also where the firmware
+        gave the addresses.
       - `pci::topology<16> found;` breaks 1: wanted a topology on memory of the caller's,
         or one that grows.
       - `pc.snapshot(); // a reset brings back these registers` breaks 5: wanted registers
-        kept from the building, and a reset that takes vendor 0 for no answer.
+        kept from the building.
       - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4:
         wanted the first bus as an argument.
       - Holds 3: a file, a window and a simulated machine are one `config_access` each.
       - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
-  - [ ] Defect: `secondary_reset` answers `done` for a device whose vendor reads 0000,
-        which `pci::absent()` calls absent, and for a port with a switch once the switch
-        answers: a card behind it that needs 250 ms loses what `restore` writes, with no
-        sign (a review's program: BAR 0xc0000000 before, 0 after, on `sim_config`).
+  - [x] Fixed: `secondary_reset` waits for a device whose vendor reads 0000, and
+        `subtree_restore` waits for the devices behind a switch, a level at a time;
+        `restore` says how many functions did not answer.
 - [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
       through, and the groups that share a cache in one call. Target example:
       examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
@@ -631,15 +627,13 @@ Each batch of 12l appends its components' items under its own heading below.
         processors.
       - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
         wanted `m.node_of(device)`.
-      - "distinct caches; others are counted in `caches_ignored`" breaks 5: wanted room
-        for the caches of 256 processors.
       - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
       - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
-  - [ ] Defect: `max_caches` is 64 where `max_cpus` is 256. `topology-linux` adds each
-        CPU's caches in turn, so with a level 1 pair and a level 2 to a core the table is
-        full after some 21 cores, and `cache_of(id, 3)` is `nullptr` for the CPUs whose
-        level 3 cache comes later. A fake sysfs tree of 32 cores in four groups would show
-        it. Read from the code, not seen on a machine.
+      - Holds 5: what does not fit is counted, and a guess says that it is one.
+  - [x] Fixed: `max_caches` holds the caches of 256 cores (832; it was 64, full after some
+        21 cores), and `topology-linux` tells cores apart whose `core_id` Linux repeats in
+        each cluster of an Arm package. Both are shown on fake sysfs trees, not on such a
+        machine.
 
 ### Batch 10, platform, the buses
 

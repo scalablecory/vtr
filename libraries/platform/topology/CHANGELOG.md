@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   has the common sections and names the hazards "an empty `allowed` means every CPU",
   "`node_cpus` and `smt_siblings` answer for the whole machine" and "a machine larger than
   the model is described in part".
+- `max_caches` is 832, from 64, which three caches to a core filled after some 21 cores,
+  so that `cache_of(id, 3)` knew nothing for the rest. A `machine` grows from about 5 KiB
+  to about 41 KiB. New hazard: "`package` and `core` together name a core".
 - `machine::allowed`, the CPUs this process may run on (empty: every CPU), and `usable()`.
   `one_per_core` picks the lowest allowed CPU of each core that has one: placement no
   longer takes CPUs outside a `taskset` or cpuset (the M2 server comparison had its

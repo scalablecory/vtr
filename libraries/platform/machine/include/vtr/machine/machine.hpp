@@ -1,7 +1,7 @@
 // The machine services a HAL backend provides to drivers and compositions (decision 0025),
 // as concepts: selection is static, so a backend is a type the composition names, and an
 // unselected one adds nothing. The other HAL concepts live with their libraries; the
-// machine README ("Every HAL concept") lists them all.
+// machine README ("HAL concepts") has a table of those that most backends implement.
 #pragma once
 
 #include <concepts>

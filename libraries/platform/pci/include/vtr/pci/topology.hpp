@@ -176,10 +176,12 @@ public:
   template <config_access C>
   void program(C& c, std::size_t i) const noexcept;
 
-  // Programs bridge i and everything below it again, top down: after a secondary bus
-  // reset of i, which leaves every function under it at its reset values.
+  // Programs bridge i and everything below it again, top down, without waiting: after a
+  // secondary bus reset of i, which leaves every function under it at its reset values.
+  // Returns how many of them did not answer and so were not programmed. Behind a switch
+  // that is what a device not yet ready does: subtree_restore waits for those.
   template <config_access C>
-  void restore(C& c, std::size_t i) const noexcept;
+  [[nodiscard]] unsigned restore(C& c, std::size_t i) const noexcept;
 
 protected:
   topology_view(node* storage, std::size_t capacity) noexcept : nodes_(storage), cap_(capacity) {}
@@ -204,6 +206,53 @@ public:
 private:
   node storage_[N]{};
 };
+
+// Programs a bridge and everything below it again after its secondary bus reset has said
+// `done`, a level at a time: each level's bridges first, then the waits that 6.6.1 asks
+// for below them (the link of each port that reports one, the settle time), then until
+// every function of the next level that the topology holds answers, at most ready_us.
+// Each wait has its bound, and what does not answer costs the bound once: nothing waits
+// for what lies behind it. Drive it as secondary_reset: `poll` says when to call again.
+// While it runs, retries are visible at the root port (retry_visibility). `found` and the
+// configuration access must outlive it; `bridge` is an index into `found`.
+template <config_access C>
+class subtree_restore {
+public:
+  subtree_restore(C& access, const topology_view& found, std::size_t bridge, std::uint64_t now_us,
+                  reset_timing timing = {}) noexcept;
+
+  // Goes on at `now_us`; returns when to call again, or nothing once finished.
+  std::optional<std::uint64_t> poll(std::uint64_t now_us) noexcept;
+  [[nodiscard]] bool finished() const noexcept { return phase_ == phase::finished; }
+  // The functions that never answered and were not programmed; whole once finished.
+  [[nodiscard]] unsigned missing() const noexcept { return missing_; }
+
+private:
+  enum class phase : std::uint8_t { ready, link, settling, finished };
+
+  [[nodiscard]] bool answers(std::size_t i) const noexcept {
+    return !absent(device<C>(c_, found_[i].addr).vendor());
+  }
+  // f(i) for every function `level_` bridges below the one restored; whether there is any.
+  template <class F>
+  bool each_here(F&& f) const noexcept;
+
+  C& c_;
+  const topology_view& found_;
+  std::size_t bridge_;
+  reset_timing timing_;
+  retry_visibility<C> retries_;
+  std::uint64_t start_, at_ = 0; // when this phase's bound began; when settling ends
+  unsigned level_ = 0;
+  unsigned missing_ = 0;
+  phase phase_ = phase::ready;
+};
+
+// The blocking form, with `now` and `sleep` as reset_secondary_bus takes them. Returns
+// how many functions never answered.
+template <config_access C, class Now, class Sleep>
+[[nodiscard]] unsigned restore_subtree(C& access, const topology_view& found, std::size_t bridge,
+                                       Now&& now, Sleep&& sleep, reset_timing timing = {}) noexcept;
 
 template <config_access C>
 class assigner {

@@ -114,11 +114,6 @@ constexpr gpsdo::discipline_config loop_config(const firmware_config& c) noexcep
   d.max_steer = 1e-6;
   // Biases that do not average: the converter's INL and gain error (50 ps).
   d.monitor.bias_allowance = 50e-12;
-  // The step detector's CUSUM threshold. The L8 finding: gpsdo's default h = 8 false-alarms
-  // on white innovations about every 9600 s at 1 Hz (Siegmund's approximation), nine
-  // quarantines and holdovers a day; h = 15 makes it about 1e7 s, and a real step of several
-  // sigma is still caught within a few samples.
-  d.monitor.cusum_h = 15.0;
   // The OCXO and the reference move with temperature (2e-11/K and 4.4e-12/K at 2.2 V):
   // about twice their sum (decision 0055).
   d.tempco_bound = 5e-11;
