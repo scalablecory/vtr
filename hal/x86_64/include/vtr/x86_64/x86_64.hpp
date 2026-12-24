@@ -75,6 +75,8 @@ struct tsc_clock {
 };
 static_assert(time::clock<tsc_clock>);
 std::uint64_t tsc_hz() noexcept;
+// Once, before anything reads the clock: another frequency later rescales every tick since
+// instant 0, so tsc_clock jumps, back as well as forward. Not checked.
 void set_tsc_frequency(std::uint64_t hz) noexcept;
 std::uint64_t tsc_to_ns(std::uint64_t ticks) noexcept;
 // The TSC frequency the CPU (CPUID leaf 0x15), KVM's paravirtual clock or Hyper-V's

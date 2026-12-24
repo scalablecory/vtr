@@ -38,11 +38,10 @@ component; you do not link it yourself.
   `riscv::idle_source` with `vtr::exec::run`.
 - **A clock and the serial port:** `riscv::timer_clock`, `riscv::print`.
 - **Interrupts of devices** through the usual controller, the PLIC, for coroutines to wait
-  for. The `wait` is that of [`cortex_m`](../cortex_m/USAGE.md)'s first program, and two
-  calls come with it: `platform::route_device_lines` before the first `wait`, and
-  `platform::enable_line` each time the device has been served. Without the second call
-  there is no second interrupt.
-  [`plic_demo.cpp`](../../platforms/riscv32-virt/demo/plic_demo.cpp) has both.
+  for. The `wait` is that of [`cortex_m`](../cortex_m/USAGE.md)'s water meter, on a
+  `riscv::plic::interrupt_source`: serve the device before you wait again. One call comes
+  before the first `wait`, `platform::route_device_lines`.
+  [`plic_demo.cpp`](../../platforms/riscv32-virt/demo/plic_demo.cpp) shows it.
 
 **After a report the chip stands still.** In QEMU the program ends there. On a real board
 nothing here would start it again, and its pins would stay as they were: the robot's

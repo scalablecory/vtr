@@ -34,7 +34,7 @@ std::uintptr_t claim_register() noexcept {
 // "Interrupt Completion"; review RV-2). Enable bits of routed sources never change.
 // Bounded (detail::claim_all): a claim register that never reads 0 is fatal, not a core
 // held in the trap for good (review P9R-15).
-unsigned on_external(exec::interrupt_source* sink) noexcept {
+unsigned on_external(exec::interrupt_sink* sink) noexcept {
   unsigned raised = 0;
   const bool drained =
       detail::claim_all([] { return static_cast<std::uint32_t>(reg(claim_register())); },
@@ -58,9 +58,9 @@ unsigned on_external(exec::interrupt_source* sink) noexcept {
 }
 } // namespace
 
-void setup(const config& c) noexcept {
+void setup(interrupt_source& sink, const config& c) noexcept {
   if (c.sources.size() > max_sources ||
-      c.first_line + c.sources.size() > exec::interrupt_source::max_lines)
+      c.first_line + c.sources.size() > interrupt_source::max_lines)
     panic("plic: more sources than lines");
   for (const std::uint16_t s : c.sources)
     if (s == 0 || s > 1023)
@@ -69,7 +69,7 @@ void setup(const config& c) noexcept {
   // sink existed would be held with no waiter to complete it (review RV-7).
   if (c.first_line < soft_lines{}.lines())
     panic("plic: device lines overlap the software lines");
-  if (interrupt_sink() == nullptr)
+  if (interrupt_sink() != &sink)
     panic("plic: set the interrupt sink first");
   const std::uint32_t p = cpu::mask_interrupts();
   base = c.base;
@@ -92,7 +92,8 @@ void enable_line(unsigned line) noexcept {
   if (line < first_line || line - first_line >= source_count)
     return;
   // Completes the claim the handler left open: the gateway forwards the source again. One
-  // store, so no masking. A completion for a source not claimed is ignored by the PLIC.
+  // store, so no masking. A wait that is the line's first completes a claim that nobody
+  // made: the PLIC does not check that, and the gateway has nothing to wait for.
   reg(claim_register()) = sources[line - first_line];
   cpu::fence();
 }

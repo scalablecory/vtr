@@ -121,11 +121,38 @@ the way is refused once.
   `hub_watcher` a port's once `disconnected()` has ended, or once the port of a device
   that the sink did not take is off.
 
+## usb_root_watch_test
+
+`tests/usb_root_watch_test.cpp` runs `vtr/usb/testing/root_watch.hpp`'s contract over the
+simulated host, whose one port is the controller. `xhci_root_watch_test` (three ports, two
+of them the halves of one socket) and `dwc2_root_watch_test` run it over the register
+models. The mutation entries are in `root_watch_mutations.json`. Each case for one `run()`
+and for two:
+
+- A device comes and goes, and is told once each time. One that is mute, stalls or answers
+  with an error gets two tries, is told once, has no address once it is pulled out, and is
+  tried again when it is plugged in again. Devices that take 900 ms and 3 s for an answer
+  are connected.
+- A contact that breaks for 5 or 120 ms, a stop and a stopped controller, each at every 10
+  ms of a try; a stop in a second try, after which that one is made again.
+- No memory for frames from each turn of a try and of a loss: the lack is told once, and the
+  device is connected, or told as gone, once there is memory. All 127 addresses in use.
+- A task that still uses its device when it is gone: nobody gets the address, and its port
+  is left alone until it lets go.
+- With several ports: how long a mute device holds up another; a second try that gives way
+  three times; a slow device beside a plug that is loose, in three rhythms; a failed device
+  exchanged beside a try.
+
+Besides the contract: what the sink throws comes out of `run()`, a configuration larger
+than `scratch`, `scratch` after refused frames and stops, and on `xhci`'s model a stick
+that moves from a socket's USB 2 half to the other, and one exchanged between two looks.
+
 ## Frames
 
-`usb_frames`, `usb_mass_storage_frames` and `usb_shared_bus_frames` hold the frames of
-`usb_test`, `usb_mass_storage_test` and `usb_shared_bus_test` to `frames.json`,
-`mass_storage_frames.json` and `shared_bus_frames.json`.
+`usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames` and
+`usb_root_watch_frames` hold the frames of `usb_test`, `usb_mass_storage_test`,
+`usb_shared_bus_test` and `usb_root_watch_test` to `frames.json`,
+`mass_storage_frames.json`, `shared_bus_frames.json` and `root_watch_frames.json`.
 
 ## On QEMU
 

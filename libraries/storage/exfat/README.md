@@ -212,9 +212,11 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 
 ## Limits and frames
 
-- A repair takes 58 KB of coroutine frames at once in an optimized Clang 20 build, opening
-  a file 48 KB, and 12 and 21 KB with GCC 14 in a debug build (`examples/exfat_cost.cpp`):
-  a board with 64 KB of memory cannot repair a volume in the first.
+- An operation takes up to 22 KB of coroutine frames at once, with GCC 14 in a debug build
+  and with an optimizing Clang 20 alike: `rename`, `open` and `mkdir`. A repair takes 12
+  and 14 KB, `read`, `write` and `sync` 1 to 5 KB (`examples/exfat_cost.cpp`). Clang would
+  make one frame of a call and what it calls, so nine coroutines that ask the device or
+  run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
 - Sector size: the device's block size, 512 to 4096 bytes; clusters up to 32 MiB.
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:
@@ -332,7 +334,8 @@ replacing an existing name, TRIM.
 - Images on USB storage format, write and check a volume.
 - [USAGE.md](USAGE.md)'s examples print what is expected; power cuts on its recorder
   (`exfat_records_test`, 3 cases) and its camera (`exfat_clips_test`, 2 cases).
-- Per-test evidence: `tests/README.md`; mutations: `tests/mutations.json`.
+- Per-test evidence: `tests/README.md`; mutations: `tests/mutations.json`; the frames'
+  budgets, which `exfat_frames` checks: `tests/frames.json`.
 
 ## Benchmarks
 

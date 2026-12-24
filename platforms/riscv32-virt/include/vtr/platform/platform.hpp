@@ -46,8 +46,9 @@ inline constexpr std::uint16_t rtc_source = 11;
 inline constexpr std::uint16_t uart_source = 10;
 // The software lines (self_interrupt), 0 to soft_line_count - 1; device lines follow.
 inline constexpr unsigned soft_line_count = 8;
-// Routes PLIC `sources` to the sink lines soft_line_count + i (riscv::plic::setup).
-void route_device_lines(std::span<const std::uint16_t> sources) noexcept;
+// Routes PLIC `sources` to `sink`'s lines soft_line_count + i (riscv::plic::setup).
+void route_device_lines(riscv::plic::interrupt_source& sink,
+                        std::span<const std::uint16_t> sources) noexcept;
 using riscv::plic::enable_line;
 
 // --- coroutine frames -----------------------------------------------------------------------

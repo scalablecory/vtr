@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- Breaking: `route_device_lines` takes the program's `riscv::plic::interrupt_source` first,
+  whose `wait` opens its line (decision 0237).
 - `rv_guides_demo` with `rv_guides_qemu`: the example of `riscv`'s usage guide, booted.
 - `rv_spi_nor_demo`, an image for QEMU's `sifive_u` with a serial NOR flash part, and its
   twin `rv_spi_nor_sim`. The board's addresses are in a header per board; images for

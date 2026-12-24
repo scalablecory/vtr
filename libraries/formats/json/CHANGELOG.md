@@ -6,7 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide (`USAGE.md`) and four examples in place of the one that there was. The
   README's list of tests moved to `tests/README.md`, and its stack figures are measured.
-- Known hazards (README): "The end of a cut-off text can end a number early".
+- `basic_reader` no longer hands out a number that ends with the text inside an array or
+  object: `next()` is `error` (`unexpected_end`) there, one call earlier than it was. Of
+  `{"t":-3.5}` cut after `-3` it handed out `-3`. `read`'s results are as they were. Known
+  hazards (README): "A number that is the whole text cannot show that its end is missing".
 - An integer of more than 64 bits, as `basic_writer::value`'s argument or as a described
   member, does not compile. With the compiler's extensions on (`-std=gnu++23`, CMake's
   default) `__int128` was taken as an integer and its low 64 bits were written; without

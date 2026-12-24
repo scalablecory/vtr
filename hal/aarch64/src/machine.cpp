@@ -449,7 +449,7 @@ void run_on_main_stack(void (*fn)(void*), void* arg) noexcept {
 }
 
 // --- interrupts ----------------------------------------------------------------------------
-void set_interrupt_sink(exec::interrupt_source* sink) noexcept {
+void set_interrupt_sink(exec::interrupt_sink* sink) noexcept {
   static_assert(sizeof(std::atomic<std::uint64_t>) == sizeof(std::uint64_t));
   auto* b = detail::this_core_block();
   b->pending_word = sink ? reinterpret_cast<std::uint64_t*>(&sink->pending_word()) : nullptr;
@@ -493,8 +493,10 @@ bool interrupt_core(unsigned core, unsigned line) noexcept {
   return false;
 }
 
-bool bind_spi(std::uint32_t id, unsigned line, bool edge) noexcept {
-  using namespace detail;
+bool bind_spi(std::uint32_t id, unsigned line) noexcept {
+  return detail::bind_wired(id, line, /*edge=*/true);
+}
+bool detail::bind_wired(std::uint32_t id, unsigned line, bool edge) noexcept {
   if (!gicp || id < gic::first_spi || id >= gicp->lines() || line >= msi_lines)
     return false;
   if (v2m.count && id >= v2m.base && id - v2m.base < v2m.count)

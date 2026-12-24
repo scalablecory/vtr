@@ -65,8 +65,9 @@ constexpr std::uintptr_t clint_mtime = board::clint + 0xbff8;
 constexpr unsigned line_count = vtr::platform::soft_line_count;
 } // namespace
 
-void vtr::platform::route_device_lines(std::span<const std::uint16_t> sources) noexcept {
-  rv::plic::setup({plic_base, board::plic_context, sources, soft_line_count});
+void vtr::platform::route_device_lines(rv::plic::interrupt_source& sink,
+                                       std::span<const std::uint16_t> sources) noexcept {
+  rv::plic::setup(sink, {plic_base, board::plic_context, sources, soft_line_count});
 }
 
 extern "C" [[noreturn]] void vtr_rv_reset() noexcept {

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `platform::interrupt_source`, `cortex_m`'s, whose `wait` opens its line (decision 0237);
+  the demos no longer call `enable_line`.
+- `cm_setup_twice_qemu` and `cm_setup_lines_qemu`: what `cortex_m::setup` refuses.
 - `platform::enable_line`, and the interrupt lines are interrupts 5 to 12, where 80 to 87
   were: line 0 is the board's dual timer, a device that a program can wait for.
   `cm_held_line_demo` with `cm_held_line_qemu` boots it.

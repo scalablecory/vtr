@@ -59,6 +59,10 @@ public:
   inline void arm(edge e) noexcept;
   // Stops latching; a waiter completes with error::disarmed at the next service().
   inline void disarm() noexcept;
+  // Ends the wait under way with `why` at the next service(), for a driver whose hardware
+  // failed; the latch stays armed. An edge already latched is reported instead, and nothing
+  // happens when nobody waits: a later wait is not ended.
+  inline void end(error why) noexcept;
   [[nodiscard]] edge armed() const noexcept { return armed_; }
 
   // The driver saw edges `e` on the pin (from its status register): recorded if armed for
@@ -71,8 +75,8 @@ public:
     if (count_ != UINT32_MAX)
       ++count_;
   }
-  // Resumes the waiter if it has something to report: edges, a cancel, a disarm. True if
-  // it resumed one. Called from the driver's poll().
+  // Resumes the waiter if it has something to report: edges, a cancel, a disarm, an end.
+  // True if it resumed one. Called from the driver's poll().
   inline bool service() noexcept;
 
   [[nodiscard]] bool pending() const noexcept { return count_ != 0; }
@@ -89,7 +93,7 @@ private:
   edge armed_ = edge::none;
   edge seen_ = edge::none;
   std::uint32_t count_ = 0;
-  bool disarmed_while_waiting_ = false;
+  bool ended_ = false; // the waiter's result_ holds the error it ends with
   edge_awaiter* waiter_ = nullptr;
 };
 
@@ -119,7 +123,7 @@ public:
   void await_suspend(std::coroutine_handle<> h) noexcept {
     waiter_ = h;
     latch_->waiter_ = this;
-    latch_->disarmed_while_waiting_ = false;
+    latch_->ended_ = false;
     token_.register_callback(*this, &on_cancel);
   }
   result<edge_event> await_resume() noexcept {
@@ -164,8 +168,14 @@ inline void edge_latch::disarm() noexcept {
   armed_ = edge::none;
   seen_ = edge::none;
   count_ = 0;
-  if (waiter_ != nullptr)
-    disarmed_while_waiting_ = true;
+  end(error::disarmed);
+}
+
+inline void edge_latch::end(error why) noexcept {
+  if (waiter_ == nullptr || pending())
+    return;
+  waiter_->result_ = std::unexpected(why);
+  ended_ = true;
 }
 
 inline bool edge_latch::service() noexcept {
@@ -174,14 +184,13 @@ inline bool edge_latch::service() noexcept {
     return false;
   if (w->cancel_requested_)
     w->result_ = std::unexpected(error::canceled);
-  else if (disarmed_while_waiting_)
-    w->result_ = std::unexpected(error::disarmed);
-  else if (pending())
+  else if (!ended_) {
+    if (!pending())
+      return false;
     w->result_ = take();
-  else
-    return false;
+  }
   waiter_ = nullptr;
-  disarmed_while_waiting_ = false;
+  ended_ = false;
   w->waiter_.resume();
   return true;
 }

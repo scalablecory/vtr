@@ -1034,7 +1034,19 @@ line), each part's absence still proven by a footprint gate.
             `linux/.../host_mdns.hpp`, dual-stack with `web::ipv6` (AAAA from
             /proc/net/if_inet6, tentative and DAD-failed addresses left out, joined to
             ff02::fb too). `hello_web_mdns_linux` (A and AAAA, avahi-resolve and
-            avahi-browse, the leaf naming vtr.local, a moved address announced).
+            avahi-browse, the leaf served once vtr.local is served naming it, a moved
+            address announced).
+        - [ ] partial: the leaf's first issue naming vtr.local is not proven.
+              `hello_web_mdns_linux` looks at the leaf only after the ready lines by the
+              name, and by then the mDNS part's name watch (`secure_server::named`) has
+              renamed and reissued it, so the first issue's name is never seen:
+              `examples/hello-web/tests/mutations.json` #235 (`self_signed_identity(label_)`
+              to `self_signed_identity(nullptr)`) is an expected survivor with that reason.
+              What is proven: a client served after the name is served gets a leaf naming
+              vtr.local. Claude's reading: a step that takes the leaf on 8443 by address
+              before the name is served (after the `https` serving line, before the ready
+              lines by the name) would close it; the window is short, so the step needs
+              the name watch held back, or the first issue's names printed.
       - [x] (f)'s part: `hello_web_mdns` (mdns/hello_mdns.cpp) is now a subset of
             `hello_web`; delete it with (f), its twin cases and `hello_web_mdns_qemu`
             moved into `hello_web_twin` and `hello_web_qemu`.
@@ -1055,25 +1067,25 @@ line), each part's absence still proven by a footprint gate.
               "vtr  no address  up H:MM:SS  requests N  ntp not synchronized"), and
               requires a log row with the 503 line. kvm-x86_64: `hello_web_qemu_no_rtc`
               24.8 s, `hello_web_qemu` 17.6 s.
-        - [x] The guest may ignore a DHCP OFFER that comes around its link-local bind:
-              in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
-              dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
-              16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
-              the test pass without explaining it. Not investigated (2026-12-23).
-              Claude's reading: rerun it without `--no-ping` with a 15 s lease wait
-              until it fails; in `libraries/net/dhcp`'s selecting state, check whether
-              the link-local bind resets the transaction id or the socket, or drops an
-              OFFER; reproduce it in the twin with a server delayed past the claim.
-              Found: the OFFER was taken; the REQUEST (ciaddr 0) left from the bound
-              169.254/16 address (netstack's `send_to` uses the interface's address),
-              against RFC 2131 4.1, and the lab's namespace (reverse-path filter, no route
-              to 169.254/16) dropped it as a martian. With the ping and a 15 s wait, 8 of
-              20 boots failed, each with REQUESTs from 169.254.120.8 in tcpdump, none of
-              the 12 passes. Fixed where the source is chosen (the lead's choice, B, over
-              rewriting the frame's source, A): netstack's `udp_socket::send_from`
-              (`src/stack_udp_from.cpp`, the interface's address or 0.0.0.0 to the
-              limited broadcast), and dhcp's `unspecified_source` sends each ciaddr-0
-              message from 0.0.0.0 on a `broadcast_host`; renewals keep the lease's
+        - [x] The guest may ignore a DHCP OFFER that comes around its link-local bind: in
+              `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off, dnsmasq's
+              3 s ping delayed the OFFER, the link-local address bound at 16.3 s, and no
+              lease came by the check; `--no-ping` and a 35 s wait made the test pass
+              without explaining it. Not investigated (2026-12-23). Claude's reading:
+              rerun it without `--no-ping` with a 15 s lease wait until it fails; in
+              `libraries/net/dhcp`'s selecting state, check whether the link-local bind
+              resets the transaction id or the socket, or drops an OFFER; reproduce it in
+              the twin with a server delayed past the claim. Found: the OFFER was taken;
+              the REQUEST (ciaddr 0) left from the bound 169.254/16 address (netstack's
+              `send_to` uses the interface's address), against RFC 2131 4.1, and the lab's
+              namespace (reverse-path filter, no route to 169.254/16) dropped it as a
+              martian. With the ping and a 15 s wait, 8 of 20 boots failed, each with
+              REQUESTs from 169.254.120.8 in tcpdump, none of the 12 passes. Fixed where
+              the source is chosen (the lead's choice, B, over rewriting the frame's
+              source, A): netstack's `udp_socket::send_from` (`src/stack_udp_from.cpp`,
+              the interface's address or 0.0.0.0 to the limited broadcast), and dhcp's
+              `unspecified_source` sends each ciaddr-0 message from 0.0.0.0 on a
+              `broadcast_host` (on every host now: below); renewals keep the lease's
               source. Tests: netstack_ipv4_test's send_from case, dhcp_test's
               `tests/dhcp_link_local_test.cpp` (OFFER 2 s late, address bound after the
               first DISCOVER, a server's host dropping other sources), 8 new mutations
@@ -1081,20 +1093,47 @@ line), each part's absence still proven by a footprint gate.
               (`Lab.start_dnsmasq(ping=True)`) and waits 15 s for the lease
               (`LEASE_AFTER_DHCP_S`): 12 of 12 boots passed in a row (26.9 to 28.2 s).
               Footprint: hello_minimal .text -16 on kvm-x86_64, +0 on qemu-aarch64;
-              hello_web +2016 and +2048.
-          - [ ] hello_web grows .text +2016 (kvm-x86_64) and +2048 (qemu-aarch64) for one
-                source address. `send_from` (1403 / 1132) is a second copy of `send_to`'s
-                body (`send_as<true>`, always_inline), made so that `send_to` is the same
-                in a program without it. Claude's reading: try one out-of-line body that
-                takes the source, with `send_to` passing the interface's address, and diff
-                hello_minimal against the cost that adds there.
-          - [ ] partial: the other IPv4 labs keep `--no-ping` (Claude's reading: there the
-                OFFER precedes any link-local bind, and the ping would add 3 s to each
-                boot; the alternative, the ping everywhere, tests the race nowhere more).
-          - [ ] partial: a host that is not a `broadcast_host` (console_dhcp_host) still
-                sends INIT-REBOOT's REQUEST from the address it holds after a link
-                returns; making every host send ciaddr-0 messages from 0.0.0.0 links
-                `send_from` into hello_minimal.
+              hello_web +2016 and +2048 (superseded: won back, below).
+          - [x] hello_web's +2016 (kvm-x86_64) and +2048 (qemu-aarch64) for one source
+                address are won back: `send_to` and `send_from` share one out-of-line
+                body that takes the source (`udp_socket::send_as`, `src/stack_udp.cpp`),
+                `send_to` passing the interface's address; the always_inline copy and
+                `detail/stack_udp_send.hpp` are gone. Against main at 62739803c
+                (`footprint.py diff --symbols`): hello_web .text -1456 on kvm-x86_64
+                (`send_from` 1403 to 125 bytes, `send_to` 1688 to 34, `send_as` 1678,
+                `udp::finish` 199 now inlined into it) and -2048 on qemu-aarch64.
+                hello_minimal, which now links `send_from` for DHCP's source (below):
+                .text +512 on kvm-x86_64 (symbols +457: `send_as` +1678 against `send_to`
+                -1654, `send_from` +125, dhcp's `send_operation` +189, `client::run`
+                +105, `client::send` +11) and +0 on qemu-aarch64 (symbols +340).
+          - [x] The other IPv4 labs keep `--no-ping`: closed without the change (the
+                lead, 2026-12-24). Every host's client now sends its ciaddr-0 messages
+                from 0.0.0.0 (below), so the race is gone from the product, and
+                `hello_web_qemu_no_rtc` runs the ping where the link-local bind can come
+                first; the ping would add 3 s to each other boot and test the race nowhere
+                more. The alternative was the ping in every lab.
+          - [ ] `hello_web_qemu_no_rtc` waits 30 s for the lease (`LEASE_AFTER_DHCP_S`,
+                raised from 15 s after 1 of 5 boots failed: dnsmasq ACKed the next
+                DISCOVER 10 s after it started, and the lease line follows the RFC 5227
+                probe of up to 7 s). The bound fails again if dnsmasq starts after the
+                client's fourth DISCOVER (~29 s after power-on). Claude's reading: cycle
+                the link after dnsmasq starts, which is deterministic but tests the
+                link-return path instead; or start dnsmasq at a fixed point before it.
+          - [ ] netstack: fold `src/stack_udp_from.cpp` into `src/stack_udp.cpp` when next
+                touched; the linker drops an uncalled `send_from`, so the file saves
+                nothing.
+          - [x] Every host's client sends its ciaddr-0 messages from 0.0.0.0 (RFC 2131
+                4.1), not only a `broadcast_host`'s: INIT-REBOOT's REQUEST after a link
+                returns on console_dhcp_host (hello_minimal) left from the address it
+                held. dhcp's `unspecified_source` is now a concept of the socket alone.
+                Test: `tests/dhcp_link_local_test.cpp` ("on a host that is not a
+                broadcast host, INIT-REBOOT's REQUEST after the link returns leaves from
+                0.0.0.0"), its mutation in `libraries/net/dhcp/tests/mutations.json`;
+                `research/protocols/compliance/rfc2131.md` row 32.
+                - [ ] The client's frames grow with it for a host that is not a
+                      `broadcast_host`: `dhcp_cost`'s peak is 1696 bytes with Clang
+                      (1616 before, +80), 2328 with GCC as before. Not looked into: the
+                      send's awaiter is one type either way.
         - [x] The event-log GIF at the head of the showcase is retaken with the full
               address set: vtr.local's "advertises" lines name each address (the lease's
               IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and

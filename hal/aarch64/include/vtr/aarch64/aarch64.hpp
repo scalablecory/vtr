@@ -6,6 +6,7 @@
 // (platforms/aarch64-uefi) reads the device tree and calls setup with what it found.
 #pragma once
 
+#include <concepts>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -214,7 +215,7 @@ inline constexpr std::uint32_t doorbell_sgi = 0;
 // --- interrupts ----------------------------------------------------------------------------
 // Line L of the interrupt sink is v2m SPI base + L (edge-triggered, routed to this core).
 inline constexpr unsigned msi_lines = 64;
-void set_interrupt_sink(exec::interrupt_source* sink) noexcept;
+void set_interrupt_sink(exec::interrupt_sink* sink) noexcept;
 using msi_message = machine::msi_message;
 // The message that raises `line`: a write of the SPI number to the v2m frame's
 // MSI_SETSPI_NS. {0, 0} without a v2m frame or for a line past what the frame offers.
@@ -222,7 +223,7 @@ msi_message msi_for_line(unsigned line) noexcept;
 struct gic_lines {
   [[nodiscard]] unsigned lines() const noexcept;
   [[nodiscard]] msi_message message_for(unsigned line) const noexcept { return msi_for_line(line); }
-  void set_sink(exec::interrupt_source* s) noexcept { set_interrupt_sink(s); }
+  void set_sink(exec::interrupt_sink* s) noexcept { set_interrupt_sink(s); }
 };
 static_assert(machine::interrupt_lines<gic_lines, exec::interrupt_source>);
 // Raises `line` on this core: for a line in this core's v2m share, through the
@@ -238,16 +239,35 @@ using interrupt_counts = gic::taken;
 interrupt_counts interrupts_taken() noexcept;
 
 // Wired interrupts on the GIC: SPI `id` (32 up, not a v2m line) raises line `line` (0 to
-// 63) of the calling core's interrupt sink; it is configured edge-triggered or
-// level-sensitive, routed to this core and enabled. A level-sensitive SPI is disabled when
-// it is taken (the device holds it asserted until its driver services it, which would
-// otherwise interrupt again at once) and enabled again by rearm_spi; an edge SPI stays
-// enabled. At most max_wired bindings, made once each; false without a GIC, for an ID
-// out of range, a v2m line, an ID already bound, a line past 63 or a full table.
+// 63) of the calling core's interrupt sink; it is configured edge-triggered (bind_spi) or
+// level-sensitive (bind_level_spi), routed to this core and enabled. An edge SPI stays
+// enabled. A level-sensitive one is disabled when it is taken (the device holds it asserted
+// until its driver services it, which would otherwise interrupt again at once) and enabled
+// again by rearm_spi. At most max_wired bindings, made once each; false without a GIC, for an
+// ID out of range, a v2m line, an ID already bound, a line past 63 or a full table.
 inline constexpr unsigned max_wired = 32;
-bool bind_spi(std::uint32_t id, unsigned line, bool edge) noexcept;
-// Enables again the level-sensitive SPIs bound to `line` on this core.
+bool bind_spi(std::uint32_t id, unsigned line) noexcept;
+namespace detail {
+bool bind_wired(std::uint32_t id, unsigned line, bool edge) noexcept;
+} // namespace detail
+// Enables again the level-sensitive SPIs bound to `line` on this core. An
+// interrupt_source's wait calls this; a program that serves its device without one calls it
+// itself.
 void rearm_spi(unsigned line) noexcept;
+// How a wait opens a line here.
+struct spi_gate {
+  static void open(unsigned line) noexcept { rearm_spi(line); }
+};
+// The source for a program with level-sensitive SPIs: its wait opens the line (decision
+// 0237). One with MSIs and edge SPIs alone takes exec::interrupt_source.
+using interrupt_source = exec::basic_interrupt_source<spi_gate>;
+// Takes the source whose lines the SPI is one of, so that one that never opens a line does
+// not compile: `interrupt_source`, or a platform's with a gate over rearm_spi.
+template <class Gate>
+  requires(!std::same_as<Gate, exec::no_gate>)
+bool bind_level_spi(exec::basic_interrupt_source<Gate>&, std::uint32_t id, unsigned line) noexcept {
+  return detail::bind_wired(id, line, /*edge=*/false);
+}
 
 // The blocking event source for the run loop: arms the virtual timer at the deadline and
 // waits for an interrupt (WFI). Returns at once if a device line is already pending.

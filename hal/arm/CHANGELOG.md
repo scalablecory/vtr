@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The example `arm_scanner_virt` serves its port from a coroutine that waits for the
+  interrupt (decision 0237), where it wrapped the event source.
 - [USAGE.md](USAGE.md), a guide, with the examples `arm_scanner`, `arm_scanner_virt`,
   `arm_queue` and `arm_silence` in place of `arm_example`.
 - Fixed: characters typed before `uart::open` could stop QEMU's PL011 for good (it waits

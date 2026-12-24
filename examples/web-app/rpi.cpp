@@ -89,13 +89,12 @@ task<void> dump_counters(exec::executor& ex, app_type& a, io::cancel_token stop)
   co_await web_app::report::every(ex, time::seconds(30), dump{&ex, &a}, stop);
 }
 
-// The controller's interrupt: the driver services the core (poll), then the
-// level-triggered line is unmasked again.
-task<void> service_usb(exec::interrupt_source& irq, io::cancel_token stop) {
+// The controller's interrupt: the driver services the core (poll), before the next wait
+// opens the level-triggered line again.
+task<void> service_usb(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(usb_line, stop);
     hc.poll();
-    platform::rearm_irq(usb_line);
     if (!r)
       co_return;
   }
@@ -128,7 +127,7 @@ std::optional<io::mac_address> tree_mac() {
 // The USB bring-up runs first, on its own: the stack needs the function's MAC address.
 // The device connects some time after init powered the port: reset_root_port waits for it
 // (root_connect_limit) and its debounce.
-task<void> bring_up(exec::executor& ex, exec::interrupt_source& irq, composition& c,
+task<void> bring_up(exec::executor& ex, platform::interrupt_source& irq, composition& c,
                     io::cancel_token stop) {
   ex.spawn(service_usb(irq, stop));
 #if defined(VTR_WEB_APP_NIC_LAN95XX)
@@ -231,7 +230,7 @@ bool route_card_pins() {
 // BCM2835's capabilities register gives none; no card detect), its interrupt bound to
 // sd_line. False, said on the serial line, if the board has none: the image serves
 // without its card.
-bool start_sd(time::clock_ref clock) {
+bool start_sd(platform::interrupt_source& irq, time::clock_ref clock) {
   const auto& t = platform::tree();
   const auto n = node_of("brcm,bcm2835-sdhci");
   const auto reg = n ? t.cpu_reg(*n, 0) : std::nullopt;
@@ -252,26 +251,25 @@ bool start_sd(time::clock_ref clock) {
     platform::print("sd: SDHCI init failed (%d)\n", static_cast<int>(r.error()));
     return false;
   }
-  if (!platform::bind_irq(*spec, sd_line)) {
+  if (!platform::bind_irq(irq, *spec, sd_line)) {
     platform::print("sd: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return false;
   }
   return true;
 }
 
-task<void> service_sd(exec::interrupt_source& irq, io::cancel_token stop) {
+task<void> service_sd(platform::interrupt_source& irq, io::cancel_token stop) {
   for (;;) {
     auto r = co_await irq.wait(sd_line, stop);
     sdhc.poll();
-    platform::rearm_irq(sd_line);
     if (!r)
       co_return;
   }
 }
 
 // The card read at boot, into a connection buffer the app has not yet taken.
-task<void> read_sd(exec::executor& ex, exec::interrupt_source& irq, sd_reader_t& sd, composition& c,
-                   io::cancel_token stop) {
+task<void> read_sd(exec::executor& ex, platform::interrupt_source& irq, sd_reader_t& sd,
+                   composition& c, io::cancel_token stop) {
   ex.spawn(service_sd(irq, stop));
   co_await sd.read_at_boot(c.conn_pool.try_acquire(), &platform::print);
 }
@@ -304,10 +302,10 @@ int vtr::platform::app_main() noexcept {
   }
   platform::clock clock;
   exec::executor ex{time::clock_ref(clock)};
-  exec::interrupt_source irq(ex);
+  platform::interrupt_source irq(ex);
   platform::interrupt_lines lines;
   lines.set_sink(&irq);
-  if (!platform::bind_irq(*spec, usb_line)) {
+  if (!platform::bind_irq(irq, *spec, usb_line)) {
     platform::print("usb: interrupt <%u %u> cannot be bound\n", spec->cells[0], spec->cells[1]);
     return 1;
   }
@@ -318,7 +316,7 @@ int vtr::platform::app_main() noexcept {
   if (!c.usb_up || !c.build_stack(time::clock_ref(clock), tcp_buffers.pools()))
     return 1;
 #if defined(VTR_WEB_APP_BOARD_RPI_3B)
-  if (start_sd(time::clock_ref(clock))) {
+  if (start_sd(irq, time::clock_ref(clock))) {
     static sd_reader_t sd(sdhc, ex);
     exec::run(ex, read_sd(ex, irq, sd, c, stop.token()), idle, irq, hc, sdhc);
     sd_card = &sd;
