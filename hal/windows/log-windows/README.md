@@ -17,8 +17,8 @@ its own; `log` is.
 - A panic waits for the log's last lines before it prints, and does not print to a console
   that is stuck, so the process always ends.
 
-API: `vtr/log/windows.hpp` (`console_out`, `output_options`).
-Example: `examples/stderr_log.cpp` (four records, coloured on a console).
+API: `vtr/log/windows.hpp` (`console_out`, `output_options`). [USAGE.md](USAGE.md) shows it
+in use.
 
 Untrusted input: none (the field texts are escaped by `log`)
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)

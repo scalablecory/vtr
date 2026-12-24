@@ -52,9 +52,8 @@ README declarations (one line each, anywhere in the file):
       Only the backticked names are read; other text on the line is ignored. A component
       in hal/windows/ writes `none (why)`: its programs have no symbol table to check.
 A gate may be registered in another preset (the image gates are kvm-x86_64 tests).
---only NAME also takes a component that another preset alone has (hal/windows/ is in no Linux
-preset's manifest); a NAME that no preset has fails. Without it the build directory's
-components are checked, and the others are named as unchecked.
+A run checks the build directory's components and those that another preset alone has
+(hal/windows/ is in no Linux preset's manifest). A NAME of --only that no preset has fails.
 Prints one line per component with what fails, the remedy of each failing scan, and one
 line of counts; exit status 1 if anything fails.
 """
@@ -331,18 +330,13 @@ def components(manifest):
 def chosen(manifest, everywhere, only):
     """(the components to check, all that their matrices' scopes are read from, what to say of
     those left out, the names of `only` that nothing has). `manifest` is the build
-    directory's; `everywhere`, {name: entry} of every preset, adds to it for `only` alone (a
-    Windows backend is in no Linux preset's manifest): a whole run checks the manifest's and
-    says which it did not."""
+    directory's; `everywhere`, {name: entry} of every preset, adds to it (a Windows backend is
+    in no Linux preset's manifest)."""
     known = {c['name'] for c in manifest}
     more = [c for n, c in sorted(everywhere.items()) if n not in known]
-    comps = components(manifest)
-    if not only:
-        names = {c['name'] for c in comps}
-        left = [c['name'] for c in components(manifest + more) if c['name'] not in names]
-        return comps, comps, ['[unchecked] in other presets alone (--only NAME checks one): ' +
-                              ', '.join(left)] if left else [], []
     comps = components(manifest + more)
+    if not only:
+        return comps, comps, [], []
     names = {c['name'] for c in comps}
     kinds = {c['name']: c['kind'] for c in manifest + more}
     notes = ['[skip] release %s: a component of kind %s has no release check' % (n, kinds[n])

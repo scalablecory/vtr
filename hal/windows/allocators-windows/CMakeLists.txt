@@ -8,8 +8,8 @@ target_link_libraries(vtr_allocators_windows PUBLIC onecore) # VirtualAlloc2
 vtr_system_pages(SOURCES src/system_chunks.cpp LIBS onecore)
 vtr_test(NAME allocators_windows_pages_test SOURCES tests/allocators_windows_pages_test.cpp
   DEPS allocators-windows)
-vtr_test(NAME allocators_windows_test SOURCES tests/virtual_provider_test.cpp
+vtr_test(NAME allocators_windows_test SOURCES tests/allocators_windows_test.cpp
   DEPS allocators-windows)
 vtr_example(NAME virtual_example SOURCES examples/virtual_example.cpp DEPS allocators-windows
-  RUN FOOTPRINT allocators-windows)
+  OUTPUT examples/virtual_example.out FOOTPRINT allocators-windows)
 vtr_benchmark(NAME virtual_bench SOURCES benchmarks/virtual_bench.cpp DEPS allocators-windows)

@@ -4,7 +4,11 @@ project(every_library LANGUAGES CXX)
 include(vtr/cmake/vtr.cmake)
 
 # All that a hosted build has. Configured, never built.
-foreach(kind portable driver hosted native)
+set(kinds portable driver hosted native)
+if(WIN32)
+  set(kinds windows)
+endif()
+foreach(kind IN LISTS kinds)
   vtr_registry_list(names components ${kind})
   foreach(name IN LISTS names)
     vtr_require(${name})

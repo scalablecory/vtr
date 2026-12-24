@@ -15,7 +15,7 @@ no directory operations.
 - Registered memory: a pool's memory named once to the ring, which transfers then use.
 
 API: `vtr/ioring/ring.hpp` (`ring`, `ring_options`), `vtr/ioring/block.hpp` (`block_file`,
-`block_options`). Example: `examples/ioring_copy.cpp`.
+`block_options`). [USAGE.md](USAGE.md) shows it in use.
 
 It needs a Windows whose I/O rings write files: interface version 3, which the SDK's
 headers tie to Windows 11 22H2. That limit was read there and not run: the test machine is
@@ -144,6 +144,11 @@ Nanoseconds for a transfer of 4 KiB, median of 5 runs, range in brackets:
 | cached read, 32 under way | 4,143 (4,075-4,541) | 3,806 (3,775-3,860) |
 
 The ring saves 2 to 8% with many transfers under way, and costs 3% with one.
+
+**How many calls** depends on how the transfers come back. 256 reads of 4 KiB, 32 under way,
+took 8 submissions from a cached file, whose reads end together (`examples/ioring_cost.cpp`),
+and 222 to 225 from the same file unbuffered, which the disk returns one by one (three runs,
+2026-12-24).
 
 **Registered buffers show no gain here.** 2026-12-23, the same machine, 32 under way, WSL's
 load at most 0.58, Windows' CPU use before each run at most 4.8%:

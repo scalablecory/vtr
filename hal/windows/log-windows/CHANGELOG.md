@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `console_out`, the log console's output on Windows, written by a thread of
   its own, and a panic that waits for it and never hangs on it (decision 0214).
+- A usage guide (`USAGE.md`), with an example whose output is checked.
 - Known hazards (README): A crash that is not a panic loses the lines in the ring;
   A console slower than 4 KiB/s counts as stuck;
   A console whose terminal has stopped reading holds more than writes;

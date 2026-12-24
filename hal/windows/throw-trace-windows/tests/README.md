@@ -21,6 +21,11 @@
 - a throw from a handler, and from a handler in that handler, has the frames of a throw from
   outside one, but for the function's own.
 
+The footprint gate reads the function names in the PDBs of the two benchmarks, which are one
+source: `throw_trace_windows_unselected` finds no replacement in the one linked without the
+capture, and `throw_trace_windows_selected` finds them in the other, so the search works.
+Their names lack "footprint" because the top-level project turns such tests off on Windows.
+
 Builds of `libraries/core/throw-trace/tests/throw_trace_needs_capture.cpp`:
 
 | Test | What is wrong | Refused by |

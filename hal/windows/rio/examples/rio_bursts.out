@@ -1,0 +1,4 @@
+ 10 receives:  10 of 100 arrived, ran dry 1 time(s),   3584 bytes locked
+ 50 receives:  50 of 100 arrived, ran dry 1 time(s),  16384 bytes locked
+128 receives: 100 of 100 arrived, ran dry 0 time(s),  41344 bytes locked
+iocp's socket: 100 of 100 arrived

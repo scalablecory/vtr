@@ -7,7 +7,7 @@ Names: target `vtr::iocp`, include `<vtr/iocp/...>`, namespace `vtr::iocp`.
 Windows' sockets over an I/O completion port, under the async-io concepts (decision 0211):
 the counterpart of `hal/linux/uring`. A program drives the port alone or hands it to an
 executor. It does no name resolution, and files are `hal/windows/ioring`'s, which the same
-port serves.
+port serves. [USAGE.md](USAGE.md) shows it in use.
 
 - The port (`io::blocking_event_source`): completions, and deadlines from a
   high-resolution timer. Its operations in flight grow with the memory it can get
@@ -25,10 +25,10 @@ API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_sourc
 `vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
 `udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6),
 `vtr/iocp/doorbell.hpp` (`doorbell`).
-Example: `examples/iocp_echo.cpp`, with the port as the only loop.
+Without an executor, the port is the only loop: `examples/iocp_echo.cpp`.
 
-Untrusted input: none (Windows parses the network; the ancillary data comes from it)
-Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
+Untrusted input: none (Windows parses the network; the ancillary data comes from it).
+Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8).
 
 ## Files
 
@@ -124,6 +124,10 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that
   waits after each failure (the NTP and QUIC servers, up to a second) then answers
   everyone late, so the option is off by default.
+- **Many receives waiting on one UDP socket cost more than one.** Windows takes longer to
+  give a datagram to a receive that waits than to one that finds it in the socket's
+  buffer ("Benchmarks"). Let one coroutine receive, and give the buffer room
+  (`SO_RCVBUF`, through `socket()`): what finds none is dropped, and nobody is told.
 - **A wait without a deadline and without an operation never ends**: no signal ends it, and
   another thread only through a doorbell that is being waited on.
 
@@ -134,28 +138,20 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   data goes through rio.
 - Sockets under a layered provider without real handles.
 - The error queue of a UDP socket beyond what a receive reports.
+- A link-local IPv6 address (`fe80::`) is out of reach on a machine with several network
+  cards: `io::ipv6_endpoint` has no scope number, and Windows is told 0.
 - Keeping a multicast send from this machine's own receivers: Windows gives
   `multicast_loop` to the socket that receives, where Linux gives it to the one that sends.
 
 ## Verification
 
-All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loopback.
-`tests/loopback_only.cpp` ends a test program that would bind a UDP socket or listen
-anywhere else. Mutations: `tests/mutations.json`.
+All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loopback only.
+[tests/README.md](tests/README.md) says what each test holds. Mutations:
+`tests/mutations.json`.
 
-- `iocp_contract_test` (34 cases): the stream, datagram, listener, socket source, stream
-  source and clock contracts of `vtr/io/testing/`, over IPv4 and IPv6, and streams with
-  4 KiB socket buffers.
-- `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
-  with an accept in flight.
-- `iocp_port_test` (31 cases): the clock against Windows' counter, and its scale at seven
-  frequencies over 292 years; deadlines, slots, a refused connect with a deadline, a
-  cancel and an abandoned coroutine, a machine without a free port, a port destroyed
-  before its socket, addresses, options, packet sources and error codes.
-- `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
-  threads, cancellation, and a doorbell destroyed with its packet at each stage.
-- `iocp_limits_test` (5 cases): no descriptor for an accept (**by injection only**), an
-  address not ours, multicast on the loopback interface, and a gather over 1 GiB.
+- The async-io contracts over IPv4 and IPv6, the promises of decision 0211, the port's
+  waits and errors, the doorbell, and the limits. No descriptor for an accept is tested
+  **by injection only**.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.
@@ -182,6 +178,19 @@ most 5.9%.
 
 The two doorbell rows are of 2026-12-23, on the same machine: WSL's load at most 0.58,
 Windows' CPU use before each run at most 4.8%.
+
+**A UDP receive that waits.** Cycles of the one thread for a datagram of 1,200 bytes, sent
+and received in bursts of 32, by Windows' calls without this library (a probe, 2026-12-24,
+median of 7, on a machine that was busy):
+
+| | receives after the burst | before it, so that they wait |
+|---|---|---|
+| `sendto` and `recvfrom` | 19,448 (19,274-20,606) | |
+| `WSARecvFrom` | 19,214 (18,916-20,506) | 24,248 (23,510-25,278) |
+| `WSARecvMsg`, which gives the destination and is what a socket here calls | 19,221 (18,903-19,487) | 27,522 (27,263-29,102) |
+
+`rio`'s [README](../rio/README.md#benchmarks) has a server's cycles with this library's
+socket, one receive waiting and 32.
 
 One reading of the clock takes 21.2 ns (21.1-21.2); with the frequency asked for and three
 divisions each time it took 23.9 (23.8-23.9). Medians of five rounds, the two in turn,

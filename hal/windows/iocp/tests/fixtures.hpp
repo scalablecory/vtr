@@ -16,7 +16,7 @@ namespace vtr::iocp::testing {
 
 // `count` binds, those after the next `after`, are refused with `error`, a Winsock code,
 // without asking Windows. Returns how many of the last call's were left. In
-// loopback_only.cpp.
+// iocp_loopback_only.cpp.
 int refuse_binds(int count, int error, int after = 0) noexcept;
 // The next `count` sockets are refused with `error` in the same way; there too.
 void refuse_sockets(int count, int error) noexcept;
@@ -93,9 +93,9 @@ task<std::pair<basic_tcp_stream<E>, basic_tcp_stream<E>>> connected_pair(port& p
   co_return std::pair{std::move(a), std::move(b)};
 }
 
-// native_helpers.cpp, for tests that need no Windows header of their own. Gives a socket
-// kernel buffers of `bytes`; an integer option of a socket; the handles this process has
-// open, sockets included.
+// iocp_native_helpers.cpp, for tests that need no Windows header of their own. Gives a
+// socket kernel buffers of `bytes`; an integer option of a socket; the handles this process
+// has open, sockets included.
 void set_buffers(native_socket socket, int bytes);
 int option_of(native_socket socket, int level, int name);
 unsigned open_handles();
@@ -178,7 +178,7 @@ struct socket_source_fixture {
   using source_type = basic_udp_socket_source<E>;
   port events;
   fixed_buffer_pool<2048, 64> pool;
-  // On loopback, as loopback_only.cpp demands.
+  // On loopback, as iocp_loopback_only.cpp demands.
   source_type src{&events, loopback<E>()};
   basic_udp_socket<E> peer_socket = basic_udp_socket<E>::bind(events, loopback<E>());
   source_type& source() { return src; }

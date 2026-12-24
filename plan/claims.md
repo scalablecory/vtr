@@ -59,7 +59,6 @@ Claude's reading, the protocol both leads follow:
   of stops as a testing header.
 - **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
   `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
-- **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
 - **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default
   interface is the wrong one under a VPN that lays two half routes over the default one.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,

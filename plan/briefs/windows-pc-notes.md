@@ -63,6 +63,12 @@ Since a596484f9:
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
     system writes to it. The PC goes on with the same questions for `exfat`.
+- **The eight Windows libraries have guides** (12l batch 13b), and what they measured bears on
+  a Windows web host and on QUIC there: keep **one** receive waiting on an `iocp` UDP socket.
+  Windows charges 6,800 cycles a packet with 32 waiting and 2,900 with one, about what
+  `recvfrom` takes (2,700). `rio` receives for 700 however many buffers wait, but answers for
+  only a tenth less. `ci.sh release` checks the Windows components too now, and
+  `consumer_every_library` runs on windows-clang.
 - **`usb` and `sd`: much smaller frames with Clang, and what a refused frame left behind**
   (`usb-frames`). A stick's `start()` peaks at 2,952 bytes, not 49,200, the hub watcher waits
   in 1,200, not 14,680; no transfer allocates more, a start and a recovery do. A refused
