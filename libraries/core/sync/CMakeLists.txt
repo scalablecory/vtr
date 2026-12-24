@@ -17,5 +17,17 @@ if(TARGET sync_rings_test)
 endif()
 # The model checker itself: that it finds what it is there to find.
 vtr_test(NAME sync_model_test SOURCES tests/sync_model_test.cpp DEPS sync)
-vtr_example(NAME sync_example SOURCES examples/sync_example.cpp DEPS sync RUN FOOTPRINT sync)
+# The examples run on the simulator's clock, so that their times are the same in each run.
+vtr_example(NAME sync_example SOURCES examples/sync_example.cpp DEPS sync simulation
+  OUTPUT examples/sync_example.out)
+vtr_example(NAME sync_scanner SOURCES examples/sync_scanner.cpp DEPS sync simulation
+  OUTPUT examples/sync_scanner.out)
+vtr_example(NAME sync_printer SOURCES examples/sync_printer.cpp examples/printer.hpp
+  DEPS sync simulation OUTPUT examples/sync_printer.out)
+vtr_example(NAME sync_printer_test SOURCES examples/sync_printer_test.cpp
+  DEPS sync simulation OUTPUT examples/sync_printer_test.out)
+vtr_example(NAME sync_phone SOURCES examples/sync_phone.cpp DEPS sync simulation
+  OUTPUT examples/sync_phone.out FOOTPRINT sync)
+vtr_example(NAME sync_levels SOURCES examples/sync_levels.cpp DEPS sync
+  OUTPUT examples/sync_levels.out)
 vtr_benchmark(NAME sync_bench SOURCES benchmarks/sync_bench.cpp DEPS sync)

@@ -1,10 +1,13 @@
 # random
 
-Status: preview (0.4.0).
+Status: preview (0.4.0). Decision 0021.
 
-Entropy sources, keyed hashing and a fast generator for protocol randomness (decision
-0021): ISN secrets, transaction IDs, randomized delays and port offsets. Header-only,
-freestanding, no allocation, no global state.
+Names: target `vtr::random`, include `<vtr/random/...>`, namespace `vtr::random`.
+
+Entropy sources, keyed hashing and a fast generator for protocol randomness: ISN secrets,
+transaction IDs, randomized delays and port offsets. It is not a vetted generator of
+long-term keys. Header-only, freestanding, no allocation, no global state.
+[USAGE.md](USAGE.md) shows it in use.
 
 - the `entropy_source` abstraction, with one contract suite for its implementations;
 - SipHash-2-4, and keys that cannot be default-constructed;
@@ -15,10 +18,17 @@ Implementations of the entropy abstraction: `platform::cpu_entropy` (x86-64 bare
 `random::getrandom_source` (`random-linux`), `random::bcrypt_source` (`random-windows`),
 `random::seeded_source` / `sim::entropy`.
 
-Example: `examples/keys.cpp`.
+API: `vtr/random/generator.hpp` (`generator`, `seed_from`), `vtr/random/entropy.hpp`
+(`entropy_source`, `make_key`, `seeded_source`), `vtr/random/siphash.hpp` (`key`,
+`derive`, the hashes), `vtr/random/hardware.hpp`.
 
-Untrusted input: none
-Footprint gate: `random_footprint`
+Examples: `examples/random_example.cpp` (six throws of a die), `examples/random_cards.cpp`
+(a fair shuffle, two independent generators), `examples/random_cloakroom.cpp` (a code only
+the key's owner can check), `examples/random_no_chance.cpp` (a source that fails, a copied
+generator) and `examples/random_cards_test.cpp` (a repeatable test).
+
+Untrusted input: none.
+Footprint gate: `random_footprint`.
 
 ## Files
 
@@ -30,14 +40,21 @@ Footprint gate: `random_footprint`
   default constructor, so config fields of that type cannot be forgotten) and `derive()`
   for domain-separated subkeys.
 - `include/vtr/random/generator.hpp`: `random::generator`, SipHash-2-4 in counter mode
-  with fast key erasure every 2^16 outputs; `below()` is unbiased (Lemire), `between()`,
-  `fill()`, `fork()`; `seed_from(entropy, generator)`.
+  with fast key erasure every 2^16 outputs; `below()` is unbiased (Lemire), and so is
+  `between()` for ranges under 2^32 values; `fill()`, `fork()`; `seed_from(entropy,
+  generator)`.
 - `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
   policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
 - `include/vtr/random/testing/entropy_contract.hpp`: the shared contract suite.
+- `examples/cards.hpp`: the pack and the shuffle of two of the examples.
 
 ## Ownership, cancellation, allocation
 Value types; nothing is shared or allocated. A generator is not thread-safe (single core).
+
+### Errors
+
+Nothing throws. A source's `fill`, `make_key` and `seed_from` return `false` when the
+source has nothing to give; the key or the generator is then unchanged.
 
 ## Limits and frames
 Hardware entropy, per 64-bit word: up to 128 RDSEED attempts, then up to 10 RDRAND
@@ -45,9 +62,22 @@ attempts, and at most 4 repeated words discarded, before it reports failure. No
 coroutines, no frames, no allocation.
 
 ## Known hazards
+
+- **A key has one use.** `generator(k)` gives `siphash24_words(k, {0})`, `{1}` and so on,
+  and `derive(k, 7)` is the pair for `{7, 0}` and `{7, 1}`. One key for a generator and
+  for codes that others see gives the generator's future away. `derive` a key for each
+  use, and use the original for nothing else.
+- **A process that forks has two copies.** After `fork(2)` parent and child draw the same
+  numbers: make a new key in the child.
+- **A range that is upside down is not refused.** `between(6, 1)` gives 6 and
+  `below(0)` 0.
 - **Generators are values.** Copying one gives a second generator with the same future
   output: two users of copies draw the same transaction IDs or delays. Pass generators
   by reference; copy one only to replay it (tests).
+- **`between` is wrong for very wide ranges.** From 2^32 values on it takes a remainder,
+  so some values are likelier than others, at worst 3 to 2 below 2^63. When `hi - lo`
+  exceeds the largest `int64_t`, it overflows, which is undefined. Take the bits of
+  `next()` there.
 
 ## Not supported
 A vetted DRBG for long-term keys (phase 10 crypto); entropy estimation; reseeding a
@@ -59,7 +89,7 @@ uniformity and rekeying, hardware-source fallback, retries and health failures (
 fake), the contract on the seeded source and rejection of a stuck source. The contract
 also runs against getrandom (`random_linux_test`), Windows (`random_windows_test`), the
 simulator (`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`).
-Mutations: `tests/mutations.json`.
+The examples' output is compared line for line. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
@@ -74,3 +104,14 @@ machine is shared). Reproduce with `tools/bench/collect.py random_bench`.
 | generator below(2001) | 22.8 |
 
 Used per connection setup and per DHCP/mDNS event, not per packet.
+
+2026-12-24, AMD Ryzen 9 5950X, `-O2`, best of 7 runs of 5 million in a scratch program,
+at a 1-minute load average of 6 to 8 (the machine is shared). The standard's die is its
+uniform distribution of integers, 1 to 6, over the 64-bit Mersenne Twister:
+
+| ns/op | GCC 14 | Clang 20 |
+|---|---|---|
+| `between(1, 6)` | 8.7 | 10.1 |
+| the standard's die | 2.7 | 2.0 |
+| `siphash24_words` of one word | 7.7 | 9.0 |
+| `siphash13_words` of one word | 4.5 | 5.6 |

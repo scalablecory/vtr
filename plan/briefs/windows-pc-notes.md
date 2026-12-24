@@ -64,8 +64,14 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   after 35 s, not 27), and one of 0.002 ns/s with a single receiver no longer. Decision 0032
   is amended. The firmware's own copy of the value is gone. No threshold helps against noise
   that lasts minutes: 13e has an item to measure the real receiver's on the bench.
+- `usage`: **`sync`, `log`, `telemetry` and `random`,** and `buffer` rewritten; 39 of 136
+  done. A sceptical reader tried to break them in two rounds, and found defects in the
+  libraries that are open under batch 1 in 12m.
+  - One that a user can meet unseen: one key used for a `random::generator` and for
+    `siphash24` gives away the generator's numbers. The PC's lead looked through the tree:
+    netstack derives a key for each purpose, and no other library uses one key in two ways.
 - `usage`: **`core`, `allocators` and `buffer`,** from batch 1. The first two
-  were corrected after a fresh reader; `buffer` had a newcomer only. `allocators`' guide is
+  were corrected after a fresh reader. `allocators`' guide is
   where the choice between `malloc`, `gheap`, the pool and an arena is explained, with
   numbers that go against the library too. The batch's gate runs when it closes.
 - Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
@@ -80,8 +86,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 Please leave these to it, or say here that they are yours:
 
 - **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
-  - batch 1, core: `sync`, `log`, `telemetry`, `random`,
-    `time`, then `pools` and `arena`;
+  - batch 1, core: `time`, `pools` and `arena`;
   - batch 5, network services: `dns` first, as the protocols' pilot, then `dhcp`, `dhcp6`,
     `mdns`, `linklocal`; `ntp` waits, being on hello-web's path;
   - batch 10, buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
