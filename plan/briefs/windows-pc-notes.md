@@ -117,6 +117,9 @@ Since a596484f9:
     and a small root, `exfat` still mounted the old volume from its backup boot sector. Both
     formats now clear the signatures in sectors 0 and 12 first; the new root test
     `fat_exfat_format_test` (about 30 s) holds both libraries to it.
+  - **`exfat::mount` refuses a card whose sector 0 is not exFAT's** (`exfat-backup`), with
+    `not_exfat`, also when a sound backup is in sector 12: another tool's FAT may lie over it,
+    and it mounted for writing. A card with a zeroed sector 0 needs a repair tool now.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at

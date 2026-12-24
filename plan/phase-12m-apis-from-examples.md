@@ -685,11 +685,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] A length damaged otherwise than by a torn write can be too short, and a file
             without a chain then loses what lies past it in `repair()`; before, the whole
             file went. Nothing on the volume tells the two apart.
-      - [ ] `mount()` takes the backup boot region also when sector 0 is another file
-            system's sound boot sector: a card that some other tool formatted with FAT over
-            exFAT, and that kept sector 12, mounts as the old volume, for writing too. Found
-            by reading; which tools leave it is not known. A fix must still take the backup
-            when sector 0 is damaged.
+      - [x] `mount()` takes the backup boot region only while sector 0 has exFAT's name, as
+            `fsck.exfat` does: not when another file system, a partition table or zeros
+            stand there, over a card whose old backup in sector 12 is still sound.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.

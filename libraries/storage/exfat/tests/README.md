@@ -17,7 +17,8 @@ run each operation to completion, format, the clean-report check and seeded cont
 - Boot sectors with each field out of range refused; format at two sizes and with 4 KiB
   sectors, mounted clean with the label; mount refusals (not exFAT, a second mount, an
   up-case table with a bad checksum, too little up-case room); a damaged main boot region
-  mounted from the backup (nothing written into the main one) and both damaged refused;
+  mounted from the backup (nothing written into the main one) and both damaged refused; the
+  backup of a device whose sector 0 is FAT's, NTFS's, a partition table or zeros refused;
   VolumeDirty set while mounted, cleared by unmount, kept once found.
 - Files (long names, case-insensitive lookup in ASCII and Latin-1, reads at offsets,
   overwrite, append, a zero-filled gap, truncate down, to a cluster boundary, up past the

@@ -60,9 +60,6 @@ Claude's reading, the protocol both leads follow:
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also `xhci-defects`: headers and tests of `hal/xhci`, `hal/dwc2` and
   `libraries/platform/usb`, where after a failed device the next port's requests reach it.
-- **PC lead, `exfat-backup`** (2026-12-24): headers and tests of `libraries/storage/exfat`:
-  `mount` takes the backup boot region of an old volume over which another file system was
-  written. Later corrections to `fat`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With

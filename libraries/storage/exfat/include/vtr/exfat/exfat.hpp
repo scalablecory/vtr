@@ -70,7 +70,8 @@ namespace vtr::exfat {
 
 enum class error : std::uint8_t {
   io = 1,      // the device failed a request
-  not_exfat,   // no exFAT boot sector, a field out of range, or both boot checksums wrong
+  not_exfat,   // sector 0 is not exFAT's (whatever sector 12, the backup, holds), or it is
+               // and both boot regions have a field out of range or a wrong checksum
   unsupported, // a sector size other than the device's, a revision other than 1.x, an
                // up-case table with more mappings than the caller's room, a critical
                // primary entry in the root this library does not know (8.2)
@@ -123,7 +124,7 @@ struct layout {
                 root_cluster = 0, serial = 0;
   std::uint16_t revision = 0, flags = 0;
   std::uint8_t num_fats = 1, active_fat = 0, percent_in_use = 0xff;
-  bool from_backup = false; // the main boot region's checksum failed: mounted from the backup
+  bool from_backup = false; // the main boot region is damaged: mounted from the backup
 
   [[nodiscard]] std::uint64_t cluster_sector(std::uint32_t c) const noexcept {
     return heap_offset + (std::uint64_t{c - 2} << (cluster_shift - sector_shift));
@@ -292,6 +293,9 @@ public:
   D& device() const noexcept { return *dev_; }
 
   // --- mount and unmount -------------------------------------------------------------------
+  // Uses the main boot region, or the backup when the main one is damaged and its first sector
+  // still has exFAT's name. A sector 0 without that name fails with not_exfat: it may be another
+  // file system's or a partition table, over a device whose old exFAT backup is still there.
   // `upcase`: room for the up-case table's mappings (upcase_room entries is enough for the
   // recommended table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
