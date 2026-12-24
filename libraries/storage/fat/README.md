@@ -131,14 +131,14 @@ lost, torn or reordered):
    a scan that found nothing.
 8. **Repair decides whose a cluster is before it changes anything.** Two entries on one
    cluster come from damage or from another system's writes, never from a power cut under
-   this library, after which a repair without options never refuses. A file
-   proves its clusters when its chain ends and has as many as its size needs; a directory,
-   which has no size, when its first cluster begins with a `.` and a `..` that name itself
-   and its parent; and either only in a directory that proves its own. An entry that
-   proves nothing is cut before a cluster that another proves, wherever the two stand in
-   the tree, so a wrong first cluster, size or link costs no other file anything. Two
-   entries that prove one cluster with the same first cluster and size are one file under
-   two names: the one found first keeps it, the other is left empty (a directory's second
+   this library, so that a repair after one leaves nothing undecided. A file proves its
+   clusters when its chain ends and has as many as its size needs; a directory, which has
+   no size, when its first cluster begins with a `.` and a `..` that name itself and its
+   parent; and either only in a directory that proves its own. An entry that proves
+   nothing is cut before a cluster that another proves, wherever the two stand in the
+   tree, so a wrong first cluster, size or link costs no other file anything. Two entries
+   that prove one cluster with the same first cluster and size are one file under two
+   names: the one found first keeps it, the other is left empty (a directory's second
    entry is deleted), and that one may be the older. Two whose claims differ cannot be
    told apart: repair changes nothing and fails with `corrupt`, and
    `repair_report::undecided` counts the collisions. With `repair_options` the caller

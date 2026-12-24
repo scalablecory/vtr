@@ -286,6 +286,8 @@ const std::vector<std::byte>& past_256() {
 // A sanitizer looks at the same code with fewer draws, or the test takes over a minute.
 #if defined(__SANITIZE_ADDRESS__)
 constexpr unsigned draws = 1000;
+#elif defined(__has_feature)
+constexpr unsigned draws = __has_feature(address_sanitizer) ? 1000 : 5000;
 #else
 constexpr unsigned draws = 5000;
 #endif

@@ -8,10 +8,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   first log, one that goes on after every start and power cut, a reader for real cards,
   settings that survive a power cut, the errors, and what each operation costs.
 - Fixed: a power cut that tore a directory sector could mix the number of a new file's or
-  directory's first cluster, or of a file being emptied, and so give it another file's; the
-  repair could then empty the older one or refuse the volume. The number now reaches the
-  device while the entry claims nothing, for one write and flush more a sync with such
-  changes; no more for an append. After a power cut the plain `repair()` never refuses.
+  directory's first cluster, or of a file being emptied, and so give it another file's;
+  the repair could then empty the older one or refuse the volume. The number now reaches
+  the device while the entry claims nothing, for one write and flush more a sync with such
+  changes; no more for an append. A repair after a power cut leaves nothing undecided.
 - Fixed: entries behind a directory's end, which a power cut or another system can leave,
   came back when new files moved the end past them. The slot after the new end is cleared
   first when it is not empty.
