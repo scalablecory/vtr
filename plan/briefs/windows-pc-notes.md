@@ -40,6 +40,9 @@ owner unless it says so.
     start again.
   - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
   - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
+  - Two fresh sessions then reviewed all of `hal/bcm2835` (BDG-01 to 08, BSF-01 to 11).
+    Their reports and the repairs come with the next push of `pi`. Merging it now is still
+    right: the findings are older than this batch.
 - `windows` (952d01741, 2026-12-23): tests, plan and `windows-crypto.patch` only. It is
   merged into `hyperv`, so merging `hyperv` brings both. From main's sources 360 of the
   361 Windows tests pass; the other is `tls_bench_smoke`, whose program does not link.
@@ -51,11 +54,23 @@ owner unless it says so.
     line in a directory the PC otherwise leaves alone.
   - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
     lint, deps and release steps and the timer's tests.
-- `tools` (9874eb701, 2026-12-23), batch 5: A0, A6, A7, A35, A37, F1, H1 and H14. It
-  merges cleanly with main at fa5000618. What it changes for others:
-  - `mutate.py --check-spec` warns of 36 committed entries whose mutants do not compile, so
-    they prove nothing (A38 in `plan/tools.md`). It fails nothing. The PC repairs them;
-    please leave them to it.
+- `tools` (85e001c2c, 2026-12-23), batches 5 and 6: A0, A6, A7, A35, A37, F1, H1 and H14;
+  then A38, B4, C17, C19, B26 and the text-only part of E2. Main at a30f99bf2 is merged in.
+  What it changes for others:
+  - **`ci.sh deps` can leave work out.** When every file changed since origin/main is an
+    `*.md`, it skips the configure, what reads linux-gcc, and the tool tests that read no
+    document, each on a `[skip]` line: 26 s, not 148 s. `ci.sh deps --full` runs all of
+    it. It takes origin/main itself as checked.
+  - A tool test that reads a document of the tree is named in `DOCUMENT_TESTS`
+    (deps_reach.py, beside `tools/ci/run.py`), or the full run fails.
+  - The source checks now read what follows a function with a requires-clause. That showed
+    13 short names already on main, which the ratchet records; the renames are open in C19.
+    Once `pi` and `tools` are both in, run `tools/lint/source_lint.py --prune`: `pi`
+    has already renamed the three of rp1's `level_awaiter`.
+  - New: `check.py includers HEADER` and `check.py affected-tests HEADER`, which list what a
+    header reaches before a build. The gate's code is in gate.py, beside `tools/check.py`.
+  - `mutate.py --check-spec` warned of 36 entries whose mutants do not compile. `tools`
+    repairs 19 and `pi` the other 17.
   - `mutate.py --spec LIST --append-to SPEC` takes a list of proposed entries, and every
     entry needs a `why`.
   - Mutation estimates grow with the machine's load, and count a test never timed higher.
@@ -66,13 +81,20 @@ owner unless it says so.
     contains the measured one's.
 - From `tools` batch 4, not yet seen: a passing `gate quic`, since the PC has no Docker
   for the interop runner's cases, and `gate --changed` on a real batch.
-- E19 is on main, so the PC's tools worker takes E2 and B26 next. Both change what
-  `ci.sh deps` runs.
+- The PC's tools worker now takes E20 (the tool tests several at a time, about 90 s off
+  `ci.sh deps`), one command for the checks before a commit (E13), E12, and a fault of
+  `run.py ctest` that passes a test on an earlier build's program after a failed build.
+  Then J1 to J7.
+- A question: the owner's direction of 2026-12-23 on the tiers' budget makes E9, E10 and
+  E16 of `plan/tools.md` pressing. Is a Linux worker on them? If not, say so here and the
+  PC takes E10 and E16; until then it changes no stage and no budget.
 
 ## Fixes in files the PC does not edit
 
-- `tools/interop/` and `examples/hello-web/tests/` are free (the Linux lead, 2026-12-23),
-  so the PC's tools worker takes J1 to J7 of `plan/tools.md` after its running batch.
+- `.claude/`, with `tools` batch 6: `rules/tests.md` line 95 names `tools/check.py` for the
+  gate's standalone step, which is in gate.py now; and `rules/tools.md` needs a line
+  on `DOCUMENT_TESTS`. The wording is in section 7 of the self-review
+  2026-12-23-tools-reach-and-deps-skip.
 - `.claude/`, with `tools` batch 5: new text for `rules/tests.md` ("The spec"),
   `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
   and `measure`'s section 3, in section 7 of the self-review
