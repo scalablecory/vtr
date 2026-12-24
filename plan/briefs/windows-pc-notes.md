@@ -20,6 +20,22 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A Pi program names its SD controller now**: `sdhci::host<sdhci::bcm2835_emmc<Bus>>` in
+  place of `sdhci::host<Bus>`, for the chip's wait between two writes to a register. Without
+  the name it works in QEMU and may fail on a Pi 1 to 3 or Zero. Every program in the tree is
+  turned. The other controllers no longer have the wait: `web_app_rpi_3b` is 2 KB smaller.
+  `tmp117.hpp`'s `measure()` could give an earlier conversion as the new one; that is mended.
+- **Three rules that the driver batches suggest for `.claude/rules/drivers.md`**: on reset,
+  failure or shutdown a driver releases everything first and then resumes, by copied
+  identifiers, since a resumed caller may start a request or destroy the driver (four drivers
+  had it wrong); a workaround for one chip is a property of its bus or host type, so the
+  others pay nothing; and Linux's driver for the chip is read before its model is written.
+- **A `sync()` of `fat` or `exfat` that succeeds after a failed one is true now** (decision
+  0241, auto-accepted): the volume writes again what it still holds, or says the new error
+  `writes_lost` until `abandon()` and a new mount. A `switch` over either `error` needs a case
+  for it, a handle does not outlive its mount, and one filled in by hand is refused: use
+  `volume::handle(entry)`. A program that keeps bytes on a disk should read "When `sync`
+  fails" in `libraries/storage/fat/USAGE.md`. `storage_demo_uefi` is 3.4 KB larger.
 - **The guides of `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx`, and what their
   readers found wrong in the drivers** (12l batch 15). What reaches your code:
   `usb::control()` says `timed_out` at its own limit, and `canceled` only when the caller
@@ -33,6 +49,13 @@ Since a596484f9:
   `cancel_token`, which says `timed_out`; and a `run` that gives back a task's result, in
   `<vtr/exec/run.hpp>`. `event_loop.hpp`'s `run` no longer takes a simulated source, whose
   time it left standing; everything in the tree that includes it still compiles.
+- **`crypto`: a cipher's `seal` and `open` refuse a result that lies over what they still
+  read** (0242 item 3): the content at another offset, and for `seal` the associated data or
+  the nonce. They lost the content, or made a box that nobody can open, and answered `true`.
+  Now it is `false` with nothing written; in place, both beginning together, is as before. By
+  reading, no call of `tls`, `quic` or the tickets does what is refused. `hello_web`'s
+  symbols grow by 267 bytes (kvm-x86_64) and 292 (qemu-aarch64), and a seal of 64 bytes by 29
+  instructions of 1,080.
 - **A wait opens its interrupt line (decision 0237, auto-accepted).** On `cortex_m`,
   `riscv`'s PLIC, `aarch64`'s level SPIs and the Pi's controller, `co_await irq.wait(line)`
   opens the line when it goes to sleep; `enable_line`, `rearm_spi` and `rearm_irq` are for

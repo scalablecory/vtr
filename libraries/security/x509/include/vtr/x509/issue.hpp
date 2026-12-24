@@ -18,9 +18,10 @@
 // `vtr::invalid_argument` (`errc::invalid_argument`): a common name that is empty, over 64
 // octets (RFC 5280's ub-common-name) or not printable ASCII (0x20 to 0x7e); a dNSName that
 // is not a host name by valid_dns_name (no wildcard); an address of other than 4 or 16
-// octets; a serial that is zero once its top bit is cleared. `out` too small is `vtr::out_of_space`
-// (`errc::no_space`): size it with leaf_bound. What `sign` throws passes through. After a throw
-// `out` holds nothing usable.
+// octets; a serial that is zero once its top bit is cleared. So is a `sign` that returned no
+// signature, or one of no octets: nobody could verify the certificate. `out` too small is
+// `vtr::out_of_space` (`errc::no_space`): size it with leaf_bound. What `sign` throws passes
+// through. After a throw `out` holds nothing usable.
 #pragma once
 
 #include <cstddef>
@@ -93,9 +94,12 @@ std::span<const std::byte> wrap_certificate(std::size_t tbs_size,
                                             std::span<const std::byte> signature,
                                             std::span<std::byte> out);
 
+// No bytes for a signer that said no.
 template <class Sig>
 std::span<const std::byte> signature_bytes(const Sig& s) noexcept {
-  if constexpr (requires { s.view(); })
+  if constexpr (requires { s.has_value(); })
+    return s.has_value() ? signature_bytes(*s) : std::span<const std::byte>();
+  else if constexpr (requires { s.view(); })
     return s.view();
   else
     return std::span<const std::byte>(s);
@@ -106,8 +110,9 @@ std::span<const std::byte> signature_bytes(const Sig& s) noexcept {
 // prefix of `out`). `spki` is the subject's SubjectPublicKeyInfo DER (p256_spki's); `sign`
 // is called once, with the TBSCertificate, and returns the DER Ecdsa-Sig-Value: a
 // std::span<const std::byte> or an object with view() (crypto's ecdsa signature), read
-// before `sign` is called again. Throws: `invalid_argument`, `out_of_space` (the header
-// comment); and what `sign` throws.
+// before `sign` is called again. A `sign` that can fail returns an std::optional or an
+// std::expected of one of these, as crypto's `sign` does. Throws: `invalid_argument`,
+// `out_of_space` (the header comment); and what `sign` throws.
 template <class Sign>
 std::span<const std::byte> issue(const leaf_profile& profile, std::span<const std::byte> spki,
                                  Sign&& sign, std::span<std::byte> out) {

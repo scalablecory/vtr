@@ -14,7 +14,7 @@
 // guide: pi
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
-using slot_type = vtr::sdhci::host<registers>;
+using slot_type = vtr::sdhci::host<vtr::sdhci::bcm2835_emmc<registers>>;
 
 struct no_sleep { // the loop asks the slot again and again
   bool poll() noexcept { return false; }

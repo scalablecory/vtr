@@ -114,6 +114,15 @@ the one that a real caller has over the one that shows a feature.
   example whose output is a compiler's (frame sizes) has none under `CMAKE_CXX_FLAGS OR
   WIN32` (`dhcp`'s CMakeLists.txt): windows-clang is Clang too, and `ci.sh deps` fails
   where it is configured.
+- A program that writes to a medium writes only where it finds its own mark, or where a
+  person has said so by name. A block of zeros is not free. Its output shows the refusal, on
+  a medium that holds something of somebody else's. After a lesson like this about one
+  example, search the others for it in the same batch.
+- At the first `co_await` of the guide, one or two sentences: what allocates, what does not,
+  and how large the frames are with Clang and with GCC (`tools/frames/frames.py list` on the
+  example).
+- The opening says first what only this library gives; then, in plain type, when something
+  else is the better way.
 
 ## 3. Grade it
 
@@ -192,8 +201,10 @@ wrong. The second reads it against the code:
 > the platform, until nothing runs. "It needs A and B": list every refusal and panic on the
 > way. "First A, then B": find what gives the order. "Ask C, it tells you": find each path
 > on which C does not look. For each default it recommends, read the README's hazards; for
-> hardware, the errata. In the examples: a refusal ignored, a wait without an end. Findings
-> in order of harm, each with the sentence, the code against it and the right wording.
+> hardware, the errata and the data sheet: for each flag that the driver waits for, what sets
+> it, what clears it, and what happens when it is already set. In the examples: a refusal
+> ignored, a wait without an end. Findings in order of harm, each with the sentence, the
+> code against it and the right wording.
 
 The newcomer gets nothing but the guide's path and one of its tasks changed a little:
 

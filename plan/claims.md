@@ -77,9 +77,13 @@ Claude's reading, the protocol both leads follow:
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. All but `ti`'s have landed, with the driver fixes that were claimed
-  here; what stays is `ti`'s guide, later corrections, and one more change to `hal/sdhci`'s
-  host: only the BCM2835's block is to pay for the wait between two writes to a register.
+  `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
+  stays is later corrections.
+- **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb`, and new headers in
+  `hal/bcm2835` for a Pi's card slot, USB port and network socket: the calls that their
+  guides ask for (a card that starts in one call, a keyboard in any socket), decision 0246
+  first. Nothing in `platforms/web-host/` or in hello-web's image changes with it.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
@@ -89,12 +93,10 @@ Claude's reading, the protocol both leads follow:
   `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
   `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
   in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
-- **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
-  `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
-  another operation first); then what a volume of `fat` or `exfat` says after a failed flush
-  (decision 0241): today a second `sync` can report success for a file that is lost. Also a
-  testing header in `libraries/core/allocators`, `write_protected()` in `hal/sdhci`, and a
-  draft in `bug-reports/gcc/` on `alignas` in coroutines.
+- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
+  calls that the guides ask for (a place on a disk that a program owns, a note that is kept
+  whatever fails, a line at the end of a file), decision 0245 first. The defects and decision
+  0241 that were claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
