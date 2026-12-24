@@ -173,8 +173,8 @@ Toolchains:
 
 The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:
 - `inner`: one module, under 5 minutes;
-- `outer`: under 20 minutes;
-- `last-line`: sanitizers, fuzzing and every preset, under 60 minutes.
+- `outer`: one compiler (linux-gcc) and its tests, under 20 minutes;
+- `last-line`: every compiler, the sanitizers, fuzzing and every preset, under 60 minutes.
 
 ## License
 

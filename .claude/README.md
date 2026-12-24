@@ -54,8 +54,8 @@ Where each check runs: hooks on every Bash call (`.claude/settings.json`);
 `tools/check.py lint` per changed file; `tools/check.py gate NAME[,NAME...]` per component
 (lint, deps, which stops it on failure, then tests on three presets, the link probe,
 standalone, release; lint, deps and the probe once for several); `tools/ci.sh deps`,
-`compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer and
-last-line tiers).
+`compliance`, `release`, `standalone`, `format` and `tidy` over the tree (the outer tier
+runs format, deps, compliance and the tidy of what changed; the last line all of them).
 
 ## The inventory
 
@@ -82,7 +82,7 @@ second as a pointer.
 | Every composition has a simulated twin | advice | |
 | Performance claims need numbers (benchmark exists) | enforced | `check_release.py` |
 | Performance claims need numbers (first numbers and machine in the README) | advice | |
-| Floating point evaluated as written (`-ffp-contract=off`) | enforced | `vtr_profile`; `linux-fma` numeric tests in outer |
+| Floating point evaluated as written (`-ffp-contract=off`) | enforced | `vtr_profile`; `linux-fma` numeric tests in the last line |
 | Failures are not timeouts; device waits bounded | advice | |
 | Timer armed and disarmed on its executor's core; arming cannot fail (decision 0093) | enforced for the executor's timers; advice for the core rule | `exec::executor::arm` is `void ... noexcept` |
 
@@ -142,7 +142,7 @@ second as a pointer.
 | Documented API, ownership contract, standalone example | enforced for the section and example | `check_release.py` |
 | Dependency rules | enforced | `ci.sh deps` |
 | Pay-for-use contract and tests | enforced where a gate is named | `check_release.py` (`Footprint gate:`) |
-| ASan and UBSan, TSan where threaded | enforced when run | `check.py gate` (ASan); outer (TSan) |
+| ASan and UBSan, TSan where threaded | enforced when run | `check.py gate` (ASan); the last line (TSan, ASan) |
 | Parsers fuzzed | enforced when declared | `check_release.py` |
 | Freestanding-capable libraries build freestanding | enforced | `freestanding_link_probe` |
 | Three implementations per abstraction | advice | |

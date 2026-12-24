@@ -132,17 +132,24 @@ class LastLine(Runs):
                         'far': run.Result('FAIL')}
         status, line = self.last('last-line')
         self.assertEqual(status, 1)
-        self.assertRegex(line, r'^ci: 2 stages failed: one, far; budget spent with 1 stages '
-                               r'left: two; run again to continue \(\d+ s, load ')
+        self.assertRegex(line, r'^ci: 2 stages failed: one, far; the tier FAILED: over its '
+                               r'3600 s budget with 1 stages not finished: two; a later run '
+                               r'redoes their work \(\d+ s of 3600 s, load ')
         self.results = {'two': run.Result('left')}
         status, line = self.last('outer')
         self.assertEqual(status, 3)
-        self.assertRegex(line, r'^ci: budget spent with 1 stages left: two; run again')
+        self.assertRegex(line, r'^ci: the tier FAILED: over its 1200 s budget with 1 stages '
+                               r'not finished: two; ')
 
     def test_stages_the_budget_does_not_reach_are_named(self):
         status, line = self.last('outer', '--budget', '1')
         self.assertEqual((status, self.started), (3, []))
-        self.assertRegex(line, r'^ci: budget spent with 2 stages left: one, two; run again')
+        self.assertRegex(line, r'^ci: the tier FAILED: over its 1200 s budget with 2 stages '
+                               r'not finished: one, two; ')
+
+    def test_a_budget_over_the_tiers_is_the_tiers(self):
+        self.main('outer', '--budget', '99999')
+        self.assertEqual(self.budgets[0], 1200)
 
     def test_a_passing_tier_says_so_and_each_stage_names_its_log(self):
         self.results = {'one': run.Result('ok', '3 passed', '/logs/ci-one.log'),
@@ -152,11 +159,78 @@ class LastLine(Runs):
         lines = out.splitlines()
         self.assertEqual(lines[1:3], ['ci: [ok] one (0 s): 3 passed; log: /logs/ci-one.log',
                                       'ci: [ok] two (0 s): unchanged'])
-        self.assertRegex(lines[-1], r'^ci: every stage has passed at this tree \(\d+ s, load ')
+        self.assertRegex(lines[-1], r'^ci: every stage has passed at this tree \(\d+ s of 1200 s, '
+                                    r'load ')
 
     def test_a_selection_that_passes_is_not_the_whole_tier(self):
         _, line = self.last('outer', '--only', 'two')
         self.assertRegex(line, r'^ci: every stage selected has passed at this tree: two \(')
+
+
+class OverBudget(Runs):
+    """Stage `one` passes a ledger unit; `two` may be left at the deadline. A run the
+    budget stopped is a failure, and the next run redoes its work rather than resume."""
+
+    def setUp(self):
+        super().setUp()
+        self.executed = []  # the units stage one ran rather than found passed
+        self.leave = True
+
+        def one(dl, dry):
+            ledger = run.Ledger('fixture')
+            if ledger.done('unit', 'fp'):
+                return 0 if dry else run.Result('clean', 'unchanged')
+            if dry:
+                return 1
+            self.executed.append('unit')
+            ledger.record('unit', 'fp')
+            ledger.save()
+            return run.Result('ok', '1 passed')
+
+        def two(dl, dry):
+            if dry:
+                return 1 if self.leave else 0
+            return run.Result('left', 'stopped') if self.leave else run.Result('ok')
+        patch.dict(run.STAGES, {'one': one, 'two': two}).start()
+        self.addCleanup(patch.stopall)
+
+    def test_a_run_after_an_over_budget_one_redoes_its_work(self):
+        status, out, _ = self.main('outer')
+        self.assertEqual((status, self.executed), (3, ['unit']))
+        self.assertIn('the tier FAILED: over its 1200 s budget', out.splitlines()[-1])
+        status, out, _ = self.main('status', 'outer')
+        self.assertEqual(status, 3)
+        self.assertIn('ci: [todo] one: 1 units', out)  # the stopped run's pass does not count
+        self.assertRegex(out, r'ci: last outer run \S+: \d+ s of its 1200 s budget, over budget; '
+                              r'\d+ s in the runs since the last completed one')
+        self.leave = False
+        status, out, _ = self.main('outer')
+        # The pass is this run's own: it ran the unit again.
+        self.assertEqual((status, self.executed), (0, ['unit', 'unit']))
+        self.assertIn('every stage has passed at this tree', out.splitlines()[-1])
+        status, out, _ = self.main('status', 'outer')
+        self.assertEqual(status, 0)
+        self.assertIn('ci: [done] one', out)
+        self.assertRegex(out, r'ci: last outer run \S+: \d+ s of its 1200 s budget, passed\n')
+        # A completed run's pass counts for the next run.
+        self.main('outer')
+        self.assertEqual(self.executed, ['unit', 'unit'])
+
+    def test_over_budget_runs_add_up_until_one_completes(self):
+        self.main('outer')
+        self.main('outer')
+        runs = run.load_runs()
+        self.assertEqual(runs['last']['outer']['state'], 'over budget')
+        self.assertEqual(runs.get('completed', []), [])
+        self.assertEqual(self.executed, ['unit', 'unit'])
+
+    def test_an_entry_from_before_the_run_record_does_not_count(self):
+        ledger = run.Ledger('fixture')
+        ledger.data['unit'] = {'fp': 'fp', 'outcome': 'passed'}
+        ledger.save()
+        self.leave = False
+        self.main('outer')
+        self.assertEqual(self.executed, ['unit'])
 
 
 class Inner(unittest.TestCase):

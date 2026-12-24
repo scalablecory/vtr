@@ -165,9 +165,17 @@ hardware is brought up one target per milestone (M10 to M17).
 - **A budget is the run's length** (the owner, 2026-12-23): "a 20 minute budget is
   intended to be the budget for testing. not to be a point where you restart testing and
   make it take even longer than 20 minutes. ensure you are optimizing with that in mind."
-  Claude's reading: one run of a tier finishes within its budget, cold builds after a
-  header-wide change included; resuming a run that stopped at the budget is not a pass
-  but a defect in the tier (what it builds, checks and runs) to fix.
+  And (2026-12-23): "the different libraries should be independently testable to a high
+  degree that e2e integration tests across a half dozen compilers isn't needed to have
+  high confidence in a change. running every compiler feels like something that belongs
+  in the longest possible test runtime". Claude's reading: one run of a tier finishes
+  within its budget, cold builds after a header-wide change included; resuming a run that
+  stopped at the budget is not a pass but a defect in the tier (what it builds, checks and
+  runs) to fix. The runner enforces it: a run's ledger entries count only once that run
+  completed inside the budget (`tools/ci/run.py`). The outer tier runs one compiler
+  (linux-gcc, its whole tree and tests) with format, deps, compliance and clang-tidy of
+  the changed files; every other compiler and preset, and the full tidy, are the last
+  line's.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.
