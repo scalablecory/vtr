@@ -37,8 +37,8 @@ std::expected<void, init_error> host<B>::init(B bus, time::clock_ref clock, opti
   hc &= ~(bits::hc_dma_mask | bits::hc_4bit | bits::hc_high_speed);
   if constexpr (takes_dma)
     hc |= (caps & bits::cap_adma2) != 0 ? bits::hc_dma_adma2 : 0u; // used by tm_dma_enable
-  write_slowly<reg::host_control>(hc | bits::pc_volt_33);
-  write_slowly<reg::host_control>(hc | bits::pc_volt_33 | bits::pc_power_on);
+  write_apart<reg::host_control>(hc | bits::pc_volt_33);
+  write_apart<reg::host_control>(hc | bits::pc_volt_33 | bits::pc_power_on);
   r_.template write<reg::interrupt_status>(0xffffffffu); // clear what is pending
   r_.template write<reg::interrupt_enable>(bits::int_used);
   r_.template write<reg::signal_enable>(bits::int_used);
@@ -65,11 +65,11 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
     actual = base_hz_ / (2 * n);
   }
   std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'0000; // timeout
-  write_slowly<reg::clock_control>(cc); // SD clock off while it changes
+  write_apart<reg::clock_control>(cc); // SD clock off while it changes
   cc |= ((n & 0xff) << bits::cc_divider_lo_shift) | (((n >> 8) & 3) << bits::cc_divider_hi_shift);
   cc |= bits::cc_internal_enable;
   cc = (cc & ~(0xfu << bits::timeout_shift)) | (0xeu << bits::timeout_shift);
-  write_slowly<reg::clock_control>(cc);
+  write_apart<reg::clock_control>(cc);
   bool stable = false;
   for (std::uint32_t i = 0; i < reset_polls && !stable; ++i)
     stable = (r_.template read<reg::clock_control>().raw() & bits::cc_internal_stable) != 0;
@@ -78,7 +78,7 @@ io::result<std::uint32_t> host<B>::set_clock(std::uint32_t hz) noexcept {
     return std::unexpected(io::error::io_failure);
   }
   clock_hz_ = actual; // what the next write waits for
-  write_slowly<reg::clock_control>(cc | bits::cc_sd_enable);
+  write_apart<reg::clock_control>(cc | bits::cc_sd_enable);
   return actual;
 }
 
@@ -88,7 +88,7 @@ io::result<void> host<B>::set_bus_width(std::uint8_t width) noexcept {
     return std::unexpected(io::error::invalid_argument);
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
   hc = width == 4 ? (hc | bits::hc_4bit) : (hc & ~bits::hc_4bit);
-  write_slowly<reg::host_control>(hc);
+  write_apart<reg::host_control>(hc);
   return {};
 }
 
@@ -97,10 +97,10 @@ io::result<void> host<B>::set_high_speed(bool on) noexcept {
   if (!ready_)
     return std::unexpected(io::error::invalid_argument);
   const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
-  write_slowly<reg::clock_control>(cc & ~bits::cc_sd_enable);
+  write_apart<reg::clock_control>(cc & ~bits::cc_sd_enable);
   std::uint32_t hc = r_.template read<reg::host_control>().raw() & 0x0000'ffff;
   hc = on ? (hc | bits::hc_high_speed) : (hc & ~bits::hc_high_speed);
-  write_slowly<reg::host_control>(hc);
+  write_apart<reg::host_control>(hc);
   return {};
 }
 
@@ -190,7 +190,7 @@ void host<B>::shutdown() noexcept {
       (void)stopped;
   }
   r_.template write<reg::signal_enable>(0);
-  write_slowly<reg::clock_control>(0);
+  write_apart<reg::clock_control>(0);
   ready_ = false;
   (void)close_all(std::exchange(cur_, nullptr));
 }
@@ -526,9 +526,9 @@ bool host<B>::dma_step(sd::request& r, std::uint32_t st) noexcept
 }
 
 template <regs::bus B>
-template <class Reg>
-void host<B>::write_slowly(std::uint32_t value) noexcept {
-  r_.template write<Reg>(value);
+void host<B>::wait_for_crossing() noexcept
+  requires writes_apart
+{
   time::duration wait = crossing_time;
   if (clock_hz_ != 0)
     wait = std::max<time::duration>(
@@ -541,7 +541,7 @@ void host<B>::write_slowly(std::uint32_t value) noexcept {
 template <regs::bus B>
 bool host<B>::reset(std::uint32_t which) noexcept {
   const std::uint32_t cc = r_.template read<reg::clock_control>().raw() & 0x00ff'ffff;
-  write_slowly<reg::clock_control>(cc | which);
+  write_apart<reg::clock_control>(cc | which);
   for (std::uint32_t i = 0; i < reset_polls; ++i)
     if ((r_.template read<reg::clock_control>().raw() & which) == 0)
       return true;
