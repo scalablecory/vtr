@@ -268,9 +268,11 @@ TEST_CASE("exfat: a set behind the directory's end does not come back when the e
     expect_clean(f.check());
     CHECK_EQ(lost_victims(f), 0);
   };
-  const auto fill = [](fs<>& f, int files) {
+  // With a first name of two entries the fifth set ends with the sector, and the new end mark
+  // is the first entry of the next one.
+  const auto fill = [](fs<>& f, int files, bool two_entries = false) {
     for (int i = 0; i < files; ++i)
-      if (!f.create(numbered("/n/N", i)))
+      if (!f.create(numbered(two_entries && i == 0 ? "/n/more than fifteen" : "/n/N", i)))
         return;
     (void)f.sync();
   };
@@ -282,20 +284,24 @@ TEST_CASE("exfat: a set behind the directory's end does not come back when the e
     CHECK_EQ(f.list("/n").size(), static_cast<std::size_t>(files));
     expect_none(f, static_cast<std::size_t>(files));
   }
-  for (const tear_shape shape : shapes)
-    cut_each_write<disk>(
-        image, shape, draws / 25,
-        [&](disk& d) {
-          fs f(d);
-          if (f.mount())
-            fill(f, in_first + 1);
-        },
-        [&](disk& d) {
-          fs f(d);
-          REQUIRE(f.mount());
-          REQUIRE(f.repair());
-          expect_none(f, in_first + 1);
-        });
+  for (const bool two_entries : {false, true}) {
+    const int files = two_entries ? in_first : in_first + 1;
+    for (const tear_shape shape : shapes)
+      cut_each_write<disk>(
+          image, shape, draws / 50,
+          [&](disk& d) {
+            fs f(d);
+            if (f.mount())
+              fill(f, files, two_entries);
+          },
+          [&](disk& d) {
+            fs f(d);
+            REQUIRE(f.mount());
+            CHECK(f.list("/n").size() <= static_cast<std::size_t>(files)); // a repair deletes them
+            REQUIRE(f.repair());
+            expect_none(f, static_cast<std::size_t>(files));
+          });
+  }
 }
 
 TEST_CASE("exfat: a format cut short leaves nothing that mounts and is not clean") {
