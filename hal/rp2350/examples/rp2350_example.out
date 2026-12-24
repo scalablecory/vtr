@@ -1,0 +1,2 @@
+TCXO: XIN 12000000 Hz, clk_sys 150000000 Hz, clk_usb 48000000 Hz
+OCXO: XIN 10000000 Hz, clk_sys 150000000 Hz, clk_usb 48000000 Hz, glitches 0

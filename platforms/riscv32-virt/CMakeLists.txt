@@ -25,6 +25,13 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "riscv32")
            "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
            "system pages: [0-9]+ bytes of [0-9]+ free, [0-9]+ taken" "constrained demo ok")
   set_property(TEST rv_constrained_qemu APPEND PROPERTY LABELS "build-target:rv_constrained_demo")
+  # The board code of riscv's usage guide, booted: its example file itself. It ends in a
+  # stack overflow.
+  vtr_mcu_image(NAME rv_guides_demo SOURCES demo/guides_demo.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../hal/riscv/examples/riscv_paint.cpp DEPS riscv32-virt)
+  vtr_qemu_test(NAME rv_guides_qemu IMAGE rv_guides_demo TIMEOUT 60
+    ARGS --expect-status 35 EXPECT "robot: a room of 64 tiles" "robot: it is dry"
+    "vtr exception 7: stack overflow \\(stack guard\\)" "vtr panic: cpu exception")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME rv_overflow_demo SOURCES demo/constrained_demo.cpp DEPS riscv32-virt)
   target_compile_definitions(rv_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)

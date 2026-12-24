@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a `rename`, or a `create` or `mkdir` in a directory that had to grow, which a device
+  error or a refused coroutine frame broke off, could leave a file under two names on a
+  volume that went on taking writes; removing one of them gave the other's clusters to the
+  next file. The second name is taken back, or `needs_repair()` is set, and `repair()` needs
+  no remount. Hazards: a failed operation can leave the volume read-only until a repair; a
+  failed operation can leave clusters that no file has.
+- Fixed: a `mount()` whose coroutine frame was refused could not be called again
+  (`invalid_argument`). It marks the volume dirty as its last step, so one that fails before
+  leaves it clean.
+- `mkdir` and a growing directory look for the entries before they take a cluster.
 - Fixed: `mount()` took the backup boot region also when sector 0 was another file system's,
   a partition table or zeros, so a card that something else had formatted could mount as the
   old exFAT volume, for writing too. It fails with `not_exfat` unless sector 0 still has

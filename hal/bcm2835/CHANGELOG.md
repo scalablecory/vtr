@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [USAGE.md](USAGE.md), a guide, with the examples `bcm2835_mast` and `bcm2835_mast_pi` in
+  place of `firmware_example`. "The watchdog's tick is Linux's" says now that a time above
+  16.0 s is shortened without a word.
 - Breaking: a BSC transaction whose repeated START came too late, and went out as STOP and
   START, is `fault`; it was a success, and could hand over another register's bytes.
   `bsc_config::restart_may_become_stop_start` keeps the old way for devices that accept it,

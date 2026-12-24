@@ -607,6 +607,10 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
+  tests that use a changed header, which `affected-tests` only names. Its size on the preset
+  first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
+  self-review, 2026-12-24.)
 - [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
   (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
@@ -1660,9 +1664,17 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
+  its 12m item too. The item keeps the link, the target example, what holds and the defects
+  as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions
+  [NAME]` prints them for whoever plans the API work. It changes `usage_plan.py`, the
+  `usage-guide` skill and every 12m item: when no guide batch is open. (Decided by the PC
+  lead, 2026-12-24; the alternative was to generate the second copy.)
 - [ ] **G65.** `usage.py sync` names every block without a marker, not only the first. (From
   the usage-linux self-review, 2026-12-24.)
 - [ ] **G5.** `rewrap.py` fixes:
+  - [ ] `--fix` skips the released entries of a CHANGELOG (the executor-defects self-review,
+    2026-12-24);
   - [ ] `--check` takes several files, and a mode refills every paragraph that it finds (the
     usage-linux self-review, 2026-12-24);
   - [ ] it keeps the one-line fields `check_release.py` reads (`Untrusted input:`,

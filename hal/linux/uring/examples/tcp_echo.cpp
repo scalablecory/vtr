@@ -59,7 +59,10 @@ int main(int argc, char** argv) {
   }
   std::printf("listening on %u\n", listener.local_endpoint().port());
   std::fflush(stdout);
-  vtr::start_detached(serve(listener));
+  if (!vtr::start_detached(serve(listener))) {
+    std::fprintf(stderr, "no memory to start\n");
+    return 1;
+  }
   for (;;)
     ring.wait(vtr::time::instant::max());
 }

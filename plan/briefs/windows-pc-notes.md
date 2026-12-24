@@ -20,6 +20,23 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **After an `exfat` operation that failed, look at `needs_repair()`** (`exfat-refusals`). A
+  `rename`, or a `create` or `mkdir` whose directory grows, that a device error or a refused
+  frame breaks off either undoes itself or has the volume refuse writes until `repair()`,
+  without a remount. Before, two names could stay for one file, and removing one gave the
+  other's data to the next file. `mount` of `exfat` and `fat` undoes itself when it fails.
+- **12h has a list of libraries whose operations nobody has broken off at each frame,**
+  `dhcp`, `dns` and `executor` among them; `exfat_step_test.cpp` is the pattern.
+- **Guides for the ten CPUs and chips** (`usage-cpus`, 12l batch 14), each with a table of
+  where it works today; the demo images of `x86_64-uefi`, `aarch64-kernel`, `mps2-an505` and
+  `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
+  QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
+- **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
+  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
+  others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
+- **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
+  `.out` with a space at the end of a line (`guide-tools`).
 - **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
   start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
   caller that is `noexcept` panics there.

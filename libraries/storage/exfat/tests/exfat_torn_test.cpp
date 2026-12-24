@@ -23,8 +23,9 @@ constexpr std::array shapes{tear_shape::any, tear_shape::new_prefix};
 
 const char* name_of(tear_shape shape) { return shape == tear_shape::any ? "any" : "new_prefix"; }
 
-// A sanitizer looks at the same code with fewer draws, or the test takes over a minute.
-#if defined(__SANITIZE_ADDRESS__)
+// A sanitizer or an unoptimized build looks at the same code with fewer draws, or the test takes
+// over a minute.
+#if defined(__SANITIZE_ADDRESS__) || !defined(__OPTIMIZE__)
 constexpr unsigned draws = 500;
 #elif defined(__has_feature)
 constexpr unsigned draws = __has_feature(address_sanitizer) ? 500 : 2000;

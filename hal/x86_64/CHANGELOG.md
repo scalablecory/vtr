@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`), whose example, a strobe light, is booted on QEMU, in place of
+  the example that seeded a generator on the host.
 - `idle_source::wait` leaves an earlier tick armed when the next deadline is later, instead
   of writing the TSC-deadline register at every idle: one VM exit fewer a request in a guest
   with one connection. A wait may end once too early for it, never late.

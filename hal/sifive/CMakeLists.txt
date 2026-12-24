@@ -10,5 +10,5 @@ if(TARGET sifive_spi_test) # an error() read from a result that holds a value ab
   target_compile_definitions(sifive_spi_test PRIVATE _GLIBCXX_ASSERTIONS)
 endif()
 vtr_benchmark(NAME sifive_bench SOURCES benchmarks/sifive_bench.cpp DEPS sifive coro pools)
-vtr_example(NAME sifive_example SOURCES examples/spi_example.cpp DEPS sifive coro pools RUN
-  FOOTPRINT sifive)
+vtr_example(NAME sifive_flash SOURCES examples/sifive_flash.cpp DEPS sifive coro pools
+  OUTPUT examples/sifive_flash.out FOOTPRINT sifive)

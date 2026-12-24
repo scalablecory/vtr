@@ -34,13 +34,14 @@ the reasons follow. `batch` is the item of phase 12l that lists the component, `
 that no item lists. `--batch 13` takes 13a and 13b too.
 
 `refresh` is what to run after an example changed: it formats the examples, builds and runs them on
-linux-gcc (a Windows backend's on windows-clang), writes the outputs (one that holds `...` is only
-compared) and syncs. Read the outputs it names: from then on they are the claim. `sync` rewrites the
-text of the blocks, never their markers or the prose around them, but for the sentence above the
-list of frictions and the line that ends the first section, a link to "In your own program". That is
-a part of the index file whose code blocks are whole files, which `index` writes too. `check` fails
-when the index is stale, a guide's block is not its example's text, one of those two lines is
-missing, or an open phase 12l lists what is no component or one twice.
+linux-gcc (those that only Clang's program prints on linux-clang, a Windows backend's on
+windows-clang), writes the outputs (one that holds `...` is only compared) and syncs. Read the
+outputs it names: from then on they are the claim. `sync` rewrites the text of the blocks, never
+their markers or the prose around them, but for the sentence above the list of frictions and the
+line that ends the first section, a link to "In your own program". That is a part of the index file
+whose code blocks are whole files, which `index` writes too. `check` fails when the index is stale,
+a guide's block is not its example's text, one of those two lines is missing, or an open phase 12l
+lists what is no component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -349,7 +350,7 @@ def cmd_refresh(root, dirs, names, read, out=print, step=usage_refresh.refresh):
     status = 0
     for name in names:
         d = root / dirs[name]
-        if not step(root, d, *usage_refresh.programs(read, d / 'examples'), out):
+        if not step(root, d, usage_refresh.programs(read, d / 'examples'), out):
             status = 1
         elif (d / 'USAGE.md').is_file():
             status = cmd_sync(root, dirs, (name,), out) or status

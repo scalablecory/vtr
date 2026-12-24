@@ -7,7 +7,7 @@ Names: target `vtr::sifive`, include `<vtr/sifive/...>`, namespace `vtr::sifive`
 Drivers for SiFive's IP blocks, header-only over any `regs::bus`: the SPI controller,
 which the FU540-C000 has three of (two with a flash interface) and QEMU's `sifive_u`
 models. Its use here is a flash part under `spi-nor`; it is no driver for the
-memory-mapped reads that the block can do by itself.
+memory-mapped reads that the block can do by itself. [USAGE.md](USAGE.md) shows it in use.
 
 - All four modes, either bit order and either chip-select polarity, 8-bit frames, full
   duplex.
@@ -18,11 +18,11 @@ memory-mapped reads that the block can do by itself.
 
 API: `vtr/sifive/spi.hpp` (`spi_controller`, `spi_config`, `spi_divider`).
 
-Example: `examples/spi_example.cpp` (a flash part's identity read over the register
+Example: `examples/sifive_flash.cpp` (a flash part's identity read over the register
 model).
 
-Untrusted input: none (a device's bytes are handed on, not parsed)
-Footprint gate: `sifive_footprint`
+Untrusted input: none (a device's bytes are handed on, not parsed).
+Footprint gate: `sifive_footprint`.
 
 ## Files
 - `include/vtr/sifive/spi.hpp`: the SPI controller, its registers and its configuration.

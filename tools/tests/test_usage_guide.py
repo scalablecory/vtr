@@ -327,6 +327,11 @@ class Examples(Tree):
     def test_examples_whose_output_is_compared_pass(self):
         self.assertEqual(self.problems(self.compared('first', 'task')), [])
 
+    def test_a_line_of_an_output_that_ends_in_a_space_is_found(self):
+        self.write('examples/task.out', 'no space\n  one \n\nwith a tab\t\n')
+        self.assertEqual([p.split(': ')[0] for p in self.problems(self.compared('first', 'task'))],
+                         ['examples/task.out:2', 'examples/task.out:4'])
+
     def test_no_comparison_at_all_is_one_finding(self):
         elsewhere = [{'test': 't', 'expected': '/else/examples/a.out', 'files': []}]
         for tested in ([], elsewhere):
