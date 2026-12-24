@@ -110,6 +110,32 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
         make or pass, and Linux's heap needs no setting up.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
+      once, loads that know where their bytes end, and an object that leaves its list by
+      itself. Target example: examples/core_target.cpp (new): the picture reader with its
+      two errors declared in three lines and its numbers read from a span, and the chat
+      sessions with no destructor.
+      - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: wanted
+        `vtr::raise<vtr::malformed_data>();`.
+      - `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }`
+        breaks 1: wanted the names and texts of the codes, once.
+      - `return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};`
+        breaks 5: wanted `vtr::load_be32(file, 16)`, checked. A parser of packets pays for
+        each check, so the pointer form stays for code that has checked the whole header.
+      - `session(const session&) = delete; // a copy would have the links of the original`
+        breaks 5: wanted hooks that are not copied.
+      - `vtr::intrusive_list<session>::erase(*this);` breaks 1: wanted a hook that leaves
+        its list by itself, beside today's, which costs no destructor.
+      - `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks
+        1: wanted `for (const session& s : quietest_first_)`.
+      - "no 64-bit big-endian form" breaks 4: wanted `load_be64` and `store_be64`.
+      - Holds 2: the kinds are thrown and caught by names that say what failed.
+      - Holds 3: the same headers serve a program on an operating system and one without,
+        and a library's own codes need no change where the kind is caught.
+  - [ ] Defect: copying an element that is in an `intrusive_list` or `intrusive_queue`
+        copies its links, and the copy says `linked()`. Erasing the copy then cuts the
+        list at the original's neighbors, and destroying it goes unnoticed. A test that
+        copies a linked element would show it.
 
 ### Batch 2, I/O and the runtime's corners
 

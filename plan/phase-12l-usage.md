@@ -270,6 +270,14 @@ parts of the same area, each closed as a batch.
         wrote an address book from `gheap`'s new guide, with a bug on request: it compiled,
         ran right and was caught the first time.
   - [ ] The other two, `throw-trace` and `dns`, are not written.
+  - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of the
+        last three sounds from the guide: it compiled and ran right the first time, and the
+        header names, the codes that go with each kind and an object in two lists are now
+        in the guide. Claims cut or corrected: that a file cut short is tested by a view of
+        the whole one (AddressSanitizer sees nothing past a view); that every vtr library is
+        written with it; that a failure is 24 bytes everywhere; that the example's memory
+        map is a Raspberry Pi's; the README's cross-core queues "in phase 7", which `sync`
+        has. Found: a copied list element copies its links (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
