@@ -481,20 +481,24 @@ TEST_CASE("dhcp: an answer that has come already does not bring back a forgotten
   }
 }
 
-TEST_CASE("dhcp: what a client was told before a stop does not disturb its next run") {
-  refusal_world world;
-  world.client.start_over(); // it does not run yet
-  REQUIRE(world.binds(seconds(20)));
-  world.client.start_over();
-  REQUIRE(world.ends(seconds(1)));
-  const std::size_t before = world.server.discovers.size();
-  world.client_ended = false;
-  io::cancel_source again;
-  world.network.ex.spawn(world.run_client(again.token()));
-  CHECK(world.binds(seconds(20)));
-  CHECK_EQ(world.server.discovers.size(), before + 1);
-  again.request_cancel();
-  CHECK(world.ends(seconds(1)));
+TEST_CASE("dhcp: what a client was told before a run does not disturb it") {
+  for (const bool running : {true, false}) { // as it is stopped, or after that
+    refusal_world world;
+    REQUIRE(world.binds(seconds(20)));
+    if (running)
+      world.client.start_over();
+    REQUIRE(world.ends(seconds(1)));
+    if (!running)
+      world.client.start_over();
+    const std::size_t before = world.server.discovers.size();
+    world.client_ended = false;
+    io::cancel_source again;
+    world.network.ex.spawn(world.run_client(again.token()));
+    CHECK(world.binds(seconds(20)));
+    CHECK_EQ(world.server.discovers.size(), before + 1);
+    again.request_cancel();
+    CHECK(world.ends(seconds(1)));
+  }
 }
 
 // --- what it gives back ------------------------------------------------------------------

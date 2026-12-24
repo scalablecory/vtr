@@ -358,5 +358,10 @@
   "test": "dhcp_test",
   "filter": "unanswered SELECTING REQUESTs give up",
   "why": "the offer gets request_attempts REQUESTs, however many DISCOVERs it took"
- }
+ },
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  link_returned_ = true; // not here", "test": "dhcp_test", "filter": "told to start over forgets", "why": "start_over is not a link's return: the address goes, also where no server says no"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  lose_lease(); // not here", "test": "dhcp_test", "filter": "does not bring back a forgotten address", "why": "the lease goes once the phase has ended, so an ACK that has come binds nothing"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  running_ = drop_lease_ = link_returned_ = false;", "to": "  running_ = link_returned_ = false;", "test": "dhcp_test", "filter": "told before a run does not disturb it", "why": "what a client was told before a stop is over with its run"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    ++stats_.addresses_lost;\n  start_over();", "to": "    ++stats_.addresses_lost;\n  link_changed(true);", "test": "dhcp_test", "why": "an address lost to another host is given up, not confirmed"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  if (!running_)\n    return;\n  drop_lease_ = true;", "to": "  drop_lease_ = true;", "test": "dhcp_test", "filter": "told before a run does not disturb it", "why": "start_over without a run() does nothing"}
 ]

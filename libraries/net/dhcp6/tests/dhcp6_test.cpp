@@ -1088,22 +1088,26 @@ TEST_CASE("dhcp6: a client told to start over drops its address and solicits, wh
 }
 
 TEST_CASE("dhcp6: an answer that has come already does not bring back a dropped address") {
-  bool taken = false;
-  for (unsigned step = 0; !taken; ++step) { // each one from the Renew to its Reply's end
-    lab t;
-    unsigned steps = 0;
-    REQUIRE(t.scenario(
-        true, false,
-        [&](client_type& c, net::dhcp6_host_adapter&) {
-          if (t.script.count(dhcp6::message_type::renew) > 0 && steps++ == step) {
-            taken = c.stats().replies > 1;
-            c.start_over();
-          }
-          return steps > step && !c.bound();
-        },
-        seconds(100), [](auto&, auto&) {}));
-    CHECK(slot(t, leased(0x50)) == nullptr);
-    CHECK_EQ(t.script.count(dhcp6::message_type::renew), 1u);
+  for (const auto question : {dhcp6::message_type::request, dhcp6::message_type::renew}) {
+    bool taken = false;
+    for (unsigned step = 0; !taken; ++step) { // each one from the question to its Reply's end
+      lab t;
+      unsigned steps = 0;
+      instant told{};
+      REQUIRE(t.scenario(
+          true, false,
+          [&](client_type& c, net::dhcp6_host_adapter&) {
+            if (t.script.count(question) > 0 && steps++ == step) {
+              taken = c.stats().replies > (question == dhcp6::message_type::renew ? 1 : 0);
+              told = t.n.w.now();
+              c.start_over();
+            }
+            return steps > step && t.n.w.now() >= told + milliseconds(10);
+          },
+          seconds(100), [](auto&, auto&) {}));
+      CHECK(slot(t, leased(0x50)) == nullptr);
+      CHECK_EQ(t.script.count(question), 1u);
+    }
   }
 }
 
