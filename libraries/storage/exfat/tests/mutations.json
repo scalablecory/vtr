@@ -302,11 +302,49 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
-  "from": "at != pass::look && second_name(set)",
-  "to": "at != pass::look && second_name(set) && false",
+  "from": "at != pass::look && second_name(set, where)",
+  "to": "at != pass::look && second_name(set, where) && false",
   "test": "exfat_check_test",
   "filter": "each kind of damage",
   "why": "two names of one file are not two files that share clusters"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && (start.name == name || true))",
+  "test": "exfat_check_test",
+  "filter": "deletes no directory for a shorter one",
+  "why": "two directories of different names and lengths at one cluster are not one that grew"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && (start.name == name || true))",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files of a directory that a repair deleted for another"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",
+  "from": "set.is_dir() && start.name == name)",
+  "to": "set.is_dir() && start.name == name && false)",
+  "test": "exfat_test",
+  "filter": "crash consistency: a power cut",
+  "why": "a directory that a power cut left with two lengths is repaired, not refused"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (type == std::byte{entry_type::end})",
+  "to": "    if (type == std::byte{entry_type::end} && false)",
+  "test": "exfat_check_test",
+  "filter": "makes a subdirectory invalid",
+  "why": "deleting an entry of type 80h does not end the directory"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
+  "from": "    if (type == std::byte{entry_type::end})",
+  "to": "    if (type == std::byte{entry_type::end} && false)",
+  "test": "exfat_repair_fuzz_replay",
+  "why": "the fuzz target sees the files that an end mark hides"
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_claims.hpp",

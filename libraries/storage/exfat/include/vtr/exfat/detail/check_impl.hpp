@@ -111,6 +111,21 @@ task<result<std::uint32_t>> checker<V>::clusters(std::uint32_t first, std::uint6
 }
 
 template <class V>
+task<result<void>> checker<V>::erase(const std::array<slot_pos, max_set_entries>& slots,
+                                     std::uint8_t n) {
+  for (std::uint8_t i = 0; i < n; ++i) {
+    auto s = co_await v.sector(slots[i].lba, kind::dir, V::access::write);
+    if (!s)
+      co_return std::unexpected(s.error());
+    std::byte& type = (*s)[slots[i].offset];
+    type &= std::byte{0x7f};
+    if (type == std::byte{entry_type::end})
+      type = std::byte{1};
+  }
+  co_return result<void>{};
+}
+
+template <class V>
 task<result<void>> checker<V>::rewrite(const entry_info& e, const name16& units, std::uint64_t size,
                                        std::uint64_t valid) {
   set_bytes buf;

@@ -804,7 +804,7 @@ TEST_CASE("fat: a chain into a free cluster is repaired before the cluster can b
     CHECK(f.remove("/two.bin").error() == fat::error::needs_repair);
   }
   CHECK(f.check().bad_chains >= 1);
-  std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+  std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
   fat::repair_report fixed;
   REQUIRE(wait(v.d.dev, fat::repair(f.vol, std::span(bits), &fixed)));
   CHECK_EQ(fixed.chains_cut, 1u);
@@ -836,7 +836,7 @@ TEST_CASE("fat: repair fixes each kind of damage the checker finds") {
   const auto repaired = [](damaged& v) {
     fs f(v.d);
     REQUIRE(f.mount());
-    std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+    std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
     fat::repair_report fixed;
     REQUIRE(wait(v.d.dev, fat::repair(f.vol, std::span(bits), &fixed)));
     REQUIRE(f.unmount());
@@ -962,7 +962,7 @@ TEST_CASE("fat: a FAT32 root chain into a free cluster needs repair before write
     CHECK(!f.vol.was_dirty());
     CHECK(f.vol.needs_repair());
     CHECK(f.mkdir("/new").error() == fat::error::needs_repair);
-    std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+    std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
     fat::repair_report fixed;
     REQUIRE(wait(d.dev, fat::repair(f.vol, std::span(bits), &fixed)));
     CHECK_EQ(fixed.chains_cut, 1u);
@@ -1079,7 +1079,7 @@ TEST_CASE("fat: chains and entries out of range never reach past the volume") {
         if (auto t = f.truncate(*h, 10); !t)
           CHECK(not_io(t.error()));
       }
-      std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+      std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
       if (auto r = wait(big.dev, fat::repair(f.vol, std::span(bits))); !r)
         CHECK(not_io(r.error()));
       (void)f.unmount();
@@ -1097,8 +1097,8 @@ TEST_CASE("fat: a directory entry's cluster past the volume is a bad chain, not 
     const std::uint32_t past = 0xfff5; // the largest FAT16 value below "bad"
     REQUIRE(past >= v.l.cluster_count + 2);
     store_le16(v.dir_entry() + 26, static_cast<std::uint16_t>(past));
-    const std::size_t words = fat::check_bitmap_words(v.l);
-    std::vector<std::uint64_t> bits(past / 64 + 1, ~std::uint64_t{0});
+    const std::size_t words = fix ? fat::repair_bitmap_words(v.l) : fat::check_bitmap_words(v.l);
+    std::vector<std::uint64_t> bits(words + past / 64 + 1, ~std::uint64_t{0});
     REQUIRE(bits.size() > words);
     fs f(v.d);
     REQUIRE(f.mount({.read_only = !fix}));

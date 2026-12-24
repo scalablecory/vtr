@@ -136,7 +136,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
         continue;
       }
     }
-    if (!gone && at != pass::look && second_name(set)) {
+    if (!gone && at != pass::look && second_name(set, where)) {
       ++r.cross_links;
       gone = true;
     }

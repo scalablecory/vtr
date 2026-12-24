@@ -105,20 +105,24 @@ task<result<void>> checker<V>::survey(std::uint32_t first, std::uint32_t count, 
 }
 
 template <class V>
-bool checker<V>::second_name(const entry_info& set) noexcept {
+bool checker<V>::second_name(const entry_info& set, const frame& where) noexcept {
   for (std::size_t i = 0; i < shared_count_; ++i) {
     shared_start& start = shared_[i];
     if (start.first != set.first_cluster)
       continue;
+    std::uint64_t name = 0xcbf29ce484222325ull ^ where.first; // FNV-1a
+    for (const char c : set.name_view())
+      name = (name ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
     if (!start.seen) {
       start.seen = true;
+      start.name = name;
       start.size = set.size;
       start.valid = set.valid;
       start.contiguous = set.contiguous;
       start.directory = set.is_dir();
       return false;
     }
-    if (start.directory && set.is_dir())
+    if (start.directory && set.is_dir() && start.name == name) // it grew: two lengths
       return true;
     return start.directory == set.is_dir() && start.size == set.size && start.valid == set.valid &&
            start.contiguous == set.contiguous;

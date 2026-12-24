@@ -26,13 +26,26 @@
 // success the volume takes writes again (volume::needs_repair()). Each step is ordered
 // so a power cut during the repair leaves a volume the next repair finishes.
 //
+// Clusters two entries claim. An entry proves its clusters when its chain ends and has as
+// many as its size needs; a directory, which has no size, when its first cluster begins with
+// a "." and a ".." that name itself and its parent; and either only in a directory that
+// proves its own. An entry that proves nothing is cut before a cluster that another proves,
+// wherever the two stand in the tree: a wrong size, first cluster or link costs no other
+// file anything. Two that prove one cluster and claim the same (first cluster and size) are
+// one file under two names: the one found second (depth first, in directory order) loses
+// it. Two that differ cannot be told apart: repair() then changes nothing and fails with
+// corrupt, and repair_report::undecided counts them. Of entries that prove nothing the one
+// found first keeps a cluster. The root keeps its chain against any entry.
+//
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one. The
 // bodies of checker's walk are in detail/check_impl.hpp.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <vtr/fat/fat.hpp>
 
@@ -59,16 +72,22 @@ struct repair_report {
       entries_removed = 0,        // a directory entry whose first cluster was unusable
       lfns_removed = 0,           // orphan long-name slots deleted
       clusters_freed = 0,         // lost clusters given back
-      fat_sectors_copied = 0;     // FAT sectors whose copies differed
+      fat_sectors_copied = 0,     // FAT sectors whose copies differed
+      undecided = 0; // times two entries proved one cluster: with any, nothing was changed
   [[nodiscard]] bool changed() const noexcept {
     return chains_cut || sizes_cut || first_clusters_cleared || entries_removed || lfns_removed ||
            clusters_freed || fat_sectors_copied;
   }
 };
 
-// Words of bitmap check() and repair() need for a volume.
+// Words of bitmap check() needs for a volume (a bit a cluster: reached).
 constexpr std::size_t check_bitmap_words(const layout& l) noexcept {
   return (std::size_t{l.cluster_count} + 2 + 63) / 64;
+}
+
+// The same for repair() (a second bit a cluster: an entry proved it).
+constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
+  return 2 * check_bitmap_words(geo);
 }
 
 template <class V>
@@ -85,6 +104,19 @@ struct checker {
 
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
+  // Repairing: a cluster that an entry proved, found by the survey.
+  bool reserved(std::uint32_t cluster) const noexcept {
+    return fix && ((bits[check_bitmap_words(v.l_) + cluster / 64] >> (cluster % 64)) & 1);
+  }
+  // A short entry's first cluster, and whether it is "." or "..".
+  std::uint32_t first_cluster(const std::byte* entry) const noexcept {
+    const std::uint32_t high = v.l_.type == fat_type::fat32 ? load_le16(entry + 20) : 0u;
+    return (high << 16) | load_le16(entry + 26);
+  }
+  static bool is_dot(const std::byte* entry) noexcept {
+    const std::byte dot{'.'}, space{' '};
+    return entry[0] == dot && (entry[1] == space || (entry[1] == dot && entry[2] == space));
+  }
 
   // The writable cache sector holding `p`'s slot.
   task<result<std::byte*>> slot(slot_pos p) {
@@ -103,18 +135,75 @@ struct checker {
   };
   // Marks the chain from `first` (counting what is wrong). Repairing, a broken chain is
   // ended at its last good cluster, and one longer than `limit` clusters (0: no limit) at
-  // the limit; the clusters cut off are not marked.
-  task<result<walked>> chain(std::uint32_t first, std::uint32_t limit);
+  // the limit; the clusters cut off are not marked. A reserved cluster is another entry's
+  // unless this one is `sound`.
+  task<result<walked>> chain(std::uint32_t first, std::uint32_t limit, bool sound);
 
   struct frame {
     std::uint32_t first = 0, parent = 0;
     bool root = false;
+    bool sound = false; // repairing: the root, or its entry and every one above it proved theirs
+    std::uint32_t depth = 0;
   };
+  // The directories still to be walked.
+  struct pending {
+    std::array<frame, max_check_depth> frames{};
+    std::size_t count = 0;
+    // False: `next` is too deep, or there is no room for it.
+    bool push(const frame& next) noexcept {
+      if (next.depth >= max_check_depth || count == frames.size())
+        return false;
+      frames[count++] = next;
+      return true;
+    }
+  };
+
+  // --- who keeps a contested cluster (detail/check_claims.hpp) -----------------------------
+  // What an entry says of its clusters. `parent`: the ".." a directory must have.
+  struct claim {
+    std::uint32_t first = 0, size = 0, parent = 0;
+    bool directory = false;
+    bool operator==(const claim&) const = default;
+  };
+  // A first cluster that two sound entries have, and the claim of the one found first.
+  struct shared_start {
+    claim what{};
+    bool seen = false; // this survey met that entry
+  };
+  task<result<std::uint32_t>> fat_next(std::uint32_t cluster); // the FAT's entry of `cluster`
+  // The claim of the short entry `entry` in the directory `in`.
+  claim claim_of(const frame& in, const std::byte* entry) const noexcept {
+    const bool directory = (std::to_integer<unsigned>(entry[11]) & attr::directory) != 0;
+    return {.first = first_cluster(entry),
+            .size = directory ? 0 : load_le32(entry + 28),
+            .parent = in.root ? 0u : in.first,
+            .directory = directory};
+  }
+  // Whether the chain and, of a directory, its "." and ".." are what the entry says.
+  task<result<bool>> proves(const claim& what);
+  // Repairing: whether the clusters of `what`, an entry of `in`, were reserved for it.
+  task<result<bool>> keeps(const frame& in, const claim& what) {
+    if (!in.sound || !v.l_.valid_cluster(what.first) || !reserved(what.first))
+      co_return false;
+    co_return co_await proves(what);
+  }
+  // Reserves the chain from `first`; it ends at one that is reserved (undecided).
+  task<result<void>> reserve(std::uint32_t first);
+  // A sound entry whose first cluster is reserved already. Undecided unless the entry it was
+  // reserved for made the same claim: one file under two names.
+  void second_name(const claim& what) noexcept;
+  // Reserves the clusters of every entry that proves them, in the directories that do.
+  task<result<void>> survey();
+  task<result<void>> survey_dir(const frame& in, pending& stack);
+  std::array<shared_start, 8> shared_{};
+  std::size_t shared_count_ = 0;
+
+  // The tree from `root`, depth first: survey_dir() or scan() for each directory.
+  task<result<void>> walk(const frame& root, bool surveying);
 
   // One directory's raw slots: long-name sequences, the entries, "." and ".."; its
   // subdirectories go on `stack`.
-  task<result<void>> scan(const frame& d, std::array<frame, max_check_depth>& stack,
-                          std::size_t& top, std::size_t depth);
+  task<result<void>> scan(const frame& d, pending& stack);
 
   task<result<check_report>> run();
 
@@ -134,10 +223,11 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
   co_return co_await c.run();
 }
 
-// Repairs a volume mounted for writing (see the top of this file); what it found is in
-// the check_report (as check() counts it, before the fixes), what it changed in `out`.
-// Run it when was_dirty() (volume::needs_repair()): until it succeeds, a volume found dirty
-// refuses writes.
+// Repairs a volume mounted for writing (see the top of this file). `bitmap`: at least
+// repair_bitmap_words(vol.geometry()) words. What it found is in the check_report (as check()
+// counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
+// (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
+// one it failed on, which stays marked dirty.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
@@ -149,5 +239,7 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
 }
 
 } // namespace vtr::fat
+
+#include <vtr/fat/detail/check_claims.hpp> // who keeps a contested cluster
 
 #include <vtr/fat/detail/check_impl.hpp> // IWYU pragma: export

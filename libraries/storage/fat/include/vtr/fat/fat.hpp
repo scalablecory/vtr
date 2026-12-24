@@ -381,6 +381,11 @@ private:
     needs_repair_ = false;
     set_dirty_flag_ = true;
   }
+  // repair() began: no write until it has finished, and the volume stays marked dirty.
+  void require_repair() noexcept {
+    needs_repair_ = true;
+    set_dirty_flag_ = false;
+  }
 
   static constexpr std::uint32_t fat12_state_byte = 37, fat12_dirty = 0x01;
   task<result<bool>> dirty_flag();

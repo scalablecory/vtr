@@ -120,7 +120,8 @@ be lost, torn or reordered):
    `truncate`, `mkdir`, `remove`, `rename`) fails with `needs_repair` until
    `exfat::repair()` succeeds; reads work throughout. Repair walks the tree as the checker
    does: of two entry sets that name one file (the same first cluster, lengths and flags,
-   or two directories with one first cluster), the one found second in the walk (depth
+   or two directories of one name in one directory with one first cluster, whatever their
+   lengths: point 3's growth), the one found second in the walk (depth
    first, in directory order) is deleted whole, so the file keeps exactly one name (which
    one is not chosen: an application that renamed it looks for both); of two files that
    claim one cluster, the one that does not prove it is cut (below); broken entry sets
