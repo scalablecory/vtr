@@ -1441,6 +1441,10 @@ Done:
   through stood though `collect.py` takes no `--cpu`. Check each cited option of an
   in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
   in deps). (From the PC tools lessons self-review, 2026-12-23.)
+- [ ] **G23.** `rewrap.py --check FILE` reports every overlong paragraph of a file, old
+  ones included, so a worker editing a shared file cannot tell its own lines from others':
+  a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
+  only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
 
 ## H. Perf, bench and the lock
 

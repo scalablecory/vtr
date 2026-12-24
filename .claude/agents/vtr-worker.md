@@ -17,9 +17,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   removed in a commit before you report.
 - Read `plan/rules.md` ("Standing quality bar", "Library obligations", "What implemented
   means") and the full text of your plan item in its phase file; for an item from a
-  self-review, that self-review's section too. When the brief says another worker is
-  moving plan files, merge main before you read the plan, and again before you cite an
-  item. An item the brief cites that you cannot find: merge main and look again.
+  self-review, that self-review's section too. Merge main before you read the plan (a
+  worktree can start behind the lead's checkout), and again before you cite an item. An
+  item the brief cites that you cannot find: merge main and look again.
 - Bound the rest of your reading: the README and main header of the component you
   change, and one existing component of the same kind, whose build and tests you match.
   For a library you only call, its README and its public header's comments, not its
@@ -215,7 +215,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
   `tools/lint/rewrap.py --check` on each file before the first edit, and rewrap old
-  overlong paragraphs in a commit of their own, so the work's diff holds only its words.
+  overlong paragraphs in a commit of their own, so the work's diff holds only its words;
+  not `plan/briefs/windows-pc-notes.md`, which both leads write (wrap only what you add).
   Before writing a rule or claim, grep for the text it replaces or contradicts; run
   `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
   documents alone it skips the configure and the tool tests that read no document. A file

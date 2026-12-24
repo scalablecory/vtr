@@ -45,12 +45,13 @@ instead of only at reviews.
 ## 1. The brief
 
 Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
-worker at a time (documents-only workers don't count). The prompt is the task and what the
-repository does not hold. A brief is a batch (`plan/rules.md`, "Batch the work"): several
-related items in one area or feature slice, ordered by feature value, with one gate,
-repeat-count, mutation and footprint pass and one self-review for the whole batch; never
-brief a single small item alone. A brief's scope is fixed when the worker starts: findings
-that land under a running worker's plan section go to a new worker, under another anchor.
+worker at a time (documents-only workers don't count). A brief gives its base as a commit
+id. The prompt is the task and what the repository does not hold. A brief is a batch
+(`plan/rules.md`, "Batch the work"): several related items in one area or feature slice,
+ordered by feature value, with one gate, repeat-count, mutation and footprint pass and one
+self-review for the whole batch; never brief a single small item alone. A brief's scope is
+fixed when the worker starts: findings that land under a running worker's plan section go
+to a new worker, under another anchor.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a
 worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,
