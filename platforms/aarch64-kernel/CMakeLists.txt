@@ -321,7 +321,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
     ${guides}/regs/examples/regs_board.cpp ${hal_guides}/xhci/examples/xhci_board.cpp
     DEPS aarch64-kernel aarch64 executor pci regs usb xhci)
-  target_include_directories(kernel_guides_demo PRIVATE ${hal_guides}/xhci/examples)
   vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
     ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
     --device qemu-xhci,id=xhci,addr=6 --blank-disk 16

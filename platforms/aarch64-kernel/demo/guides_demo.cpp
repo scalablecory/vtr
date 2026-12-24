@@ -5,11 +5,10 @@
 // libraries/platform/regs' regs_board.cpp with the machine's PL011, which has its data and
 // flag registers where the RP2350's UART has them, and hal/xhci's xhci_board.cpp with
 // qemu-xhci on the PCIe host.
-#include "xhci_ports.hpp" // hal/xhci/examples: what xhci_board.cpp reports
-
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/topology.hpp>
@@ -22,6 +21,11 @@ std::optional<vtr::pci::address> find_network_card(volatile std::uint32_t* windo
 bool hello_at(std::uintptr_t address);
 std::optional<vtr::pci::resource> find_usb(vtr::pci::ecam_access config,
                                            const vtr::pci::resources& free);
+struct plugged_in { // mirrored in hal/xhci/examples/xhci_ports.hpp: change both
+  unsigned port, usb_version;
+  std::uint16_t vendor, product;
+  std::string_view kind;
+};
 bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
 
 int vtr::platform::app_main() noexcept {
