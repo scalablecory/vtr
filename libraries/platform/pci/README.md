@@ -40,7 +40,8 @@ API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
 Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers
 of a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses
 for every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
-`examples/pci_image.cpp` (through a mapped window, compiled only).
+`examples/pci_image.cpp` (through a mapped window; booted by
+`kernel_guides_virt_qemu`).
 
 Untrusted input: configuration space, fuzzed by `pci_config_fuzz`, `pci_topology_fuzz`.
 Footprint gate: `pci_footprint`.

@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Trailers both ways (RFC 9114 4.1): a request's trailer section is checked as a head's
+  fields (a pseudo-header field in it is H3_MESSAGE_ERROR, 4.3; past the section limit
+  431; memory refused 503) and kept as the head's `trailers()`, which a pulled body's
+  reader gives once the body ended; `server_connection::respond_trailers` ends a response
+  in steps with a trailing HEADERS frame, and a streaming handler's `add_trailer` (four
+  inline, then the response's `http::response_more`) sends them. A streaming response's
+  `add_field` past its inline fields now grows into the server's memory instead of
+  refusing. `testing::exchange` gains `trailers` and `response_trailers`.
+- `http3_server_fuzz`: the server connection over quic's in-memory harness, fed what a
+  client writes on its request, control, QPACK and other unidirectional streams.
+
 - A streaming handler that asks for the peer (`http::peer_streaming_handler`) gets the
   QUIC connection's remote address.
 

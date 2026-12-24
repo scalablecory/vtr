@@ -83,9 +83,10 @@ _NO_ZERO_RTT = 'quic has no 0-RTT (RFC 9001 4.6): run_endpoint.sh refuses the ca
 _NO_V2 = 'quic has QUIC version 1 only, not version 2 (RFC 9369): refused'
 _NO_PREFERRED = ('the server offers no preferred_address (RFC 9000 9.6), which the case '
                  'needs: refused')
-_REBIND = ('after a NAT rebinding the runner does not find a PATH_RESPONSE for each '
-           'PATH_CHALLENGE in the client capture (quic-go: nor a PATH_CHALLENGE in the '
-           'first server packet on the new path); the peer logs show the response')
+_REBIND = ('the runner\'s tshark finds no connection for the server\'s first packet on the '
+           'new path: quic-go\'s client uses zero-length connection IDs, so the packet '
+           'can be matched only by its addresses, which the rebinding changed; rebind-port '
+           'fails so against quic-go\'s and ngtcp2\'s servers too')
 FINDINGS = {
     ('zerortt', 'quic-go'): ('unsupported', _NO_ZERO_RTT),
     ('zerortt', 'ngtcp2'): ('unsupported', _NO_ZERO_RTT),
@@ -96,9 +97,7 @@ FINDINGS = {
     ('ecn', 'quic-go'): ('unsupported', 'quic sends no ECN codepoints (RFC 9000 13.4)'),
     ('ecn', 'ngtcp2'): ('failed', 'quic sends no ECN codepoints (RFC 9000 13.4)'),
     ('rebind-port', 'quic-go'): ('failed', _REBIND),
-    ('rebind-port', 'ngtcp2'): ('failed', _REBIND),
     ('rebind-addr', 'quic-go'): ('failed', _REBIND),
-    ('rebind-addr', 'ngtcp2'): ('failed', _REBIND),
 }
 
 VERDICTS = ('succeeded', 'failed', 'unsupported')

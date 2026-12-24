@@ -7,5 +7,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME serial-bus KIND portable HEADER_ONLY)
 vtr_test(NAME serial_bus_test SOURCES tests/serial_bus_test.cpp DEPS serial-bus)
 vtr_benchmark(NAME serial_bus_bench SOURCES benchmarks/serial_bus_bench.cpp DEPS serial-bus)
-vtr_example(NAME serial_bus_example SOURCES examples/serial_bus_example.cpp DEPS serial-bus
-            RUN FOOTPRINT serial-bus)
+vtr_example(NAME serial_bus_clock SOURCES examples/serial_bus_clock.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_clock.out)
+vtr_example(NAME serial_bus_scan SOURCES examples/serial_bus_scan.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_scan.out FOOTPRINT serial-bus)
+vtr_example(NAME serial_bus_oven SOURCES examples/serial_bus_oven.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_oven.out)
+vtr_example(NAME serial_bus_eeprom SOURCES examples/serial_bus_eeprom.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_eeprom.out)
+vtr_example(NAME serial_bus_pins SOURCES examples/serial_bus_pins.cpp DEPS serial-bus
+  OUTPUT examples/serial_bus_pins.out)

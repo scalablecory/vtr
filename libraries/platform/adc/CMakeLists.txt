@@ -8,4 +8,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME adc KIND portable HEADER_ONLY DEPS core coro time async-io buffer)
 vtr_test(NAME adc_test SOURCES tests/adc_test.cpp DEPS adc pools)
 vtr_benchmark(NAME adc_bench SOURCES benchmarks/adc_bench.cpp DEPS adc pools)
-vtr_example(NAME adc_example SOURCES examples/adc_example.cpp DEPS adc pools RUN FOOTPRINT adc)
+vtr_example(NAME adc_battery SOURCES examples/adc_battery.cpp DEPS adc
+  OUTPUT examples/adc_battery.out FOOTPRINT adc)
+vtr_example(NAME adc_average SOURCES examples/adc_average.cpp DEPS adc
+  OUTPUT examples/adc_average.out)
+vtr_example(NAME adc_watch SOURCES examples/adc_watch.cpp DEPS adc executor simulation
+  OUTPUT examples/adc_watch.out)

@@ -1,0 +1,9 @@
+$ dns_first www.example.com
+www.example.com has address 192.0.2.10
+www.example.com has address 192.0.2.11
+$ dns_first nowhere.example.com ipv6-only.example.com www..com
+nowhere.example.com: there is no such name
+ipv6-only.example.com: it has no IPv4 address
+www..com: that is not a name
+$ dns_first 192.0.2.53
+192.0.2.53 has address 192.0.2.53

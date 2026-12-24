@@ -90,6 +90,30 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
   return out;
 }
 
+namespace detail {
+// Whether `host` is an address and not a name (RFC 1123 2.1: seen before the DNS is asked).
+// Then `out`, whose type is set, is its answer: the address, or no_data for the other type.
+inline bool given_address(std::string_view host, result& out) noexcept {
+  std::uint16_t type = type_a;
+  if (const auto v4 = io::parse_ipv4(host)) {
+    store_be32(out.addresses[0].data(), v4->value);
+  } else if (const auto v6 = io::parse_ipv6(host)) {
+    type = type_aaaa;
+    std::memcpy(out.addresses[0].data(), v6->bytes.data(), v6->bytes.size());
+  } else {
+    return false;
+  }
+  if (out.type == type) {
+    out.code = status::ok;
+    out.count = 1;
+  } else {
+    out.code = status::no_data;
+    out.addresses[0] = {};
+  }
+  return true;
+}
+} // namespace detail
+
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams>
 void resolver<Sockets, Timers, Slots, Frames, Streams>::set_servers(
@@ -115,6 +139,10 @@ resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std
     out.code = status::bad_name;
     co_return out;
   }
+  if (detail::given_address(host, out)) {
+    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);
+    co_return out;
+  }
   if (auto* e = lookup(q, type)) {
     out = e->answer;
     out.from_cache = true;
@@ -126,23 +154,27 @@ resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std
     co_return out;
   }
   ++stats_.queries;
-  bool any_failure = false, no_resources = false;
+  bool any_failure = false;
   time::duration wait = cfg_.timeout;
   for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
     for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
+      const std::uint32_t flushes = flushes_;
       auto r = co_await ask(servers_[i], q, type, wait, stop);
       if (r.kind == outcome::answer) {
-        store(q, type, r.answer);
+        if (flushes == flushes_)
+          store(q, type, r.answer);
         co_return r.answer;
       }
+      if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)
+        out.code = status::no_resources;
+        co_return out;
+      }
       any_failure |= r.kind == outcome::failure;
-      no_resources |= r.kind == outcome::no_resources;
     }
     wait = time::duration{wait.ns * 2};
   }
   out.code = stop.requested() ? status::canceled
              : any_failure    ? status::server_failure
-             : no_resources   ? status::no_resources
                               : status::timed_out;
   co_return out;
 }
@@ -158,7 +190,6 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
   if (!sock) {
     ++stats_.no_socket;
     a.kind = outcome::no_resources;
-    co_await wait_out(timers_->now() + wait, stop); // a failure is not a spin
     co_return a;
   }
   const auto id = static_cast<std::uint16_t>(rng_.next32());
@@ -166,7 +197,6 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
   if (l.empty()) {
     ++stats_.no_buffer;
     a.kind = outcome::no_resources;
-    co_await wait_out(timers_->now() + wait, stop);
     co_return a;
   }
   const std::size_t n = build_query(l.spare(), id, q, type);
@@ -177,7 +207,13 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
   l.commit(static_cast<std::uint32_t>(n));
   const time::instant sent = timers_->now();
   const time::instant until = sent + wait;
-  (void)co_await sock->send_to(std::move(l), server, stop);
+  auto asked = co_await sock->send_to(std::move(l), server, stop);
+  asked.buffer.reset(); // before the answer's is taken: a lookup needs one buffer at a time
+  // Any other failure to send is a query lost on its way: the wait below bounds it.
+  if (!asked.status && ran_short(asked.status.error())) {
+    a.kind = outcome::no_resources;
+    co_return a;
+  }
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);
@@ -185,11 +221,14 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
     if (rl.empty()) {
       ++stats_.no_buffer;
       a.kind = outcome::no_resources;
-      co_await wait_out(until, stop);
       co_return a;
     }
     auto c = co_await sock->receive_from(std::move(rl), src.token());
     if (!c.status) {
+      if (ran_short(c.status.error())) {
+        a.kind = outcome::no_resources;
+        co_return a;
+      }
       if (c.status.error() != io::error::canceled) // a socket error: wait the attempt out
         co_await wait_out(until, stop);
       break;
@@ -207,6 +246,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
     if (r->truncated) {
       ++stats_.truncated;
       if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
+        c.buffer.reset();      // before the retry takes one
         a = co_await ask_tcp(server, q, type, wait, stop);
         co_return a;
       }
@@ -275,14 +315,14 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask_tcp(endpoint server,
   const time::instant sent = timers_->now();
   auto conn = co_await streams_->connect(server, src.token());
   if (!conn) {
-    a.kind = tcp_failed(src, stop);
+    a.kind = ran_short(conn.error()) ? outcome::no_resources : tcp_failed(src, stop);
     co_return a;
   }
   auto&& f = coroutine_frame_allocator();
   auto w = co_await io::write_all(std::allocator_arg, f, *conn, std::move(l), src.token(),
                                   io::write_option::flush);
   if (!w.status) {
-    a.kind = tcp_failed(src, stop);
+    a.kind = ran_short(w.status.error()) ? outcome::no_resources : tcp_failed(src, stop);
     co_return a;
   }
   // The answer: its length, then that many bytes, into the same lease.
@@ -294,7 +334,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask_tcp(endpoint server,
     auto c = co_await conn->read(std::move(l), src.token());
     l = std::move(c.buffer);
     if (!c.status || *c.status == 0) { // an error, a timeout, or the end of the stream
-      a.kind = tcp_failed(src, stop);
+      a.kind =
+          !c.status && ran_short(c.status.error()) ? outcome::no_resources : tcp_failed(src, stop);
       co_return a;
     }
     if (!have_length && l.size() >= 2) {

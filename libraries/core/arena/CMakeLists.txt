@@ -28,4 +28,15 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET arena_test)
   endforeach()
 endif()
 vtr_benchmark(NAME arena_bench SOURCES benchmarks/arena_bench.cpp DEPS arena)
-vtr_example(NAME arena_example SOURCES examples/arena_example.cpp DEPS arena RUN FOOTPRINT arena)
+vtr_example(NAME arena_example SOURCES examples/arena_example.cpp DEPS arena
+  OUTPUT examples/arena_example.out)
+vtr_example(NAME arena_guests SOURCES examples/arena_guests.cpp examples/guest_list.hpp
+  DEPS arena OUTPUT examples/arena_guests.out)
+vtr_example(NAME arena_room SOURCES examples/arena_room.cpp DEPS arena
+  OUTPUT examples/arena_room.out FOOTPRINT arena)
+vtr_example(NAME arena_order SOURCES examples/arena_order.cpp DEPS arena
+  OUTPUT examples/arena_order.out)
+vtr_example(NAME arena_late SOURCES examples/arena_late.cpp DEPS arena
+  OUTPUT examples/arena_late.out)
+vtr_example(NAME arena_guests_test SOURCES examples/arena_guests_test.cpp
+  examples/guest_list.hpp DEPS arena OUTPUT examples/arena_guests_test.out)

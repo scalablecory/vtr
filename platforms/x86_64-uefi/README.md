@@ -46,6 +46,8 @@ takes about 11 ms.
   after it (`gheap_qemu`, `a64_gheap_qemu`, `kernel_gheap_*_qemu`).
 - `../uefi-common/demo/page_tables.hpp`: the page-table walk both share.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
+- `demo/guides_demo.cpp`: the image example of `acpi`'s usage guide, booted
+  (`guides_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
 - `demo/hyperv_timer_demo.cpp`: when `hal/hyperv`'s idle source writes its timer, and what

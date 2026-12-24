@@ -96,6 +96,15 @@ TEST_CASE("dns connect: a host name that is not valid is name_not_found without 
   CHECK_EQ(t.script.queries, 0u);
 }
 
+TEST_CASE("dns connect: an address as the host is connected to without a query") {
+  lab t;
+  const auto c = t.connect("10.0.0.3");
+  CHECK(c.status == dns::connect_status::connected);
+  CHECK(c.peer == io::ipv4_endpoint{addr(3), 80});
+  CHECK(t.connect("::1").status == dns::connect_status::name_not_found); // no IPv4 address
+  CHECK_EQ(t.script.queries, 0u);
+}
+
 TEST_CASE("dns connect: a server that never answers is resolver_timeout") {
   lab t;
   t.script.hosts[0] = {"web.test", addr(3), 300};

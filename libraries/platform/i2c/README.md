@@ -9,10 +9,11 @@ I²C as an asynchronous, transaction-level interface: a controller binds a devic
 to four segments joined by repeated STARTs. Every bus condition a driver has to tell
 apart has its own error: NACK of the address and of a data byte, arbitration loss, clock
 stretching past the bound, and a stuck bus. The in-flight operation owns the lease
-(`async-io` op slots). The no-OS controllers come with the phase 13f drivers and pass
-this library's contract suite: the BCM BSC (`hal/bcm2835`, `bsc.hpp`, decision 0094) does,
-over its register model and on QEMU raspi3b; RP1's DesignWare I²C is to come. The synchronous `serial-bus`
-library stays the profile for drivers that block on a bus (decision 0036).
+(`async-io` op slots). The controllers are in `hal/` and pass this library's contract
+suite on their register models: the BCM BSC (`hal/bcm2835`, `bsc.hpp`, decision 0094),
+which also ran on QEMU raspi3b, and the DesignWare block (`hal/designware`), RP1's among
+them (`hal/rp1`). The synchronous `serial-bus` library stays the profile for drivers that
+block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in use.
 
 - `address`: `seven(a)` (0x08 to 0x77) or `ten(a)`; `valid()`.
 - `device_config{address, max_hz}`.
@@ -24,9 +25,8 @@ library stays the profile for drivers that block on a bus (decision 0036).
   faults.
 - `testing::run_case`: the contract suite.
 
-Untrusted input: none (the bytes a target returns are data to the caller; nothing here
-parses them)
-Footprint gate: `i2c_footprint`
+Untrusted input: none (the bytes a target returns are data to the caller).
+Footprint gate: `i2c_footprint`.
 
 ## Files
 - `include/vtr/i2c/i2c.hpp`: errors, `address`, `device_config`, segments, `message`,
@@ -36,7 +36,7 @@ Footprint gate: `i2c_footprint`
   device implements.
 - `include/vtr/i2c/testing/contract.hpp`: the contract suite and its `recorder` target.
 
-## Errors
+### Errors
 What each transaction error means, and whether a STOP was sent, is in the comment at the
 top of `vtr/i2c/i2c.hpp`. `attach` refuses an invalid address or no clock
 (`invalid_argument`), a 10-bit address or a clock the controller cannot run
@@ -66,10 +66,12 @@ target models in the simulator. A transaction that has not ended within
 ## Not supported
 - Target (slave) mode, SMBus PEC, alerts and host notify, general call, high-speed mode
   (3.4 MHz), multi-controller beyond reporting arbitration loss.
-- Linux i2c-dev and the no-OS controllers: those are the phase 13f drivers (decision
-  0088; the BCM BSC is `hal/bcm2835`, decision 0094).
+- Linux's own I²C devices (i2c-dev): the controllers are for programs without an operating
+  system.
 
 ## Verification
+- The examples of the usage guide run as tests; `kernel_guides_raspi3b_qemu`
+  (`platforms/aarch64-kernel`) boots `examples/i2c_pi.cpp` with QEMU's EEPROM.
 - `i2c_test`: the simulated controller passes the contract suite (attach checks; write;
   read; repeated START; probe; NACK of address and data; invalid messages; two devices;
   cancel before and in flight; 10-bit addressing; arbitration loss; stretch timeout; a

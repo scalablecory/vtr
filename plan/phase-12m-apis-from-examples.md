@@ -44,8 +44,9 @@ stack) go together.
       `enum class error` and no text, so each program writes the same `switch`. Components
       whose guides show it cite this item instead of asking for it alone: `wav`
       ([guide](../libraries/media/wav/USAGE.md)), `audio-sample`
-      ([guide](../libraries/media/audio-sample/USAGE.md)) and `serial-bus`'s
-      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)). Wanted:
+      ([guide](../libraries/media/audio-sample/USAGE.md)), `serial-bus`'s
+      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), and the buses of batch
+      10: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`. Wanted:
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
@@ -85,8 +86,8 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
         same for `when_all`.
       - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
-      - `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: wanted a
-        compile error (the defect in phase 13j, "Coroutine frames").
+      - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
+        error where it is named, so no example checks that itself.
       - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
@@ -318,6 +319,97 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
+      printed, a list that knows what it holds, and the system's clock ready made. Target
+      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
+      `time::timer_heap<pot>`, and no `.ns`.
+      - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: wanted
+        `noon + 12_min`.
+      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
+        `time::text(took)`, which says `2.500 ms`.
+      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
+        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
+        wanted `time::system_clock`.
+      - Holds 2: any clock, and nodes that live wherever the program keeps them.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
+        2026-12-24): after `stove.insert(a); pot b = a;`, `b.armed()` is true,
+        `stove.erase(b)` empties the list while `a` still says that it is in it, and a
+        `std::vector<pot>` that grows leaves the list pointing at freed memory
+        (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
+        that cannot be copied or moved.
+  - [ ] Durations take a floating value and cut it in silence (found by a reader,
+        2026-12-24): `seconds(0.5)` and `seconds(1) * 0.5` are 0, `milliseconds(1.9)` is
+        1 ms. GCC warns only with `-Wconversion`, and Clang by itself only for a literal.
+        The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
+        integers only.
+- [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
+      one way to say no, and late reads that a debug build shows. Target example:
+      examples/arena_target.cpp (new): the badges and the guest list with
+      `alloc::arena_vector`, in the order in which the guests were read.
+      - `const guest* before; // the one who came before on the list` breaks 4: wanted
+        `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.
+      - `if (badges.data() == nullptr)` breaks 1: wanted `if (!badges)`, for all three
+        calls.
+      - `winner = first_party.copy("Anna").value_or("");` breaks 3: wanted a debug build
+        that overwrites what goes back, as `test_memory` does.
+      - Holds 2: each call does what its name says, `mark` and `rewind` included.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+        2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
+        memory, drops all that `a` holds. A position carries its block's address and
+        serial, and an empty arena has no block. Refuse it, for instance with the arena's
+        own address in the position.
+  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
+        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
+        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
+        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
+        `arena_order.cpp` has. Is that the right default, or should the two be named
+        apart ("pages from here first", "pages from here only")?
+- [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
+      call, the pool says how many are out, and old bytes do not look new. Target example:
+      examples/pools_target.cpp (new): the post office with `letter.append(text)` and
+      `envelopes.in_use()`, no cast and no `memcpy`.
+      - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: wanted
+        `letter.append(text)` (the same wish as `buffer`'s).
+      - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: wanted
+        `envelopes.in_use()`, as an object pool has `live()`.
+      - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
+        breaks 3: wanted a debug build that overwrites what comes back.
+      - "An object pool is slow in random order." breaks 4: wanted one that is never
+        slower than the general heap.
+      - Holds 2: an empty lease or handle is the one answer for "none left".
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `object_pool` is slower than the heap when objects go back in random order
+        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
+        wait for a quiet window). One object given back and another taken, for 20 and
+        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
+        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
+        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
+        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
+        constantly, so random order counts. A slot of 20 bytes takes 64.
+        A guess from the code, not profiled: no slab is searched for (the lease carries
+        it), but almost every pair moves two of them. The slab of the object that goes
+        back is usually full, so `release` unlinks it from `full_` and links it into
+        `partial_`; the current slab has no free buffer left, so the next `try_acquire`
+        goes through `grow`, which links that one into `full_` and takes the other out of
+        `partial_` again, with one free buffer in it. That is four list changes, which
+        write to the records of neighbouring slabs too, and with 100,000 alive those are
+        not in the cache. Before any fix, count the list moves per pair in the benchmark's
+        random order: near four confirms the guess, near none refutes it.
+        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        `pools_bench`. Every allocator there must construct the same object: a first
+        measurement zeroed the pool's and not the heap's, and said wrongly that large
+        objects take twice as long in the pool.
+  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
+        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
+        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
+  - [ ] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
+        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
+        that is not fully written tells a peer where the memory lies. Decide whether
+        `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
 
@@ -326,6 +418,46 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 4, the network stack, lower layers
 
 ### Batch 5, the network services
+
+- [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that asks
+      whom the machine asks, outcomes with texts, and no waiting for a server that is known
+      to be dead. Target example: examples/dns_target.cpp (new): the `host` of today's
+      first program in fifteen lines, `localhost` and the names of `/etc/hosts` included.
+      - `const char* in_words(dns::status code) {` breaks 2: wanted
+        `dns::describe(found.code)`, as the first shared item has it for errors. First,
+        because it weighs most: every guide with outcomes opens with such a switch, which
+        a newcomer reads before the library does anything.
+      - `const std::size_t count = dns::parse_resolv_conf(text, addresses);` breaks 1:
+        wanted `resolver.set_servers(vtr::system_name_servers());`.
+      - `vtr::uring::legacy::udp_socket_source sockets{vtr::uring::udp_socket_source{&ring}};`
+        breaks 1: wanted `vtr::uring::udp_socket_source sockets(ring);`, once the resolver
+        converts to decision 0096 (phase 13j, E9).
+      - `return "the name servers could not say, or this machine has no socket or memory left";`
+        breaks 2: wanted `dns::connect_status::no_resources`; the connector folds the
+        resolver's into `resolver_failure`.
+      - "a record type other than" breaks 3: wanted
+        `resolver.resolve(name, dns::family::ipv4)`, so that `type_srv` and `type_txt`,
+        which are the codec's, do not compile there.
+      - "Lookups must end before their resolver" breaks 2: wanted the resolver's own
+        assertion, which names the lookup, in place of the buffer pool's.
+      - `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: wanted
+        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the call.
+      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
+        breaks 1: wanted `resolver.resolve(name, type, vtr::time::seconds(4))`.
+      - "merging concurrent identical lookups" breaks 3: wanted one query, for whose answer
+        the later lookups wait. It is a security item, in phase 11d.
+      - "in which the Linux sockets wait for TCP": wanted no frame from the default pool in
+        a connect whose frames are the caller's. `uring::connect`
+        (`hal/linux/uring/include/vtr/uring/net.hpp`) is a coroutine that takes no
+        allocator.
+      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a
+        resolver that starts with the server that answered last.
+      - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
+      - "search lists, `/etc/hosts`" breaks 4: wanted
+        `resolver.add_host("printer", address)`, and a reader for the file.
+      - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/dns/resolver.hpp config`.
 
 ### Batch 6, security
 
@@ -651,6 +783,180 @@ Each batch of 12l appends its components' items under its own heading below.
         machine.
 
 ### Batch 10, platform, the buses
+
+- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
+      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
+      loop for its wait.
+      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
+        `chip.read_registers(0x00, r)`.
+      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
+        `return done;`.
+      - `return "the bus failed";` breaks 2: wanted `describe(wrote.error())`, the shared
+        item above.
+      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
+        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
+        transfers too.
+      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
+        `bus_.write(address_bytes, data)`, one transaction from two spans.
+      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
+        `sb::retry_for(delay_, 10ms, transaction)`.
+      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
+        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
+        concept does not say that one may.
+      - `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
+        breaks 4: wanted `bus.recover()` in the concept.
+      - `if (!chip.transfer({}, in)) {` breaks 4: wanted `chip.exchange(out, in)`, full
+        duplex.
+      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
+        on `gpio` pins.
+      - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 5: the simulated bus calls a chip as a wire would, faults included.
+  - [ ] Check: `rp2350`'s `give_up` (`hal/rp2350/include/vtr/rp2350/i2c.hpp`) returns
+        `timeout` after an abort that finished, without looking at the lines, where the
+        file's first comment says that after a timeout the bus is checked and recovered.
+        Seen by reading, not shown to do harm.
+- [ ] Shared: a bus's operation without a program around it. Every guide of the
+      asynchronous buses writes the loop that drives the controller, and a task that only
+      stores what another one returned. Wanted: one `run(task)` that takes the task, the
+      event sources and, where there is one, the executor, and gives back the task's
+      result. `exec::run` has the loop and drops the result. The simulated controllers of
+      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
+      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
+      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
+      settle it before their own APIs.
+- [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
+      Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
+      with no buffer in sight, and the memory's wait for its chip in one call.
+      - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
+        breaks 1: wanted `co_await sensor.read_register<2>(0x00)`.
+      - `const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |`
+        breaks 1: wanted `load_be<std::int16_t>(bytes)`.
+      - `std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it`
+        breaks 5: wanted a small buffer inside the operation, for a few bytes.
+      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_room(kitchen))`, the
+        shared item above.
+      - `if (done.status || done.status.error() != i2c::error::nack_address || tries == 0)`
+        breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
+      - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
+        shared item above.
+      - `std::puts("a line is held low");` breaks 2: wanted `describe(number.error())`.
+      - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
+      - Holds 3: one task runs on the simulated bus and on three families of controllers.
+  - [ ] Defect: the Pi's BSC ends a transaction and starts a new one where the caller asked
+        for a repeated START, when `poll()` comes later than about a byte's time, and
+        reports success; only `missed_restarts()` counts it
+        (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`). A chip that forgets its register at a
+        STOP answers with the wrong one. Wanted: the completion says so, or an error.
+- [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
+      line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
+      display's command with a picture behind it, with no buffer sized by hand.
+      - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer`
+        breaks 1: wanted `co_await chip.command<3>(0x9f)`.
+      - `std::array<std::byte, 3> storage; // outlives the bus that writes to it` breaks 5:
+        wanted a small buffer inside the operation, for a few bytes.
+      - `auto converter = bus.attach({.chip_select = 0, .max_hz = 1'000'000});` breaks 2:
+        wanted a compiler error for a missing `max_hz`.
+      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_knob(converter, 0))`,
+        the shared item above.
+      - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
+        shared item above.
+      - `std::puts(found.error() == spi::error::timeout ? "the controller does not finish"`
+        breaks 2: wanted `describe(found.error())`.
+      - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
+      - Held by the release check: `vtr/spi/spi.hpp device_config`.
+      - Holds 3: the same task runs on the simulated bus and on a board's.
+- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
+      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
+      function that fills or looks at frames of numbers, with no buffer and no second task.
+      - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: wanted
+        `co_await i2s::stream(port, memory, fill)`.
+      - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
+        breaks 1: wanted `frame = {sample, sample};`.
+      - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
+        breaks 1: wanted `for (const auto [left, right] : got.frames())`.
+      - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
+        shared item above.
+      - `const char* say(i2s::error why) {` breaks 2: wanted `describe(why)`.
+      - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
+      - Holds 3: one task plays on the simulated port and on a board's.
+      - Holds 5: a gap is reported in both directions.
+- [ ] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button. Target example:
+      examples/gpio_target.cpp (new): `examples/gpio_lamp.hpp` as three lines, with
+      `co_await button.pressed()`, and a wait with a limit in one.
+      - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
+        breaks 4: wanted `gpio::button button(pin, time);`.
+      - `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1:
+        wanted `co_await line.wait_level(false, 100ms)`.
+      - `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
+        breaks 1: the shared item above.
+      - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
+        without it.
+      - `std::puts(end == gpio::error::canceled ? "stopped" : "failed");` breaks 2: wanted
+        `describe(end)`.
+      - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
+      - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
+      - Holds 5: an edge between two waits is kept.
+- [ ] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform said as people say it.
+      Target example: examples/pwm_target.cpp (new): the servo in degrees and milliseconds
+      and the fan in hertz and percent, with no nanosecond computed.
+      - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
+        breaks 1: wanted `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.
+      - `return {.period_ns = period, .duty_ns = period / 100 * std::min(percent, 100u), .enabled = true};`
+        breaks 1: wanted `pwm::duty(25_kHz, 0.30)`.
+      - `vtr::task<void> hold(pwm::channel auto& fan, pwm::waveform wanted,`
+        breaks 1: the shared item above.
+      - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
+        shared item above.
+      - `const char* say(pwm::error why) {` breaks 2: wanted `describe(why)`.
+      - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
+      - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
+- [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
+      example: examples/adc_target.cpp (new): the battery and the mean without a code or a
+      byte in sight.
+      - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
+        breaks 1: wanted `co_await input.read_microvolts()`.
+      - `sum += adc::to_microvolts(std::to_integer<std::uint32_t>(bytes[i]) |` breaks 1:
+        wanted `for (const auto uv : got.microvolts(input))`.
+      - `co_return std::unexpected(adc::error::fault);` breaks 2: wanted
+        `adc::error::samples_lost`, for callers who want all or nothing.
+      - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
+        item above.
+      - `struct in_step {` breaks 4: the shared item above; wanted
+        `exec::run(time, task, world, converter)`.
+      - `const char* say(adc::error why) {` breaks 2: wanted `describe(why)`.
+      - Holds 3: the channel brings its scale, so one task runs on any converter.
+      - Holds 5: a hole in a capture is reported.
+- [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in one
+      call. Target example: examples/usb_target.cpp (new): what is typed on a keyboard that
+      comes and goes, directly in the port or behind a hub, in one loop over keys.
+      - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
+        wanted `const auto device = co_await usb::meet(host, time, stop);`.
+      - `auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down`
+        breaks 2: wanted `start()` that forgets them, the defect below.
+      - `while (host.port().enabled && !stop.requested()) {` breaks 4: wanted `keys.run()`
+        that returns `not_connected`.
+      - `while (const auto key = keys.next())` breaks 1: wanted
+        `co_await keys.pressed(stop)`.
+      - `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
+        breaks 2: wanted `timed_out` from the library's own limit.
+      - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
+        brings its own.
+      - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
+        and another for a reader without a card.
+      - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
+      - Holds 3: the same task runs on a board's controller and a simulated one.
+      - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
+  - [ ] Defect: `hid::keyboard::start()` keeps the report that was last seen
+        (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`), so a key that is held
+        while the keyboard is pulled out does nothing when it is pressed first after the
+        keyboard is back. Shown on the simulated port: `a`, pulled out, back, `a` and `b`
+        gave only `b`. The guide's example makes a new `keyboard` each time instead.
+  - [ ] Check: on a Raspberry Pi, whether the DWC2 driver must wait for its writes to memory
+        (GAHBCFG bit 4 on the BCM2835, as a reader remembers Linux setting it) before a
+        transfer counts as done; `hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp` does not
+        set it. QEMU cannot show it. A suspicion, not looked up.
 
 ### Batches 11 and 12, audio, signals and pictures
 

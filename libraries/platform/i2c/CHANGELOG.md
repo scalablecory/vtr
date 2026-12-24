@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
+  three rooms' temperatures, a count kept in an EEPROM with its faults, and the same count
+  on a Raspberry Pi 3, which QEMU boots. The README has the common sections.
+
 ## 0.1.0
 
 - First version (phase 13f, decision 0088): 7- and 10-bit addresses, multi-segment

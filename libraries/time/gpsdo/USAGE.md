@@ -101,12 +101,16 @@ asked so far; yours runs by itself. Link `vtr::gpsdo`, and `vtr::clocksim` for a
 you simulate.
 
 A good receiver like this one is refused by mistake about twice a year: 31 times in 6000
-simulated days. But here each pulse misses on its own. The error of a real receiver can
-also last, for minutes, as satellites come and go. With 1 ns of that, the loop refused GPS
-66 to 82 times a day (`examples/gpsdo_days.cpp`). Set `bias_allowance` to three times such
-an error, and add its square to `measurement_variance`: then it never did in nine days.
-This has a price. With 3 ns allowed, a jump of 5 ns is still noticed within a minute and a
-half, but one of 2 ns is not, nor in most tries a drift of 0.01 ns each second.
+simulated days. That needs an honest `measurement_variance`, so round the pulse error up:
+told 10% too small, the loop refused a good receiver once in 37 days, and told 20% too
+small, once in 1.7 days. Told too large, it only notices a real fault later.
+
+Also, each pulse here misses on its own. The error of a real receiver can also last, for
+minutes, as satellites come and go. With 1 ns of that, the loop refused GPS 66 to 82 times
+a day (`examples/gpsdo_days.cpp`). Set `bias_allowance` to three times such an error, and
+add its square to `measurement_variance`: then it never did in nine days. This has a
+price. With 3 ns allowed, a jump of 5 ns is still noticed within a minute and a half, but
+one of 2 ns is not, nor in most tries a drift of 0.01 ns each second.
 
 ## Ask four receivers, and let one lie
 
@@ -359,13 +363,11 @@ nanoseconds after a false alarm. `now.last_fault` alone does not tell the two ap
 
 **Two receivers disagree.** The table shows how far a lie gets in an hour and a half. With
 two, only the quartz can say which one moves, and it can say so only of a lie that is
-faster than its own wandering. At 0.001 ns each second it could not: after a day the
-answer was usually 44 ns off. With a quartz ten times as restless as this one, a lie of
-0.01 went through in 17 of 60 days, by up to 640 ns. And with errors that last, and
-nothing allowed for them, even 0.1 did, by some 4 us in a day, every time. So two are not
-enough for a clock that must be right. With four, in 30 days of each kind, the answer
-stayed within 2 ns; only where lasting errors were not allowed for was it up to 190 ns
-off.
+faster than its own wandering. At 0.001 ns each second it could not: in 58 of 60 simulated
+days the answer ended more than 20 ns off. With a quartz ten times as restless as this
+one, a lie of 0.01 went through in 17 of 60 days, by up to 640 ns. So two are not enough
+for a clock that must be right. With four and the restless quartz, in 30 days with either
+lie, the answer stayed within 1 ns.
 
 **The quartz is not as good as you said.** Then its own wandering looks like a fault of
 GPS, and the loop refuses pulses again and again. Heat does this too. Give `update` the
