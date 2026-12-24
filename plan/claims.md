@@ -77,6 +77,10 @@ Claude's reading, the protocol both leads follow:
   sdhost: a function that ends all requests at once and resumes a waiting program before
   its own state is clear lets that program start the device again and then wipes it. And
   `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
+  Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
+  interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
+  `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
+  readers found.
 - **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
   enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
   `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
@@ -96,7 +100,9 @@ Claude's reading, the protocol both leads follow:
   `x509-crypto`, and one name for the system's source in `libraries/core/random` with
   `hal/linux/random-linux` and `hal/windows/random-windows`: the calls that their guides ask
   for (a file locked in one line, a message checked in one line, PEM files, a chain checked
-  with its name and moment). Only additions as far as `tls`, `quic` and `web` are concerned.
+  with its name and moment). Decision 0242; two new components, `x509-linux` and
+  `x509-windows`, with their lines in `cmake/registry.json`, and in `cmake/vtr.cmake` the
+  names `random-system` and `x509-system`. Only additions as far as `tls`, `quic` and `web` are concerned.
   Also later corrections to the guides of `json`, `uri`, `field-coding` and `web-json`. The
   guides of `tls`, `tls-stream` and the rest of batch 3 are left to you or to later.
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
