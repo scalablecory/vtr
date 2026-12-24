@@ -370,8 +370,13 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
 - `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
   of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
   because it shows internals.
-- `web::event_log{}`: a color-coded, scrolling log of what the server does (leases,
-  addresses, NTP steps, each request with its status and time), on the serial console
+- `web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)`: a
+  color-coded, scrolling log of what the server does (leases, addresses, NTP steps, each
+  request with its status and time), with a level per category that can change while the
+  server runs (NTP's slews shown from the start). What takes time is an operation: its
+  start (`>`), its steps (`~`) and its end (`<`, `x` when it failed) share a number, the
+  end says how long it took, and a request's upstream fetch says `(in #N)`, so lookups,
+  handshakes and requests that overlap read as overlapping. It shows on the serial console
   and, in a UEFI image, on the screen under a status line with the address, the time
   (the RTC's, marked `~`, until NTP sets the clock, then NTP's UTC; the uptime with
   neither), the request count, the clock's offset and the NTP server it came from (or the

@@ -105,6 +105,8 @@ public:
   [[nodiscard]] typename application_type::router_type& handler() noexcept {
     return app_.handler();
   }
+  // The cause the router gives a handler's web::cause, or null (application::causes).
+  [[nodiscard]] web::cause_source* causes() noexcept { return app_.causes(); }
   // The application's state object of type `T`, or null (web_host::application::state).
   template <class T>
   [[nodiscard]] T* state() noexcept {

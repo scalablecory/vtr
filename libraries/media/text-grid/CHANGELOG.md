@@ -6,6 +6,11 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `log_sink` draws an operation's records as `log::console_sink` prints them (decision
+  0238): the mark (`>`, `~`, `<`, `x`) in its kind's colour, `#` and the operation's
+  number, an end's elapsed time, a start's parent as `(in #N)`.
+- Usage guide unchanged: its log example logs events only, which draw as before.
+
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace
   `text_grid_example`.
 

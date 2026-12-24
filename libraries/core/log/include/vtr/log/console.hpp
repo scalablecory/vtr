@@ -237,23 +237,26 @@ constexpr std::uint8_t kind_color(kind what) noexcept {
 template <text_out O>
 void write_elapsed(O& out, time::duration took) noexcept {
   const std::uint64_t ns = took.ns > 0 ? static_cast<std::uint64_t>(took.ns) : 0;
+  // The unit's nanoseconds, whether a tenth follows, and the unit: one write of each part,
+  // so the writer is inlined once.
+  std::uint64_t unit_ns = 1'000'000'000;
+  bool tenth = true;
+  std::string_view unit = " s";
   if (ns < 1'000'000) {
-    write_unsigned(out, ns / 1000);
-    out.write(" us");
-  } else if (ns < 10'000'000) {
-    write_unsigned(out, ns / 1'000'000);
-    out.write(".");
-    write_digits(out, ns / 100'000 % 10, 1);
-    out.write(" ms");
+    unit_ns = 1000;
+    tenth = false;
+    unit = " us";
   } else if (ns < 1'000'000'000) {
-    write_unsigned(out, ns / 1'000'000);
-    out.write(" ms");
-  } else {
-    write_unsigned(out, ns / 1'000'000'000);
-    out.write(".");
-    write_digits(out, ns / 100'000'000 % 10, 1);
-    out.write(" s");
+    unit_ns = 1'000'000;
+    tenth = ns < 10'000'000;
+    unit = " ms";
   }
+  write_unsigned(out, ns / unit_ns);
+  if (tenth) {
+    out.write(".");
+    write_digits(out, ns / (unit_ns / 10) % 10, 1);
+  }
+  out.write(unit);
 }
 
 // A writing sink that prints each record as a line on `Out` (the header comment). With

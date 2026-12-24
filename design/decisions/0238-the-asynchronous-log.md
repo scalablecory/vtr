@@ -4,7 +4,8 @@
 - Date: 2026-12-24
 - Phase: 12g (item (j), parts j1 and j2)
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/net/dhcp/`,
-  `libraries/net/mdns/`, `libraries/net/ntp/`, `libraries/net/web/`, `platforms/web-host/`
+  `libraries/net/mdns/`, `libraries/net/ntp/`, `libraries/net/web/`, `platforms/web-host/`,
+  `examples/hello-web/`
 
 ## Context
 

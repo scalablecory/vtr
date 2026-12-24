@@ -89,10 +89,12 @@ hosts that run an application file as a Linux process, a UEFI image or a twin
 
 API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`),
 `vtr/web/router.hpp` (`router`, `router_stats`, `route_name`, `binds_state`,
-`date_source`), `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
+`date_source`, `binds_cause`), `vtr/web/cause.hpp` (`cause`, `cause_source`),
+`vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
 `time_source`, `replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`,
 `format_server`, `clock_system`, `format_status`, `time_status_page`), `vtr/web/fetch.hpp`
-(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`), `vtr/web/bind.hpp` (`arena`,
+(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`, `fetch_hook`, `fetch_trace`,
+`fetch_step`), `vtr/web/bind.hpp` (`arena`,
 `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `match_accepts`, `accept_weight`,
@@ -177,7 +179,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `src/wall_clock.cpp`: `wall_clock`'s bodies (the raw clock's epoch and its seed,
   adjustments, holdover, Unix time).
 - `include/vtr/web/fetch.hpp`: `basic_fetcher`, a GET by name over a connector and a
-  fresh `http::client`.
+  fresh `http::client`; `fetch_hook`, where a host's event log hears each get start,
+  connect and end, under the cause it was given.
+- `include/vtr/web/cause.hpp`: `cause`, the event log's operation a handler's work is
+  done for, and `cause_source`, the state a host binds to give it (decision 0238).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`.
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
@@ -412,7 +417,8 @@ in this component.
   `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
-  integer conversion, `binds_state` (22 cases).
+  integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
+  `cause_source` or none (24 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory
@@ -422,8 +428,9 @@ in this component.
   passes it, a body given whole, exactly the limit taken (12 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
-  its timeout decided per get, a stop, no arena room, a refused target, an empty pool
-  (14 cases).
+  its timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
+  `fetch_hook` hearing a get's start with its cause, its connection and its end once (and
+  no step for one that never connects) (16 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
   Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time
