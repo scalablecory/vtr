@@ -5,4 +5,4 @@ open               3616       117
 erase 4 KiB        2272     48001
 program 4 KiB      2544      7124
 read 4 KiB          944       668
-the driver: 312 bytes, and a buffer of 270 for each operation under way
+the driver: 320 bytes, and a buffer of 270 for each operation under way

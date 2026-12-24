@@ -234,8 +234,13 @@ struct table {
   std::size_t count = 0;
   std::size_t dropped = 0; // valid partitions past MaxPartitions
   // GPT: which headers (with their entry arrays) were valid; the primary is used when it
-  // is, else the backup.
+  // is, else the backup. backup_ok asks also that the backup belongs to a valid primary: the
+  // same disk and usable range.
   bool primary_ok = false, backup_ok = false;
+  // GPT: both copies are sound and do not say the same, so one of them is old: a tool wrote
+  // one and was stopped before the other, or wrote only one. The partitions are the
+  // primary's; only a person can say which copy is the wanted one.
+  bool copies_differ = false;
   guid disk_guid{};
   std::uint32_t disk_signature = 0; // MBR
   [[nodiscard]] std::span<const partition_info> partitions() const noexcept {

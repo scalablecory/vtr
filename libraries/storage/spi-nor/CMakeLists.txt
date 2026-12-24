@@ -9,6 +9,8 @@ vtr_library(NAME spi-nor KIND portable HEADER_ONLY
 vtr_test(NAME spi_nor_sfdp_test SOURCES tests/spi_nor_sfdp_test.cpp DEPS spi-nor)
 vtr_test(NAME spi_nor_test SOURCES tests/spi_nor_test.cpp DEPS spi-nor pools simulation)
 vtr_test(NAME spi_nor_open_test SOURCES tests/spi_nor_open_test.cpp DEPS spi-nor pools simulation)
+vtr_test(NAME spi_nor_reopen_test SOURCES tests/spi_nor_reopen_test.cpp
+  DEPS spi-nor pools simulation)
 vtr_fuzz(NAME sfdp_fuzz SOURCES fuzz/sfdp_fuzz.cpp DEPS spi-nor
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME spi_nor_first SOURCES examples/spi_nor_first.cpp examples/bench.hpp

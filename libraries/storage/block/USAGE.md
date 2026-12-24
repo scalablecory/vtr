@@ -247,8 +247,8 @@ ninth with `no_buffer_space`. For more, say `vtr::block::memory_device<32>`.
 
 **What was asked at the same time has no order.** Where one write must be safe before
 another, wait for the first, then flush, wait for that, and only then ask for the second.
-A flush covers only the writes that were done when you asked for it. This disk is kinder,
-and saves those on the way too, so it does not find this mistake.
+A flush covers only the writes that were done when you asked for it. This disk takes that
+literally too: a write that was still on its way may be gone after the next power cut.
 
 A request to this disk allocates nothing. Your task's own frame comes from the heap.
 
@@ -318,7 +318,8 @@ same is true of every write since the last good one.
 **After a failed flush, do not call `save` again.** Linux reports a failure once. The next
 flush may succeed though the lost blocks never reached the disk, and reading still shows
 them. `save` would then take such a score for a safe one, and write over the only one that
-is. Stop, and tell somebody. The simulated disk does not show this: a retry works there.
+is. Stop, and tell somebody. The simulated disk does the same: let one of its flushes fail
+with `fail_next(1)`, flush again, cut the power, and look what is left.
 
 ## Testing your program
 
@@ -344,8 +345,8 @@ A few things the loop does not do by itself:
   there. Ask for the second cut after `power_on()`, which forgets the first.
 - **Lose all of it.** A cut picks from what a disk may do. With `{.keep = false, .tear =
   false}` everything that is still in the log is gone, which finds a missing flush sooner.
-- **Keep the write cache.** A disk can be made without one (`{.volatile_cache = false}`),
-  but a power cut damages nothing on it, not even the write on its way.
+- **Keep the write cache.** A disk can be made without one (`{.volatile_cache = false}`).
+  A power cut then damages only the write on its way, and a missing flush stays hidden.
 - **Blocks may be torn** at any byte: old at the beginning and new at the end, or the
   other way. Most disks do not do that. With `{.torn_blocks = false}` each block is old or
   new, and a write of several blocks can still be half done.

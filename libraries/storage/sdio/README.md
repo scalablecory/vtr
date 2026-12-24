@@ -155,7 +155,7 @@ To verify on hardware:
 ## Verification
 - `sdio_protocol_test`: 12 cases. The arguments and fields against words written out by
   hand; CIS chains whole, short, damaged, endless and at the area's edges.
-- `sdio_bus_test`: 31 cases. Starting a card and refusing one, enabling, registers, how
+- `sdio_bus_test`: 32 cases. Starting a card and refusing one, enabling, registers, how
   transfers are split, turns, cancellation, and the interrupt before, during and after a
   wait.
 - `sdio_enable_test`: 7 cases. A function enabled again, twice at once, through a start or
