@@ -52,6 +52,19 @@
 // fails with corrupt, and repair_report::undecided counts the clusters. The bitmap, the up-case
 // table and the root keep their clusters against any set.
 //
+// A torn sector. A set whose checksum alone is wrong (its entries, its name and its NameHash
+// are right) is one that an update left half written: lengths, first cluster, flags and times
+// may each mix old bytes and new. When every other set has its clusters, such a set is brought
+// back with those that nothing else has and the bitmap marks: along its chain, or, without one,
+// those that follow its first. Its length becomes the end of the last of them, since neither
+// length found is sure, and synced bytes would be lost by a guess: so the file has all that was
+// written, and after it, up to a cluster or more, whatever its clusters held before. A set whose
+// first cluster is free, out of range or another's is deleted, and what it had is lost. Nothing
+// tells a torn set from one that was damaged in those fields otherwise. Each is counted
+// (repair_report::recovered, notes) and named in a repair_note. A torn directory comes back
+// the same way, before the files, and the passes start again with the sets in it; only then can
+// a repair that fails have changed something.
+//
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one.
 #pragma once
@@ -61,6 +74,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/exfat/exfat.hpp>
 
@@ -85,15 +99,31 @@ struct check_report {
 struct repair_report {
   std::uint32_t sets_removed = 0, // a set whose first cluster was unusable or another's
       broken_removed = 0, // broken sets, orphans and a subdirectory's critical primaries deleted
-      sets_rewritten = 0, // a length, valid length or NameHash corrected
+      sets_rewritten = 0, // a length, valid length, NameHash or checksum corrected
       chains_cut = 0,     // a FAT chain ended early
       bits_set = 0,       // clusters in use marked in the bitmap
       clusters_freed = 0, // lost clusters given back
+      recovered = 0,      // of sets_rewritten, those whose checksum was wrong: the end is unsure
       undecided = 0;      // clusters two sets claim alike: with any, nothing was changed
+  // The sets whose checksum alone was wrong, brought back or deleted: a repair_note each, also
+  // those that had no room.
+  std::uint32_t notes = 0;
   [[nodiscard]] bool changed() const noexcept {
     return sets_removed || broken_removed || sets_rewritten || chains_cut || bits_set ||
            clusters_freed;
   }
+};
+
+// What repair() did with a file or directory whose set had a wrong checksum and was otherwise
+// whole. `name` is its own name (UTF-8), without the directories above it.
+struct repair_note {
+  std::array<char, max_name_bytes> name{};
+  std::size_t name_size = 0;
+  slot_pos entry{};              // its set's first entry
+  std::uint64_t size_before = 0; // the larger of the two lengths found: may be neither old nor new
+  std::uint64_t size_after = 0;  // whole clusters: what was written ends somewhere before
+  bool removed = false;          // its first cluster was not usable: the set is deleted
+  [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
 };
 
 // Words of bitmap check() needs for a volume (a bit a cluster: reached).
@@ -120,11 +150,13 @@ struct checker {
   check_report r{};
   repair_report fixed{};
 
-  // What the walk of the tree is for (detail/check_claims.hpp); check() only looks.
-  enum class pass : std::uint8_t { look, survey, judge, act };
+  // What the walk of the tree is for (detail/check_claims.hpp, and detail/check_torn.hpp for
+  // the last two); check() only looks. `none` is no pass: the end of them.
+  enum class pass : std::uint8_t { look, survey, judge, act, start, mend, none };
   pass at = pass::look;
   bool looking() const noexcept { return !fix || at == pass::look; }
   bool acting() const noexcept { return fix && at == pass::act; }
+  bool mending() const noexcept { return fix && at >= pass::start; }
 
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
@@ -208,6 +240,22 @@ struct checker {
   bool system_ = false;     // a system file is being taken
   bool unseen_ = false;     // the survey left a directory out: any collision is undecided
 
+  // --- sets whose checksum alone is wrong (detail/check_torn.hpp) ---------------------------
+  // Whether the broken set in `s` is one: decoded into s.e and s.units if so.
+  bool torn(typename V::scan_state& s) const noexcept;
+  // What a pass that writes does with the broken entries in `s`.
+  task<result<void>> settle_broken(typename V::scan_state& s);
+  // Whether the bitmap marks `cluster` and no set has it.
+  task<result<bool>> unowned(std::uint32_t cluster);
+  // Marks the clusters that go on from the set's first; their count, the first included.
+  task<result<std::uint32_t>> follow(const entry_info& set);
+  // The passes `start` and `mend` for one set.
+  task<result<void>> mend(const entry_info& set, const name16& units);
+
+  std::span<repair_note> notes{};
+  std::array<std::uint32_t, 2> torn_{}; // the files and the directories that `act` left
+  bool dirs_ = false;                   // which of the two these passes bring back
+
   // One directory's sets; its subdirectories go on `stack`. In detail/check_scan.hpp.
   task<result<void>> scan(const frame& where, std::array<frame, max_check_depth>& stack,
                           std::size_t& top, std::size_t depth);
@@ -240,11 +288,15 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // repair_bitmap_words(vol.geometry()) words. What it found is in the check_report (as check()
 // counts it, before the fixes), what it changed in `out`. Run it when was_dirty()
 // (volume::needs_repair()): until it succeeds, a volume found dirty refuses writes, and so does
-// one it failed on, which stays marked dirty.
+// one it failed on, which stays marked dirty. `notes` gets one for each file whose end is not
+// sure any more (repair_report::notes counts them, also those without room), and must outlive
+// the task.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
-                                  repair_report* out = nullptr) {
+                                  repair_report* out = nullptr,
+                                  std::span<repair_note> notes = {}) {
   checker<V, true> c{vol, bitmap};
+  c.notes = notes;
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;
@@ -255,5 +307,6 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
 
 #include <vtr/exfat/detail/check_claims.hpp> // who keeps a contested cluster
 #include <vtr/exfat/detail/check_scan.hpp>   // checker::scan
+#include <vtr/exfat/detail/check_torn.hpp>   // sets that a torn sector left
 
 #include <vtr/exfat/detail/check_impl.hpp> // IWYU pragma: export

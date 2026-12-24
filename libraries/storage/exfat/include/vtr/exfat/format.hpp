@@ -2,8 +2,11 @@
 // the FAT with the chains of the allocation bitmap, the up-case table and the root
 // directory; the bitmap with their clusters marked; a compressed up-case table; the root
 // directory with the label, bitmap and up-case entries; then the backup boot region and
-// the main one last (a format cut short leaves no volume that looks valid). The device is
-// flushed at the end.
+// the main one last.
+//
+// A format cut short leaves the old volume whole, no volume, or the new one: first both old
+// boot sectors lose their signature, and the new regions follow when everything they
+// describe is durable. So the device is flushed three times.
 //
 // The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
@@ -118,6 +121,29 @@ task<result<void>> put(D& dev, std::uint64_t lba, std::span<std::byte> s) {
   co_return result<void>{};
 }
 
+template <class D>
+task<result<void>> flush(D& dev) {
+  if (auto r = co_await dev.flush(); !r)
+    co_return std::unexpected(error::io);
+  co_return result<void>{};
+}
+
+// Makes what is on the device no volume: the main boot sector and the backup's lose their
+// signature, and nothing else, so a torn write leaves the old volume or none. `one`: a sector.
+template <class D>
+task<result<void>> retire(D& dev, std::span<std::byte> one) {
+  for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
+    auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(one));
+    // One that cannot be read is no boot sector either, and is written later.
+    if (!old.status || (one[510] == std::byte{0} && one[511] == std::byte{0}))
+      continue;
+    one[510] = one[511] = std::byte{0};
+    if (auto r = co_await put(dev, boot, one); !r)
+      co_return r;
+  }
+  co_return co_await flush(dev);
+}
+
 // Writes `count` zero sectors from `lba`, as many a request as the scratch and the
 // device allow.
 template <class D>
@@ -167,6 +193,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   const std::uint32_t root = up_first + up_clusters;
   if (root + 1 > l.cluster_count + 1)
     co_return std::unexpected(error::invalid_argument);
+  if (auto r = co_await detail::retire(dev, one); !r)
+    co_return std::unexpected(r.error());
   // The FAT: zeroed, then its first sectors with the media entries and the three chains.
   if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)
     co_return std::unexpected(r.error());
@@ -232,6 +260,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   store_le64(s + 64 + 24, detail::format_upcase_bytes);
   if (auto r = co_await detail::put(dev, l.cluster_sector(root), one); !r)
     co_return std::unexpected(r.error());
+  if (auto r = co_await detail::flush(dev); !r)
+    co_return std::unexpected(r.error());
   // The boot regions, the backup first: 0 the boot sector, 1 to 8 extended boot sectors,
   // 9 OEM parameters, 10 reserved, 11 the checksum.
   for (std::uint64_t base : {std::uint64_t{12}, std::uint64_t{0}}) {
@@ -271,8 +301,8 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
         co_return std::unexpected(r.error());
     }
   }
-  if (auto f = co_await dev.flush(); !f)
-    co_return std::unexpected(error::io);
+  if (auto r = co_await detail::flush(dev); !r)
+    co_return std::unexpected(r.error());
   layout out = l;
   out.root_cluster = root;
   out.percent_in_use = 0xff;

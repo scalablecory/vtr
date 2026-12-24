@@ -116,6 +116,40 @@ like file entries: a directory grown into such a cluster never lists them (nor n
 chain or a cluster the FAT and bitmap do not yet hold), and a file removed or truncated
 to 0 never names the bytes of the new file that reuses its clusters in the same sync.
 
+## exfat_mend_test
+
+`tests/exfat_mend_test.cpp`, on images damaged field by field without a new checksum:
+
+- A lookup: `corrupt` for a name whose set is damaged (also as a directory in a path),
+  `not_found` for the names beside it, and the sound set of two with one name.
+- A file with a chain and one without, with five lengths (0, 44, a whole number of
+  clusters, 2^40, all ones): each comes back with exactly its clusters, bounded by the next
+  file's or by a free one, or with a lost cluster that follows; the counts and the notes.
+- A chain that goes on into another file, a free cluster, none, or itself ends before it.
+- A first cluster that is another file's (its first or a later one), free or out of range:
+  the set is deleted and named; none: an empty file; two torn sets with one first cluster:
+  the first has it, and a note without room is counted.
+- A set whose NameHash, name or name length is wrong as well is deleted without a note.
+- A torn directory in a torn directory, with a torn file in it and one outside.
+- The read-only mark through `open` and `handle`; the times.
+
+## exfat_torn_test
+
+`tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with
+each byte old or new (`any`), or new up to some byte (`new_prefix`); 2,500 draws a shape,
+500 under a sanitizer. What the code did before each fix, 5,000 draws (`any`,
+`new_prefix`):
+
+| Case | Cuts that failed |
+|---|---|
+| one log appended to: the set torn, the file gone | 184, 552 |
+| four logs appended to in one sector: files gone | 869, 2,113 |
+| `format` cut over a used volume, of 3,200: it mounts and is not clean | 688, 552 |
+| new files, directories, files written anew: another file's cluster named | 0, 0 |
+
+The last row holds because of the set checksum; those three cases guard it, and that the
+sets repair() brings back take nothing either.
+
 ## exfat_cache_test
 
 `tests/exfat_cache_test.cpp`: a write that fills the cache with dirty data, to a file with

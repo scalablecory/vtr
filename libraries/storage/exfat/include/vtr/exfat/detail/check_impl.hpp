@@ -158,6 +158,8 @@ task<result<void>> checker<V, Fix>::walk() {
   proof_ = ~std::uint64_t{0};
   // Not cut by a repair (corrupt instead).
   for (const file* f : {&v.bm_, &v.upf_, &v.root_}) {
+    if (mending()) // they have theirs
+      break;
     auto got = co_await clusters(f->first_cluster, f->clusters, f->contiguous && !f->root);
     if (!got)
       co_return std::unexpected(got.error());
@@ -192,17 +194,36 @@ task<result<void>> checker<V, Fix>::walk() {
 
 template <class V, bool Fix>
 task<result<void>> checker<V, Fix>::decide_and_act() {
-  for (const pass next : {pass::survey, pass::judge}) {
+  check_report found{}; // of the first act pass: what check() would have counted
+  bool again = false;
+  for (pass next = pass::survey; next != pass::none;) {
     begin(next);
     if (auto x = co_await walk(); !x)
       co_return x;
+    switch (next) {
+    case pass::look: next = pass::survey; break;
+    case pass::survey: next = pass::judge; break;
+    case pass::judge:
+      fixed.undecided += unclaimed();
+      if (fixed.undecided != 0)
+        co_return std::unexpected(error::corrupt);
+      next = pass::act;
+      break;
+    case pass::act:
+      if (!again)
+        found = r;
+      dirs_ = torn_[1] != 0;
+      next = torn_[0] + torn_[1] != 0 ? pass::start : pass::none;
+      break;
+    case pass::start: next = pass::mend; break;
+    case pass::mend: // a directory is back: no pass has seen the sets in it
+      next = dirs_ ? pass::look : pass::none;
+      again = true;
+      break;
+    case pass::none: break;
+    }
   }
-  fixed.undecided += unclaimed();
-  if (fixed.undecided != 0)
-    co_return std::unexpected(error::corrupt);
-  begin(pass::act);
-  if (auto x = co_await walk(); !x)
-    co_return x;
+  r = found;
   // The entry sets first: once durable, nothing names what is freed next.
   co_return co_await v.sync();
 }

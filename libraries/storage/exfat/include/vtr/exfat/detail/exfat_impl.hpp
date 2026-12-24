@@ -119,7 +119,8 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   if (auto r = co_await load_upcase(); !r)
     co_return fail_mount(r.error());
   ro_ = o.read_only || g.read_only;
-  time_ = o.time;
+  if (o.time != 0)
+    time_ = o.time;
   next_free_ = 2;
   alloc_tried_ = 0;
   was_dirty_ = (l_.flags & volume_flag::dirty) != 0;
@@ -216,7 +217,7 @@ task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mod
     co_return std::unexpected(error::exists);
   }
   file f = to_file(*e);
-  f.writable = m.write;
+  f.writable = f.writable && m.write;
   if (m.truncate && !f.is_dir() && f.size != 0)
     if (auto r = co_await truncate(f, 0); !r)
       co_return std::unexpected(r.error());
