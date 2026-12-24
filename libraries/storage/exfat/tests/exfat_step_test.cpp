@@ -43,7 +43,8 @@ exfat::result<void> plain(const auto& r) {
 bool completed = false; // the last broken_at()'s operation succeeded all the same
 
 // Runs `op` with the fault at its step `n`, from 1; false when it has fewer steps.
-bool broken_at(volume_fs& f, const operation& op, fault kind, std::size_t n) {
+template <class Fs>
+bool broken_at(Fs& f, const auto& op, fault kind, std::size_t n) {
   bool reached = false;
   completed = false;
   const bool lasting = kind == fault::frames || kind == fault::requests;
@@ -148,6 +149,46 @@ bool one_name(volume_fs& f) {
   const bool old = same(f.get("/d/f"), moved), now = same(f.get(other_name), moved);
   return old != now && !f.stat(old ? other_name : "/d/f");
 }
+
+struct move {
+  const char *from, *to, *grown; // `grown` gets a few bytes, not synced, before the rename
+  std::vector<std::byte> had;
+};
+enum class after_cut { no_such_step, powered, looked }; // powered: fewer writes than `cut`
+
+// A rename broken off, then the file grows and the power fails at one of the writes that makes.
+after_cut grows_after(const move& m, const std::vector<std::byte>& start, fault kind, std::size_t n,
+                      std::uint64_t cut, std::uint64_t seed) {
+  disk d(start);
+  {
+    fs<vol_t> f(d); // its cache holds both directories' changes until the last sync
+    REQUIRE(f.mount());
+    auto grown = f.open(m.grown);
+    REQUIRE(grown);
+    REQUIRE(f.write(*grown, grown->size, pattern(5, 10)));
+    if (!broken_at(f, [&](fs<vol_t>& v) { return v.rename(m.from, m.to); }, kind, n))
+      return after_cut::no_such_step;
+    if (f.vol.needs_repair())
+      REQUIRE(f.repair());
+    auto h = f.open(f.stat(m.from) ? m.from : m.to);
+    REQUIRE(h);
+    d.dev.cut_power_after_writes(cut, {.seed = seed});
+    if (f.write(*h, h->size, pattern(8, 900)))
+      (void)f.sync();
+  }
+  if (d.dev.powered())
+    return after_cut::powered;
+  d.dev.power_on();
+  volume_fs f(d);
+  REQUIRE(f.mount());
+  CHECK(f.repair().has_value());
+  CHECK(f.check().clean());
+  const auto old = f.get(m.from), now = f.get(m.to);
+  CHECK(old.has_value() != now.has_value());
+  const auto& got = old ? old : now;
+  CHECK(got && got->size() >= m.had.size() && std::equal(m.had.begin(), m.had.end(), got->begin()));
+  return after_cut::looked;
+}
 } // namespace
 
 TEST_CASE("exfat step: a rename broken off leaves no second name whose removal frees the file") {
@@ -182,48 +223,27 @@ TEST_CASE("exfat step: a rename broken off leaves no second name whose removal f
 
 TEST_CASE("exfat step: a file that grows after a rename was broken off survives a power cut in the "
           "next sync") {
-  // /d/x1 has no chain and room behind it: under two names of two lengths, a repair could not say
-  // which is right.
+  // Neither file has a chain: under two names of two lengths, a repair could not say which is
+  // right. The rename goes up and down, so that its first sync writes the new name's sector once
+  // after the sector of `grown` and once before it.
   const auto start = image(false);
-  const auto had = pattern(4, 700);
-  const operation to_the_root = [](volume_fs& f) { return f.rename("/d/x1", "/x1 has moved"); };
-  int cuts = 0;
-  for (const fault kind : every_fault)
-    for (std::size_t n = 1;; ++n) {
-      bool reached = false;
-      for (std::uint64_t cut = 1;; ++cut) {
-        disk d(start);
-        {
-          volume_fs f(d);
-          REQUIRE(f.mount());
-          reached = broken_at(f, to_the_root, kind, n);
-          if (!reached)
+  for (const move& m : {move{"/d/x1", "/x1 has moved", "/d/x0", pattern(4, 700)},
+                        move{"/keep", "/d/it has moved", "/keep", kept}}) {
+    int cuts = 0;
+    for (const fault kind : every_fault)
+      for (std::size_t n = 1;; ++n) {
+        after_cut end = after_cut::powered;
+        for (std::uint64_t draw = 0;; ++draw) { // which writes a cut loses: eight draws each
+          end = grows_after(m, start, kind, n, 1 + draw / 8, draw * 31 + n);
+          if (end != after_cut::looked)
             break;
-          if (f.vol.needs_repair())
-            REQUIRE(f.repair());
-          auto h = f.open(f.stat("/d/x1") ? "/d/x1" : "/x1 has moved");
-          REQUIRE(h);
-          REQUIRE(f.write(*h, h->size, pattern(8, 900)));
-          d.dev.cut_power_after_writes(cut, {.seed = cut * 31 + n});
-          (void)f.sync();
+          ++cuts;
         }
-        if (d.dev.powered())
+        if (end == after_cut::no_such_step)
           break;
-        ++cuts;
-        d.dev.power_on();
-        volume_fs f(d);
-        REQUIRE(f.mount());
-        CHECK(f.repair().has_value());
-        CHECK(f.check().clean());
-        const auto old = f.get("/d/x1"), now = f.get("/x1 has moved");
-        CHECK(old.has_value() != now.has_value());
-        const auto& got = old ? old : now;
-        CHECK(got && got->size() >= had.size() && std::equal(had.begin(), had.end(), got->begin()));
       }
-      if (!reached)
-        break;
-    }
-  CHECK(cuts > 10);
+    CHECK(cuts > 10);
+  }
 }
 
 TEST_CASE("exfat step: a mount broken off is not mounted, and the next one works") {
