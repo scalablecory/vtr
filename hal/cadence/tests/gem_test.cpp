@@ -177,6 +177,7 @@ TEST_CASE("init reads the MAC, programs the MAC and DMA and fills the receive ri
   CHECK(!f.dev.rx_stopped());
   CHECK_EQ(f.dev.imr(),
            0x07ffffffu & ~(bits::isr_rx_complete | bits::isr_rx_used | bits::isr_tx_used |
+                           bits::isr_tx_underrun | bits::isr_tx_retry_limit | bits::isr_tx_corrupt |
                            bits::isr_tx_complete | bits::isr_rx_overrun | bits::isr_resp_not_ok));
 }
 
@@ -236,6 +237,9 @@ TEST_CASE("init failures are reported and give every buffer and mapping back") {
     o.modid = 0x00010000; // a MACB: module ID 1
     fixture f(o);
     CHECK(f.err == cadence::gem_init_error::not_gem);
+    o.modid = 0xffffffff; // nobody answers on this bus
+    fixture g(o);
+    CHECK(g.err == cadence::gem_init_error::not_gem);
   }
   {
     sim_gem::options o;
@@ -502,6 +506,78 @@ TEST_CASE("transmit error bits in a completed descriptor are counted") {
   f.drv.poll();
   CHECK_EQ(f.drv.stats().tx_errors, 1u);
   CHECK_EQ(f.drv.tx_in_flight(), 0u);
+}
+
+namespace {
+// A program that sleeps until the interrupt line rises: one frame fails with `status`, and the
+// next one is good.
+void fails_and_goes_on(std::uint32_t status, std::uint32_t cause, bool writes_back) {
+  sim_gem::options o;
+  o.tx_fail_writes_back = writes_back;
+  fixture f(o);
+  REQUIRE(f.ok);
+  f.dev.opts().tx_fail_bits = status;
+  REQUIRE(f.send(64, 1));
+  CHECK(f.dev.line()); // the program wakes
+  CHECK_EQ(f.drv.acknowledge(), cause);
+  CHECK(f.drv.poll());
+  CHECK_EQ(f.drv.stats().tx_resets, 1u); // the transmitter's ring starts anew
+  CHECK_EQ(f.drv.stats().tx_dropped, writes_back ? 0u : 1u);
+  CHECK_EQ(f.drv.stats().tx_errors, writes_back ? 1u : 0u);
+  CHECK_EQ(f.pool.available(), 64u);
+  REQUIRE(f.send(64, 2));
+  f.drv.poll();
+  REQUIRE(f.dev.sent.size() == 1u);
+  CHECK(f.dev.sent[0][14] == static_cast<std::byte>(2 + 14));
+  CHECK_EQ(f.drv.stats().tx_resets, 1u);
+  CHECK_EQ(f.drv.stats().tx_dropped, writes_back ? 0u : 1u);
+}
+void fails_and_goes_on(std::uint32_t status, std::uint32_t cause) {
+  fails_and_goes_on(status, cause, false);
+  fails_and_goes_on(status, cause, true);
+}
+} // namespace
+
+TEST_CASE("a frame that underran wakes a sleeping program, and the next one goes out") {
+  fails_and_goes_on(bits::txstatus_underrun, bits::isr_tx_underrun);
+}
+
+TEST_CASE("a frame past its retry limit wakes a sleeping program, and the next one goes out") {
+  fails_and_goes_on(bits::txstatus_retry_limit, bits::isr_tx_retry_limit);
+}
+
+TEST_CASE("a frame cut by a bus error wakes a sleeping program, and the next one goes out") {
+  fails_and_goes_on(bits::txstatus_amba_error, bits::isr_tx_corrupt);
+}
+
+TEST_CASE("a frame with a refused bus access wakes a sleeping program, and the next goes out") {
+  fails_and_goes_on(bits::txstatus_resp_not_ok, bits::isr_resp_not_ok);
+}
+
+TEST_CASE("a frame sent right after one that came back with an error is not dropped for it") {
+  sim_gem::options o;
+  o.tx_fail_writes_back = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  f.dev.opts().tx_fail_bits = bits::txstatus_amba_error;
+  REQUIRE(f.send(64, 1));
+  REQUIRE(f.send(64, 2)); // nobody has polled in between
+  f.drv.poll();
+  CHECK_EQ(f.dev.sent.size(), 1u);
+  CHECK_EQ(f.drv.stats().tx_dropped, 0u);
+}
+
+TEST_CASE("a transmitter that does not stop after a frame came back fails the next send") {
+  sim_gem::options o;
+  o.tx_fail_writes_back = true;
+  o.tx_go_stuck = true;
+  fixture f(o);
+  REQUIRE(f.ok);
+  f.dev.opts().tx_fail_bits = bits::txstatus_amba_error;
+  REQUIRE(f.send(64, 1));
+  CHECK(io::testing::caught_from([&] { (void)f.send(64, 2); }) ==
+        io::testing::caught{io::testing::thrown::io_failure, io::error::io_failure});
+  CHECK_EQ(f.pool.available(), 64u);
 }
 
 TEST_CASE("sends after shutdown throw state_conflict (closed)") {

@@ -529,6 +529,25 @@ TEST_CASE("usb: a port whose requests fail is tried again, and does not hide the
   CHECK(!x.watch.polling());
 }
 
+task<void> hub_is_silent(watch_bench& x) {
+  co_await x.sleep(7000); // longer than request_limit
+  x.bus.hc.hang = false;
+  co_await x.sleep(1500);
+  CHECK(x.sink.log == "+2");
+  x.hm.unplug(2);
+  co_await x.sleep(1000);
+}
+
+TEST_CASE("usb: a hub that takes longer than a request's limit is still watched") {
+  watch_bench x;
+  REQUIRE(x.up);
+  x.hm.plug(2, &x.bus.fn);
+  x.bus.hc.hang = true;
+  REQUIRE(x.run(hub_is_silent(x)));
+  CHECK(x.sink.log == "+2-2");
+  CHECK(x.watch.stats().port_errors >= 1u);
+}
+
 task<void> starved(watch_bench& x, std::vector<lease>& held) {
   co_await x.sleep(3000);
   CHECK(x.sink.log.empty());

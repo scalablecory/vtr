@@ -1,0 +1,8 @@
+ 3 s: the network is gone
+ 6 s: the network is back
+ 8 s: the network is gone
+10 s: the network is back
+13 s: it is awake
+the chip was started 2 times
+60 s: it does not wake up
+the chip does not start: invalid argument

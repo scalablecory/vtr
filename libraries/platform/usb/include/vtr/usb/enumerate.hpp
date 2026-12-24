@@ -54,16 +54,18 @@ inline constexpr time::duration root_connect_limit = time::seconds(2);
 inline constexpr time::duration connect_poll = time::milliseconds(10);
 inline constexpr time::duration attach_debounce = time::milliseconds(100);
 
-// One control request with request_limit: the transfer is canceled at the limit (its
-// status is then canceled, whether the caller's token or the limit stopped it: the caller
-// tells them apart by its own token).
+// One control request with request_limit. At the limit the transfer is stopped, and its status
+// is timed_out; it is canceled only when `stop` was requested.
 template <host_controller H, io::timer_service T>
 task<io::completion<std::size_t>> control(H& h, T& timers, pipe& p, setup_packet s, vtr::lease l,
                                           io::cancel_token stop,
                                           time::duration limit = request_limit) {
   io::linked_cancel_source src(stop);
   typename T::deadline dl(timers, src.source(), timers.now() + limit);
-  co_return co_await submit(h, p, s, std::move(l), src.token());
+  auto c = co_await submit(h, p, s, std::move(l), src.token());
+  if (!c.status && c.status.error() == io::error::canceled && !stop.requested())
+    c.status = std::unexpected(io::error::timed_out);
+  co_return c;
 }
 
 // A controller that several enumerations share (shared_bus.hpp): enumerate() tells it when a

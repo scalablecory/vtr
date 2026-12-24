@@ -267,7 +267,7 @@ void root_watcher<H, T, Sink>::try_failed(step& s, io::error why) {
   } else {
     p.now = given_up;
     ++stats_.failures;
-    sink_->failed(at(s.port), why == io::error::canceled ? io::error::timed_out : why);
+    sink_->failed(at(s.port), why);
   }
 }
 

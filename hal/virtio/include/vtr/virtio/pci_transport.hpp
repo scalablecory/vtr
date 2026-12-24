@@ -158,18 +158,20 @@ public:
 
   // Bounded: a device that never reads back 0 is reported, not waited on forever. Each
   // read is an MMIO exit under a hypervisor (microseconds), so the bound is seconds. A reset
-  // ends the device's queues, which are set up anew after it. False without a device, too.
+  // ends the device's queues, which are set up anew after it. False without a device, too,
+  // and for one that is gone at the end of the wait (status::absent), whose queues are over.
   static constexpr std::uint32_t reset_polls = 1'000'000;
   bool reset() noexcept {
     if (!common_)
       return false;
     w8(20, 0);
+    std::uint8_t now = 0;
     for (std::uint32_t i = 0; i < reset_polls; ++i)
-      if (r8(20) == 0) {
-        used_ = 0;
-        return true;
-      }
-    return false;
+      if ((now = r8(20)) == 0)
+        break;
+    if (now == 0 || now == status::absent)
+      used_ = 0;
+    return now == 0;
   }
   std::uint8_t status() noexcept { return r8(20); }
   void set_status(std::uint8_t s) noexcept { w8(20, s); }

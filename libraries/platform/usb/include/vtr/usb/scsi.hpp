@@ -101,11 +101,26 @@ enum class sense_key : std::uint8_t {
 struct sense {
   sense_key key = sense_key::no_sense;
   std::uint8_t code = 0, qualifier = 0;
+  // About an earlier command, a write out of the cache for one, whose status had been good. The
+  // command that got it was not carried out.
+  bool deferred = false;
 };
 // Additional sense codes the driver acts on (Primary Commands 4, annex D).
 inline constexpr std::uint8_t code_not_ready = 0x04, code_reset = 0x29, code_changed = 0x2a,
-                              code_medium_changed = 0x28, code_no_medium = 0x3a;
+                              code_medium_changed = 0x28, code_no_medium = 0x3a,
+                              code_commands_cleared = 0x2f;
 inline constexpr std::uint8_t qualifier_capacity_changed = 0x09; // of code_changed
+inline constexpr std::uint8_t qualifier_power_loss = 0x01;       // of code_commands_cleared
+
+// Whether the unit's cache may have lost writes that had completed: a deferred error, or a
+// power loss. A reset counts whatever its qualifier: 00h says "power on, reset, or bus device
+// reset", and a unit that cannot tell them apart, or does not, sends that one.
+constexpr bool may_lose_cache(const sense& why) noexcept {
+  if (why.deferred)
+    return why.key != sense_key::no_sense && why.key != sense_key::recovered_error;
+  return why.code == code_reset ||
+         (why.code == code_commands_cleared && why.qualifier == qualifier_power_loss);
+}
 
 // Fixed format (response codes 70h, 71h) or descriptor format (72h, 73h). The code is 0 where
 // the data ends before it.
@@ -117,13 +132,13 @@ constexpr std::optional<sense> parse_sense(std::span<const std::byte> data) noex
   };
   const std::uint8_t response = at(0) & 0x7f;
   if (response == 0x72 || response == 0x73)
-    return sense{static_cast<sense_key>(at(1) & 0x0f), at(2), at(3)};
+    return sense{static_cast<sense_key>(at(1) & 0x0f), at(2), at(3), response == 0x73};
   if (response != 0x70 && response != 0x71)
     return std::nullopt;
   // Byte 7 is the length of what follows it: a code beyond that is not one.
   const std::size_t end = std::size_t{8} + at(7);
   return sense{static_cast<sense_key>(at(2) & 0x0f), end > 12 ? at(12) : std::uint8_t{0},
-               end > 13 ? at(13) : std::uint8_t{0}};
+               end > 13 ? at(13) : std::uint8_t{0}, response == 0x71};
 }
 
 // What a unit says it is.

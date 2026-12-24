@@ -2,6 +2,10 @@
 
 Status: experimental (0.2.0). Decisions 0025, 0050, 0066.
 
+Names: target `vtr::cadence`, include `<vtr/cadence/...>`, namespace `vtr::cadence`.
+
+New here? [USAGE.md](USAGE.md) lists the machines on a network, and talks over a serial port.
+
 Drivers for Cadence IP blocks found on Xilinx Zynq UltraScale+ (QEMU `xlnx-zcu102`) and
 the Raspberry Pi 5's RP1: the UART and the GEM Ethernet MAC with its MDIO port.
 Header-only templates over a `regs::block` bus (and, for the GEM, a DMA domain).
@@ -20,9 +24,8 @@ API: `vtr/cadence/uart.hpp` (`uart`, `uart_baud`) and `vtr/cadence/gem.hpp`
 (`gem_device`, `gem_mdio`, `gem_config`, `gem_mdc_divider`); the contracts are in the
 headers' comments.
 
-Examples: `examples/uart_example.cpp` (the UART over a register model),
-`examples/gem_example.cpp` (the GEM over its register model: the PHY found and
-negotiated, a frame received and echoed).
+Examples: the guide's, `cadence_first`, `cadence_faults` and `cadence_serial` on the register
+models, and `cadence_board`, booted on QEMU's ZCU102.
 
 Untrusted input: the GEM's descriptor write-backs (lengths, start and end of frame, used
 bits anywhere), fuzzed by `cadence_gem_fuzz`; the UART's receive register is a byte (no
@@ -43,7 +46,7 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
   interrupt status, MDIO frames that take time), with a checking DMA domain whose
   `on_map` hook lets the device run in the middle of the driver's work.
 
-## Ownership and lifetime
+## Ownership, cancellation, allocation
 The UART owns no memory: one bus pointer and a dropped-byte counter. The GEM owns every
 lease posted to its receive ring and every frame in flight on its transmit ring until the
 device is done with it (its used bit set) or `shutdown()`, which stops the receiver and
@@ -78,19 +81,22 @@ a link drops frames. `init()` is not converted: it returns
 `std::expected<void, gem_init_error>`. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
-## Bounded waits
-`put` waits for room in the transmit FIFO at most `uart_max_polls` reads, then drops the
-byte and counts it (`dropped()`); `receive` reads at most `uart_max_polls` characters.
-An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
-`mdio_error::timeout`); stopping the transmitter waits at most `gem_tx_stop_polls` reads
-(then `tx_stop_timeouts` counts it).
-
 ## Limits and frames
 - Rings of 2 to 256 descriptors; at most n - 1 frames in flight on a transmit ring of n.
 - Frames of 1 to 1514 bytes sent, 1518 with an 802.1Q tag the stack wrote (no FCS, no
   jumbo frames, no VLAN tag insertion); received
   frames up to the 2048-byte buffer, a frame over several buffers dropped.
 - `receive` is an awaiter, not a coroutine: no frame.
+
+### Bounded waits
+
+`uart::init` waits at most `uart_max_polls` reads for the FIFOs' reset to end, then returns
+false and leaves the port off (another `init` starts over).
+`put` waits for room in the transmit FIFO at most `uart_max_polls` reads, then drops the
+byte and counts it (`dropped()`); `receive` reads at most `uart_max_polls` characters.
+An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
+`mdio_error::timeout`); stopping the transmitter waits at most `gem_tx_stop_polls` reads
+(then `tx_stop_timeouts` counts it).
 
 ## Known hazards
 - RTRIG's behaviour on the silicon (an event, as UG1085 words it, or a level) is not
@@ -118,8 +124,14 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
 - The transmit restart and error reset follow UG1085 (a start written while transmitting
   is ignored; an error returns the queue pointer to the base); QEMU has neither (its
   transmit runs inside the start write), so only the register model shows them.
-- A transmit error drops every frame queued at the time (counted in `tx_dropped`);
+- A transmit error drops every frame queued at the time (counted in `tx_dropped`), except
+  one that came back with an error bit (`tx_errors`);
   an AXI response error on the receive side is only counted (`bus_errors`).
+- Transmit errors: an underrun, the retry limit, a frame cut by a bus error and a refused
+  bus access each raise the interrupt, as only `poll()` starts the transmitter again. The
+  register model raises all four. QEMU's GEM has one path, the bus error's cause, for a
+  descriptor longer than its buffer, which this driver never writes: so no QEMU test shows
+  a transmit error.
 - A link change raises no interrupt (QEMU's PHY has none; a board's is on a GPIO): the
   composition polls the PHY.
 
@@ -132,19 +144,17 @@ An MDIO frame waits at most `gem_mdio_polls` reads for the port to go idle (then
   of one), a byte stream over the UART, flow control, other frame formats.
 
 ## Verification
-- `cadence_test`: the UART against a register model: the baud table, init's sequence and
-  FIFO resets, the bounded transmit wait, receive, and the receive interrupt (a character
-  arriving after the drain is not stranded).
+- `cadence_test`: the UART against a register model: the baud table, init and its FIFO
+  resets (also one that never ends), the bounded transmit wait, receive and its interrupt.
 - `cadence_gem_test` against `tests/sim_gem.hpp`: init and its every failure, the packet
-  contract, ring wrap, the full-ring stop and restart, forged write-backs, transmit
-  errors and lost starts, a transmitter that does not stop (the device failed), DMA
-  refusals, shutdown with buffers in flight, the interrupt
-  status in both clear modes, `set_link`, the MDIO port and the PHY drivers over it; every
-  test checks the model saw no access the hardware refuses and every mapping returned.
+  contract, the rings, forged write-backs, each transmit error (the program woken, the next
+  frame sent), DMA refusals, shutdown, the interrupt, `set_link`, the MDIO port and the PHY
+  drivers; every test checks that the model saw no refused access and every mapping returned.
 - `cadence_gem_fuzz`: concurrent write-backs, lost starts and failing frames, with a
   liveness check after each program.
 - QEMU: `kernel_validate_zcu102_qemu`, `kernel_uart_input_zcu102_qemu` (the UART),
-  `kernel_gem_zcu102_qemu` (the packet contract) and `m1_kernel_zcu102` (the web app).
+  `kernel_gem_zcu102_qemu` (the packet contract), `m1_kernel_zcu102` (the web app) and
+  `kernel_guides_cadence_qemu` (the guide's board code). No real board yet.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

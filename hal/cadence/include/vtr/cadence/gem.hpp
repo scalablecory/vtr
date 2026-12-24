@@ -368,7 +368,12 @@ private:
   // the device runs while they are made and may stop at the first one just before it is
   // written (P13BG-1); a check made before posting would miss that stop for good.
   bool refill() noexcept;
+  // Gives back the frames the device is done with; whether there were any.
   bool reclaim_tx() noexcept;
+  // reclaim_tx(), and when a frame came back with an error bit, the reset an error in the
+  // transmit status asks for: with nothing left on the ring check_tx() is not asked, and the
+  // old error would drop the next frame. The device may have failed after it.
+  bool settle_tx() noexcept;
   // A posted descriptor at rx_next_ the device has completed. Descriptors not posted are
   // never read: a write-back there is not the device's to make.
   [[nodiscard]] bool rx_available() const noexcept {
@@ -403,6 +408,7 @@ private:
   bool ready_ = false;
   bool failed_ = false; // the transmitter did not stop (reset_tx) until the next init
   bool discarding_ = false;
+  bool tx_error_seen_ = false;   // reclaim_tx() met an error bit: for settle_tx()
   bool isr_write_clear_ = false; // the interrupt status clears when written back
   // Not ready: io_failure once failed, else closed (shut down, not started).
   io::error stop_code() const noexcept {

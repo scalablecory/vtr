@@ -31,7 +31,8 @@
 // word and FCS. A transfer that is a whole number of packets ends with the device's
 // zero-length packet; were one missing, the next frame would join the transfer: the first
 // frame is still delivered (the rest counted as trailing bytes, and dropped), never a
-// misframed one (decision 0081).
+// misframed one (decision 0081). A receive that is canceled or fails inside a frame loses
+// that frame: its rest, up to the next short packet, is dropped by the next receive.
 //
 // Transmit: try_transmit puts the two TX command words (8 bytes: the buffer size with the
 // first and last segment bits, then the frame length) in front of the frame, in the
@@ -63,7 +64,8 @@
 // callers cancel them, and run() ends with its token. idle() says when nothing of the
 // device's is left with the host: then the leases are back, and start() may run again. A
 // transfer that fails with not_connected stops the device the same way, and gone() says
-// so; later sends and receives fail with not_connected. What throws: README, Errors.
+// so; later sends and receives fail with not_connected, as those before the first start do.
+// What throws: README, Errors.
 //
 // Recovery after a USB loss (as cdc::ecm_device's, so usb::cdc::ecm_supervisor can keep
 // either up): detach() tears the function down (the link goes down, sends and receives
@@ -182,8 +184,8 @@ public:
 
   // Brings up function `f` of enumerated device `d` (which, like this object, stays where
   // it is while the device runs). `scratch`: at least 64 bytes, kept for the register
-  // requests of run(). `mac`: the address to use (as the Pi firmware gives it in the
-  // device tree), or nothing for the one the controller loaded (again after a start: the
+  // requests of run(). `mac`: the address to use, as with use_address(), or nothing for
+  // the one given before, or else the one the controller loaded (again after a start: the
   // one the device had, so the stack's address stays the function's). Errors: the
   // requests' (host.hpp); timed_out for a reset that does not finish; io_failure for a
   // register read that returns fewer than 4 bytes; invalid_argument for a scratch lease
@@ -191,6 +193,13 @@ public:
   [[gnu::noinline]] task<io::result<void>> start(usb::device& d, const function& f,
                                                  vtr::lease scratch, io::cancel_token stop,
                                                  std::optional<io::mac_address> mac = std::nullopt);
+  // The address for each start() from the next on, also after one that failed. A Raspberry
+  // Pi's chip has none of its own (no EEPROM): the firmware writes the board's into the
+  // device tree. Not while the device runs.
+  void use_address(io::mac_address mac) noexcept {
+    mac_ = mac;
+    given_ = true;
+  }
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   // A transfer found the device gone (not_connected), or a send was cut inside its frame
@@ -232,7 +241,8 @@ public:
   std::optional<bool> link_changed() noexcept;
 
   // Reads the interrupt endpoint until `stop`, acting on PHY interrupts. While the device
-  // is down (stopped, gone or detached) it reads nothing and waits for the next start.
+  // is down (not started yet, stopped, gone or detached) it reads nothing and waits for the
+  // next start.
   task<void> run(io::cancel_token stop);
   time::duration notify_period = time::milliseconds(100);
 
@@ -317,7 +327,7 @@ private:
   void lose() noexcept;
   // A send ended with the device perhaps inside its frame: as lose(), for a restart.
   void cut() noexcept;
-  // Gone or detached: receives fail with not_connected until the next start.
+  // Not started, gone or detached: receives fail with not_connected until the next start.
   [[nodiscard]] bool down() const noexcept { return disconnected_ || lost_; }
   void set_link(bool up) noexcept;
   // Whether a completed receive transfer is a frame to deliver (or an error to report);
@@ -367,7 +377,10 @@ private:
   bool phy_pending_ = false;                         // a PHY interrupt not yet handled
   bool disconnected_ = false, out_clearing_ = false; // disconnected_: by lose() or cut()
   bool started_ = false; // start() succeeded once: a restart keeps the address
-  bool lost_ = false;    // detached: receives fail with not_connected until a start
+  bool given_ = false;   // mac_ came from the program: no start reads the chip's
+  // Not started yet, or detached: receives and sends fail with not_connected until a start.
+  // stop() before the first start clears it: then they are closed.
+  bool lost_ = true;
   bool bounced_ = false; // the link went and came back since link_changed() last reported
 };
 

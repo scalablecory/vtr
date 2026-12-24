@@ -450,7 +450,7 @@ class Guest:
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
                  vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None,
-                 options=(), blank_mib=0, disk_texts=()):
+                 options=(), blank_mib=0, disk_texts=(), more_netdevs=()):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = run_dir.make('qemu')
@@ -478,6 +478,8 @@ class Guest:
                            far_cores=far_cores)
         for b in blockdevs:
             cmd += ['-blockdev', b]
+        for n in more_netdevs:
+            cmd += ['-netdev', n]
         for d in options:
             cmd += ['-drive', d.replace('{tmp}', self.tmp)]
         self.blank_disk = os.path.join(self.tmp, 'disk.img')
@@ -722,6 +724,9 @@ def arg_parser():
     ap.add_argument('--blockdev', action='append', default=[],
                     help='an extra QEMU -blockdev (repeatable), for a --device to name: '
                          'driver=null-co,node-name=d0,size=1M for a usb-storage, say')
+    ap.add_argument('--more-netdev', action='append', default=[],
+                    help='an extra QEMU -netdev (repeatable), for a --device to name; unlike '
+                         '--netdev it brings no card of its own')
     ap.add_argument('--drive', action='append', default=[],
                     help='an extra QEMU -drive (repeatable), for a --device to name; {tmp} in '
                          'it, as in --input, is the run\'s own directory')
@@ -828,7 +833,7 @@ def main(argv=None):
               no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
               pause_seconds=args.pause_seconds, flash_mib=args.flash_check,
               far_cores=args.far_cores, options=args.drive, blank_mib=args.blank_disk,
-              disk_texts=args.disk_text)
+              disk_texts=args.disk_text, more_netdevs=args.more_netdev)
     try:
         if args.serve:
             return serve(g, args.forward)

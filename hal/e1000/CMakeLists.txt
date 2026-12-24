@@ -12,9 +12,15 @@ endif()
 vtr_fuzz(NAME e1000_writeback_fuzz SOURCES fuzz/writeback_fuzz.cpp DEPS e1000 coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME e1000_bench SOURCES benchmarks/e1000_bench.cpp DEPS e1000 coro)
-vtr_example(NAME e1000_example SOURCES examples/e1000_example.cpp DEPS e1000 coro RUN
+vtr_example(NAME e1000_first SOURCES examples/e1000_first.cpp examples/card_bench.hpp
+  examples/socket_check.hpp DEPS e1000 executor ethernet pools OUTPUT examples/e1000_first.out
   FOOTPRINT e1000)
-foreach(t e1000_writeback_fuzz e1000_bench e1000_example)
+vtr_example(NAME e1000_faults SOURCES examples/e1000_faults.cpp examples/card_bench.hpp
+  DEPS e1000 executor ethernet pools OUTPUT examples/e1000_faults.out)
+# Booted by guides_e1000_qemu (platforms/x86_64-uefi).
+vtr_example(NAME e1000_pc SOURCES examples/e1000_pc.cpp examples/socket_check.hpp
+  DEPS e1000 executor ethernet pools pci x86_64 BOARD x86_64)
+foreach(t e1000_writeback_fuzz e1000_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()

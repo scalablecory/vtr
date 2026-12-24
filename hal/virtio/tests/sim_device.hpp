@@ -114,6 +114,7 @@ public:
   static constexpr std::uint16_t max_pairs = 8;
   unsigned generation_reads = 0;
   bool stuck_reset = false; // from now on, resets never complete (as options::never_resets)
+  bool gone = false;        // left the bus: the status reads all ones, and no reset completes
   sim_net_device() : o_() {}
   explicit sim_net_device(options o) : o_(o) {
     if (o_.pairs > 1)
@@ -123,7 +124,7 @@ public:
   // --- transport ---------------------------------------------------------------------------
   bool reset() noexcept {
     ++resets;
-    if (o_.never_resets || stuck_reset)
+    if (o_.never_resets || stuck_reset || gone)
       return false; // status never reads back 0; the device keeps its rings
     status_ = 0;
     for (auto& q : q_)
@@ -131,7 +132,7 @@ public:
     active_pairs = 1;
     return true;
   }
-  std::uint8_t status() noexcept { return status_; }
+  std::uint8_t status() noexcept { return gone ? status::absent : status_; }
   void set_status(std::uint8_t s) noexcept {
     // VIRTIO 1.2 2.1.2: bits are never cleared, and after FAILED only a reset follows;
     // 3.1.1: ACKNOWLEDGE, DRIVER, FEATURES_OK, DRIVER_OK in that order.

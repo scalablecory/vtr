@@ -61,6 +61,27 @@ TEST_CASE("sdhci: no base clock in the capabilities and none given fails init") 
   CHECK_EQ(g.dev.clock_divider(), 313u); // 250 MHz / 626: 399.4 kHz, not above 400
 }
 
+TEST_CASE("sdhci: a controller gets the time to take one write before the next to that register") {
+  struct ticking { // 100 ns a reading, about what a register access takes
+    mutable time::instant time{};
+    time::instant now() const noexcept { return time += time::nanoseconds(100); }
+  };
+  sd::testing::sim_card card;
+  model dev{card};
+  ticking clock;
+  driver host;
+  REQUIRE(host.init(dev.bus(), time::clock_ref(clock)).has_value());
+  REQUIRE(host.set_high_speed(true).has_value());
+  REQUIRE(host.set_clock(50'000'000).has_value());
+  CHECK(dev.s.reads() < 3000u); // 11 waits of about 10 us each, not of crossing_polls
+  REQUIRE(host.set_clock(100'000).has_value());
+  const auto before = dev.s.reads();
+  REQUIRE(host.set_bus_width(4).has_value());
+  CHECK(dev.s.reads() - before >= 400u); // four clocks are 40 us now
+  host.shutdown();
+  CHECK(dev.violations.empty());
+}
+
 TEST_CASE("sdhci: a version 2 controller divides by powers of two") {
   model::options mo;
   mo.version = 1; // 2.00
@@ -399,6 +420,59 @@ TEST_CASE("sdhci: shutdown fails queued requests with closed") {
   f.drv.poll(); // a is written
   f.drv.shutdown();
   CHECK_EQ(closed, 2);
+}
+
+namespace {
+// A program that starts the host again as soon as a request of its own ends with closed.
+struct restarter {
+  explicit restarter(fixture& of) : bench(of) {
+    for (sd::request* r : {&first, &second, &again}) {
+      r->cmd = {sd::cmd::send_status, std::uint32_t{bench.card.info().rca} << 16,
+                sd::response_type::r1};
+      r->context = this;
+      r->on_complete = [](sd::request& q) noexcept { ++static_cast<restarter*>(q.context)->ended; };
+    }
+    first.on_complete = [](sd::request& q) noexcept {
+      auto& self = *static_cast<restarter*>(q.context);
+      ++self.ended;
+      self.started = self.bench.bring_up().has_value();
+      self.bench.drv.submit(self.again);
+    };
+  }
+  fixture& bench;
+  sd::request first, second, again;
+  int ended = 0;
+  bool started = false;
+};
+} // namespace
+
+TEST_CASE("sdhci: a program told of a shutdown may start the host again at once") {
+  fixture f;
+  REQUIRE(f.up);
+  restarter p(f);
+  f.drv.submit(p.first);
+  f.drv.submit(p.second);
+  f.drv.poll(); // the first is written
+  f.drv.shutdown();
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 2); // the new start's request is not among them
+  CHECK(!p.second.status && p.second.status.error() == io::error::closed);
+  CHECK(f.drv.set_bus_width(1).has_value()); // the host runs
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 3);
+}
+
+TEST_CASE("sdhci: a program refused by a stopped host may start it, and is served") {
+  fixture f;
+  REQUIRE(f.up);
+  f.drv.shutdown();
+  restarter p(f);
+  f.drv.submit(p.first);
+  CHECK(f.drv.poll());
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 1);
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 2);
 }
 
 // --- review 2026-12-12-p13b-sd-lan95xx: P13BS-4, 8, 17 -------------------------------------
