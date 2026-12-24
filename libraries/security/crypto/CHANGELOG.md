@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and four examples whose output is tested.
+- The constant-time check also runs at `-O3`, which CMake's `Release` uses.
 - Fix: `ed25519::verify` refuses the public keys of small order. Under one, 32 zero bytes
   among them, a signature that anybody can write verified for a part of all messages: 83
   of 400 for a key that was never filled in. RFC 8032 allows such keys; Wycheproof's eight

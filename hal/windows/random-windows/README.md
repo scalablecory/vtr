@@ -47,7 +47,8 @@ Other generators than the system's. Windows before Vista SP2.
 
 `random_windows_test` (4 cases), on Windows (decision 0210 item 5), in the `windows-clang`
 preset: the shared entropy contract (`vtr/random/testing/entropy_contract.hpp`), an empty
-request, a refused one, and how a request over 4 GiB is divided. Mutations:
+request, a refused one, and how a request over 4 GiB is divided.
+`random_windows_dropped_*`: a dropped `fill` draws a warning. Mutations:
 `tests/mutations.json`.
 
 - **Not tested**: a request over 1 GiB made for real; only its division is.

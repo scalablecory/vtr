@@ -67,12 +67,22 @@ The x509-limbo suite (github.com/C2SP/x509-limbo at commit
 068418658109075319b041766881190bc9e0c813), trimmed by `tools/x509-certs/limbo.py` to every
 case but the BetterTLS name-constraint suite, of which one case in 32 is kept (300 of
 9,572; the trimmed suite, `tests/limbo/limbo.txt`, is derived from x509-limbo under the
-Apache License 2.0, whose text is `tests/limbo/LICENSE`): 535 cases, of which 475 pass, 0 fail and 60 are skipped, each with its reason
-printed per case id in the test log: revocation (22), client validation with email
-identities (10), the subject common name not read (9, CABF 7.1.4.3), ML-DSA (6),
-certificate policies (1), and 12 where this profile decides otherwise (decision 0046;
-four of them are one side of a pair limbo marks as conflicting). A case without a
-validation time is checked at the suite's commit date.
+Apache License 2.0, whose text is `tests/limbo/LICENSE`): 535 cases, of which 475 pass, 0
+fail and 60 are skipped, each with its reason printed per case id in the test log:
+revocation (22), client validation with email identities (10), the subject common name not
+read (9, CABF 7.1.4.3), ML-DSA (6), certificate policies (1), and 12 where this profile
+decides otherwise (decision 0046; four of them are one side of a pair limbo marks as
+conflicting). A case without a validation time is checked at the suite's commit date.
+
+In the 9 and the 12 the suite refuses a chain that this library accepts. The 12:
+
+- a wildcard over a public suffix (`*.co.uk`): there is no public suffix list;
+- a server certificate that is marked as an authority's (two cases), that has no
+  extKeyUsage, a critical one, or `anyExtendedKeyUsage` beside the purpose;
+- a critical subjectAltName beside a subject;
+- a nameConstraints that is not critical: it is applied, not refused;
+- a trust anchor with an extKeyUsage, or whose key identifiers are missing, do not match,
+  or name an issuer and serial: an anchor is trusted as configured.
 
 ## Other implementations' tests
 

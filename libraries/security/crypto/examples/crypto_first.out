@@ -1,0 +1,10 @@
+$ crypto_first letter.txt
+38c7641b0a2aa2ce4eb27ed9a7c949797f070026bee9e4282a8ee10d9876f585
+$ crypto_first letter.txt 38C7641B0A2AA2CE4EB27ED9A7C949797F070026BEE9E4282A8EE10D9876F585
+38c7641b0a2aa2ce4eb27ed9a7c949797f070026bee9e4282a8ee10d9876f585
+as published
+$ crypto_first letter.txt 38c7641b0a2aa2ce4eb27ed9a7c949797f070026bee9e4282a8ee10d9876f585
+0d9bd73b231d84dd0a76c7115ed3a0641a4ddff697fc87a34ec0f6e3d5480cd7
+NOT AS PUBLISHED: do not use it
+$ crypto_first lettre.txt
+cannot read lettre.txt
