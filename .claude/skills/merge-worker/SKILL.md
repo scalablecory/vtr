@@ -397,7 +397,14 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`): the
   component's gate does not build them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
-  status outer` before calling a feature done.
+  status outer` before calling a feature done. Outer is the changed components' own tests
+  on one compiler (linux-gcc, with format, deps, compliance and the tidy of what changed;
+  every component after a change to `cmake/`, `tools/ci/` or the root CMake files);
+  linux-gcc's whole tree (the dependents), the other compilers, the sanitizers and the
+  images (kvm-x86_64 included) are the last line's, and a batch's own gates cover them
+  for the components it changed. A run the budget stopped is a failed run, not one to resume:
+  its last line and `status outer` say over budget, and the next run redoes its work, so
+  the fix is to the tier (what it builds or runs), never a second run.
 - **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a
   merge that changes `examples/hello-web/hello.cpp`, its CMake line, its options or
   anything the image links, update `showcases/hello-web.md` in the same turn: its code

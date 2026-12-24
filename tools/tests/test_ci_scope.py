@@ -36,9 +36,10 @@ class ScopeTests(unittest.TestCase):
         self.addCleanup(setattr, scope, 'CURRENT', self.original)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        patcher = patch.object(run, 'STATE', self.tmp.name)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for name, value in (('STATE', self.tmp.name), ('RUN', 'fixture-run')):
+            patcher = patch.object(run, name, value)  # the stages run inside one tier run
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_cli(self):
         for mode in ('outer', 'last-line', 'status', 'ctest'):
