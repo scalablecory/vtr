@@ -1467,6 +1467,77 @@ Each batch of 12l appends its components' items under its own heading below.
       - "NUMA placement; a heap for each CPU" breaks 4: wanted memory from the thread's own
         socket.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `allocators-hosted` ([guide](../hal/linux/allocators-hosted/USAGE.md)): a region that
+      gives itself back and chooses its own page.
+      Target example: examples/mmap_target.cpp (new): the radio, with a region that takes a
+      size and nothing else.
+      - `from_linux.deallocate(sound->memory, page);` breaks 1: wanted
+        `const vtr::alloc::region sound(64 << 20);`, the same as for `allocators-windows`.
+      - `const std::size_t page = std::max(from_linux.page_size(),` breaks 1: wanted
+        `allocate_huge(bytes)`, which chooses.
+      - Held by the release check: `tests/mmap_provider_test.cpp`.
+      - Holds 2: a refusal is a value that says why.
+      - Holds 3: the call stays the same for other pages: `hugetlb_provider` and the
+        provider for Windows take the same calls.
+      - Holds 4: any alignment, large pages, and memory given back inside a region.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): a logger to standard error in
+      one line, which outlives its reader.
+      Target example: examples/stderr_log_target.cpp (new): the server whose reader stands
+      still, with a set-up of one line, and whose reader then goes.
+      - `log::sinks<console>(console(fd_out::never_blocking(to),` breaks 1: wanted
+        `log::logger lg(clock, log::linux_stderr::sink());`, as for `log-windows`.
+      - "With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
+        process" breaks 5: wanted an output that never raises the signal.
+      - Holds 2: lost lines are counted, and the log says how many.
+      - Holds 3: waiting or not is one word, and any descriptor will do.
+      - Holds 4: pipes, terminals, sockets and files, with colours where they belong.
+- [ ] `malloc-shim` ([guide](../hal/linux/malloc-shim/USAGE.md)): a message that says which
+      block was misused.
+      Target example: examples/malloc_shim_target.py (new): the notebook, whose message has
+      the block's size.
+      - `vtr panic: gheap: a freed block was written to (page.hpp:...)` breaks 2: wanted the
+        block's size, and who freed it. In `gheap`, so for every program on it.
+      - "The C library's other calls about its heap (tuning, statistics)" breaks 4: wanted
+        this heap's numbers from `mallinfo2`.
+      - Holds 1: the program changes in nothing, and one variable starts it.
+      - Holds 3: preloaded or linked, it is the same heap.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): a generator that cannot
+      be used before it has its secret.
+      Target example: examples/getrandom_target.cpp (new): the passwords, with no key of
+      zeros and no `if`.
+      - `vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded`
+        breaks 2: wanted `auto luck = vtr::random::generator::from(linux_source);`, as for
+        `random-windows`.
+      - Held by the release check: `tests/getrandom_test.cpp`.
+      - Holds 1: one type without options, and one line to link.
+      - Holds 3: a test takes another source in its place.
+      - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `throw-trace-linux` ([guide](../hal/linux/throw-trace-linux/USAGE.md)): a trace
+      printed by one call.
+      Target example: examples/interpose_target.cpp (new): the bakery, without a function
+      that prints.
+      - `const std::size_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: wanted
+        a capture for it, as an image without an operating system has one.
+      - Holds 2: a program that cannot have it does not link, or says so when it ends.
+      - Holds 4: every throw is traced, those of the C++ library too.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `topology-linux` ([guide](../hal/linux/topology-linux/USAGE.md)): the machine as this
+      program may use it, a limit on time included.
+      Target example: examples/discover_target.cpp (new): the workers, with a loop over a
+      set of processors, and no more of them than the container has time for.
+      - `for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)` breaks 1: wanted
+        `for (unsigned cpu : pc.one_per_core(node))`. In `topology`.
+      - "A limit on CPU time" breaks 4: wanted `pc.time_limit`, in processors.
+      - Held by the release check: `tests/linux_test.cpp`.
+      - Holds 2: what Linux does not say is counted, and a refusal to pin is `false`.
+      - Holds 3: a machine that you do not have takes the same calls, from a description or
+        from a copy of its files.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
       Target example: examples/ioring_target.cpp (new): the page checker, on a file that

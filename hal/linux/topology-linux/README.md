@@ -9,10 +9,12 @@ Names: target `vtr::topology-linux`, include `<vtr/topology/linux.hpp>`, namespa
 from sysfs (`/sys/devices/system`): the online CPUs, each one's core and package, its
 caches (level, type, size, line size, sharing CPUs; identical caches recorded once) and
 the NUMA nodes. `discover(machine&)` also records the process's affinity
-(`sched_getaffinity`: taskset, a cgroup's cpuset) as `machine::allowed`, so placement stays
-inside it. The root is a parameter, so tests run over fake trees. Host-OS specific:
+(`sched_getaffinity`: taskset, a cgroup's cpuset) as `machine::allowed`, so placement
+stays inside it. The root is a parameter, so tests run over fake trees. Host-OS specific:
 kind `hosted`. `linux_sysfs::pin_this_thread(cpu)` binds the calling thread to a CPU
 (placement for a multicore composition, decision 0029); false when the CPU is not allowed.
+
+API: `vtr/topology/linux.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: sysfs files, parsed by `topology`'s parsers (`topology_parse_fuzz`)
 Footprint gate: `topology-linux_footprint`
@@ -45,8 +47,9 @@ the kernel's `core_cpus_list`, and is counted in `cores_renumbered`. Without tha
 
 ## Not supported
 
-- CPU hot-plug after discovery; cgroup CPU limits (`sched_getaffinity` is the
-  composition's to apply).
+- CPU hot-plug after discovery.
+- A limit on CPU time (a cgroup's `cpu.max`, Docker's `--cpus`): a program with the time
+  of two CPUs still sees every CPU it may run on.
 - NUMA distances (`node/nodeN/distance`).
 
 ## Verification

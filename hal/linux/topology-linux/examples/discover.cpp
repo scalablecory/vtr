@@ -1,24 +1,31 @@
-// Prints this machine's topology as discovered from sysfs.
+// Starts one worker on each core that this program may use, and keeps it there.
+#include <atomic>
 #include <cstdio>
+#include <thread>
+#include <vector>
 #include <vtr/topology/linux.hpp>
 
+namespace topo = vtr::topology;
+
 int main() {
-  using namespace vtr::topology;
-  machine m;
-  const auto st = linux_sysfs::discover(m);
-  std::printf("%u cpus, %u nodes, %u caches%s (%u files read, %u missing, %u malformed)\n",
-              m.cpu_count, m.node_count, m.cache_count, m.fallback ? " (fallback)" : "",
-              st.files_read, st.files_missing, st.files_malformed);
-  for (unsigned n = 0; n < m.node_count; ++n)
-    std::printf("node %u: %u cpus, %u physical cores\n", n, m.node_cpus(n).count(),
-                m.one_per_core(n).count());
-  for (unsigned i = 0; i < m.cache_count; ++i) {
-    const cache& c = m.caches[i];
-    std::printf("L%u %s %llu KiB, line %u, shared by %u\n", c.level,
-                c.type == cache_type::data          ? "data"
-                : c.type == cache_type::instruction ? "instruction"
-                                                    : "unified",
-                static_cast<unsigned long long>(c.size >> 10), c.line, c.shared.count());
+  topo::machine pc;
+  topo::linux_sysfs::discover(pc); // asks Linux, once, at the start
+
+  std::vector<std::jthread> workers;
+  std::atomic<unsigned> in_place = 0;
+  for (unsigned node = 0; node < pc.node_count; ++node) {
+    const topo::cpu_set chosen = pc.one_per_core(node);
+    for (unsigned cpu = 0; cpu < topo::max_cpus; ++cpu)
+      if (chosen.contains(cpu))
+        workers.emplace_back([cpu, &in_place] {
+          if (topo::linux_sysfs::pin_this_thread(cpu))
+            ++in_place;
+          // ... and serves requests from here on
+        });
   }
-  return m.cpu_count > 0 ? 0 : 1;
+  const std::size_t started = workers.size();
+  workers.clear(); // waits for them
+
+  std::printf("%u processors\n%zu workers\n", pc.cpu_count, started);
+  std::puts(in_place == started ? "each on a core of its own" : "Linux moved some of them");
 }

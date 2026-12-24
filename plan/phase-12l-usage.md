@@ -127,7 +127,9 @@ Short form (Claude's choice, by what a program does with them; a batch may add o
 with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uefi`,
 `x86_64`, `aarch64`, `riscv`, and from batch 13b the Windows sides of components whose own
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
-`throw-trace-windows`.
+`throw-trace-windows`. From batch 13a the Linux sides for the same reason:
+`allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
+and `malloc-shim`, which a program is started with and does not call.
 
 ## Who does it
 

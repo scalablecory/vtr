@@ -9,7 +9,7 @@ Names: target `vtr::allocators-hosted`, include `<vtr/allocators_hosted/...>`, n
 provider, anonymous private mappings with any power-of-two alignment, passing the provider
 contract of `allocators`. It is the hosted counterpart of the span provider a bare-metal
 platform builds from the firmware memory map. Separate from `allocators` so freestanding
-consumers never link OS code. Example: `examples/mmap_example.cpp`.
+consumers never link OS code. [USAGE.md](USAGE.md) shows it in use.
 
 It is a `paging_provider` too (`<vtr/allocators/paging.hpp>`, decision 0205 item 11): it
 gives pages back inside a live run (`MADV_DONTNEED`) and asks for transparent huge pages
@@ -56,9 +56,11 @@ a stale head may still read its side table (`chunk_heap.hpp`). A larger run is u
 It has no lock of its own: only the system page heap calls it, under its lock.
 
 ## Limits and frames
+
 None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Known hazards
+
 - **A system call per allocation.** Each `allocate` maps and each `deallocate` unmaps;
   used per object it is slow and fragments the address space. Use it for coarse regions
   (pools, arenas).

@@ -10,28 +10,33 @@ The Linux implementation of the `random` entropy-source abstraction:
 with no flags (it blocks only until the kernel's pool is initialized, then never). Kept
 out of `random` so that portable library stays free of OS headers.
 
-Example: `examples/getrandom_example.cpp`.
+API: `vtr/random/getrandom.hpp` (`getrandom_source`). [USAGE.md](USAGE.md) shows it in
+use.
 
 Untrusted input: none
 Footprint gate: `random-linux_footprint`
 
 ## Ownership, cancellation, allocation
+
 Stateless; no allocation. `fill()` may block in early boot only.
 
 ## Limits and frames
-None: `getrandom` until the request is filled (retried on interruption and short
-reads). No coroutines, no frames,
-no allocation.
+
+None: `getrandom` until the request is filled (retried on interruption and short reads).
+No coroutines, no frames, no allocation.
 
 ## Known hazards
+
 - **Early boot may block.** `getrandom` without `GRND_NONBLOCK` waits until the kernel's
   pool is initialized; a process started that early stalls there rather than run with a
   weak seed.
 
 ## Not supported
+
 `GRND_NONBLOCK` and `GRND_RANDOM`; kernels before 3.17.
 
 ## Verification
+
 `tests/getrandom_test.cpp` runs the shared entropy contract
 (`vtr/random/testing/entropy_contract.hpp`), the same suite as the simulator's seeded
 source and the bare-metal RDSEED/RDRAND source.

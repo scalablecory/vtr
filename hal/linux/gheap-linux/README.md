@@ -2,12 +2,12 @@
 
 Status: experimental (0.1.0). Decision 0205. Linux only.
 
-Names: target `vtr::gheap-linux`, include `<vtr/gheap/linux.hpp>`, namespace `vtr::gheap`: a
-backend of `gheap`.
+Names: target `vtr::gheap-linux`, include `<vtr/gheap/linux.hpp>`, namespace `vtr::gheap`:
+a backend of `gheap`.
 
 The general heap of a Linux process: `gheap`'s `system_heap` over the providers of
-`allocators-hosted`, with keys from `getrandom`. It replaces neither `malloc` nor the pools:
-a program names it where it wants it, and one that does not links nothing of it.
+`allocators-hosted`, with keys from `getrandom`. It replaces neither `malloc` nor the
+pools: a program names it where it wants it, and one that does not links nothing of it.
 
 - `general_heap`: a heap a thread, over mappings the kernel is asked to back with
   transparent huge pages; hardened;
@@ -32,10 +32,10 @@ Footprint gate: `gheap-linux_footprint`
 
 ## Ownership, cancellation, allocation
 
-As `gheap`: a block belongs to whoever has it, a null pointer says there was no memory, and
-misuse panics. A thread's heap goes to the next thread that needs one when it exits; neither
-heap is ever destroyed. No entropy from the kernel at the first use panics. A thread that
-waits for the lock of what the heaps share yields the CPU.
+As `gheap`: a block belongs to whoever has it, a null pointer says there was no memory,
+and misuse panics. A thread's heap goes to the next thread that needs one when it exits;
+neither heap is ever destroyed. No entropy from the kernel at the first use panics. A
+thread that waits for the lock of what the heaps share yields the CPU.
 
 ## Limits and frames
 
@@ -43,13 +43,15 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 
 ## Known hazards
 
-- **A fork during the first call can leave the child without a heap.** The handlers that make
-  `fork()` safe with threads are registered in the process's first call here; a child forked
-  while another thread is in that call may wait for ever at its own. Allocate once before
-  the threads start. A `pthread_atfork` handler registered before that call must not
-  allocate from the heap, and the C library's bare fork (with an underscore) runs none.
-- **A forked child keeps the other threads' free memory.** The heaps of the threads it does
-  not have stay as they were: their blocks can be freed, and nothing allocates from them.
+- **A fork during the first call can leave the child without a heap.** The handlers that
+  make `fork()` safe with threads are registered in the process's first call here; a child
+  forked while another thread is in that call may wait for ever at its own. Allocate once
+  before the threads start. A `pthread_atfork` handler registered before that call must
+  not allocate from the heap, and the C library's bare fork (with an underscore) runs
+  none.
+- **A forked child keeps the other threads' free memory.** The heaps of the threads it
+  does not have stay as they were: their blocks can be freed, and nothing allocates from
+  them.
 - **Idle threads keep memory.** Without `collect()` a thread that stops allocating keeps
   what others freed to it, and the cache what it holds; nothing runs on its own.
 - **A real-time thread can wait for ever.** The heap's lock is a spin that calls
@@ -100,22 +102,23 @@ each tick of 16 ms: `examples/gheap_linux_first.cpp` on this heap, with a `colle
 each tick, and `examples/gheap_linux_malloc.cpp` on glibc 2.39's `malloc`, with a
 `malloc_trim(0)` at the end. MEASURE
 
-`glibc.malloc.hugetlb=1` in `GLIBC_TUNABLES` (glibc 2.35) makes `malloc` ask for transparent
-huge pages. It also changes glibc's column in the tables below, which are without it: in a
-try on a busy machine, 4 KiB took 24 ns and not 880, and `walk` 101 ns and not 118; 100 KiB
-stayed at 2.6 us.
+`glibc.malloc.hugetlb=1` in `GLIBC_TUNABLES` (glibc 2.35) makes `malloc` ask for
+transparent huge pages. It also changes glibc's column in the tables below, which are
+without it: in a try on a busy machine, 4 KiB took 24 ns and not 880, and `walk` 101 ns
+and not 118; 100 KiB stayed at 2.6 us.
 
 ### Beside other allocators
 
 `gheap_compare` does the same work with the C library's `malloc`, with mimalloc and with
-tcmalloc where they are installed (decision 0206), and with this heap hardened, as it ships,
-and not. `benchmarks/compare.py` runs it and prints a table a workload; the comments of
-`benchmarks/gheap_compare.cpp` say what each does.
+tcmalloc where they are installed (decision 0206), and with this heap hardened, as it
+ships, and not. `benchmarks/compare.py` runs it and prints a table a workload; the
+comments of `benchmarks/gheap_compare.cpp` say what each does.
 
 2026-12-22, the same machine and build, under the measurement lock at a 1-minute load
 average of 0.74 to 4.76, this program included; mimalloc 2.1.2, gperftools' tcmalloc 2.15.
 Median of 3 rounds; ~ marks rounds that differ by more than a quarter. Reproduce with
-`hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`. Three conditions to read them by:
+`hal/linux/gheap-linux/benchmarks/compare.py --rounds 3`. Three conditions to read them
+by:
 
 - Transparent huge pages are on `madvise` here, and only this heap asks for them. That is
   part of its result in `walk` and of its peak in `burst`.
@@ -132,13 +135,13 @@ Where the heap loses, hardened as it ships:
 - Coroutine frames take 9.3 ns, against 5.2 from tcmalloc. `default_pool` takes 10.4,
   glibc 10.1 and mimalloc 9.4.
 - `exchange`, where threads free each other's blocks, takes three times tcmalloc's time or
-  more from 2 threads up (decision 0205, item 3 and Consequences), and `handoff` to 4 and 8
-  threads takes longer than with tcmalloc too. The row for 8 is noisy: in 9 more rounds of
-  this heap minutes before, the median was 70.0 ns and the slowest 94.0.
-- In `burst` it holds the most at the peak, and after an explicit return with a tenth of the
-  blocks left it holds 930 MiB, against tcmalloc's 718 and glibc's 838. A block left keeps
-  its 64 KiB page. No allocator here gave anything back within 1.5 s by itself while a
-  tenth was left; with nothing left, this heap was down to 9 MiB in that time.
+  more from 2 threads up (decision 0205, item 3 and Consequences), and `handoff` to 4 and
+  8 threads takes longer than with tcmalloc too. The row for 8 is noisy: in 9 more rounds
+  of this heap minutes before, the median was 70.0 ns and the slowest 94.0.
+- In `burst` it holds the most at the peak, and after an explicit return with a tenth of
+  the blocks left it holds 930 MiB, against tcmalloc's 718 and glibc's 838. A block left
+  keeps its 64 KiB page. No allocator here gave anything back within 1.5 s by itself while
+  a tenth was left; with nothing left, this heap was down to 9 MiB in that time.
 
 | local | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
 |---|---|---|---|---|---|
@@ -197,8 +200,8 @@ Where the heap loses, hardened as it ships:
 
 The misses stay high with every block on a huge page: random reads over plain huge pages
 in this guest miss half the time at 64 MiB and nearly always at 1 GiB, where 2 MiB
-translations should reach over all of it. So the host probably backs the guest's huge pages
-with small ones. That is an inference; the host's side cannot be seen from here.
+translations should reach over all of it. So the host probably backs the guest's huge
+pages with small ones. That is an inference; the host's side cannot be seen from here.
 
 | frames | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc | default_pool |
 |---|---|---|---|---|---|---|
@@ -206,9 +209,9 @@ with small ones. That is an inference; the host's side cannot be seen from here.
 
 ### A load that swings
 
-`gheap_compare`'s `swing`: of 2,000 blocks of 1 to 300 kB, nine of ten go and are allocated
-and written again, over and over. 2026-12-24, the same machine and build, at a 1-minute load
-average of 1.14 to 1.33; median of 3 rounds
+`gheap_compare`'s `swing`: of 2,000 blocks of 1 to 300 kB, nine of ten go and are
+allocated and written again, over and over. 2026-12-24, the same machine and build, at a
+1-minute load average of 1.14 to 1.33; median of 3 rounds
 (`hal/linux/gheap-linux/benchmarks/compare.py --workload swing --rounds 3`):
 
 | swing | gheap | gheap-unhardened | glibc | mimalloc | tcmalloc |
@@ -221,8 +224,8 @@ average of 1.14 to 1.33; median of 3 rounds
 | all freed, us | 1798.5 | 1558.3~ | 6889.6 | 262.4 | 219.1 |
 
 What giving memory back by itself costs, against the same heap without its bound on free
-pages (a program of its own). Two runs that day, each the median of 5 rounds: the first at a
-load of 2.48 before and 2.25 after, the second at 2.06 and 1.33.
+pages (a program of its own). Two runs that day, each the median of 5 rounds: the first at
+a load of 2.48 before and 2.25 after, the second at 2.06 and 1.33.
 
 | first run, second run | with the bound | without | glibc |
 |---|---|---|---|
@@ -234,10 +237,11 @@ load of 2.48 before and 2.25 after, the second at 2.06 and 1.33.
 | one block replaced at a time, 40,000 times, ms | 369, 343 | 363, 339 | 668, 603 |
 | all freed, ms | 29, 29 | 28, 26 | 154, 140 |
 
-In 20 rounds the swing loses 19% in the first run and 23% in the second to the heap without a
-bound, and takes 23% and 10% less than glibc. The loss goes with page faults: 44,489 against
-806, nearly all in the first rounds, before the heap has learned to keep what is soon wanted
-again. Both runs had the same faults and the same 211 returns, so the difference between them
-is time for each, not their number; it is unexplained. Over 200 rounds the loss is 4% and
-9%, and there the code differed too: since the first run what was learned fades by half
-each second as it should, which took the returns from 334 to 554.
+In 20 rounds the swing loses 19% in the first run and 23% in the second to the heap
+without a bound, and takes 23% and 10% less than glibc. The loss goes with page faults:
+44,489 against 806, nearly all in the first rounds, before the heap has learned to keep
+what is soon wanted again. Both runs had the same faults and the same 211 returns, so the
+difference between them is time for each, not their number; it is unexplained. Over 200
+rounds the loss is 4% and 9%, and there the code differed too: since the first run what
+was learned fades by half each second as it should, which took the returns from 334
+to 554.

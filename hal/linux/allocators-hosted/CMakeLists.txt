@@ -17,5 +17,9 @@ if(TARGET allocators_hosted_huge_test)
   target_link_options(allocators_hosted_huge_test PRIVATE
     LINKER:--wrap=mmap,--wrap=munmap,--wrap=madvise,--wrap=open)
 endif()
-vtr_example(NAME mmap_example SOURCES examples/mmap_example.cpp DEPS allocators-hosted RUN FOOTPRINT allocators-hosted)
+# It shows the process's size, to which ThreadSanitizer adds memory of its own.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+  vtr_example(NAME mmap_example SOURCES examples/mmap_example.cpp DEPS allocators-hosted
+    OUTPUT examples/mmap_example.out FOOTPRINT allocators-hosted)
+endif()
 vtr_benchmark(NAME mmap_bench SOURCES benchmarks/mmap_bench.cpp DEPS allocators-hosted)

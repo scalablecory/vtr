@@ -1,16 +1,16 @@
 # gheap-linux: a heap that gives memory back to Linux while your program runs
 
-Your server has let go of 350 MiB, and `top` still shows them. The C library keeps what you
-free, and its `malloc_trim` hands it over in one step, in which nobody is served. This heap
-hands it over in small ones, whenever you have a moment. It is
-[`gheap`](../../../libraries/core/gheap/USAGE.md), the heap that ends the program when a
-block was misused, ready-made for a process on Linux.
+Your server has let go of 350 MiB, and `top` still shows them. The C library keeps most of
+what you free, and its `malloc_trim` hands it over in one step of some 25 ms, in which
+nobody is served. This heap hands it over in small ones, whenever you have a moment. It is
+[`gheap`](../../../libraries/core/gheap/USAGE.md), the heap that ends the program when it
+finds a misused block, ready-made for a process on Linux.
 
 **You may not need it.** Set `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` in the environment of
 a program on glibc 2.35 or later, and call `malloc_trim(0)` when it is idle. That is one
 line of code, and most of what the first program shows ([below](#what-malloc-does)). Take
-this heap when you want the checks as well, when you cannot set the environment, or for
-one part of a program while the rest stays on `malloc`.
+this heap when you want the checks as well, when you cannot set the environment, when the
+program is never idle, or for one part of a program while the rest stays on `malloc`.
 
 ## A first program
 
@@ -75,15 +75,15 @@ the longest tick took ... ms
 ```
 
 - **Most of it goes back as you free,** without another call. Memory comes from Linux in
-  pieces of 2 MiB, and a piece in which nothing is left goes back. The heap holds up to 64
-  MiB of them for at least a second, in case you want them again.
-- **`collect()` does one small step,** and says when to come back: `more::now`, as soon as
-  there is time; `more::later`, in a second; `more::none`, not before somebody allocates or
-  frees. A server with a tick calls it in each one, as here. One that sleeps until there is
-  a request makes the answer the longest time to sleep: 0, a second, or no limit.
+  pieces of 2 MiB, and a piece in which nothing is left goes back. The last 64 MiB of such
+  pieces wait a second, in case the program wants them again; `collect()` then gives them
+  back.
+- **`collect()` does one small step,** and says when to call it again: `more::now`, as
+  soon as there is time; `more::later`, in a second; `more::none`, when something was
+  allocated or freed.
 - **The longest tick took 0.4 ms** on a Ryzen 9 5950X, of the 16 that there are.
-- **The town is about 20 MiB,** so some 20 are not in use: 8 MiB of free memory between
-  blocks the heap always keeps, and blocks are rounded up.
+- **The town needs about 20 MiB,** and 42 are held. A thread keeps free memory between its
+  blocks: up to 8 MiB, or as much as its blocks take when that is more.
 - **Each thread looks after its own.** `collect()` works on the heap of the thread that
   calls it and on those of threads that have ended, so each thread that allocates much has
   to call it. [`gheap`'s
@@ -94,6 +94,60 @@ the longest tick took ... ms
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
+
+## Give memory back before you sleep
+
+A server without a tick sleeps in `poll` until there is a request. The answer of
+`collect()` is how long it may:
+
+<!-- example: examples/gheap_linux_idle.cpp#idle -->
+```cpp
+// Gives a little back, and says how long poll() may sleep, in milliseconds.
+int before_sleeping() {
+  switch (heap::collect()) {
+  case vtr::gheap::more::now:
+    return 0; // look for requests, and come back
+  case vtr::gheap::more::later:
+    return 1000;
+  case vtr::gheap::more::none:
+    break;
+  }
+  return -1; // until a request comes
+}
+
+void serve(int requests) {
+  book document;
+  pollfd next{.fd = requests, .events = POLLIN, .revents = 0};
+  for (;;) {
+    if (::poll(&next, 1, before_sleeping()) == 0)
+      continue; // nobody came
+    char request = 0;
+    if (::read(requests, &request, 1) != 1)
+      return;
+    if (request == 'o') // open: 100,000 paragraphs
+      for (int i = 0; i < 100'000; ++i)
+        document.emplace_back(100 + i * 7 % 3901, '.');
+    else                 // close
+      document = book(); // clear() would keep the vector's own memory
+    show(request == 'o' ? "opened:" : "closed:");
+  }
+}
+```
+
+<!-- output: examples/gheap_linux_idle.out -->
+```text
+opened:         228 MiB
+closed:          42 MiB
+a moment later:   0 MiB
+```
+
+Each call takes a small step, and `poll` looks for requests between two of them. It took
+70 steps to give back all of a document like this one. Then the server slept without a
+limit, and did not wake up for nothing. All of it is gone after two or three seconds
+without a request.
+
+**If other threads free what this one allocated,** they do not wake it, and what they free
+waits until its next request. Then never sleep longer than you want that memory to wait.
 
 ## What `malloc` does
 
@@ -164,12 +218,13 @@ It printed the last three lines above. While it holds more than 64 MiB, it keeps
 memory for later, and `collect()` also gives back parts of a piece, 64 KiB at a time. That
 is where its 103 MiB come from: a part with one block in it stays.
 
-**It is a target and no limit.** Nothing is refused above it. What the container's own
-limit does to a program that passes it, `malloc` and this heap cannot prevent.
+**It is a target and no limit.** Nothing is refused above it. If the program needs more
+than its container may have, Linux kills it, as it does with `malloc`.
 
-`frugal_heap` is a second heap beside `general_heap`, with memory and threads' heaps of its
-own. A block goes back to the heap it came from; the other one ends the program over it.
-The remaining options are in `store_options`, in `<vtr/gheap/store.hpp>`.
+`frugal_heap` is a second heap beside `general_heap`, with memory of its own. Free a block
+with the heap that it came from: the other one ends the program with
+`gheap: not a block of this heap`. The remaining options are in `store_options`, in
+`<vtr/gheap/store.hpp>`.
 
 ## See whether Linux gives you large pages
 
@@ -198,7 +253,8 @@ a table of 128 MiB
 ... MiB in large pages, ... MiB in pages set aside
 ```
 
-Here, all 128 MiB of a table were in large pages. If you see 0, look at
+The numbers, `...` here, depend on the machine. On ours they were 128 and 0: all of the
+table is in large pages, and nobody has set any aside. If you see 0 twice, look at
 `/sys/kernel/mm/transparent_hugepage/enabled`: `never` turns them off, and `madvise` and
 `always` are both fine for this heap. Short of free memory in pieces of 2 MiB, Linux gives
 small pages, too.
@@ -215,15 +271,16 @@ without when there are none. We have not run it on a machine that has some.
 - **The program ends with `gheap: ...`.** It misused a block.
   [`gheap`'s guide](../../../libraries/core/gheap/USAGE.md#when-it-goes-wrong) has the
   messages.
-- **A child process hangs after `fork()`.** The heap prepares for `fork()` in the first call
-  that the program makes to it. If another thread is in that very call when you fork, the
-  child may wait for ever. Allocate something, once, before you start threads.
+- **A child process hangs after `fork()`.** The heap prepares for `fork()` in the first
+  call that the program makes to it. If another thread is in that very call when you fork,
+  the child may wait for ever. Allocate something, once, before you start threads.
 - **A child holds memory that nobody uses:** that of the threads which it does not have.
-- **A real-time thread waits for ever.** The heap's lock gives way with `sched_yield`, which
-  lets no thread of lower priority run. A `SCHED_FIFO` thread makes its allocations and its
-  frees before it raises its priority.
-- **`allocate` returns `nullptr`:** Linux refused. Usually it does not, and ends a program
-  later instead.
+- **A real-time thread waits for ever.** The heap's lock gives way with `sched_yield`,
+  which lets no thread of lower priority run. A `SCHED_FIFO` thread makes its allocations
+  and its frees before it raises its priority.
+- **`allocate` returns `nullptr`:** Linux refused, as it does at a limit of `ulimit -v`.
+  More often it promises memory that it does not have, and kills a program once it is
+  used.
 
 ## Testing your program
 
@@ -236,8 +293,8 @@ use the default `malloc`, which finds more.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Python, `git` and `g++` run on this heap in the tests of
-[`malloc-shim`](../malloc-shim/README.md). It is ready for a program whose memory comes and
-goes in large lots.
+[`malloc-shim`](../malloc-shim/README.md); no server has yet run on it for months. Its
+best case is memory that comes and goes in large lots.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -249,5 +306,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `static vtr::gheap::store_options options() noexcept { return {.memory_target = 64 << 20}; }`
   breaks 3: one number takes a type of its own. Wanted:
   `using frugal_heap = vtr::gheap::linux_heap<{.memory_target = 64 << 20}>;`.
-- "NUMA placement; a heap for each CPU" breaks 4: on a machine with two sockets, a thread's
-  memory may be behind the other one. Wanted: memory from the thread's own socket.
+- "NUMA placement; a heap for each CPU" breaks 4: on a machine with two sockets, a
+  thread's memory may be behind the other one. Wanted: memory from the thread's own
+  socket.

@@ -40,8 +40,7 @@ CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
 target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
 ```
 
-Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
-where the runtime's `__cxa_throw` was found).
+[USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: a program file's appended name table (`throw_trace_names_fuzz`).
 Footprint gate: `throw-trace-linux_footprint`.

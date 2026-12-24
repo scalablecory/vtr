@@ -24,7 +24,7 @@ LD_PRELOAD=build/linux-clang/vtr/malloc-shim/vtr_malloc_shim_preload.so program
 Or link `vtr::malloc-shim`. Then `vtr::malloc_shim::owns(block)` says whether a block is
 the heap's, and `vtr::malloc_shim::stats()` what the heap holds.
 
-Example: `examples/malloc_shim_example.cpp`.
+[USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: `malloc-shim_footprint`
@@ -59,12 +59,12 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
 ## Not supported
 
 - Another C library than glibc; a statically linked program.
-- A sanitizer's build: its runtime is the `malloc` there. Only `malloc_shim_functions_test`
-  runs in one.
+- A sanitizer's build: its runtime is the `malloc` there. Only
+  `malloc_shim_functions_test` runs in one.
 - The C library's other calls about its heap (tuning, statistics) still speak of its own,
   unused one.
-- The C library's bare fork (with an underscore), which runs no handlers, in a program with
-  threads.
+- The C library's bare fork (with an underscore), which runs no handlers, in a program
+  with threads.
 
 ## Verification
 

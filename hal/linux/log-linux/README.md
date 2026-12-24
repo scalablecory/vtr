@@ -23,13 +23,7 @@ is a terminal and `NO_COLOR` is unset or empty. Host-OS specific (`write`, `isat
 - `colors_wanted(is_terminal, no_color)`: the rule alone; `options_for(fd, origin)` and
   `stderr_options(origin)` read the process's state.
 
-```cpp
-namespace lx = log::linux_stderr;
-using console = log::console_sink<lx::fd_out>;
-console c(lx::fd_out{}, lx::stderr_options(clock.now()));
-```
-
-Example: `examples/stderr_log.cpp` (four records on stderr: coloured on a terminal).
+API: `vtr/log/linux.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the field texts are escaped by `log`).
 Footprint gate: `log-linux_footprint`.
