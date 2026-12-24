@@ -408,10 +408,12 @@ def tested_examples(it):
                    if w.endswith('tools/usage/run_example.py')), None)
         if at is None or '--' not in words[at:]:
             continue
-        rest = words[words.index('--', at) + 1:]
+        dashes = words.index('--', at)
+        rest = words[dashes + 1:]
         files = [s for t in it.wrapped[name] for s in it.sources.get(t, ())]
         files += [w for w in rest if w.endswith('.py')]
-        out.append({'test': name, 'expected': words[at + 1], 'files': files})
+        # The output stands last before the dashes: options such as --status 1 come first.
+        out.append({'test': name, 'expected': words[dashes - 1], 'files': files})
     return out
 
 

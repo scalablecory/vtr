@@ -369,6 +369,15 @@ class Examples(Tree):
         self.assertEqual(ug.tested_examples(it), [
             {'test': None, 'expected': None, 'files': ['/r/b.cpp', '/r/c.cpp']}, runs])
 
+    def test_an_example_that_refuses_its_input_has_its_output_too(self):
+        words = ['python3', '/r/tools/usage/run_example.py', '--status', '1', '/r/a.out', '--',
+                 '$<TARGET_FILE:a>']
+        it = types.SimpleNamespace(tests=['a_runs'], words={'a_runs': words},
+                                   wrapped={'a_runs': ['a']}, sources={'a': ['/r/a.cpp']},
+                                   global_properties={})
+        self.assertEqual(ug.tested_examples(it), [
+            {'test': 'a_runs', 'expected': '/r/a.out', 'files': ['/r/a.cpp']}])
+
     def test_a_boards_code_is_held_by_its_build_alone(self):
         self.write('examples/board.cpp', '')
         tested = self.compared('first', 'task')
