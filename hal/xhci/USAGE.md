@@ -6,7 +6,8 @@ reset it, given it rings of memory to read its orders from, and told it about ea
 This driver does that, and then every port works with the keyboards, sticks and network
 adapters of [usb](../../libraries/platform/usb/USAGE.md). On a computer that runs Linux you
 have all of this already, and `lsusb` lists what is plugged in: use that. A UEFI program
-that has not left its firmware can ask the firmware for a keyboard or a disk.
+that has not left its firmware can ask the firmware for a keyboard or a disk. And U-Boot
+has an xHCI driver that real computers have tried, which this one has yet to be.
 
 ## A first program
 
@@ -166,7 +167,8 @@ brings their controllers up so far.
 
 The memory for the controller comes from the page heap: 8 KiB when it starts, more if the
 chip asks for some of its own, and 16 KiB for each device. The controller has to see
-memory as the processor does. On a board where it does not, the program does not compile.
+memory as the processor does. `identity_dma` says that it does, so take it only for such
+a board; with a `dma` whose type says otherwise the program does not compile.
 
 This loop never sleeps. One that does wakes for the controller's interrupt and at
 `controller.next_due()`, as [a demo](../../platforms/aarch64-kernel/demo/xhci_demo.cpp)
@@ -213,6 +215,9 @@ on.world.after(milliseconds(2000), [&] { on.chip.detach(5); });
 on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
 on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // before it has said a word
 on.world.after(milliseconds(4000), [&] { stop.request_cancel(); });
+
+vtr::lease scratch = vtr::lease::borrow(usb_memory);
+on.run(watch(on.controller, on.executor, scratch, stop.token()));
 ```
 
 <!-- output: examples/xhci_watch.out -->
@@ -256,8 +261,9 @@ vtr::task<vtr::io::result<void>> meet(Controller& controller, vtr::exec::executo
 ```
 
 A device that was exchanged for another within a tenth of a second goes unnoticed here. A
-request to the old one says `not connected`, so start it again then. `stop` waits for a
-`meet` that is under way, which takes seconds when a device hangs.
+request to the old one says `not connected`: call `meet` on that port again then. `stop`
+waits for a `meet` that is under way, which takes seconds when a device hangs. USB has 127
+addresses, so with more ports than that give them out by a count of your own.
 
 ## Use what is plugged in
 
@@ -314,14 +320,20 @@ port 2: not connected
 port 5: that is no stick
 ```
 
+`disk` is in `<vtr/usb/mass_storage.hpp>`. One will do for one stick after another, also
+after a stick that failed: `start` begins anew.
+
 [usb's guide](../../libraries/platform/usb/USAGE.md) has the keyboard and the rules for
-writing to a stick. Its functions take a controller with one port, and
-`controller.root_port(5)` is one: keep it in a variable that lives as long as the device
-is used. What is plugged into a hub is reached with `usb::hub_device`.
+writing to a stick. Where a function there takes a `host` and asks for `host.port()`, give
+it a port of this controller: `auto port = controller.root_port(5);`. The `meet` of that
+guide gives every device address 1, which is right for one port. With several, each needs
+an address of its own, as here. What is plugged into a hub is reached with
+`usb::hub_device`.
 
 **The controller writes into the program's memory by itself**, until it has been stopped.
-That is why the memory above is `static`. `controller.shutdown()` stops it, and
-`controller.wedged()` then says whether it refused.
+That is why the memory above is `static`. A request that has ended, well or not, has given
+its memory back, so the next one can use it. `controller.shutdown()` stops the controller.
+If it does not stop, `controller.wedged()` is true, and the memory stays the controller's.
 
 ## When it goes wrong
 
@@ -382,8 +394,11 @@ started
 port 5: a keyboard
 ```
 
-What `meet` returns is in usb's guide, but for `no_buffer_space`: there was no memory for
-one more device. A task that gets no memory for itself throws `vtr::out_of_space`.
+What `meet` returns: `not_connected`, the port is empty; `timed_out`, the device does not
+answer; `unsupported`, it refuses a request; `io_failure`, its answers arrive broken;
+`message_too_long`, it says more about itself than `scratch` holds; and `no_buffer_space`,
+there was no memory for one more device. A task that gets no memory for itself throws
+`vtr::out_of_space`, which is a `vtr::failure`.
 
 **A broken device costs time, and the next one works.** Two old sticks and a keyboard:
 
@@ -412,12 +427,16 @@ port 7: a keyboard
 5687 ms in all
 ```
 
-The silent stick took 5 of those seconds, and every port after it waited: `show_ports` and
-`watch` meet one device at a time, and have to. Every new USB device answers at the same
-address until it gets its own, so two at once would answer for each other. The driver sees
-to it that the one that failed stays out: its slot is taken back, and a USB 2 port is
-turned off once another is reset. `meet` on that port turns it on again. `watch` tries a
-device once, and again when somebody has pulled it out and put it back.
+`breaking` is in `<vtr/usb/testing/next_port.hpp>`, and `at` counts the requests from 0.
+The silent stick took 5 of those seconds, and the ports after it waited, because
+`show_ports` and `watch` meet one device at a time. Keep that: every new USB device
+answers at the same address until it gets its own.
+
+**What you then read is the device in the port you asked for**, also when the one before
+it failed without an address. The driver takes no more answers from that one, and turns a
+USB 2 port off when the next port is reset. `connected` stays true meanwhile, and `meet` on
+that port turns it on again. A device that works keeps its port. `watch` tries a device
+once, and again when somebody has pulled it out and put it back.
 
 ## Testing your program
 

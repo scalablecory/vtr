@@ -49,8 +49,8 @@ int main() {
   on.world.after(milliseconds(3000), [&] { on.chip.attach(5, &loose); });
   on.world.after(milliseconds(3150), [&] { on.chip.detach(5); }); // before it has said a word
   on.world.after(milliseconds(4000), [&] { stop.request_cancel(); });
-  // guide: end
 
   vtr::lease scratch = vtr::lease::borrow(usb_memory);
   on.run(watch(on.controller, on.executor, scratch, stop.token()));
+  // guide: end
 }
