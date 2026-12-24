@@ -11,4 +11,7 @@ vtr_fuzz(NAME memory_map_fuzz SOURCES fuzz/memory_map_fuzz.cpp DEPS uefi CORPUS 
 vtr_fuzz(NAME uefi_gop_fuzz SOURCES fuzz/gop_fuzz.cpp DEPS uefi CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/gop_corpus)
 vtr_fuzz(NAME uefi_rtc_fuzz SOURCES fuzz/rtc_fuzz.cpp DEPS uefi CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/rtc_corpus)
 vtr_benchmark(NAME memory_map_bench SOURCES benchmarks/memory_map_bench.cpp DEPS uefi)
-vtr_example(NAME uefi_example SOURCES examples/memory_map_example.cpp DEPS uefi RUN)
+# Booted by platforms/x86_64-uefi's guides_uefi_qemu.
+vtr_example(NAME uefi_first SOURCES examples/uefi_first.cpp examples/uefi_runtime.cpp
+  DEPS uefi x86_64 BOARD x86_64)
+set_source_files_properties(examples/uefi_runtime.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)

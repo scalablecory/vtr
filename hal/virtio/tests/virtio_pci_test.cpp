@@ -3,7 +3,10 @@
 // device's. (The transport's other cases are in virtio_test.cpp.)
 #include "pci_function.hpp"
 
+#include <cstddef>
+#include <cstring>
 #include <initializer_list>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/pci_transport.hpp>
 
@@ -118,6 +121,90 @@ TEST_CASE("virtio: the PCI transport refuses a device configuration off a 4-byte
   minimal_function(fn);
   fn.virtio_cap(0x68, 0xcc, 3, 0, 0x2000, 0x10);
   CHECK(probes(fn));
+}
+
+namespace {
+// Two functions in one BAR's memory: the first as minimal_function has it, the second with its
+// structures 0x400 further on and no MSI-X.
+struct two_functions {
+  one_function first, second;
+  two_functions() {
+    std::memset(bar0, 0, sizeof bar0);
+    mappings.clear();
+    minimal_function(first);
+    minimal_function(second);
+    place(second, 1, 0x0400);
+    place(second, 2, 0x1400);
+    place(second, 3, 0x2400);
+    second.virtio_cap(0x7c, 0, 4, 0, 0x2500, 0x100); // the list ends before MSI-X
+  }
+  static bool probe(virtio::pci_transport& t, one_function& fn) {
+    pci::device<one_function> dev(fn, {0, 3, 0});
+    return t.probe(dev, pc_bridge, &map_bar0);
+  }
+};
+bool set_up(virtio::pci_transport& t) {
+  return t.setup_queue(0, 4, dma_addr{0}, dma_addr{0}, dma_addr{0}, virtio::no_vector);
+}
+unsigned at(std::size_t offset) { return std::to_integer<unsigned>(bar0[offset]); }
+} // namespace
+
+TEST_CASE("virtio: a PCI transport that probes a second device drives that one") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  CHECK(t.set_msix(0, dma_addr{0xfee00000}, 0x30));
+  REQUIRE(two_functions::probe(t, fns.second));
+  bar0[0x2400] = std::byte{1}; // the second's interrupt status, and its configuration
+  bar0[0x2500] = std::byte{7};
+  bar0[0x2000] = bar0[0x2100] = std::byte{0xee};
+  t.set_status(virtio::status::acknowledge);
+  CHECK_EQ(at(0x400 + 20), unsigned{virtio::status::acknowledge});
+  CHECK_EQ(at(20), 0u);
+  CHECK_EQ(unsigned{t.isr()}, 1u);
+  CHECK_EQ(unsigned{t.config8(0)}, 7u);
+  REQUIRE(set_up(t));
+  bar0[0x1000] = bar0[0x1400] = std::byte{0xff};
+  t.notify(0);
+  CHECK_EQ(at(0x1400), 0u);
+  CHECK_EQ(at(0x1000), 0xffu);
+  // It has no MSI-X, so the first one's table is not written.
+  const unsigned before = at(0x2800 + 8);
+  CHECK(!t.set_msix(0, dma_addr{0xfee00000}, 0x31));
+  CHECK_EQ(at(0x2800 + 8), before);
+}
+
+TEST_CASE("virtio: a PCI transport whose second device is refused has none") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  place(fns.second, 2, 0x1401); // no usable notification structure, but a common one
+  CHECK(!two_functions::probe(t, fns.second));
+  bar0[20] = bar0[0x400 + 20] = std::byte{0x0f};
+  CHECK(!t.reset()); // which is how a driver's init begins
+  CHECK_EQ(at(20), 0x0fu);
+  CHECK_EQ(at(0x400 + 20), 0x0fu);
+  CHECK(!t.set_msix(0, dma_addr{0xfee00000}, 0x30));
+}
+
+TEST_CASE("virtio: a PCI transport counts the map failures of its last probe") {
+  two_functions fns;
+  virtio::pci_transport t;
+  fns.first.cfg[0xd0 / 4] = 0x3fd0; // an MSI-X table past the BAR
+  REQUIRE(two_functions::probe(t, fns.first));
+  CHECK_EQ(t.map_failures(), 1u);
+  REQUIRE(two_functions::probe(t, fns.second));
+  CHECK_EQ(t.map_failures(), 0u);
+}
+
+TEST_CASE("virtio: a PCI transport is not probed under a queue, and is after a reset") {
+  two_functions fns;
+  virtio::pci_transport t;
+  REQUIRE(two_functions::probe(t, fns.first));
+  REQUIRE(set_up(t));
+  CHECK(vtr::testing::panics([&] { (void)two_functions::probe(t, fns.second); }));
+  REQUIRE(t.reset());
+  CHECK(two_functions::probe(t, fns.second));
 }
 
 TEST_CASE("virtio: the PCI transport takes the aligned one of two structures of a type") {

@@ -607,6 +607,15 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
+  `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
+  "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
+  check, and one ran on a base 15 commits old. (From the firmware-guides self-review,
+  2026-12-24.)
+- [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
+  tests that use a changed header, which `affected-tests` only names. Its size on the preset
+  first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
+  self-review, 2026-12-24.)
 - [ ] **C67.** `check.py gate NAME` names the tests outside the component that use it
   (`tests/`, `examples/`, `platforms/` whose targets link `vtr::NAME`, on every preset that
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
@@ -1660,9 +1669,17 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G66.** A guide's frictions stand in one place, its "Where it stands", and no more in
+  its 12m item too. The item keeps the link, the target example, what holds and the defects
+  as checkboxes; `usage.py status` stops asking for them there, and `usage.py frictions
+  [NAME]` prints them for whoever plans the API work. It changes `usage_plan.py`, the
+  `usage-guide` skill and every 12m item: when no guide batch is open. (Decided by the PC
+  lead, 2026-12-24; the alternative was to generate the second copy.)
 - [ ] **G65.** `usage.py sync` names every block without a marker, not only the first. (From
   the usage-linux self-review, 2026-12-24.)
 - [ ] **G5.** `rewrap.py` fixes:
+  - [ ] `--fix` skips the released entries of a CHANGELOG (the executor-defects self-review,
+    2026-12-24);
   - [ ] `--check` takes several files, and a mode refills every paragraph that it finds (the
     usage-linux self-review, 2026-12-24);
   - [ ] it keeps the one-line fields `check_release.py` reads (`Untrusted input:`,
@@ -2070,6 +2087,14 @@ Done:
     claimed by the Linux lead (`plan/claims.md`, 2026-12-24). They delete it at their end,
     not after a run that raises or is killed. The change is three lines, as in
     `examples/https/interop_test.py`.
+- [ ] **J63.** A runner for a closing list of checks: a line for each with its status, and an
+  exit status that is the worst of them. Workers write one each time, and two reported a
+  failed gate as "exit code 0", the status of an `echo`. (From the usage-cpus self-review,
+  2026-12-24.)
+- [ ] **J64.** The guides' demo images take one file for each guide, with one function, from
+  a list in CMake. `guides_demo.cpp` holds the code of six guides in one `app_main`, whose
+  order matters; one that hangs hides the others, and every batch conflicts there. (From
+  the usage-cpus self-review, 2026-12-24.)
 - [x] **J62.** `usage.py numbers [NAME...]` lists each number with a unit in a `USAGE.md`'s
   text that neither a tested example's output nor the component's README holds, and
   `usage.py check` says how many there are, which is no failure. Sceptical readers had
@@ -2100,6 +2125,9 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
+  than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
+  usage-cpus self-review, 2026-12-24.)
 - [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
   has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
   2026-12-24.)

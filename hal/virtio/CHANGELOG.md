@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide, [USAGE.md](USAGE.md), and its examples: a virtual machine that counts its
+  starts on its disk, on the simulated disk and booted on QEMU, six disks that fail, a
+  network card that gets an address, and a lamp switched by bare frames. They replace
+  `virtio_example`, whose calls `virtio_test` covers. The README has the common sections,
+  and names a hazard that was not written down: "A disk that gives up tells nobody".
+- Fixed: `pci_transport::probe` of a second device on one object was true and kept the
+  first one's registers, or its MSI-X table when the second had none, so a program that
+  tried slot after slot drove the wrong device. Each probe now starts from nothing, a
+  refused one leaves no device (`reset()` is then false), and one while a queue is set up
+  panics. Its result is `[[nodiscard]]`, and `map_failures()` counts the last probe's.
+- Fixed: `init` on a running `net_device` or `blk_device` forgot the device it had, which
+  went on writing to buffers that were the caller's again. It shuts that one down first.
+- Fixed: a `net_device` of several pairs that had stopped for DEVICE_NEEDS_RESET stayed
+  stopped after a new `init` that succeeded.
 - `virtio_bench`: bursts of 1, 8 and 64 frames each way, and the notifications for each.
 - Fixed: a block read into a lease that holds bytes already is mapped both ways. A domain
   with bounce buffers lost those bytes.

@@ -10,7 +10,8 @@ paravirtual devices, and on that bus the network adapter (NetVSC) and the SCSI c
 with its disks (StorVSC). QEMU/KVM offers all but those two devices under its `hv-*`
 properties and `vmbus-bridge`, where they are tested. Written from Microsoft's Hypervisor
 Top-Level Functional Specification (TLFS) and [MS-RNDIS], and what those do not cover from
-notes on other implementations; decision 0200 lists what was read.
+notes on other implementations; decision 0200 lists what was read. How to use it:
+[USAGE.md](USAGE.md).
 
 API:
 - `vtr/hyperv/features.hpp`: `discover()` finds the interface by its signature and gives
@@ -44,54 +45,17 @@ API:
   `vtr/hyperv/netvsc_error.hpp` and `vtr/hyperv/storvsc_error.hpp`: `netvsc_error` and
   `storvsc_error`, those of the two devices.
 
-A core's set-up, in this order (`platforms/x86_64-uefi/demo/hyperv_smp_demo.cpp` has it
-for several cores):
+Examples: `examples/hyperv_machine.cpp` (a core's set-up in an image, in its order),
+`examples/boot_diary.hpp` (the bus, the time and a disk), which runs on the simulated host
+in `examples/hyperv_first.cpp` and, on hosts with something wrong, in
+`examples/hyperv_faults.cpp`; `examples/hyperv_adapter.cpp` (a network adapter that is
+taken away, and the next).
 
-```cpp
-const auto offered = vtr::hyperv::require_hyperv();
-vtr::hyperv::reference_clock clock(offered, reference_page); // the boot core, for all
-vtr::hyperv::synic synic(offered, message_page, event_page);
-vtr::hyperv::idle_source idle(offered, clock, synic);
-```
-
-VMBus on top of that, with `bus` and `interrupts` polled by the core's loop beside `idle`
-(`platforms/x86_64-uefi/demo/hyperv_vmbus_demo.cpp`; with the channel on another core,
-`hyperv_vmbus_smp_demo.cpp` there):
-
-```cpp
-synic.enable_source(vtr::hyperv::vmbus_source, vector);
-vtr::hyperv::vmbus bus(executor, hypercalls, synic, {}, {}, page_source); // or slots of yours
-vtr::hyperv::vmbus_interrupts interrupts(synic);
-// in a coroutine:
-co_await bus.connect({.vp = vp});
-co_await bus.open(channel, *bus.find_offer(device_class), std::move(rings),
-                  {.vp = vp, .out_ring_bytes = half});
-interrupts.attach(channel);
-```
-
-A network adapter opens its channel itself; the loop polls it after `bus` and
-`interrupts`:
-
-```cpp
-const auto slots = vtr::hyperv::netvsc_slots::most(half, receive_buffer.capacity());
-// `work` has slots.work_bytes(), `records` slots.record_bytes()
-vtr::hyperv::netvsc nic(executor, bus, interrupts);
-co_await nic.start(*bus.find_offer(vtr::hyperv::network_class),
-                   {std::move(rings), std::move(receive_buffer), std::move(work),
-                    std::move(records)},
-                   {.vp = vp, .out_ring_bytes = half, .slots = slots});
-```
-
-A SCSI controller is started the same way, and then each of its disks is opened
-(`find_disks` lists the units of a target; other guests look at targets 0 and 1):
-
-```cpp
-vtr::hyperv::storvsc controller(executor, bus, interrupts);
-vtr::hyperv::storvsc_disk disk(controller, {.lun = 0});
-co_await controller.start(*bus.find_offer(vtr::hyperv::scsi_class), std::move(rings),
-                          {.vp = vp, .out_ring_bytes = half});
-co_await disk.open(std::move(scratch)); // now an io::block_device
-```
+What those leave out, in `platforms/x86_64-uefi/demo/`: several cores
+(`hyperv_smp_demo.cpp`); a channel of one's own, which is opened with `vmbus::open` and
+attached to `vmbus_interrupts` (`hyperv_vmbus_demo.cpp`), also on another core than the
+bus's (`hyperv_vmbus_smp_demo.cpp`). `find_disks` lists the units of a target; other
+guests look at targets 0 and 1.
 
 Untrusted input: the host's message slots and reference TSC page, fuzzed by `hyperv_host_fuzz`; its VMBus messages and rings, by `hyperv_vmbus_fuzz`; its NVSP and RNDIS messages, by `hyperv_netvsc_fuzz`; its storage packets, SCSI results and disks' answers, by `hyperv_storvsc_fuzz`; its time messages, by `hyperv_time_sync_fuzz`
 Footprint gate: `hyperv_footprint`
@@ -157,12 +121,12 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   tests kill.
 
 ## Ownership, cancellation, allocation
-Nothing is allocated but the coroutine frames of `vmbus`'s operations. Each object that
-shares a page with the hypervisor takes it from the caller: identity mapped, 4 KiB aligned
-(`page` is), outliving the object, and touched by nothing else meanwhile. Every destructor
-turns off what its constructor turned on, except a hypercall page the firmware locked. No
-object is copied or moved. `idle_source` keeps pointers to its `reference_clock` and
-its `synic`.
+Nothing is allocated but coroutine frames: those of `vmbus`'s operations, and of the
+drivers' that start and stop a device ("Limits and frames"). Each object that shares a
+page with the hypervisor takes it from the caller: identity mapped, 4 KiB aligned (`page`
+is), outliving the object, and touched by nothing else meanwhile. Every destructor turns
+off what its constructor turned on, except a hypercall page the firmware locked. No object
+is copied or moved. `idle_source` keeps pointers to its `reference_clock` and its `synic`.
 
 `hypercall_page` and `reference_clock` are one per partition, made on the boot core before
 other cores start (making a page executable changes a present mapping) and used from any.
@@ -377,27 +341,17 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   space the ACPI node describes.
 
 ## Verification
-What each test covers is in `tests/README.md`; in short:
+[tests/README.md](tests/README.md) says what each test, fuzz target and mutation list
+covers. In short:
 
-- On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases),
-  `hyperv_timer_test` (9 cases).
-- VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
-  `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
-  `hyperv_vmbus_growth_test` (5 cases), `hyperv_vmbus_channel_test` (22 cases).
-- NetVSC there: `hyperv_netvsc_message_test` (8 cases), `hyperv_netvsc_test` (24 cases,
-  the packet-device contract suite among them), `hyperv_netvsc_data_test` (26 cases),
-  `hyperv_netvsc_keepalive_test` (23 cases).
-- StorVSC there: `hyperv_storvsc_message_test` (14 cases), `hyperv_storvsc_test` (30
-  cases, the block contract suite among them), `hyperv_storvsc_data_test` (42 cases),
-  `hyperv_storvsc_loss_test` (22 cases), `hyperv_blank_disk_test` (11 cases).
-- The time service there: `hyperv_time_sync_test` (14 cases).
-- Fuzzed: `hyperv_host_fuzz`, `hyperv_vmbus_fuzz`, `hyperv_netvsc_fuzz`,
-  `hyperv_storvsc_fuzz`, `hyperv_time_sync_fuzz`.
+- On a scripted hypervisor: discovery, the clock, the timer and the interrupts.
+- On a simulated host, in virtual time: the bus and its channels, the network adapter and
+  the SCSI controller, which also pass the packet-device and the block contract suites,
+  and the time service; with hosts that refuse, are late, silent or wrong.
+- Every parser of what the host says is fuzzed.
 - Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`): every part against QEMU's
-  devices, with each CPU feature or property missing, and on several cores.
+  devices, with each CPU feature or property missing, on several cores; the guide's code.
 - `hyperv_footprint_absent`: an image that does not select this links none of it.
-- Mutations: `tests/` has `mutations.json` and one for VMBus and for each device
-  (`tools/mutate.py --spec`).
 
 ## Benchmarks
 2026-12-22, AMD Ryzen 9 5950X (32 hardware threads, not pinned), clang 20.1.2 optimized

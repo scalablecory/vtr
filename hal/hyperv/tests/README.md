@@ -32,7 +32,10 @@ VMBus:
   stage of its sharing, ten withdrawals and re-offers, a device that still writes to the
   rings, late answers once the channel id and the slots are used again, and a disconnect
   meanwhile. The host checks the guest as it goes: no message out of turn, and no shared
-  page released before the host let go of it.
+  page released, or lent again, before the host let go of it and said so.
+- `hyperv_vmbus_host_test`: that the simulated host notices memory lent twice, that of a
+  withdrawn channel it never answered about included, and is content once it gave the
+  memory back or refused it.
 - `hyperv_vmbus_growth_test`: offers and shared memory beyond the caller's slots, over three
   pages of the bus's own; no slots of the caller's at all; and no memory for more.
 - `hyperv_vmbus_channel_test`: 5000 packets there and back; signals; several waits for
@@ -107,6 +110,12 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
   implements, with the Dynamic Memory handshake on the channel; `hyperv_vmbus_smp_qemu`,
   the channel on another core than the bus's; `hyperv_vmbus_absent_qemu` and
   `hyperv_vmbus_no_device_qemu`, no bus and no device.
+- `guides_hyperv_qemu` and `guides_hyperv_absent_qemu`: the image code of the usage guide,
+  on a host without the time service and on a machine without Hyper-V.
+
+The mutations that the hosted tests kill are in `mutations.json` here, with
+`vmbus_mutations.json`, `netvsc_mutations.json`, `storvsc_mutations.json` and
+`time_sync_mutations.json` for the parts of those names (`tools/mutate.py --spec`).
 
 The time service, on `time_sync_model.hpp`, which speaks either version of a reading and
 checks that each answer is one:

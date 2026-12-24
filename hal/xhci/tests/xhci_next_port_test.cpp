@@ -71,6 +71,23 @@ struct root_ports : counted {
   bool enabled(int which) { return dev.port_enabled(numbers[which]); }
 };
 
+// Two USB 3 root ports. Each is a link of its own, on as soon as a device is plugged in: two
+// devices can be at address 0, and the driver tells them apart by their ports.
+struct usb3_ports : counted {
+  static constexpr bool own_links = true;
+  static constexpr std::array<unsigned, 2> numbers{usb3_port, usb3_port + 1};
+  task<io::result<void>> bring_up(int which, std::uint8_t address, lease& scratch,
+                                  usb::device& into, io::cancel_token stop) {
+    return at_root(numbers[which], address, scratch, into, stop);
+  }
+  void plug(int which, named_device& f) {
+    make_speed(f, usb::speed::super);
+    dev.attach(numbers[which], &f);
+  }
+  void unplug(int which) { dev.detach(numbers[which]); }
+  bool enabled(int which) { return dev.port_enabled(numbers[which]); }
+};
+
 // A started hub on the first root port.
 struct with_hub : counted {
   breaking<hub_model> hub{std::uint8_t{4}};
@@ -165,6 +182,48 @@ std::unique_ptr<watched> first_read(fixture& f) {
 
 TEST_CASE("xhci: however an enumeration ends, the next root port gives its own device") {
   CHECK_EQ(holds<root_ports>(), std::string());
+}
+
+TEST_CASE("xhci: however an enumeration ends, the next USB 3 port gives its own device") {
+  CHECK_EQ(holds<usb3_ports>(), std::string());
+}
+
+TEST_CASE("xhci: what is sent to a device that was exchanged for another ends in not_connected") {
+  for (const usb::speed at : {usb::speed::super, usb::speed::high})
+    for (const bool seen : {true, false}) { // whether the driver has looked at the port since
+      pipes f(at);
+      ecm_model next(ecm_at(at));
+      make_speed(next, at);
+      f.dev.detach(f.port);
+      f.dev.attach(f.port, &next);
+      if (seen)
+        f.spin();
+      const auto written = f.transfer(f.out, f.data(100));
+      REQUIRE(!written.status);
+      CHECK_EQ(written.status.error(), io::error::not_connected);
+      const auto asked = request(f, f.d.ep0, usb::set_configuration(2), {});
+      REQUIRE(!asked.status);
+      CHECK_EQ(asked.status.error(), io::error::not_connected);
+      CHECK(f.fn.from_host.empty());
+      CHECK(next.from_host.empty());
+      CHECK_EQ(next.configuration, 0);
+
+      f.connect(); // the port gives the new one, at the old one's address
+      REQUIRE(f.transfer(f.out, f.data(100)).status.has_value());
+      CHECK_EQ(next.from_host.size(), 1u);
+      CHECK(f.fn.from_host.empty());
+    }
+}
+
+TEST_CASE("xhci: a device whose port the controller turned off is gone, though still plugged in") {
+  pipes f;
+  f.dev.disable_port(f.port); // PEC without CSC, as after a port error
+  f.spin();
+  const auto written = f.transfer(f.out, f.data(100));
+  REQUIRE(!written.status);
+  CHECK_EQ(written.status.error(), io::error::not_connected);
+  f.connect();
+  f.still_works();
 }
 
 TEST_CASE("xhci: however an enumeration ends, the hub's next port gives its own device") {

@@ -73,9 +73,11 @@ int main() {
       port, {.buffer_size = 4096, .close_wait = vtr::time::seconds(5), .connections = 16});
   auto listener = vtr::iocp::tcp_listener::listen(
       port, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), 0}, 16, registered);
-  vtr::start_detached(serve(on, listener));
+  if (!vtr::start_detached(serve(on, listener))) // no memory for its frame
+    return 1;
   bool echoed = false, done = false;
-  vtr::start_detached(ask(on, listener.local_endpoint(), &echoed, &done));
+  if (!vtr::start_detached(ask(on, listener.local_endpoint(), &echoed, &done)))
+    done = true;
   while (!done)
     port.wait(vtr::time::instant::max());
   listener.close();

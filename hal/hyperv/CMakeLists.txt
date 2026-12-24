@@ -11,7 +11,8 @@ set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/v
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME hyperv KIND machine DEPS ${hyperv_deps}
     SOURCES src/synic.cpp src/timer.cpp ${hyperv_vmbus})
-  # Booted tests need a composition root: platforms/x86_64-uefi has them (hyperv_*_qemu).
+  # Booted tests need a composition root: platforms/x86_64-uefi has them (hyperv_*_qemu, and
+  # guides_hyperv_*_qemu for the image code of examples/).
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # On an x86-64 host: everything but the idle wait, on a scripted hypervisor
   # (testing/hypervisor_model.hpp).
@@ -25,6 +26,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # The bus and its channels on the simulated host (testing/vmbus_host.hpp).
   vtr_test(NAME hyperv_vmbus_test SOURCES tests/hyperv_vmbus_test.cpp DEPS hyperv random)
   vtr_test(NAME hyperv_vmbus_growth_test SOURCES tests/hyperv_vmbus_growth_test.cpp DEPS hyperv)
+  vtr_test(NAME hyperv_vmbus_host_test SOURCES tests/hyperv_vmbus_host_test.cpp DEPS hyperv)
   vtr_test(NAME hyperv_vmbus_channel_test SOURCES tests/hyperv_vmbus_channel_test.cpp DEPS hyperv)
   # The network driver on the simulated switch port (testing/netvsp_model.hpp).
   vtr_test(NAME hyperv_netvsc_message_test SOURCES tests/hyperv_netvsc_message_test.cpp DEPS hyperv)
@@ -54,6 +56,13 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   vtr_benchmark(NAME hyperv_bench SOURCES benchmarks/hyperv_bench.cpp DEPS hyperv)
   vtr_benchmark(NAME hyperv_netvsc_bench SOURCES benchmarks/netvsc_bench.cpp DEPS hyperv pools)
   vtr_benchmark(NAME hyperv_storvsc_bench SOURCES benchmarks/storvsc_bench.cpp DEPS hyperv)
-  vtr_example(NAME hyperv_example SOURCES examples/hyperv_example.cpp DEPS hyperv RUN
-              FOOTPRINT hyperv)
+  # The programs of USAGE.md, on the simulated host; hyperv_machine.cpp is for an image.
+  vtr_example(NAME hyperv_first DEPS hyperv OUTPUT examples/hyperv_first.out FOOTPRINT hyperv
+    SOURCES examples/hyperv_first.cpp examples/boot_diary.hpp examples/simulated_pc.hpp)
+  vtr_example(NAME hyperv_faults DEPS hyperv OUTPUT examples/hyperv_faults.out
+    SOURCES examples/hyperv_faults.cpp examples/boot_diary.hpp examples/simulated_pc.hpp)
+  vtr_example(NAME hyperv_adapter DEPS hyperv OUTPUT examples/hyperv_adapter.out
+    SOURCES examples/hyperv_adapter.cpp)
+  vtr_example(NAME hyperv_machine DEPS hyperv BOARD x86_64
+    SOURCES examples/hyperv_machine.cpp examples/boot_diary.hpp)
 endif()

@@ -244,6 +244,11 @@ on a directory of a few thousand slots.
   point 8). Every file stays readable and no write is taken until a repair with
   `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
   the notes give the name of the one that was changed, not which of the two is right.
+- **A failed operation can leave clusters that no file has**: a `mkdir`, `write`,
+  `truncate`, `remove` or an `open` that empties, which a device error or a refused
+  coroutine frame (`out_of_space`) broke off; or a chain longer than its file. They cost
+  room and no data; `fat::repair()` gives them back, also on a volume that does not ask
+  for one.
 - **Two handles to one file** (or a handle to a removed file) can corrupt the volume;
   the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
@@ -273,6 +278,8 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   short; and what each of these costs in writes and flushes.
 - `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
   of a repair.
+- `fat_step_test` (2 cases): each operation broken off at each of its steps, by a refused
+  frame and by a failed request: no other file's bytes, a mount that can be repeated.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

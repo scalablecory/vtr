@@ -16,6 +16,6 @@ constexpr auto steps = make_steps(); // by the compiler: the program holds only 
 
 int main() {
   for (const unsigned knob : {0u, 32u, 64u, 96u, 128u, 160u, 192u, 224u, 255u})
-    std::printf("knob %3u: on for %4u of 4096 %.*s\n", knob, unsigned{steps[knob]},
+    std::printf("knob %3u: on for %4u of 4096 |%.*s\n", knob, unsigned{steps[knob]},
                 steps[knob] / 128, "################################");
 }

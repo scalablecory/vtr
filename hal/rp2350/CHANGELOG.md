@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [USAGE.md](USAGE.md), a guide, with the examples `rp2350_tank`, `rp2350_tank_pico2`
+  and `rp2350_gate`.
 - Fixed: `i2c_master` checks and frees the lines after an abort that finished, as its
   contract said, and not only after one that did not. A device that still held SDA then
   made the next transaction fail with `arbitration`.

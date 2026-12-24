@@ -6,6 +6,9 @@
 //
 //   set_target_properties(TEST PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
 //   target_compile_definitions(TEST PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+//
+// To refuse exactly the n-th frame of an operation, each in turn, use refuse_nth.hpp: an
+// emptied pool reaches only the first frame that is taken after it.
 #pragma once
 
 #include <array>

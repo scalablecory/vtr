@@ -25,6 +25,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
            "interrupt handoff: 10 of 10 delivered" "frames: [0-9]+ allocated, 0 in use"
            "system pages: [0-9]+ bytes of [0-9]+ free, [0-9]+ taken" "constrained demo ok")
   set_property(TEST cm_constrained_qemu APPEND PROPERTY LABELS "build-target:cm_constrained_demo")
+  # The board code of cortex_m's usage guide, booted: its example files themselves.
+  set(cortex_m_examples ${CMAKE_CURRENT_LIST_DIR}/../../hal/cortex_m/examples)
+  vtr_mcu_image(NAME cm_guides_demo SOURCES demo/guides_demo.cpp
+    ${cortex_m_examples}/cortex_m_door.cpp ${cortex_m_examples}/cortex_m_meter.cpp
+    DEPS mps2-an505)
+  vtr_qemu_test(NAME cm_guides_qemu IMAGE cm_guides_demo TIMEOUT 60
+    EXPECT "door: opened 1" "door: opened 2" "door: opened 3"
+    "door: 3 interrupts of the clock, 3 of the switch"
+    "meter: 1" "meter: 2" "meter: 3" "guides demo ok")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME cm_overflow_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)

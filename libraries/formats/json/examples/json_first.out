@@ -1,0 +1,7 @@
+example.org, port 8080, 4 workers
+café.example, port 443, 16 workers
+settings/port: number out of range
+settings/port: value of the wrong type
+settings/prot: unknown member
+settings/port: required member missing
+settings: unexpected character

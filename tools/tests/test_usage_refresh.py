@@ -35,13 +35,21 @@ class Refresh(test_usage.Tree):
     def out(self, name):
         return (self.d / 'examples' / name).read_text()
 
-    def refresh(self, targets=('a',), fails=None, preset='linux-gcc'):
+    def refresh(self, targets=('a',), fails=None, preset='linux-gcc', builds=None):
+        """Over self.tests, the programs `targets` for each of their outputs on `preset`; or
+        with `builds`, {a preset: (its tests, the outputs that it writes)}."""
         def run(command, cwd):
             self.assertEqual(cwd, self.root)
             self.calls.append(command[1:])
             return int(command[2] == fails)
-        return refresh.refresh(self.root, self.d, preset, targets, self.lines.append, run,
-                               lambda root, built: self.tests if built == preset else [])
+        if builds is None:
+            names = {Path(t['command'][t['command'].index('--') - 1]).name for t in self.tests}
+            builds = {preset: (self.tests, names)} if targets else {}
+        return refresh.refresh(
+            self.root, self.d,
+            [(p, {self.d / 'examples' / n: set(targets) for n in names})
+             for p, (_, names) in builds.items()],
+            self.lines.append, run, lambda root, built: builds[built][0])
 
     def test_it_formats_builds_and_writes_what_the_programs_print(self):
         self.write(X + '/examples/a.out', 'old\n')
@@ -103,12 +111,30 @@ class Refresh(test_usage.Tree):
 
     def test_examples_that_no_output_is_compared_for_are_said(self):
         self.assertFalse(self.refresh(targets=()))
-        self.assertIn('an output that linux-gcc or windows-clang compares', self.lines[0])
+        self.assertIn('an output that linux-gcc or linux-clang or windows-clang compares',
+                      self.lines[0])
+
+    def test_clang_writes_only_the_outputs_that_gcc_does_not(self):
+        self.example('a.out', 'print("gcc")')
+        gcc, self.tests = self.tests, []
+        self.example('a.out', 'print("clang")')
+        self.example('b.out', 'print("clang")')
+        builds = {'linux-gcc': (gcc, ['a.out']), 'linux-clang': (self.tests, ['b.out'])}
+        self.assertTrue(self.refresh(builds=builds))
+        self.assertEqual([c[3] for c in self.calls[1:]], ['linux-gcc', 'linux-clang'])
+        self.assertEqual((self.out('a.out'), self.out('b.out')), ('gcc\n', 'clang\n'))
+
+    def test_a_program_that_fails_on_gcc_ends_it_before_clang(self):
+        self.example('a.out', 'raise SystemExit(3)')
+        builds = {'linux-gcc': (self.tests, ['a.out']), 'linux-clang': ([], ['b.out'])}
+        self.assertFalse(self.refresh(builds=builds))
+        self.assertEqual(self.calls[-1][3], 'linux-gcc')
 
     def registered(self, *names):
-        """A preset's interpreter whose tests compare a.out (`a`), another component's z.out
-        (`z`) or nothing (`t`)."""
+        """A preset's interpreter whose tests compare a.out (`a`), b.out (`b`), another
+        component's z.out (`z`) or nothing (`t`)."""
         words = {'a': ['p', RUN, str(self.d / 'examples/a.out'), '--', 'a'],
+                 'b': ['p', RUN, str(self.d / 'examples/b.out'), '--', 'b'],
                  'z': ['p', RUN, str(self.root / 'z/examples/z.out'), '--', 'z'],
                  't': ['t', '--', 'x']}
         return types.SimpleNamespace(tests=list(names), words=words,
@@ -116,23 +142,33 @@ class Refresh(test_usage.Tree):
 
     def test_the_programs_come_from_the_tests_that_compare_an_output(self):
         it = self.registered('a', 'z', 't')
-        self.assertEqual(refresh.targets_of(it, self.d / 'examples'), ['a'])
+        self.assertEqual(refresh.programs_of(it, self.d / 'examples'),
+                         {self.d / 'examples/a.out': {'a'}})
+
+    def programs(self, gcc, clang, windows):
+        """[(a preset, the names of the outputs it writes)] for presets with these tests."""
+        has = {'linux-gcc': self.registered(*gcc), 'linux-clang': self.registered(*clang),
+               'windows-clang': self.registered(*windows)}
+        return [(preset, ''.join(sorted(e.stem for e in outputs)))
+                for preset, outputs in refresh.programs(has.get, self.d / 'examples')]
+
+    def test_each_output_is_written_by_the_first_linux_preset_that_compares_it(self):
+        self.assertEqual(self.programs('az', 'az', 'az'), [('linux-gcc', 'a')])
+        self.assertEqual(self.programs('az', 'abz', 'ab'),
+                         [('linux-gcc', 'a'), ('linux-clang', 'b')])
+        self.assertEqual(self.programs('z', 'b', 'ab'), [('linux-clang', 'b')])
 
     def test_a_windows_backends_examples_are_built_and_run_on_windows_clang(self):
-        def programs(linux, windows):
-            has = {'linux-gcc': self.registered(*linux), 'windows-clang': self.registered(*windows)}
-            return refresh.programs(has.get, self.d / 'examples')
-        self.assertEqual(programs('zt', 'az'), ('windows-clang', ['a']))
-        self.assertEqual(programs('az', 'az'), ('linux-gcc', ['a']))
-        self.assertEqual(programs('z', 't')[1], [])
+        self.assertEqual(self.programs('zt', 'z', 'az'), [('windows-clang', 'a')])
+        self.assertEqual(self.programs('z', 'z', 't'), [])
         self.example('a.out', 'print(1)')
         self.assertTrue(self.refresh(preset='windows-clang'))
         self.assertEqual(self.calls[-1], ['tools/check.py', 'build', '-p', 'windows-clang', 'a'])
         self.assertEqual(self.out('a.out'), '1\n')
 
     def command(self, names, good=True):
-        def step(root, d, preset, targets, out):
-            self.assertEqual((preset, targets), ('linux-gcc', []))
+        def step(root, d, builds, out):
+            self.assertEqual(builds, [])
             return good
         return usage.cmd_refresh(self.root, test_usage.DIRS, names,
                                  lambda preset: self.registered(), self.lines.append, step)

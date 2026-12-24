@@ -20,6 +20,68 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exfat` has a usage guide. Three things only you can try,** since this PC has no
+  `exfatprogs`: run `exfat_test` and `exfat_check_test`, whose interop cases are skipped
+  here; run the example `exfat_first`, then `fsck.exfat camera.img` and mount the file in
+  Linux (the guide says a PC "should open" it until somebody has); and run `fsck.exfat` on a
+  card with a torn entry set, of which the guide says, from the source, that it deletes the
+  file. Write what you saw into the guide, or into a note here.
+- **`virtio`'s `pci_transport::probe` starts from nothing each time** (`probe-again`), is
+  `[[nodiscard]]`, and panics while a queue is set up; `init` on a running card or disk shuts
+  the old one down first. `hello_web` grows by 392 bytes of symbols on kvm-x86_64 and 160 on
+  qemu-aarch64: the image sizes in the README and the showcase may want your refresh. The
+  same mistake in `e1000`, `nvme`, `designware`, `rp1`, `bcm2835` and `rp2350` is filed in
+  13f, "Drivers called a second time".
+- **For `.claude/rules/tests.md`:** the line on `--append-to` could begin with its form for
+  several entries, `mutate.py --spec PROPOSED.json --append-to SPEC`. Two workers read its
+  first half and wrote their entries by hand.
+- **`json` has a usage guide** (12l batch 3's pilot). Its README's sample waited for `end`,
+  which never comes after an `error`, and looped for ever on broken text; it is put right,
+  and no code in the tree has the loop but a benchmark on its own text. A number at the end
+  of a cut-off text can end early when a program takes a `json::reader`'s elements as they
+  come (a new hazard in the README); `json::read` refuses such a text.
+- **Each usage guide has two readers from its first draft,** one of them against the code
+  (the `usage-guide` skill, section 5).
+- **After an `exfat` operation that failed, look at `needs_repair()`** (`exfat-refusals`). A
+  `rename`, or a `create` or `mkdir` whose directory grows, that a device error or a refused
+  frame breaks off either undoes itself or has the volume refuse writes until `repair()`,
+  without a remount. Before, two names could stay for one file, and removing one gave the
+  other's data to the next file. `mount` of `exfat` and `fat` undoes itself when it fails.
+- **12h has a list of libraries whose operations nobody has broken off at each frame,**
+  `dhcp`, `dns` and `executor` among them; `exfat_step_test.cpp` is the pattern.
+- **Guides for the ten CPUs and chips** (`usage-cpus`, 12l batch 14), each with a table of
+  where it works today; the demo images of `x86_64-uefi`, `aarch64-kernel`, `mps2-an505` and
+  `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
+  QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
+- **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
+  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
+  others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
+- **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
+  `.out` with a space at the end of a line (`guide-tools`).
+- **`exec::run` can throw `out_of_space`** (`executor-defects`) when there is no memory to
+  start its task; it waited for ever before. `sim::world::run` and `sim_network::run` too. A
+  caller that is `noexcept` panics there.
+- **A simulated test in which nothing can happen any more panics** and lists what waits,
+  where it spun until the time limit. If one of yours does, it hung before.
+- **A task that yields lets timers and sockets in before its next turn.** A lone yield costs
+  more (64 to 146 instructions with Clang), an ordinary pass 1 % at most.
+- **In files you have claimed:** `simulation/src/devices.cpp`'s datagram endpoint gained its
+  line in that list and nothing else, and the image sizes in the root README and
+  `showcases/hello-web.md` are measured anew (`hello_web.efi`: 1,699,840 bytes).
+- **Guides for `uefi`, `virtio` and `hyperv`** (`usage-firmware`, 12l batch 13c), each with a
+  table of where it works today and booted on `kvm-x86_64`. `virtio_example` is gone;
+  `virtio_first` and others take its place.
+- **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
+  its first page where the driver works: QEMU as a PC and as `virt` (`guides_qemu` boots
+  both since `xhci-pc`); not tried on a real PC; not on the Pi 4B and 5, whose DMA is not
+  coherent (13f, for M10 and later). `xhci_example` is
+  gone, `xhci_first` takes its place.
+- **A test can refuse exactly the n-th coroutine frame of an operation**
+  (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An
+  emptied pool reaches only the first frame after it. It found that `exfat`'s `rename` can
+  leave two names for one file; a fix is on its way. Worth a sweep in `http`, `tls` and
+  `quic`: whatever changes something in several steps. Programs without it: +0 bytes.
 - **Guides for ten of the core and I/O libraries** (`usage-core-3`, 12l batch 2), `executor`
   and `simulation` among them. `async-io` has none yet, while its datagram socket is yours.
   - **For your datagram socket:** a `receive_from` given an empty lease waits, and the next

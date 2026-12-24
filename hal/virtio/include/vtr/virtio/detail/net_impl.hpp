@@ -11,6 +11,7 @@ template <transport T, machine::dma_domain Dma, unsigned MaxPairs>
 std::expected<void, init_error>
 net_device<T, Dma, MaxPairs>::init(T& t, Dma& dma, std::span<std::byte> mem, buffer_pool& rx_pool,
                                    const net_config& cfg) noexcept {
+  shutdown(); // of an earlier init's device, which would go on writing to the old buffers
   if (!t.reset())
     return std::unexpected(init_error::reset_timeout); // nothing posted yet
   t_ = &t;
@@ -144,8 +145,7 @@ net_device<T, Dma, MaxPairs>::init(T& t, Dma& dma, std::span<std::byte> mem, buf
   if (!q_[0].post_all(rx_pool))
     return fail(init_error::no_buffers);
   t.set_status(status::acknowledge | status::driver | status::features_ok | status::driver_ok);
-  ready_ = true;
-  failed_ = false;
+  mark_ready();
   q_[0].kick(q_[0].rx_, 0);
   link_up_ = read_link();
   if constexpr (multi)

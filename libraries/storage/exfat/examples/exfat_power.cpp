@@ -170,8 +170,7 @@ vtr::task<after_a_cut> start(volume_type& volume, card_type& card, std::span<std
                              std::span<std::uint32_t> letters) {
   after_a_cut found;
   (co_await volume.mount(card, sectors, letters)).value();
-  const bool cut = volume.needs_repair();
-  if (cut) {
+  if (volume.needs_repair()) {
     std::vector<std::uint64_t> bitmap(exfat::repair_bitmap_words(volume.geometry()));
     std::array<exfat::repair_note, 8> notes;
     exfat::repair_report report;
@@ -184,7 +183,7 @@ vtr::task<after_a_cut> start(volume_type& volume, card_type& card, std::span<std
   if (!made && made.error() != exfat::error::exists)
     made.value(); // throws
   const std::uint32_t last = co_await newest(volume);
-  if (cut && last != 0) // with or without a note
+  if (last != 0) // every time: the repair may have happened before, or on another machine
     found.taken = co_await cut_to_records(volume, last);
   co_return found;
 }

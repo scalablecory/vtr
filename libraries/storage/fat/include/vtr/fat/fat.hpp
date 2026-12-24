@@ -401,11 +401,6 @@ private:
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
-  result<void> fail_mount(error e) noexcept {
-    dev_ = nullptr;
-    return std::unexpected(e);
-  }
-
   // Whether a write may change the volume now.
   [[nodiscard]] result<void> may_write() const noexcept {
     if (ro_)

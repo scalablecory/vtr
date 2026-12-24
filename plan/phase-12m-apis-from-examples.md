@@ -45,8 +45,10 @@ stack) go together.
       whose guides show it cite this item instead of asking for it alone: `wav`
       ([guide](../libraries/media/wav/USAGE.md)), `audio-sample`
       ([guide](../libraries/media/audio-sample/USAGE.md)), `serial-bus`'s
-      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), and the buses of batch
-      10: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`. Wanted:
+      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), the buses of batch 10:
+      `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`, and `virtio`
+      ([guide](../hal/virtio/USAGE.md)). `uefi`'s three `describe`s differ in what they
+      return. Wanted:
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
@@ -57,7 +59,8 @@ stack) go together.
 - [ ] Shared: register models where a user can include them. A model in a driver's
       `tests/` cannot be included by a program outside the repository, so nobody can test
       a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
-      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`.
+      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
+      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
       rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
       GPSDO HAT's twin is that second user for some
@@ -467,36 +470,36 @@ Each batch of 12l appends its components' items under its own heading below.
         destroyed, in place of an assertion about `timers_`.
       - `} catch (...) { // no memory for one more` breaks 5: wanted a
         `task_scope` that stops its tasks and waits for them, however it is left.
-      - `co_await ex.yield(); // whoever is ready goes first` breaks 5: wanted a `yield`
-        that lets timers and sockets in with the usual budget, too.
-      - `world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends`
-        breaks 5: wanted a `run` that reports a world in which nothing can happen.
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation
         after a task's start, and no lock.
       - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
       - Held by the release check: `tests/timer_owner_test.cpp`.
-  - [ ] `exec::run` over `sim::world` spins for ever when every task waits for something
-        that cannot happen (found with this guide, 2026-12-24): `world::wait(until)` with
-        no event and `until == instant::max()` returns at once. Shown by a task that
-        awaits an awaiter nobody resumes; the program was stopped after 6 s. Likely fix:
-        `world::wait` panics there, "nothing can happen any more", as a real source would
-        sleep for good.
-  - [ ] `exec::run` with no memory for its starter's frame never runs the task and waits
-        for ever (found by this guide's reader, 2026-12-24): `run` ignores what
-        `start_detached` returns, so `hook.done` stays false. With a sleeper of the
-        program's own it ends in "every task waits for something that cannot happen"; over
-        a ring it would block. Likely fix: panic there, "no memory to start exec::run".
-  - [ ] The stall threshold does not see what a task does before its first wait, since
-        `run` and `spawn` start it outside a timed pass: a first step of 300 ms with a
-        threshold of 150 ms counts no stall (2026-12-24). Likely fix: time `spawn`'s
-        start, or say so in `set_stall_threshold`'s comment.
-  - [ ] A lone task that computes and yields holds up timers: with 5 ms between its
-        yields and the default `ready_budget` of 64, a 1 ms sleep woke 324 ms late (GCC 14,
-        -O2, 2026-12-24), and 9 ms late with a budget of 1. Likely fix: count a pass by the
-        length of the ready queue when it began, so that what is yielded in a pass runs in
-        the next; it costs a clock reading per pass (27 of 46 instructions), so measure.
+  - [x] `exec::run` over `sim::world` spun for ever when every task waited for something
+        that cannot happen. The loop now asks its blocking source (`stalled`), and the
+        world panics with the seed, the time, what waits for which device since when, and
+        what to look at. `world::wait` itself still returns at once: about 60 hand-written
+        test loops rely on that, which is why the panic is not there.
+    - [ ] The message cannot name tasks that wait for each other (an event, a queue, a
+          `when_all`): it counts those of `executor::spawn`. Naming them needs a list of
+          live tasks in the executor, which a program that did not ask would pay for.
+  - [x] `exec::run`, `world::run` and `sim_network::run` throw `out_of_space` when their
+        starter's frame is refused. `run` waited for ever.
+    - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
+          and `ioring` end when `start_detached` finds no memory. They waited for a task
+          that never began. No test refuses them a frame.
+    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
+          `uring`'s `udp_echo.cpp` still ignore its answer.
+  - [x] The stall threshold does not see what a task does before its first wait. Its
+        comment, the README and the guide say so. Timing the first step would cost every
+        spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
+  - [x] A lone task that computes and yields held up timers. A yield now ends the pass once
+        those that were ready have run: 324 ms became 9 ms, with 5 ms between the yields.
+        A pass that resumes one task costs 1 % more under Clang and less under GCC.
+    - [ ] With 64 and more such tasks the 1 ms sleep is as late as before (639 ms at 64,
+          5.3 s at 1,000), since each ready task has its turn first. Letting a woken timer
+          go before the queue would change the order every test's trace depends on.
 - [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
       true and gets the seed that breaks it, with its story. Target example:
       examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
@@ -670,7 +673,37 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json`: one answer for each number type, whatever the compiler's options.
+- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
+      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
+      that knows its line. Target example: examples/json_target.cpp (new): today's
+      `json_where.cpp` in half the lines, its settings in standard containers with their
+      defaults beside them.
+      - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
+        members, where there is a heap. First, because it decided the sceptical reader
+        against the library for a tool's settings and for a service, and glaze has it.
+      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
+        what it needs beside the struct.
+      - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
+        `json::place_of(text, wanted.error())`.
+      - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
+        `json::fields` that lets it be absent. Today a default inside a `std::optional` is
+        lost without a word.
+      - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
+        breaks 1: wanted `json::fields<settings>()`.
+      - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
+      - `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5`
+        breaks 5: wanted a reader that hands a number out only when what ends it is there.
+        One line in `read_number`, with `unexpected_end` when the text ends inside a list or
+        an object; a reader of the guide found it.
+      - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
+        `in.find("now")`.
+      - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
+        breaks 3: wanted `json::read_next<hour>(in, notes)`.
+      - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
+        `room` from a `write` that gave `false`.
+      - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
+        `json::writer_options`.
+  - One answer for each number type, whatever the compiler's options:
   - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
         `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
@@ -877,6 +910,12 @@ Each batch of 12l appends its components' items under its own heading below.
             too.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
+      - [x] A `mount()` whose coroutine frame was refused can be called again.
+      - [ ] An operation that a device error or a refused frame breaks off leaves clusters
+            that no file has, or a chain longer than its file, until a `repair()`: of the
+            single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
+            `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
+            The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
 - [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
       through a power cut and replace a file safely, in one line each, on a volume that
       needs nothing but its card.
@@ -895,7 +934,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
         `co_await volume.mount(exfat::first_of(card))`.
-      - `const bool cut = volume.needs_repair();` breaks 1: wanted
+      - `if (volume.needs_repair()) {` breaks 1: wanted
         `co_await volume.mount(card, {.repair = true})`.
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
@@ -908,7 +947,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
         a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
         17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
-        for `open` (now 47), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
+            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
+            the card's format decides. Find out whether it can go over the volume in parts,
+            in as many passes as the memory asks for.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
@@ -929,6 +972,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+      - [x] A `rename`, or a directory's growth, that a device error or a refused frame
+            breaks off leaves no file under two names on a volume that takes writes
+            (`exfat_step_test`); a `mount()` broken off can be called again.
+      - [ ] That cost an image that creates files 1,132 bytes of symbols
+            (`kernel_xhci_storage_demo`, qemu-aarch64-kernel; `.text` +2,048, which grows in
+            steps of 2 KB).
+      - [ ] An operation broken off so leaves clusters that no file has, or a chain longer
+            than its file, until a `repair()`: of the failed requests, 18 of 24 of an
+            append, 9 of 12 of a truncate, 6 of 8 of a `remove`; of GCC's refused frames,
+            72 of 108 of an append. No file loses bytes. One cause of the long chains:
+            `release_tail` frees the clusters before it ends the chain. The table is in
+            `libraries/storage/exfat/tests/README.md`, `exfat_step_test`.
+      - [ ] A device that fails the first sync of a `rename` makes the volume ask for a
+            repair also where the write itself failed and the new name never reached it.
 - [ ] A type for volumes that are only read, `fat` and `exfat` alike (an image that reads
       its assets): today one mounted read-only pays for the write code's state (104 bytes
       more in `fat` since a file's first cluster is written in two steps), and a program
@@ -1875,8 +1932,257 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
+      take their own memory, and an adapter that comes back by itself.
+      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
+      line, and no size chosen by hand.
+      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
+        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
+        `read_host_time` the same.
+      - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
+        breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
+        host's `hyperv_boot.hpp` and the demos write the same set-up.
+      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
+        processor and two equal rings unless the caller says otherwise.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
+        of `virtio`.
+      - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
+        answer in time" for the bus, the time service, a disk controller and an adapter
+        alike; wanted a text that names the device.
+      - `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
+        breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
+      - "Of the integration services: all but the time (shutdown" breaks 4: wanted
+        `co_await hv::shutdown_requested(...)`.
+      - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
+        the simulated host and in an image.
+      - Holds 5: the simulated host is a public header, and no example works around a
+        defect.
+- [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
+      program that needs no file of `memcpy`.
+      Target example: examples/uefi_target.cpp (new): the stick that tells what computer it
+      is in, with one file, and its greeting read from the stick.
+      - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
+        wanted `taken.memory`.
+      - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
+      - `describe(now.error()).data()));` breaks 2: wanted one kind of text for the three
+        `describe`s, as in the shared item above.
+      - "Other boot services (events, file access" breaks 4: wanted
+        `uefi::read_file(*firmware, image, u"settings.txt")`.
+      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
+        wanted a component with the C functions that compiled code calls, which
+        `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
+      - Holds 3: the retry rules take any firmware, so a test scripts one.
+      - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
+- [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
+      disk that nobody waits for without end.
+      Target example: examples/virtio_target.cpp (new): the start counter on a disk found
+      and started in two lines, with a time limit and no guard of its own.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: wanted
+        `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
+        belongs to `async-io`, and every program with one request at a time gains it.
+      - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
+        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
+      - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
+        `virtio::is_disk(device)`. The web host and the storage demo write the same line.
+      - `return "the device breaks the virtio rules";` breaks 2: wanted
+        `describe(started.error())`, as in the shared item above.
+      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
+        an MSI-X entry for the configuration change, as `net_config::config_vector` is.
+        Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
+      - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
+        `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
+      - Holds 3: the transport and the DMA domain are types that the caller gives, so the
+        same driver runs on the model, on x86-64 and on Arm.
+      - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
+        `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 
 ### Batch 14, CPUs and SoCs
+
+- [ ] `aarch64` ([guide](../hal/aarch64/USAGE.md)): a coroutine run on a bare board by one
+      call, and a crash that names its line.
+      Target example: examples/aarch64_target.cpp (new): the greenhouse in ten lines, whose
+      report says `watch` and the line of the bug.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(watch(sensor));`, the same on every platform.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
+        a `print` that knows its arguments, as `log` does.
+      - "naming the place of a fault" breaks 2: wanted the function and the line, from the
+        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
+        line with ELR as it reads the trace.
+      - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
+      - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
+        breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
+        off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
+        Wanted: a program can choose `platform::reset()`, on every platform that has it.
+      - Held by the release check: `tests/crypto_features_test.cpp`,
+        `tests/drivers_test.cpp`.
+      - Holds 3: another serial port, another interrupt controller and more cores are
+        fields or one call.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
+      Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(flash());`, as for `aarch64`.
+      - `const long long late = (executor.now() - due).ns;` breaks 1: wanted a `print` that
+        knows a duration.
+      - "CPU hot-plug, a core stopping" breaks 4: wanted a core that can be stopped and
+        started again.
+      - Held by the release check: `tests/console_test.cpp`,
+        `tests/crypto_features_test.cpp`, `tests/entropy_test.cpp`,
+        `tests/tsc_math_test.cpp`.
+      - Holds 2: a mistake of the four kinds is named, and a processor that lacks a part
+        is refused by the part's name.
+      - Holds 3: the timer is a type that the caller chooses; `hyperv` brings another.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `cortex_m` ([guide](../hal/cortex_m/USAGE.md)): a chip that can be bought.
+      Target example: examples/cortex_m_target.cpp (new): the door alarm with a clock that
+      the board brings, SysTick for one.
+      - `cm::timer_clock clock;` breaks 3: wanted `setup` over a clock and a serial port of
+        the board's, as `aarch64` takes a serial port in two functions.
+      - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
+        panic at the first interrupt without one.
+      - `VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)` breaks 2: a defect.
+        `vtr_cm_irq` only counts and raises, so a device that holds its line re-enters it
+        for ever and no coroutine runs to serve it: `cm_guides_qemu` with the meter's clear
+        taken out printed nothing more and ran into its 55 s (2026-12-24). The hook is the
+        way round it, and an image has one. Wanted: the handler disables the line in the
+        NVIC, and the program enables it once the device is served, as `riscv`'s
+        `platform::enable_line` and `arm`'s `rearm_spi` do.
+      - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
+        wanted `vtr::platform::run(house());`, as for `aarch64`.
+      - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
+        address 0 and the program's code: a read through a null pointer gives a number
+        today, and a write changes the program (seen in QEMU, 2026-12-24).
+      - Held by the release check: `tests/drivers_test.cpp`.
+- [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
+      function's name.
+      Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
+      - "Naming the place of a fault" breaks 2: wanted `tools/symbolize/symbolize.py` to
+        read `mepc`, as for `aarch64`.
+      - "The RP2350's external interrupt controller, Xh3irq" breaks 4: wanted its driver
+        (phase 13f has it).
+      - "Interrupt nesting and priorities" breaks 4: wanted the PLIC's priorities, which
+        the driver sets all alike.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(dry());`, as for `aarch64`.
+      - Held by the release check: `tests/drivers_test.cpp`, `vtr/riscv/plic.hpp config`.
+      - Holds 3: a serial port and an interrupt controller of the board's go in by one
+        macro and one function.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `arm` ([guide](../hal/arm/USAGE.md)): a serial port that brings its own interrupt,
+      and says where a character was lost.
+      Target example: examples/arm_target.cpp (new): the till on `virt` with a port that is
+      given its interrupt line and served by the run loop, in half the lines.
+      - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks
+        2: wanted an argument of the constructor.
+      - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
+        rearms its line.
+      - `auto scanner = port.connect();` breaks 2: a defect. `scanner = port.connect();` on a
+        stream that is open gives a closed one: `connect` opens the port, and then the move
+        assignment closes the old handle, and with it the port they share. A probe over the
+        model read `state_conflict` from the new stream (2026-12-24); `close()` first and
+        then `connect()` works. Wanted: a handle that is no longer the port's current one
+        does not close it.
+      - A defect on QEMU: `pl011::uart::open` empties the FIFO by LCR_H.FEN, for which QEMU
+        does not call `accept_input` (`hw/char/pl011.c`; reading DR does). If characters
+        waited there, those behind them never come. `kernel_guides_virt_qemu` hung so in 1 of
+        5 runs under load, and in 3 of 3 with a pause before `open` (2026-12-24); its program
+        now speaks first. Wanted: `open` reads DR until RXFE, with a test that types early.
+      - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
+        then a value for it.
+      - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.
+      - "parity and two stop bits" breaks 4: wanted them as fields of `open`.
+      - Holds 3: the registers, the clock and the device that moves the bytes are types that
+        the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `bcm2835` ([guide](../hal/bcm2835/USAGE.md)): a Raspberry Pi 3 as one object that
+      hands out its parts, and a firmware that can be asked at any time.
+      Target example: examples/bcm2835_target.cpp (new): the Pi on the mast, whose program
+      asks for its heat and its power supply while it works, without an address in it.
+      - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
+        breaks 1: wanted a `pi3` that reads the addresses, the DMA offset and the clock
+        from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
+      - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
+        for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
+        `watchdog_left_ms()` (2026-12-24).
+      - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
+        `pm::power_off()`, which replaces the running watchdog's count and boots the halt
+        partition. Wanted: as for `aarch64`, a restart that a program can choose.
+      - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
+        breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
+      - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
+        the mailbox's interrupt. After an answer that never comes, each later question
+        waits a second and gives `abandoned`, for good: wanted a way to begin again.
+      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
+        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
+        already (from the batch's intent review).
+      - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
+        `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
+        `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
+        `tests/dma_test.cpp`, `tests/firmware_test.cpp`, `tests/gpio_asm_probe.cpp`,
+        `tests/gpio_test.cpp`, `tests/soc_test.cpp`, `tests/spi0_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp1` ([guide](../hal/rp1/USAGE.md)): the pins of a Pi 5 from one call.
+      Target example: examples/rp1_target.cpp (new): the quiz, whose `main` opens the chip
+      in one line and prints the reason when it cannot.
+      - `if (!found || !chip.start(bench.dev, *found, bench.rp1.windows()))` breaks 1:
+        wanted `rp1::open(device, bridge, map)`, which gives a started chip or throws why
+        not, with the pins as `chip.pins()`.
+      - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
+        `fixture.hpp`'s bus with one chip on it, in `testing/`.
+      - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
+      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a pin's `read()`
+        is true when the link is lost (a probe over the model, 2026-12-24), as an open
+        button is, a task in `wait_edge` sleeps on, and `poll()` reads no register while
+        nothing is armed, so `gone()` stays 0 for a program with outputs alone. Wanted:
+        `digital_input` can say `fault`, the poll that finds no chip ends the waits with
+        it, and an idle bank can be asked.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
+      Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
+      `start` names the program, the pin and the time of a step, once each.
+      - `block_.exec(0, pio::ins_set_pindirs_1); // the pin is an output` breaks 1: wanted
+        `configure` to set the direction of the pins in `out_base` and `set_base`, and to
+        take a `gpio` that it hands them over from.
+      - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: it is right for
+        one clock only. Wanted: the time of a step, with the divider from the running
+        `clock_plan`.
+      - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
+        breaks 3: wanted the models in `testing/`.
+      - "every block is tested against a model written" breaks 4: wanted a start-up for a
+        Pico 2, with the image definition that `platforms/rp2350-gpsdo-hat` has, and a run
+        (phase 15b).
+      - Held by the release check: `vtr/rp2350/clocks.hpp pll_config`,
+        `vtr/rp2350/dma.hpp dma_config`, `vtr/rp2350/gpio.hpp pad_config`,
+        `vtr/rp2350/pio.hpp sm_config`, `tests/clocks_test.cpp`, `tests/dma_test.cpp`,
+        `tests/i2c_test.cpp`, `tests/pio_test.cpp`, `tests/spi_test.cpp`,
+        `tests/target_probe.cpp`, `tests/timer_gpio_test.cpp`, `tests/uart_test.cpp`.
+      - Holds 2: a wrong program does not compile, and a full place or a running helper is
+        an error with a name.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
+      Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
+      when any one of the three barriers is taken out.
+      - "A missing `dma_rmb` is caught by no test" breaks 2: wanted a model of a device that
+        sees loads as well as stores, or a checker of the compiled driver.
+      - Holds 1: each barrier is one call without arguments.
+      - Holds 3: there is nothing to replace; each processor has its own instruction.
+      - Holds 4: the three are all that the nine DMA drivers here use.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `sifive` ([guide](../hal/sifive/USAGE.md)): a transfer that wakes the processor.
+      Target example: examples/sifive_target.cpp (new): the flash chip's name read by
+      `run`, with the processor asleep between the bytes.
+      - "Nothing wakes a sleeping core" breaks 2: wanted the block's interrupt, or a
+        `next_due()` that is due at once while frames are on their way. Today a plain idle
+        source makes a transfer of up to 8 bytes last to its bound, 2 ms, and a longer one
+        `timeout`: read in `spi.hpp` (`next_due`, `step`), and shown by no test.
+      - `auto flash = controller.attach({.chip_select = 0, .max_hz = 50'000'000});` breaks
+        2: wanted `chip_selects` without a default. It is 1, and a newcomer's program for a
+        device on chip select 1 compiled and was refused.
+      - "two and four data lines" breaks 4: wanted four, with `spi-nor`'s quad reads.
+      - Holds 1: the block is a type, two numbers and a flag.
+      - Holds 3: the registers and the clock are types that the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 15, device drivers
 
@@ -1890,3 +2196,74 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
       - Holds 3: the bus and the delay are types that the caller gives, so the same
         program runs on the model and on a board.
+- [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
+      a change of a port that a program can wait for.
+      Target example: examples/xhci_target.cpp (new): the watch, without its table of
+      ports, its pause or its addresses, on public headers.
+      - `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item above, wanted `#include <vtr/xhci/testing/sim_xhci.hpp>`.
+      - `return "no xHCI controller at this address";` breaks 2: the shared item above,
+        wanted `describe(started.error())`.
+      - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
+        breaks 1: wanted `co_await controller.meet(port)`.
+      - `if (!controller.port(port).connected) {` breaks 4: wanted
+        `const unsigned port = co_await controller.port_changed(stop);`. The driver clears
+        each port's change bits and keeps one count for all ports, which its own resets
+        raise too (`host_stats::port_changes`): a stick that took a keyboard's place while
+        another device hung was never reported.
+      - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: wanted
+        `usb::root_watcher`, `hub_watcher`'s twin for root ports: tries again after a
+        contact that broke, with a limit, and hands over one device at a time. With the
+        moment at which a device has its address it could meet the next port while one
+        hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
+      - "The silent stick took 5 of those seconds" breaks 4: every request of
+        `usb::enumerate` gets 5 s, the specification's outer limit for a request with data
+        (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
+        small requests, and a second with the full time, so that a slow stick within the
+        specification is still met.
+      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the frictions
+            above on addresses, ports and tries; not built.
+        - What a program writes: a sink, and `co_await watcher.run(scratch, stop);`. The
+          sink is told `connected(port, device, configuration, stop)` with the device
+          addressed and its configuration read, copies `device` and says whether it takes
+          it, and `disconnected(port)`. `hub_watcher` keeps its own sink: a hub's port is
+          enumerated by the sink there, at an address that the sink chose.
+        - Works over what a controller has: `ports()` and `root_port(n)` (xHCI), or one
+          root port (DWC2). Addresses go down from 127, so that hubs and what is behind
+          them count up from 1.
+        - Tries: two for each time something is plugged in. The first gives each request
+          1 s, twice what 9.2.6.4 allows for the first 8 bytes (500 ms and 50 ms), the
+          second 5 s as today. A silent device then costs about 6 s, once. A device that
+          the sink refuses is not tried again.
+        - `stop` ends `run` with `canceled` at once, also in a try. The devices stay and
+          the sink is not told. A controller that has stopped ends it with `closed`, after
+          the sink was told of each loss, as when `hub_watcher` loses its hub.
+        - Two ports at once: a program that runs `run` twice, each with its own scratch,
+          has two. Address 0 is held from a port's reset until SET_ADDRESS has succeeded,
+          so a device that hangs later holds up nobody. One `run` costs nothing for this.
+          `enumerate` gets a compile-time rule {a request's limit, a call when the address
+          is given}, whose default is today's code.
+        - An exchange: no `port_changed`. The watcher looks ten times a second, less than
+          the 100 ms that a plug needs to settle, and compares the device: a USB 2 port
+          that lost its device is off until its next reset, and on xHCI the driver knows
+          whether an address still has its device (`host.has(address)`, a search in the
+          slots). Neither needs a field or an instruction in an image without a watcher;
+          a record of each port's changes would. What stays unseen: with one `run`, during
+          a try, a device that failed without an address and was exchanged.
+        - A defect that this needs fixed, found on the model: a USB 3 device exchanged
+          between two polls keeps the old one's slot, since the port is on again when the
+          driver looks. A request to the old one ends in `io_failure`, not `not_connected`.
+          Fix: a connection change drops the port's devices, whatever the port says now.
+        - Proof: one contract for the watcher over `usb`'s model, `xhci`'s and `dwc2`'s: a
+          contact broken at each moment of a try, a silent device, one that needs 900 ms
+          for an answer and one that needs 3 s, an exchange while another port hangs, a
+          stop in each step, two `run`s, a refused frame, a controller that stops. Then
+          `xhci_watch` on it, a boot with a stick plugged in while the image runs, frame
+          budgets, and +0 bytes for an image that only enumerates.
+        - Not in it: `rpi_usb.hpp`. Its supervisor already looks at the port every 250 ms
+          and starts its one function again; a second watcher would do that twice. It may
+          take the shorter first try later.
+      - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
+        that asks the driver for `next_due()`.
+      - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
+        transfers.

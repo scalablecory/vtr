@@ -1,0 +1,6 @@
+{"sensor":"cellar","celsius":11.25}
+{"sensor":"cellar","celsius":11.3,"note":"door\topen"}
+no answer: number is not finite
+no answer: output buffer full
+{"sensor":"attic","celsius":30,"note":"windows shut since the third of the month, and no wind"}
+{"station":"roof \"north\"","days":[{"sensor":"roof","celsius":1.5},{"sensor":"roof","celsius":3},{"sensor":"roof","celsius":4.5}]}

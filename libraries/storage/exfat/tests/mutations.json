@@ -23,18 +23,131 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
-  "from": "  if (up == nullptr)\n    co_return co_await update_entry(d);",
-  "to": "  if (true)\n    co_return co_await update_entry(d);",
+  "from": "    if (up != nullptr) { // before the cluster",
+  "to": "    if (up != nullptr && false) { // before the cluster",
   "test": "exfat_test",
   "filter": "growing directory",
   "why": "a growing directory's set is copied into its parent, not updated in place"
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
-  "from": "  if (!*found)\n    co_return co_await update_entry(d);",
-  "to": "  if (!*found)\n    co_return result<void>{};",
+  "from": "  if (!found)\n    co_return co_await update_entry(d);",
+  "to": "  if (!found)\n    co_return result<void>{};",
   "test": "exfat_test",
+  "filter": "no room for a copy of its set",
   "why": "a growing directory's set is updated in place when its parent has no free run"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "std::as_bytes(std::span(&before, 1));",
+  "to": "std::as_bytes(std::span(&before, 1)).first(0);",
+  "test": "exfat_records_test",
+  "filter": "127 records of a deleted one",
+  "why": "a checksum of the record alone takes a deleted recording's records for its own"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "  if (last != 0) // every time",
+  "to": "  if (last != 0 && found.brought_back != 0) // every time",
+  "test": "exfat_records_test",
+  "filter": "lost its power at any of its writes",
+  "why": "a start that looks at the recording only after a note misses the one repaired before"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "  if (volume.needs_repair()) {",
+  "to": "  if (!volume.needs_repair())\n    co_return found;\n  if (volume.needs_repair()) {",
+  "test": "exfat_records_test",
+  "filter": "another machine repaired",
+  "why": "a start that looks at the recording only after its own repair misses another machine's"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_first.cpp",
+  "from": "  for (int i = 2; !named && named.error() == exfat::error::exists; ++i)",
+  "to": "  for (int i = 2; false && !named; ++i)",
+  "test": "exfat_clips_test",
+  "filter": "three clips under one name",
+  "why": "a clip whose name is taken is erased by the next one"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_first.cpp",
+  "from": "{.create = true, .truncate = true}",
+  "to": "{.create = true}",
+  "test": "exfat_clips_test",
+  "filter": "whenever the power goes",
+  "why": "a clip begins with what an unfinished one left"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "  if (tried)\n    of->require_repair();",
+  "to": "  if (tried)\n    (void)0;",
+  "test": "exfat_step_test",
+  "filter": "leaves no second name",
+  "why": "a volume with two names for one file takes writes after a failed request"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "  else\n    of->clear_in_use(slots, count);",
+  "to": "  else\n    (void)0;",
+  "test": "exfat_step_test",
+  "filter": "leaves no second name",
+  "why": "a name that is in the cache alone stays after a refused frame"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "    tried = !waits;",
+  "to": "    tried = !waits && false;",
+  "test": "exfat_step_test",
+  "filter": "a file that grows after a rename",
+  "why": "a name that the device may have is only taken back in the cache"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "  second.tried = true;",
+  "to": "  (void)0;",
+  "test": "exfat_step_test",
+  "filter": "costs no other file",
+  "why": "the new name is taken back although the old one is deleted"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "  if (auto s = co_await sync(); !s)\n    co_return s;\n  second.of = nullptr;",
+  "to": "  second.of = nullptr;\n  if (auto s = co_await sync(); !s)\n    co_return s;",
+  "test": "exfat_step_test",
+  "filter": "a file that grows after a rename",
+  "why": "writes go on although the old name may still be on the device"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "    if (auto r = co_await load(missing, kind::dir); !r)\n      co_return r;\n  }\n  co_return std::unexpected(error::corrupt); // cannot happen with four sectors or more\n}\n\ntemplate <io::block_device D, std::size_t CacheSectors>\nstd::uint64_t",
+  "to": "    for (std::uint8_t i = from; i < to; ++i)\n      if (std::byte* s = fast(slots[i].lba, kind::dir, access::write))\n        std::memcpy(s + slots[i].offset, buf.data() + 32 * i, 32);\n    if (auto r = co_await load(missing, kind::dir); !r)\n      co_return r;\n  }\n  co_return std::unexpected(error::corrupt); // cannot happen with four sectors or more\n}\n\ntemplate <io::block_device D, std::size_t CacheSectors>\nstd::uint64_t",
+  "test": "exfat_step_test",
+  "filter": "costs no other file",
+  "why": "a set over two sectors is left half written when the second cannot be loaded"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
+  "from": "      (void)co_await bit_put(named.first_cluster, false);",
+  "to": "      (void)0;",
+  "test": "exfat_step_test",
+  "filter": "costs no other file",
+  "why": "mkdir keeps the cluster of a directory whose set could not be written"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp",
+  "from": "        *device = nullptr;",
+  "to": "        (void)0;",
+  "test": "exfat_step_test",
+  "filter": "a mount broken off",
+  "why": "a mount that failed cannot be called again"
+ },
+ {
+  "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp",
+  "from": "    auto ok = co_await system_clusters_allocated();\n    if (!ok)\n      co_return std::unexpected(ok.error());\n    needs_repair_ = !*ok;",
+  "to": "    if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags | volume_flag::dirty));\n        !r)\n      co_return r;\n    auto ok = co_await system_clusters_allocated();\n    if (!ok)\n      co_return std::unexpected(ok.error());\n    needs_repair_ = !*ok;",
+  "test": "exfat_step_test",
+  "filter": "a mount broken off",
+  "why": "a mount broken off early marks the volume dirty"
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_impl.hpp",

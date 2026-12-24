@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <vtr/coro/task.hpp>
@@ -51,12 +52,30 @@ private:
   std::uint64_t s_[4];
 };
 
+// Something whose operations tasks wait for, as world::who_waits lists it: an io_backend is
+// one for its devices.
+class wait_lister {
+public:
+  // Appends a line for each operation that waits (append_wait).
+  virtual void list_waits(std::string& out) const = 0;
+
+protected:
+  wait_lister() = default;
+  virtual ~wait_lister() = default;
+
+private:
+  friend class world;
+  wait_lister* next_ = nullptr; // the world's list
+};
+// Appends "  WHAT, since SECONDS s" and a newline.
+void append_wait(std::string& out, std::string_view what, vtr::time::instant since);
+
 // The simulated world: virtual time, its event queue, its randomness and its trace. The
 // devices (devices.hpp) and clocks attached to it keep a pointer to it: it must outlive
 // them.
 class world {
 public:
-  explicit world(std::uint64_t seed = 1) : rng_(seed) {}
+  explicit world(std::uint64_t seed = 1) : seed_(seed), rng_(seed) {}
   world(const world&) = delete;
   world& operator=(const world&) = delete;
 
@@ -72,13 +91,29 @@ public:
   bool poll();
   // blocking_event_source: advances virtual time to the next event or `deadline`,
   // whichever is first, then runs what is due. Never blocks the host. With no event and no
-  // deadline it returns at once, time unchanged: the caller sees the stall.
+  // deadline it returns at once, time unchanged: a loop of the caller's own sees the stall
+  // (pending_events() is 0) and can print who_waits(). exec::run and its kin call stalled().
   void wait(vtr::time::instant deadline);
+
+  // For exec::event_loop, which calls it when nothing is ready and no timer is armed.
+  // Returns while an event is scheduled. With none, nothing can happen any more: panics,
+  // with the seed, the time, who_waits(), the last trace record and `spawned`, the number of
+  // tasks that executor::spawn started and that have not ended.
+  void stalled(std::size_t spawned) const;
+  // The operations on this world's devices that wait now, a line for each: what, on which
+  // device, since when. A stream's number is the first value of its trace records. Tasks
+  // that wait for each other (an event, a queue, a when_all) are not known here.
+  [[nodiscard]] std::string who_waits() const;
+  // who_waits asks `lister` until it is removed, which it must be before it ends.
+  void add(wait_lister& lister) noexcept;
+  void remove(wait_lister& lister) noexcept;
 
   // Starts `t` and drives events until it finishes. False if the simulation runs out of
   // events first (deadlock) or the next event lies more than `limit` past the start. After
   // false the task is left suspended and its frame is not freed; the completion flag it
   // would set lived in run's frame, so no event that could finish it may run afterwards.
+  // Throws: out_of_space (no_space) when there is no memory to start `t`, which is then
+  // destroyed unstarted.
   bool run(vtr::task<void> t, vtr::time::duration limit = vtr::time::seconds(24 * 3600));
 
   [[nodiscard]] std::size_t pending_events() const noexcept { return events_.size(); }
@@ -113,11 +148,15 @@ private:
   bool run_due();
 
   vtr::time::instant now_{}; // virtual time: advanced by wait() and run() only
+  std::uint64_t seed_;       // for stalled()'s message: the run to repeat
   rng rng_;
   std::vector<event> events_;                  // a min-heap under `later`
   std::uint64_t seq_ = 0;                      // the next event's insertion number (ties in time)
   std::uint64_t hash_ = 0xcbf29ce484222325ull; // FNV-1a over every trace record
   std::uint64_t trace_count_ = 0;
+  wait_lister* listers_ = nullptr;
+  char last_kind_[24]{};            // the last trace record's kind, cut to fit, for stalled()
+  vtr::time::instant last_trace_{}; // and its time
   std::function<void(vtr::time::instant, std::string_view, std::uint64_t, std::uint64_t)> sink_;
 };
 

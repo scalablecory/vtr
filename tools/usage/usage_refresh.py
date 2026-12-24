@@ -1,7 +1,8 @@
 """What `usage.py refresh NAME` does before it syncs the guide: formats the component's examples,
-builds them on the preset that compares their outputs (linux-gcc; windows-clang for a Windows
-backend) and writes those outputs from a run. The commands are those of the tests that compare the
-outputs, as ctest gives them, so that a driver, an argument or an exit status is not said twice."""
+builds them on the presets that compare their outputs (linux-gcc; linux-clang for an output that
+only Clang's program prints; windows-clang for a Windows backend) and writes those outputs from a
+run. The commands are those of the tests that compare the outputs, as ctest gives them, so that a
+driver, an argument or an exit status is not said twice."""
 import json
 import pathlib
 import subprocess
@@ -10,7 +11,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import run_example  # noqa: E402
 
-PRESETS = ('linux-gcc', 'windows-clang')  # the first that has a component's examples is used
+LINUX = ('linux-gcc', 'linux-clang')  # each writes the outputs that no preset before it compares
+WINDOWS = 'windows-clang'  # used when neither of LINUX compares an output of the component
 SOURCES = ('.cpp', '.hpp')  # what lint formats
 LIMIT = 60  # seconds for a run whose test has no TIMEOUT
 
@@ -70,31 +72,38 @@ def listed(root, preset):
     return json.loads(p.stdout)['tests']
 
 
-def targets_of(it, examples):
-    """The programs to build, from the preset's CMake files (a cmake_tests interpreter)."""
-    out = set()
+def programs_of(it, examples):
+    """{an expected output: the programs to build for it}, from the preset's CMake files (a
+    cmake_tests interpreter)."""
+    out = {}
     for name in it.tests:
         words = it.words[name]
-        if '--' in words and any(w.endswith('run_example.py') for w in words) and \
-                examples in pathlib.Path(words[words.index('--') - 1]).parents:
-            out.update(it.wrapped[name])
-    return sorted(out)
+        if '--' in words and any(w.endswith('run_example.py') for w in words):
+            expected = pathlib.Path(words[words.index('--') - 1])
+            if examples in expected.parents:
+                out.setdefault(expected, set()).update(it.wrapped[name])
+    return out
 
 
 def programs(read, examples):
-    """(preset, targets_of it): the first of PRESETS that compares an output of these examples.
-    `read` gives a preset's cmake_tests interpreter. No targets when none does."""
-    for preset in PRESETS:
-        targets = targets_of(read(preset), examples)
-        if targets:
-            return preset, targets
-    return PRESETS[0], []
+    """[(preset, programs_of it)]: which preset writes which output of these examples, each
+    output once. `read` gives a preset's cmake_tests interpreter. Empty when none does."""
+    out, done = [], set()
+    for preset in LINUX:
+        new = {e: t for e, t in programs_of(read(preset), examples).items() if e not in done}
+        if new:
+            out.append((preset, new))
+            done.update(new)
+    if not out:
+        new = programs_of(read(WINDOWS), examples)
+        out = [(WINDOWS, new)] if new else []
+    return out
 
 
-def refresh(root, d, preset, targets, out=print, run=call, tests=listed):
-    """Formats, builds and runs the examples of the component in directory d; `targets` are
-    their programs on `preset`. Whether each step went well; nothing follows one that did not, but
-    every example is run."""
+def refresh(root, d, builds, out=print, run=call, tests=listed):
+    """Formats, builds and runs the examples of the component in directory d; `builds` is what
+    programs() gives for them. Whether each step went well; nothing follows one that did not,
+    but every example of a preset is run."""
     root, examples = pathlib.Path(root), pathlib.Path(d) / 'examples'
     check = [sys.executable, 'tools/check.py']
     # Relative to the root: lint passes over a file that it is given by its absolute path.
@@ -102,9 +111,15 @@ def refresh(root, d, preset, targets, out=print, run=call, tests=listed):
                if f.suffix in SOURCES]
     if sources and run(check + ['lint', '--fix', '--format-only'] + sources, root):
         return False
-    if not targets:
-        out('usage: no example of %s has an output that %s compares' % (d, ' or '.join(PRESETS)))
+    if not builds:
+        out('usage: no example of %s has an output that %s compares' %
+            (d, ' or '.join(LINUX + (WINDOWS,))))
         return not sources
-    if run(check + ['build', '-p', preset, ','.join(targets)], root):
-        return False
-    return all([write_output(*r, out) for r in runs(tests(root, preset), examples)])
+    for preset, outputs in builds:
+        targets = sorted(set().union(*outputs.values()))
+        if run(check + ['build', '-p', preset, ','.join(targets)], root):
+            return False
+        if not all([write_output(*r, out) for r in runs(tests(root, preset), examples)
+                    if r[0] in outputs]):
+            return False
+    return True

@@ -4,7 +4,6 @@
 #include "pizza.hpp"
 
 #include <cstdint>
-#include <cstdlib>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -28,10 +27,6 @@ inline outcome evening(std::uint64_t seed, sim::datagram_config weather, bool ca
   sim::virtual_clock clock(world);
   sim::io_backend devices(world);
   sim::datagram_network air(devices, weather);
-  world.after(time::seconds(3600), [seed] { // no evening lasts an hour
-    std::printf("evening %d never ends\n", static_cast<int>(seed));
-    std::exit(1);
-  });
 
   const io::ipv4_endpoint shop{io::ipv4_address::from_octets(10, 0, 0, 1), 7000};
   const io::ipv4_endpoint home{io::ipv4_address::from_octets(10, 0, 0, 2), 7000};

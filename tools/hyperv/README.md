@@ -77,6 +77,9 @@ The installed runner is the copy here (2026-12-22, Windows build 26300): its sha
   and twice all up to and with the event log's first line. The runner looks again after 5
   ms, which is not what decides it; what does is not known. So never look for a boot's
   first lines after a reset, or count boots by them.
+- **A whole console was empty once,** in 1 of 18 runs of an image that turns off after 0.6 s
+  (2026-12-24, the first of them). Why is not known. Run such an image again before
+  believing that it said nothing.
 - **A disk that changes in place, or is write-protected.** Hyper-V refuses `swap-disk` and
   `add-read-only-disk`.
 - **A larger MTU** is a setting of the host's switch, which the runner does not touch.
@@ -100,6 +103,9 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
 
 The same with `-Remove` takes the task and the folder away, results included. A new
 version of `runner.ps1` is installed by removing the old one first.
+
+The task starts the runner through `conhost.exe --headless`, so that no window opens. A task
+installed before 2026-12-24 flashes one at each run: install it again.
 
 ## Files
 

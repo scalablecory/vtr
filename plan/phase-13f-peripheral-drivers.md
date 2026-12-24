@@ -428,6 +428,31 @@ QEMU models the blocks of the first six items; the last has register models.
       - [x] The adversarial review (BDG, the review of 2026-12-23): no fault in its lap,
             sleep and settle logic.
 
+## Drivers called a second time
+
+- [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
+      every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
+      first device's registers (`virtio` and `hyperv` are put right; `xhci` was another
+      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were not read). The rule: the
+      call means the new device, or it refuses in a way that cannot be missed. These do
+      neither. All were found by reading, so each starts with a test that shows it:
+      - [ ] `e1000`: `pci_function::probe` of a second function without a usable MSI-X table
+            keeps the first one's, so `set_msix` writes to the wrong device; a refused probe
+            leaves the first one's registers.
+      - [ ] `nvme`: `pci_registers::probe` that is refused leaves the first controller's
+            registers. A probe under a running driver, here and in `e1000`, makes the
+            driver's `shutdown()` stop the new device and leave the old one writing.
+            `virtio` panics on that.
+      - [ ] `designware`: `i2c::start` and `ssi::start` with a transfer running neither refuse
+            nor end it: the block is disabled under it. The I²C and SPI of `rp1` go through
+            them.
+      - [ ] `rp1`: `adc_block::start` during a read or a capture drains the FIFO and starts
+            the converter again under it.
+      - [ ] `bcm2835`: `dma_channel::init` a second time maps the control blocks again without
+            unmapping them.
+      - [ ] `rp2350`: `spi_master::open` during a DMA exchange disables the block, and the
+            exchange stays active until it is aborted.
+
 ## Portable buses and protocols
 
 - [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's
@@ -485,7 +510,7 @@ QEMU models the blocks of the first six items; the last has register models.
       speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
       learns super speed and the 512-byte 09h control endpoint.
       `xhci_test` (on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
-      `xhci_bench`, `xhci_example`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
+      `xhci_bench`, `xhci_first`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
       and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
       `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
       `kernel_xhci_demo_footprint`.
@@ -497,7 +522,20 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
       tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
-      `partial: only the kernel-image platform composes it`.
+      `partial: only the kernel-image platform composes it with a class driver (x86-64:
+      the guide's image, below)`.
+  - [x] A PC: `examples/xhci_pc.cpp` finds the controller where the firmware has put it
+        (`pci::enumerate`, `read_bar`), and `guides_qemu` boots it on `q35` behind a root
+        port, where it names a stick, a keyboard and a hub.
+    - [ ] A real PC: several controllers (the example takes the first), an IOMMU that the
+          firmware left on, a legacy handoff. Closed in phase 15.
+  - [ ] A DMA domain that is not coherent, which the Pi 4B and 5 have (phases 15f and
+        15g): the driver refuses one at compile time (`static_assert(Dma::coherent)`).
+        The board's side is RP1's `platform::pci_dma` item below. Closed by the driver's
+        side: rings, contexts, the event ring and the scratchpads in memory that the
+        processor does not cache, or cleaned and invalidated line by line around each
+        access, transfers through the domain's `sync` calls, and `xhci_test` over a model
+        domain that loses what was not cleaned.
   - [x] What the controller and the devices supply, read against its bounds (not the
         adversarial review): `init` takes the register window's size and refuses or
         passes over what the capability registers place outside it (`xhci_caps_test.cpp`,

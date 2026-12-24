@@ -64,9 +64,11 @@ int main() {
   vtr::iocp::port port;
   auto listener =
       vtr::iocp::tcp_listener::listen(port, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), 0});
-  vtr::start_detached(serve(listener));
+  if (!vtr::start_detached(serve(listener))) // no memory for its frame
+    return 1;
   bool echoed = false, done = false;
-  vtr::start_detached(ask(port, listener.local_endpoint(), &echoed, &done));
+  if (!vtr::start_detached(ask(port, listener.local_endpoint(), &echoed, &done)))
+    done = true;
   while (!done)
     port.wait(vtr::time::instant::max());
   listener.close();

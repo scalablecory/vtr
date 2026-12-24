@@ -104,6 +104,14 @@ vtr_qemu_test(NAME hyperv_vmbus_absent_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
 vtr_qemu_test(NAME hyperv_vmbus_no_device_qemu IMAGE hyperv_vmbus_demo TIMEOUT 60
   ARGS --cpu ${hv} --device vmbus-bridge --expect-status 35 --forbid "vmbus demo ok"
   EXPECT "vmbus: version 4.0, dynamic memory not offered")
+# The image code of hal/hyperv's usage guide: on this bus, and on a machine without Hyper-V.
+vtr_uefi_image(NAME guides_hyperv_demo SOURCES demo/guides_hyperv_demo.cpp
+  ${CMAKE_CURRENT_LIST_DIR}/../../hal/hyperv/examples/hyperv_machine.cpp DEPS x86_64-uefi hyperv)
+vtr_qemu_test(NAME guides_hyperv_qemu IMAGE guides_hyperv_demo TIMEOUT 60
+  ARGS --cpu ${hv} ${vmbus}
+  EXPECT "no diary: the host offers no time" "guides hyperv demo ended")
+vtr_qemu_test(NAME guides_hyperv_absent_qemu IMAGE guides_hyperv_demo TIMEOUT 60 ARGS --cpu host
+  EXPECT "no diary: not running on Hyper-V .no Hv#1 interface." "guides hyperv demo ended")
 # The devices only a real host has (tools/hyperv boots it there).
 vtr_uefi_image(NAME hyperv_devices_demo SOURCES demo/hyperv_devices_demo.cpp
   DEPS x86_64-uefi hyperv allocators buffer)

@@ -1,6 +1,6 @@
 // A trail camera puts its clips on a memory card. A clip gets its name when all of it is on the
 // card. The card is a piece of memory here, which the program saves as camera.img at the end: a
-// PC opens that file as it would the card.
+// PC should open that file as it would the card.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -27,14 +27,19 @@ vtr::task<void> add(volume_type& volume, exfat::file& file, std::span<std::byte>
   (co_await volume.write(file, file.size, std::move(bytes))).first.value();
 }
 
-// Films something, and calls the clip `path` when it is whole.
-vtr::task<void> film(volume_type& volume, std::string path, int seconds) {
+// Films something, and gives the clip its name when it is whole: "name (2)" if there is a clip of
+// that name.
+vtr::task<void> film(volume_type& volume, std::string name, int seconds) {
   exfat::file clip =
       (co_await volume.open("/Clips/unfinished", {.create = true, .truncate = true})).value();
   std::vector<std::byte> second(20'000, std::byte{0x5a}); // what the camera sees
   for (int i = 0; i < seconds; ++i)
     co_await add(volume, clip, second);
-  (co_await volume.rename("/Clips/unfinished", path)).value();
+  auto named = co_await volume.rename("/Clips/unfinished", "/Clips/" + name + ".mov");
+  for (int i = 2; !named && named.error() == exfat::error::exists; ++i)
+    named = co_await volume.rename("/Clips/unfinished",
+                                   "/Clips/" + name + " (" + std::to_string(i) + ").mov");
+  named.value();
 }
 
 vtr::task<void> camera(card_type& card) {
@@ -47,8 +52,9 @@ vtr::task<void> camera(card_type& card) {
     volume.set_time({.year = 2026, .month = 12, .day = 24, .hour = 6}); // from your clock
 
     (co_await volume.mkdir("/Clips")).value();
-    co_await film(volume, "/Clips/06.12 a fox at the feeder.mov", 9);
-    co_await film(volume, "/Clips/07.40 Füchse, two of them.mov", 31);
+    co_await film(volume, "06.12 a fox at the feeder", 9);
+    co_await film(volume, "07.40 Füchse, two of them", 31);
+    co_await film(volume, "06.12 a fox at the feeder", 4); // the clock was set back
 
     const exfat::file directory = (co_await volume.open("/clips")).value();
     exfat::dir_cursor place = volume.list(directory);
