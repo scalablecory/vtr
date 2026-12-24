@@ -948,7 +948,7 @@ task<void> lookup_into(lab<>::resolver_type& r, bool* finished, dns::status* cod
 }
 } // namespace
 
-TEST_CASE("dns: a TCP retry with no buffer free fails the attempt as no resources") {
+TEST_CASE("dns: a TCP retry with no buffer free ends the lookup with no_resources") {
   // One lease left: the UDP exchange takes it and holds the truncated answer in it.
   tcp_lab t;
   t.scripts[0].truncated = true;
@@ -959,9 +959,9 @@ TEST_CASE("dns: a TCP retry with no buffer free fails the attempt as no resource
   REQUIRE(!held.back().empty());
   auto a = t.resolve(r, "www.example");
   CHECK(a.code == dns::status::no_resources);
-  CHECK_EQ(r.tcp_stats().queries, 2u);
+  CHECK_EQ(r.tcp_stats().queries, 1u); // no second round
   CHECK_EQ(r.tcp_stats().failures, 0u);
-  CHECK(r.stats().no_buffer >= 2u);
+  CHECK_EQ(r.stats().no_buffer, 1u);
   CHECK_EQ(t.scripts[0].tcp_queries, 0u);
 }
 
@@ -1018,22 +1018,6 @@ TEST_CASE("dns: a failed server and silent ones give server failure; no servers,
   CHECK(t.resolve(r, "www.example", dns::type_txt).code == dns::status::bad_name);
   r.set_servers({});
   CHECK(t.resolve(r, "www.example").code == dns::status::no_servers);
-}
-
-TEST_CASE("dns: with the buffer pool empty the attempt is waited out, not spun on") {
-  lab t;
-  t.scripts[0].answers = {{"www.example", dns::type_a, 60, v4(web)}};
-  auto r = t.make();
-  std::vector<lease> held;
-  for (auto l = t.pool.try_acquire(); !l.empty(); l = t.pool.try_acquire())
-    held.push_back(std::move(l));
-  const instant before = t.n.w.now();
-  auto a = t.resolve(r, "www.example");
-  CHECK(a.code == dns::status::no_resources);
-  CHECK(t.n.w.now() - before >= seconds(6)); // each attempt's time (2 s, 4 s), waited
-  CHECK_EQ(r.stats().no_buffer, 2u);
-  held.clear();
-  CHECK(t.resolve(r, "www.example").code == dns::status::ok);
 }
 
 // --- forged and stray answers ------------------------------------------------------------------

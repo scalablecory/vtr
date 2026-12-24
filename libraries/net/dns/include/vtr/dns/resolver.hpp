@@ -99,7 +99,7 @@ enum class status : std::uint8_t {
   timed_out,      // no server answered in time
   no_servers,
   bad_name,     // not a valid host name
-  no_resources, // no socket, buffer or timer for the query
+  no_resources, // no socket or buffer was free: said at once, no further server asked
   canceled,     // the lookup's token was canceled
 };
 
@@ -180,15 +180,17 @@ public:
   using endpoint = typename socket_type::endpoint_type;
   static constexpr std::size_t max_servers = 3;
 
+  // The constraints name no member: GCC 14 deduces the class's arguments from a constructor
+  // only when its constraints can be read from outside the class.
   resolver(Sockets& s, Timers& t, buffer_pool& pool, const config& c,
            Frames& frames = vtr::default_frames) noexcept
-    requires(!has_tcp)
+    requires std::is_same_v<Streams, no_streams>
       : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames) {}
   // With TCP: `streams` connects to the servers at the endpoints set_servers gives (its
   // endpoint_type is the sockets'). The pool's leases bound the answer taken over TCP.
   resolver(Sockets& s, Streams& streams, Timers& t, buffer_pool& pool, const config& c,
            Frames& frames = vtr::default_frames) noexcept
-    requires has_tcp
+    requires(!std::is_same_v<Streams, no_streams>)
       : sockets_(&s), timers_(&t), pool_(&pool), cfg_(c), rng_(c.seed), frames_(frames),
         streams_(&streams) {
     static_assert(std::is_same_v<typename Streams::endpoint_type, endpoint>);
@@ -220,6 +222,18 @@ private:
     outcome kind = outcome::timeout;
     result answer;
   };
+
+  // Whether a socket's or a stream's failure is this host's own shortage, which ends the
+  // lookup at once (decision 0124 item 3); counted.
+  bool ran_short(io::error failure) noexcept {
+    if (failure == io::error::no_buffer_space)
+      ++stats_.no_buffer;
+    else if (failure == io::error::no_descriptors)
+      ++stats_.no_socket;
+    else
+      return false;
+    return true;
+  }
 
   // One query to one server, answered or not within `wait`.
   vtr::task<attempt> ask(endpoint server, const name& q, std::uint16_t type, time::duration wait,

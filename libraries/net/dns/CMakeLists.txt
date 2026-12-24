@@ -4,6 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME dns KIND portable HEADER_ONLY DEPS core random allocators coro time async-io pools)
 vtr_test(NAME dns_test SOURCES tests/dns_test.cpp DEPS dns netstack executor simulation TIMEOUT 300)
+vtr_test(NAME dns_exhaustion_test SOURCES tests/dns_exhaustion_test.cpp
+  DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp

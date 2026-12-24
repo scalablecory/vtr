@@ -127,10 +127,10 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    ++stats_.no_buffer;\n    a.kind = outcome::no_resources;\n    co_await wait_out(timers_->now() + wait, stop);",
-  "to": "    ++stats_.no_buffer;\n    a.kind = outcome::no_resources;",
-  "test": "dns_test",
-  "why": "a send with no buffer waits out its attempt instead of spinning"
+  "from": "    a.kind = outcome::no_resources;\n    co_return a;\n  }\n  const std::size_t n = build_query(",
+  "to": "    a.kind = outcome::no_resources;\n    co_await wait_out(timers_->now() + wait, stop);\n    co_return a;\n  }\n  const std::size_t n = build_query(",
+  "test": "dns_exhaustion_test",
+  "why": "a query with no buffer free ends at once, not after its attempt's time"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/resolver.hpp",
@@ -625,5 +625,16 @@
   "why": "the caller's stop is canceled, not connect_failed"},
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    } else if ((link & async_end_tag) != 0) {", "to": "    } else if ((link & async_end_tag) != 0 && false) {", "test": "dns_connect_trace_test", "filter": "ends there", "why": "a group child's end link stops the walk: the record ends at the attempt, not the group read as a frame"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "        vtr_coro_store_exception(&g.failure);", "to": "        vtr_coro_keep_exception(&g.failure);", "test": "dns_connect_trace_test", "filter": "own body", "why": "the group's store is not a wrapped boundary: wrapped, it would give the record a chain walked from the group's slot, and the connect's rethrow would not"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    unsigned char* link = nullptr;", "to": "    unsigned char* link = nullptr;\n    void* failure_slot = nullptr;", "test": "dns_frames", "why": "a word back in each child's frame (the header's failure slot) is over the children's budgets"}
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    unsigned char* link = nullptr;", "to": "    unsigned char* link = nullptr;\n    void* failure_slot = nullptr;", "test": "dns_frames", "why": "a word back in each child's frame (the header's failure slot) is over the children's budgets"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      if (r.kind == outcome::no_resources) { //", "to": "      if (r.kind == outcome::no_resources && false) { //", "test": "dns_exhaustion_test", "why": "a shortage ends the lookup with no_resources, and no further server is asked"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = outcome::no_resources;\n    co_return a;\n  }\n  const auto id = static_cast<std::uint16_t>(rng_.next32());\n  vtr::lease", "to": "    a.kind = outcome::no_resources;\n    co_await wait_out(timers_->now() + wait, stop);\n    co_return a;\n  }\n  const auto id = static_cast<std::uint16_t>(rng_.next32());\n  vtr::lease", "test": "dns_exhaustion_test", "why": "a query with no socket ends at once, not after its attempt's time"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  asked.buffer.reset();", "to": "  (void)asked;", "test": "dns_exhaustion_test", "why": "the query's buffer is back before the answer's is taken: a lookup needs one"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (!asked.status && ran_short(asked.status.error())) {", "to": "  if (!asked.status && ran_short(asked.status.error()) && false) {", "test": "dns_exhaustion_test", "why": "a stack with no buffer for the query ends the lookup, instead of a wait for an answer to nothing"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;\n      co_return a;", "to": "      ++stats_.no_buffer;\n      a.kind = outcome::no_resources;\n      co_await wait_out(until, stop);\n      co_return a;", "test": "dns_exhaustion_test", "why": "with no buffer for the answer the lookup ends at once, not after the attempt's time"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "      if (ran_short(c.status.error())) {", "to": "      if (ran_short(c.status.error()) && false) {", "test": "dns_exhaustion_test", "why": "a receive that ends no_buffer_space ends the lookup at once"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = ran_short(conn.error()) ? outcome::no_resources : tcp_failed(src, stop);", "to": "    a.kind = tcp_failed(src, stop);", "test": "dns_exhaustion_test", "why": "a TCP connect with no socket or buffer is this host's shortage, not the server's failure"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = ran_short(w.status.error()) ? outcome::no_resources : tcp_failed(src, stop);", "to": "    a.kind = tcp_failed(src, stop);", "test": "dns_exhaustion_test", "why": "so is a TCP write with no buffer"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "!c.status && ran_short(c.status.error()) ?", "to": "!c.status && ran_short(c.status.error()) && false ?", "test": "dns_exhaustion_test", "why": "so is a TCP read with no buffer"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    if (failure == io::error::no_buffer_space)\n      ++stats_.no_buffer;", "to": "    if (failure == io::error::no_buffer_space)\n      ++stats_.no_socket;", "test": "dns_exhaustion_test", "why": "a socket's no_buffer_space is counted as no_buffer"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    else if (failure == io::error::no_descriptors)", "to": "    else if (failure == io::error::no_descriptors && false)", "test": "dns_exhaustion_test", "why": "no_descriptors is a shortage too, counted as no_socket"}
 ]
