@@ -415,6 +415,12 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
+  - [ ] `exfat`: an informed demo, the guide written; its second reader is still to come.
+        today: the system's own exFAT driver and plain files, or `fat` for cards of up to
+        32 GB; not measured: mounting needs root, and the guide sends a PC's program there
+        in its opening. Found while writing it: the notes of a repair come once, so a
+        program that checks only the noted files misses one when the power goes again
+        after the repair; the guide's `start` checks its last recording after each repair.
 - [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
   - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the

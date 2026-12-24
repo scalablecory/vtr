@@ -1,0 +1,6 @@
+exFAT on the whole card:   "HOLIDAY" is ready
+exFAT in a partition:      "HOLIDAY" is ready
+pulled out in use:         the card was pulled out too early, and needs a repair
+formatted with FAT since:  it is a FAT card: use vtr::fat
+never formatted:           the card has no exFAT file system, or a broken one
+with a sector that broke:  the card does not answer: it is out, or worn out

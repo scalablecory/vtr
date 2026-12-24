@@ -672,6 +672,36 @@ Each batch of 12l appends its components' items under its own heading below.
             too.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
+- [ ] `exfat` ([guide](../libraries/storage/exfat/USAGE.md)): append to a file, record
+      through a power cut and replace a file safely, in one line each, on a volume that
+      needs nothing but its card.
+      Target example: examples/exfat_target.cpp (new): the camera's clips and the recorder's
+      night on one card, dated, repaired after a power cut, with no buffer, lease, table of
+      letters, record format or error switch.
+      - `std::vector<std::uint32_t> letters(exfat::upcase_room); // and which letters are alike here`
+        breaks 1: wanted `exfat::volume volume(card);`.
+      - `vtr::lease bytes = vtr::lease::borrow(piece);` breaks 1: wanted
+        `co_await clip.append(second);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(exfat::first_of(card))`.
+      - `const bool cut = volume.needs_repair();` breaks 1: wanted
+        `co_await volume.mount(card, {.repair = true})`.
+      - `struct record_head {` breaks 4: wanted
+        `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
+        record.
+      - "timestamps from a clock" breaks 4: wanted `exfat::volume volume(card, clock);`.
+      - "rename replacing an existing name" breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced

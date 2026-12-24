@@ -168,6 +168,12 @@ a name of 255 characters, whose entry set takes two sectors or, when it begins i
 slot of one, three, with 16 slots and with 4: the write succeeds and the volume checks
 clean.
 
+## exfat_lookup_test
+
+`tests/exfat_lookup_test.cpp`: a lookup against a listing over 300 damaged directories
+(wrong checksums, types, hashes, one name twice), and the search for a free cluster
+against one that tests a bit at a time: random bitmaps, and a volume filled over and over.
+
 ## exfat_run_test
 
 `tests/exfat_run_test.cpp`: file data that goes between the device and the caller's buffer
