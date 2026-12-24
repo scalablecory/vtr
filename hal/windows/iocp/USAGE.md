@@ -27,7 +27,7 @@ Visual Studio's compiler or on Windows itself.
 - **[Asio](https://think-async.com/Asio/)** uses a completion port on Windows too, has
   coroutines, and has been in use for many years, with Visual Studio as well. It looks up
   host names, reads files, talks to pipes, handles Ctrl+C, and lets several threads run
-  one loop. This library does none of that, but for files: [`ioring`](../ioring/README.md)
+  one loop. This library does none of that, but for files: [`ioring`](../ioring/USAGE.md)
   reads and writes them on the same port. We have not measured one against the other.
 - **The completion port itself** also lets several threads serve it, and gives you all of
   Winsock, `TransmitFile` for one.

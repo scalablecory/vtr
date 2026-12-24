@@ -31,16 +31,17 @@ struct follower {
 
   // Announces this machine's address, now and each time it has changed, until `stop`.
   vtr::task<void> follow(io::cancel_token stop) {
-    // Windows calls this from threads of its own.
-    const iphelper::change_watch watch(
-        [](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);
-    for (;;) {
-      const bool rang = co_await bell.wait(stop); // the watch rings at the start, too
-      if (!rang)
-        co_return;
-      look();
-      // One change of network is many calls. Let them all come before the next look.
-      (void)co_await loop.sleep_for(vtr::time::milliseconds(200), stop);
+    try {
+      // Windows calls this from threads of its own.
+      const iphelper::change_watch watch(
+          [](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);
+      while (co_await bell.wait(stop)) { // the watch rings at the start, too
+        look();
+        // One change of network is many calls. Let most of them come before the next look.
+        (void)co_await loop.sleep_for(vtr::time::milliseconds(200), stop);
+      }
+    } catch (const std::exception& e) {
+      std::printf("Windows does not let us watch: %s\n", e.what());
     }
   }
 
@@ -49,7 +50,7 @@ struct follower {
     try {
       const std::uint32_t index = iphelper::default_interface();
       const iphelper::interface_state now = iphelper::read_interface(index, {});
-      if (now.address != home.address) // most calls are about something else
+      if (looked == 1 || now.address != home.address) // most calls concern something else
         announce(now.address);
       home = now;
     } catch (const std::exception& e) { // the next change is another chance

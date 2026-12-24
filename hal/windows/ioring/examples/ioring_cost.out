@@ -1,0 +1,5 @@
+ 1 at a time: 256 pages in 256 calls
+ 8 at a time: 256 pages in  32 calls
+32 at a time: 256 pages in   8 calls
+a reader's frame: 336 bytes, once
+the file object:  56 bytes

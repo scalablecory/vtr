@@ -8,6 +8,8 @@ vtr_test(NAME iphelper_test SOURCES tests/iphelper_test.cpp DEPS iphelper iocp)
 target_link_libraries(iphelper_test PRIVATE ws2_32)
 vtr_example(NAME iphelper_first SOURCES examples/iphelper_first.cpp DEPS iphelper
   OUTPUT examples/iphelper_first.out)
+vtr_example(NAME iphelper_event SOURCES examples/iphelper_event.cpp DEPS iphelper
+  OUTPUT examples/iphelper_event.out)
 vtr_example(NAME iphelper_watch SOURCES examples/iphelper_watch.cpp DEPS iphelper iocp executor
   OUTPUT examples/iphelper_watch.out)
 vtr_benchmark(NAME iphelper_bench SOURCES benchmarks/iphelper_bench.cpp DEPS iphelper)

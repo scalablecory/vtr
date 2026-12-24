@@ -85,14 +85,16 @@ mask:        ...
 connected:   yes
 ```
 
-- **`name_servers` fills your array,** and says how many it found. They are in the order
-  in which Windows prefers their connections, and each comes once. A server that does not
-  fit is left out.
-- **`default_interface` is the connection that leads to the Internet,** as a number.
+- **`name_servers` fills your array,** and says how many it wrote, so never more than fit.
+  They are those of all connections that are up, in the order in which Windows prefers the
+  connections, and each comes once.
+- **`default_interface` is the connection that IPv4 packets for elsewhere leave by,** as a
+  number. Whether they arrive is not tested.
   `find_interface` takes a name instead, the one that Windows shows in its settings, in
   UTF-8. Text from `argv` is in UTF-8 only if your program asks Windows for it, so a name
   like `Büro` may not be found.
-- **"None" is a value:** 0 servers, or number 0. When Windows refuses the question itself,
+- **"None" is a value:** 0 servers, or number 0, which `read_interface` answers with an
+  empty state: address `0.0.0.0`, and not `running`. When Windows refuses the question itself,
   the call throws a `vtr::failure`, and without memory a `std::bad_alloc`.
 - **`read_interface` takes an array for IPv6 addresses** as its second argument, empty
   here. An address that Windows still checks for a duplicate is left out.
@@ -104,6 +106,41 @@ this library.
 
 ## Notice when the network changes
 
+`change_watch` has Windows call you when an address, a connection or a route may have
+changed. **It does not call for a new name server alone**, so a program that wants to know
+looks from time to time as well. With an event of Windows':
+
+<!-- example: examples/iphelper_event.cpp#event -->
+```cpp
+// Shows the network at the start and after each change, for `looks` looks.
+void follow(int looks) {
+  const ::HANDLE changed = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  {
+    const iphelper::change_watch watch([](void* event) noexcept { ::SetEvent(event); }, changed);
+    network last;
+    for (int i = 0; i < looks; ++i) {
+      ::WaitForSingleObject(changed, 500); // a new name server sets no event, so look anyway
+      const network now = look();
+      if (i == 0 || now != last)
+        show(now);
+      last = now;
+    }
+  } // the watch ends before its event does
+  ::CloseHandle(changed);
+}
+```
+
+<!-- output: examples/iphelper_event.out -->
+```text
+address ..., name server ...
+```
+
+This needs `vtr::iphelper` alone. `look` and `show` are in
+[`iphelper_event.cpp`](examples/iphelper_event.cpp). In a server on a completion port, a
+coroutine does the same, and a doorbell takes the place of the event. `doorbell`, `loop`
+and `stop` are in [`iocp`'s guide](../iocp/USAGE.md), and the whole program is
+[`iphelper_watch.cpp`](examples/iphelper_watch.cpp):
+
 <!-- example: examples/iphelper_watch.cpp#follow -->
 ```cpp
 struct follower {
@@ -114,16 +151,17 @@ struct follower {
 
   // Announces this machine's address, now and each time it has changed, until `stop`.
   vtr::task<void> follow(io::cancel_token stop) {
-    // Windows calls this from threads of its own.
-    const iphelper::change_watch watch(
-        [](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);
-    for (;;) {
-      const bool rang = co_await bell.wait(stop); // the watch rings at the start, too
-      if (!rang)
-        co_return;
-      look();
-      // One change of network is many calls. Let them all come before the next look.
-      (void)co_await loop.sleep_for(vtr::time::milliseconds(200), stop);
+    try {
+      // Windows calls this from threads of its own.
+      const iphelper::change_watch watch(
+          [](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);
+      while (co_await bell.wait(stop)) { // the watch rings at the start, too
+        look();
+        // One change of network is many calls. Let most of them come before the next look.
+        (void)co_await loop.sleep_for(vtr::time::milliseconds(200), stop);
+      }
+    } catch (const std::exception& e) {
+      std::printf("Windows does not let us watch: %s\n", e.what());
     }
   }
 
@@ -132,7 +170,7 @@ struct follower {
     try {
       const std::uint32_t index = iphelper::default_interface();
       const iphelper::interface_state now = iphelper::read_interface(index, {});
-      if (now.address != home.address) // most calls are about something else
+      if (looked == 1 || now.address != home.address) // most calls concern something else
         announce(now.address);
       home = now;
     } catch (const std::exception& e) { // the next change is another chance
@@ -148,23 +186,22 @@ we are at ...
 a call from Windows, and nothing that concerns us
 ```
 
-- **`change_watch` calls your function on a thread of Windows'.** So it does one thing
-  only: it rings a doorbell, which wakes the coroutine on your own thread. (`doorbell`,
-  `port` and `loop` are in [`iocp`'s guide](../iocp/USAGE.md).) A program without
-  coroutines can set an event there.
+- **Your function is called on threads of Windows',** and by two at once if it comes to
+  that. So it does one thing only: it wakes your own thread.
 - **A call says "look again", and not what is new.** Most are about another adapter, and
   one change of network brings many. That is why `look` compares, and why `follow` waits a
-  moment.
-- **The first calls come at once,** before the constructor returns. The first look and the
-  later ones are then the same code.
+  moment. The 200 ms are our guess.
+- **The first calls come at once,** on your thread, before the constructor returns. The
+  first look and the later ones are then the same code.
+- **The constructor throws** a `vtr::failure` when Windows refuses to watch.
 - **The watch ends when it is destroyed,** and waits for a call that is under way. The
-  function and the doorbell must live longer. Never destroy it from inside the function:
-  that waits for itself, for good.
+  event, or the doorbell, must live longer than the watch. Never destroy the watch from
+  inside the function: that waits for itself, for good.
 
-Link `vtr::iocp` and `vtr::executor` for this one, too.
+Link `vtr::iocp` and `vtr::executor` for the second one, too.
 
-A new name server alone brings no call. Read the name servers again when a server stops
-answering.
+**We have not seen it report a real change.** Our tests may change no setting, and see only
+the calls that Windows makes at the start.
 
 ## When it goes wrong
 
@@ -172,10 +209,13 @@ answering.
   the thread that calls them for a few milliseconds. Call them at the start and after a
   change, and never for each request. `default_interface` is quicker. The
   [README](README.md#benchmarks) has the times.
-- **The address is `0.0.0.0`.** The connection has no IPv4 address yet. Wait for the next
-  call.
-- **The address is one that nobody else can reach.** In a virtual machine, a container or
-  WSL, the connection that leads out is a virtual one.
+- **The address is `0.0.0.0`.** There is no connection, or it has no IPv4 address yet. Wait
+  for the next call.
+- **The address is one that nobody else can reach.** In a virtual machine or a container,
+  the connection that leads out may be a virtual one.
+- **A name server is missing.** Left out are those of connections that are down, IPv6
+  servers when you ask for IPv4 ones, link-local ones, and three (`fec0:0:0:ffff::1` to
+  `::3`) that Windows lists when nobody has set any.
 - **A call throws:** Windows refused, or there was no memory. Keep what you know, as
   `look` does, and look again at the next call.
 
@@ -183,8 +223,7 @@ answering.
 
 Give the part of your program that acts on a change an `interface_state`, as `announce`
 gets an address, and a test can hand it any network it likes. To see a real change, pull
-the cable, or switch the wireless network off and on. We have not done that: our own tests
-change no setting, and see only the calls that Windows makes at the start.
+the cable, or switch the wireless network off and on.
 
 ## Where it stands
 

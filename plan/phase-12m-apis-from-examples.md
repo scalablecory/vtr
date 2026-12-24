@@ -1361,6 +1361,21 @@ Each batch of 12l appends its components' items under its own heading below.
         virtual machine whose network it may change.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
       - Holds 3: a program without coroutines uses the same reads and the same watch.
+- [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
+      and let grow, opened by its path.
+      Target example: examples/ioring_target.cpp (new): the page checker, on a file that
+      the ring made.
+      - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
+        breaks 1: wanted `ioring::block_file::open(ring, path, {.block_size = page_size});`,
+        with a `std::filesystem::path` or its `wchar_t` text.
+      - "Creating, growing and naming files" breaks 4: wanted
+        `ioring::block_file::create(ring, path, {.blocks = 256});`.
+      - "It is a block device over an existing file" breaks 3: a log or a text has no
+        blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
+        `random_access_file` has it.
+      - Holds 2: a disk that fails throws a kind that says what happened, and what is
+        expected is a value.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 14, CPUs and SoCs
 
