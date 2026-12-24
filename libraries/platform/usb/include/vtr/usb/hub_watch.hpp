@@ -110,7 +110,8 @@ constexpr time::duration interrupt_period(speed at, std::uint8_t interval) noexc
 // What hears of a hub's devices. connected(port, stop): a device is on `port`, not yet
 // reset; true if it is taken (enumerated and driven), false to leave it. disconnected(port):
 // a device it took is gone; when the task ends nothing of it is in use (its transfers have
-// completed). Neither throws.
+// completed). Neither throws anything but vtr::out_of_space, for a coroutine frame that is
+// refused: it is called again.
 template <class S>
 concept hub_sink = requires(S& s, std::uint8_t port, io::cancel_token stop) {
   { s.connected(port, stop) } -> std::same_as<task<bool>>;
@@ -142,7 +143,9 @@ public:
 
   // Watches the hub (started: closed otherwise) until `stop` (canceled: the devices stay,
   // and the sink is not told) or until the hub is lost (not_connected or closed: the sink
-  // is told that every device it took is gone). One run at a time.
+  // is told that every device it took is gone; one it has no memory to be told of again each
+  // hub_poll_period until `stop`, and taken() then has those it was not told of). One run at a
+  // time.
   task<io::error> run(io::cancel_token stop);
 
   [[nodiscard]] const hub_watch_stats& stats() const noexcept { return stats_; }

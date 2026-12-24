@@ -207,8 +207,10 @@ not reported to the sender. The callers' conversion boundary is netstack's
 
 `hub_watcher::run` and `cdc::supervisor::run` are conversion boundaries for a coroutine
 frame that is refused (`out_of_space`), the sink's frames included: they count it
-(`no_memory`), wait, and make the step again. A frame refused within `enumerate` may leave
-the device at address 0: reset or disable its port before another device is enumerated.
+(`no_memory`), wait, and make the step again. The devices of a lost hub are told gone in
+the same way, before `run` returns; if it is stopped first, `taken()` has those that the
+sink was not told of. A frame refused within `enumerate` may leave the device at address
+0: reset or disable its port before another device is enumerated.
 `hub_device::enumerate_port` does it for a port whose enumeration broke off.
 
 ## Limits and frames
@@ -278,8 +280,8 @@ the device at address 0: reset or disable its port before another device is enum
   | `msc::disk::start` | 2,952 bytes, 7 | 2,464, 29 |
   | a read; a `fua` write | 1,976, 3; 3,672, 3 | 2,168, 8; 2,328, 13 |
   | a read that recovers the stick first | 3,112, 6 | 2,312, 14 |
-  | `hub_watcher`, waiting for a change | 1,200, none | 1,432, 40 in 5 s |
-  | `hub_watcher`, a device unplugged | 6,472, 3 | 3,096, 17 |
+  | `hub_watcher`, waiting for a change | 1,296, none | 1,576, 40 in 5 s |
+  | `hub_watcher`, a device unplugged | 6,568, 3 | 3,240, 17 |
   | supervisor with `root_path`, between looks; recovering | 1,040; 4,432, 6 | 1,720; 3,648, 63 |
   | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
