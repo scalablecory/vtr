@@ -21,9 +21,12 @@ Claude's reading:
   running them beside M6. Reasons: an API that changes in 12m should change before M6
   measures it, and 12i's guide sets the bar for how a newcomer is taught.
 
-**Reached when** every component below has its usage guide and its tested examples, each
-graded by the rubric, and each component graded "informed demo" has its 12m item with its
-target example and the friction list that grade rests on.
+**Reached when** `tools/usage/usage.py status` shows every component under `libraries/`
+and `hal/` (the build manifest's components there; `platforms/` and `examples/` are
+compositions, out of scope by rule) with every step done and none unassigned, and the
+"Kept current" check below is in force: its usage guide and tested examples, its grade by
+the rubric, its README up to date and in the common shape, and, for each graded "informed
+demo", its 12m item with its target example and the friction list that grade rests on.
 
 ## What each component gets
 
@@ -47,6 +50,29 @@ target example and the friction list that grade rests on.
 - **A grade, by the rubric below,** recorded in the guide's last section ("Where it
   stands") and in the component's 12l line: **shippable**, or **informed demo** with the
   friction list that kept it from shippable.
+- **Its README brought up to date and in the common shape** (the owner, 2026-12-23: "this
+  be an opportunity to make the README for reach library ensure it is up to date,
+  consistent with other library README in structure, and so on"). Claude's reading, as
+  checks a component passes:
+  - every claim is true of the code today: the feature list, the API entry points, the
+    `## Files` list against the tree, the limits and frames, the known hazards, "Not
+    supported", the error tables (`.claude/rules/errors.md`, "Documenting"), the
+    decision numbers cited; what is stale is fixed or removed, history moved to the
+    CHANGELOG;
+  - the structure is the common one: the sections and their order of
+    `.claude/rules/readme.md` and `readme_checks.py`'s `HEADINGS`, the `Status:`,
+    `Names:`, `Untrusted input:`, `Footprint gate:` and matrix lines, the shape of the
+    exemplar `libraries/net/phy/README.md`; Verification at most fifteen lines, the rest
+    in `tests/README.md`; benchmark numbers with their machine and load;
+  - `check_release.py --only NAME` passes with nothing held for the component in
+    `tools/check-release/ratchet.json` under the checks a README edit can fix (`headings`,
+    `names-line`, `files`, `identifiers`, `matrices`, `case-counts`), each entry removed
+    as it is fixed; the README links its `USAGE.md` in its opening. `usage.py` takes the
+    check names from `ratchet.json` and `readme_checks.py`, not from this list. A held
+    finding only code can fix (`config-valid`: a public config struct without `valid()`;
+    `test-files` where a test must be renamed) is not this phase's: it becomes a 12m item
+    of the component, listed in "Where it stands" (a listing, not by itself grounds for
+    the grade), and the step passes with it listed.
 
 ## The rubric
 
@@ -75,44 +101,119 @@ A friction is recorded as the line of example code that shows it and the rubric 
 breaks. Grading is honest: an "informed demo" is the expected grade for most components,
 and it is not a defect of the guide.
 
-## How the work runs
+## Who does it
 
-- Batches by area, in the order below (most-used first). Each batch's worker writes the
-  guides and examples of its components, grades them and opens their 12m items. Writing a
-  guide does not change an API: a friction is recorded, not fixed here, so the grade
-  describes the API as it is.
-- A guide's examples run in the outer tier as the component's own tests.
-- The intent review runs on each batch's guides with the rubric and the owner's words
-  above.
+The Windows PC's lead and its workers, from `plan/briefs/windows-pc-usage.md` (the owner,
+2026-12-23: "i don't want you to do this work -- i just want it in the plan, for the
+windows PC to execute"). The Linux lead merges their branch and keeps the plan.
+
+## How the work runs: the same steps for every component
+
+The owner (2026-12-23): "the codebase is huge, so it must be very systematic with
+processes to ensure every library is touched properly." Claude's reading: no component
+is done by judgement alone. Every one passes the same steps, a tool says which steps each
+has passed, and a batch closes only when the tool shows all of its components complete.
+
+0. **The machinery first, before any guide.** A batch of its own, with tests and
+   mutations like any tool (`.claude/rules/tools.md`):
+   - `tools/usage/usage.py status [--batch N] [NAME...]`: for every component of the build
+     manifest under `libraries/` and `hal/` (no other), each step below as done, missing
+     or failing, computed from the tree, never kept by hand. The steps it can check:
+     `USAGE.md` exists with the template's sections; each code block in it is the text of
+     an example file under `examples/` (by a marker naming the file); each such example is
+     a registered `vtr_example` with a ctest case that checks its output; the grade line
+     ("Where it stands") is present and names shippable or informed demo; an informed demo
+     has a 12m item citing its guide; `check_release.py --only NAME` passes with no
+     ratchet entry for the component under the README-fixable checks, and each code-only
+     one is cited by a 12m item; the README links the guide. `--batch` reads this file's
+     batch lists, and a component in the manifest that no batch lists is reported as
+     unassigned.
+   - `usage.py index`: writes the index (libraries/USAGE.md, below) from the guides' grade
+     lines, so it is generated, never edited.
+   - A template, .claude/skills/new-library/usage-template.md (new), and a skill,
+     .claude/skills/usage-guide/SKILL.md (new), holding the per-component procedure below,
+     so every worker follows the same one.
+1. **Pilots set the standard.** Batch 1 starts with three pilots: one component likely
+   shippable, one likely an informed demo, and one hal driver. Their guides, examples,
+   READMEs and grades go through the intent review and a fresh-session review before the
+   rest of the batch. The template, the skill and the rubric's wording are revised once
+   from what the pilots show, then held for the phase.
+2. **Per component, in this order** (the skill): read the README, the public headers and
+   the existing examples and tests; list the real-world tasks a user of the component
+   has (from its callers in the tree, hello-web, the collector, and the comparable
+   libraries of other projects); write the examples, then the guide around them; grade
+   by the rubric, each friction as the example line and the point it breaks; bring the
+   README up to date and to the common shape; run the component's tests and examples
+   and `check_release.py --only NAME`; `usage.py status NAME` shows every step done.
+3. **The newcomer check, per component:** a fresh session, given only the guide, writes
+   a small program for one of its tasks. What stopped it is fixed in the guide, or
+   recorded as a friction when the API is the cause.
+4. **Per batch:** at most about twelve components, so one review can read them all; the
+   batch's gates, mutation runs and self-review once (the owner, 2026-12-21); the intent
+   review on the batch with the rubric and the owner's words above; a second reader
+   checks a sample of grades against the rubric, every grade of shippable included.
+   The batch closes when `usage.py status --batch N` shows every component done.
+5. **What a guide does not do:** change an API. A friction is recorded, not fixed here,
+   so the grade describes the API as it is; 12m fixes it.
+6. **Shared with the Linux lead's work:** before a batch, its components are claimed in
+   `plan/briefs/windows-pc-notes.md`. A component that a running Linux batch is
+   changing (hello-web's path during M5) is moved to the end of its batch, or to a later
+   batch, and the notes say so. The PC merges main before each batch.
 
 ## Items
 
-- [ ] Batch 1, core and I/O: `core`, `coro`, `executor`, `async-io`, `simulation`,
-      `buffer`, `pools`, `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`,
-      `random`, `time`, `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`,
-      `unwind`, `cxxabi`, `core-cache`.
-- [ ] Batch 2, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
+A batch lists directories; a `hal/` directory holding several components (`hal/linux`,
+`hal/windows`) means each of them, and `usage.py status --batch N` lists them. Batches of
+more than about twelve components once expanded are split by the batch's worker into
+parts of the same area, each closed as a batch.
+
+- [ ] Batch 0, the machinery: tools/usage/usage.py (new; `status`, `index`), the template
+      and the `usage-guide` skill, as "How the work runs" step 0 says, and the "Kept
+      current" check (the last item), so the guides are held current from the first one.
+      Its first `status` run lists every component under `libraries/` and `hal/` with
+      every step missing, and none unassigned.
+- [ ] Batch 1, core: the pilots first (step 1), then `core`, `coro`, `buffer`, `pools`,
+      `arena`, `allocators`, `gheap`, `sync`, `log`, `telemetry`, `random`, `time`.
+- [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
+      `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
+      `core-cache`.
+- [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-- [ ] Batch 3, the network stack: `ethernet`, `ip`, `udp`, `tcp`, `netstack`, `phy`,
-      `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
-- [ ] Batch 4, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
-- [ ] Batch 5, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
+- [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
+      `netstack`, `phy`.
+- [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+- [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
+- [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
-- [ ] Batch 6, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
-      `stability`, `gpsdo`, `hatproto`, `nmea`.
-- [ ] Batch 7, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`,
-      `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
-- [ ] Batch 8, media: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
-      `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`,
-      `filter-design`, `color`, `contour`, `text-grid`, `wav`.
-- [ ] Batch 9, the hosted and hypervisor backends: `hal/linux`, `hal/windows`,
+- [ ] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
+      `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
+- [ ] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
+      `topology`.
+- [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+      `adc`, `usb`.
+- [ ] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
+      `audio-transition`, `gain-curve`, `signal-envelope`.
+- [ ] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
+      `contour`, `text-grid`, `wav`.
+- [ ] Batch 13, the hosted and hypervisor backends: `hal/linux`, `hal/windows`,
       `hal/uefi`, `hal/virtio`, `hal/hyperv`.
-- [ ] Batch 10, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
+- [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
-- [ ] Batch 11, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
+- [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
-- [ ] A component added after this list gets its guide and grade in the batch of its area
-      (`tools/check.py list` is the list to compare against at each batch).
-- [ ] An index, libraries/USAGE.md (new): one line per component with its grade and a link to
-      its guide, and in the root README a pointer to it.
+- [ ] A component added after this list gets its guide and grade in the batch of its area;
+      `usage.py status` reports one no batch lists as unassigned, and that fails the
+      phase's close.
+- [ ] An index, libraries/USAGE.md (new), written by `usage.py index`: one line per
+      component with its grade and a link to its guide, and in the root README a pointer
+      to it; `ci.sh deps` fails when it is stale, as for `PLAN.md`'s generated section.
+- [ ] Kept current (the owner, 2026-12-23: "the usage examples would be kept up-to-date
+      as code changes, too, always representing the best showcase of the individual
+      library"; `plan/rules.md`, "Usage stays the best showcase"). Checked, not only
+      asked: once a component has a `USAGE.md`, `check_release.py` (and so `check.py gate`
+      and `ci.sh release`) refuses a guide whose code blocks are not examples its tests
+      run, an example no test runs, and a change to the component's public headers in a
+      branch that leaves its guide and examples untouched without a line saying why in the
+      CHANGELOG; the guide's examples run in the outer tier as its own tests. The
+      merge-worker brief template and `vtr-worker.md` say a change updates the guide.

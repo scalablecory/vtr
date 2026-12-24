@@ -51,6 +51,14 @@ them. What some of them hold:
   evidence go in `tests/README.md`, mutation specs in `tests/mutations.json`.
 - Benchmarks: the first numbers, with the machine and its load.
 
+## USAGE.md
+
+A component's usage guide (phase 12l has its shape and grading rubric) is its best
+showcase, kept so as the code changes (`plan/rules.md`, "Usage stays the best showcase"):
+a change to the component updates the guide and its examples in the same commit; a new
+feature or a shorter way to do a task goes in when it makes the showcase better; every
+code block is a tested example, and "Where it stands" keeps the grade true.
+
 ## What a README says
 
 - What the component is now. History goes to the CHANGELOG; plans go to the phase file.
