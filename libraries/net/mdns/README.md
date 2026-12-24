@@ -2,89 +2,32 @@
 
 Status: preview (0.4.0). Decisions 0021, 0022, 0044.
 
+Names: target `vtr::mdns`, include `<vtr/mdns/...>`, namespace `vtr::mdns`.
+
+A Multicast DNS responder (RFC 6762) for one host name, `<name>.local`, and up to 8
+service instances under it (DNS-SD, RFC 6763), for a machine whose network stack is in the
+program or that has a UDP socket on port 5353. It advertises; it does not look names or
+services up. [USAGE.md](USAGE.md) shows it in use.
+
+- Generic over any `io::datagram_socket` bound to port 5353 and any `io::timer_service`:
+  the same code runs over the native stack's UDP and over an io_uring socket.
+- Over an IPv4 socket it owns the name's A record; over a dual-stack one also an AAAA
+  record for each usable IPv6 address, up to 4.
+- It checks the names before it uses them, renames on a conflict, announces, answers, and
+  says goodbye.
+
+API:
+
+- `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers, Observer, Frames,
+  MaxServices>`: `set_services`, `run`, `hostname`, `instance_name`, `current`, `stats`,
+  `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
+  `address_change`, `responder_stats`.
+- `vtr/mdns/names.hpp`: `valid_hostname`, `valid_service_type`, `valid_txt`.
 - The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library.
-- `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers>`, an RFC 6762 responder for one
-  host name's address records, generic over any `io::datagram_socket` bound to 5353. Over
-  an IPv4 socket joined to 224.0.0.251 it owns the A record. Over a dual-stack IPv6 socket
-  (`net::udp6_socket`) joined to ff02::fb and 224.0.0.251 it also owns an AAAA record for
-  each usable IPv6 address (up to `max_ipv6_addresses`, 4), read through
-  `ipv6_options::addresses` (`net::interface_ipv6_addresses` for the native stack), and
-  `ipv6_options::on_link` (`net::interface_on_link6`) for IPv6 unicast sources. It runs
-  over native UDP and over an io_uring UDP socket alike.
 
-Over both families (decision 0044): probes and announcements carry every record and go to
-the group of each family in which the host has an address; a multicast answer goes to the
-group of the family the query came on; an answer for one family's records carries the
-other's as additional data (RFC 6762 6.2); known answers take out only the records they
-name; A, AAAA and NSEC answers are rate-limited separately, per family; a record of our
-name of a type we own whose data is not ours is a conflict (a type we do not own is not);
-the simultaneous-probe tie-break compares both sides' A and AAAA records sorted (8.2);
-when every address of a family goes, its records get a goodbye, and a changed set is
-announced with the cache-flush bit. Link-local IPv6 sources are on the link.
-
-DNS-SD (RFC 6763, decision 0044 step 2): a fifth template parameter, `MaxServices` (0 by
-default, at most 8), gives the responder room for that many service instances, set with
-`set_services(span<const mdns::service>)` before `run` (instance label, `_name._tcp` or
-`_name._udp` type, port, TXT data; all borrowed). It refuses control characters in a
-label, malformed types (RFC 6335 5.1) and TXT data, and a set whose largest message (every
-record, names at their longest) would not fit one buffer of the pool. Each instance gets a
-shared PTR (`<type>.local`, TTL 4500), unique SRV (port, the current host name) and TXT
-records (TTL 120 and 4500), and each type one `_services._dns-sd._udp.local` PTR. The
-instance names are probed with the host name (ANY questions, SRV and TXT proposed), and
-announced, answered, suppressed by known answers, rate-limited and said goodbye to as
-the host records are. An answer holding a shared PTR waits 20-120 ms (RFC 6762 6); a PTR
-answer carries the SRV, TXT and address records as additional data and an SRV answer the
-addresses (RFC 6763 12), less any the querier listed as known. Another type of an instance
-name gets an NSEC naming TXT and SRV. A conflicting SRV or TXT for an instance renames it
-`Name (2)`, `Name (3)`, ... while probing (the host name is kept) and sends it back to
-probing after; the tie-break compares the instance's sorted SRV and TXT records. With
-`MaxServices` zero none of this is in the binary (`mdns_footprint`). Requirement-level
-status: `research/protocols/compliance/rfc6763.md`. The M1 web app advertises its HTTP
-server as `_http._tcp` under its host label (`path=/`).
-
-Behaviour: waits for an address; after a random 0-250 ms delay (keyed generator, `seed` has
-no default) probes three times at 250 ms (first probe QU); a lost simultaneous-probe
-tie-break (A rdata) waits 1 s and probes again; a response defending the name while we
-probe renames to `name-2`, `name-3`, ... (1 s apart, within RFC 6762 8.1's limit); a
-conflicting response after probing sends the same name back to probing (section 9);
-goodbyes (TTL 0) are ignored as claims. Two announcements a second apart; answers
-multicast queries with cache-flush records rate-limited to once per second (a probe, a
-query whose authority section names a name it asks about, inside that second but at most
-every 250 ms, RFC 6762 6), QU questions by unicast (by multicast when the record was not
-multicast within a quarter of its TTL, section 5.4), and legacy unicast queries (source port not
-5353) with the question echoed and TTL 10. Queries for other types of our name (TXT, AAAA
-on IPv4, ...) get an NSEC record listing the types we have (A, AAAA); address answers carry
-it as additional data (section 6.1). Known-answer suppression applies when the querier's TTL is at least half of ours.
-Everything is sent with IP TTL 255 (section 11) when the socket has `set_ttl` (the native
-stack and io_uring sockets do).
-Goodbye packets for the announced record on stop, rename and loss of the address (10.1);
-a new address is announced with the cache-flush bit instead (8.4). Messages with a nonzero
-OPCODE or RCODE, responses from ports other than 5353, unicast responses not answering
-our QU probe of the last 2 s, and (with `config::on_link`) unicast messages from off the
-subnet are ignored; in a response, records of another class or addresses of the wrong
-size are no conflict. A truncated query's answer waits 400-500 ms for its known-answer
-continuation (7.2), from the same host only while the plan is that one querier's; a
-multi-question query's 20-120 ms (6.3); our record seen with under
-half its TTL is announced again (6.6). Requirement-level status:
-`research/protocols/compliance/rfc6762.md` and `rfc1035.md`.
-`link_changed(true)` from the composition probes and announces the name again (section 13).
-The address is read every `config::address_poll` (1 s); a composition that calls
-`address_changed()` whenever it may have changed sets it to zero, and an idle responder
-then takes no timer wakeups. A third template parameter, an observer with
-`state_changed(state, hostname)`, is told of every state change (the default compiles
-away); one that also has `addresses_changed(change, hostname)` is told after each change
-of the records' addresses the whole set they hold and the addresses gained and lost
-(`address_change`), before the state change it causes (a log's reason for probing again),
-and one without it compiles none of that.
-
-Example: `examples/mdns_example.cpp` (the codec: a query and an answer written and read
-back).
-
-Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz`
-(`fuzz/responder_fuzz.cpp`: the responder's `handle()` with two services, IPv4 or dual
-stack, over time; seeds in `fuzz/corpus/`) and the `dns` library's codec target
-(`dns_message_fuzz`)
+Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz` and by `dns_message_fuzz` of the `dns` library.
 Footprint gate: `mdns_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.md`, `rfc1035.md`.
 
 ## Files
 
@@ -94,60 +37,146 @@ Footprint gate: `mdns_footprint`
   `responder_stats`, declared with their contracts.
 - `include/vtr/mdns/detail/responder_impl.hpp`: the bodies of `responder`'s setup,
   probing, announcing and record writing.
-- `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of a
-  received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
+- `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of
+  a received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
 
 ## Ownership, cancellation, allocation
 
-The responder borrows its socket, timer service and a `buffer_pool`. `run()` takes one
-lease for its receives when it starts and holds it until it ends, reusing it after each
-message (a query is answered from it, into a send lease of its own), so the receive loop
-never finds the pool dry; with no lease to be had at start `run()` returns at once,
-counted in `responder_stats::no_buffer` (decision 0124: exhaustion is answered, never
-waited out). A receive failure the socket throws gives the lease back as it unwinds: after
-the failure's pause the next receive takes one again, and with none `run()` ends the same
-way. Each send takes one lease, which the socket operation owns until it completes; an
-answer it cannot get a buffer for is not sent (mDNS tolerates loss). A probe or
-announcement that does not go out (no buffer, or the send fails) is not counted: it is
-sent again at the next interval, so the name is never claimed without its probes having
-been sent. `responder_stats::send_failures` counts the messages that did not go out.
-`run(stop)` returns when `stop` is canceled, after sending goodbyes; every wait inside it
-is canceled with it (a linked source). The codec reads and writes spans; names are fixed
-255-byte buffers. Nothing allocates.
+The responder borrows its socket, timer service, address context and `buffer_pool`, and
+keeps the pointers in `config::hostname` and in each `service`: all must outlive it.
+`run(stop)` returns when `stop` is canceled, after it has sent goodbyes; every wait inside
+it is canceled with it. Nothing but the coroutine frames is allocated.
 
-## Not supported
+`run()` takes one lease for its receives when it starts and holds it until it ends,
+reusing it after each message, so the receive loop never finds the pool dry (decision
+0124). A receive failure that the socket throws gives the lease back as it unwinds; after
+the failure's pause the next receive takes one again. Each send takes one lease, which the
+socket operation owns until it completes. An answer that finds no buffer is not sent (mDNS
+tolerates loss). A probe or announcement that does not go out is not counted and is sent
+again at the next interval, so the name is never claimed without its probes having been
+sent.
 
-A record cache and browsing (the responder advertises, it does not look services up),
-DNS-SD subtypes and unicast DNS domains, more than 8 services, multiple host names or
-interfaces, more than 4 IPv6 addresses (the rest are not announced), name compression
-(an instance name is written up to four times in a message; `set_services` sizes for
-that), and in a rival's probe of the host name, records other than A and AAAA (the
-tie-break compares those two types only).
+### The name
+
+- It waits for an address, then a random time up to 250 ms (a generator keyed by `seed`,
+  which has no default), and probes three times at 250 ms, the first asking for a unicast
+  answer (QU).
+- A lost simultaneous-probe tie-break waits 1 s and probes again (8.2). A response that
+  defends the name while it is probed renames to `name-2`, `name-3`, ..., 1 s apart,
+  within 8.1's limit. A conflicting response after probing sends the same name back to
+  probing (9). Goodbyes (TTL 0) are no claims.
+- Two announcements, a second apart. Goodbyes for what was announced on stop, on a rename
+  and when the addresses go (10.1). A new address is announced with the cache-flush bit
+  instead (8.4).
+- `link_changed(true)` probes and announces again (13).
+- The address is read every `config::address_poll` (1 s). A composition that calls
+  `address_changed()` whenever it may have changed sets it to zero, and an idle responder
+  then takes no timer wakeups.
+- An observer with `state_changed(state, hostname)` is told of every state change. One
+  that also has `addresses_changed(change, hostname)` is told of each change of the
+  records' addresses, before the state change that it causes: the whole set, and the
+  addresses gained and lost. What an observer lacks is not compiled.
+
+### Answers
+
+- Multicast answers carry cache-flush records, each at most once a second, or every 250 ms
+  to a probe, which is a query whose authority section names a name it asks about (6). QU
+  questions are answered by unicast, or by multicast when the record was not multicast
+  within a quarter of its TTL (5.4). Queries from another port than 5353 are answered by
+  unicast with the question echoed and TTL 10, each of them.
+- Queries for other types of our names get an NSEC record that lists the types we have,
+  and address answers carry it as additional data (6.1).
+- Known answers with at least half our TTL are suppressed. A truncated query's answer
+  waits 400 to 500 ms for its continuation (7.2), from the same host only while the plan
+  is that one querier's; a multi-question query's waits 20 to 120 ms (6.3). Our own record
+  seen with under half its TTL is announced again (6.6).
+- Everything is sent with IP TTL 255 (11) when the socket has `set_ttl`, as the native
+  stack's and io_uring's do.
+- Ignored: a nonzero OPCODE or RCODE, responses from other ports than 5353, unicast
+  responses that do not answer our QU probe of the last 2 s, and, with `config::on_link`,
+  unicast messages from off the subnet. Records of another class and addresses of the
+  wrong size are no conflict.
+
+### Both address families
+
+Probes and announcements carry every record and go to the group of each family in which
+the host has an address. A multicast answer goes to the group of the family of its query,
+and an answer for one family's records carries the other's as additional data (6.2). Known
+answers take out only the records that they name; A, AAAA and NSEC answers are
+rate-limited separately, per family. A record of our name of a type that we own, with
+other data, is a conflict; one of a type that we do not own is not. The tie-break compares
+both sides' A and AAAA records sorted (8.2). When every address of a family goes, its
+records get a goodbye. Link-local IPv6 sources are on the link. A composition gives the
+addresses through `ipv6_options`: `net::interface_ipv6_addresses` and
+`net::interface_on_link6` on the native stack.
+
+### Services
+
+`MaxServices`, the fifth template parameter (0 by default, at most 8), makes room for that
+many instances, set with `set_services` before `run`. Zero compiles none of it.
+`set_services` returns false for too many, a missing field, control characters in a title,
+a malformed type (RFC 6335 5.1) or TXT data, and for a set whose largest message (every
+record, names at their longest) would not fit one buffer of the pool.
+
+Each instance gets a shared PTR (TTL 4500), and unique SRV and TXT records (TTL 120 and
+4500), and each type one `_services._dns-sd._udp.local` PTR. The instance names are
+probed, announced, answered, suppressed, rate-limited and taken back as the host's records
+are. An answer with a shared PTR waits 20 to 120 ms (RFC 6762 6). A PTR answer carries the
+SRV, TXT and address records as additional data and an SRV answer the addresses (RFC 6763
+12), less what the querier listed as known. A conflicting SRV or TXT renames the instance
+to `Name (2)`, `Name (3)`, ... while it is probed (the host name is kept), and sends it
+back to probing after.
+
+### Errors
+
+No message, conflict or lost address ends `run`; `responder_stats` counts them. Values:
+`run()` returns at once for a hostname that `valid_hostname` refuses, and when the pool
+has no buffer at its start (`no_buffer`); a message that did not go out is counted in
+`send_failures`, a failed receive in `receive_errors`, and each waits out its interval, so
+none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
+(`no_space`), without goodbyes. The constructor and `set_services` do not throw.
 
 ## Limits and frames
-- Fixed limits: names up to 255 bytes (`dns::max_name`), one hostname of 1 to
-  `max_hostname` (50) bytes, so that a rename's `-N` fits the 63-byte label (a longer or
-  empty one is refused, never cut: `run()` returns at once; `valid_hostname()` in
-  `vtr/mdns/names.hpp`), one A record and
-  up to 4 AAAA records (an IPv4 responder has no storage for them), `MaxServices` service
-  instances (at most 8: a 32-bit mask holds their four records each); one
-  planned (delayed) answer at a time, which later plans merge into; multicast answers
-  per record at most once a second (to probes every 250 ms); a conflict renames up to `name-N`
-  one second apart.
-- Allocation: none. Buffers are leases from the caller's pool (one per receive or send
-  in flight, so the responder needs at most two at once).
+
+- One hostname of 1 to `max_hostname` (50) bytes, so that a rename's `-N` fits the 63-byte
+  label: a longer or empty one is refused, never cut. Names up to 255 bytes
+  (`dns::max_name`).
+- One A record and up to 4 AAAA records (an IPv4 responder has no storage for them);
+  at most 8 services, whose four records each are a 32-bit mask.
+- One planned (delayed) answer at a time, into which later plans merge.
+- Buffers: at most two at once, one of them for the whole of `run`.
 - Frames: from the responder's `Frames` allocator (a template parameter, the default pool
   by default; the object a constructor argument), every frame of the responder. At most
   5 are live at once with GCC 14 (the largest 2016 bytes) and 2 with Clang 20 -O2, which
   merges callee frames (the largest 2424 bytes); `mdns_test` "the responder's coroutine
-  frames all come from its Frames allocator" checks the bound of 5.
+  frames all come from its Frames allocator" checks the bound of 5, and
+  `examples/mdns_cost.cpp` counts the bytes.
 
 ## Known hazards
+
 - **One planned answer.** A deferred answer (a truncated query, or a QU question answered
-  late) is one slot. A second querier's plan merges into it; when the two would be
-  answered at different unicast destinations, the merged answer goes by multicast (both
-  queriers hear it; since 2026-12-11, review P9A-4: before, the second querier got
-  nothing), and known-answer continuations no longer edit it.
+  late) is one slot. A second querier's plan merges into it. When the two would be
+  answered at different unicast destinations, the merged answer goes by multicast.
+- **A second run is silent.** `run` on a responder that has run to its end, with the same
+  address, neither probes nor announces, and says no goodbye at its end. Call
+  `link_changed(true)` before it.
+- **Any text is a hostname.** `valid_hostname` checks the length alone: a space, a dot
+  (two labels) or a control character goes out as it is.
+- **The group is the composition's.** The responder does not join 224.0.0.251 or ff02::fb.
+  Without them it announces, and hears no query and no conflict.
+- **Whoever answers is believed.** mDNS has no authentication: a host on the link can
+  answer for this name, or keep this machine from having any by defending each one.
+
+## Not supported
+
+- A record cache and browsing: the responder advertises, it does not look services up.
+- The configured name again after a rename: `name-2` stays for the responder's life.
+- DNS-SD subtypes and unicast DNS domains, multiple host names or interfaces.
+- More than 8 services; more than 4 IPv6 addresses (the rest are not announced).
+- Name compression: an instance name is written up to four times in a message, and
+  `set_services` sizes for that.
+- In a rival's probe of the host name, records other than A and AAAA: the tie-break
+  compares those two types only.
 
 ## Verification
 
@@ -158,9 +187,12 @@ tie-break compares those two types only).
   conflicts, tie-break, goodbyes and unicast sources.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
   renames of instances.
+- The examples run on the simulated network, each against its expected output.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
   and `dig` find the service and the name on the native stack and on io_uring sockets.
-- `mdns_responder_fuzz` drives the responder; the codec is fuzzed in `dns`.
+- `mdns_responder_fuzz` (`fuzz/responder_fuzz.cpp`) drives the responder's `handle()` with
+  two services, IPv4 or dual stack, over time, from the seeds in `fuzz/corpus/`; the codec
+  is fuzzed in `dns`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
   `tests/mutations.json`, which holds only the IPv6 logic's and the hostname refusal's
   (`tests/README.md` says what was lost).

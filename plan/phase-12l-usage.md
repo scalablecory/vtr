@@ -370,6 +370,15 @@ parts of the same area, each closed as a batch.
         and do what their authors expected. A sceptical reader's ten findings and five
         smaller ones are answered in the examples and the text; what needs the library is
         in batch `dhcp-frames`.
+  - [x] `mdns`: an informed demo. It opens with a machine that others find by name, and
+        answers what happens with two of one name and why nobody finds one. The library
+        only answers; the guide's `finder.hpp` asks. Found: a second `run` is silent
+        (phase 12h).
+    - [ ] The finder has met only this repository's responders and crooked peers, not a
+          real printer.
+  - [x] `linklocal`: an informed demo, the shortest of the batch. Its main example joins
+        the agent with `dhcp`, as most machines need. Found: a `dhcp` client that runs a
+        second time asks nobody (phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

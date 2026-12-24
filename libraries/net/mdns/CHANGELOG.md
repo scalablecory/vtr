@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a usage guide, `USAGE.md`, and its examples: a name and a service, a name tag to
+  copy, two machines of one name, why nobody finds a machine, what others remember, a
+  small finder over the `dns` codec, strangers, the costs, and a program's test on a
+  simulated network. The README has the common shape.
+
+- Hazards that were there before, and that the README now names:
+  "One planned answer",
+  "A second run is silent",
+  "Any text is a hostname",
+  "The group is the composition's" and
+  "Whoever answers is believed".
+
 - `run()` holds one receive lease for its whole run, reused after each message, so its
   receive loop never takes from the pool (decision 0124). With none to be had at start it
   returns at once, counted in the new `responder_stats::no_buffer`. Removed: the sleep

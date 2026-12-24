@@ -1,0 +1,8 @@
+it starts
+   1.0 s: coffee.local is 10.0.0.2, for 120 s; the service, for 4500 s; where the service is, for 120 s;
+   2.0 s: coffee.local is 10.0.0.2, for 120 s; the service, for 4500 s; where the service is, for 120 s;
+it has another address
+  61.0 s: coffee.local is 10.0.0.77, for 120 s; the service, for 4500 s; where the service is, for 120 s;
+  62.0 s: coffee.local is 10.0.0.77, for 120 s; the service, for 4500 s; where the service is, for 120 s;
+it stops
+ 120.0 s: coffee.local is 10.0.0.77, for 0 s; the service, for 0 s; where the service is, for 0 s;

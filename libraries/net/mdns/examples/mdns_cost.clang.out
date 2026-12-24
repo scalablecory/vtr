@@ -1,0 +1,18 @@
+a name
+the responder: 1328 bytes
+frames:        at most 3752 bytes at once
+buffers:       at most 2 of 2048 bytes at once
+messages sent: 29, for 23 questions
+wakeups:       82833
+a name and a service
+the responder: 2560 bytes
+frames:        at most 4568 bytes at once
+buffers:       at most 2 of 2048 bytes at once
+messages sent: 29, for 23 questions
+wakeups:       82833
+the same, with .address_poll = zero
+the responder: 2560 bytes
+frames:        at most 4568 bytes at once
+buffers:       at most 2 of 2048 bytes at once
+messages sent: 29, for 23 questions
+wakeups:       36

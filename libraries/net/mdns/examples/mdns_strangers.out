@@ -1,0 +1,16 @@
+it wants every name, and is there before us
+    10 s: name: none      sent  10, heard 11
+    70 s: name: none      sent  70, heard 71
+    80 s: name: coffee-71 sent  75, heard 71
+it wants every name, and comes after 10 s
+    10 s: name: coffee    sent   5, heard 0
+    70 s: name: none      sent  66, heard 61
+    80 s: name: coffee-61 sent  71, heard 61
+it asks a thousand times a second
+    10 s: name: coffee    sent   5, heard 0
+    70 s: name: coffee    sent  65, heard 60000
+    80 s: name: coffee    sent  65, heard 60000
+it sends noise, a thousand times a second
+    10 s: name: coffee    sent   5, heard 0
+    70 s: name: coffee    sent   5, heard 60000
+    80 s: name: coffee    sent   5, heard 60000

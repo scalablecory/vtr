@@ -984,6 +984,21 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     - To check in the same work: `http`'s `request_frames`, `mdns`'s `handle_frames` and
       `ntp`'s client pass the same block to a call awaited at once, so it is probably
       unused under Clang there too, though a single call site costs no more bytes.
+- From phase 12l, `mdns`'s and `linklocal`'s guides (2026-12-24), defects of behaviour
+  and not of memory, here because the services' other findings are:
+  - [ ] `mdns::responder::run`, called again on one object with an unchanged address,
+    neither probes nor announces, and says no goodbye at its end: the state stays
+    `serving`, and `announced_` is false after the first goodbye. The name may meanwhile
+    be another machine's. The guide's `name_tag.hpp` calls `link_changed(true)` first,
+    which was checked over 82 stops and reruns.
+  - [ ] `dhcp::client::run`, called again on one object that had an address, asks no
+    server until the old lease's T1: `run` ends with `unbind()` and leaves the state
+    `bound`, so the machine has no address. Seen in a sweep of 122 stops 411 ms apart
+    (46 reruns with a server present got no lease in 100 s). The guide's `any_address.hpp`
+    calls `set_mac` first, and then all 122 are right. Whether `dhcp6` does the same was
+    not checked.
+  - [ ] `mdns::valid_hostname` checks the length alone: a name with a space, a dot or a
+    control character is announced as it is.
 
 ## Code size
 

@@ -11,4 +11,28 @@ vtr_test(NAME mdns_sd_test SOURCES tests/mdns_sd_test.cpp DEPS mdns netstack exe
 vtr_fuzz(NAME mdns_responder_fuzz SOURCES fuzz/responder_fuzz.cpp DEPS mdns
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME mdns_bench SOURCES benchmarks/mdns_bench.cpp DEPS mdns)
-vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns RUN FOOTPRINT mdns)
+vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns
+  OUTPUT examples/mdns_example.out FOOTPRINT mdns)
+vtr_example(NAME mdns_first SOURCES examples/mdns_first.cpp examples/small_house.hpp
+  examples/finder.hpp
+  DEPS mdns netstack executor simulation OUTPUT examples/mdns_first.out)
+vtr_example(NAME mdns_ipv6 SOURCES examples/mdns_ipv6.cpp
+  DEPS mdns netstack executor simulation OUTPUT examples/mdns_ipv6.out)
+foreach(example mdns_watch mdns_twins mdns_life mdns_strangers mdns_app_test)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/name_tag.hpp
+    examples/small_house.hpp examples/finder.hpp
+    DEPS mdns netstack executor sync simulation OUTPUT examples/${example}.out)
+endforeach()
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(mdns_cost_output "")
+if(CMAKE_CXX_FLAGS)
+  # no output: a sanitizer's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(mdns_cost_output OUTPUT examples/mdns_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(mdns_cost_output OUTPUT examples/mdns_cost.clang.out)
+endif()
+vtr_example(NAME mdns_cost SOURCES examples/mdns_cost.cpp examples/small_house.hpp
+  examples/finder.hpp
+  DEPS mdns netstack executor simulation ${mdns_cost_output})
