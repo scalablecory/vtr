@@ -124,6 +124,10 @@ A lease goes back to its pool before the throw. A write that threw may have sent
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that
   waits after each failure (the NTP and QUIC servers, up to a second) then answers
   everyone late, so the option is off by default.
+- **Many receives waiting on one UDP socket cost more than one.** Windows takes longer to
+  give a datagram to a receive that waits than to one that finds it in the socket's
+  buffer ("Benchmarks"). Let one coroutine receive, and give the buffer room
+  (`SO_RCVBUF`, through `socket()`): what finds none is dropped, and nobody is told.
 - **A wait without a deadline and without an operation never ends**: no signal ends it, and
   another thread only through a doorbell that is being waited on.
 
@@ -174,6 +178,19 @@ most 5.9%.
 
 The two doorbell rows are of 2026-12-23, on the same machine: WSL's load at most 0.58,
 Windows' CPU use before each run at most 4.8%.
+
+**A UDP receive that waits.** Cycles of the one thread for a datagram of 1,200 bytes, sent
+and received in bursts of 32, by Windows' calls without this library (a probe, 2026-12-24,
+median of 7, on a machine that was busy):
+
+| | receives after the burst | before it, so that they wait |
+|---|---|---|
+| `sendto` and `recvfrom` | 19,448 (19,274-20,606) | |
+| `WSARecvFrom` | 19,214 (18,916-20,506) | 24,248 (23,510-25,278) |
+| `WSARecvMsg`, which gives the destination and is what a socket here calls | 19,221 (18,903-19,487) | 27,522 (27,263-29,102) |
+
+`rio`'s [README](../rio/README.md#benchmarks) has a server's cycles with this library's
+socket, one receive waiting and 32.
 
 One reading of the clock takes 21.2 ns (21.1-21.2); with the frequency asked for and three
 divisions each time it took 23.9 (23.8-23.9). Medians of five rounds, the two in turn,

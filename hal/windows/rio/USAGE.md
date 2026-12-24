@@ -13,21 +13,21 @@ server's thread took for each packet:
 
 | | receives | receives and answers |
 |---|---|---|
-| `recvfrom` and `sendto`, which block | 2,900 | 23,400 |
-| a socket on a completion port ([`iocp`](../iocp/USAGE.md)) | 7,200 | 27,500 |
-| `rio` | 800 | 20,500 |
+| `recvfrom` and `sendto`, which block | 2,700 | 21,100 |
+| a socket on a completion port ([`iocp`](../iocp/USAGE.md)), one receive waiting | 2,900 | 21,800 |
+| `rio` | 700 | 19,600 |
 
-So a server that mostly listens, for measurements or log lines, gains a lot. One that
-answers every packet gains little: a send costs far more than a receive, and putting many
-in one call takes away only the call.
+So a server that mostly listens, for measurements or log lines, takes a quarter of the
+cycles. One that answers every packet saves only a tenth at most: a send costs far more
+than a receive, and putting many in one call takes away only the call.
 
 **It is not faster than blocking calls.** Sending a packet and receiving it, both on one
-thread, took 5.7 µs with `recvfrom` and `sendto`, 5.7 with `rio` and 10.1 with `iocp`.
-The blocking calls had it easy: each burst was read after all of it was sent, so none ever
-waited. When Windows cuts one large send into a burst, it was 3.0 and 2.7.
+thread, took 5.3 µs with `recvfrom` and `sendto`, and 5.6 with `rio`. The blocking calls
+had it easy: each burst was read after all of it was sent, so none ever waited. When
+Windows cuts one large send into a burst, it was 2.8 and 2.5.
 
 What blocking calls cannot do is wait for many things at once. Here one thread serves any
-number of sockets, connections, files and time limits.
+number of sockets, connections, files and time limits, as it does with `iocp`.
 
 All of this is over loopback: both ends are on one machine, and Windows delivers a packet
 while it is being sent, which makes sends look dear. We have not measured a real network
@@ -265,6 +265,10 @@ int main() {
 - **`receives` is how many empty buffers Windows has.** The socket keeps that many with it
   all the time. A packet is copied out of its buffer into yours, and the buffer goes back
   when the loop turns next. So a packet that you keep takes no place from the next one.
+- **Here, many waiting receives are right.** They are all the room that the socket has, and
+  they are cheap: the table at the top was measured with 512 of them. With `iocp` it is the
+  other way round. There the socket has a buffer of its own, and 32 receives waiting took
+  6,800 cycles for each packet, where one took 2,900.
 - **The sends go out together.** `send_to` puts a packet in the queue, and the loop hands
   over the whole queue before it sleeps. Nothing has to be called for that, but the sends
   must not wait for one another: a loop that says `co_await socket.send_to(...)` for one

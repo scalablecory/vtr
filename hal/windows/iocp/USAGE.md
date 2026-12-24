@@ -313,6 +313,67 @@ sent home, the desk closes
 `say` here is the one of the first program, with a token, and tells whether all was sent.
 `closing` is an `io::cancel_source`, a member of the desk like `most_tills` and `tills`.
 
+## Receive packets over UDP
+
+`iocp::udp_socket` sends and receives packets on the same port and loop. **Let one
+coroutine receive,** however many senders there are:
+
+<!-- example: examples/iocp_datagrams.cpp#collect -->
+```cpp
+struct collector {
+  vtr::exec::executor& loop;
+  iocp::udp_socket socket;
+  vtr::paged_buffer_pool<> packets{2'048};
+  int arrived = 0;
+
+  // One coroutine receives, however many packets come. The next ones wait in the socket's
+  // buffer, not here.
+  vtr::task<void> listen(io::cancel_token stop) {
+    while (!stop.requested()) {
+      bool failed = true;
+      try {
+        if (vtr::lease packet = packets.try_acquire()) {
+          const auto got = co_await socket.receive_from(std::move(packet), stop);
+          failed = false;
+          if (got.status)
+            ++arrived; // got.buffer.bytes() came from got.status->source
+        }
+      } catch (const vtr::failure& e) {
+        std::printf("a packet: %s\n", e.what());
+      }
+      if (failed) // never ask again at once
+        (void)co_await loop.sleep_for(vtr::time::milliseconds(10), stop);
+    }
+  }
+
+  // Room for the packets that come while the thread does something else.
+  bool make_room(int bytes) {
+    return ::setsockopt(static_cast<SOCKET>(socket.socket()), SOL_SOCKET, SO_RCVBUF,
+                        reinterpret_cast<const char*>(&bytes), sizeof bytes) == 0;
+  }
+};
+```
+
+A packet that a waiting receive takes costs more than one that already lies in the
+socket's buffer. With one coroutine, a burst has one receive that waits, and the rest find
+their packets there. That took 2,900 processor cycles for each packet in bursts of 32,
+nearly as few as `recvfrom` with 2,700. With 32 coroutines waiting it was 6,800
+([README](../rio/README.md#benchmarks)). TCP has no such choice, for each connection needs
+a read that waits; what that costs we have not measured.
+
+The price is that packets which come while your thread is busy need room in the buffer.
+500 packets of 1,000 bytes, sent while the loop did not turn:
+
+<!-- output: examples/iocp_datagrams.out -->
+```text
+Windows' own buffer: some are lost
+room for 4 MiB: all arrived
+```
+
+What finds no room is gone, and neither side is told. So call `make_room` before you
+start, and if every packet counts, number them. For very many packets there is
+[`rio`](../rio/USAGE.md).
+
 ## Let another thread in
 
 All of this runs on one thread. A function that takes 100 ms to compute, or that waits for

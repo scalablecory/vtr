@@ -25,4 +25,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
   With `report_unreachable`, one peer's port unreachable ends another peer's receive;
+  Many receives waiting on one UDP socket cost more than one;
   A wait without a deadline and without an operation never ends.

@@ -574,9 +574,14 @@ parts of the same area, each closed as a batch.
         `rio_bench --repeat 5` with the filters `iocp: UDP`, `rio:  UDP` and
         `each burst one`, in turn, five rounds (20 s). `rio` is as it was (5,712 ns, before
         5,728), and so is one segmented send, whose ranges overlap (2,660, before 2,916).
-    - [ ] The same row of `iocp` is 6% slower than on 2026-12-22 (10,127 ns, before 9,542;
-          the ranges do not meet). Whether the library or the machine changed is not known:
-          run the old and the new `rio_bench` in turn in one quiet window.
+    - [x] The same row of `iocp` had read 10,127 ns, against 9,542 on 2026-12-22. It was not
+          the library: four builds in turn (86bb3af41, 1fb41d89b, 0fca9ee05 and this one),
+          ten rounds in a quiet window on 2026-12-24, gave 9,420, 9,338, 9,306 and 9,293 ns,
+          and `rio` 5,658, 5,653, 5,620 and 5,648. What made the machine slower that
+          morning is not known.
+  - [x] The findings of a sceptical reader on the seven guides that had none: worked in,
+        with a server in `rio`'s guide that forged addresses cannot fill, and blocking calls
+        in its comparison.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,

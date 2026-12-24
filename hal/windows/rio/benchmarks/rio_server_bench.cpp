@@ -1,9 +1,10 @@
 // What a UDP server's thread costs at a given rate: processor cycles for each datagram that it
 // receives, and for each that it receives and answers, with blocking calls, iocp's socket and
-// rio's. Another thread sends bursts of 32 datagrams of 1,200 bytes at an even pace, so the
-// server sleeps between them, as a real one does. Its cycles are the server thread's own, by
-// QueryThreadCycleTime: what Windows does for it on other threads is not in them, and the
-// sender's are printed beside them to show whether work has only moved there.
+// rio's, each of these with 1 coroutine and with 32. Another thread sends bursts of 32 datagrams of
+// 1,200 bytes at an even pace, so the server sleeps between them, as a real one does. Its cycles
+// are the server thread's own, by QueryThreadCycleTime: what Windows does for it on other threads
+// is not in them, and the sender's are printed beside them to show whether work has only moved
+// there.
 //
 //   rio_server_bench [--quick] [--seconds S]
 #include <atomic>
@@ -27,8 +28,7 @@ namespace {
 constexpr io::ipv4_endpoint loopback{io::ipv4_address::from_octets(127, 0, 0, 1), 0};
 constexpr int datagram_bytes = 1200;
 constexpr unsigned burst = 32;
-constexpr unsigned workers = burst; // coroutines that serve; they take turns
-constexpr unsigned depth = 512;     // rio's receives
+constexpr unsigned depth = 512; // rio's receives
 
 void require(bool ok) {
   if (!ok)
@@ -73,7 +73,10 @@ private:
   bool answers_;
 };
 
-template <class Socket>
+// `workers` coroutines serve and take turns. iocp's socket gives Windows a receive for each
+// of them; rio's has its receives with Windows already, and sends in batches only what
+// several coroutines send in one turn of the loop.
+template <class Socket, unsigned workers>
 class coroutine_server {
 public:
   explicit coroutine_server(bool answers) : answers_(answers) {
@@ -192,7 +195,9 @@ int main(int argc, char** argv) {
   for (const bool answers : {false, true})
     for (const std::uint64_t rate : {std::uint64_t{20'000}, std::uint64_t{100'000}}) {
       measure<blocking_server>("blocking", answers, rate, seconds);
-      measure<coroutine_server<iocp::udp_socket>>("iocp", answers, rate, seconds);
-      measure<coroutine_server<rio::udp_socket>>("rio", answers, rate, seconds);
+      measure<coroutine_server<iocp::udp_socket, 1>>("iocp, 1", answers, rate, seconds);
+      measure<coroutine_server<iocp::udp_socket, burst>>("iocp, 32", answers, rate, seconds);
+      measure<coroutine_server<rio::udp_socket, 1>>("rio, 1", answers, rate, seconds);
+      measure<coroutine_server<rio::udp_socket, burst>>("rio, 32", answers, rate, seconds);
     }
 }
