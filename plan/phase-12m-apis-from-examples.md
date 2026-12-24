@@ -1144,6 +1144,12 @@ and is not changed, so nothing that is new here is used by an image yet.
         cut and that the task ended, and refuses a log that ran full.
       - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
         `block::slice::of(file, 100, 2)`, which throws.
+      - `throw std::runtime_error("no score of this game is here, and something else may be");`
+        breaks 4: wanted `block::kept<score> best(file, 100, "game score");`, which owns its two
+        blocks. `best.save(next)` refuses blocks without its name, `best.claim()` takes them,
+        for a person to ask for. The name, the number and the checksum are the library's. The
+        guide's 12 bytes have a checksum and no name, so another program with the same layout
+        would pass for the game.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
       - [x] The disk in memory keeps no more than the contract: a flush covers completed
             writes, a failed flush loses some of what it covered
@@ -1247,6 +1253,11 @@ and is not changed, so nothing that is new here is used by an image yet.
         in the guide was wrong or too weak in five places that three readers and sweeps
         found; most programs will copy it all the same.
       - `class black_box {` breaks 4: wanted `flash::log<entry> box(flash);`.
+      - `vtr::task<bool> blank(Flash& flash) {` breaks 4: wanted that `flash::settings` and
+        `flash::log` own their erase units: they take blank ones, refuse others by an error
+        that says so, and have a `claim()` for a person to ask for. It is 12 lines in each of
+        the two examples, and it cannot tell a program of somebody else from a first save that
+        the power broke off: that needs a name in a unit of its own, written before the rest.
       - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
@@ -1313,7 +1324,22 @@ and is not changed, so nothing that is new here is used by an image yet.
         wanted an error that says what stands there: nothing, a FAT volume that was damaged or
         whose `format` was cut short, or another file system.
       - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep(note);`, which holds the bytes until they are safe.
+        `co_await volume.keep("/note.txt", note);`. A proposal of its shape, for `exfat` too
+        (nothing of it is tried):
+        - When it returns, the file holds exactly these bytes and they are safe. It writes a
+          file beside it, syncs, renames and syncs, so a power cut leaves the old or the new.
+        - The caller holds the bytes, borrowed until it returns. So the volume needs no memory
+          for them, and their size has no limit but the free space.
+        - It syncs once before it writes. If that says `writes_lost`, the loss is somebody
+          else's: it throws that, and has changed nothing. It cannot bring back what it was
+          not given.
+        - If its own sync says `writes_lost`, it does what the guide's loop does: `abandon()`,
+          mount, repair, write again, five times at most, then it throws. The volume keeps the
+          arguments of its mount for that, and the repair's bitmap is memory given at the mount.
+        - Open files of others have ended with that mount: their next use says so, as after
+          each `abandon()` (decision 0241). So no other operation may run during it, and a
+          caller may not call `abandon()` meanwhile.
+        - A log that grows is not served by it: that wants an append with the same promise.
       - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
       - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
         wanted `co_await volume.mount(card, {.repair = true})`.
@@ -1382,7 +1408,8 @@ and is not changed, so nothing that is new here is used by an image yet.
         `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
         `exfat::describe`).
       - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
-        `co_await volume.keep(note);`, which holds the bytes until they are safe.
+        `co_await volume.keep("/note.txt", note);`, in the shape proposed under `fat`. The hazard
+        of a rename that was broken off (the README's) has to be answered first.
       - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted

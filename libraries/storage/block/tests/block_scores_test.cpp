@@ -9,6 +9,7 @@
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
+#include <exception>
 #include <vector>
 
 namespace {
@@ -19,7 +20,7 @@ task<void> attempt(task<void> work, bool& worked) {
   try {
     co_await std::move(work);
     worked = true;
-  } catch (const failure&) { // as when the power goes
+  } catch (const std::exception&) { // as when the power goes
   }
 }
 task<void> read_points(disk_type& disk, std::uint32_t& out) {
@@ -38,6 +39,7 @@ bool run(disk_type& disk, task<void> work) {
 std::uint32_t after_a_failure(bool sure, unsigned cut, unsigned seed, bool& ended) {
   std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
   disk_type disk({.seed = seed}, media, cache, log);
+  REQUIRE(run(disk, scores::prepare(disk)));
   REQUIRE(run(disk, scores::save(disk, 700)));
   REQUIRE(run(disk, scores::store(disk, 900)));
   disk.fail_flushes(true);
@@ -54,6 +56,22 @@ std::uint32_t after_a_failure(bool sure, unsigned cut, unsigned seed, bool& ende
   return points;
 }
 } // namespace
+
+TEST_CASE("block guide: blocks without a score are not written before prepare() makes them ours") {
+  std::vector<std::byte> media(16 * 512, std::byte{0x5a}), cache(16 * 512), log(16 * 512);
+  disk_type disk({}, media, cache, log);
+  CHECK(!run(disk, scores::save(disk, 700)));
+  CHECK(run(disk, scores::make_sure(disk)));
+  CHECK_EQ(disk.stats().writes, 0u);
+
+  REQUIRE(run(disk, scores::prepare(disk)));
+  disk.power_cut(block::lose_every_unflushed_write);
+  disk.power_on();
+  CHECK(run(disk, scores::save(disk, 700)));
+  std::uint32_t points = 0;
+  CHECK(run(disk, read_points(disk, points)));
+  CHECK_EQ(points, 700u);
+}
 
 TEST_CASE(
     "block guide: after a failed flush, make_sure() keeps the next save from costing the last "

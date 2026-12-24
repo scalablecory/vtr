@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <vtr/coro/task.hpp>
@@ -55,10 +56,21 @@ vtr::task<void> put(Disk& disk, score what) {
   written.status.value();
 }
 
-// Writes a score over the older of the two.
+// Makes the two blocks the game's, whatever is on them: for a person to ask for, once.
+template <vtr::io::block_device Disk>
+vtr::task<void> prepare(Disk& disk) {
+  co_await put(disk, {.number = 1});
+  co_await put(disk, {.number = 2});
+  const auto safe = co_await disk.flush();
+  safe.value();
+}
+
+// Writes a score over the older of the two. Blocks without a score are somebody else's.
 template <vtr::io::block_device Disk>
 vtr::task<void> store(Disk& disk, std::uint32_t points) {
   const score in_force = co_await load(disk);
+  if (in_force.number == 0)
+    throw std::runtime_error("no score of this game is here, and something else may be");
   co_await put(disk, {.number = in_force.number + 1, .points = points});
 }
 

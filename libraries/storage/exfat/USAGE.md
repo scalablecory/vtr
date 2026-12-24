@@ -677,7 +677,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `no space` by itself.
 - `if (saved.error() != exfat::error::writes_lost)` breaks 4: when the card fails to save,
   each program needs a loop, a mount and a repair to get its bytes there. Wanted:
-  `co_await volume.keep(note);`, which holds them until they are safe.
+  `co_await volume.keep("/note.txt", note);`, which returns when they are safe.
 - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an empty
   `std::optional` at the end, and throws when it cannot read.

@@ -102,7 +102,9 @@ differ over the device (a driver refuses them), more than one core using a devic
 - The suite fails a case that a fixture has no hook for, so it cannot be counted as
   passed.
 - `flash_power_runs`: the guide's settings survive two power cuts at each pair of steps.
-- Mutation specs: `tests/mutations.json`, each killed by `flash_test`.
+- `flash_first_runs`, `flash_log_runs`: the guide's settings and log erase nothing on a chip
+  that holds something else.
+- Mutation specs: `tests/mutations.json`, each killed by the test it names.
 
 ## Benchmarks
 `flash_bench` measures `memory_device`, for those who test over it, and no flash part.

@@ -3,6 +3,7 @@
 #include "scores.hpp"
 
 #include <cstdio>
+#include <exception>
 #include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/core/failure.hpp>
@@ -22,7 +23,7 @@ vtr::task<void> save(disk_type& disk, std::uint32_t points) {
   try {
     co_await scores::save(disk, points);
     std::printf("saved %u\n", points);
-  } catch (const vtr::failure& e) {
+  } catch (const std::exception& e) {
     std::printf("not saved: %s\n", e.what());
   }
 }
@@ -37,6 +38,8 @@ int main() {
   std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
   {
     disk_type disk({}, media, cache, log);
+    run(disk, save(disk, 700)); // nobody has said that this disk is the game's
+    run(disk, scores::prepare(disk));
     run(disk, save(disk, 700)); // the first save goes to block 1, the second to block 0
     run(disk, save(disk, 900));
 
