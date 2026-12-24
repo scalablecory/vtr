@@ -83,6 +83,9 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `usb_descriptor_fuzz` | 2026-12-22 | 600 | 76,702,357 | 209 / 600 | 276 | clean (hand-written seeds kept beside the merge) |
 | `xhci_caps_fuzz` | 2026-12-22 | 600 | 29,956,803 | 218 / 600 | 175 | clean (new target; hand-written seeds kept beside the merge) |
 | `xhci_event_fuzz` | 2026-12-22 | 600 | 2,651,596 | 1301 / 2758 | 375 | clean (hand-written seeds kept beside the merge) |
+| `exfat_repair_fuzz` | 2026-12-23 | 400 | 193,003 | 1249 / 5728 | 740 | clean (new target; two runs before it found repairs that lost files, fixed, kept as the seeds `type_80h_deleted` and `two_directories_one_start`) |
+| `exfat_repair_fuzz` | 2026-12-23 | 120 | 56,790 | 1249 / 5776 | 742 | clean |
+| `fat_repair_fuzz` | 2026-12-23 | 120 | 53,253 | 1207 / 5149 | 534 | clean (new target; the repair before it loses a file on its hand-written seeds) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

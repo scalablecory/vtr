@@ -106,7 +106,9 @@ constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
   return 2 * check_bitmap_words(geo);
 }
 
-template <class V>
+// `Fix`: repair() rather than check(), so that a program that only checks has none of the
+// repair's code.
+template <class V, bool Fix>
 struct checker {
   using kind = typename V::kind;
   using step = typename V::step;
@@ -114,14 +116,15 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  bool fix = false; // repair(): the passes after `look` run too
+  static constexpr bool fix = Fix; // the passes after `look` run too
   check_report r{};
   repair_report fixed{};
 
   // What the walk of the tree is for (detail/check_claims.hpp); check() only looks.
   enum class pass : std::uint8_t { look, survey, judge, act };
   pass at = pass::look;
-  bool acting() const noexcept { return at == pass::act; }
+  bool looking() const noexcept { return !fix || at == pass::look; }
+  bool acting() const noexcept { return fix && at == pass::act; }
 
   bool marked(std::uint32_t c) const noexcept { return (bits[c / 64] >> (c % 64)) & 1; }
   void mark(std::uint32_t c) noexcept { bits[c / 64] |= std::uint64_t{1} << (c % 64); }
@@ -229,7 +232,7 @@ struct checker {
 // check_bitmap_words(vol.geometry()) words.
 template <class V>
 task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
-  checker<V> c{vol, bitmap};
+  checker<V, false> c{vol, bitmap};
   co_return co_await c.run();
 }
 
@@ -241,7 +244,7 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
-  checker<V> c{vol, bitmap, true};
+  checker<V, true> c{vol, bitmap};
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;

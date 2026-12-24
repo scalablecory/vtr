@@ -90,7 +90,9 @@ constexpr std::size_t repair_bitmap_words(const layout& geo) noexcept {
   return 2 * check_bitmap_words(geo);
 }
 
-template <class V>
+// `Fix`: repair() rather than check(), so that a program that only checks has none of the
+// repair's code.
+template <class V, bool Fix>
 struct checker {
   using kind = typename V::kind;
   using access = typename V::access;
@@ -98,7 +100,7 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  bool fix = false;
+  static constexpr bool fix = Fix;
   check_report r{};
   repair_report fixed{};
 
@@ -216,7 +218,7 @@ struct checker {
 // check_bitmap_words(vol.geometry()) words.
 template <class V>
 task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
-  checker<V> c{vol, bitmap};
+  checker<V, false> c{vol, bitmap};
   co_return co_await c.run();
 }
 
@@ -228,7 +230,7 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
                                   repair_report* out = nullptr) {
-  checker<V> c{vol, bitmap, true};
+  checker<V, true> c{vol, bitmap};
   auto r = co_await c.run();
   if (out != nullptr)
     *out = c.fixed;

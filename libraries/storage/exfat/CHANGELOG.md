@@ -10,6 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   grew, whatever their names, so a directory damaged to start where a sound one does could
   cost the sound one. Two with different lengths are one only with one name in one place.
   Both found with `exfat_repair_fuzz`, a new target.
+- A program that calls `check()` and not `repair()` no longer links the repair's code: which
+  of the two `checker` is for is a template argument.
 - Fixed, since the first version: a write that filled the cache with dirty sectors failed
   with `corrupt`, its data written and its size not, when the file's entry set crosses a
   sector (a long name): the set's sectors pushed each other out. The cache now keeps the

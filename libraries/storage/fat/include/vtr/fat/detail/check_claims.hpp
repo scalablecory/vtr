@@ -8,8 +8,8 @@
 
 namespace vtr::fat {
 
-template <class V>
-task<result<std::uint32_t>> checker<V>::fat_next(std::uint32_t cluster) {
+template <class V, bool Fix>
+task<result<std::uint32_t>> checker<V, Fix>::fat_next(std::uint32_t cluster) {
   std::uint32_t next = 0;
   std::uint64_t m = 0;
   while (!v.fat_peek(cluster, next, m))
@@ -20,8 +20,8 @@ task<result<std::uint32_t>> checker<V>::fat_next(std::uint32_t cluster) {
 
 // A chain of exactly the clusters the size needs; for a directory, whose entry has no size,
 // one that ends, from a cluster that begins with the directory's own "." and "..".
-template <class V>
-task<result<bool>> checker<V>::proves(const claim& what) {
+template <class V, bool Fix>
+task<result<bool>> checker<V, Fix>::proves(const claim& what) {
   const layout& geo = v.l_;
   // A directory has at most 65536 entries.
   const std::uint64_t bytes = what.directory ? 65536u * 32 : what.size;
@@ -51,8 +51,8 @@ task<result<bool>> checker<V>::proves(const claim& what) {
   co_return proven;
 }
 
-template <class V>
-task<result<void>> checker<V>::reserve(std::uint32_t first) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::reserve(std::uint32_t first) {
   for (std::uint32_t c = first; v.l_.valid_cluster(c);) {
     if (reserved(c)) { // another entry's chain, joined past its first cluster
       ++fixed.undecided;
@@ -67,8 +67,8 @@ task<result<void>> checker<V>::reserve(std::uint32_t first) {
   co_return result<void>{};
 }
 
-template <class V>
-void checker<V>::second_name(const claim& what) noexcept {
+template <class V, bool Fix>
+void checker<V, Fix>::second_name(const claim& what) noexcept {
   if (v.l_.type == fat_type::fat32 && what.first == v.l_.root_cluster)
     return; // the root keeps its chain against any entry
   for (std::size_t i = 0; i < shared_count_; ++i)
@@ -83,8 +83,8 @@ void checker<V>::second_name(const claim& what) noexcept {
     shared_[shared_count_++].first = what.first;
 }
 
-template <class V>
-task<result<void>> checker<V>::survey_dir(const frame& in, pending& stack) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::survey_dir(const frame& in, pending& stack) {
   file dir;
   dir.root = in.root;
   dir.first_cluster = in.first;
@@ -133,8 +133,8 @@ task<result<void>> checker<V>::survey_dir(const frame& in, pending& stack) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::survey() {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::survey() {
   for (;;) {
     const std::size_t shared = shared_count_, words = check_bitmap_words(v.l_);
     fixed.undecided = 0;

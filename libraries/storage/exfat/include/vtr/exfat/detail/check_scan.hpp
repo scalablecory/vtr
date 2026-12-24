@@ -7,8 +7,8 @@
 
 namespace vtr::exfat {
 
-template <class V>
-auto checker<V>::claim(const entry_info& set, std::uint64_t size, bool possible)
+template <class V, bool Fix>
+auto checker<V, Fix>::claim(const entry_info& set, std::uint64_t size, bool possible)
     -> task<result<std::optional<std::uint32_t>>> {
   const std::uint32_t most = v.l_.cluster_count, first = set.first_cluster;
   std::uint64_t count = v.clusters_for(size);
@@ -18,7 +18,7 @@ auto checker<V>::claim(const entry_info& set, std::uint64_t size, bool possible)
       ++r.size_mismatches;
       const std::uint64_t written = v.clusters_for(set.valid);
       if (written > most) {
-        if (at == pass::look)
+        if (looking())
           co_return std::nullopt;
         co_return std::unexpected(error::corrupt); // a guess could take the next file's
       }
@@ -26,7 +26,7 @@ auto checker<V>::claim(const entry_info& set, std::uint64_t size, bool possible)
     }
     possible = false;
   }
-  if (at != pass::look) {
+  if (!looking()) {
     auto reach = co_await measure(first, count, set.contiguous);
     if (!reach)
       co_return std::unexpected(reach.error());
@@ -48,8 +48,8 @@ auto checker<V>::claim(const entry_info& set, std::uint64_t size, bool possible)
   co_return *got;
 }
 
-template <class V>
-task<result<void>> checker<V>::remove_set(const entry_info& set) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::remove_set(const entry_info& set) {
   if (acting()) {
     if (auto x = co_await erase(set.slots, set.slot_count); !x)
       co_return x;
@@ -58,9 +58,10 @@ task<result<void>> checker<V>::remove_set(const entry_info& set) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_check_depth>& stack,
-                                    std::size_t& top, std::size_t depth) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::scan(const frame& where,
+                                         std::array<frame, max_check_depth>& stack,
+                                         std::size_t& top, std::size_t depth) {
   const layout& geo = v.l_;
   file dir = where.root ? v.root() : file{};
   if (!where.root) {
@@ -83,7 +84,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
         co_return std::unexpected(x.error());
       continue;
     }
-    if (st == step::broken) { // repairing: a broken set, an orphan or a misplaced primary
+    if (fix && st == step::broken) { // repairing: a broken set, an orphan or a misplaced primary
       if (auto x = co_await erase(state.e.slots, state.broken_n); !x)
         co_return x;
       ++fixed.broken_removed;
@@ -114,7 +115,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
       if (set.first_cluster == 0 || set.size == 0 || (set.size & (geo.cluster_bytes - 1)) ||
           set.valid != set.size || set.size > max_dir_bytes) {
         ++r.size_mismatches;
-        if (at == pass::look)
+        if (looking())
           continue;
         size = set.size > max_dir_bytes ? max_dir_bytes
                                         : set.size & ~std::uint64_t{geo.cluster_bytes - 1};
@@ -136,7 +137,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
         continue;
       }
     }
-    if (!gone && at != pass::look && second_name(set, where)) {
+    if (!gone && !looking() && second_name(set, where)) {
       ++r.cross_links;
       gone = true;
     }
@@ -155,7 +156,7 @@ task<result<void>> checker<V>::scan(const frame& where, std::array<frame, max_ch
       continue;
     }
     if (kept < v.clusters_for(size)) {
-      if (at == pass::look)
+      if (looking())
         continue;
       size = std::uint64_t{kept} << geo.cluster_shift;
       if (valid > size)

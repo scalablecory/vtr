@@ -7,8 +7,8 @@
 
 namespace vtr::exfat {
 
-template <class V>
-task<result<bool>> checker<V>::allocated(std::uint32_t c) {
+template <class V, bool Fix>
+task<result<bool>> checker<V, Fix>::allocated(std::uint32_t c) {
   for (;;) {
     bool used = false;
     std::uint64_t m = 0;
@@ -22,22 +22,22 @@ task<result<bool>> checker<V>::allocated(std::uint32_t c) {
   }
 }
 
-template <class V>
-task<result<bool>> checker<V>::take(std::uint32_t c, std::uint64_t index) {
+template <class V, bool Fix>
+task<result<bool>> checker<V, Fix>::take(std::uint32_t c, std::uint64_t index) {
   if (!v.l_.valid_cluster(c)) {
     ++r.bad_chains;
     co_return false;
   }
   if (marked(c)) {
     ++r.cross_links;
-    if (at == pass::look && index == 0)
+    if (fix && at == pass::look && index == 0)
       note_shared(c);
     // Two sets that prove it (a system file's cluster is not contested any more).
-    if (at == pass::judge && index < proof_ && (contested(c) || unseen_))
+    if (fix && at == pass::judge && index < proof_ && (contested(c) || unseen_))
       ++fixed.undecided;
     co_return false;
   }
-  if (at != pass::look && contested(c)) {
+  if (!looking() && contested(c)) {
     if (index >= proof_) {
       ++r.cross_links;
       co_return false;
@@ -54,9 +54,9 @@ task<result<bool>> checker<V>::take(std::uint32_t c, std::uint64_t index) {
   co_return true;
 }
 
-template <class V>
-task<result<std::uint32_t>> checker<V>::clusters(std::uint32_t first, std::uint64_t n,
-                                                 bool contiguous) {
+template <class V, bool Fix>
+task<result<std::uint32_t>> checker<V, Fix>::clusters(std::uint32_t first, std::uint64_t n,
+                                                      bool contiguous) {
   const layout& geo = v.l_;
   if (n == 0)
     co_return 0u;
@@ -110,9 +110,9 @@ task<result<std::uint32_t>> checker<V>::clusters(std::uint32_t first, std::uint6
   co_return done;
 }
 
-template <class V>
-task<result<void>> checker<V>::erase(const std::array<slot_pos, max_set_entries>& slots,
-                                     std::uint8_t n) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::erase(const std::array<slot_pos, max_set_entries>& slots,
+                                          std::uint8_t n) {
   for (std::uint8_t i = 0; i < n; ++i) {
     auto s = co_await v.sector(slots[i].lba, kind::dir, V::access::write);
     if (!s)
@@ -125,9 +125,9 @@ task<result<void>> checker<V>::erase(const std::array<slot_pos, max_set_entries>
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::rewrite(const entry_info& e, const name16& units, std::uint64_t size,
-                                       std::uint64_t valid) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::rewrite(const entry_info& e, const name16& units,
+                                            std::uint64_t size, std::uint64_t valid) {
   set_bytes buf;
   if (auto x = co_await v.gather(e.slots, e.slot_count, buf); !x)
     co_return x;
@@ -152,8 +152,8 @@ task<result<void>> checker<V>::rewrite(const entry_info& e, const name16& units,
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::walk() {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::walk() {
   system_ = true;
   proof_ = ~std::uint64_t{0};
   // Not cut by a repair (corrupt instead).
@@ -190,8 +190,8 @@ task<result<void>> checker<V>::walk() {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::decide_and_act() {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::decide_and_act() {
   for (const pass next : {pass::survey, pass::judge}) {
     begin(next);
     if (auto x = co_await walk(); !x)
@@ -207,8 +207,8 @@ task<result<void>> checker<V>::decide_and_act() {
   co_return co_await v.sync();
 }
 
-template <class V>
-task<result<check_report>> checker<V>::run() {
+template <class V, bool Fix>
+task<result<check_report>> checker<V, Fix>::run() {
   const layout& geo = v.l_;
   if (bits.size() < (fix ? repair_bitmap_words(geo) : check_bitmap_words(geo)))
     co_return std::unexpected(error::invalid_argument);

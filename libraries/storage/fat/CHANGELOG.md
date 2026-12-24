@@ -12,6 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   words of bitmap, twice what it took. A repair that fails leaves the volume refusing
   writes and marked dirty. Hazard: two sound entries that claim one cluster differently
   stop a repair. Found with `fat_repair_fuzz`, a new target.
+- A program that calls `check()` and not `repair()` no longer links the repair's code: which
+  of the two `checker` is for is a template argument. With exFAT's, 16,852 bytes less in
+  `kernel_xhci_storage_demo` (qemu-aarch64-kernel).
 - Fixed, since the first version: with every cached sector but one dirty, an operation
   that needs two FAT sectors at once (an append whose last and next clusters have their
   entries in different ones, a FAT12 entry across two) read the two in turn without end,

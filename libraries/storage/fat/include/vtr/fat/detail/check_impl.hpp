@@ -8,8 +8,8 @@
 
 namespace vtr::fat {
 
-template <class V>
-task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::erase(std::span<const slot_pos> slots) {
   for (const slot_pos& p : slots) {
     auto s = co_await slot(p);
     if (!s)
@@ -19,8 +19,8 @@ task<result<void>> checker<V>::erase(std::span<const slot_pos> slots) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::set_entry(slot_pos p, std::uint32_t first, std::uint32_t size) {
   auto s = co_await slot(p);
   if (!s)
     co_return std::unexpected(s.error());
@@ -30,8 +30,8 @@ task<result<void>> checker<V>::set_entry(slot_pos p, std::uint32_t first, std::u
   co_return result<void>{};
 }
 
-template <class V>
-auto checker<V>::chain(std::uint32_t first, std::uint32_t limit, bool sound)
+template <class V, bool Fix>
+auto checker<V, Fix>::chain(std::uint32_t first, std::uint32_t limit, bool sound)
     -> task<result<walked>> {
   const layout& l = v.l_;
   walked w;
@@ -79,8 +79,8 @@ auto checker<V>::chain(std::uint32_t first, std::uint32_t limit, bool sound)
   }
 }
 
-template <class V>
-task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::scan(const frame& d, pending& stack) {
   const layout& l = v.l_;
   file dir;
   dir.root = d.root;
@@ -185,8 +185,7 @@ task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
     // The entry's slots (its long name's, then its own), for deleting it.
     std::array<slot_pos, 21> slots{};
     std::size_t slot_n = in_lfn ? run_n : 0;
-    for (std::size_t k = 0; k < slot_n; ++k)
-      slots[k] = run[k];
+    std::copy_n(run.begin(), slot_n, slots.begin());
     slots[slot_n++] = p;
     in_lfn = false;
     run_n = 0;
@@ -206,9 +205,13 @@ task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
       continue;
     }
     const claim what = claim_of(d, e.data());
-    const auto sound = co_await keeps(d, what);
-    if (!sound)
-      co_return std::unexpected(sound.error());
+    bool sound = false; // its clusters were reserved for it
+    if (fix) {
+      const auto kept = co_await keeps(d, what);
+      if (!kept)
+        co_return std::unexpected(kept.error());
+      sound = *kept;
+    }
     if (a & attr::directory) {
       ++r.directories;
       bool usable = true;
@@ -221,7 +224,7 @@ task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
       }
       walked w;
       if (usable) {
-        auto n = co_await chain(cl, 0, *sound);
+        auto n = co_await chain(cl, 0, sound);
         if (!n)
           co_return std::unexpected(n.error());
         w = *n;
@@ -237,24 +240,23 @@ task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
       }
       if (w.broken && !fix)
         continue;
-      if (!stack.push({.first = cl, .parent = what.parent, .sound = *sound, .depth = d.depth + 1}))
+      if (!stack.push({.first = cl, .parent = what.parent, .sound = sound, .depth = d.depth + 1}))
         ++r.too_deep;
       continue;
     }
     ++r.files;
-    const std::uint32_t size = what.size;
-    const std::uint64_t need = (std::uint64_t{size} + l.cluster_bytes - 1) / l.cluster_bytes;
+    const std::uint64_t need = (std::uint64_t{what.size} + l.cluster_bytes - 1) / l.cluster_bytes;
     if (cl == 0 || (fix && need == 0)) {
-      if ((cl == 0) != (size == 0))
+      if ((cl == 0) != (what.size == 0))
         ++r.size_mismatches;
-      if (fix && (cl != 0 || size != 0)) { // a chain with no size, or a size with no chain
+      if (fix && (cl != 0 || what.size != 0)) { // a chain with no size, or a size with no chain
         if (auto x = co_await set_entry(p, 0, 0); !x)
           co_return x;
         ++fixed.first_clusters_cleared;
       }
       continue;
     }
-    auto n = co_await chain(cl, static_cast<std::uint32_t>(need), *sound);
+    auto n = co_await chain(cl, static_cast<std::uint32_t>(need), sound);
     if (!n)
       co_return std::unexpected(n.error());
     if (!n->broken && n->n != need)
@@ -277,14 +279,14 @@ task<result<void>> checker<V>::scan(const frame& d, pending& stack) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<void>> checker<V>::walk(const frame& root, bool surveying) {
+template <class V, bool Fix>
+task<result<void>> checker<V, Fix>::walk(const frame& root, bool surveying) {
   pending stack;
   (void)stack.push(root); // an empty stack has room
   while (stack.count > 0) {
     const frame next = stack.frames[--stack.count];
     result<void> done;
-    if (surveying)
+    if (fix && surveying)
       done = co_await survey_dir(next, stack);
     else
       done = co_await scan(next, stack);
@@ -294,8 +296,8 @@ task<result<void>> checker<V>::walk(const frame& root, bool surveying) {
   co_return result<void>{};
 }
 
-template <class V>
-task<result<check_report>> checker<V>::run() {
+template <class V, bool Fix>
+task<result<check_report>> checker<V, Fix>::run() {
   const layout& l = v.l_;
   if (bits.size() < (fix ? repair_bitmap_words(l) : check_bitmap_words(l)))
     co_return std::unexpected(error::invalid_argument);

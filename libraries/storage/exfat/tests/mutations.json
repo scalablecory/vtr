@@ -302,8 +302,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_scan.hpp",
-  "from": "at != pass::look && second_name(set, where)",
-  "to": "at != pass::look && second_name(set, where) && false",
+  "from": "!looking() && second_name(set, where)",
+  "to": "!looking() && second_name(set, where) && false",
   "test": "exfat_check_test",
   "filter": "each kind of damage",
   "why": "two names of one file are not two files that share clusters"
@@ -348,8 +348,8 @@
  },
  {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/check_impl.hpp",
-  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (at != pass::look && contested(c)) {\n    if (index >= proof_) {",
-  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (at != pass::look && contested(c)) {\n    if (index >= proof_ && false) {",
+  "from": "(contested(c) || unseen_))\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_) {",
+  "to": "(contested(c) || unseen_) && false)\n      ++fixed.undecided;\n    co_return false;\n  }\n  if (!looking() && contested(c)) {\n    if (index >= proof_ && false) {",
   "test": "exfat_repair_fuzz_replay",
   "why": "the fuzz target sees the files lost when the first set found keeps a contested cluster (both guards go: with either one the repair cuts the other set or refuses)"
  },
