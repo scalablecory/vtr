@@ -36,7 +36,7 @@ int main() {
   // guide: lost
   bench.rp1.link_down(); // from here on the processor does not reach the chip
   pins.poll();
-  if (pins.gone() != 0) { // how many polls found no chip, ever
+  if (pins.gone() != 0) { // how many looks found no chip, ever
     std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
     lamp->write(false); // goes nowhere, and says nothing
     std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");

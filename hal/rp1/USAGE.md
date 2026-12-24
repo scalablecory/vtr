@@ -149,18 +149,20 @@ is on it. If you only want to know whether your program is right, the simulated 
 
 ### On a board
 
-Your start-up brings the link to the chip up and gives it addresses, with
-[`pci::assign`](../../libraries/platform/pci/README.md). Then the chip's own firmware has
-to have run: `wait_for_firmware` waits for it, one second at most. After that, this
-replaces the bench. It compiles for a 64-bit Arm processor and has never run on one:
+Your start-up brings the link to the chip up. Then the chip's own firmware has to run:
+`wait_for_firmware` waits for it, one second at most. **Only then give the chip its
+addresses,** with [`pci::assign`](../../libraries/platform/pci/README.md): before that it
+asks for too few. After that, this replaces the bench. It compiles for a 64-bit Arm
+processor and has never run on one:
 
 <!-- example: examples/rp1_quiz_pi5.cpp#board -->
 ```cpp
 namespace rp1 = vtr::rp1;
 using registers = rp1::mmio_window<>;
 
-// Returns who was first, or nothing if the chip or its pins cannot be used. `map` makes
-// physical addresses usable, as device memory.
+// Returns who was first, or nothing if the chip or its pins cannot be used, or are lost
+// during the game. It waits until somebody presses. `map` makes physical addresses usable,
+// as device memory.
 const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& bridge,
                         volatile void* (*map)(vtr::phys_addr, std::uint64_t)) {
   vtr::pci::device device(bus, {1, 0, 0}); // the only one behind that link
@@ -196,7 +198,7 @@ if (pins.take_input(23).error() == gpio::error::in_use)
 ```cpp
 bench.rp1.link_down(); // from here on the processor does not reach the chip
 pins.poll();
-if (pins.gone() != 0) { // how many polls found no chip, ever
+if (pins.gone() != 0) { // how many looks found no chip, ever
   std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
   lamp->write(false); // goes nowhere, and says nothing
   std::printf("the lamp is %s\n", wires.wire(23) ? "still on" : "off");
@@ -218,8 +220,10 @@ canceled: 0 tasks wait
 no more pins can be taken
 ```
 
-- **Ask `pins.gone()` after each `poll()`.** Nothing else tells you: a waiting task sleeps
-  on, and `read()` gives true, as for a button that nobody presses.
+- **Ask `pins.gone()` after each `poll()`.** A waiting task sleeps on, and `read()` gives
+  true, as for a button that nobody presses.
+- **`gone()` notices only while a task waits for a pin.** Otherwise `poll()` does not look
+  at the chip. A program that has outputs alone keeps one wait open for this.
 - **An output may stay as it was,** as the lamp does here. Your program cannot reach it
   any more. A motor needs a stop that does not depend on this chip.
 
@@ -234,5 +238,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the chip or says why not.
 - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: the wires on the pins are a model in
   this library's tests. Wanted: it is part of the library, as the chip's model is.
+- `lamp->write(false); // goes nowhere, and says nothing` breaks 2: without a task that
+  waits, nothing tells that the chip is lost, and a task that waits is not woken. Wanted:
+  its wait ends with an error, and the pins can be asked.
 - "QEMU has no Pi 5" breaks 4: nothing has shown yet that the real chip does what the
   model does. Wanted: a run on a board.

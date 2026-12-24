@@ -14,8 +14,9 @@
 namespace rp1 = vtr::rp1;
 using registers = rp1::mmio_window<>;
 
-// Returns who was first, or nothing if the chip or its pins cannot be used. `map` makes
-// physical addresses usable, as device memory.
+// Returns who was first, or nothing if the chip or its pins cannot be used, or are lost
+// during the game. It waits until somebody presses. `map` makes physical addresses usable,
+// as device memory.
 const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& bridge,
                         volatile void* (*map)(vtr::phys_addr, std::uint64_t)) {
   vtr::pci::device device(bus, {1, 0, 0}); // the only one behind that link
@@ -40,7 +41,10 @@ const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& 
   quiz::question now;
   vtr::start_detached(quiz::player("red", *red_button, *red_lamp, now));
   vtr::start_detached(quiz::player("blue", *blue_button, *blue_lamp, now));
-  while (now.playing != 0)
+  while (now.playing != 0) {
     pins.poll();
+    if (pins.gone() != 0) // the chip is lost: end the waits, or this goes on for ever
+      now.solved.request_cancel();
+  }
   return now.winner;
 }

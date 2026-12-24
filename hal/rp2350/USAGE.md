@@ -265,8 +265,8 @@ constexpr std::uint32_t width(unsigned microseconds) { return microseconds / 10 
 
 - **Each step takes one tick of the divided clock,** plus its `delay`, which is 31 at
   most. Count the ticks and you know the signal.
-- **`x` and `y` are the only two variables.** `jmp(y_dec, high)` goes to the label `high`
-  unless `y` is 0, and takes 1 from `y`.
+- **`x` and `y` are the two variables that can count.** `jmp(y_dec, high)` goes to the
+  label `high` unless `y` is 0, and takes 1 from `y`.
 - **`static_assert(servo.ok())` checks it before the chip does.** A `delay` of 40, or a
   jump to a label that has no place, does not compile.
 
@@ -333,7 +333,7 @@ are in `vtr/rp2350/pio_asm.hpp`.
 
 | What happens | What you see |
 |---|---|
-| you send faster than the wire | `send` gives false when four colors wait. Ask again |
+| you send faster than the wire | `send` gives false when four colors wait. Ask again. If the helper does not run, it stays false for ever: a loop like the one above then hangs, and says nothing |
 | your program is busy between two lights | nothing, for about 0.11 ms: so long the four colors in the queue last. If the wire is then still for 0.28 ms (0.05 ms with old strips), the strip takes that for the end, and the next color goes to the first light |
 | two programs want the same place of a block | `load` gives `pio_error::no_room`. Load the second one behind the first; `unload` makes room |
 | the helper runs already | `configure` gives `pio_error::running`. Call `disable` first |
@@ -347,7 +347,7 @@ All of it has run on models only.
 
 | Part | Header | |
 |---|---|---|
-| GPIO pins | `gpio.hpp` | `output`, `input`, `read`, `write`, interrupts |
+| GPIO pins | `gpio.hpp` | `output`, `input`, `read`, `write`, interrupts. For a button pass `pull::up`: with the pull-down, which is the default, an input of this chip can stick at high (its erratum E9) |
 | I²C, SPI | `i2c.hpp`, `spi.hpp` | for drivers of sensors and converters: [`ti`](../ti/USAGE.md) has a thermometer on a Pico 2 |
 | serial port | `uart.hpp` | [`arm`](../arm/USAGE.md)'s driver, which fits this chip |
 | timer | `timer.hpp` | a 64-bit count, and four alarms |
@@ -384,6 +384,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `block_.exec(0, pio::ins_set_pindirs_1); // the pin is an output` breaks 1: making a pin
   an output takes a step sent by hand, and the pin is given to the block elsewhere.
   Wanted: `configure` takes the pins it drives, and hands them over.
+- `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: with another clock the
+  pulses have another length, and nothing says so. Wanted: the time of a step.
 - `#include "../tests/pio_model.hpp" // the model: only this file needs it` breaks 3:
   the model is in this library's tests. Wanted: it is part of the library.
 - "every block is tested against a model written" breaks 4: nothing shows yet that the

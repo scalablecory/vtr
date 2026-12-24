@@ -31,9 +31,11 @@ work next week, take Linux; if it is a Raspberry Pi and must be without one, loo
 
 - **Four mistakes are caught when they happen, and named on the serial port:** a null
   pointer, a write to the program's own code, a jump into data, and a stack that
-  overflows. Nothing is mapped at address 0, and below each stack is a page that nobody
-  may touch. Then the platform turns the board off, and it stays off: a program that has
-  to go on needs a watchdog, and [`bcm2835`](../bcm2835/USAGE.md) has the Pi's.
+  overflows. Nothing is mapped at address 0, and below the stack that your program runs on
+  is a page that nobody may touch. Then the platform tries to turn the board off, which
+  only QEMU has shown. It does not start the program again, and a watchdog does not change
+  that: [the Pi's](../bcm2835/USAGE.md#restart-when-the-program-hangs) helps against a
+  program that hangs, not against one that crashes.
 - **The processor sleeps when there is nothing to do.** `aarch64::idle_source` stops it
   until the next interrupt or deadline, and `vtr::exec::run` runs your coroutines on it.
 - **A clock, and the serial port:** `aarch64::counter_clock`, `aarch64::print`.
@@ -176,4 +178,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   it.
 - "GICv3 and the ITS" breaks 4: Arm servers in the cloud have that interrupt controller,
   and do not start here.
+- `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?` breaks
+  4: after a crash the board is off, and a greenhouse has nobody who turns it on. Wanted:
+  a program can choose that it starts again.
 - Held by the release check: `tests/crypto_features_test.cpp`, `tests/drivers_test.cpp`.

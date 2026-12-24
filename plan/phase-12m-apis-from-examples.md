@@ -1857,6 +1857,10 @@ Each batch of 12l appends its components' items under its own heading below.
         image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
         line with ELR as it reads the trace.
       - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
+      - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
+        breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
+        off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
+        Wanted: a program can choose `platform::reset()`, on every platform that has it.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
       - Holds 3: another serial port, another interrupt controller and more cores are
@@ -1937,11 +1941,17 @@ Each batch of 12l appends its components' items under its own heading below.
       - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
         for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
         `watchdog_left_ms()` (2026-12-24).
+      - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
+        `pm::power_off()`, which replaces the running watchdog's count and boots the halt
+        partition. Wanted: as for `aarch64`, a restart that a program can choose.
       - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
         breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
         the mailbox's interrupt. After an answer that never comes, each later question
         waits a second and gives `abandoned`, for good: wanted a way to begin again.
+      - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
+        Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
+        already (from the batch's intent review).
       - Held by the release check: `vtr/bcm2835/aux_spi.hpp aux_spi_config`,
         `vtr/bcm2835/bsc.hpp bsc_config`, `vtr/bcm2835/dma.hpp dma_channel_config`,
         `vtr/bcm2835/spi0.hpp spi0_config`, `tests/aux_spi_test.cpp`, `tests/bsc_test.cpp`,
@@ -1957,11 +1967,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
         `fixture.hpp`'s bus with one chip on it, in `testing/`.
       - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
-      - A pin's `read()` is true when the link is lost (a probe over the model,
-        2026-12-24), as an open button is, and a task in `wait_edge` sleeps on. Wanted:
-        `digital_input` can say `fault`, and the poll that finds no chip ends the waits
-        with it.
-      - Holds 2: each step names its error, and a part that is taken says `in_use`.
+      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a pin's `read()`
+        is true when the link is lost (a probe over the model, 2026-12-24), as an open
+        button is, a task in `wait_edge` sleeps on, and `poll()` reads no register while
+        nothing is armed, so `gone()` stays 0 for a program with outputs alone. Wanted:
+        `digital_input` can say `fault`, the poll that finds no chip ends the waits with
+        it, and an idle bank can be asked.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
@@ -1969,8 +1980,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - `block_.exec(0, pio::ins_set_pindirs_1); // the pin is an output` breaks 1: wanted
         `configure` to set the direction of the pins in `out_base` and `set_base`, and to
         take a `gpio` that it hands them over from.
-      - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` is right for one clock only.
-        Wanted: the time of a step, with the divider from the running `clock_plan`.
+      - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: it is right for
+        one clock only. Wanted: the time of a step, with the divider from the running
+        `clock_plan`.
       - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
         breaks 3: wanted the models in `testing/`.
       - "every block is tested against a model written" breaks 4: wanted a start-up for a

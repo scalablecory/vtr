@@ -14,7 +14,7 @@ See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up
 | Function | Level | Component | Evidence | Left to do |
 |---|---|---|---|---|
 | Start from UEFI, memory map | **tested at dd95dec6d, changed since** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), [`uefi`](../../hal/uefi/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23 | [13g](../../plan/phase-13g-virtual-machines.md): A Hyper-V host has booted the file |
-| CPU and local APIC | **tested** | [`x86_64`](../../hal/x86_64/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
+| CPU and local APIC | **tested at 1ba06fecf, changed since** | [`x86_64`](../../hal/x86_64/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
 | Clock and timer (reference time, synthetic timer) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_timer_demo`, 2026-12-23 | - |
 | Messages and events (SynIC) | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hyperv_devices_demo`, 2026-12-23 | - |
 | Several cores | **tested at 1ba06fecf, changed since** | [`hyperv`](../../hal/hyperv/README.md), [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
@@ -25,7 +25,7 @@ See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up
 | Date and time from the host | **tested** | [`hyperv`](../../hal/hyperv/README.md) | `hello_web_hyperv`, 2026-12-23 | - |
 | Shutdown, heartbeat, key-value and backup services of the host | **unstarted** | - | The host can only cut the power. In no plan item | - |
 | Screen (UEFI framebuffer) | **tested at 1ba06fecf, changed since** | [`uefi`](../../hal/uefi/README.md), [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_display_demo`, 2026-12-23. The run's log shows only that the image reads back what it wrote. That it reaches the screen is seen in Hyper-V's own picture, kept below, which a reader looked at | - |
-| Serial console | **tested** | [`x86_64`](../../hal/x86_64/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23. Output only: no test here types into it | - |
+| Serial console | **tested at dd95dec6d, changed since** | [`x86_64`](../../hal/x86_64/README.md) | `hello_web_hyperv`, `web_app_hyperv`, 2026-12-23. Output only: no test here types into it | - |
 | Reset | **tested at 1ba06fecf, changed since** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_reset_demo`, 2026-12-23 | - |
 | Power-off | **tested at 1ba06fecf, changed since** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
 | Network (virtio-net, where the host has no adapter) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_hyperv_qemu`, `m1_hyperv`. For QEMU and KVM; Hyper-V offers none | - |

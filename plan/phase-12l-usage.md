@@ -745,6 +745,16 @@ parts of the same area, each closed as a batch.
   - [x] Each guide of a processor, a chip or a part of one begins with a table, "Where it
         works today", after the lead's rule of 2026-12-24. No example of the batch loops
         over several devices.
+  - [x] Intent review: "serves", no findings. It noted that `bcm2835`'s guide leaves the
+        picture on the screen out, which is in 12m now, and that all guides so far are
+        informed demos, so the grade alone does not say which API to improve first.
+  - [x] A second reader checked five of the guides against the code. Six errors would have
+        cost a user of a real board something: `bcm2835` and `aarch64` said that a watchdog
+        helps after a crash (the platform turns the board off), `rp1` gave the chip its
+        addresses before its firmware had run and called `gone()` enough for a program with
+        outputs alone, `x86_64` named two of the four things that a PC must have, and
+        `rp2350` kept quiet about an input that sticks (erratum E9). Corrected, with four
+        frictions more in 12m.
   - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
         fail, that the firmware slows the processor above `max_temperature`, and that an
         output of a lost RP1 stays for as long as the chip has power.

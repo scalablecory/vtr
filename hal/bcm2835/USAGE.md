@@ -146,7 +146,7 @@ constexpr const char* reason(pi::firmware_error error) {
 }
 
 // Works round by round until `work` says that it is done. If a round takes longer than ten
-// seconds, the chip restarts the board, whatever the program does.
+// seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
   do
     power.watchdog_start(10'000); // milliseconds; each call begins again
@@ -219,7 +219,7 @@ part, `pm.hpp` and `thermal.hpp` for the next two, and `vtr/aarch64/aarch64.hpp`
 | `board_revision()` | a code; `decode_revision` makes the board, its memory and its chip of it |
 | `board_serial()`, `mac_address()` | the board's serial number; its network address, six bytes |
 | `clock_rate(pi::clock_id::arm)` | how fast a clock runs, in Hz. Others are `core`, `uart`, `emmc` |
-| `temperature()`, `max_temperature()` | thousandths of a degree: now, and the most that the firmware calls safe |
+| `temperature()`, `max_temperature()` | thousandths of a degree: now, and where the firmware begins to slow the chip down |
 | `throttled()` | `under_voltage()` and `throttled()` are now; `occurred()` has the same as bits, for earlier |
 | `arm_memory()` | where this processor's memory begins, and its size in bytes |
 
@@ -237,9 +237,15 @@ void work_on_pi(bool (*work)()) {
 }
 ```
 
-A round that takes longer than ten seconds restarts the board. **16 seconds is the most
-that the chip can count.** If you ask for more, you get 16 seconds, and nothing tells you.
-QEMU cannot show this: it restarts its Pi at once when the watchdog starts.
+A round that takes longer than ten seconds restarts the board. **A crash does not.** After
+a null pointer or a panic the platform turns the board off, and that takes the watchdog
+away: the Pi on the mast stays dark. If yours must come back, change `finish` in [the
+platform's `board.cpp`](../../platforms/aarch64-kernel/src/board.cpp), so that it calls
+`reset()` and not `power_off()`. Nobody has tried that.
+
+**16 seconds is the most that the chip can count.** If you ask for more, you get 16
+seconds, and nothing tells you. QEMU cannot show this: it restarts its Pi at once when the
+watchdog starts.
 
 `power.reset()` restarts the board now, and `power.power_off()` turns it off.
 
@@ -270,6 +276,8 @@ colder than it is.
 | What happens | What you see |
 |---|---|
 | the firmware does not answer | after one second `mailbox_error::no_answer`. The next questions wait a second too and give `mailbox_error::abandoned`. Once the late answer has come, they work again |
+| the mailbox stays full | `mailbox_error::busy`: nothing was sent |
+| the program crashes | a report on the serial port; then the board is off, with or without the watchdog |
 | the firmware does not know the question | `property_error::tag_unanswered`, at once |
 | the firmware answers something else, or does not do what it was asked | another `property_error`, or a `firmware_refusal` |
 | the memory for the questions shares 64 bytes with something else | `mailbox_error::misaligned`, at once |
@@ -297,8 +305,9 @@ These have no guide. The comment at the top of each header says how to use it:
 - **`framebuffer.hpp`**: a picture on the HDMI screen, by asking the firmware for memory
   that it shows.
 - **`rng.hpp`**: random numbers from the chip.
-- **`aux_uart.hpp`**: the Pi 3's second serial port. The first one is a PL011:
-  [`arm`](../arm/USAGE.md) reads it.
+- **`aux_uart.hpp`**: the Pi 3's second serial port, which is the one on the header's pins
+  while Bluetooth has the first. The first one is a PL011: [`arm`](../arm/USAGE.md) reads
+  it.
 - **`sdhost.hpp`**: the SD card, when the other controller is taken by Wi-Fi.
 - **`dma.hpp`**: copies memory while the program does something else.
 - **`gpclk.hpp`**: a clock on a pin, for a chip that needs one.
@@ -341,6 +350,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 1: four numbers that a program copies. Wanted: a Pi 3 that hands out its parts.
 - `power.watchdog_start(10'000);` breaks 2: a longer time than the chip can count becomes
   a shorter one. Wanted: it is refused.
+- `mast::work_guarded(power, work);` breaks 4: it brings the board back after a hang, and
+  not after a crash. Wanted: a program can choose that it starts again.
 - `#include "../tests/firmware_model.hpp" // the models: only this file needs them` breaks
   3: a program of yours cannot test itself like this. Wanted: the models are part of the
   library.

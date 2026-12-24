@@ -16,7 +16,7 @@ moment: the PC's firmware, or the host of a virtual machine.
 |---|---|
 | a virtual machine in QEMU, with KVM on Linux | yes, all of it |
 | a Generation 2 virtual machine in Hyper-V | yes: the processor, several cores, the clock and the serial port, on one Windows PC |
-| a PC with UEFI firmware | not tried. It needs [two things](#what-you-get) that not every PC has |
+| a PC with UEFI firmware | not tried. It needs [four things](#what-you-get) that not every PC has |
 | a PC that has only a BIOS; a Generation 1 virtual machine | no |
 | VirtualBox, VMware, a cloud's machine | not tried |
 
@@ -44,11 +44,12 @@ It allocates nothing itself; the memory for your coroutines comes from the platf
 their own; [the index](../../libraries/USAGE.md#the-guides) has a guide for each.
 [`hello-web`](../../examples/hello-web/README.md) is a web server made of them.
 
-**What the machine must have:** an x2APIC, and a timer that takes a deadline (the "TSC
-deadline"). Without either the program stops at the start and says which is missing.
-Linux on the same PC tells you before: `grep -wo -e x2apic -e tsc_deadline_timer
-/proc/cpuinfo` has to print both words. Hyper-V has no such timer; its platform brings
-another.
+**What the machine must have:** an x2APIC, a timer that takes a deadline (the "TSC
+deadline"), memory pages of 1 GiB, and pages that cannot be executed. If one is missing,
+the program stops at the start and says which, on the serial port COM1: a PC without that
+port shows nothing. Linux on the same PC tells you before. This has to print all four
+words: `grep -wo -e x2apic -e tsc_deadline_timer -e pdpe1gb -e nx /proc/cpuinfo | sort -u`.
+Hyper-V has no such timer; its platform brings another.
 
 A program for Linux can use two parts of this component without the rest: `cpu_entropy`,
 and `crypto_features()` in `<vtr/x86_64/crypto_features.hpp>`, which says whether the
@@ -134,7 +135,8 @@ if Secure Boot is off: the program is not signed. That is untried here.
 
 `platform::start_cores(n, function)`, in `<vtr/platform/platform.hpp>`, makes it `n` cores
 with the first one, and each new one runs `function` with an executor of its own; a
-coroutine stays on the core that started it. A whole program is
+coroutine stays on the core that started it. Look at the number that it returns: a core
+that does not answer is left out, and nothing else says so. A whole program is
 [`smp_demo.cpp`](../../platforms/uefi-common/demo/smp_demo.cpp).
 
 ## Where it stands
