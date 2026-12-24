@@ -19,20 +19,22 @@ transport parameter rule. `quic_recovery_test`: RFC 9002's RTT and NewReno arith
 
 ## quic_connection_test
 
-35 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
+40 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
 byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
-handshakes; 100 KB transfers each way; the write options; twelve fixed seeds of a link
-with 10% loss, 5% duplication, 20% reordering and 3% corruption, and one with 30% loss;
-small flow-control windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by
-either side and by interval; migration; idle timeout; closing; stateless reset; Version
-Negotiation (and one not echoing our IDs); Retry (and one whose SCID is our DCID); the 3x
-amplification limit; three cipher suites; STREAMS_BLOCKED once per limit; the idle
-timeout's three-PTO floor; the server's padding of ack-eliciting Initials; the
-confidentiality limit forcing key updates; failed path validation on either side
-(RFC 9000 9.3.2), a server with disable_active_migration, NAT rebinding against
-intentional migration (9.5); a lost RETIRE_CONNECTION_ID; a long outage detected as
-persistent congestion; a server resending its lost flight when a client Initial repeats
-the ClientHello, at most three times (RFC 9002 6.2.3).
+handshakes; 100 KB transfers each way; a long stream's larger send ring, lent when its own
+holds it back, given back at its end and at a reset, over six lossy seeds, and with a pool
+that has none; the write options; twelve fixed seeds of a link with 10% loss, 5%
+duplication, 20% reordering and 3% corruption, and one with 30% loss; small flow-control
+windows; stream limits; RESET_STREAM and STOP_SENDING; key updates by either side and by
+interval; migration; idle timeout; closing; stateless reset; Version Negotiation (and one
+not echoing our IDs); Retry (and one whose SCID is our DCID); the 3x amplification limit;
+three cipher suites; STREAMS_BLOCKED once per limit; the idle timeout's three-PTO floor;
+the server's padding of ack-eliciting Initials; the confidentiality limit forcing key
+updates; failed path validation on either side (RFC 9000 9.3.2), a server with
+disable_active_migration, NAT rebinding against intentional migration (9.5); a lost
+RETIRE_CONNECTION_ID; a long outage detected as persistent congestion; a server resending
+its lost flight when a client Initial repeats the ClientHello, at most three times (RFC
+9002 6.2.3).
 
 The harness fails a run that floods (256 datagrams from one side at one instant) or
 stops virtual time, so a send loop is a failed check, not a hang.

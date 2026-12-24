@@ -77,7 +77,8 @@ design choice in it skips this.
   A brief never asks the worker for `ci.sh outer` or `status outer` (`vtr-worker.md`
   forbids running them): it names the gates and tests, and the lead runs outer on main
   after the merge. A brief that cites a plan id another branch may be filing says "merge
-  main before writing the plan entry". A brief that runs the interop runner
+  main before writing the plan entry". A brief that says "as X does" names the
+  function or lines in X. A brief that runs the interop runner
   (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once, on linux-gcc.
   A pay-for-use brief names both programs to measure: one that uses the changed code
   without the optional feature, and one that links the feature without using the changed

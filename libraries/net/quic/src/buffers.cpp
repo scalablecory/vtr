@@ -1,15 +1,78 @@
 // Stream and CRYPTO send and receive rings (decision 0063's overflow rules).
 #include <algorithm>
+#include <utility>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic::detail {
 
+namespace {
+
+// Copies between a ring of `cap` bytes, from stream offset `off` on, and memory outside it: in
+// two pieces where the ring wraps. At most `cap` bytes, and `cap` is not zero unless none.
+void copy_to_ring(std::byte* mem, std::uint32_t cap, std::uint64_t off,
+                  std::span<const std::byte> from) noexcept {
+  if (from.empty())
+    return;
+  const auto at = static_cast<std::size_t>(off % cap);
+  const std::size_t first = std::min(from.size(), cap - at);
+  std::copy_n(from.data(), first, mem + at);
+  std::copy_n(from.data() + first, from.size() - first, mem);
+}
+void copy_from_ring(const std::byte* mem, std::uint32_t cap, std::uint64_t off,
+                    std::span<std::byte> to) noexcept {
+  if (to.empty())
+    return;
+  const auto at = static_cast<std::size_t>(off % cap);
+  const std::size_t first = std::min(to.size(), cap - at);
+  std::copy_n(mem + at, first, to.data());
+  std::copy_n(mem, to.size() - first, to.data() + first);
+}
+
+} // namespace
+
 std::size_t send_buffer::write(std::span<const std::byte> d) noexcept {
   const std::size_t n = d.size() < room() ? d.size() : room();
-  for (std::size_t i = 0; i < n; ++i)
-    mem[(end + i) % cap] = d[i];
+  copy_to_ring(mem, cap, end, d.first(n));
   end += n;
   return n;
+}
+
+void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
+  for (std::uint64_t at = base; at < end;) { // piece by piece of the new ring
+    const auto to = static_cast<std::size_t>(at % c);
+    const std::size_t n = std::min(static_cast<std::size_t>(end - at), c - to);
+    copy_out(at, std::span(m + to, n));
+    at += n;
+  }
+  mem = m;
+  cap = c;
+}
+
+void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
+  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)
+    return;
+  vtr::lease ring = rings.try_acquire();
+  if (ring.capacity() <= tx.cap) // none, or none larger
+    return;
+  own_ring = {tx.mem, tx.cap};
+  tx.move_to(ring.storage(), ring.capacity());
+  lent = std::move(ring);
+}
+
+void stream_slot::shrink() noexcept {
+  if (lent.empty())
+    return;
+  tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
+  own_ring = {};
+  lent.reset();
+}
+
+void stream_slot::clear() noexcept {
+  shrink();
+  const std::span<std::byte> send(tx.mem, tx.cap), receive(rx.mem, rx.cap);
+  *this = stream_slot{};
+  tx.reset(send.data(), static_cast<std::uint32_t>(send.size()));
+  rx.reset(receive.data(), static_cast<std::uint32_t>(receive.size()));
 }
 
 bool send_buffer::next_range(std::uint64_t limit, std::size_t max, std::uint64_t& off,
@@ -84,8 +147,7 @@ void send_buffer::on_lost(std::uint64_t lo, std::uint64_t hi) noexcept {
 }
 
 void send_buffer::copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept {
-  for (std::size_t i = 0; i < dst.size(); ++i)
-    dst[i] = mem[(off + i) % cap];
+  copy_from_ring(mem, cap, off, dst);
 }
 
 recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
@@ -104,8 +166,7 @@ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
   }
   if (!have.add(off, end))
     return insert_result::no_room;
-  for (std::size_t i = skip; i < d.size(); ++i)
-    mem[(off + (i - skip)) % cap] = d[i];
+  copy_to_ring(mem, cap, off, d.subspan(skip));
   return insert_result::ok;
 }
 
@@ -129,8 +190,7 @@ void recv_buffer::skip(std::size_t n) noexcept {
 
 std::size_t recv_buffer::consume(std::span<std::byte> dst) noexcept {
   const std::size_t n = std::min(contiguous(), dst.size());
-  for (std::size_t i = 0; i < n; ++i)
-    dst[i] = mem[(read + i) % cap];
+  copy_from_ring(mem, cap, read, dst.first(n));
   skip(n);
   return n;
 }

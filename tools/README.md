@@ -188,7 +188,8 @@ Components:
   `nosetgroups` shim, `run_in_netns.py` and the lab. `tcp_control.py` uses tcpdump for
   bounded TCP control metadata without application payload in Linux HTTPS scenarios;
   `tests/test_tcp_control.py` covers its readiness, retention and process ownership;
-  mutations are in `tests/tcp_control_mutations.json`.
+  mutations are in `tests/tcp_control_mutations.json`. `listener_options.py` reads the
+  options of the sockets a host under test listens on (`TCP_NODELAY`).
 - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
   how to retake them): takes the measurement lock (`perf/lock.py`; refuses a machine that
   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,

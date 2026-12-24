@@ -78,6 +78,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A0b.** `mutate.py --why-killed`: which check (file, line, message) killed each
+  mutant, instead of digging it out of `build/logs/`. (From the M5 HTTP-versions
+  self-review, 2026-12-23.)
 - [ ] **A8.** `--check-spec` warns about an entry whose `why` names a sanitizer but which
   pins no preset. (From the web::h3 batch self-review, 2026-12-22: an ASan-only kill ran
   on linux-gcc and survived.)
@@ -755,6 +758,8 @@ Done:
   a margin. (From the 12d error-handler self-review, 2026-12-14; needs the images built.)
 - [ ] **D28.** `footprint.py diff --match REGEX`, to compare only the symbols that match.
   (From the 12k AES-GCM and Huffman self-review, 2026-12-23.)
+- [ ] **D29.** `footprint.py targets [-p PRESET]`: the image and program names `diff`
+  accepts. (From the M5 HTTP-versions self-review, 2026-12-23.)
 
 Done:
 

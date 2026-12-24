@@ -3,6 +3,9 @@
 
 # The components app.hpp uses on every composition; a build adds its network's.
 set(web_app_deps http mdns web telemetry executor pools)
+# What the hosted TLS builds add: TLS, and the CPU's features for it (vtr-app.cmake).
+include(${VTR_ROOT}/cmake/vtr-app.cmake)
+set(web_app_tls_deps tls tls-stream ${vtr_web_host_cpu_deps})
 
 # The native-stack images are IPv4 with TCP: none of IPv6 is linked (decision 0043). The
 # list is netstack's (netstack_ipv6_linked shows its names match).

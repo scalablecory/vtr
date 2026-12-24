@@ -1,17 +1,21 @@
 # HTTPS (phase 10): the HTTP server and client over tls::stream. The run test is hermetic:
-# --self-test serves on loopback in the same process and fetches from it.
-vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor random-linux RUN
-  ARGS --self-test)
+# --self-test serves on loopback in the same process and fetches from it. The CPU's AES
+# instructions are found as the web hosts find them.
+include(${VTR_ROOT}/cmake/vtr-app.cmake)
+vtr_example(NAME https SOURCES https.cpp DEPS http tls tls-stream uring executor random-linux
+  ${vtr_web_host_cpu_deps} RUN ARGS --self-test)
 if(TARGET https)
-  target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+  target_include_directories(https PRIVATE ${VTR_ROOT}/libraries/security/tls/examples
+    ${VTR_ROOT}/platforms/web-host/common/include)
 endif()
 # HTTP/2 over TLS (RFC 9113 3.2): the same program, offering "h2" by ALPN first and serving
 # those connections with the http2 library; the HTTP/1.1 build above links none of it.
 vtr_example(NAME https_h2 SOURCES https.cpp DEPS http http2 tls tls-stream uring executor
-  random-linux RUN ARGS --self-test)
+  random-linux ${vtr_web_host_cpu_deps} RUN ARGS --self-test)
 if(TARGET https_h2)
   target_compile_definitions(https_h2 PRIVATE HTTPS_H2=1)
-  target_include_directories(https_h2 PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+  target_include_directories(https_h2 PRIVATE ${VTR_ROOT}/libraries/security/tls/examples
+    ${VTR_ROOT}/platforms/web-host/common/include)
 endif()
 # The simulated twin: the same composition (https_app.hpp) over the native stack on two
 # simulated hosts, fixed seeds, loss, duplication and reordering.

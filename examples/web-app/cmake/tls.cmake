@@ -72,10 +72,10 @@ if(VTR_FREESTANDING AND VTR_PLATFORM MATCHES "^(x86_64|aarch64)-uefi$")
   endif()
 elseif(NOT VTR_FREESTANDING)
   vtr_example(NAME web_app_linux_tls SOURCES linux_sockets.cpp
-    DEPS ${web_app_deps} uring random-linux tls tls-stream log-linux)
+    DEPS ${web_app_deps} uring random-linux ${web_app_tls_deps} log-linux)
   # As for the plaintext TAP builds: web_app_tap_tls ships without /stats,
   # web_app_tap_tls_test has it.
-  set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux tls tls-stream)
+  set(tap_tls_deps ${web_app_deps} dhcp netstack uring random-linux ${web_app_tls_deps})
   vtr_example(NAME web_app_tap_tls SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
   vtr_example(NAME web_app_tap_tls_test SOURCES linux_tap.cpp DEPS ${tap_tls_deps})
   # The HTTPS server is the web host's, and so are the credentials read from files
@@ -117,7 +117,7 @@ elseif(NOT VTR_FREESTANDING)
   endif()
   if(TARGET web_app_linux_tls AND VTR_BUILD_TESTS)
     vtr_test(NAME host_https_reason_test SOURCES tests/host_https_reason_test.cpp
-      DEPS core pools random tls tls-stream http web log-linux telemetry TIMEOUT 30)
+      DEPS core pools random ${web_app_tls_deps} http web log-linux telemetry TIMEOUT 30)
     target_include_directories(host_https_reason_test PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)
     target_compile_definitions(host_https_reason_test PRIVATE VTR_WEB_APP_TLS_TEST)

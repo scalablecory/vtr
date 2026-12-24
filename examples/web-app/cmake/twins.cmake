@@ -42,7 +42,7 @@ endif()
 # turn while the other's clients are served.
 vtr_test(NAME m1_sim_https SOURCES ${m1_sim_sources} sim/https.cpp
   ARGS "m1-sim https fault matrix: clean link" LABELS "m1;sim"
-  DEPS ${web_app_deps} dhcp netstack virtio simulation random tls tls-stream TIMEOUT 120)
+  DEPS ${web_app_deps} dhcp netstack virtio simulation random ${web_app_tls_deps} TIMEOUT 120)
 if(TARGET m1_sim_https)
   # The HTTPS server is the web host's (<vtr/web_host/https.hpp>; decision 0103).
   target_include_directories(m1_sim_https PRIVATE ${VTR_ROOT}/hal/virtio/tests

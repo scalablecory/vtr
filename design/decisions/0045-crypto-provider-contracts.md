@@ -7,7 +7,7 @@
 - Governs: `examples/https/`, `hal/aarch64/`, `hal/x86_64/`, `libraries/net/tcp/`,
   `libraries/security/crypto/`, `libraries/security/tls-stream/`,
   `libraries/security/tls/`, `libraries/security/x509-crypto/`,
-  `libraries/security/x509/`, `tools/x509-certs/limbo.py`
+  `libraries/security/x509/`, `platforms/web-host/`, `tools/x509-certs/limbo.py`
 
 ## Context
 Phase 10 (M4) asks for `crypto`, `x509` and `tls` libraries: established primitives only,

@@ -35,7 +35,8 @@ struct seen {
 };
 
 // A streaming handler. Every path reads the whole body, checking it against pattern(), then answers
-// "read N" (a failed read ends the call, unanswered). /hold first waits until `released`; /slow
+// "read N" (a failed read ends the call, unanswered). /hold first waits until `released`;
+// /read-hold reads its first piece, then waits until `released`; /late waits 50 ms first; /slow
 // sleeps 2 ms per piece; /fast reads nothing (a GET); /big answers 200000 bytes in 1000-byte
 // writes; /throw throws before writing, /throw-written after a write it did not flush, /throw-late
 // after a flush; /abort aborts after a flush, /abort-throw aborts and throws before writing;
@@ -47,6 +48,7 @@ struct streaming_h {
   std::deque<seen> seen_; // a deque: each running handler holds a reference to its entry
   std::vector<std::string> done;
   int failures = 0;
+  int trailers_added = 0, trailers_refused = 0; // the last /trailers* request's add_trailer calls
 
   vtr::task<void> stream(const http::request_head& head, auto& body, auto& out) {
     seen& mine = seen_.emplace_back();
@@ -56,6 +58,8 @@ struct streaming_h {
       while (!released)
         (void)co_await ex->sleep_for(milliseconds(5));
     }
+    if (path == "/late")
+      (void)co_await ex->sleep_for(milliseconds(50));
     if (path == "/throw")
       throw std::runtime_error("early");
     if (path == "/throw-written") { // throws with what it wrote still in its response buffer
@@ -99,6 +103,38 @@ struct streaming_h {
       done.push_back(mine.path);
       co_return;
     }
+    if (path.starts_with("/trailers")) {
+      // /trailers: 40,000 bytes, then six trailers; /trailers-flushed the same, its head and
+      // first piece flushed (sent, the stream left open) before the rest; /trailers-only: no
+      // body, then the six; /trailers-huge: one trailer of 5,000 octets, past response_room.
+      // The names and values are locals gone before finish(): add_trailer copies them. Two
+      // refused on the way.
+      out.content_type = "text/plain";
+      if (path == "/trailers" || path == "/trailers-flushed") {
+        const std::string chunk(1000, 'b');
+        for (int i = 0; i < 40; ++i) {
+          (void)co_await out.write(std::string_view(chunk));
+          if (i == 0 && path == "/trailers-flushed") {
+            (void)co_await out.flush();
+            (void)co_await ex->sleep_for(milliseconds(5));
+          }
+        }
+      }
+      trailers_added = 0;
+      if (path == "/trailers-huge") {
+        trailers_added += out.add_trailer("x-big", std::string(5000, 'v')) ? 1 : 0;
+      } else {
+        for (int i = 0; i < 6; ++i) {
+          const std::string name = "X-Trailer-" + std::to_string(i);
+          trailers_added += out.add_trailer(name, "value " + std::to_string(i)) ? 1 : 0;
+        }
+      }
+      trailers_refused = (out.add_trailer("x-bad", "a\r\nb") ? 0 : 1) +
+                         (out.add_trailer("Content-Length", "1") ? 0 : 1);
+      (void)co_await out.finish();
+      done.push_back(mine.path);
+      co_return;
+    }
     if (path == "/throw-late" || path == "/abort") {
       out.content_type = "text/plain";
       (void)co_await out.write(std::string_view("partial"));
@@ -126,6 +162,8 @@ struct streaming_h {
       mine.read += piece->size();
       if (path == "/slow")
         (void)co_await ex->sleep_for(milliseconds(2));
+      while (path == "/read-hold" && !released)
+        (void)co_await ex->sleep_for(milliseconds(5));
     }
     out.content_type = "text/plain";
     if (path == "/big") {
@@ -206,9 +244,12 @@ struct peer_stream {
   std::string got;
   http2::error_code code{};
   bool ended = false, reset = false;
-  int order = 0;      // when it ended, counted from 1 over the connection's streams
-  std::string length; // the response's content-length, when it had one
-  std::string fields; // the response's other fields, each "name: value\n"
+  int order = 0;                  // when it ended, counted from 1 over the connection's streams
+  std::string length;             // the response's content-length, when it had one
+  std::string fields;             // the response's other fields, each "name: value\n"
+  std::string trailers;           // its trailer fields, each "name: value\n"
+  int heads = 0;                  // HEADERS frames (sections) received, trailers included
+  bool ended_by_trailers = false; // END_STREAM came on the trailer section
 };
 
 // The raw client's side: its streams, and the cancel that makes it write what the test
@@ -289,6 +330,18 @@ void note_head(peer_stream& s, const http2::event& ev) {
   }
 }
 
+// A HEADERS section: the response's head, or its trailers.
+void note_section(peer_stream& s, const http2::event& ev) {
+  ++s.heads;
+  if (!ev.trailers) {
+    note_head(s, ev);
+    return;
+  }
+  for (const http::field& field : ev.fields)
+    s.trailers += std::string(field.name) + ": " + std::string(field.value) + "\n";
+  s.ended_by_trailers = ev.end_stream;
+}
+
 void take_events(pump_state& st) {
   raw_peer& p = *st.peer;
   for (;;) {
@@ -301,7 +354,7 @@ void take_events(pump_state& st) {
       if (s.id != r.ev.stream || s.ended)
         continue;
       if (r.ev.kind == http2::event_kind::headers)
-        note_head(s, r.ev);
+        note_section(s, r.ev);
       if (r.ev.kind == http2::event_kind::data) {
         s.got.append(reinterpret_cast<const char*>(r.ev.data.data()), r.ev.data.size());
         p.c.consume(s.id, r.ev.data.size());
@@ -598,6 +651,35 @@ TEST_CASE("h2 streaming: parked DATA whose reader never takes room resets its st
   CHECK_EQ(text(next), "read 0");
 }
 
+TEST_CASE("h2 streaming: a response written while another stream's DATA is parked reaches the "
+          "peer during the park") {
+  // As the parked case above: /read-hold's DATA past its buffers is parked once its reader
+  // holds, and nothing more is read until it takes room. /late answers 50 ms in, inside
+  // the park: its response is flushed then, not when the park ends (at the release, or at
+  // read_timeout's reset).
+  stream_fixture<streaming_h, 8192> f;
+  f.scfg.read_timeout = seconds(5);
+  raw_peer& p = f.connect();
+  pump_state& st = f.st;
+  p.used += p.c.write_control(p.spare());
+  peer_stream& late = open(st, "GET", "/late", 0);
+  peer_stream& post = open(st, "POST", "/read-hold", 60000);
+  write_bodies(st);
+  CHECK(post.end_sent);
+  f.start();
+  REQUIRE(f.until([&] { return late.ended; }, seconds(1)));
+  CHECK_EQ(late.status, 200);
+  CHECK_EQ(text(late), "read 0");
+  CHECK(f.sstats.parked >= 1u); // the park did happen, and still holds
+  CHECK(!post.ended);
+  CHECK(f.h.seen_.size() == 2u && f.h.seen_[1].read < 60000u);
+  f.h.released = true;
+  REQUIRE(f.until([&] { return post.ended; }, seconds(60)));
+  CHECK_EQ(text(post), "read 60000");
+  CHECK_EQ(f.sstats.parked_resets, 0u);
+  CHECK(f.h.seen_[1].intact);
+}
+
 TEST_CASE("h2 streaming: a response longer than a response buffer streams in pieces") {
   stream_fixture<streaming_h> f;
   f.start();
@@ -627,6 +709,75 @@ TEST_CASE("h2 streaming: a handler that throws before its head is answered 500; 
   CHECK(aborted.code == http2::error_code::internal_error);
   CHECK_EQ(f.h.failures, 2);
   CHECK_EQ(f.sstats.handler_failures, 2u);
+}
+
+TEST_CASE("h2 streaming: a streamed response's trailers follow its body in a HEADERS frame that "
+          "ends the stream") {
+  // /trailers finishes before its head goes out (its length declared); /trailers-flushed
+  // sends its head and first piece, then the rest (no length).
+  for (const char* path : {"/trailers", "/trailers-flushed"}) {
+    stream_fixture<streaming_h> f;
+    f.start();
+    peer_stream& s = open(f.st, "GET", path, 0);
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK_EQ(s.status, 200);
+    CHECK(!s.reset);
+    REQUIRE(s.got.size() == 40000u); // past a response buffer: trailers wait for every piece
+    CHECK_EQ(s.got, std::string(40000, 'b'));
+    CHECK_EQ(f.h.trailers_added, 6); // more than http's inline_trailers: no fixed count
+    CHECK_EQ(f.h.trailers_refused, 2);
+    CHECK_EQ(s.trailers, "x-trailer-0: value 0\nx-trailer-1: value 1\nx-trailer-2: value 2\n"
+                         "x-trailer-3: value 3\nx-trailer-4: value 4\nx-trailer-5: value 5\n");
+    CHECK_EQ(s.heads, 2);
+    CHECK(s.ended_by_trailers);
+    CHECK_EQ(s.length, std::string_view(path) == "/trailers" ? "40000" : "");
+    CHECK_EQ(f.sstats.oversized_heads, 0u);
+  }
+}
+
+TEST_CASE("h2 streaming: a streamed response with no body sends its head, then its trailers "
+          "with END_STREAM") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  peer_stream& s = open(f.st, "GET", "/trailers-only", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.status, 200);
+  CHECK_EQ(s.got, "");
+  CHECK_EQ(s.heads, 2); // the head did not end the stream
+  CHECK(s.ended_by_trailers);
+  CHECK(s.trailers.find("x-trailer-5: value 5\n") != std::string::npos);
+}
+
+TEST_CASE("h2 streaming: a HEAD request's streamed response drops its trailers with its body") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  peer_stream& s = open(f.st, "HEAD", "/trailers", 0);
+  REQUIRE(f.until([&] { return s.ended; }));
+  CHECK_EQ(s.status, 200);
+  CHECK_EQ(s.got, "");
+  CHECK_EQ(s.heads, 1);
+  CHECK_EQ(s.trailers, "");
+  CHECK(!s.reset);
+}
+
+TEST_CASE("h2 streaming: trailers over the response room reset the stream, counted, and the "
+          "connection goes on") {
+  stream_fixture<streaming_h> f;
+  f.start();
+  // More rounds than the connection has stream slots: each reset stream's slot comes back.
+  constexpr std::size_t rounds = http2::connection_storage<>::max_streams + 2;
+  for (std::size_t i = 0; i < rounds; ++i) {
+    peer_stream& s = open(f.st, "GET", "/trailers-huge", 0);
+    REQUIRE(f.until([&] { return s.ended; }));
+    CHECK_EQ(f.h.trailers_added, 1); // kept: the bound is the trailer section's, at its end
+    CHECK(s.reset);
+    CHECK(s.code == http2::error_code::internal_error);
+    CHECK_EQ(s.trailers, "");
+    CHECK_EQ(f.sstats.oversized_heads, i + 1);
+  }
+  peer_stream& next = open(f.st, "GET", "/fast", 0);
+  REQUIRE(f.until([&] { return next.ended; }));
+  CHECK_EQ(text(next), "read 0");
 }
 
 TEST_CASE("h2 streaming: a handler's failure_response answers its throw before its head, with "

@@ -228,7 +228,8 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   request drained, so a client whose request had arrived reads the 503 rather than a reset
   (`m1_sim_https_reject`); past them, the 503 and an immediate close. Counters: `https.plain_active`,
   `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
-  `handshake_failures`. The native stack's table has 48 connections in the TLS builds (32
+  `handshake_failures`; `https.aes_instructions` is 1 where AES-GCM runs on the CPU's
+  instructions and 0 where it runs portable. The native stack's table has 48 connections in the TLS builds (32
   for the budget, 16 for the accept backlogs and the connections a flood opens past the
   budget while they are refused and closing). When the table is full, a connection the
   app has closed is reset for a new one if its peer stopped acknowledging (a peer that

@@ -146,7 +146,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         contract suite. The receive buffer of 128 KiB could follow at the first data.
   - [ ] What limits hello-web's large answers, for the Linux lead: found on 2026-12-23
         (`platforms/hyperv-x86_64/tests/README.md`, "hello-web's large answers"), not fixed.
-        The patches are in `plan/briefs/windows-pc-patches/`.
+        The patches were applied on main by the Linux lead (2026-12-23); the PC ticks each
+        once it has run them there.
     - [ ] TLS and QUIC run portable AES-GCM on every host, since nothing passes them
           `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
           +256 of `.text` in `hello_web` on kvm-x86_64.
@@ -330,12 +331,13 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         coroutine returns, when it compiles for Windows; a compiler plugin prevents both
         (decision 0210 item 9).
     - [ ] `pools_test` on Windows: it forks. With `vtr::testing::panics` in place of its
-          `dies`, as in `time_test.cpp`, it passes there; the change waits in
-          `plan/briefs/windows-pc-patches/pools.patch`. `pools`' other tests run there
-          (2026-12-23).
-    - [ ] The last-line tier's `standalone` stage (`tools/ci/run.py`) compiles nothing: it
-          looks for a target named `tcp`, and the target is `vtr_tcp`. Run on `tcp` alone it
-          reports success with no object file built (2026-12-22).
+          `dies`, as in `time_test.cpp`, it passes there; the change (`pools.patch`) is on
+          main since 2026-12-23 and `pools_test` left `windows_unported_tests`, not yet
+          run there from main. `pools`' other tests run there (2026-12-23).
+    - [x] The last-line tier's `standalone` stage (`tools/ci/run.py`) builds each library's
+          `vtr_<name>` and fails a library with sources and no target (`plan/tools.md`
+          E19, 11bfe48a1, 2026-12-23); before, it looked for a target named `tcp` and
+          reported success with no object file built.
   - [x] IOCP (GAP-32; moved here from phase 14; 2026-12-22, decision 0211):
         `hal/windows/iocp`, TCP streams and listeners, UDP sockets, deadlines and the clock
         over a completion port. Each passes the shared contracts over IPv4 and IPv6, on
@@ -370,8 +372,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
           server's answers to the others by seconds.
       - [ ] `http_test` and `http_request_parser_test` do not compile there, nor does
             `libraries/net/quic/examples/hq.cpp`: `fork`, `dirent.h` and an iterator taken
-            for a pointer. The changes wait in
-            `plan/briefs/windows-pc-patches/upper-layers.patch`.
+            for a pointer. The changes (`upper-layers.patch`) are on main since 2026-12-23
+            and both tests left `windows_unported_tests`; not yet run there from main.
       - [ ] The receive loops of `ntp/server.hpp` and `quic/adapter.hpp` wait up to a second
             after each `connection_refused`, which any peer can cause on a socket that
             reports them. A refusal needs no wait: each is reported once.
@@ -489,9 +491,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
             `hal/windows/throw-trace-windows` replaces the static C++ runtime's functions at
             link time (decision 0230). `throw_trace_windows_test`, `web_error_test`,
             `dns_connect_trace_test`, 2026-12-23.
-        - [ ] `throw_trace::captures` is true everywhere now. Once
-              `plan/briefs/windows-pc-patches/web-no-traces.patch` has landed or been
-              dropped, remove the constant and the branch the patch adds.
+        - [ ] `throw_trace::captures` is true everywhere now. `web-no-traces.patch` was
+              dropped (2026-12-23): remove the constant.
         - [ ] `tools/symbolize/symbolize.py` does not read a PDB, so a Windows trace is named
               with `llvm-symbolizer` by hand.
         - [ ] Not supported: the C++ runtime as a DLL, Microsoft's link.exe, and throws
@@ -501,7 +502,8 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
     - [ ] Left out there for want of a means: `fmath_test` (its references need a long
           double wider than a double), `sync_model_test` and `sync_rings_test` (the model
           checker's fibers are ucontext's; Windows has fibers of its own).
-    - [ ] `web_arena_test` waits in `plan/briefs/windows-pc-patches/web-arena.patch`.
+    - [ ] `web_arena_test`: its change (`web-arena.patch`) is on main since 2026-12-23 and
+          it left `windows_unported_tests`; not yet run there from main.
   - [x] A console log sink that never blocks the loop: `hal/windows/log-windows`, a writer
         thread behind a ring, and a panic that never hangs on its console (decision 0214).
         `log_windows_test`, `log_windows_panic_test` and `log_windows_console_test`,
