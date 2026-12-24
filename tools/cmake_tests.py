@@ -243,6 +243,7 @@ class Interp:
         self.words = {}  # test name -> its COMMAND's words
         self.links = {}  # target -> what target_link_libraries names for it
         self.disabled = set()  # tests registered and never run: the property DISABLED
+        self.labels = {}  # test name -> its LABELS
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -568,7 +569,14 @@ class Interp:
             target.pop(var, None)
 
     def c_set_property(self, a, raw):
-        # Only `set_property(GLOBAL [APPEND] PROPERTY name values...)`.
+        # Only `set_property(GLOBAL [APPEND] PROPERTY name values...)`, and a test's LABELS.
+        if a[:1] == ['TEST'] and 'PROPERTY' in a and a[a.index('PROPERTY') + 1] == 'LABELS':
+            at = a.index('PROPERTY')
+            for test in a[1:at]:
+                if test != 'APPEND':
+                    kept = self.labels.get(test, []) if 'APPEND' in a[1:at] else []
+                    self.labels[test] = kept + split_list(';'.join(a[at + 2:]))
+            return
         if len(a) < 3 or a[0] != 'GLOBAL':
             return
         append = a[1] == 'APPEND'
@@ -832,6 +840,9 @@ class Interp:
         properties = dict(zip(a[at + 1::2], a[at + 2::2]))
         if _truthy(properties.get('DISABLED', 'OFF')):
             self.disabled |= set(a[:at])
+        if 'LABELS' in properties:
+            for test in a[:at]:
+                self.labels[test] = split_list(properties['LABELS'])
 
     def c_enable_testing(self, a, raw):
         pass

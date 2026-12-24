@@ -410,7 +410,7 @@ struct lab {
         at_end.push_back(s);
     then(c, host);
     client_stop.request_cancel();
-    n.run_until([&] { return client_done; }, seconds(5));
+    n.run_until([&] { return client_done; }, seconds(20)); // a Release without a Reply: 18.5 s
     stop.request_cancel();
     n.run_until([&] { return servers_done; }, seconds(5));
     return ok && client_done;
@@ -1162,7 +1162,8 @@ TEST_CASE("dhcp6: stopping sends a Release and removes the address") {
   CHECK(u.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
 }
 
-TEST_CASE("dhcp6: a Release that could not be sent is not counted as one") {
+TEST_CASE("dhcp6: a Release that could not be sent is not counted as one, and goes out once there "
+          "is a buffer") {
   lab t;
   std::vector<lease> held;
   REQUIRE(t.scenario(
@@ -1172,10 +1173,11 @@ TEST_CASE("dhcp6: a Release that could not be sent is not counted as one") {
       [&](auto&, auto&) {
         for (auto next = t.pool.try_acquire(); !next.empty(); next = t.pool.try_acquire())
           held.push_back(std::move(next));
+        t.n.w.at(t.n.w.now() + seconds(2), [&held] { held.clear(); });
       }));
-  CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u);
-  CHECK_EQ(t.last_stats.releases, 0u);
-  CHECK_EQ(t.last_stats.send_no_buffer, 1u);
+  CHECK_EQ(t.script.count(dhcp6::message_type::release), 1u);
+  CHECK_EQ(t.last_stats.releases, 1u);
+  CHECK_EQ(t.last_stats.send_no_buffer, 2u); // at once, and a second later
   CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
 }
 

@@ -160,9 +160,10 @@ constexpr setup_packet clear_tt_buffer(std::uint16_t buffer, std::uint8_t tt) no
 }
 
 // GET_PORT_STATUS polls after SET_FEATURE(PORT_RESET), 10 ms apart: a port in reset for
-// 10 to 20 ms (7.1.7.5 TDRSTR) has finished well within them.
+// 10 to 20 ms (7.1.7.5 TDRSTR: `hub_reset_longest`) has finished well within them.
 inline constexpr int hub_reset_polls = 10;
 inline constexpr time::duration hub_reset_poll = time::milliseconds(10);
+inline constexpr time::duration hub_reset_longest = time::milliseconds(20);
 
 // Pool: anything whose try_acquire() gives a lease (empty when none is free), of at least
 // `scratch_bytes` (64) and room for the hub's configuration in whole control packets. It
@@ -186,7 +187,7 @@ public:
     if (in_flight_ != 0)
       co_return std::unexpected(io::error::invalid_argument);
     ready_ = false;
-    broken_off_ = 0; // the hub was reset, and its ports with it
+    at_zero_ = 0; // the hub was reset, and its ports with it
     if (d.descriptor.device_class != class_hub)
       co_return std::unexpected(io::error::unsupported);
     vtr::lease buf = acquire();
@@ -280,8 +281,56 @@ public:
   // Resets port `port` and returns the speed of the device on it, which then answers at
   // address 0 (enumerate it next). not_connected without a device; io_failure if the
   // reset does not finish within hub_reset_polls polls or leaves the port disabled;
-  // unsupported for a device this driver cannot reach through the hub (split or PRE).
+  // unsupported for a device this driver cannot reach through the hub (split or PRE). After an
+  // error of a request or a cancel the reset may have been done all the same, and the device be
+  // at address 0: the caller disables the port (disable_port) before another one is reset, as
+  // it does for a device whose enumeration fails. enumerate_port() does both.
   task<io::result<speed>> reset_port(std::uint8_t port, io::cancel_token stop) {
+    return reset(port, false, stop);
+  }
+
+  // Disables port `port` (ClearPortFeature(PORT_ENABLE), 11.24.2.2): its device no longer
+  // sees traffic, so it cannot answer at address 0 when the next port's device does. It is
+  // noinline to keep its frame out of its callers', which seldom need it.
+  [[gnu::noinline]] task<io::result<void>> disable_port(std::uint8_t port, io::cancel_token stop) {
+    return port_feature(port, hub_feature::port_enable, false, stop);
+  }
+
+  // Resets port `port` and enumerates its device at `address` (enumerate's arguments). If that
+  // fails once the reset was asked for, the port is disabled: its device would otherwise go on
+  // answering at address 0 beside the next port's. That is done after a cancel too, so a
+  // canceled call may take the hub's answer longer (request_limit for a hub that is silent).
+  // Errors: reset_port's and enumerate's (the disable's own failure is not reported over
+  // them). When the disable fails, or a coroutine frame is refused (which throws
+  // vtr::out_of_space), the device may still be at address 0: the next call, for another port,
+  // disables this one first and fails if it cannot. Nothing does so for a port that is not
+  // this hub's: call again, or disable_port(), before one of those is reset.
+  [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
+                                                          vtr::lease& scratch, device& d,
+                                                          io::cancel_token stop) {
+    if (at_zero_ != 0 && at_zero_ != port) {
+      if (auto r = co_await disable_port(at_zero_, stop); !r)
+        co_return r;
+    }
+    auto s = co_await reset(port, true, stop);
+    io::result<void> r{};
+    if (s)
+      r = co_await enumerate(*h_, *timers_, *s, address, scratch, d, stop);
+    else
+      r = std::unexpected(s.error());
+    if (!r && at_zero_ == port) {
+      if (!s) // a port does not leave its reset for a disable: it ends first
+        (void)co_await timers_->sleep_until(timers_->now() + hub_reset_longest, {});
+      if (const auto off = co_await disable_port(port, {}); !off)
+        co_return r;
+    }
+    at_zero_ = 0;
+    co_return r;
+  }
+
+private:
+  // reset_port()'s work. `mark`: at_zero_ names the port from the request on.
+  task<io::result<speed>> reset(std::uint8_t port, bool mark, io::cancel_token stop) {
     auto st = co_await port_status(port, stop);
     if (!st)
       co_return std::unexpected(st.error());
@@ -291,6 +340,8 @@ public:
       if (auto r = co_await request(clear_port_feature(port, hub_feature::c_port_connection), stop);
           !r)
         co_return std::unexpected(r.error());
+    if (mark)
+      at_zero_ = port;
     if (auto r = co_await request(set_port_feature(port, hub_feature::port_reset), stop); !r)
       co_return std::unexpected(r.error());
     bool done = false;
@@ -321,41 +372,6 @@ public:
     co_return s;
   }
 
-  // Disables port `port` (ClearPortFeature(PORT_ENABLE), 11.24.2.2): its device no longer
-  // sees traffic, so it cannot answer at address 0 when the next port's device does. It is
-  // noinline to keep its frame out of its callers', which seldom need it.
-  [[gnu::noinline]] task<io::result<void>> disable_port(std::uint8_t port, io::cancel_token stop) {
-    return port_feature(port, hub_feature::port_enable, false, stop);
-  }
-
-  // Resets port `port` and enumerates its device at `address` (enumerate's arguments). A
-  // device that fails enumeration is left behind a disabled port: one that failed before
-  // SET_ADDRESS would otherwise go on answering at address 0 beside the next port's.
-  // Errors: reset_port's and enumerate's (the disable's own failure is not reported over
-  // them). A coroutine frame that is refused throws vtr::out_of_space and may leave the device
-  // at address 0: the next call, for another port, disables this one first and fails if it
-  // cannot.
-  [[gnu::noinline]] task<io::result<void>> enumerate_port(std::uint8_t port, std::uint8_t address,
-                                                          vtr::lease& scratch, device& d,
-                                                          io::cancel_token stop) {
-    if (broken_off_ != 0 && broken_off_ != port) {
-      if (auto r = co_await disable_port(broken_off_, stop); !r)
-        co_return r;
-    }
-    broken_off_ = port;
-    auto s = co_await reset_port(port, stop);
-    if (!s) {
-      broken_off_ = 0;
-      co_return std::unexpected(s.error());
-    }
-    auto r = co_await enumerate(*h_, *timers_, *s, address, scratch, d, stop);
-    if (!r)
-      (void)co_await disable_port(port, stop);
-    broken_off_ = 0;
-    co_return r;
-  }
-
-private:
   // Counts a request for as long as it runs.
   struct in_use {
     explicit in_use(std::uint16_t& counter) noexcept : count(&counter) { ++counter; }
@@ -404,7 +420,9 @@ private:
   hub_descriptor desc_{};
   std::uint16_t in_flight_ = 0;
   bool ready_ = false;
-  std::uint8_t broken_off_ = 0; // the port whose enumeration a refused frame ended, or 0
+  // The port whose device may be at address 0, from enumerate_port()'s reset of it until the
+  // device has its address or the port is disabled; or 0.
+  std::uint8_t at_zero_ = 0;
 };
 
 } // namespace vtr::usb

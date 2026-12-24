@@ -97,6 +97,7 @@ std::expected<void, init_error> host<B, Dma, A>::init(B bus, std::uint64_t bus_b
   wr(ir + rt::iman, bits::iman_ie | bits::iman_ip);
   addr_.fill(0);
   pending_ = attach{};
+  zero_port_ = 0;
   cmd_ = command{};
   barrier::dma_wmb(); // the rings and tables before the controller runs
   wr(op_ + op::usbcmd, bits::cmd_run | bits::cmd_inte | bits::cmd_hsee);
@@ -139,8 +140,9 @@ template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 void host<B, Dma, A>::set_port_reset(unsigned n, bool on) noexcept {
   if (!ready_ || n == 0 || n > ports_ || !on)
     return;
-  wr(portsc(n), (rd(portsc(n)) & bits::portsc_preserve) | bits::portsc_pr);
   doom([&](const slot& s) { return s.where.root_port == n; });
+  free_address_zero(static_cast<std::uint8_t>(n));
+  wr(portsc(n), (rd(portsc(n)) & bits::portsc_preserve) | bits::portsc_pr);
   pending_ = attach{true, path{static_cast<std::uint8_t>(n), 0, 0, -1, 0, 0, 0}};
 }
 
@@ -511,8 +513,6 @@ int host<B, Dma, A>::default_slot() noexcept {
 
 template <regs::bus B, machine::dma_domain Dma, alloc::allocator A>
 int host<B, Dma, A>::new_slot(const path& where, usb::speed spd) noexcept {
-  // One device at address 0 at a time: an older one that never took an address goes.
-  doom([&](const slot& s) { return s.st != slot_state::addressed; });
   // One record for each slot the controller has; a device that left keeps its own until the
   // controller has disabled the slot.
   unsigned index = 0;
@@ -876,6 +876,8 @@ void host<B, Dma, A>::queue_td(slot& s, unsigned d) noexcept {
       return;
     }
   }
+  if (control && resets_hub_port(s, t.setup)) // now, whatever becomes of the request
+    free_address_zero(0);
   ++stats_.tds;
   t.untouched = false; // (a TD set aside by a stop is queued a second time)
   // A control transfer is a Setup Stage TRB, a Data Stage (a Data TRB and Normal TRBs

@@ -72,6 +72,14 @@ class LinksAndWords(unittest.TestCase):
                  'set_tests_properties(c PROPERTIES DISABLED OFF LABELS "x;y")\n')
         self.assertEqual(it.disabled, {'a', 'b'})
 
+    def test_a_tests_labels_are_set_and_added_to(self):
+        it = run('add_test(NAME a COMMAND x)\nadd_test(NAME b COMMAND x)\n'
+                 'set_tests_properties(a b PROPERTIES TIMEOUT 9 LABELS "qemu;long")\n'
+                 'set_property(TEST a APPEND PROPERTY LABELS "quiet;x" y)\n'
+                 'set_property(TEST b PROPERTY LABELS z)\n'
+                 'set_property(TEST b PROPERTY TIMEOUT 3)\n')
+        self.assertEqual(it.labels, {'a': ['qemu', 'long', 'quiet', 'x', 'y'], 'b': ['z']})
+
 
 class Includes(unittest.TestCase):
     """A file that two directories include, as the web app's cmake/common.cmake is."""
