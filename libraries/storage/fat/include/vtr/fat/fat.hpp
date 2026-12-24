@@ -456,7 +456,7 @@ private:
   task<result<bool>> dirty_flag();
   // Sets or clears the dirty flag and makes it durable (a sync, or for FAT12 the boot
   // sector written and flushed: one byte changes, so a torn write leaves it old or new).
-  task<result<void>> set_dirty_flag(bool dirty);
+  [[gnu::noinline]] task<result<void>> set_dirty_flag(bool dirty);
 
   // --- the FAT
   // ------------------------------------------------------------------------------------------
@@ -624,10 +624,10 @@ private:
   // and flushed since the mount; and, after unmount() began to clear it, perhaps clear.
   bool marked_dirty_ = false, closing_ = false;
   bool fsinfo_dirty_ = false;
-  block::flush_state flush_{}; // of what was written since the last flush that succeeded
+  block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
-  bool claims_set_ = false;       // set_claims() changed slots, and no sync since has succeeded
-  std::array<new_file, 8> new_{}; // one more makes a sync
+  bool claims_set_ = false;        // set_claims() changed slots, and no sync since has succeeded
+  std::array<new_file, 8> new_{};  // one more makes a sync
   std::size_t new_count_ = 0;
   std::uint32_t free_count_ = 0xffffffffu, next_free_ = 2, alloc_tried_ = 0;
   std::uint16_t date_ = (1 << 5) | 1, time_ = 0;

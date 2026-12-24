@@ -188,8 +188,8 @@ task<result<void>> volume<D, CacheSectors>::write_flags(std::uint16_t flags) {
   ++stats_.flushes;
   auto request = dev_->flush();
   flush_.asked();
-  const bool safe = (co_await std::move(request)).has_value();
-  co_return flush_answered(safe);
+  const auto answer = co_await std::move(request);
+  co_return flush_answered(answer.has_value());
 }
 
 template <io::block_device D, std::size_t CacheSectors>

@@ -14,6 +14,7 @@ vtr_test(NAME exfat_torn_test SOURCES tests/exfat_torn_test.cpp DEPS exfat block
 vtr_test(NAME exfat_lookup_test SOURCES tests/exfat_lookup_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_repair_check_test SOURCES tests/exfat_repair_check_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_step_test SOURCES tests/exfat_step_test.cpp DEPS exfat block REFUSES_NTH)
+vtr_test(NAME exfat_flush_test SOURCES tests/exfat_flush_test.cpp DEPS exfat block REFUSES_NTH)
 # The guide's programs on cards that show why each of their steps is there.
 vtr_test(NAME exfat_records_test SOURCES tests/exfat_records_test.cpp DEPS exfat block partition)
 vtr_test(NAME exfat_clips_test SOURCES tests/exfat_clips_test.cpp DEPS exfat block)

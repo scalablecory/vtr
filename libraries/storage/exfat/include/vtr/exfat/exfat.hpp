@@ -473,7 +473,7 @@ private:
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
 
   // Sets VolumeFlags in the main boot sector (outside the checksum) and makes it durable.
-  task<result<void>> write_flags(std::uint16_t flags);
+  [[gnu::noinline]] task<result<void>> write_flags(std::uint16_t flags);
 
   // The bitmap, up-case and label entries of the root directory (7.1 to 7.3); a critical
   // primary of another type there fails with unsupported (8.2). In detail/scan.hpp.
@@ -686,7 +686,7 @@ private:
   // VolumeDirty on the disk itself, which is set whenever the volume takes writes: set and
   // flushed since the mount; and, after unmount() began to clear it, perhaps clear.
   bool marked_dirty_ = false, closing_ = false;
-  block::flush_state flush_{}; // of what was written since the last flush that succeeded
+  block::flush_state flush_{};     // of what was written since the last flush that succeeded
   std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
   std::uint32_t next_free_ = 2, alloc_tried_ = 0;
   std::uint32_t time_ = timestamp(1980, 1, 1);

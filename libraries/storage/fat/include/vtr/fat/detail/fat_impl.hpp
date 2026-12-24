@@ -239,8 +239,8 @@ task<result<void>> volume<D, CacheSectors>::sync() {
       ++stats_.flushes;
       auto request = dev_->flush(); // one whose frame is refused here was not asked for
       flush_.asked();
-      const bool safe = (co_await std::move(request)).has_value();
-      written = flush_answered(safe);
+      const auto answer = co_await std::move(request);
+      written = flush_answered(answer.has_value());
     }
     if (now == pass::new_files)
       show_new_sizes();

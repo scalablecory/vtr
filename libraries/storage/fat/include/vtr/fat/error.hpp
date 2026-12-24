@@ -6,6 +6,7 @@
 
 namespace vtr::fat {
 
+// Why an operation failed. After io, try again; after writes_lost, never.
 enum class error : std::uint8_t {
   io = 1,      // the device failed a request; the volume still has what it was to write
   not_fat,     // no FAT boot sector, or a BPB with values out of range

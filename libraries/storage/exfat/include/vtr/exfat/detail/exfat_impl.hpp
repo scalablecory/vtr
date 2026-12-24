@@ -205,8 +205,8 @@ task<result<void>> volume<D, CacheSectors>::sync() {
       ++stats_.flushes;
       auto request = dev_->flush(); // one whose frame is refused here was not asked for
       flush_.asked();
-      const bool safe = (co_await std::move(request)).has_value();
-      if (auto r = flush_answered(safe); !r)
+      const auto answer = co_await std::move(request);
+      if (auto r = flush_answered(answer.has_value()); !r)
         co_return r;
     }
   }

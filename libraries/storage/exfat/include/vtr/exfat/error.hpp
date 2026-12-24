@@ -6,6 +6,7 @@
 
 namespace vtr::exfat {
 
+// Why an operation failed. After io, try again; after writes_lost, never.
 enum class error : std::uint8_t {
   io = 1,      // the device failed a request; the volume still has what it was to write
   not_exfat,   // sector 0 is not exFAT's (whatever sector 12, the backup, holds), or it is
