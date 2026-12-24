@@ -19,6 +19,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -102,8 +103,8 @@ struct exfat_library {
   }
 };
 
-// The devices: the smallest that exFAT takes and one with FAT32's reserved sectors, which FAT
-// formats with its usual options and with ones that put a file's bytes into sector 12.
+// The devices: the smallest that exFAT takes and one with FAT32's reserved sectors. FAT formats
+// the first with its usual options and with ones that put a file's bytes into sector 12.
 struct shape_of {
   const char* name;
   std::size_t blocks;
@@ -112,10 +113,9 @@ struct shape_of {
 const std::array devices{
     shape_of{"FAT12", 2048, {}},
     shape_of{"FAT12, short tables", 2048, {.num_fats = 1, .root_entries = 16}},
-    shape_of{
-        "FAT32",
-        68000,
-        {.type = fat::format_options::type_choice::fat32, .sectors_per_cluster = 1}},
+    shape_of{"FAT32",
+             68000,
+             {.type = fat::format_options::type_choice::fat32, .sectors_per_cluster = 1}},
 };
 
 bool format(fat_library, disk& d, const shape_of& how) {
@@ -130,11 +130,16 @@ bool format(exfat_library, disk& d, const shape_of&) {
 
 constexpr int files = 6;
 std::string path(int i) { return "/F" + std::to_string(i); }
+// Each file begins like an exFAT boot sector, as a copy of a card in a file does: the third
+// is in sector 12 of the FAT volume with short tables.
 image contents(std::uint32_t seed, int i) {
   image bytes(700);
   std::uint32_t x = seed * 100 + static_cast<std::uint32_t>(i) + 1;
   for (std::byte& b : bytes)
     b = static_cast<std::byte>((x = x * 1664525u + 1013904223u) >> 24);
+  std::memcpy(bytes.data() + 3, "EXFAT   ", 8);
+  bytes[510] = std::byte{0x55};
+  bytes[511] = std::byte{0xaa};
   return bytes;
 }
 

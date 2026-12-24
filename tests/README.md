@@ -22,6 +22,9 @@ the test that proves it.
   `tcp_differential.cpp` compares the native TCP with Linux's through a TAP device (ctest
   `tcp_differential_netns`, in a network namespace): the M1 feature set, and timestamps
   and PAWS, SACK and D-SACK, ECN; each scenario over IPv4 and IPv6.
+  `fat_exfat_format.cpp` (`fat_exfat_format_test`) formats a device with `fat` or `exfat`
+  over a volume of either, whole and cut at each write, and mounts what is left with both,
+  before and after a repair: one finds a volume at most, the old one whole or an empty one.
 - `consumer/`: vtr in a project of someone else's, copied out of the repository, then
   configured, built and run (`consumer_include`, `consumer_subdirectories`,
   `consumer_package`), and programs with a page source of their own

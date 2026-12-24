@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a
   first log, one that goes on after every start and power cut, a reader for real cards,
   settings that survive a power cut, the errors, and what each operation costs.
+- Fixed: `format` over an exFAT volume could leave that one's backup boot sector, so that
+  `exfat` mounted the old volume over the new one: after a `format` with one FAT and a short
+  root directory. The backup now loses its signature before anything is erased.
 - Fixed: a power cut that tore a directory sector could mix the number of a new file's or
   directory's first cluster, or of a file being emptied, and so give it another file's;
   the repair could then empty the older one or refuse the volume. The number now reaches
