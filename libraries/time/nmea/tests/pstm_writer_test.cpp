@@ -10,6 +10,7 @@
 #include "helpers.hpp"
 #include "nmea_other_types.hpp"
 #include <vtr/nmea/nmea.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::nmea;
@@ -296,6 +297,10 @@ TEST_CASE("writer: finish is idempotent and nothing can be added after it") {
   CHECK_EQ(std::string(*w.finish()), first);
   w.field(2u);
   CHECK(!w.ok());
+}
+
+TEST_CASE("writer: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(write_error::no_space, write_error::bad_value), "");
 }
 
 TEST_CASE("round trip: writer to framer to decoder gives back the values") {

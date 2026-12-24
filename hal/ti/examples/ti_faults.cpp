@@ -4,35 +4,14 @@
 #include <vtr/ti/testing/tmp117_model.hpp>
 #include <vtr/ti/tmp117.hpp>
 
-using vtr::serial_bus::device_error;
-
 // guide: why
-const char* why(device_error e) {
-  switch (e) {
-  case device_error::nak_address:
-    return "nothing at this address: check the wiring and the address pin";
-  case device_error::wrong_id:
-    return "another part answers at this address";
-  case device_error::not_ready:
-    return "the sensor answers but does not get ready";
-  case device_error::bad_value:
-    return "a temperature that no TMP117 measures: check the wiring";
-  case device_error::verify_failed:
-    return "the sensor did not keep the settings: configure it again";
-  case device_error::out_of_range:
-    return "the program asked for a setting that the part does not have";
-  default:
-    return "the bus failed: try again";
-  }
-}
-// guide: end
-
 void report(const char* fault, auto& bus, auto& delay) {
   vtr::ti::tmp117::sensor sensor(bus, delay);
   const auto found = sensor.probe();
   const auto reading = found ? sensor.measure() : std::unexpected(found.error());
-  std::printf("%-12s %s\n", fault, reading ? "a temperature" : why(reading.error()));
+  std::printf("%-12s %s\n", fault, reading ? "a temperature" : describe(reading.error()));
 }
+// guide: end
 
 int main() {
   vtr::serial_bus::sim::clock clock;

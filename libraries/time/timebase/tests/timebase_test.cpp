@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <ctime>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/timebase/clock_map.hpp>
 #include <vtr/timebase/fixed.hpp>
@@ -322,4 +323,8 @@ TEST_CASE("timebase: a slew is monotonic, bounded in rate and exact at its end")
     REQUIRE(c > last); // never steps back, never stalls
     last = c;
   }
+}
+
+TEST_CASE("timebase: each time error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(time_error::before_1972, time_error::table_full), "");
 }

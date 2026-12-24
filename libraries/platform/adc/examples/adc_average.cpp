@@ -30,21 +30,6 @@ vtr::task<adc::result<std::uint64_t>> average(adc::channel auto& input, sample_m
 }
 // guide: end
 
-const char* say(adc::error why) {
-  switch (why) {
-  case adc::error::timeout:
-    return "the converter does not answer";
-  case adc::error::conversion:
-    return "the converter says that a conversion failed";
-  case adc::error::fault:
-    return "samples were lost, or the controller failed";
-  case adc::error::unsupported:
-    return "too fast for this converter";
-  default:
-    return "refused";
-  }
-}
-
 vtr::task<void> show(adc::channel auto& input, sample_memory& memory) {
   const auto once = co_await input.read();
   const auto mean = co_await average(input, memory);
@@ -54,7 +39,7 @@ vtr::task<void> show(adc::channel auto& input, sample_memory& memory) {
         static_cast<unsigned>(adc::to_microvolts(*once, input.bits(), input.reference_uv()) / 1000),
         static_cast<unsigned>(*mean / 1000));
   else
-    std::puts(say(once ? mean.error() : once.error()));
+    std::puts(describe(once ? mean.error() : once.error()));
 }
 
 int main() {

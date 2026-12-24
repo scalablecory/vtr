@@ -17,9 +17,10 @@ space is. Header-only, portable, without allocation. It has no AML interpreter.
 
 API: `vtr/acpi/acpi.hpp`.
 
-- `tables::init(rsdp, translate)`: false for a damaged root pointer or list. `translate`
-  (`translate_fn`) maps a physical address and a length to readable memory, or answers
-  `nullptr`; `identity` is the default.
+- `tables::init(rsdp, translate)`: a `std::expected<void, error>`. It tells no root
+  pointer, a damaged one and a missing or damaged list of tables apart, and
+  `describe(error)` says it in words. `translate` (`translate_fn`) maps a physical address
+  and a length to readable memory, or answers `nullptr`; `identity` is the default.
 - `tables`: `find("SIG", index)` (a table's bytes, empty when it is absent or damaged),
   `madt()`, `for_each_processor(f)`, `processor_ids(out, first)`, `mcfg(segment)`,
   `revision()`.

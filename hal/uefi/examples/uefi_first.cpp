@@ -21,7 +21,7 @@ extern "C" VTR_EFIAPI std::uint64_t efi_main(void* image, uefi::system_table* fi
     say(vtr::x86_64::format(text, sizeof text, "clock:  %lld seconds since 1970\n",
                             static_cast<long long>(*now)));
   else
-    say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error()).data()));
+    say(vtr::x86_64::format(text, sizeof text, "clock:  %s\n", describe(now.error())));
 
   if (const auto picture = uefi::locate_framebuffer(*firmware->boot)) {
     say(vtr::x86_64::format(text, sizeof text, "screen: %u x %u\n", picture->width,

@@ -14,7 +14,7 @@ vtr::task<void> show_knob(spi::device auto& converter, unsigned input, vtr::leas
   bytes[2] = std::byte{0};
   const auto done = co_await converter.transfer(std::move(buffer), spi::message::exchange(3));
   if (!done.status) {
-    std::puts("the bus failed");
+    std::puts(describe(done.status.error()));
     co_return;
   }
   const auto answer = done.buffer.bytes();

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The three `describe`s have one form: `describe(rtc_absent)` returns a `const char*` too,
+  and `describe(map_error)` says which of the six faults a memory map has, where it said
+  "malformed UEFI memory descriptor" for all.
 - A usage guide (`USAGE.md`) and its program, `examples/uefi_first.cpp`, booted without a
   platform by `guides_uefi_qemu`; `memory_map_example` is gone. The README has the common
   shape. It no longer says that unusable memory counts as RAM. Two hazards are new in it:

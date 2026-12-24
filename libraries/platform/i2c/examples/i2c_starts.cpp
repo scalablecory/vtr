@@ -47,14 +47,10 @@ vtr::task<void> show_start(i2c::device auto& memory, vtr::lease buffer) {
   const auto number = co_await starts::count_start(memory, std::move(buffer));
   if (number)
     std::printf("start number %u\n", *number);
-  else if (number.error() == i2c::error::nack_address)
-    std::puts("no answer");
-  else if (number.error() == i2c::error::bus_stuck)
-    std::puts("a line is held low");
-  else if (number.error() == i2c::error::clock_stretch_timeout)
-    std::puts("the chip holds the clock");
-  else
+  else if (number.error() == i2c::error::fault) // what count_start says when it is not there
     std::puts("the number was not kept");
+  else
+    std::puts(describe(number.error()));
 }
 
 int main() {

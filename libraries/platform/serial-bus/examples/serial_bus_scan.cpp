@@ -16,11 +16,10 @@ void scan(sb::i2c_controller auto& bus) {
     if (answer) {
       std::printf("0x%02x answers\n", address);
       ++found;
-    } else if (answer.error() == sb::bus_error::arbitration) {
-      std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");
-      return;
     } else if (answer.error() != sb::bus_error::nak_address) {
-      std::printf("0x%02x: the controller gave up\n", address);
+      std::printf("0x%02x: %s\n", address, describe(answer.error()));
+      if (answer.error() == sb::bus_error::arbitration)
+        return; // and it would be so at every other address
     }
   }
   std::printf("%d found\n", found);

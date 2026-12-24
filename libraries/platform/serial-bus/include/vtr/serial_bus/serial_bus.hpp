@@ -32,6 +32,23 @@ enum class bus_error : std::uint8_t {
   timeout,     // the controller did not finish within its own bound (clock stretching, DMA)
   fault,       // any other controller failure (an SPI transfer that did not complete)
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(bus_error why) noexcept {
+  switch (why) {
+  case bus_error::nak_address:
+    return "nobody answers at this address: check the wiring and the address pins";
+  case bus_error::nak_data:
+    return "the device refused a byte that was written to it";
+  case bus_error::arbitration:
+    return "another controller took the bus, or a line is held low: look for a short, a missing "
+           "pull-up or a stuck device";
+  case bus_error::timeout:
+    return "the transfer did not finish in time: on I2C, a device may hold the clock line";
+  case bus_error::fault:
+    return "the bus controller failed";
+  }
+  return "unknown error";
+}
 
 // What a device driver reports. The first five are the bus errors, in the same order.
 enum class device_error : std::uint8_t {
@@ -51,6 +68,34 @@ enum class device_error : std::uint8_t {
   sequence,      // called out of the order the device needs (a register list before the
                  // preamble); nothing was sent
 };
+// `why` in words for the person who runs the program; a bus error's as above.
+[[nodiscard]] constexpr const char* describe(device_error why) noexcept {
+  switch (why) {
+  case device_error::nak_address:
+  case device_error::nak_data:
+  case device_error::arbitration:
+  case device_error::timeout:
+  case device_error::fault:
+    return describe(static_cast<bus_error>(why));
+  case device_error::wrong_id:
+    return "another part answers here, or nothing is connected: check the wiring";
+  case device_error::verify_failed:
+    return "the device did not keep what was written to it";
+  case device_error::not_ready:
+    return "the device did not get ready in time";
+  case device_error::empty:
+    return "the device has nothing to read yet";
+  case device_error::bad_value:
+    return "the device gave a value that it never gives: check the wiring";
+  case device_error::unsupported:
+    return "this device cannot do that";
+  case device_error::out_of_range:
+    return "the device does not accept this value";
+  case device_error::sequence:
+    return "the device needs another step before this one";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using bus_result = std::expected<T, bus_error>;

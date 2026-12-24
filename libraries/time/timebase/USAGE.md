@@ -27,8 +27,10 @@ int main() {
   for (std::uint64_t second = 15; second <= 19; ++second) {
     const auto moment = timebase::from_gnss(timebase::gps, {1930, second, 0});
     const auto utc = leaps.to_utc(moment);
-    if (!utc)
-      return 1; // before 1972
+    if (!utc) {
+      std::puts(describe(utc.error()));
+      return 1;
+    }
     const auto date = timebase::civil_from_days(utc->posix / 86400);
     const int of_day = int(utc->posix % 86400);
     std::printf("GPS week 1930, second %d is %d-%02u-%02u %02d:%02d:%02d\n", int(second),
@@ -176,12 +178,12 @@ week 376, near 2400:       2026-06-20 23:59:42
 not told of it:            2036-01-01 00:00:01
 told:                      2036-01-01 00:00:00
 off by two at once:        refused
-1970:                      no such time in UTC
+1970:                      the time is before 1972, when leap seconds began
 ```
 
 `add` refuses what cannot be: a change of more than one second, a time that is not
 midnight UTC, one that is not after the last. Before 1972, UTC had no whole seconds to
-TAI, and `to_utc` gives an error.
+TAI, and `to_utc` gives an error, which `describe` puts into words.
 
 ## Testing your program
 
@@ -234,7 +236,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `static_cast<unsigned long long>(parts.units));` breaks 4: a fraction of 2^-64 has to go
   through `split_decimal` and two casts to be shown. Wanted: the same `format`, with the
   number of digits.
-- `if (!utc)` breaks 2: `time_error` has four names and no text. Wanted:
-  `describe(error)`.
 - "time zones; a moment as text" breaks 4: a time on the wall is a time somewhere, and the
   reader needs another library for it. Wanted: a fixed offset at least.

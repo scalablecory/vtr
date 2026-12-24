@@ -2,9 +2,11 @@
 // controllers deliver bytes to their targets and inject faults where they are told.
 #include <array>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 #include <vtr/serial_bus/serial_bus.hpp>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::serial_bus;
@@ -224,4 +226,12 @@ TEST_CASE("serial_bus: the simulated clock counts its waits") {
   CHECK_EQ(c.now_us(), 115u);
   CHECK_EQ(c.waits(), 2u);
   CHECK_EQ(c.waited_us(), 105u);
+}
+
+TEST_CASE("serial_bus: each error has a text of its own, a bus error the same as a device's") {
+  CHECK_EQ(vtr::testing::error_text_fault(bus_error::nak_address, bus_error::fault), "");
+  CHECK_EQ(vtr::testing::error_text_fault(device_error::nak_address, device_error::sequence), "");
+  for (const bus_error e : {bus_error::nak_address, bus_error::nak_data, bus_error::arbitration,
+                            bus_error::timeout, bus_error::fault})
+    CHECK_EQ(std::string_view(describe(e)), describe(to_device_error(e)));
 }

@@ -96,28 +96,17 @@ struct at24c32_model final : sb::sim::i2c_target {
 };
 // guide: end
 
-const char* say(sb::device_error why) {
-  switch (why) {
-  case sb::device_error::nak_address:
-    return "no answer";
-  case sb::device_error::out_of_range:
-    return "does not fit";
-  default:
-    return "the bus failed";
-  }
-}
-
 // guide: keep
 // Stores a text, and says what the memory holds afterwards.
 void keep(auto& memory, std::size_t address, std::string_view text) {
   const std::vector<std::uint8_t> bytes(text.begin(), text.end());
   const auto wrote = memory.write(address, bytes);
-  std::printf("write: %s\n", wrote ? "ok" : say(wrote.error()));
+  std::printf("write: %s\n", wrote ? "ok" : describe(wrote.error()));
 
   std::vector<std::uint8_t> back(text.size());
   const auto read = memory.read(address, back);
   std::printf("read:  %s\n", read ? std::string(back.begin(), back.end()).c_str() //
-                                  : say(read.error()));
+                                  : describe(read.error()));
 }
 // guide: end
 

@@ -299,14 +299,14 @@ uart.bus().read<std::uint8_t>(data::offset);
 
 const sim_fault first = port.chip.first_fault();
 std::println("{} faults; the first at +{:02x}: {}, read as {:08x}", port.chip.faults(),
-             first.offset, text_of(first.kind), nothing);
+             first.offset, describe(first.kind), nothing);
 ```
 
 <!-- output: examples/regs_model.out -->
 ```text
 sent: 200 bytes arrived, 0 lost, 1680 looks
 in haste: 32 bytes arrived, 168 lost
-3 faults; the first at +1c: no register there, read as ffffffff
+3 faults; the first at +1c: there is no register at this offset, read as ffffffff
 ```
 
 End a driver's test with `faults() == 0`. From the test's side, `chip.peek(data::offset)`
@@ -339,8 +339,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   that is not listed refused by the compiler.
 - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
   breaks 1: a model's hooks go through `void*`. Wanted: a lambda that captures the model.
-- `const char* text_of(fault_kind kind) {` breaks 2: the faults have names in the source
-  and no text. Wanted: `describe(port.chip.first_fault())`.
 - "`modify` can set every field of the register" breaks 4: the one place where a flag can
   still be cleared by accident. Wanted: `set` of a read-only field or a flag refused there
   too.

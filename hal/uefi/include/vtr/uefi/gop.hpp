@@ -89,7 +89,8 @@ enum class display_absent : std::uint8_t {
   unmappable,     // the platform cannot map the range (past its page tables)
   not_linked,     // the image does not link its platform's display entry
 };
-constexpr const char* describe(display_absent why) noexcept {
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(display_absent why) noexcept {
   switch (why) {
   case display_absent::no_gop:
     return "no Graphics Output Protocol";
@@ -110,7 +111,7 @@ constexpr const char* describe(display_absent why) noexcept {
   case display_absent::not_linked:
     return "the image does not link the display entry";
   }
-  return "no display";
+  return "unknown error";
 }
 
 // The bytes a PixelBitMask pixel takes: up to its highest bit in any mask, the reserved

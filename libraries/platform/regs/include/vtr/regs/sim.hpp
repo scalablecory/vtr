@@ -15,6 +15,23 @@ namespace vtr::regs {
 
 enum class fault_kind : unsigned char { none, unmapped, width, read_write_only, write_read_only };
 
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(fault_kind why) noexcept {
+  switch (why) {
+  case fault_kind::none:
+    return "no error";
+  case fault_kind::unmapped:
+    return "there is no register at this offset";
+  case fault_kind::width:
+    return "the register has another width than the access";
+  case fault_kind::read_write_only:
+    return "a read of a register that can only be written";
+  case fault_kind::write_read_only:
+    return "a write to a register that can only be read";
+  }
+  return "unknown error";
+}
+
 struct sim_fault {
   fault_kind kind = fault_kind::none;
   std::uint32_t offset = 0;

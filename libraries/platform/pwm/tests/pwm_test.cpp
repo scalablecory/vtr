@@ -7,6 +7,7 @@
 #include <vtr/pwm/pwm.hpp>
 #include <vtr/pwm/sim.hpp>
 #include <vtr/pwm/testing/contract.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
@@ -511,4 +512,8 @@ TEST_CASE("pwm: with the counter clock stopped, an apply times out at its bound"
   start(f, *ch, khz10, got, h3);
   REQUIRE(drive(f.c, h3));
   CHECK(got.has_value());
+}
+
+TEST_CASE("pwm: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
 }

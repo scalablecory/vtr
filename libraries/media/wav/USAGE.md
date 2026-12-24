@@ -134,7 +134,7 @@ while (!reader.ready()) {
   const auto got = std::fread(bytes.data(), 1, reader.window(), file);
   const auto used = reader.feed(std::span(bytes).first(got));
   if (!used || got == 0) {
-    std::printf("cannot read it: %s\n", why(used ? wav::error::truncated : used.error()));
+    std::printf("cannot read it: %s\n", describe(used ? wav::error::truncated : used.error()));
     return 1;
   }
 }
@@ -175,30 +175,13 @@ peak -6.0 dB
 ## When it goes wrong
 
 A file comes from anywhere, so the reader checks each length in it before use. A refusal
-is a `wav::error`; most programs care about three of them.
-
-<!-- example: examples/wav_meter.cpp#why -->
-```cpp
-const char* why(wav::error e) {
-  switch (e) {
-  case wav::error::signature:
-    return "not a WAV file";
-  case wav::error::unsupported:
-    return "a WAV this program cannot play (compressed, perhaps)";
-  case wav::error::truncated:
-    return "the file ends too early";
-  default:
-    return "a damaged WAV file";
-  }
-}
-```
-
-The meter on five odd files, with its exit status:
+is a `wav::error`, and `describe` says it in words. The meter on five odd files, with its
+exit status:
 
 <!-- output: examples/wav_odd_files.out -->
 ```text
-an MP3, misnamed: 1  cannot read it: not a WAV file
-compressed:       1  cannot read it: a WAV this program cannot play (compressed, perhaps)
+an MP3, misnamed: 1  cannot read it: this is not a WAV file
+compressed:       1  cannot read it: a kind of WAV file that this program cannot read: is it compressed?
 header cut off:   1  cannot read it: the file ends too early
 sound cut off:    1  cannot read it: the sound is cut short or damaged
 nothing in it:    0  silence
@@ -239,8 +222,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: rounding that
   exists only so that a block never ends inside a sample. Wanted:
   `for (auto block : reader.samples())`.
-- `return "a damaged WAV file";` breaks 2: eight kinds of refusal and no text for any.
-  Wanted: `describe(used.error())`.
 - `wav::write_header(format, frames + samples.size() / format.channels, header)` breaks 4:
   a recorder keeps the header right by hand. Wanted: a writer that does it in `finish()`.
 - "An odd payload needs a pad byte" breaks 4: one more thing that a writer would do, and a
