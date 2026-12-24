@@ -1,5 +1,5 @@
-// What Windows knows of its network, from the IP Helper API: the name servers, which
-// interface the default route leaves by, an interface's addresses, and a call when any of it
+// What Windows knows of its network, from the IP Helper API: the name servers, the interface
+// by which packets to the Internet leave, an interface's addresses, and a call when any of it
 // may have changed. What a Linux host reads from /etc/resolv.conf, /proc/net, getifaddrs(3)
 // and rtnetlink. Nothing here changes a setting or sends a packet.
 //
@@ -26,10 +26,17 @@ namespace vtr::iphelper {
 std::size_t name_servers(std::span<io::ipv4_address> out);
 std::size_t name_servers(std::span<io::ipv6_address> out);
 
-// The index of the connected interface that IPv4 packets leave by when no other route
-// fits: the default route with the lowest sum of its own and its interface's metric. 0 when
-// there is none. Throws: io_failure when Windows refuses.
+// The index of the connected interface by which IPv4 packets to the Internet leave, and the
+// one for IPv6 packets. Of the routes to an address outside, the longest counts, and of
+// several the one with the lowest sum of its own and its interface's metric, as when Windows
+// sends. 0 when there is none. While a VPN takes all traffic, it is the VPN's interface, also
+// when the VPN keeps the default route and lays two halves over it (0.0.0.0/1 and
+// 128.0.0.0/1, ::/1 and 8000::/1). The neighbours on the local network are then behind
+// another interface, which find_interface finds by its name. A route to a few hosts (longer
+// than /24, for IPv6 than /48) does not count.
+// Throws: io_failure or out_of_space when Windows refuses.
 std::uint32_t default_interface();
+std::uint32_t default_interface6();
 
 // The index of the interface a user names: by the name Windows shows ("Ethernet", in UTF-8),
 // else by its index in decimal. 0 when there is none.
@@ -55,11 +62,12 @@ struct interface_state {
 // io_failure when Windows refuses; std::bad_alloc.
 interface_state read_interface(std::uint32_t index, std::span<address6> out);
 
-// Calls `changed(context)` whenever an address, an interface or an IPv4 route may have
-// changed, until it is destroyed. The calls come on threads of Windows', and may overlap, so
-// `changed` does no more than wake whoever reads again: iocp::doorbell::ring. It is also
-// called several times on the constructing thread before the constructor returns, so a first
-// read can wait for the same wake as the later ones.
+// Calls `changed(context)` whenever an address, an interface or a route, of IPv4 or IPv6, may have
+// changed, until it is destroyed. The default interface can change with a route alone, and no
+// address. The calls come on threads of Windows', and may overlap, so `changed` does no more than
+// wake whoever reads again: iocp::doorbell::ring. It is also called several times on the
+// constructing thread before the constructor returns, so a first read can wait for the same wake as
+// the later ones.
 //
 // A change of the name servers alone is not reported: Windows has no call for it here.
 class change_watch {

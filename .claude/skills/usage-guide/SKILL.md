@@ -43,9 +43,12 @@ the one that a real caller has over the one that shows a feature.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
 - Show the comparison that goes against the library too, with its numbers, and say what to
-  use instead: `gheap`'s opening once promised what plain `malloc` does better. Run the
-  first program on the obvious alternative before you settle on it, and lead with what the
-  library wins.
+  use instead: `gheap`'s opening once promised what plain `malloc` does better. Before you
+  settle on the first program, write and run it on what the reader has today: the
+  platform's plain call or the standard library, none of ours (another vtr component comes
+  second: `rio` won against `iocp`, and a blocking `recvfrom` had not been tried). Lead
+  with what the library wins, and put a line in the batch's notes for each component:
+  `today: <what they use>, <the numbers, or "not measured: why">`.
 - Then read it as someone who wants it to be wrong. Most of what the pilots' reviewer
   corrected was a claim true of the example and false of a reader's program. Check each
   sentence that says what the library does against the header or a test, each loop against
@@ -58,7 +61,8 @@ the one that a real caller has over the one that shows a feature.
   caused the harm that they warned of.
 - Run the code that people will copy on other input than yours: the same bytes cut
   elsewhere, another order, empty, 0, a negative, a fraction, swapped ends; a count or
-  length that a stranger chose, which needs a limit of its own; a resource that runs out,
+  length that a stranger chose, which needs a limit of its own, or an address that they
+  chose, to which you would send; a resource that runs out,
   and each lender destroyed first; one object used for two things; a parameter left at its
   default; a callback that comes again with the same content; a run of days, a start that
   comes late, a stop at every wait. List what you ran.
@@ -148,7 +152,8 @@ path and one of its tasks changed a little:
 
 > Read only `<path>/USAGE.md`; open no other file of the repository. Write a program that
 > <a variation of a task>, to `<scratch path>`. Then list each point where you had to
-> guess, and what you guessed, and each sentence that is unclear or that you doubt.
+> guess, and what you guessed, and each sentence that is unclear or that you doubt. Last:
+> what would you have used without this library, and does the page say why not to?
 
 Compile and run what it wrote with `tools/probe.py FILE` (`--link <name>` when the
 component has a `src/`). What stopped it, and each guess it had to make, is fixed in the

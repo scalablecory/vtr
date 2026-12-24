@@ -12,6 +12,7 @@
 #include <iphlpapi.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <optional>
 #include <vector>
@@ -83,21 +84,54 @@ std::size_t select_name_servers(const ::IP_ADAPTER_ADDRESSES* first, std::span<A
   return count;
 }
 
-// default_interface, from `routes`. `metric_of(index)` is a connected interface's metric, or
-// nothing for one that is not.
+// What stands for "anywhere outside" when the default interface is looked for: 192.0.2.1 and
+// 2001:db8::1, kept for documentation (RFC 5737, RFC 3849), so that nobody has a network
+// there. A VPN's routes cover them, whether it lays one, two or many over the default route.
+constexpr std::array<std::uint8_t, 4> outside4{192, 0, 2, 1};
+constexpr std::array<std::uint8_t, 16> outside6{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
+                                                0,    0,    0,    0,    0, 0, 0, 1};
+// The longest route that counts: what networks tell each other on the Internet is no longer.
+// A longer one is about a few hosts.
+constexpr std::uint8_t longest4 = 24, longest6 = 48;
+
+// Whether `route` leads to `to`, an address in network byte order.
+inline bool covers(const ::MIB_IPFORWARD_ROW2& route, std::span<const std::uint8_t> to) noexcept {
+  const ::SOCKADDR_INET& prefix = route.DestinationPrefix.Prefix;
+  std::array<std::uint8_t, 16> from{};
+  if (to.size() == outside4.size())
+    std::memcpy(from.data(), &prefix.Ipv4.sin_addr, outside4.size());
+  else
+    std::memcpy(from.data(), &prefix.Ipv6.sin6_addr, outside6.size());
+  const std::size_t bits = route.DestinationPrefix.PrefixLength;
+  for (std::size_t bit = 0; bit < bits; ++bit)
+    if (((from[bit / 8] ^ to[bit / 8]) >> (7 - bit % 8) & 1) != 0)
+      return false;
+  return true;
+}
+
+// default_interface, or with `v6` default_interface6, from `routes`, which are all of that
+// family. Windows' own rule, for the address outside: the longest route, then the lowest cost.
+// `metric_of(index)` is a connected interface's metric, or nothing for one that is not.
 template <class MetricOf>
-std::uint32_t select_default(std::span<const ::MIB_IPFORWARD_ROW2> routes, MetricOf metric_of) {
+std::uint32_t select_default(std::span<const ::MIB_IPFORWARD_ROW2> routes, bool v6,
+                             MetricOf metric_of) {
+  const auto outside =
+      v6 ? std::span<const std::uint8_t>(outside6) : std::span<const std::uint8_t>(outside4);
   std::uint32_t index = 0;
+  std::uint8_t longest = 0;
   std::uint64_t lowest = 0;
   for (const ::MIB_IPFORWARD_ROW2& route : routes) {
-    if (route.DestinationPrefix.PrefixLength != 0 || route.Loopback)
+    const std::uint8_t length = route.DestinationPrefix.PrefixLength;
+    if (length < longest || length > (v6 ? longest6 : longest4) || route.Loopback ||
+        !covers(route, outside))
       continue;
     const std::optional<::ULONG> metric = metric_of(route.InterfaceIndex);
     if (!metric)
       continue;
     const std::uint64_t cost = std::uint64_t{route.Metric} + *metric; // which may pass 32 bits
-    if (index == 0 || cost < lowest) {
+    if (index == 0 || length > longest || cost < lowest) {
       index = route.InterfaceIndex;
+      longest = length;
       lowest = cost;
     }
   }

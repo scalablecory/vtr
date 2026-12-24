@@ -1,5 +1,8 @@
 // The writer: structure, escaping, numbers, a full sink, refused values, misuse panics,
 // and its output read back by the reader.
+#define JSON_SUITE "json"
+#include "json_other_integers.hpp"
+
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -289,10 +292,8 @@ TEST_CASE("json writer: a UTF-8 sequence cut off by the end of the string is ref
   CHECK(f.out.failure() == error::invalid_utf8);
 }
 
-template <class T>
-concept writable = requires(writer& w, T v) { w.value(v); };
-
 TEST_CASE("json writer: a character is not a value (it would be written as its code)") {
+  using other_integers::writable;
   CHECK(writable<int>);
   CHECK(writable<double>);
   CHECK(!writable<char>);

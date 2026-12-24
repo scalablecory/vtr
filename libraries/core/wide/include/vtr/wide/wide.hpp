@@ -16,13 +16,12 @@
 #include <array>
 #include <bit>
 #include <compare>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <type_traits>
 
 #include <vtr/core/panic.hpp>
+#include <vtr/wide/detail/builtin.hpp>
 
 namespace vtr::wide {
 
@@ -192,17 +191,7 @@ constexpr void divmod(const std::array<limb, N>& u, const std::array<limb, N>& v
 }
 
 // d * 2^e by exact power-of-two steps (no <cmath> in freestanding builds).
-constexpr double scale2(double d, int e) noexcept {
-  for (; e >= 64; e -= 64)
-    d *= 18446744073709551616.0;
-  for (; e > 0; --e)
-    d *= 2.0;
-  for (; e <= -64; e += 64)
-    d /= 18446744073709551616.0;
-  for (; e < 0; ++e)
-    d /= 2.0;
-  return d;
-}
+constexpr double scale2(double d, int e) noexcept;
 
 } // namespace detail
 
@@ -217,13 +206,13 @@ public:
   std::array<limb, limbs> w{}; // least significant limb first
 
   constexpr UInt() noexcept = default;
-  template <std::unsigned_integral T>
+  template <detail::builtin_unsigned T>
   constexpr UInt(T v) noexcept { // NOLINT: implicit from built-in unsigned, like widening
     if constexpr (sizeof(T) <= sizeof(limb)) {
       w[0] = static_cast<limb>(v);
     } else {
       for (std::size_t i = 0; i < limbs && i * limb_bits < sizeof(T) * 8; ++i)
-        w[i] = static_cast<limb>(static_cast<std::uint64_t>(v) >> (i * limb_bits));
+        w[i] = static_cast<limb>(v >> (i * limb_bits));
     }
   }
   // Zero-extends or truncates.
@@ -271,17 +260,7 @@ public:
     return (w[i / limb_bits] >> (i % limb_bits)) & 1;
   }
   // Correctly rounded (to nearest, ties to even); infinity above the double range.
-  [[nodiscard]] constexpr double to_double() const noexcept {
-    const std::size_t bw = bit_width();
-    if (bw <= 64)
-      return static_cast<double>(low64());
-    // The top 64 bits, with every bit below them folded into bit 0: that bit lies below
-    // the rounding position, so the one rounding (uint64 to double) is the correct one.
-    const std::size_t shift = bw - 64;
-    const bool sticky = !(*this & ((UInt(1u) << shift) - UInt(1u))).is_zero();
-    const std::uint64_t top = (*this >> shift).low64() | (sticky ? 1u : 0u);
-    return detail::scale2(static_cast<double>(top), static_cast<int>(shift));
-  }
+  [[nodiscard]] constexpr double to_double() const noexcept;
 
   friend constexpr bool operator==(const UInt&, const UInt&) noexcept = default;
   friend constexpr std::strong_ordering operator<=>(const UInt& a, const UInt& b) noexcept {
@@ -291,6 +270,7 @@ public:
     return std::strong_ordering::equal;
   }
 
+  // In the three *_overflow functions and divmod the results may go to the operands.
   // Returns true on carry out of the top bit.
   friend constexpr bool add_overflow(const UInt& a, const UInt& b, UInt& r) noexcept {
     limb c = 0;
@@ -357,8 +337,12 @@ public:
     detail::divmod(a.w, b.w, q.w, r.w);
     return r;
   }
+  // a / b and a % b; q and r must be two variables.
   friend constexpr void divmod(const UInt& a, const UInt& b, UInt& q, UInt& r) noexcept {
-    detail::divmod(a.w, b.w, q.w, r.w);
+    UInt quotient, rest;
+    detail::divmod(a.w, b.w, quotient.w, rest.w);
+    q = quotient;
+    r = rest;
   }
   friend constexpr UInt operator&(const UInt& a, const UInt& b) noexcept {
     UInt r;
@@ -415,6 +399,7 @@ public:
   constexpr UInt& operator>>=(std::size_t s) noexcept { return *this = *this >> s; }
   constexpr UInt& operator&=(const UInt& o) noexcept { return *this = *this & o; }
   constexpr UInt& operator|=(const UInt& o) noexcept { return *this = *this | o; }
+  constexpr UInt& operator^=(const UInt& o) noexcept { return *this = *this ^ o; }
   constexpr UInt& operator++() noexcept { return *this += UInt(1u); }
   constexpr UInt& operator--() noexcept { return *this -= UInt(1u); }
 };
@@ -439,18 +424,7 @@ constexpr UInt<A + B> mul_full(const UInt<A>& a, const UInt<B>& b) noexcept {
 
 // floor(sqrt(n)).
 template <std::size_t Bits>
-constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept {
-  if (n.is_zero())
-    return n;
-  // Newton from above: x0 = 2^ceil(bit_width / 2) >= sqrt(n); decreases to the floor.
-  UInt<Bits> x = UInt<Bits>(1u) << ((n.bit_width() + 1) / 2);
-  for (;;) {
-    const UInt<Bits> y = (x + n / x) >> 1;
-    if (y >= x)
-      return x;
-    x = y;
-  }
-}
+constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept;
 
 // Decimal digits into [first, last), unterminated: one past the last, or nullptr if short.
 template <std::size_t Bits>
@@ -460,7 +434,7 @@ constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
   const UInt<Bits> ten(10u);
   do {
     UInt<Bits> q, r;
-    divmod(v, ten, q, r);
+    detail::divmod(v.w, ten.w, q.w, r.w);
     tmp[n++] = static_cast<char>('0' + r.low64());
     v = q;
   } while (!v.is_zero());
@@ -479,17 +453,8 @@ public:
   UInt<Bits> u; // the two's complement bit pattern
 
   constexpr Int() noexcept = default;
-  template <std::integral T>
-  constexpr Int(T v) noexcept { // NOLINT: implicit from built-in integers, like widening
-    if constexpr (std::is_signed_v<T>) {
-      const auto mag = static_cast<std::make_unsigned_t<T>>(v < 0 ? -(v + 1) : v);
-      u = UInt<Bits>(mag);
-      if (v < 0)
-        u = ~u; // -(mag + 1) == ~mag
-    } else {
-      u = UInt<Bits>(v);
-    }
-  }
+  template <detail::builtin_integer T>
+  constexpr Int(T v) noexcept;
   // Sign-extends or truncates.
   template <std::size_t B2>
   constexpr explicit Int(const Int<B2>& o) noexcept : u(o.u) {
@@ -531,14 +496,18 @@ public:
     return a.u <=> b.u; // same sign: two's complement order matches unsigned order
   }
 
-  // Each returns true when the exact result does not fit in Bits.
+  // Each returns true when the exact result does not fit in Bits. `r` may be `a` or `b`.
   friend constexpr bool add_overflow(const Int& a, const Int& b, Int& r) noexcept {
-    r.u = a.u + b.u;
-    return a.negative() == b.negative() && r.negative() != a.negative();
+    const Int sum = a + b;
+    const bool over = a.negative() == b.negative() && sum.negative() != a.negative();
+    r = sum;
+    return over;
   }
   friend constexpr bool sub_overflow(const Int& a, const Int& b, Int& r) noexcept {
-    r.u = a.u - b.u;
-    return a.negative() != b.negative() && r.negative() != a.negative();
+    const Int difference = a - b;
+    const bool over = a.negative() != b.negative() && difference.negative() != a.negative();
+    r = difference;
+    return over;
   }
   friend constexpr bool mul_overflow(const Int& a, const Int& b, Int& r) noexcept {
     UInt<Bits> m;
@@ -569,11 +538,24 @@ public:
     return Int(~(~a.u >> s));
   }
   friend constexpr Int operator<<(const Int& a, std::size_t s) noexcept { return Int(a.u << s); }
+  // On the two's complement bits, as for the built-in types.
+  constexpr Int operator~() const noexcept { return Int(~u); }
+  friend constexpr Int operator&(const Int& a, const Int& b) noexcept { return Int(a.u & b.u); }
+  friend constexpr Int operator|(const Int& a, const Int& b) noexcept { return Int(a.u | b.u); }
+  friend constexpr Int operator^(const Int& a, const Int& b) noexcept { return Int(a.u ^ b.u); }
 
   constexpr Int& operator+=(const Int& o) noexcept { return *this = *this + o; }
   constexpr Int& operator-=(const Int& o) noexcept { return *this = *this - o; }
   constexpr Int& operator*=(const Int& o) noexcept { return *this = *this * o; }
   constexpr Int& operator/=(const Int& o) noexcept { return *this = *this / o; }
+  constexpr Int& operator%=(const Int& o) noexcept { return *this = *this % o; }
+  constexpr Int& operator<<=(std::size_t s) noexcept { return *this = *this << s; }
+  constexpr Int& operator>>=(std::size_t s) noexcept { return *this = *this >> s; }
+  constexpr Int& operator&=(const Int& o) noexcept { return *this = *this & o; }
+  constexpr Int& operator|=(const Int& o) noexcept { return *this = *this | o; }
+  constexpr Int& operator^=(const Int& o) noexcept { return *this = *this ^ o; }
+  constexpr Int& operator++() noexcept { return *this += Int(1); }
+  constexpr Int& operator--() noexcept { return *this -= Int(1); }
 };
 
 // Full signed product, A + B bits wide (never overflows).
@@ -606,3 +588,5 @@ using int128 = Int<128>;
 using int256 = Int<256>;
 
 } // namespace vtr::wide
+
+#include <vtr/wide/detail/wide_impl.hpp> // IWYU pragma: export

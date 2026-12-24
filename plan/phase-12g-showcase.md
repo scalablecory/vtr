@@ -98,12 +98,13 @@ line), each part's absence still proven by a footprint gate.
       `json_reader_test`, `json_fields_test` (views into longer buffers and exact-size
       copies) and `web_json_test`'s 400 table check it. The fuzz oracles check only that
       the path formats, so they needed no change.
-  - [ ] (b) Time from NTP, not from an upstream HTTP server. The host runs an NTP sync
-    loop as a service (`web::ntp("pool.ntp.org")`, the server's name resolved through
-    the host's resolver, polled on RFC 5905's schedule with the discipline in
-    `libraries/net/ntp`). A handler takes `web::wall_clock&`, which reads the
-    disciplined time, or reports "not synchronized" before the first good sample.
-    `web::wall_clock` is a class (decision 0108, items 8 to 12).
+  - [x] (b) Time from NTP, not from an upstream HTTP server (ticked by the lead,
+    2026-12-24: every sub-item below is done or closed). The host runs an NTP sync loop as
+    a service (`web::ntp("pool.ntp.org")`, the server's name resolved through the host's
+    resolver, polled on RFC 5905's schedule with the discipline in `libraries/net/ntp`). A
+    handler takes `web::wall_clock&`, which reads the disciplined time, or reports "not
+    synchronized" before the first good sample. `web::wall_clock` is a class (decision
+    0108, items 8 to 12).
     - [x] The existing concept named `web::wall_clock` (the Date source) is renamed
       `web::date_source`, with its callers: `router.hpp`, the Linux host's
       `realtime_clock`, and the web-app's `front`; a source returning `std::optional`
@@ -281,8 +282,16 @@ line), each part's absence still proven by a footprint gate.
         upstream refusal and DNS failure giving 502 then recovering, event streams
         and incoming credentialed TLS. Without NTP, UEFI sends no Date header.
         Three native wiring/copy mutations killed in `tests/mutations.json`.
-      - [ ] Its outgoing fetch is plain HTTP: the HTTPS fetch stays covered by
-        `web`'s and the web-app's tests only.
+      - [x] Closed without the change (the lead, 2026-12-24): its outgoing fetch is plain
+        HTTP, because `web::fetcher` (`fetch.hpp`) has no HTTPS. The earlier text said
+        "the HTTPS fetch stays covered by `web`'s and the web-app's tests only", but no
+        such fetch exists: the web-app's sims use `tls::client` only as a test peer, and
+        its gate forbids it in the image. (b) asks for time from NTP, not from an
+        upstream, so nothing in the demo needs an outbound HTTPS client. The alternative
+        was an HTTPS fetcher as a compile-time choice (plain-HTTP images keep no TLS
+        client), a feature with its own design (the API, where an image's trust anchors
+        come from). It belongs with the application framework's client work if an app asks
+        for it.
     - [x] The adversarial review of `ntp::pool`, the snapshot and `ntp_service`
       (new-library skill): `plan/reviews/2026-12-15-ntp.md`, repros in its `.patch`.
       - [x] NTPR-1: `ntp::pool` polls a DENY or RSTR server again once `hold_out` ends
@@ -356,9 +365,11 @@ line), each part's absence still proven by a footprint gate.
       `/now` against it.
     - The upstream-HTTP example it replaces (`web::fetcher`) stays tested in `web`'s
       own tests and the web-app; hello.cpp no longer uses it.
-  - [ ] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
-    HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC
-    on UDP 443 (ALPN `h3`).
+  - [x] (c) Every HTTP version from one route table: HTTP/1.1 cleartext on 80;
+    HTTP/1.1 and HTTP/2 over TLS on 443 (ALPN `http/1.1` and `h2`); HTTP/3 over QUIC on
+    UDP 443 (ALPN `h3`). Ticked by the lead (2026-12-24): every sub-item below is done or
+    closed. HTTP/2's run-time memory moved to 12h (M6), and the HTTP/2 client's request
+    API is phase 11's open item.
     - A handler is the same function whichever version carries the request: the
       router's request and response types are version-neutral, and a handler that
       names a version doesn't compile.
@@ -582,13 +593,32 @@ line), each part's absence still proven by a footprint gate.
             `http2_streaming_test`'s four trailer cases, eight mutations killed. Sent for
             every handler, as HTTP/1.1 sends them (decided without the owner, the lead's
             choice of sending always over an opt-in trait).
-            - [ ] hello_web (kvm-x86_64, against the merge base b24fee319) grows .text
-              +512 with no handler adding a trailer: the hot paths `take_posts` +53,
-              `fill_output` +32 and `take_head` +9, the cold out-of-line `end_with_more`
-              393 and `keep_trailers` 21. hello_minimal +0.
-            - [ ] A streaming response on HTTP/2 refuses `add_field` past
-              `inline_fields` (its `response_more` has no memory until a trailer is
-              added); seen while testing trailers, not changed.
+            - [x] The trailers' hot-path cost is gone: a response holding more than its
+              buffer (further buffers or trailers) is written by one cold `write_more`,
+              so `fill_output` tests one pointer for it, and `take_posts` hands the end to
+              `keep_trailers`, which tests the writer's memory. hello_web (kvm-x86_64,
+              against b24fee319, `footprint.py diff --symbols --base b24fee319 --match`):
+              `fill_output` 1124 -> 1016 (-108, below the pre-trailer base),
+              `take_posts` 916 -> 953 (+37, was +53), `take_head` +9 (unchanged), cold
+              `write_more` 603 and `keep_trailers` 34 for `end_with_more` 393 and
+              `keep_trailers` 21. hello_minimal +0.
+              - [x] Closed without the change (the lead, 2026-12-24): the hot paths are
+                below the pre-trailer base, and what is left is cold code that a response
+                of more than one buffer or with trailers needs, which any hello_web
+                handler can return. The owner: "Not paying for what you don't use is more
+                about CPU usage". The alternative was a per-handler opt-in trait for
+                trailers, against the earlier choice to send them always, as HTTP/1.1
+                does. The trailer code in all still costs hello_web +575 bytes against
+                b24fee319 (+508 when it landed): the hot paths' share went from +94 to
+                -62, the cold part from +414 to +637 (`write_more` takes the further
+                buffers' handling `fill_output` had, about 140 bytes of it). Tried: one
+                `write_data` call site in `write_more` (626 -> 603), the `holds()` test
+                moved into `keep_trailers` (take_posts +53 -> +37, the total -3).
+            - [x] A streaming response on HTTP/2 takes `add_field` past `inline_fields`:
+              `response_stream` is built over the response's memory (resp_pool's
+              buffers, the stream's arena memory), as `http::response` is
+              (`http2_streaming_test` "a streamed response takes more added fields than
+              inline_fields", twelve fields and a trailer; its mutation killed).
           - [x] Buffered and awaited handlers get a body past the connection buffer
             gathered into the stream's arena, bounded by `limits.max_body` alone (11b's
             L4: `gather`; `http2_bodies_test`'s 60 KiB body through 16 KiB buffers to a

@@ -141,6 +141,7 @@ struct ecm_stats {
   std::uint64_t filter_refused = 0; // SET_ETHERNET_PACKET_FILTER stalled
   std::uint64_t detaches = 0;       // teardowns (detach) of a running function
   std::uint64_t refused = 0;        // restarts refused: another MAC address or segment size
+  std::uint64_t no_memory = 0;      // run() was refused a coroutine frame (tried again later)
 };
 
 template <host_controller H, io::timer_service T, std::size_t Slots = 16>
@@ -204,7 +205,8 @@ public:
 
   // Reads notifications until `stop` (returns at once without the endpoint, or before
   // start). While the function is detached it reads nothing and waits for a start; a
-  // function started again without the endpoint is taken as connected.
+  // function started again without the endpoint is taken as connected. A halt's clear whose
+  // coroutine frame is refused is counted (`no_memory`) and made after the next read.
   task<void> run(io::cancel_token stop);
   time::duration notify_period = time::milliseconds(100);
 

@@ -80,6 +80,19 @@ namespace detail {
 template <class T>
 concept character = std::same_as<T, char> || std::same_as<T, wchar_t> || std::same_as<T, char8_t> ||
                     std::same_as<T, char16_t> || std::same_as<T, char32_t>;
+
+// The integers a writer takes.
+template <class T>
+concept number = std::integral<T> && !std::same_as<T, bool> && !character<T> && sizeof(T) <= 8;
+
+// What converts to `double` in silence but is not the number meant: a character's code, and
+// an integer or enumeration of more than 32 bits, which a double may round. It asks for no
+// integer type by name: whether `std::integral` holds for `__int128` depends on the
+// compiler's options and on the standard library.
+template <class T>
+concept misleads_double =
+    !number<T> && !std::same_as<T, bool> && !std::is_class_v<T> && !std::is_union_v<T> &&
+    !std::floating_point<T> && std::convertible_to<T, double> && (character<T> || sizeof(T) > 4);
 } // namespace detail
 
 template <sink Sink = buffer_sink, writer_options Options = writer_options{}>
@@ -106,16 +119,17 @@ public:
   void value(T b) noexcept {
     write_scalar(b ? std::string_view("true") : std::string_view("false"));
   }
-  // Any integer type but `bool` and the character types. `signed char` and `unsigned
-  // char` are integers here (they are `std::int8_t` and `std::uint8_t`). One out-of-line
-  // copy per integer type: whether Clang inlines its digit loop into every caller otherwise
-  // turns on the size of the sink's write.
-  template <std::integral T>
-    requires(!std::same_as<T, bool> && !detail::character<T>)
+  // Any integer type of up to 64 bits but `bool` and the character types. `signed char` and
+  // `unsigned char` are integers here (they are `std::int8_t` and `std::uint8_t`). One
+  // out-of-line copy per integer type: whether Clang inlines its digit loop into every
+  // caller otherwise turns on the size of the sink's write.
+  template <detail::number T>
   [[gnu::noinline]] void value(T n) noexcept;
-  // A character is not a value: without this, `value('a')` would reach `value(double)`
-  // and write its code. Write it as a string (`value(std::string_view(&c, 1))`).
-  template <detail::character T>
+  // A character is not a value, nor is a compiler's 128-bit integer or an enumeration of 64
+  // bits: without this, each would reach `value(double)`, `value('a')` as the character's
+  // code. Write a character as a string (`value(std::string_view(&c, 1))`), an enumeration
+  // as its number (`std::to_underlying`).
+  template <detail::misleads_double T>
   void value(T) = delete;
   void value(double d) noexcept;
   void null() noexcept { write_scalar("null"); }

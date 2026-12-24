@@ -55,17 +55,16 @@ Footprint gate: `lan95xx_footprint`
 
 As CDC-ECM: a receive lease is the bulk IN transfer's until it completes (a dropped
 transfer is submitted again with the same lease); a sent lease belongs to its TX slot
-until the controller completes it. Each send has a deadline (`tx_limit`, as CDC-ECM's):
-at it the slot's own cancel source cancels the transfer, and the slot and its lease come
-back only at the transfer's terminal completion. Cancelling a receive cancels its
-transfer. `stop()`
-(and a disconnect, and `detach()`) refuses new sends and receives (below) and cancels
-every transfer of the device's (`run()`'s read and
-its register requests too); each completes, and returns its
-lease, when the host completes it, after which `idle()` is true and `start()` may run
-again (it refuses with `invalid_argument` before). `start()` keeps the scratch lease it
-is given for the register requests of `run()`. Nothing allocates; the device object
-holds `Slots` TX transfers, one halt-clear transfer and a 64-byte interrupt buffer.
+until the controller completes it. Each send has a deadline (`tx_limit`, as CDC-ECM's): at
+it the slot's own cancel source cancels the transfer, and the slot and its lease come back
+only at the transfer's terminal completion. Cancelling a receive cancels its transfer.
+`stop()` (and a disconnect, and `detach()`) refuses new sends and receives (below) and
+cancels every transfer of the device's (`run()`'s read and its register requests too);
+each completes, and returns its lease, when the host completes it, after which `idle()` is
+true and `start()` may run again (it refuses with `invalid_argument` before). `start()`
+keeps the scratch lease it is given for the register requests of `run()`. Only coroutine
+frames are allocated ("Limits and frames"); the device object holds `Slots` TX transfers,
+one halt-clear transfer and a 64-byte interrupt buffer.
 
 ### Errors
 
@@ -94,6 +93,10 @@ reported (line-rate input). A send that fails or times out after `try_transmit` 
 is counted, not reported to the sender. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
+A coroutine frame that is refused throws `out_of_space`. Out of `start()`: the device is
+not `ready()`, and `start()` may run again. `run()` is the conversion boundary for its own
+requests: it counts the frame (`no_memory`) and makes them again after `notify_period`.
+
 ## Limits and frames
 
 - Frames received of 14 to 1514 bytes (a VLAN-tagged one longer than that is dropped);
@@ -114,8 +117,13 @@ is counted, not reported to the sender. The callers' conversion boundary is nets
 - Resets: at most `reset_polls` (100) reads 10 ms apart; MII accesses: at most
   `mii_polls` (100) reads of MII_ADDR; every control request under the USB core's
   `request_limit` (5 s).
-- Coroutine frames: `start()`, `run()` and `detach()` are tasks; each register access one
-  more under them, each PHY access two; `run()` one more per read.
+- Coroutine frames: `start()`, `run()` and `detach()` are tasks; a register access is one
+  more under them and `usb::control`'s, a PHY access several. A send, a receive and
+  `run()`'s read take none. Clang puts an awaited frame in its caller's, but not a
+  register access's, nor those of a PHY interrupt or a halt, which would be held for as
+  long as `run()` waits. Bytes, linux-clang and linux-gcc: `start()` 3,808 and 1,248,
+  `run()` 400 and 632, a register access 536 and 872. A `start()` over the model takes 75
+  and 184.
 - `run()` reads every `notify_period` (100 ms); after a failed read it waits out the
   period (`io::pause_until`, which always waits: decision 0093), never a spin (P13B-C1).
 
@@ -155,6 +163,8 @@ control (pause frames), EEPROM programming, Wake-on-LAN and USB suspend, the LAN
   deadline, sends cut inside their frame, link changes through PHY interrupts, halted
   endpoints, `stop()` and a second `start()`, a device gone from the bus, and detach and
   recovery.
+- `lan95xx_refused_test`: `start()` and `run()` with coroutine frames refused;
+  `lan95xx_frames`: the frames' sizes.
 - `lan95xx_rx_fuzz`: hostile bulk IN transfers.
 - The supervisor over this device: the Pi 3B's LAN9514 twin
   (`m1_sim_rpi_3b_lan_usb_loss`).

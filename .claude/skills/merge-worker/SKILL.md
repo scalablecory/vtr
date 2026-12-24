@@ -190,12 +190,14 @@ quoted first line (with its parent when it repeats), never a line number, and de
 by the receiving phase's section heading; a brief that cites plan line numbers tells the
 worker to merge main first. A brief that changes a function's signature names the mutation
 entries quoting its call sites (`grep` the specs), and one with a footprint target says
-each layout fix needs another diff of the unselected image. A standing rule that changes
-mid-batch is sent to the running worker, not left for it to find in a merge. A brief that
-deletes a public API asks for its caller count and a stop point before the deletion, and
-the lead `git grep`s the users before writing it, so the scope it states is the real one
-(`frame_pool_set` held every web-app frame, not only mDNS's). A brief resting on an owner
-decision made on numbers asks for them retaken against the current base.
+each layout fix needs another diff of the unselected image, says whether the target is the
+total or the hot path, and asks for one diff per item, not one for the batch. A standing
+rule that changes mid-batch is sent to the running worker, not left for it to find in a
+merge. A brief that deletes a public API asks for its caller count and a stop point before
+the deletion, and the lead `git grep`s the users before writing it, so the scope it states
+is the real one (`frame_pool_set` held every web-app frame, not only mDNS's). A brief
+resting on an owner decision made on numbers asks for them retaken against the current
+base.
 
 A model-based regression names the publicly permitted state and distinguishes its
 generic contract claim from an observed concrete backend event order. Its fixture

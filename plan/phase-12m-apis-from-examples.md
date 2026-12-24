@@ -1474,12 +1474,6 @@ Each batch of 12l appends its components' items under its own heading below.
       doorbell, and a test in which the network changes.
       Target example: examples/iphelper_target.cpp (new): a responder that follows the
       machine from one network to the next, name servers included.
-      - `const std::uint32_t index = iphelper::default_interface();` breaks 3: a defect.
-        It looks at routes of length 0 alone, so under a VPN that lays 0.0.0.0/1 and
-        128.0.0.0/1 over the default route it names the interface that the packets do not
-        use. Shown with a made-up table: `select_default` gives 7 for the routes
-        `0.0.0.0/0` by 7 and the two halves by 42. Wanted the longest route to a given
-        address, or `GetBestInterfaceEx`; claimed as `iphelper-defects`.
       - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
@@ -1488,6 +1482,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
         virtual machine whose network it may change.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
+      - Holds 3: the default connection, a VPN's included, takes no option, and one that
+        the user names is another call that gives the same number.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
       Target example: examples/ioring_target.cpp (new): the page checker, on a file that

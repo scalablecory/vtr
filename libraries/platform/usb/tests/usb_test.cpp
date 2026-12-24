@@ -666,6 +666,22 @@ TEST_CASE("usb: ECM link notifications report each change once") {
   CHECK_EQ(f.e.stats().notify_errors, 0u);
 }
 
+task<void> link_unwatched(ecm_fixture& f, io::cancel_source& stop) {
+  co_await when_all(f.e.run(stop.token()), link_reconnect(f, stop));
+}
+
+TEST_CASE("usb: an ECM link that goes down and up between two calls is reported as both") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  io::cancel_source stop;
+  f.b.fn.notify_connection(false);
+  REQUIRE(f.b.run(link_unwatched(f, stop)));
+  CHECK_EQ(f.e.stats().link_changes, 2u);
+  CHECK(f.e.link_changed() == std::optional<bool>(false));
+  CHECK(f.e.link_changed() == std::optional<bool>(true));
+  CHECK(!f.e.link_changed());
+}
+
 TEST_CASE("usb: ECM counts a notification that does not parse and keeps reading") {
   ecm_fixture f;
   REQUIRE(f.ok);

@@ -9,9 +9,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.3 KB while it waits,
   not 15 KB; `cdc::supervisor::run` 1.0 KB (1.6 KB with `hub_path`), not 7.1 KB (14 KB).
   Images grow by 2 to 7 KB.
-- A refused coroutine frame no longer ends `hub_watcher::run` or `cdc::supervisor::run`:
-  the step is made again after its wait, counted in `no_memory` (new in both stats). Every
-  device of a lost hub is told gone, or is in `taken()` when `run` was stopped first.
+- A refused coroutine frame no longer ends `hub_watcher::run`, `cdc::supervisor::run`,
+  `ecm_device::run` or `hid::keyboard::run`: the step is made again after its wait,
+  counted in `no_memory` (new in the four stats). Every device of a lost hub is told gone,
+  or is in `taken()` when `run` was stopped first. In `ecm_device` such a frame also left
+  a request counted as in flight, so that every later `detach()` timed out.
+  Usage guide unchanged: its programs run a keyboard as before, and it says nothing of a
+  frame that is refused.
 - Fixed: a request of `msc::disk` that ended because a coroutine frame was refused left
   the disk in use for good, so every later one was refused, and `detach()` panicked.
 - Fixed: a device whose `hub_device::enumerate_port` a refused frame ended could answer at

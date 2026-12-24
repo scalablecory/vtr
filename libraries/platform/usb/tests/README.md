@@ -88,6 +88,9 @@ the way is refused once.
   once: each is called again.
 - A hub with two devices is lost, and the sink's first three calls are refused: each device
   is told gone, once. If every call is refused, a stop ends the watch and `taken()` has both.
+- ECM's notification endpoint and a keyboard's endpoint halt while there is no memory for
+  a second: `run()` goes on, and clears the halt afterwards. With Clang the clear's frame
+  is a part of `run()`'s, so only GCC refuses it.
 
 `usb_frames` and `usb_mass_storage_frames` hold the frames of `usb_test` and
 `usb_mass_storage_test` to `frames.json` and `mass_storage_frames.json`.

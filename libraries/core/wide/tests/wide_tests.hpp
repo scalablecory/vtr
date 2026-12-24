@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wide/wide.hpp>
 
@@ -126,7 +127,137 @@ void check_division(rng& r, int rounds) {
     REQUIRE(rem == rem2);
   }
 }
+
+UInt<128> wide_of(u128 v) { return from_u128(v); }
+Int<128> wide_of(i128 v) { return Int<128>(from_u128(static_cast<u128>(v))); }
+UInt<64> wide_of(std::uint64_t v) { return UInt<64>(v); }
+Int<64> wide_of(std::int64_t v) { return Int<64>(v); }
+
+// Each overflow function with its result in a third variable, in either operand and, for
+// one value taken twice, in both. T is the compiler's type of the same width.
+template <class T>
+void check_overflow_functions(T a, T b) {
+  const auto wa = wide_of(a), wb = wide_of(b);
+  const auto check = [&](auto wide_op, auto exact_op) {
+    T exact;
+    const bool over = exact_op(a, b, exact);
+    auto third = wa;
+    REQUIRE(wide_op(wa, wb, third) == over);
+    REQUIRE(third == wide_of(exact));
+    auto left = wa;
+    REQUIRE(wide_op(left, wb, left) == over);
+    REQUIRE(left == wide_of(exact));
+    auto right = wb;
+    REQUIRE(wide_op(wa, right, right) == over);
+    REQUIRE(right == wide_of(exact));
+    const bool twice = exact_op(a, a, exact);
+    auto both = wa;
+    REQUIRE(wide_op(both, both, both) == twice);
+    REQUIRE(both == wide_of(exact));
+  };
+  check([](const auto& x, const auto& y, auto& r) { return add_overflow(x, y, r); },
+        [](T x, T y, T& r) { return __builtin_add_overflow(x, y, &r); });
+  check([](const auto& x, const auto& y, auto& r) { return sub_overflow(x, y, r); },
+        [](T x, T y, T& r) { return __builtin_sub_overflow(x, y, &r); });
+  check([](const auto& x, const auto& y, auto& r) { return mul_overflow(x, y, r); },
+        [](T x, T y, T& r) { return __builtin_mul_overflow(x, y, &r); });
+}
 } // namespace
+
+TEST_CASE(WIDE_SUITE ": the overflow functions may write into an operand") {
+  rng r{7};
+  for (int i = 0; i < 5000; ++i) {
+    const std::uint64_t a = r.edgy(), b = r.edgy() >> (r.next() % 64);
+    const u128 wide_a = (static_cast<u128>(a) << 64) | r.edgy();
+    const u128 wide_b = ((static_cast<u128>(b) << 64) | r.edgy()) >> (r.next() % 128);
+    check_overflow_functions(a, b);
+    check_overflow_functions(static_cast<std::int64_t>(a), static_cast<std::int64_t>(b));
+    check_overflow_functions(static_cast<std::int64_t>(a), static_cast<std::int64_t>(0 - b));
+    check_overflow_functions(wide_a, wide_b);
+    check_overflow_functions(static_cast<i128>(wide_a), static_cast<i128>(wide_b));
+    check_overflow_functions(static_cast<i128>(wide_a), static_cast<i128>(0 - wide_b));
+  }
+  // A running total, past either end of the range.
+  Int<128> total = Int<128>::max();
+  CHECK(add_overflow(total, Int<128>(1), total));
+  CHECK(total == Int<128>::min());
+  CHECK(sub_overflow(total, Int<128>(1), total));
+  CHECK(total == Int<128>::max());
+}
+
+TEST_CASE(WIDE_SUITE ": divmod may write into its operands") {
+  rng r{8};
+  for (int i = 0; i < 2000; ++i) {
+    const auto a = random_wide<256>(r, true);
+    const auto b = random_wide<256>(r, true) | UInt<256>(1u);
+    auto x = a, y = b;
+    divmod(x, y, x, y);
+    REQUIRE(x == a / b);
+    REQUIRE(y == a % b);
+    x = a;
+    y = b;
+    divmod(x, y, y, x);
+    REQUIRE(y == a / b);
+    REQUIRE(x == a % b);
+  }
+}
+
+TEST_CASE(WIDE_SUITE ": Int has the built-in types' bit operators and compound assignments") {
+  const auto both = [](int a, int b) {
+    const Int<128> wa(a), wb(b);
+    REQUIRE((wa & wb) == Int<128>(a & b));
+    REQUIRE((wa | wb) == Int<128>(a | b));
+    REQUIRE((wa ^ wb) == Int<128>(a ^ b));
+    REQUIRE(~wa == Int<128>(~a));
+    const auto after = [&](auto change) {
+      Int<128> w(a);
+      int n = a;
+      change(w, wb);
+      change(n, b);
+      REQUIRE(w == Int<128>(n));
+    };
+    after([](auto& v, const auto& o) { v %= o; });
+    after([](auto& v, const auto& o) { v &= o; });
+    after([](auto& v, const auto& o) { v |= o; });
+    after([](auto& v, const auto& o) { v ^= o; });
+    after([](auto& v, const auto&) { v <<= 5; });
+    after([](auto& v, const auto&) { v >>= 5; });
+    after([](auto& v, const auto&) { ++v; });
+    after([](auto& v, const auto&) { --v; });
+  };
+  for (const int a : {-1000, -33, -1, 0, 1, 32, 999})
+    for (const int b : {-77, -2, -1, 1, 6, 1024})
+      both(a, b);
+  UInt<256> u = UInt<256>::max();
+  u ^= UInt<256>(5u);
+  CHECK(u == ~UInt<256>(5u));
+}
+
+// The standard library's traits count __int128 among the integers or not, by -std=gnu++23 and
+// by the library: the answer here must not depend on them.
+TEST_CASE(WIDE_SUITE ": the compiler's 128-bit integers convert whole") {
+  rng r{9};
+  for (int i = 0; i < 2000; ++i) {
+    const u128 v = ((static_cast<u128>(r.edgy()) << 64) | r.edgy()) >> (r.next() % 128);
+    REQUIRE(UInt<128>(v) == from_u128(v));
+    REQUIRE(UInt<256>(v) == UInt<256>(from_u128(v)));
+    REQUIRE(UInt<64>(v) == UInt<64>(from_u128(v)));
+    const i128 s = static_cast<i128>(v), minus = static_cast<i128>(0 - v);
+    REQUIRE(Int<256>(s) == Int<256>(wide_of(s)));
+    REQUIRE(Int<128>(minus) == wide_of(minus));
+    REQUIRE(Int<256>(minus) == Int<256>(wide_of(minus)));
+    REQUIRE(Int<256>(v) == Int<256>(UInt<256>(from_u128(v))));
+  }
+  const i128 least = static_cast<i128>(u128{1} << 127);
+  CHECK(Int<128>(least) == Int<128>::min());
+  CHECK(Int<256>(least) == -Int<256>(u128{1} << 127));
+  // As the built-in types: implicit, and a signed one is no UInt.
+  CHECK((std::is_convertible_v<i128, Int<128>>));
+  CHECK((std::is_convertible_v<u128, UInt<128>>));
+  CHECK((!std::is_constructible_v<UInt<128>, i128>));
+  CHECK((!std::is_constructible_v<UInt<128>, int>));
+  CHECK((!std::is_constructible_v<Int<128>, double>));
+}
 
 TEST_CASE(WIDE_SUITE ": limb size is what was asked for") {
 #if defined(VTR_WIDE_LIMB_BITS) && VTR_WIDE_LIMB_BITS == 32

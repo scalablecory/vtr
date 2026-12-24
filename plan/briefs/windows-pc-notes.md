@@ -62,7 +62,42 @@ Since a596484f9:
     to 68 of 5,000 did. A new file's first bytes, `mkdir` and a truncation to 0 cost one
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
-    system writes to it. The PC goes on with the same questions for `exfat`.
+    system writes to it.
+- **Silent wrong answers in `wide` and `linalg` are fixed** (`math-defects`):
+  - A signed `add_overflow(total, x, total)` never reported an overflow; `stability`'s
+    `gcodev` sums that way, and could be wrong with a 64 or 128 bit sum, not by default.
+  - An `__int128` was cut to 64 bits by `wide`, `json`, `log` and `nmea` in a program
+    compiled as gnu++23, CMake's default and not ours; without extensions `json` rounded it
+    to a `double` and `nmea` took it for a character. `wide` converts it whole now and the
+    others refuse it, under every flag and with Microsoft's library.
+  - **No longer compile:** `nmea`'s `field` with a `double`, `bool` or enumeration, which it
+    wrote as one character, and `json`'s `value` with an unscoped 64-bit enumeration.
+  - `consumer_every_library` compiles all public headers with extensions on and off, so **a
+    new public header has to compile both ways.** `std::integral<__int128>` turns on the
+    flag and on the library: a guard against it deletes the fallback overload instead.
+  - `nnls` said "not converged" for one exact problem in ten, and `lstsq` refused a trend
+    over seconds since 1970; both have `finite`, false for a NaN or an infinity.
+  - **The image's documented size:** `hello_web.efi` is 1,695,232 bytes, 1,258,026 of them
+    code, and the minimal one 351,232, measured on main at 21763f588; `protocol-list` adds 48.
+    The README and the showcase say 1,689,088, 1,253,514 and 350,720. They are yours; say so
+    here if the PC may run `readme_image.py measure` after its merges.
+- **For your `platforms/web-host/linux`: which interface mDNS answers on under a VPN**
+  (found by `iphelper-defects`, which fixed the Windows side; nothing of yours is changed).
+  `detail::default_route_interface` takes the first default route in `/proc/net/route` and
+  compares no metric. A VPN that replaces that route takes mDNS along, away from the
+  neighbours; one that lays two half routes over it does not. The Windows rule is not the
+  cure: it names the VPN on purpose. It wants a decision and a line in the comment.
+- **`exfat` after the same cut** (`exfat-defects`): a synced log could be lost whole, in 4 to
+  11% of the cuts that tear its directory sector. `repair()` brings it back now, with every
+  synced byte.
+  - **Behaviour:** its end is not sure and may hold a deleted file's bytes, so an application
+    truncates it at its last whole record; each such file gets a `repair_note`. Until the
+    repair, looking its name up fails with `corrupt`, not `not_found`, and
+    `dir_cursor::damaged` counts it: code that creates a file on `not_found` is affected.
+  - A file marked read-only refuses writes, `set_time()` holds over a mount and refuses a
+    year that exFAT cannot write, and `format` cut short leaves nothing unclean that mounts.
+  - `kernel_xhci_storage_demo` grows by 2 KB; hello_web does not link `exfat`. Open in 12m:
+    `fat::format` cut short over an exFAT volume; the PC takes it next.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at
@@ -85,6 +120,13 @@ Since a596484f9:
   grows by 2 to 8 KB (open in 12h). N61 in `plan/tools.md` proposes a check in the outer
   tier that no coroutine frame of the tree passes 16 KB: `http2::detail::serve_counted`
   (60 KB) and `http::serve_connection` (45 KB) are in its list, and are yours.
+  - **The same for the Pi's Ethernet, keyboards and USB networking** (`usb-frames-3`).
+    `lan95xx`'s `start` goes from 33,376 bytes to 3,808, the supervisor over it from 45,224
+    to 960. A refused frame ended its `run` with a request still counted, so that `detach()`
+    timed out for good. All five `run` loops of the drivers were read for this; the network
+    libraries' were not. **`idle()` of `lan95xx` now counts `run()`'s own requests too.**
+  - **`vtr/allocators/testing/refused_frames.hpp`** is the one header that refuses coroutine
+    frames in a test. The copies in `usb` and `sd` are gone.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -264,6 +306,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     - Before a library is held to the list, look up which later RFCs update the ones it
       implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
     - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `agents/vtr-worker.md`: a public header whose overloads or concepts turn on a standard
+    library trait is tested on windows-clang at its first build, the one preset here with
+    another library; the gate runs none of it and does not say so. (From `math-defects`.)
+  - `rules/tests.md`, power cuts: a sweep checks the volume before the repair and after it,
+    since a check after it alone hides what the repair mends; and before a recovery rule
+    gives a field up as untrusted, a sweep measures how wrong it is. (From `exfat-defects`.)
+  - `tools/hooks/no_shell_edits.py` refuses a command that reads a repository file and writes
+    a copy under `/tmp`: it should look at the path that is written. (The same.)
   - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
     or Clang elides the frame that the test refuses; assert that one was refused.
   - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one

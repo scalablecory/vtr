@@ -4,6 +4,7 @@
 #pragma once
 
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/lan95xx/lan95xx.hpp> // IWYU pragma: keep
 
 namespace vtr::lan95xx {
@@ -19,12 +20,12 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
   dev_ = &d;
   f_ = f;
   scratch_ = std::move(scratch);
-  scratch_.clear();
-  auto c = co_await usb::control(*h_, *timers_, d.ep0, usb::set_configuration(f.configuration),
-                                 std::move(scratch_), stop);
-  scratch_ = std::move(c.buffer);
-  if (!c.status)
-    co_return std::unexpected(c.status.error());
+  {
+    auto c = co_await usb::control(*h_, *timers_, d.ep0, usb::set_configuration(f.configuration),
+                                   register_buffer(), stop);
+    if (!c.status)
+      co_return std::unexpected(c.status.error());
+  }
   if (auto r = co_await reset_until_clear(reg::hw_cfg, bits::hw_cfg_lrst, stop); !r)
     co_return r;
   if (auto r = co_await reset_until_clear(reg::pm_ctrl, bits::pm_ctrl_phy_rst, stop); !r)
@@ -108,11 +109,9 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
   in_ = usb::endpoint_pipe(d.address, f.bulk_in, d.speed);
   out_ = usb::endpoint_pipe(d.address, f.bulk_out, d.speed);
   notify_ = usb::endpoint_pipe(d.address, f.notify, d.speed);
-  ready_ = true;
-  if (auto r = co_await update_link(stop); !r) {
-    ready_ = false;
+  if (auto r = co_await update_link(stop); !r)
     co_return r;
-  }
+  ready_ = true;
   if (!started_) {
     reported_ = link_up_; // the state at the first start is not a change
     bounced_ = false;
@@ -134,7 +133,7 @@ task<io::result<void>> device<H, T, Slots>::detach(io::cancel_token stop, time::
   }
   this->stop();
   const time::instant give_up = timers_->now() + limit;
-  while (!idle() || run_ops_ != 0) {
+  while (!idle()) {
     if (timers_->now() >= give_up)
       co_return std::unexpected(io::error::timed_out);
     if (auto r = co_await timers_->sleep_until(timers_->now() + detach_poll, stop); !r)
@@ -190,7 +189,19 @@ task<void> device<H, T, Slots>::run(io::cancel_token stop) {
     if (ready_) {
       ++run_ops_;
       detail::either_cancel cancel(stop, stop_src_.token());
-      co_await read_notification(cancel.token());
+      const io::cancel_token t = cancel.token();
+      auto c = co_await usb::submit(*h_, notify_, notify_buf_.borrow(), t);
+      const bool halted = take_notification(c);
+      try {
+        // A PHY interrupt whose handling failed is handled again every period, whether
+        // the device reports it again or not (it may not: the report is of a change).
+        if (phy_pending_ && !t.requested())
+          co_await handle_phy(t);
+        if (halted && !t.requested())
+          co_await clear_notify_halt(t);
+      } catch (const vtr::out_of_space&) { // still pending, or halted: again in a period
+        ++stats_.no_memory;
+      }
       --run_ops_;
     }
     // Every pass waits the period: an endpoint that fails at once is not a spin.
@@ -199,62 +210,52 @@ task<void> device<H, T, Slots>::run(io::cancel_token stop) {
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
-task<void> device<H, T, Slots>::read_notification(io::cancel_token t) {
-  {
-    auto c = co_await usb::submit(*h_, notify_, notify_buf_.borrow(), t);
-    if (c.status) {
-      const auto b = c.buffer.bytes();
-      if (b.size() < 4) {
-        ++stats_.notify_errors;
-      } else {
-        std::uint32_t sts = 0;
-        for (int i = 0; i < 4; ++i)
-          sts |= std::to_integer<std::uint32_t>(b[i]) << (8 * i);
-        if (sts & bits::int_sts_phy)
-          phy_pending_ = true;
-      }
-    }
-    if (!c.status) {
-      const io::error e = c.status.error();
-      if (e == io::error::canceled || e == io::error::closed || t.requested())
-        co_return;
-      if (e == io::error::not_connected) {
-        lose();
-        co_return;
-      }
-    }
-    // A PHY interrupt whose handling failed is handled again every period, whether
-    // the device reports it again or not (it may not: the report is of a change).
-    if (phy_pending_) {
-      // The source first (reading it clears it), then the link, then INT_STS.
-      const auto src = co_await mdio_read(phy::int_src, t);
-      bool ok = src.has_value();
-      if (ok) {
-        const auto l = co_await update_link(t);
-        ok = l.has_value();
-      }
-      if (ok) {
-        const auto c2 = co_await write(reg::int_sts, bits::int_sts_phy, t);
-        ok = c2.has_value();
-      }
-      if (ok)
-        phy_pending_ = false;
-      else if (!t.requested())
-        ++stats_.register_errors;
-    }
-    if (!c.status) {
-      const io::error e = c.status.error();
-      if (e == io::error::unsupported && !t.requested()) { // halted: clear it (9.4.5)
-        notify_.toggle = false;
-        auto r = co_await usb::control(*h_, *timers_, dev_->ep0, usb::clear_halt(f_.notify.address),
-                                       vtr::lease{}, t);
-        if (r.status)
-          ++stats_.halts;
-      }
-      if (e != io::error::timed_out)
-        ++stats_.notify_errors;
-    }
+bool device<H, T, Slots>::take_notification(const io::completion<std::size_t>& c) noexcept {
+  if (c.status) {
+    const auto b = c.buffer.bytes();
+    std::uint32_t sts = 0;
+    if (b.size() < 4)
+      ++stats_.notify_errors;
+    else
+      for (int i = 0; i < 4; ++i)
+        sts |= std::to_integer<std::uint32_t>(b[i]) << (8 * i);
+    phy_pending_ |= (sts & bits::int_sts_phy) != 0;
+    return false;
   }
+  const io::error e = c.status.error();
+  if (e == io::error::not_connected)
+    lose(); // which cancels run()'s token, as every transfer's
+  else if (e != io::error::timed_out && e != io::error::canceled && e != io::error::closed)
+    ++stats_.notify_errors;
+  return e == io::error::unsupported;
+}
+
+template <usb::host_controller H, io::timer_service T, std::size_t Slots>
+task<void> device<H, T, Slots>::handle_phy(io::cancel_token t) {
+  // The source first (reading it clears it), then the link, then INT_STS.
+  const auto src = co_await mdio_read(phy::int_src, t);
+  bool ok = src.has_value();
+  if (ok) {
+    const auto link = co_await update_link(t);
+    ok = link.has_value();
+  }
+  if (ok) {
+    const auto cleared = co_await write(reg::int_sts, bits::int_sts_phy, t);
+    ok = cleared.has_value();
+  }
+  if (ok)
+    phy_pending_ = false;
+  else if (!t.requested())
+    ++stats_.register_errors;
+}
+
+template <usb::host_controller H, io::timer_service T, std::size_t Slots>
+task<void> device<H, T, Slots>::clear_notify_halt(io::cancel_token t) { // 9.4.5
+  notify_.toggle = false;
+  auto r = co_await usb::control(*h_, *timers_, dev_->ep0, usb::clear_halt(f_.notify.address),
+                                 vtr::lease{}, t);
+  if (r.status)
+    ++stats_.halts;
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
@@ -562,31 +563,28 @@ bool device<H, T, Slots>::take(usb::transfer& t) noexcept {
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 task<io::result<std::uint32_t>> device<H, T, Slots>::read(std::uint16_t r, io::cancel_token stop) {
-  scratch_.clear();
   const usb::setup_packet s{usb::request_type::in | usb::request_type::vendor, request_read, 0, r,
                             4};
-  auto c = co_await usb::control(*h_, *timers_, dev_->ep0, s, std::move(scratch_), stop);
-  scratch_ = std::move(c.buffer);
+  auto c = co_await usb::control(*h_, *timers_, dev_->ep0, s, register_buffer(), stop);
   if (!c.status)
     co_return std::unexpected(c.status.error());
-  if (scratch_.size() < 4)
+  if (c.buffer.size() < 4)
     co_return std::unexpected(io::error::io_failure);
   std::uint32_t v = 0;
   for (int i = 0; i < 4; ++i)
-    v |= std::to_integer<std::uint32_t>(scratch_.bytes()[i]) << (8 * i);
+    v |= std::to_integer<std::uint32_t>(c.buffer.bytes()[i]) << (8 * i);
   co_return v;
 }
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 task<io::result<void>> device<H, T, Slots>::write(std::uint16_t r, std::uint32_t v,
                                                   io::cancel_token stop) {
-  scratch_.clear();
-  std::byte* p = scratch_.append(4).data();
+  vtr::lease data = register_buffer();
+  std::byte* p = data.append(4).data();
   for (int i = 0; i < 4; ++i)
     p[i] = static_cast<std::byte>(v >> (8 * i));
   const usb::setup_packet s{usb::request_type::vendor, request_write, 0, r, 4};
-  auto c = co_await usb::control(*h_, *timers_, dev_->ep0, s, std::move(scratch_), stop);
-  scratch_ = std::move(c.buffer);
+  auto c = co_await usb::control(*h_, *timers_, dev_->ep0, s, std::move(data), stop);
   if (!c.status)
     co_return std::unexpected(c.status.error());
   co_return io::result<void>{};

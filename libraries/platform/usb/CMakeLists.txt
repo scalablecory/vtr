@@ -20,7 +20,7 @@ if(TARGET usb_refused_test)
 endif()
 # The drivers' coroutine frames, as linux-gcc and linux-clang build them, against
 # tests/frames.json and tests/mass_storage_frames.json. Mirrored in
-# libraries/storage/sd/CMakeLists.txt: change both.
+# libraries/storage/sd/CMakeLists.txt and hal/lan95xx/CMakeLists.txt: change all.
 set(usb_frames_key "")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
   # no key: another target's frames

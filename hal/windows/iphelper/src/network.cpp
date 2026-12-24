@@ -44,15 +44,29 @@ private:
   std::unique_ptr<std::byte[]> list_; // null: there is none
 };
 
-// The metric of interface `index`, or nothing when IPv4 is not connected there.
-std::optional<::ULONG> connected_metric(std::uint32_t index) noexcept {
+// The metric of interface `index`, or nothing when `family` is not connected there.
+std::optional<::ULONG> connected_metric(::ADDRESS_FAMILY family, std::uint32_t index) noexcept {
   ::MIB_IPINTERFACE_ROW row;
   ::InitializeIpInterfaceEntry(&row);
-  row.Family = AF_INET;
+  row.Family = family;
   row.InterfaceIndex = index;
   if (::GetIpInterfaceEntry(&row) != NO_ERROR || !row.Connected)
     return std::nullopt;
   return row.Metric;
+}
+
+std::uint32_t default_interface_of(::ADDRESS_FAMILY family) {
+  ::MIB_IPFORWARD_TABLE2* table = nullptr;
+  const ::DWORD code = ::GetIpForwardTable2(family, &table);
+  if (code == ERROR_NOT_FOUND)
+    return 0; // not one route
+  if (code != NO_ERROR)
+    refused(code);
+  const std::uint32_t index = detail::select_default(
+      std::span(table->Table, table->NumEntries), family == AF_INET6,
+      [family](std::uint32_t each) { return connected_metric(family, each); });
+  ::FreeMibTable(table);
+  return index;
 }
 
 void WINAPI address_changed(void* watch, ::MIB_UNICASTIPADDRESS_ROW*, ::MIB_NOTIFICATION_TYPE) {
@@ -76,18 +90,9 @@ std::size_t name_servers(std::span<io::ipv6_address> out) {
   return detail::select_name_servers(now.first(), out);
 }
 
-std::uint32_t default_interface() {
-  ::MIB_IPFORWARD_TABLE2* table = nullptr;
-  const ::DWORD code = ::GetIpForwardTable2(AF_INET, &table);
-  if (code == ERROR_NOT_FOUND)
-    return 0; // not one route
-  if (code != NO_ERROR)
-    refused(code);
-  const std::uint32_t index =
-      detail::select_default(std::span(table->Table, table->NumEntries), connected_metric);
-  ::FreeMibTable(table);
-  return index;
-}
+std::uint32_t default_interface() { return default_interface_of(AF_INET); }
+
+std::uint32_t default_interface6() { return default_interface_of(AF_INET6); }
 
 std::uint32_t find_interface(std::string_view name) noexcept {
   std::array<wchar_t, IF_MAX_STRING_SIZE + 1> wide{};
@@ -122,7 +127,7 @@ change_watch::change_watch(callback changed, void* context) : changed_(changed),
     code =
         ::NotifyIpInterfaceChange(AF_UNSPEC, interface_changed, this, call_at_once, &handles_[1]);
   if (code == NO_ERROR)
-    code = ::NotifyRouteChange2(AF_INET, route_changed, this, call_at_once, &handles_[2]);
+    code = ::NotifyRouteChange2(AF_UNSPEC, route_changed, this, call_at_once, &handles_[2]);
   if (code != NO_ERROR) {
     close();
     refused(code);

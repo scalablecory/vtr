@@ -97,12 +97,44 @@ std::vector<Address> servers_of(const adapter_list& list) {
   return {out.begin(), out.begin() + static_cast<std::ptrdiff_t>(count)};
 }
 
-::MIB_IPFORWARD_ROW2 route(std::uint32_t index, ::ULONG metric, std::uint8_t prefix = 0) {
+::MIB_IPFORWARD_ROW2 route(std::uint32_t index, ::ULONG metric, io::ipv4_address to = {},
+                           std::uint8_t prefix = 0) {
   ::MIB_IPFORWARD_ROW2 made{};
   made.InterfaceIndex = index;
   made.Metric = metric;
+  made.DestinationPrefix.Prefix.Ipv4.sin_family = AF_INET;
+  made.DestinationPrefix.Prefix.Ipv4.sin_addr.s_addr = ::htonl(to.value);
   made.DestinationPrefix.PrefixLength = prefix;
   return made;
+}
+::MIB_IPFORWARD_ROW2 route6(std::uint32_t index, ::ULONG metric, const io::ipv6_address& to = {},
+                            std::uint8_t prefix = 0) {
+  ::MIB_IPFORWARD_ROW2 made{};
+  made.InterfaceIndex = index;
+  made.Metric = metric;
+  made.DestinationPrefix.Prefix.Ipv6.sin6_family = AF_INET6;
+  std::memcpy(&made.DestinationPrefix.Prefix.Ipv6.sin6_addr, to.bytes.data(), to.bytes.size());
+  made.DestinationPrefix.PrefixLength = prefix;
+  return made;
+}
+constexpr io::ipv4_address net4(std::uint8_t first, std::uint8_t second = 0) {
+  return io::ipv4_address::from_octets(first, second, 0, 0);
+}
+constexpr io::ipv6_address net6(std::uint16_t first, std::uint16_t second = 0) {
+  return io::ipv6_address::from_groups(first, second, 0, 0, 0, 0, 0, 0);
+}
+
+using routes = std::vector<::MIB_IPFORWARD_ROW2>;
+
+// The default interface by `table`, where the interfaces cost the same but for number 5, and
+// number 9 is not connected.
+std::uint32_t chosen(const routes& table, bool v6 = false) {
+  return iphelper::detail::select_default(std::span<const ::MIB_IPFORWARD_ROW2>(table), v6,
+                                          [](std::uint32_t index) -> std::optional<::ULONG> {
+                                            if (index == 9)
+                                              return std::nullopt;
+                                            return index == 5 ? 100u : 10u;
+                                          });
 }
 
 // Interface 1 of every Windows machine.
@@ -166,24 +198,61 @@ TEST_CASE("iphelper: the servers Windows makes up for an interface without any a
 }
 
 TEST_CASE("iphelper: the default route is the connected one with the lowest metrics' sum") {
-  const auto metric_of = [](std::uint32_t index) -> std::optional<::ULONG> {
-    if (index == 9)
-      return std::nullopt; // not connected
-    return index == 5 ? 100u : 10u;
-  };
-  const auto chosen = [&](std::vector<::MIB_IPFORWARD_ROW2> routes) {
-    return iphelper::detail::select_default(std::span<const ::MIB_IPFORWARD_ROW2>(routes),
-                                            metric_of);
-  };
   CHECK_EQ(chosen({}), 0u);
   CHECK_EQ(chosen({route(9, 0)}), 0u);
-  CHECK_EQ(chosen({route(4, 0, 24), route(5, 0)}), 5u); // the first is no default route
   CHECK_EQ(chosen({route(9, 0), route(5, 0), route(4, 50)}), 4u);
   CHECK_EQ(chosen({route(4, 91), route(5, 0)}), 5u);
   CHECK_EQ(chosen({route(4, 0xffffffff), route(5, 0)}), 5u); // no sum wraps
   auto loopback = route(4, 0);
   loopback.Loopback = TRUE;
   CHECK_EQ(chosen({loopback, route(5, 0)}), 5u);
+}
+
+// As OpenVPN's redirect-gateway def1 does. Interface 4 is the cable and 5, though it costs
+// more, the VPN.
+TEST_CASE("iphelper: a VPN's two half routes win over the default route they leave in place") {
+  const routes def1{route(4, 0), route(5, 1, net4(0), 1), route(5, 1, net4(128), 1)};
+  CHECK_EQ(chosen(def1), 5u);
+  CHECK_EQ(chosen({def1[2], def1[1], def1[0]}), 5u); // in any order
+  // One that leaves the local networks out lays many pieces, of different lengths.
+  CHECK_EQ(chosen({route(4, 0), route(5, 1, net4(128), 3), route(5, 1, net4(192), 9),
+                   route(4, 0, net4(192, 168), 16)}),
+           5u);
+  // The VPN's own default route, by a lower metric.
+  CHECK_EQ(chosen({route(4, 200), route(5, 0)}), 5u);
+}
+
+TEST_CASE("iphelper: a VPN's two IPv6 half routes win over the default route") {
+  const routes halves{route6(4, 0), route6(5, 1, net6(0), 1), route6(5, 1, net6(0x8000), 1)};
+  CHECK_EQ(chosen(halves, true), 5u);
+  // The addresses in use today are all in 2000::/3.
+  CHECK_EQ(chosen({route6(4, 0), route6(5, 1, net6(0x2000), 3)}, true), 5u);
+  CHECK_EQ(chosen({route6(4, 0), route6(5, 1, net6(0x8000), 1)}, true), 4u);
+}
+
+TEST_CASE("iphelper: after a VPN has gone the default route's interface is the answer again") {
+  CHECK_EQ(chosen({route(4, 0), route(5, 1, net4(0), 1), route(5, 1, net4(128), 1)}), 5u);
+  CHECK_EQ(chosen({route(4, 0)}), 4u);
+  // Its routes may outlast its connection.
+  CHECK_EQ(chosen({route(4, 0), route(9, 1, net4(0), 1), route(9, 1, net4(128), 1)}), 4u);
+  CHECK_EQ(chosen({route6(4, 0), route6(9, 1, net6(0), 1), route6(9, 1, net6(0x8000), 1)}, true),
+           4u);
+}
+
+TEST_CASE("iphelper: a route to one host or to one company's network is not the default one") {
+  // A VPN's server, reached by the cable while the VPN has the rest.
+  CHECK_EQ(chosen({route(4, 0, net4(198, 51), 32), route(5, 1, net4(128), 1)}), 5u);
+  CHECK_EQ(chosen({route(4, 0), route(5, 0, net4(10), 8)}), 4u);
+  CHECK_EQ(chosen({route(5, 0, net4(10), 8)}), 0u);
+  // Not even one that holds the address which stands for the Internet.
+  const io::ipv4_address there = v4(1);
+  CHECK_EQ(chosen({route(4, 0), route(5, 0, there, 32)}), 4u);
+  CHECK_EQ(chosen({route(4, 0), route(5, 0, there, 25)}), 4u);
+  CHECK_EQ(chosen({route(4, 0), route(5, 0, there, 24)}), 5u);
+  const io::ipv6_address there6 = v6(1);
+  CHECK_EQ(chosen({route6(4, 0), route6(5, 0, there6, 128)}, true), 4u);
+  CHECK_EQ(chosen({route6(4, 0), route6(5, 0, there6, 49)}, true), 4u);
+  CHECK_EQ(chosen({route6(4, 0), route6(5, 0, there6, 48)}, true), 5u);
 }
 
 TEST_CASE("iphelper: an interface has its first IPv4 address and what fits of its IPv6 ones") {
@@ -268,13 +337,27 @@ TEST_CASE("iphelper: an interface is found by its name, then by its index") {
 }
 
 TEST_CASE("iphelper: the default interface is the one Windows sends to a distant address by") {
+  ::sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_addr.s_addr = ::htonl(v4(1).value);
   ::DWORD best = 0;
   // A question to the routing table: no packet leaves.
-  if (::GetBestInterface(::htonl(v4(1).value), &best) != NO_ERROR)
-    SKIP("this machine has no default route");
+  if (::GetBestInterfaceEx(reinterpret_cast<::sockaddr*>(&to), &best) != NO_ERROR)
+    SKIP("this machine has no IPv4 route out");
   const std::uint32_t index = iphelper::default_interface();
   CHECK_EQ(index, best);
   CHECK(iphelper::read_interface(index, {}).running);
+}
+
+TEST_CASE("iphelper: the default IPv6 interface is the one Windows sends to a distant address by") {
+  ::sockaddr_in6 to{};
+  to.sin6_family = AF_INET6;
+  std::memcpy(&to.sin6_addr, v6(1).bytes.data(), sizeof to.sin6_addr);
+  ::DWORD best = 0;
+  const ::DWORD code = ::GetBestInterfaceEx(reinterpret_cast<::sockaddr*>(&to), &best);
+  // Many machines have no IPv6 route out: both have to say so then.
+  REQUIRE(code == NO_ERROR || code == ERROR_NETWORK_UNREACHABLE);
+  CHECK_EQ(iphelper::default_interface6(), code == NO_ERROR ? best : 0);
 }
 
 TEST_CASE("iphelper: the IPv4 name servers are among those of the whole machine") {
@@ -317,8 +400,8 @@ TEST_CASE("iphelper: a watch rings a doorbell for addresses, interfaces and rout
     while (rings == 0 && iocp::monotonic_clock{}.now() < end)
       port.wait(iocp::monotonic_clock{}.now() + time::milliseconds(10));
   }
-  // One for the routes; two each for the others, which are watched in both families.
-  CHECK(rings >= 5);
+  // Two each: all are watched in both families.
+  CHECK(rings >= 6);
 }
 
 TEST_CASE("iphelper: watches start and end without waiting for a change") {
