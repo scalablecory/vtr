@@ -1,0 +1,255 @@
+# pools: things of one size, lent and given back
+
+A program that sends and receives needs buffers all the time, one for each packet, and all
+of the same size. A pool lends you one, and it comes back by itself when you are done with
+it, wherever your program has carried it in the meantime. The pool knows how many are out,
+and it tells you when there are no more instead of throwing.
+
+## A first program
+
+<!-- example: examples/pools_example.cpp -->
+```cpp
+// A post office lends an envelope for each letter, and gets it back when the letter is read.
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <deque>
+#include <string_view>
+#include <utility>
+#include <vtr/pools/paged_buffer_pool.hpp>
+
+int main() {
+  vtr::paged_buffer_pool<> envelopes(200); // each holds up to 200 bytes
+  std::deque<vtr::lease> mailbox;
+
+  for (const std::string_view text : {"Dear Anna,", "Dear Ben,", "Dear Chris,"}) {
+    vtr::lease letter = envelopes.try_acquire();
+    if (!letter)
+      return 1; // the computer has no more memory
+    const auto length = static_cast<std::uint32_t>(text.size());
+    std::memcpy(letter.append(length).data(), text.data(), length);
+    mailbox.push_back(std::move(letter));
+  }
+
+  while (!mailbox.empty()) {
+    const auto text = mailbox.front().bytes();
+    std::printf("%d in use: %.*s\n", static_cast<int>(envelopes.count() - envelopes.available()),
+                static_cast<int>(text.size()), reinterpret_cast<const char*>(text.data()));
+    mailbox.pop_front(); // the envelope goes back
+  }
+}
+```
+
+<!-- output: examples/pools_example.out -->
+```text
+3 in use: Dear Anna,
+2 in use: Dear Ben,
+1 in use: Dear Chris,
+```
+
+`try_acquire` gives you a `vtr::lease`, which owns the envelope. It moves like a
+`std::unique_ptr`, and `append` makes room for more bytes in it;
+[`buffer`'s guide](../buffer/USAGE.md) shows all that a lease can do.
+`try_acquire(50)` leaves 50 bytes free in front, for an address that you write later.
+
+A `paged_buffer_pool` takes no memory until you ask, then some for several buffers at
+once, and gives back what is empty again. It keeps one or two such pieces for the next
+burst. So there is no number to choose.
+
+Link `vtr::pools`.
+
+## Have a fixed number
+
+On a board without an operating system, or where a job must never use more than its share,
+say how many there are. The memory lies in the pool itself, so none is ever taken:
+
+<!-- example: examples/pools_village.cpp#village -->
+```cpp
+static vtr::fixed_buffer_pool<200, 3> envelopes;
+std::deque<vtr::lease> mailbox;
+
+for (int letter = 1; letter <= 4; ++letter)
+  std::printf("letter %d: %s\n", letter,
+              write_letter(envelopes, mailbox, "Dear Anna,") ? "in the mailbox" : "no envelope");
+
+mailbox.pop_front(); // Anna reads one
+std::printf("again: %s\n",
+            write_letter(envelopes, mailbox, "Dear Anna,") ? "in the mailbox" : "no envelope");
+std::printf("refused so far: %d\n", static_cast<int>(envelopes.stats().acquire_failures));
+```
+
+<!-- output: examples/pools_village.out -->
+```text
+letter 1: in the mailbox
+letter 2: in the mailbox
+letter 3: in the mailbox
+letter 4: no envelope
+again: in the mailbox
+refused so far: 1
+```
+
+`write_letter` takes any of these pools, because each is a `vtr::buffer_pool`, from
+`<vtr/pools/buffer_pool.hpp>`:
+
+<!-- example: examples/post.hpp#write -->
+```cpp
+// Puts a letter into the mailbox. false: there is no envelope, or the text is too long.
+inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& mailbox,
+                         std::string_view text) {
+  if (text.size() > envelopes.buffer_size())
+    return false;
+  vtr::lease letter = envelopes.try_acquire();
+  if (!letter)
+    return false;
+  const auto length = static_cast<std::uint32_t>(text.size());
+  std::memcpy(letter.append(length).data(), text.data(), length);
+  mailbox.push_back(std::move(letter));
+  return true;
+}
+```
+
+An empty pool is an answer and not an error, so nothing waits. Do not ask again in a loop:
+try when a buffer may have come back.
+
+## Lend out objects
+
+An `object_pool` makes your object in one of its places, and hands you a `pool_ptr`, which
+works like a `std::unique_ptr`:
+
+<!-- example: examples/pools_fireworks.cpp#rockets -->
+```cpp
+struct rocket {
+  int number;
+  int height = 0;
+  explicit rocket(int n) : number(n) {}
+  ~rocket() { std::printf("rocket %d bursts at %d m\n", number, height); }
+  rocket(const rocket&) = delete;
+  rocket& operator=(const rocket&) = delete;
+};
+
+int main() {
+  vtr::object_pool<rocket> rockets; // must be gone last, so it comes first
+  std::vector<vtr::pool_ptr<rocket>> sky;
+
+  for (int second = 1; second <= 4; ++second) {
+    if (second <= 2)
+      if (auto lit = rockets.acquire(second)) // an empty one: no more memory
+        sky.push_back(std::move(lit));
+    for (auto& r : sky)
+      r->height += 50 * r->number;
+    std::erase_if(sky, [](const auto& r) { return r->height >= 150; });
+  }
+  std::printf("in the air: %d\n", static_cast<int>(rockets.live()));
+}
+```
+
+<!-- output: examples/pools_fireworks.out -->
+```text
+rocket 1 bursts at 150 m
+rocket 2 bursts at 200 m
+in the air: 0
+```
+
+**Do not take it for speed.** Where the standard heap is at hand, `std::make_unique` is as
+quick or quicker, and its pointer is smaller. In a list of 1000 that come and go in random
+order, replacing one took (Ryzen 9 5950X, `-O2`, on a busy machine):
+
+| Object | `object_pool`, GCC 14 / Clang 20 | `std::make_unique` |
+|---|---|---|
+| 20 bytes | 14 / 19 ns | 10 / 19 ns |
+| 1500 bytes | 74 / 36 ns | 39 / 20 ns |
+
+Take it where there is no standard heap, where you want to know how many are alive, or
+where running out must be an answer. Each place is a multiple of 64 bytes, so small
+objects waste most of theirs: put many in one `std::vector` instead.
+
+## When it goes wrong
+
+**A buffer comes back as it was.** Nobody cleans it, so the next one to borrow it can read
+what the last one wrote:
+
+<!-- example: examples/pools_used.cpp#used -->
+```cpp
+static vtr::fixed_buffer_pool<200, 1> envelopes;
+std::deque<vtr::lease> mailbox;
+write_letter(envelopes, mailbox, "I love you, but do not tell anybody.");
+mailbox.clear(); // read, and the envelope is back
+
+vtr::lease next = envelopes.try_acquire();
+const auto text = next.append(36); // room for 36 bytes, and nothing written yet
+std::printf("the end of it: %.*s\n", 12, reinterpret_cast<const char*>(text.data() + 24));
+```
+
+<!-- output: examples/pools_used.out -->
+```text
+the end of it: ell anybody.
+```
+
+`append` only makes room. Write all of it before you send it, or somebody else's secret
+goes along.
+
+- **The pool is empty.** The lease is empty and `if (letter)` is false. If you do not
+  look, `append` ends the program: `vtr panic: assertion failed: n <= tailroom()`.
+- **The pool is gone before its buffers.** The program ends with
+  `vtr panic: assertion failed: stats_.live_bytes == 0`. Make the pool before all that
+  borrows from it, so that it goes last, as in each program here.
+- **Two threads use one pool**, or a buffer is let go on another thread than it was
+  borrowed on. Nothing is locked, and nothing notices.
+  [`vtr::core-cache`](../core-cache/README.md) is made for that.
+- **The pool stays large after a burst.** A piece of memory goes back only when all its
+  buffers have. After 1000 buffers of 2048 bytes, a quarter of them still out, one in each
+  piece, the pool still held all of its memory.
+- **A size just above a limit wastes memory.** Buffers share a piece up to 8192 bytes;
+  one of 9000 takes 16 KiB for itself.
+
+## Testing your program
+
+Give your code a very small pool, and it meets the empty one at once:
+
+<!-- example: examples/pools_post_test.cpp#test -->
+```cpp
+int main() {
+  static vtr::fixed_buffer_pool<10, 1> envelopes;
+  std::deque<vtr::lease> mailbox;
+
+  const bool too_long = write_letter(envelopes, mailbox, "Dear Anna, "); // 11 bytes
+  const bool first = write_letter(envelopes, mailbox, "Dear Anna,");
+  const bool second = write_letter(envelopes, mailbox, "Dear Ben,");
+  const auto bytes = mailbox.front().bytes();
+  const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+
+  std::printf("too long: %s, first: %s, second: %s\n", too_long ? "taken" : "refused",
+              first ? "taken" : "refused", second ? "taken" : "refused");
+  mailbox.clear();
+  std::printf("the text is right: %s, all envelopes are back: %s\n",
+              text == "Dear Anna," ? "yes" : "no",
+              envelopes.available() == envelopes.count() ? "yes" : "no");
+}
+```
+
+<!-- output: examples/pools_post_test.out -->
+```text
+too long: refused, first: taken, second: refused
+the text is right: yes, all envelopes are back: yes
+```
+
+Look at `available() == count()` at the end of each test: a buffer that is missing is
+still kept somewhere.
+
+## Where it stands
+
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+Every packet in vtr's network stack lies in one of these buffers. The object pool is a
+convenience beside them, and not yet a fast one.
+
+- `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: a lease takes
+  no text, so length, cast and copy are written by hand. Wanted: `letter.append(text)`.
+- `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: how many are
+  out has to be worked out. Wanted: `envelopes.in_use()`, as an object pool has `live()`.
+- `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
+  breaks 3: old bytes look like new ones. Wanted: a debug build that overwrites what comes
+  back.
+- `vtr::object_pool<rocket> rockets; // must be gone last, so it comes first` breaks 4: an
+  object pool cannot have a fixed number, as a buffer pool can. Wanted:
+  `vtr::fixed_object_pool<rocket, 100>`.

@@ -10,7 +10,7 @@ erasure, whose allocation inlines to a pointer bump, and whose slow path (a page
 buffer pool, or a larger run from the general-purpose heap) is compiled once in
 `src/arena.cpp`. Every allocation a request or response makes, in templates and `.cpp`
 files alike, goes through one `alloc::arena&`. It is not a general heap: nothing is freed
-one allocation at a time, and it runs no destructor.
+one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows it in use.
 
 - An inline fast path: a constant alignment of at most 16 is two loads, an align, a
   compare, a branch and a store (a run-time one adds its check); a larger alignment, and
@@ -36,20 +36,13 @@ API: `vtr/arena/arena.hpp` (`arena`, `arena_memory`, `arena_stats`),
 `vtr/arena/testing/memory.hpp` (`testing::test_memory`), `vtr/arena/testing/room.hpp`
 (`testing::room_for`).
 
-```cpp
-static vtr::fixed_buffer_pool<4096, 64> pages;        // per core, made by the composition
-vtr::alloc::arena_memory memory{.pages = &pages};
-vtr::alloc::arena arena(memory);                       // one per request
-auto* entries = arena.make_array<entry>(count).data(); // nullptr: answer 503
-auto name = arena.copy(text);                          // std::nullopt likewise
-arena.release();                                       // the request ended
-```
+Examples: `examples/arena_example.cpp` (an arena for each job), `examples/arena_guests.cpp`
+(a list of unknown length, and a broken line taken back), `examples/arena_room.cpp` (a
+room on the stack first), `examples/arena_late.cpp` (text kept too long) and
+`examples/arena_guests_test.cpp` (a test that refuses each allocation).
 
-Example: `examples/arena_example.cpp` (a memory over a page pool, an arena per request
-with typed entries, text, a rewound step and a run, and the stats after both releases).
-
-Untrusted input: none
-Footprint gate: `arena_footprint`
+Untrusted input: none.
+Footprint gate: `arena_footprint`.
 
 ## Files
 - `include/vtr/arena/arena.hpp`: `arena` (the inline path, typed allocation, `extend`,
@@ -110,6 +103,11 @@ block or draws from other memory are contract violations: they panic.
 - No coroutine frames.
 
 ## Known hazards
+- **What the arena handed out dangles silently after a release.** The page is usually the
+  spare and is used again, so an old view reads the next request's bytes, and
+  AddressSanitizer sees nothing. `testing::test_memory` frees and poisons it.
+- **An empty span is not a refusal.** `make_array<T>(0)` succeeds with one: a refusal is a
+  null `data()`.
 - **A page that leaves less room holds its request alone**: when a request does not fit
   the current page and a fresh page would leave less room than the current one, the
   fresh page holds that request and the current page stays current, so at most one
