@@ -56,6 +56,8 @@ struct h1_h2 {
     cfg.limits = h1.limits;
     cfg.idle_timeout = h1.idle_timeout;
     cfg.read_timeout = h1.body_timeout; // streams open and the peer silent
+    // A request's whole receipt, as HTTP/1.1's head and body deadlines bound it together.
+    cfg.request_timeout = h1.head_timeout + h1.body_timeout;
     cfg.write_timeout = h1.write_timeout;
     cfg.accept_backoff = h1.accept_backoff;
   }
