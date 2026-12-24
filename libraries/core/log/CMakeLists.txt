@@ -72,3 +72,5 @@ vtr_example(NAME log_visitors SOURCES examples/log_visitors.cpp DEPS log
   OUTPUT examples/log_visitors.out)
 vtr_example(NAME log_greenhouse_test SOURCES examples/log_greenhouse_test.cpp DEPS log
   OUTPUT examples/log_greenhouse_test.out)
+vtr_example(NAME log_watering SOURCES examples/log_watering.cpp DEPS log
+  OUTPUT examples/log_watering.out)

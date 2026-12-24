@@ -38,7 +38,7 @@ void refused() {
   auto op = lg.start<log::cat::app, "{a}{b}{c}{d}{e}{f}">(1, 2, 3, 4, 5, 6);
 #elif VTR_CASE == 9
   // With level slots, a category's id must have one.
-  struct slots : log::config {
+struct slots : log::config {
     static constexpr std::size_t level_slots = 4;
   };
   log::logger<slots, log::sinks<R>> lv(time::clock_ref(c), log::sinks<R>(R{}));

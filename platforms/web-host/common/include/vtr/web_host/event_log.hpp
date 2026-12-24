@@ -129,14 +129,15 @@ struct event_log_at {
   static constexpr std::size_t level_slots = Slots;
   [[no_unique_address]] detail::start_levels<Slots> start{}; // set by with()
 
-  // This option with `c` starting at `at` (below Min: Min, which the compile-time filter
-  // keeps).
-  [[nodiscard]] constexpr event_log_at with(const log::category& c, log::level at) const noexcept
+  // This option with category `which` starting at `at` (below Min: Min, which the
+  // compile-time filter keeps).
+  [[nodiscard]] constexpr event_log_at with(const log::category& which,
+                                            log::level at) const noexcept
     requires(Slots > 0)
   {
     event_log_at copy = *this;
-    if (c.id < Slots)
-      copy.start.at[c.id] = static_cast<std::uint8_t>(at < Min ? Min : at);
+    if (which.id < Slots)
+      copy.start.at[which.id] = static_cast<std::uint8_t>(at < Min ? Min : at);
     return copy;
   }
 };
@@ -394,12 +395,12 @@ public:
     const log::op_id cause{parent};
     log::op_parts parts{};
     if (port == 80)
-      parts = lg_.template start<log::cat::http, "GET {host}{target}">(cause, name, target)
-                  .release();
+      parts =
+          lg_.template start<log::cat::http, "GET {host}{target}">(cause, name, target).release();
     else
-      parts = lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port,
-                                                                              target)
-                  .release();
+      parts =
+          lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port, target)
+              .release();
     return Trace{.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
   }
   template <class Trace>
@@ -433,10 +434,17 @@ public:
   // libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
   template <class Status>
   [[nodiscard]] static constexpr std::string_view describe_fetch(Status status) noexcept {
-    constexpr std::string_view names[] = {
-        "ok",           "name not found", "resolver timed out", "resolver failed",
-        "connect failed", "bad response", "too large",          "timed out",
-        "no resources", "canceled",       "invalid request"};
+    constexpr std::string_view names[] = {"ok",
+                                          "name not found",
+                                          "resolver timed out",
+                                          "resolver failed",
+                                          "connect failed",
+                                          "bad response",
+                                          "too large",
+                                          "timed out",
+                                          "no resources",
+                                          "canceled",
+                                          "invalid request"};
     const auto at = static_cast<std::size_t>(status);
     return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
   }
@@ -455,11 +463,12 @@ public:
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer) noexcept {
     request_op op;
-    fitted_request(head, peer, 0, [&](const auto& who, std::string_view method,
-                                      std::string_view target, std::string_view version) {
-      op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
-          who, method, target, version);
-    });
+    fitted_request(head, peer, 0,
+                   [&](const auto& who, std::string_view method, std::string_view target,
+                       std::string_view version) {
+                     op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
+                         who, method, target, version);
+                   });
     return op;
   }
   void request(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
@@ -470,10 +479,10 @@ public:
                        std::string_view version) {
                      if (status >= 500)
                        op.template failed<log::level::warning, request_text>(who, method, target,
-                                                                              version, status);
+                                                                             version, status);
                      else if (status >= 400)
                        op.template done<log::level::notice, request_text>(who, method, target,
-                                                                           version, status);
+                                                                          version, status);
                      else
                        op.template done<request_text>(who, method, target, version, status);
                    });
@@ -481,13 +490,13 @@ public:
   void request_failed(request_op& op, const http::request_head& head,
                       const io::ipv6_address& peer) noexcept {
     ++requests_;
-    fitted_request(head, peer, threw_columns,
-                   [&](const auto& who, std::string_view method, std::string_view target,
-                       std::string_view version) {
-                     op.template failed<log::level::error,
-                                        "{peer} {method} {target} {version} threw: 500">(
-                         who, method, target, version);
-                   });
+    fitted_request(
+        head, peer, threw_columns,
+        [&](const auto& who, std::string_view method, std::string_view target,
+            std::string_view version) {
+          op.template failed<log::level::error, "{peer} {method} {target} {version} threw: 500">(
+              who, method, target, version);
+        });
   }
 
   // A handshake is an operation (decision 0238), from the client's first byte (the peer, a
@@ -598,7 +607,7 @@ public:
             server.v4().address(), text);
       else
         op.template failed<log::level::warning, "{server} sent the kiss {code}">(server.address(),
-                                                                                  text);
+                                                                                 text);
       return;
     }
     at_server<log::level::warning, "{server} sent the kiss {code}">(server, text);
@@ -695,8 +704,8 @@ public:
     claim_op op = lg_.template resume<log::level::info, log::cat::mdns>(claim);
     claim = {};
     if (renamed)
-      op.template done<log::level::warning,
-                       "{name}.local serving: the name asked for was taken">(hostname);
+      op.template done<log::level::warning, "{name}.local serving: the name asked for was taken">(
+          hostname);
     else
       op.template done<"{name}.local serving">(hostname);
   }
@@ -836,8 +845,7 @@ private:
           "offset holds from (log::line_clock)");
   }
 
-  static constexpr log::message_text request_text{
-      "{peer} {method} {target} {version} {status}"};
+  static constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
   // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
   template <log::level L, class Change>
   void address_lines(const Change& change, std::string_view hostname) noexcept {

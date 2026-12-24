@@ -65,8 +65,7 @@ public:
   using display_type = web_host::display_out<grid_sink_type>;
   using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_type>;
   using sinks_type = typename feed_sinks::type;
-  using events_type =
-      web_host::host_events<event_log_at<Min, Slots>, sinks_type, rtc, time_source>;
+  using events_type = web_host::host_events<event_log_at<Min, Slots>, sinks_type, rtc, time_source>;
 
   // Throws: `out_of_space` with web::live_log, when the page heap has no room for its ring.
   explicit option_part(const Context& context) noexcept(!live)

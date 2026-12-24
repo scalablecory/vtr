@@ -373,9 +373,9 @@ private:
   struct no_queries {};
   [[no_unique_address]] std::conditional_t<
       reports_anything<Reports>,
-      std::array<unended<decltype(std::declval<const Reports&>().ntp_query_started(
-                     io::ipv6_endpoint{}))>,
-                 web::ntp::max_servers>,
+      std::array<
+          unended<decltype(std::declval<const Reports&>().ntp_query_started(io::ipv6_endpoint{}))>,
+          web::ntp::max_servers>,
       no_queries> queries_{};
   // The clock's stability, fed by `adjusted` (empty without web::stability).
   [[no_unique_address]] Stability stability_{};

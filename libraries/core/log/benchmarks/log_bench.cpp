@@ -131,8 +131,7 @@ using slotted_logger = vtr::log::logger<slotted, vtr::log::sinks<null_sink>>;
 } // namespace
 
 // Each start and done is two records; the drain runs every 16 operations, its cost included.
-BENCHMARK("log: an operation (start with a field, done with a field), drained to a null sink",
-          n) {
+BENCHMARK("log: an operation (start with a field, done with a field), drained to a null sink", n) {
   static bench_clock clock;
   static kept lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
   for (std::uint64_t i = 0; i < n; ++i) {
@@ -167,8 +166,7 @@ BENCHMARK("log: the same operation with its level compiled out", n) {
   }
 }
 
-BENCHMARK("log: an enabled call through a logger with run-time levels, drained to a null sink",
-          n) {
+BENCHMARK("log: an enabled call through a logger with run-time levels, drained to a null sink", n) {
   static bench_clock clock;
   static slotted_logger lg(vtr::time::clock_ref(clock), vtr::log::sinks<null_sink>(null_sink{}));
   for (std::uint64_t i = 0; i < n; ++i) {

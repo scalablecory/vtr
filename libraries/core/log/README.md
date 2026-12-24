@@ -1,6 +1,7 @@
 # log
 
-Status: experimental (0.1.0). Decision 0108 (items 20 to 23).
+Status: experimental (0.1.0). Decision 0108 (items 20 to 23); operations and run-time
+levels, decision 0238.
 
 Names: target `vtr::log`, include `<vtr/log/...>`, namespace `vtr::log`.
 
@@ -22,14 +23,26 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
 - Groups: a caller that logs several records as one entry (a list a line each) asks
   `room()` first and refuses the group with `refuse(count)` when its ring cannot take it
   whole, so the entry is logged whole or not at all, its records counted as drops.
+- Operations (decision 0238): `start` returns a move-only token for something that takes
+  time (a request, a lookup, a handshake); its `progress`, `done`, `failed` and
+  `cancelled` records carry its id, its parent's and its start's instant, so a sink draws
+  a line that evolves, with its elapsed time and the operations under it. A token nothing
+  ended writes `cancelled` when it goes. Ids are per core, never 0.
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
-  a logger with no sink costs no code at the call site (a footprint gate proves it).
+  a logger with no sink costs no code at the call site (a footprint gate proves it); an
+  operation whose start is compiled out is an empty token that writes nothing.
+- Run-time levels (`config::level_slots` above 0): a minimum level per category, changed
+  while the program runs (`set_level`, `set_off`, `set_all`); an operation started while
+  its category was on writes its progress and end after it goes off. With no slots the
+  logger has no table and no check.
 - Static fan-out: `log::sinks<A, B, ...>` writes each record to every sink in order.
 - Sinks: writing sinks (`write(const record&) noexcept`) and sending sinks (`send`
   returning `task<void>`, for the remote exporters to come); the console sink, the
   recording sink; the display's lives in `text-grid`.
 - The console sink: one line per record, uptime or UTC time (with `Marks`, an approximate
-  UTC too, `~HH:MM:SS.cc`, a real-time clock's before NTP's), ANSI colours on request,
+  UTC too, `~HH:MM:SS.cc`, a real-time clock's before NTP's), an operation's mark and id
+  (`> #12` a start, `~` a progress, `<` a done or cancelled end, `x` a failed one) with an
+  end's elapsed time and a start's parent, ANSI colours on request,
   field texts escaped (a backslash too, so the escaping is reversible) so a peer cannot
   drive the terminal or forge an escape.
 - The paced console: the console sink's lines on a UART, sent as a sending sink that
@@ -38,7 +51,8 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
 - Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
 
 API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
-`vtr/log/record.hpp` (`record`, `level`, `category`, `cat::`), `vtr/log/sink.hpp`
+`vtr/log/operation.hpp` (`operation`, `op_id`, `op_parts`), `vtr/log/record.hpp`
+(`record`, `kind`, `level`, `category`, `cat::`), `vtr/log/sink.hpp`
 (`sink`, `writing_sink`, `sending_sink`, `sinks`), `vtr/log/drain.hpp` (`drain`),
 `vtr/log/console.hpp` (`console_sink`), `vtr/log/paced.hpp` (`paced_console`,
 `paced_port`), `vtr/log/recording.hpp` (`recording_sink`),
@@ -54,13 +68,16 @@ log::logger<log::config, log::sinks<console>> lg(time::clock_ref(clock),
 ex.spawn(log::drain(lg, ex, stop.token()), "log");
 lg.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(lease.address, lease.seconds);
 lg.warning<log::cat::tls, "handshake failed: alert {alert}">(alert);
+auto lookup = lg.start<log::cat::dns, "lookup {name}">(name);  // "> #7 lookup ..."
+lookup.done<"{addr}">(found);                                  // "< #7 (14 ms) ..."
 ```
 
 Examples: `examples/log_example.cpp` (three lines), `examples/log_greenhouse.cpp`
 (categories, settings and the drain task), `examples/log_gardener.cpp` (a sink of your
 own), `examples/log_visitors.cpp` (hostile text and a burst larger than the ring),
-`examples/log_threads.cpp` (several threads) and `examples/log_greenhouse_test.cpp` (a
-test with a recording). On Linux, stderr with colours on a terminal is
+`examples/log_threads.cpp` (several threads), `examples/log_greenhouse_test.cpp` (a
+test with a recording) and `examples/log_watering.cpp` (operations under another, and a
+level changed while it runs). On Linux, stderr with colours on a terminal is
 `hal/linux/log-linux`.
 
 Untrusted input: texts a peer sends, escaped for a console; fuzzed by `log_text_fuzz`.
@@ -68,14 +85,18 @@ Footprint gate: `log_footprint`.
 
 ## Files
 - `include/vtr/log/log.hpp`: includes the logger, the text formatting and the console.
-- `include/vtr/log/record.hpp`: `level`, `category` and the `cat::` categories, the field
-  types, `site`, `record` (192 bytes) and `field_view`.
+- `include/vtr/log/record.hpp`: `level`, `category` and the `cat::` categories, `kind`
+  (an event or an operation's start, progress or end), the field types, `site`,
+  `operation_link`, `record` (192 bytes) and `field_view`.
+- `include/vtr/log/operation.hpp`: `op_id`, `op_parts`, and `operation`, the token a
+  `start` returns (empty when its start is compiled out).
 - `include/vtr/log/message.hpp`: `message_text`, the template grammar and its parser,
   `site_of`, the field types a call accepts and how each is stored.
 - `include/vtr/log/ring.hpp`: the per-core ring, single-core (plain indices) or SPSC.
 - `include/vtr/log/sink.hpp`: the sink concepts and `sinks<...>`.
 - `include/vtr/log/logger.hpp`: `config`, `valid`, `logger_stats`, `logger` and its
-  contracts; `detail/logger_impl.hpp`: the push and the drain's merge.
+  contracts (the run-time levels and an operation's start and resume among them);
+  `detail/logger_impl.hpp`: the push, the operation ids and the drain's merge.
 - `include/vtr/log/drain.hpp`: the drain task and `drain_scheduler`.
 - `include/vtr/log/text.hpp`: the formatting of fields and messages, `buffer_out`,
   `text_target` (an output chosen at run time);
@@ -83,7 +104,8 @@ Footprint gate: `log_footprint`.
 - `include/vtr/log/console.hpp`: `console_options`, `console_sink`, and the line's parts
   another sink draws the same way (text-grid's `log_sink`): `write_timestamp`,
   `write_approximate_timestamp`, `approximate_flag`, `line_clock` (the offset in force
-  when a record was logged), `category_columns`.
+  when a record was logged), `category_columns`, `operation_marker`, `kind_color`,
+  `write_elapsed`.
 - `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
   sending sink), `stall_drains`, `line_restarts`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
@@ -115,8 +137,13 @@ the wait, and unregistered however the wait ends.
 - A malformed template or a wrong argument count is a compile error, not a run-time one.
 
 ## Limits and frames
-- `max_fields` (6) fields per record; `text_capacity` (64) bytes of text per record,
-  shared by its text fields in order; a template up to 65535 bytes, names up to 255.
+- `max_fields` (6) fields per record, five for an operation's (its link takes the last
+  slot); `text_capacity` (64) bytes of text per record, shared by its text fields in
+  order; a template up to 65535 bytes, names up to 255.
+- `level_slots` (0 by default) run-time levels, a byte each, for the categories with ids
+  below it; a category past them is refused at compile time.
+- An operation's token: a logger pointer, its start's instant and two ids (24 bytes at
+  most on both pointer widths); none when its start is compiled out.
 - `ring_records` (64) records per core, a power of two; `cores` up to 255.
 - `drain_batch` (8) records per drain resumption before it yields.
 - `console_chunk` (128) bytes per console write; a longer line is several writes.
@@ -148,6 +175,11 @@ the wait, and unregistered however the wait ends.
   returns with records still in the rings when it is stopped.
 - Arguments of a compiled-out call are still evaluated (as any function's): pass values,
   not computations.
+- **A token must not outlive its logger.** An operation holds a plain pointer to the
+  logger that started it, and its destructor writes `cancelled` through it. A part that
+  keeps an operation past the logger's life releases it (`release()`, no record) first.
+- An end the ring drops leaves its start open for a reader: a sink cannot tell it from a
+  long operation until the drop report that follows (its id is not in it).
 - A real near the ends of the double range takes `charconv`'s exact decimal path to
   print: up to about 30 µs on the drain (`charconv`'s README, "Known hazards"), against
   well under a microsecond for an ordinary value.
@@ -170,7 +202,10 @@ the wait, and unregistered however the wait ends.
 - More than six fields or a field type outside the list: a compile error.
 - Remote sinks (syslog, OTLP, Application Insights) and a file sink: the concept admits
   them (`sending_sink`), none is in this library.
-- Changing the level or categories at run time: filtering is the configuration's.
+- Changing which categories are compiled in at run time: a run-time level only raises a
+  category's threshold above `min_level`, or turns it off and on.
+- An ambient current operation (a parent found without being passed): parents are passed
+  explicitly (decision 0238 item 12).
 
 ## Verification
 
@@ -182,8 +217,12 @@ the wait, and unregistered however the wait ends.
 - `log_cores_test`: several cores, two real threads among them.
 - `log_gnu_test` and a case of `log_test`: with the compiler's extensions on and off,
   `__int128` is refused.
-- `log_refused_0` to `_7`: a malformed message does not compile.
-- `log_call_site_footprint`: a compiled-out call is no larger than an empty function.
+- `log_operation_test`: an operation's records and what ties them, its token's ends, a
+  drop while it is open, the run-time levels, and the console's operation lines.
+- `log_refused_0` to `_9`: a malformed message, and an operation's message of six fields,
+  do not compile.
+- `log_call_site_footprint`: a compiled-out call, and a compiled-out operation's start,
+  progress and end, are no larger than an empty function.
 - The examples' output, compared line for line.
 
 [tests/README.md](tests/README.md) says what each covers; the mutations are in

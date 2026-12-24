@@ -201,8 +201,8 @@ inline constexpr std::size_t category_columns = 4;
 // The mark before an operation record's id (decision 0238 item 10): `>` a start, `~` a
 // progress, `<` a done or cancelled end, `x` a failed one. ASCII, so the serial console,
 // the display's font and tools/test-runner/screen_text.py all read it; change them together.
-constexpr std::string_view operation_marker(kind k) noexcept {
-  switch (k) {
+constexpr std::string_view operation_marker(kind what) noexcept {
+  switch (what) {
   case kind::start:
     return ">";
   case kind::progress:
@@ -215,8 +215,8 @@ constexpr std::string_view operation_marker(kind k) noexcept {
 }
 // The palette colour of that mark: a start bright white, a progress grey, done green,
 // failed red, cancelled yellow.
-constexpr std::uint8_t kind_color(kind k) noexcept {
-  switch (k) {
+constexpr std::uint8_t kind_color(kind what) noexcept {
+  switch (what) {
   case kind::start:
     return 15;
   case kind::done:

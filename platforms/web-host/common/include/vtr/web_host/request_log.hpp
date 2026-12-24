@@ -39,14 +39,14 @@ namespace vtr::web_host {
 
 // What a request report is given; every member is called on the server's core.
 template <class E>
-concept request_events = requires(E& e, const http::request_head& head,
-                                  const io::ipv6_address& peer) {
-  { e.request_started(head, peer) } noexcept;
-  requires requires(decltype(e.request_started(head, peer))& op) {
-    { e.request(op, head, peer, std::uint16_t{200}) } noexcept;
-    { e.request_failed(op, head, peer) } noexcept;
-  };
-};
+concept request_events =
+    requires(E& e, const http::request_head& head, const io::ipv6_address& peer) {
+      { e.request_started(head, peer) } noexcept;
+      requires requires(decltype(e.request_started(head, peer))& op) {
+        { e.request(op, head, peer, std::uint16_t{200}) } noexcept;
+        { e.request_failed(op, head, peer) } noexcept;
+      };
+    };
 
 // The token request_started returns.
 template <class E>
@@ -71,8 +71,7 @@ class request_report {
 public:
   using op_type = request_op_t<Events>;
 
-  request_report(Events& events, const request_seen& seen, const Response& rs,
-                 op_type op) noexcept
+  request_report(Events& events, const request_seen& seen, const Response& rs, op_type op) noexcept
       : events_(&events), seen_(&seen), rs_(&rs), op_(std::move(op)) {}
   request_report(const request_report&) = delete;
   request_report& operator=(const request_report&) = delete;

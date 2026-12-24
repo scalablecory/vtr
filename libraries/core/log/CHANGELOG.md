@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Operations (decision 0238): `logger::start` returns an `operation` token
+  (`vtr/log/operation.hpp`) whose `progress`, `done`, `failed` and `cancel` write records
+  of a new `kind` carrying the operation's id, its parent's and its start's instant; a
+  token nothing ended writes `cancelled` when it goes; `release()` and `logger::resume`
+  carry one across a seam that cannot hold a token. An operation's message has at most
+  five fields. The console writes an operation's mark (`>`, `~`, `<`, `x`), id, an end's
+  elapsed time and a start's parent. A start whose level is compiled out returns an empty
+  token, which `log_call_site_footprint` holds to an empty function's size.
+- Run-time levels: `config::level_slots` above 0 gives each category id below it a minimum
+  level that `set_level`, `set_off` and `set_all` change while the program runs, and
+  `level_of` reads. With the default (0) nothing changes: no table, no check.
+- Known hazards: "A token must not outlive its logger."
+- Usage guide updated: operations and run-time levels.
+
 - A call with an integer of more than 64 bits does not compile. With the compiler's
   extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an integer and
   its low 64 bits were logged.

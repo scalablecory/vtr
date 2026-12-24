@@ -230,7 +230,7 @@ TEST_CASE("dhcp: a host that follows the exchange is told each state change once
   REQUIRE(world.requests(2, seconds(60))); // the REQUEST, then the first renewal
   world.run(seconds(1));                   // its ACK
   const std::vector<std::string> want = {
-      "init>selecting 0.0.0.0 0",      "selecting>requesting 10.0.0.50 0",
+      "init>selecting 0.0.0.0 0",       "selecting>requesting 10.0.0.50 0",
       "requesting>probing 10.0.0.50 0", "probing>bound 10.0.0.50 1",
       "bound>renewing 10.0.0.50 1",     "renewing>bound 10.0.0.50 2"};
   CHECK_EQ(world.host.changes, want);

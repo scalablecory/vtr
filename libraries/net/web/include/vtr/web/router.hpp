@@ -729,7 +729,7 @@ consteval bool any_route_takes_cause(std::index_sequence<I...>) noexcept {
 // Whether some route of `Table` takes a web::cause (cause.hpp): a host binds a cause_source
 // only then.
 template <class Table>
-inline constexpr bool binds_cause = detail::any_route_takes_cause<Table>(
-    std::make_index_sequence<detail::table<Table>::count>{});
+inline constexpr bool binds_cause =
+    detail::any_route_takes_cause<Table>(std::make_index_sequence<detail::table<Table>::count>{});
 
 } // namespace vtr::web

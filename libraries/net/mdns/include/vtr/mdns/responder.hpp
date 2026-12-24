@@ -425,9 +425,8 @@ private:
   };
   void report_addresses(const address_set& old, const address_set& now) noexcept;
   // An observer with `probe_sent(round, rounds, hostname)` is told of each probe sent.
-  static constexpr bool observes_probes = requires(Observer& o) {
-    o.probe_sent(0u, 0u, static_cast<const char*>(nullptr));
-  };
+  static constexpr bool observes_probes =
+      requires(Observer& o) { o.probe_sent(0u, 0u, static_cast<const char*>(nullptr)); };
 
   // label_ = hostname, or hostname-(n+1) after n conflicts; name_ = label_.local. With an
   // invalid hostname both stay empty, and run() refuses to start.

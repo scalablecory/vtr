@@ -123,13 +123,14 @@ enum class kind : std::uint8_t {
   drops,     // the drain's warning that a core's ring dropped records (logger.hpp)
 };
 
-// Whether records of kind `k` belong to an operation (they carry its id, parent and start).
-constexpr bool of_operation(kind k) noexcept {
-  return k != kind::event && k != kind::drops;
+// Whether records of kind `what` belong to an operation (they carry its id, parent and
+// start).
+constexpr bool of_operation(kind what) noexcept {
+  return what != kind::event && what != kind::drops;
 }
-// Whether `k` ends an operation.
-constexpr bool ends_operation(kind k) noexcept {
-  return k == kind::done || k == kind::failed || k == kind::cancelled;
+// Whether `what` ends an operation.
+constexpr bool ends_operation(kind what) noexcept {
+  return what == kind::done || what == kind::failed || what == kind::cancelled;
 }
 
 // A call site: its level, category, kind and message template, parsed at compile time

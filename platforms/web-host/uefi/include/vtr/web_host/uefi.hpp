@@ -201,8 +201,8 @@ public:
   }
 
 private:
-  void* target_ = nullptr;        // the event-log part; set by report_to
-  changed_fn changed_ = nullptr;  // its hook; null until report_to
+  void* target_ = nullptr;       // the event-log part; set by report_to
+  changed_fn changed_ = nullptr; // its hook; null until report_to
 };
 
 // The DHCP client over the host `Host` (console_dhcp_host or link_local_dhcp_host).

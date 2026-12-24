@@ -279,8 +279,8 @@ struct dns_hook {
   void* context = nullptr;
   log::op_parts (*started_fn)(void* context, const char* name,
                               std::uint16_t type) noexcept = nullptr;
-  void (*answered_fn)(void* context, const log::op_parts& op, const char* name,
-                      std::uint16_t type, const dns::result& answer) noexcept = nullptr;
+  void (*answered_fn)(void* context, const log::op_parts& op, const char* name, std::uint16_t type,
+                      const dns::result& answer) noexcept = nullptr;
 
   [[nodiscard]] log::op_parts lookup_started(const char* name, std::uint16_t type) const noexcept {
     return started_fn != nullptr ? started_fn(context, name, type) : log::op_parts{};

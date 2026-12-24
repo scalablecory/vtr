@@ -847,7 +847,8 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   // Each lookup an operation: its start, then its answer as its end (with its time).
   CHECK(!t.logged_line("I dns > AAAA pool.ntp.org").empty());
   CHECK(!t.logged_line("I dns > A pool.ntp.org").empty());
-  CHECK(t.logged_line("I dns pool.ntp.org: ").starts_with("I dns pool.ntp.org: no records of the type "));
+  CHECK(t.logged_line("I dns pool.ntp.org: ")
+            .starts_with("I dns pool.ntp.org: no records of the type "));
   CHECK(t.logged_line("I dns pool.ntp.org → ").starts_with("I dns pool.ntp.org → 10.0.0.10 "));
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());

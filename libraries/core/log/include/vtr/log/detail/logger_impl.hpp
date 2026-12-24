@@ -21,8 +21,7 @@ std::uint32_t logger<Config, Sinks>::next_id() noexcept {
 
 template <class Config, class Sinks>
 template <class Stamp, class... A>
-void logger<Config, Sinks>::push(const site& where, const Stamp& stamp,
-                                 const A&... args) noexcept {
+void logger<Config, Sinks>::push(const site& where, const Stamp& stamp, const A&... args) noexcept {
   std::size_t core = 0;
   if constexpr (cores > 1)
     core = Config::core();

@@ -85,9 +85,10 @@ public:
   // sets for each call (request_log.hpp).
   static constexpr bool caused = web::binds_cause<Api>;
   using router_type = typename detail::router_over<
-      Api, typename detail::concat<detail::type_list<State...>, detail::bound_if<clocked, Clock>,
-                                   detail::bound_if<viewed, View>, detail::bound_if<fetches, Fetcher>,
-                                   detail::bound_if<caused, web::cause_source>>::type>::type;
+      Api,
+      typename detail::concat<detail::type_list<State...>, detail::bound_if<clocked, Clock>,
+                              detail::bound_if<viewed, View>, detail::bound_if<fetches, Fetcher>,
+                              detail::bound_if<caused, web::cause_source>>::type>::type;
 
   // `fetcher` must outlive the application (null when `fetches` is false), and so must
   // `clock` (null without one).

@@ -241,19 +241,19 @@ public:
   }
 
   // Run-time levels (Config::level_slots above 0; decision 0238 item 6). From now on records
-  // of category `c` below `min` are not made (those in the rings stay); set_off makes none
-  // of `c`, set_all sets every slot. Each returns false, changing nothing, when `c`'s id
-  // has no slot. On one core at a time (with several, the bytes are relaxed atomics: a call
-  // on another core sees the change soon, not at once).
-  bool set_level(const category& c, level min) noexcept
+  // of category `which` below `min` are not made (those in the rings stay); set_off makes
+  // none of `which`, set_all sets every slot. Each returns false, changing nothing, when
+  // `which`'s id has no slot. On one core at a time (with several, the bytes are relaxed
+  // atomics: a call on another core sees the change soon, not at once).
+  bool set_level(const category& which, level min) noexcept
     requires(Config::level_slots > 0)
   {
-    return set_slot(c, static_cast<std::uint8_t>(min));
+    return set_slot(which, static_cast<std::uint8_t>(min));
   }
-  bool set_off(const category& c) noexcept
+  bool set_off(const category& which) noexcept
     requires(Config::level_slots > 0)
   {
-    return set_slot(c, levels_type::off);
+    return set_slot(which, levels_type::off);
   }
   void set_all(level min) noexcept
     requires(Config::level_slots > 0)
@@ -261,13 +261,13 @@ public:
     for (std::size_t id = 0; id < Config::level_slots; ++id)
       levels_.set(static_cast<std::uint16_t>(id), static_cast<std::uint8_t>(min));
   }
-  // Category `c`'s minimum level now: nullopt when it is off or has no slot.
-  [[nodiscard]] std::optional<level> level_of(const category& c) const noexcept
+  // Category `which`'s minimum level now: nullopt when it is off or has no slot.
+  [[nodiscard]] std::optional<level> level_of(const category& which) const noexcept
     requires(Config::level_slots > 0)
   {
-    if (c.id >= Config::level_slots || levels_.get(c.id) == levels_type::off)
+    if (which.id >= Config::level_slots || levels_.get(which.id) == levels_type::off)
       return std::nullopt;
-    return static_cast<level>(levels_.get(c.id));
+    return static_cast<level>(levels_.get(which.id));
   }
 
   // A group: records a caller logs one after another as one entry (a list over several

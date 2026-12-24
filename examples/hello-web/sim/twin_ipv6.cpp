@@ -352,8 +352,8 @@ TEST_CASE("hello-web IPv6 twin: mDNS answers vtr.local's AAAA with the SLAAC add
   // Each probing a claim of the name (an operation); the change cancels the first.
   std::string seen;
   for (const std::string& line : t.logged_lines("I mdns "))
-    seen += (line.starts_with("I mdns vtr.local serving ") ? "I mdns vtr.local serving" : line) +
-            "\n";
+    seen +=
+        (line.starts_with("I mdns vtr.local serving ") ? "I mdns vtr.local serving" : line) + "\n";
   const std::string round = "I mdns > claim vtr.local\nI mdns ~ probe 1 of 3\n"
                             "I mdns ~ probe 2 of 3\nI mdns ~ probe 3 of 3\n"
                             "I mdns ~ announcing\n";

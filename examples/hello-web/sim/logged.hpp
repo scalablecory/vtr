@@ -31,11 +31,10 @@ template <class Recording>
 std::string logged_line_of(const Recording& recording, std::size_t i) {
   const vtr::log::record& r = recording[i];
   std::array<char, 256> buf{};
-  std::string line = std::string(1, vtr::log::level_letter(r.lvl())) + " " +
-                     std::string(r.cat().text()) + " ";
+  std::string line =
+      std::string(1, vtr::log::level_letter(r.lvl())) + " " + std::string(r.cat().text()) + " ";
   const vtr::log::kind k = r.kind();
-  if (k == vtr::log::kind::start || k == vtr::log::kind::progress ||
-      k == vtr::log::kind::cancelled)
+  if (k == vtr::log::kind::start || k == vtr::log::kind::progress || k == vtr::log::kind::cancelled)
     line += std::string(vtr::log::operation_marker(k)) + " ";
   line += std::string(recording.message(i, buf));
   if (k == vtr::log::kind::done || k == vtr::log::kind::failed) {

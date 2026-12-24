@@ -385,11 +385,11 @@ TEST_CASE("log: the console ties an operation's lines by id") {
   f.lg.drain_some(10);
   REQUIRE(f.sink().size() == 7);
   const std::string r = std::to_string(request.id().value);
-  const std::string l = std::to_string(lookup.id().value);
+  const std::string d = std::to_string(lookup.id().value);
   CHECK_EQ(console_line(f.sink()[0]), "+1.204 I http > #" + r + " GET /now\n");
   CHECK_EQ(console_line(f.sink()[1]),
-           "+1.204 I dns  > #" + l + " lookup upstream.test (in #" + r + ")\n");
-  CHECK_EQ(console_line(f.sink()[2]), "+1.218 I dns  < #" + l + " (14 ms) found\n");
+           "+1.204 I dns  > #" + d + " lookup upstream.test (in #" + r + ")\n");
+  CHECK_EQ(console_line(f.sink()[2]), "+1.218 I dns  < #" + d + " (14 ms) found\n");
   CHECK_EQ(console_line(f.sink()[3]), "+1.218 I http ~ #" + r + " fetching\n");
   CHECK_EQ(console_line(f.sink()[4]), "+1.247 W http x #" + r + " (43 ms) 502\n");
   CHECK_EQ(console_line(f.sink()[5]), "+1.247 I tls  > #3 quick\n");

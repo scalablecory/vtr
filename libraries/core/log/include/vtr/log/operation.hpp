@@ -140,8 +140,7 @@ private:
     static_assert(site_of<E, C, S, K>.field_count == sizeof...(A),
                   "one argument per {placeholder} in the message");
     if (lg_ != nullptr)
-      lg_->push(site_of<E, C, S, K>, op_stamp{id_, parent_, started_, lg_->clock().now()},
-                args...);
+      lg_->push(site_of<E, C, S, K>, op_stamp{id_, parent_, started_, lg_->clock().now()}, args...);
   }
   template <kind K, level E, message_text S, class... A>
   void end(const A&... args) noexcept {

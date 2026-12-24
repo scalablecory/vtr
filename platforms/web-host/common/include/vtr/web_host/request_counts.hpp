@@ -84,8 +84,8 @@ public:
                                                const io::ipv6_address& /*peer*/) noexcept {
     return {};
   }
-  void request(op_type& /*op*/, const http::request_head& head,
-               const io::ipv6_address& /*peer*/, std::uint16_t status) noexcept {
+  void request(op_type& /*op*/, const http::request_head& head, const io::ipv6_address& /*peer*/,
+               std::uint16_t status) noexcept {
     counts_.count(head.version_major, status);
   }
   void request_failed(op_type& /*op*/, const http::request_head& head,

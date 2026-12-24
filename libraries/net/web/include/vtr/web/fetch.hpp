@@ -154,9 +154,9 @@ private:
   // A get's report (fetch_hook): ended once, by end() or, after a throw or the frame's
   // destruction, by the destructor with nothing.
   struct traced {
-    const fetch_hook* hook;   // the fetcher's
-    fetch_trace trace{};      // what the hook's started gave
-    bool ended = false;       // set by end
+    const fetch_hook* hook; // the fetcher's
+    fetch_trace trace{};    // what the hook's started gave
+    bool ended = false;     // set by end
     explicit traced(const fetch_hook* h) noexcept : hook(h) {}
     traced(const traced&) = delete;
     traced& operator=(const traced&) = delete;
