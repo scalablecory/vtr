@@ -19,17 +19,17 @@ behind it:
   standards. On 2026-12-11 another session of the same model [reviewed
   it](../../../plan/reviews/2026-12-11-p10-crypto-x509.md) and found two errors: a random
   generator that gave the same numbers after a move, and a read past the end in RSA-PSS.
-  Both are fixed. Most of the library has changed since, all but the code of
-  ChaCha20-Poly1305 and RSA, and nobody has reviewed that. While this page was written, a
-  third one came to light: a public key that was never filled in accepted signatures from
-  anybody. It is fixed, too, and says what to expect of code that so few have read.
-- **What it computes.** It gives the published answers: those of NIST, of the RFCs, and of
-  [Wycheproof](https://github.com/C2SP/wycheproof), a collection of inputs that broke
-  other libraries.
+  Both are fixed. Most of the library has changed since, those two places among it, and
+  nobody has reviewed that. While this page was written, a third error came to light: a
+  public key that was never filled in accepted signatures from anybody. It is fixed, too,
+  and says what to expect of code that so few have read.
+- **What it computes.** In its tests it gives the published answers of NIST, of the RFCs,
+  and of [Wycheproof](https://github.com/C2SP/wycheproof), a collection of inputs that
+  broke other libraries, wherever its functions can express the question.
 - **What its time tells.** How long it takes must not tell your key.
   [Valgrind checks](tests/README.md#crypto_ct_test-and-crypto_ct_planted) that no secret
-  decides a branch or a place in memory, on x86-64 Linux, as GCC 14 and Clang 20 build it.
-  That a multiplication always takes the same time is assumed. On Arm, RISC-V and Windows
+  decides a branch or a place in memory, on x86-64 Linux, as GCC 14 and Clang 20 build it
+  with `-O2`, `-O3` and `-Os`. That a multiplication always takes the same time is assumed. On Arm, RISC-V and Windows
   nothing is checked. On a Cortex-M3, which multiplies small numbers faster, an agreement,
   a signature or a locked box may tell something of the key.
 - **It has no FIPS validation.**
@@ -140,7 +140,8 @@ std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(s
 
 // Whether `signature`, the header X-Hub-Signature-256, was made from exactly this body by
 // somebody who knows the secret. With no secret nothing is.
-bool signed_with(std::string_view secret, std::string_view body, std::string_view signature) {
+[[nodiscard]] bool signed_with(std::string_view secret, std::string_view body,
+                               std::string_view signature) {
   const auto sent = bytes_in(signature);
   if (secret.empty() || !sent)
     return false;
@@ -153,7 +154,7 @@ bool signed_with(std::string_view secret, std::string_view body, std::string_vie
 `<vtr/crypto/sha2.hpp>`. These decide whether it protects you:
 
 - **`crypto::equal`, not `==`.** `==` may stop at the first byte that differs, and the
-  time it takes tells a patient caller how far he got. `equal` looks at all of them.
+  time it takes tells a patient caller how many were right. `equal` looks at all of them.
 - **The body as it arrived,** before a JSON parser has touched it: one space more is
   another body.
 - **Only the body is signed.** The other headers, which event it is among them, are what
@@ -185,7 +186,7 @@ using system_entropy = vtr::random::getrandom_source;
 #endif
 ```
 
-Link `vtr::random-linux` or `vtr::random-windows`, too. `fill` returns `false` if there
+Link `vtr::random-linux` or `vtr::random-windows`, too; for macOS there is none. `fill` returns `false` if there
 are none, and then there must be no key: what it leaves in the buffer may be zeros. On
 Linux it waits while the machine boots, until the system has enough.
 
@@ -272,8 +273,9 @@ The headers are `<vtr/crypto/chacha20_poly1305.hpp>` and `<vtr/crypto/secret.hpp
 **A nonce must never come twice with one key.** Two boxes with the same one give away both
 contents to a large part, and let a stranger make boxes that open. The library does not
 notice. Drawn from the system it is safe for four billion boxes with one key; draw a new
-one for each box, also when the same file is locked again. A virtual machine that is
-started twice from one snapshot may draw the same bytes twice: give it a new key.
+one for each box, also when the same file is locked again. Two virtual machines that start
+from one snapshot may draw the same bytes. Give each a key of its own that was made
+outside it: one that they draw after the start may be the same, too.
 
 ### Keep the key
 
@@ -282,6 +284,9 @@ they are the whole secret:
 
 - Not beside the boxes, and not in the program: a file that only its user can read, or
   what the system has for passwords.
+- Read all 32 bytes back, or stop. A key that was never filled in is 32 zeros: it locks
+  and opens without complaint, and everybody has it. The library does not notice, neither
+  here nor with the seed of a [signature](#take-an-update-only-from-its-maker).
 - A second copy where a fire does not reach the first, on paper for example. A lost key is
   a lost backup.
 - A file is not erased by erasing the `crypto::secret`. Neither is a `std::string` that
@@ -297,22 +302,20 @@ they are the whole secret:
   boxes.
 - **Say why it stayed shut.** Another key and a changed file look the same. Lock a known
   word with each key, and you can tell a wrong key from a damaged file.
-- **Take a file in pieces.** The whole content is in memory, twice. `seal` and `open` can
-  also work in place.
-
-### Faster with AES
-
-`crypto::aes256_gcm` has the same functions and is nine times as fast, but only where the
-processor has instructions for AES, and only if you tell it so. Its second argument is
-what the processor can do: `vtr::x86_64::crypto_features()` or
-`vtr::aarch64::crypto_features()` asks it. Without them it is more than twenty times
-slower than ChaCha20 ([both measured](../tls/README.md#benchmarks)). A nonce that repeats
-does more harm, too: whoever sees two such boxes can make any box under that key.
+- **Take a file in pieces.** The whole content is in memory, twice; without room for it
+  `std::bad_alloc` is thrown. If you cut a file yourself, put the number of the piece and
+  how many there are into `name`. Otherwise pieces can be swapped or missing, and each one
+  still opens.
+- **Work in place,** as it is written here. `seal` and `open` can, if `out` begins exactly
+  where the input does. With any other overlap both return `true` and the content is lost.
+- **Use the processor's instructions for AES.** `crypto::aes256_gcm` can, and has the same
+  functions. It is much slower where there are none, and a repeated nonce does more harm:
+  read [its hazards](README.md#known-hazards) first.
 
 ## Take an update only from its maker
 
 A device that takes a program from the network must not take everybody's. The maker signs
-with a private key that never leaves his computer. The device needs the public key only,
+with a private key that never leaves the maker's computer. The device needs the public key only,
 and whoever takes the device apart can sign nothing with it.
 
 <!-- example: examples/crypto_update.cpp#update -->
@@ -399,7 +402,8 @@ another device of yours. Each part has a fixed size, so none can run into the ne
   does not need a signature, unless the device also checks at each start.
 
 A public key that was never filled in accepts nothing: `verify` refuses 32 zeros and the
-few other keys that would believe everybody.
+few other keys that would believe everybody. It cannot see that a public key was made from
+a seed that was never filled in. So the maker looks at `fill`, as above.
 
 The headers are `<vtr/crypto/ed25519.hpp>`, `<vtr/crypto/sha2.hpp>` and
 `<vtr/crypto/bytes.hpp>`. Checking a signature took 0.5 ms on a laptop of 2014, and
@@ -415,7 +419,7 @@ source, for processors with an instruction for it.
 | Is it the same file? | `sha256` |
 | Does it come from somebody who shares a secret with me? | `hmac<sha256>` |
 | Does it come from the maker, and everybody may check it? | `ed25519` |
-| Nobody else may read it | `chacha20_poly1305` or `aes256_gcm` |
+| Nobody else may read it | `chacha20_poly1305` |
 | Talk to somebody over a network | not this: TLS |
 | Keep the passwords of users | not this: Argon2, from libsodium |
 
@@ -427,11 +431,12 @@ them. A protocol of your own from these parts is easily one that looks right and
 | What you see | Why | What to do |
 |---|---|---|
 | `open` or `verify` returns `false` | another key, another name, a changed byte, a wrong size | treat it as a lie; it does not say which, and an attacker should not learn it |
+| the same, for what is right as well | `out` is not exactly 16 bytes shorter than the box without its nonce, or the public key is not the maker's 32 bytes | your own mistake |
 | `open` returned `false`, and `out` is unchanged | nothing is written before the tag is right | do not use `out` |
-| `seal` returns `false` | `out` is not 16 bytes longer than the content, or that is over 256 GiB | your own mistake: send nothing |
+| `seal` returns `false` | `out` is not 16 bytes longer than the content, or that is over 256 GiB (64 GiB with AES) | your own mistake: send nothing |
 | `fill` returns `false` | the system has no random bytes | stop: no key, no nonce |
 
-The functions that return a `bool` are `[[nodiscard]]`: a compiler warns when you do not
+The library's functions that return a `bool` are `[[nodiscard]]`: a compiler warns when you do not
 look at it. A key in a `crypto::secret` is erased when the object goes; a program that
 crashes or calls `std::exit` may leave it in memory.
 
@@ -475,9 +480,8 @@ the same way.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The parts are here and give the right answers. The easy form is not, and a guide about
-security should not be a list of what to watch for. This is what we want to improve; what
-comes after "Wanted" does not exist yet.
+The parts are here, and they pass the published tests. The easy form is not, and a guide
+about security should not be a list of what to watch for.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -503,3 +507,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   Wanted: `generate` from the system's source, and `seed()`.
 - `using system_entropy = vtr::random::getrandom_source;` breaks 3: wanted one name for
   the source of the system that the program is built for.
+- Held by the release check: `vtr/crypto/hmac_drbg.hpp hmac_drbg_config`,
+  `tests/aead_test.cpp`, `tests/aes_gcm_test.cpp`, `tests/ct_test.cpp`,
+  `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
+  `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
+  `tests/x25519_test.cpp`.

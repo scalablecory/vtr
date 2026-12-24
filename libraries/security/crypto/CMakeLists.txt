@@ -68,11 +68,12 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   _vtr_link_common(crypto_ct_test)
   # Review P10C-7: the code the shipping profiles compile, not only the preset's level.
   # The optimizer may turn a mask into a branch at one level and not another, so the
-  # check also runs at -O2 and -Os (the release and constrained profiles' levels) and with
-  # 32-bit limbs (the Cortex-M and RV32 arithmetic) at -O3. Each is one more compile of
-  # the library. The machine code of other ISAs stays unchecked (README).
+  # check also runs at -O2 and -Os (the release and constrained profiles' levels), at -O3
+  # (CMake's Release) and with 32-bit limbs (the Cortex-M and RV32 arithmetic) at -O3. Each
+  # is one more compile of the library. The machine code of other ISAs stays unchecked
+  # (README).
   set(ct_variants crypto_ct_test)
-  foreach(v O2 Os limb32)
+  foreach(v O2 O3 Os limb32)
     add_executable(crypto_ct_test_${v} tests/ct_test.cpp ${crypto_sources})
     target_include_directories(crypto_ct_test_${v} PRIVATE
       $<TARGET_PROPERTY:vtr_crypto,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -84,6 +85,7 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS MATCHES "san
   endforeach()
   # Last on the command line, so they override the build type's level.
   target_compile_options(crypto_ct_test_O2 PRIVATE -O2)
+  target_compile_options(crypto_ct_test_O3 PRIVATE -O3)
   target_compile_options(crypto_ct_test_Os PRIVATE -Os)
   target_compile_options(crypto_ct_test_limb32 PRIVATE -O3)
   target_compile_definitions(crypto_ct_test_limb32 PRIVATE VTR_CRYPTO_LIMB32=1)

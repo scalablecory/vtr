@@ -4,10 +4,11 @@
 #include <format>
 #include <print>
 #include <string>
+#include <vtr/crypto/secret.hpp>
 #include <vtr/random/entropy.hpp>
 
 // guide: use
-// What the device shows on its display, and a browser in its warning: compare them by eye.
+// What the device shows on its display, and a browser among the certificate's details.
 std::string fingerprint(std::span<const std::byte> certificate) {
   std::string text;
   for (const std::byte b : crypto::sha256::hash(certificate))
@@ -18,10 +19,11 @@ std::string fingerprint(std::span<const std::byte> certificate) {
 int main() {
   system_entropy source;
   auto chance = crypto::hmac_drbg::instantiate({.entropy = vtr::random::entropy_ref(source)});
-  if (!chance)
+  crypto::secret<32> stored; // the private key: keep it, and the certificate with it
+  if (!chance || !source.fill(stored.view()))
     return 1;
-  const auto key = signer::generate(*chance);
-  if (!key)
+  const auto key = signer::from_private(stored.view());
+  if (!key) // one time in four billion: draw again
     return 1;
   const auto mine = own_certificate(*key, *chance, "heating.local");
   if (mine.empty())
@@ -34,7 +36,10 @@ int main() {
   if (!other)
     return 1;
   const auto false_one = own_certificate(*other, *chance, "heating.local");
-  std::println("the device: {}", fingerprint(mine) == known ? "known" : "STRANGER");
-  std::println("another of that name: {}", fingerprint(false_one) == known ? "known" : "STRANGER");
+  const auto say = [&](std::string_view who, std::span<const std::byte> shown) {
+    std::println("{}: {}", who, fingerprint(shown) == known ? "the known certificate" : "STRANGER");
+  };
+  say("the device", mine);
+  say("another of that name", false_one);
 }
 // guide: end

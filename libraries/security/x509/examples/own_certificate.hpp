@@ -19,7 +19,8 @@ namespace crypto = vtr::crypto;
 namespace x509 = vtr::x509;
 using signer = crypto::ecdsa_p256_sha256::signer; // holds the private key
 
-// The certificate for `key`, for the one DNS name. Empty: no random bytes for its number.
+// The certificate for `key`, for the one DNS name. Empty: no random bytes. Throws
+// `vtr::invalid_argument` for what is no host name, and for one of more than 64 characters.
 std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,
                                        std::string_view name) {
   std::array<std::byte, 16> serial;

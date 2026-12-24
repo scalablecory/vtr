@@ -34,7 +34,8 @@ std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(s
 
 // Whether `signature`, the header X-Hub-Signature-256, was made from exactly this body by
 // somebody who knows the secret. With no secret nothing is.
-bool signed_with(std::string_view secret, std::string_view body, std::string_view signature) {
+[[nodiscard]] bool signed_with(std::string_view secret, std::string_view body,
+                               std::string_view signature) {
   const auto sent = bytes_in(signature);
   if (secret.empty() || !sent)
     return false;

@@ -3,3 +3,4 @@ example.org: host_mismatch
 ten years later: expired
 the middle one not sent: unknown_issuer
 nobody trusted: unknown_issuer
+one bit changed: bad_signature

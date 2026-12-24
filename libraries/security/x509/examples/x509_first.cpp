@@ -18,6 +18,10 @@ int main(int argc, char** argv) {
     return 2;
   }
   std::ifstream file(argv[1], std::ios::binary);
+  if (!file) {
+    std::println(stderr, "cannot read {}", argv[1]);
+    return 2;
+  }
   const std::string der(std::istreambuf_iterator<char>(file), {});
   const auto cert = x509::parse(std::as_bytes(std::span(der))); // looks into `der`: keep it
   if (!cert) {

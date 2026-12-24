@@ -178,8 +178,9 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   fixed-latency is not verified here.
 - Constant time is checked by memcheck on x86-64 builds only: `crypto_ct_test` at the
   preset's level (gcc -Og in linux-gcc, clang -O2 in linux-clang), and
-  `crypto_ct_test_O2`, `crypto_ct_test_Os` and `crypto_ct_test_limb32` (32-bit limbs,
-  the Cortex-M and RV32 arithmetic, at -O3) with each preset's compiler (review P10C-7).
+  `crypto_ct_test_O2`, `crypto_ct_test_O3`, `crypto_ct_test_Os` and
+  `crypto_ct_test_limb32` (32-bit limbs, the Cortex-M and RV32 arithmetic, at -O3) with
+  each preset's compiler (review P10C-7).
   The AArch64, Cortex-M33 and RV32 machine code is not checked (valgrind does not run
   there), nor are variable-time instructions, which memcheck cannot see.
 - The accelerated AES-GCM paths wipe their key stream and the powers of H they make, and

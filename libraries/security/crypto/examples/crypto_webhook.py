@@ -4,5 +4,5 @@ import os
 import subprocess
 import sys
 
-sys.exit(subprocess.run(sys.argv[1:],
-                        env=os.environ | {'WEBHOOK_SECRET': "It's a Secret to Everybody"}).returncode)
+secret = {'WEBHOOK_SECRET': "It's a Secret to Everybody"}
+sys.exit(subprocess.run(sys.argv[1:], env=os.environ | secret).returncode)
