@@ -865,6 +865,18 @@ Done:
   of 1,487 s beside the outer-tier worker's runs (load 12). Each sets a wall-clock limit
   for a stand-in oracle; drive the limit by a fake clock or a signal the test sends, not
   real time. (The lead, 2026-12-23.)
+- [ ] **E22.** `run.py select FILE...`: what a change selects in each tier (components,
+  tests, targets), and `--base REV` for a tier run; and `tools/perf/floor.py TARGET...`:
+  the cold CPU-seconds of a set of targets from `.ninja_log`, against a budget. (From the
+  F-outer self-review, 2026-12-23.)
+- [ ] **E23.** deps' tool tests run from a ledger like the presets' tests: at about 165 s
+  deps is most of a change-scoped outer run (203 s and 229 s). Also: `tidy_base` and
+  `record_tidy_base` become `change_base` and `record_change_base`; `inner()` uses
+  `tests_under`; `status` counts the stages that run every time as the others. (From
+  the F-outer self-review, 2026-12-23.)
+- [ ] **E24.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
+  refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
+  which the working rules allow. (From the F-outer self-review, 2026-12-23.)
 - [x] **E21 (F-outer).** One run of a tier is its budget, and outer runs one compiler (the
   owner, 2026-12-23: `plan/rules.md`, "A budget is the run's length"). Before, on main
   after header-wide merges, the old outer (format, deps, compliance, linux-gcc,

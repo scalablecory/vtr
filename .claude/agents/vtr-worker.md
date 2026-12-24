@@ -52,6 +52,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 ## Designing the change
 
+- A change with a budget (time, bytes, cycles): compute the floor of the chosen scope
+  first (cold CPU-seconds from `.ninja_log` over the cores, bytes of what must link).
+  When the floor is over the budget, the scope is wrong; no tuning closes it. A preset
+  a developer uses is never changed to fit a tier.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
