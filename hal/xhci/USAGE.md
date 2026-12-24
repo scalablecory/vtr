@@ -21,8 +21,8 @@ Where it works today:
 chip. U-Boot has both, and for the Pi 4 also
 [the driver](https://github.com/u-boot/u-boot/blob/master/drivers/pci/pcie_brcmstb.c) for
 the bus that its USB chip is on. Only our own model of a controller has tried what some
-real ones need: memory of their own, 64-byte contexts, power switched port by port, firmware
-that has to let go first, and turning off the port of a device that failed.
+real ones need: memory of their own, 64-byte contexts, power switched port by port,
+firmware that has to let go first, and turning off the port of a device that failed.
 
 ## A first program
 
