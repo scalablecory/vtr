@@ -433,25 +433,45 @@ QEMU models the blocks of the first six items; the last has register models.
 - [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
       every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
       first device's registers (`virtio` and `hyperv` are put right; `xhci` was another
-      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were not read). The rule: the
-      call means the new device, or it refuses in a way that cannot be missed. These do
-      neither. All were found by reading, so each starts with a test that shows it:
-      - [ ] `e1000`: `pci_function::probe` of a second function without a usable MSI-X table
-            keeps the first one's, so `set_msix` writes to the wrong device; a refused probe
-            leaves the first one's registers.
-      - [ ] `nvme`: `pci_registers::probe` that is refused leaves the first controller's
-            registers. A probe under a running driver, here and in `e1000`, makes the
-            driver's `shutdown()` stop the new device and leave the old one writing.
-            `virtio` panics on that.
-      - [ ] `designware`: `i2c::start` and `ssi::start` with a transfer running neither refuse
-            nor end it: the block is disabled under it. The I²C and SPI of `rp1` go through
-            them.
-      - [ ] `rp1`: `adc_block::start` during a read or a capture drains the FIFO and starts
-            the converter again under it.
-      - [ ] `bcm2835`: `dma_channel::init` a second time maps the control blocks again without
-            unmapping them.
-      - [ ] `rp2350`: `spi_master::open` during a DMA exchange disables the block, and the
-            exchange stays active until it is aborted.
+      worker's then; `windows`, `x86_64`, `cortex_m` and `uefi` were read later the same day).
+      The rule: the call means the new device, or it refuses in a way that cannot be missed.
+      One rule for the four with a transfer running (`designware`, `rp1`, `bcm2835`,
+      `rp2350`): refuse and touch nothing, as `axi_dmac`, the I²S controller, `rp1`'s PWM and
+      `rp2350`'s own `transfer` already did. All these calls are `[[nodiscard]]`.
+      - [x] `e1000`: each `pci_function::probe` forgets the last one, so a second function
+            without an MSI-X table has none and a refused probe leaves no function. A probe
+            under a running driver needs no panic: `nic_device::init` copies the bus, so its
+            `shutdown()` still reaches its own device (the test shows it).
+      - [x] `nvme`: each `pci_registers::probe` forgets the last one; one between `start_dma`
+            and `stop_dma` panics, as `virtio`'s does.
+      - [x] `designware`: `start` of the I²C and SPI controllers is `in_use` while a transfer
+            is queued or running (`rp1`'s go through them). Found on the way: after a refused
+            restart a bound device's transfer timed out (I²C) or never completed (SPI); it is
+            `fault` at once.
+      - [x] `rp1`: `adc_block::start` is `in_use` during a read or a capture. Found on the
+            way: after a refused restart the ADC and PWM blocks still counted as started.
+      - [x] `bcm2835`: `dma_channel::init` maps its control blocks once, and is `in_use` during
+            a transfer. Found on the way: blocks mapped where the engine cannot reach stayed
+            mapped.
+      - [x] `rp2350`: `spi_master::open` is false during a DMA exchange.
+      - [ ] `x86_64`, by reading: `set_tsc_frequency` a second time rescales the whole count, so
+            `tsc_clock` jumps, back as well as forward; nothing says once or refuses. The one
+            caller (`platforms/x86_64-uefi`'s entry) calls it once.
+      - [ ] `x86_64`, by reading: `setup_local_apic_without_timer` on the boot core with
+            `x2apic` true after a call with it false leaves `xapic_enabled` set, so interrupts
+            are then sent through registers that x2APIC mode ignores. No caller does it.
+            `setup_cpu` again is harmless, and refused (an assertion) once other cores run;
+            so is `start_cores`.
+      - [ ] `cortex_m`, by reading: `setup(board)` says "once" and does not refuse a second
+            call. It restarts the time base and keeps the count of its wraps, so the clock
+            jumps, and leaves the first board's interrupt lines enabled.
+      - [ ] `cortex_m`, by reading: `board::line_count` above `interrupt_source::max_lines` is
+            not refused.
+      - [ ] `windows`, by reading: a second `log::windows_console::console_out` is taken
+            though the header says one per process. That a panic loses its last lines is a
+            known hazard in the README; that the end of the first turns escape sequences
+            off under the second is written nowhere. The rest of `windows` opens in
+            constructors and factories, and `uefi` holds no state: nothing to find there.
 
 ## Portable buses and protocols
 

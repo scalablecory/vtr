@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `spi_master::open` returns whether it opened, `[[nodiscard]]`. It is false, and
+  touches nothing, while a DMA exchange runs; it disabled the SSP under it before.
 - [USAGE.md](USAGE.md), a guide, with the examples `rp2350_tank`, `rp2350_tank_pico2`
   and `rp2350_gate`.
 - Fixed: `i2c_master` checks and frees the lines after an abort that finished, as its

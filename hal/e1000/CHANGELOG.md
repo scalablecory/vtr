@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: `pci_function::probe` of a second function without a usable MSI-X table kept the
+  first one's, and `set_msix` then wrote to the wrong device; a refused probe kept the
+  first one's registers. Breaking: `probe` is `[[nodiscard]]`.
 - 13j E8 Packet devices (decision 0096): `nic_device` throws its failures
   (`io::packet_failures`): after `shutdown()` `state_conflict` (`closed`), a refused frame
   `invalid_argument` (was `message_too_long`); a removed device (STATUS all ones at

@@ -119,8 +119,9 @@ Footprint gate: `rp2350_footprint`.
   captures. The consumer takes words in order from `pending` and is told `overrun` when
   the captures lapped it. `spi_master::start_exchange`, `poll_exchange` and
   `abort_exchange` move a full-duplex SPI frame by two channels paced by the SSP's TX
-  and RX requests, the chip select held across it;
-  an aborted exchange resets the SSP so nothing queued goes out later.
+  and RX requests, the chip select held across it; an aborted exchange resets the SSP so
+  nothing queued goes out later. `open` during an exchange is refused (false) and touches
+  nothing.
 
 ## Ownership, cancellation, allocation
 Nothing here allocates. The drivers hold their bus handles and a few words of state (the
