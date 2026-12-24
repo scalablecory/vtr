@@ -1,5 +1,7 @@
 // A console on a serial port, and what it costs when the far end stops reading. Port and far end
 // are simulated, with a clock of their own.
+#include <array>
+#include <charconv>
 #include <cstdint>
 #include <print>
 #include <string>
@@ -40,10 +42,19 @@ public:
   void write(std::string_view text) {
     // Before each text: starts its wait, and says what was lost if the port takes text again.
     if (const std::uint64_t lost = line_.begin()) {
-      put("[" + std::to_string(lost) + " characters lost]\n");
+      std::array<char, 20> digits; // no heap: a console is written to where there is none
+      const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), lost).ptr;
+      put("[");
+      put(std::string_view(digits.data(), end));
+      put(" characters lost]\n");
       line_.not_told(lost); // for next time, if the port has stalled on that very message
     }
     put(text);
+  }
+  // For a panic: waits for a stalled port once more.
+  void last_words(std::string_view text) {
+    line_.try_again();
+    write(text);
   }
 
 private:

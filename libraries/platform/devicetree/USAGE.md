@@ -1,7 +1,7 @@
 # devicetree: ask the board what it is
 
 One image is to run on a Raspberry Pi 3, a Pi 4 and an emulator. Their serial ports sit at
-three addresses, on three kinds of interrupt controller, and a program that goes looking
+three addresses, on two kinds of interrupt controller, and a program that goes looking
 for them reads addresses where nothing answers, which may well stop the machine. But the
 firmware knows, and hands over a device tree, a few kilobytes that describe the board.
 This library reads it: who is the console, how much memory is there, where are the
@@ -20,6 +20,7 @@ Give it some `.dtb` files, and it says what each board is.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <print>
 #include <span>
 #include <string_view>
@@ -38,20 +39,18 @@ void describe_board(const dt::blob& tree) {
   std::println("  model    {}", text(tree.root(), "model"));
 
   std::uint64_t memory = 0;
-  int cpus = 0;
-  std::string_view core = "?";
+  std::map<std::string_view, int> cpus; // how many of each kind
   tree.each_node([&](const dt::node& node) {
     if (text(node, "device_type") == "memory")
       for (std::size_t i = 0; const auto bank = node.reg(i); ++i)
         memory += bank->size;
-    if (text(node, "device_type") == "cpu") {
-      ++cpus;
-      core = text(node, "compatible");
-    }
+    if (text(node, "device_type") == "cpu")
+      ++cpus[text(node, "compatible")];
     return true; // go on to the next node
   });
   std::println("  memory   {} MiB", memory >> 20);
-  std::println("  cpus     {} x {}", cpus, core);
+  for (const auto& [core, count] : cpus)
+    std::println("  cpus     {} x {}", count, core);
 
   if (const auto chosen = tree.find_path("/chosen"))
     if (const auto console = tree.resolve(text(*chosen, "stdout-path")))
@@ -64,6 +63,10 @@ int main(int argc, char** argv) {
     std::ifstream file(path, std::ios::binary);
     const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
     std::println("{}", path.filename().string());
+    if (!file) {
+      std::println("  cannot be read");
+      continue;
+    }
 
     const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes)));
     if (tree)
@@ -106,10 +109,11 @@ that you hold nodes, small values that point into the bytes, so keep the bytes.
 
 - `node.name()` is the name with the address behind it, `serial@7e201000`, and `each_node`
   goes through the nodes in the order of the tree.
-- `node.find("model")` gives a property if the node has it. You read it as what you know
-  it to be, and each of these is empty if it cannot be that: `string()`, the first text of
-  a list too; `cell(i)`, the 32-bit number at place `i`; `number(i, 2)`, the 64-bit one
-  that takes the two places from `i` on.
+- `node.find("model")` gives a property if the node has it. The tree does not record what
+  kind of value that is, so you read it as what you know it to be: `string()`, the first
+  text of a list too; `cell(i)`, the 32-bit number at place `i`; `number(i, 2)`, the
+  64-bit one that takes the two places from `i` on. Each is empty if the property is too
+  short for it, or has no end of a text; a number read as a text is not noticed.
 - `property->has_string("arm,pl011")` looks through a list of texts.
 
 ## Find what your driver needs
@@ -132,8 +136,9 @@ struct uart {
 std::optional<uart> find_uart(const dt::blob& tree) {
   std::optional<uart> found;
   tree.each_compatible("arm,pl011", [&](const dt::node& node) {
-    if (text(node, "status") == "disabled")
-      return true; // look at the next one
+    const auto status = text(node, "status");
+    if (status != "?" && status != "okay" && status != "ok")
+      return true; // disabled, or kept for somebody else: look at the next one
     const auto registers = tree.cpu_reg(node, 0);
     const auto interrupt = tree.interrupt(node, 0);
     const auto clock = tree.clock_rate(node, 0);
@@ -149,6 +154,13 @@ std::optional<uart> find_uart(const dt::blob& tree) {
 controller's binding says; for a GIC they are the kind, the line and the trigger. A device
 with several takes `interrupt(node, 1)` and so on, and `cpu_reg` and `clock_rate` count
 the same way; `cpu_reg` gives the size of the registers with their address.
+
+Mind the clock. `clock_rate` is right for a clock of one fixed rate and for what only
+switches such a clock on and off. A clock controller that divides and multiplies sets the
+rate at run time, and the tree does not know it; for a device behind one the answer is the
+rate that goes into the controller, and nothing tells the two apart. The trees that Linux
+uses for a Raspberry Pi are of that kind, unlike QEMU's here. There, ask the driver of the
+controller, or the firmware.
 
 `interrupt` reads the `interrupts` property and finds the controller from there up the
 tree. It does not read `interrupts-extended`, in which a device names a controller for
@@ -209,8 +221,10 @@ Look at the addresses. A Pi's tree says `0x7e201000` for its serial port, but th
 the bus calls it; the processor finds it at `0x3f201000` or `0xfe201000`. `node.reg(i)`
 gives the bus's number, `cpu_reg(node, i)` the one that you can use. For a DMA engine it
 is the other way around, and there may be memory that it cannot reach at all:
-`dma_address(node, address)` gives what the device at `node` has to put on its bus. (That
-the memory exists is a question for the memory nodes.)
+`dma_address(node, address)` gives what the device at `node` has to put on its bus. It
+answers for one byte, so ask for the last byte of a buffer too, and see that the two
+answers are as far apart as the bytes are. (That the memory exists is a question for the
+memory nodes.)
 
 ## Read it in an image, before there is a heap
 
@@ -222,6 +236,8 @@ namespace dt = vtr::devicetree;
 
 // The tree at `address`, which an arm64 boot loader passes in register x0.
 std::optional<dt::blob> tree_at(const std::byte* address) {
+  if (!address || reinterpret_cast<std::uintptr_t>(address) % 8 != 0)
+    return std::nullopt;  // the loader has passed none
   std::uint32_t size = 0; // the second word of the tree, its high byte first
   for (int i = 4; i < 8; ++i)
     size = size << 8 | std::to_integer<std::uint32_t>(address[i]);
@@ -244,10 +260,12 @@ std::optional<dt::reg_entry> first_memory(const dt::blob& tree) {
 }
 ```
 
-The build compiles this for a 64-bit Arm without an operating system; the image of a board
-in this repository starts the same way. Not all of a bank is yours: your image is in it,
-and so may be the tree. Leave out what `tree.reservation(i)` lists, and the children of
-`/reserved-memory`.
+The build compiles this for a 64-bit Arm without an operating system. As long as the MMU
+is off there, a load that is not aligned faults, and the compiler makes such loads unless
+you build with `-mstrict-align`. And leave the first stack some room: a question that
+climbs the tree, `cpu_reg` for one, takes 2 KiB and more of it. Not all of a bank is
+yours: your image is in it, and so may be the tree. Leave out what `tree.reservation(i)`
+lists, and the children of `/reserved-memory`.
 
 Lookups walk the tree from its start, some more than once. That is fine at boot; keep the
 answers, not the questions.
@@ -259,6 +277,10 @@ why: the property is not there, or too short, or a bus on the way does not lead 
 CPU, as for a sensor on I2C, whose `reg` is no address that a processor can read. Where
 the difference matters, look for the property too: a node with `interrupts` and no answer
 from `interrupt` has a line that could not be traced.
+
+The functions that you give to `each_node` and the other walks must not throw: the walk is
+`noexcept`, so the program ends there, whatever you catch around it. Collect in a walk,
+and do what can fail after it.
 
 `parse` refuses a tree whose form is damaged, and `describe` says why. What it accepts can
 still hold nonsense, but you can ask it anything: the answers come from inside the tree's
@@ -321,8 +343,9 @@ one byte wrong: 1831 read
    279 refused, device tree: unterminated name
 ```
 
-The 1831 that were read have a wrong letter or number in them somewhere, and nothing in
-the format could tell. An address out of a tree is the firmware's word and no more.
+Most of the 1831 that were read have a wrong letter or number in them somewhere, and
+nothing in the format could tell. An address out of a tree is the firmware's word and no
+more.
 
 ## Testing your program
 
@@ -346,10 +369,17 @@ and makes the easy ones long.
 - `if (text(node, "device_type") == "memory")` breaks 4: the memory, the processors and
   the console are what everyone asks first. Wanted:
   `for (auto bank : tree.memory())`, `tree.cpus()` and `tree.console()`.
-- `if (text(node, "status") == "disabled")` breaks 4: `each_compatible` also gives the
-  devices that the board does not use. Wanted: devices in use only, unless asked.
+- `if (status != "?" && status != "okay" && status != "ok")` breaks 4: `each_compatible`
+  also gives the devices that the board does not use, and the test for it has three
+  parts. Wanted: devices in use only, unless asked.
+- `const auto clock = tree.clock_rate(node, 0);` breaks 5: behind a clock controller the
+  rate is another clock's. Wanted: no answer there, and the controller named instead.
+- `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: a buffer has a
+  length, and part of it can be out of reach. Wanted:
+  `tree.dma_address(node, address, size)`.
 - `return true; // go on to the next node` breaks 2: a walk goes through a function whose
-  result says whether to go on. Wanted: `for (dt::node node : tree.nodes())`.
+  result says whether to go on, and which must not throw. Wanted:
+  `for (dt::node node : tree.nodes())`.
 - `size = size << 8 | std::to_integer<std::uint32_t>(address[i]);` breaks 1: every image
   takes the length out of the header by hand. Wanted: `dt::blob::at(address, limit)`.
 - "a caller leaves the reserved regions out itself" breaks 4: free memory is what an image

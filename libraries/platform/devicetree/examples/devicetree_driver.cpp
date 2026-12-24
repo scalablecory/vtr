@@ -30,8 +30,9 @@ struct uart {
 std::optional<uart> find_uart(const dt::blob& tree) {
   std::optional<uart> found;
   tree.each_compatible("arm,pl011", [&](const dt::node& node) {
-    if (text(node, "status") == "disabled")
-      return true; // look at the next one
+    const auto status = text(node, "status");
+    if (status != "?" && status != "okay" && status != "ok")
+      return true; // disabled, or kept for somebody else: look at the next one
     const auto registers = tree.cpu_reg(node, 0);
     const auto interrupt = tree.interrupt(node, 0);
     const auto clock = tree.clock_rate(node, 0);

@@ -15,6 +15,8 @@ This is a console on a serial port. In the middle of it somebody closes the term
 ```cpp
 // A console on a serial port, and what it costs when the far end stops reading. Port and far end
 // are simulated, with a clock of their own.
+#include <array>
+#include <charconv>
 #include <cstdint>
 #include <print>
 #include <string>
@@ -55,10 +57,19 @@ public:
   void write(std::string_view text) {
     // Before each text: starts its wait, and says what was lost if the port takes text again.
     if (const std::uint64_t lost = line_.begin()) {
-      put("[" + std::to_string(lost) + " characters lost]\n");
+      std::array<char, 20> digits; // no heap: a console is written to where there is none
+      const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), lost).ptr;
+      put("[");
+      put(std::string_view(digits.data(), end));
+      put(" characters lost]\n");
       line_.not_told(lost); // for next time, if the port has stalled on that very message
     }
     put(text);
+  }
+  // For a panic: waits for a stalled port once more.
+  void last_words(std::string_view text) {
+    line_.try_again();
+    write(text);
   }
 
 private:
@@ -116,7 +127,9 @@ end is back it hears how much it missed.
 `uart` is what your board has to answer: is there room, send a byte, what time is it, how
 long may a text wait, and what to do between two looks. Use a clock that goes on with
 interrupts off: a console is written to there too, and with a clock that stands still the
-wait has no end. `console` is yours as well, and the same for each port: `begin()` before
+wait has no end. And use a fine one, that counts microseconds: with a tick each
+millisecond, the sums below come out as zero or so, and a long text is cut off on a port
+that works. `console` is yours as well, and the same for each port: `begin()` before
 each text, `put` for each character, which also turns `\n` into `\r\n`. It is for one
 context at a time, so two cores need a lock around it.
 
@@ -124,7 +137,8 @@ A slow far end is not a dead one. The bound is for all the waiting in a text, an
 character that gets through earns a 64th of it back. So with 100 ms a port that takes a
 character each 1.5 ms (6,400 baud) never runs out, however long the text. It also means
 that a port which takes one now and then holds a text of 4,096 characters for up to 6.5 s.
-Before a panic's last words, `try_again()` waits for a stalled port once more.
+A panic's text is worth one wait more, also on a port that has stalled: that is what
+`last_words` is for.
 
 Link `vtr::machine`.
 
@@ -140,11 +154,11 @@ each address, and says when the device is done:
 // Reads a sector into an empty buffer. Null, or why not.
 template <machine::dma_domain Memory>
 const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
-  if (buffer.tailroom() < 512)
-    return "too small";
-  if (!machine::owns_dma_lines<Memory>(buffer, 0, 512))
+  if (buffer.size() != 0 || buffer.tailroom() < 512)
+    return "not empty, or too small";
+  if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers
     return "shares a cache line with other data";
-  const auto direction = machine::dma_read_direction(buffer);
+  const auto direction = machine::dma_direction::from_device;
   const auto address = memory.map(buffer, direction);
   if (!address)
     return "out of the disk's reach";
@@ -154,9 +168,11 @@ const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
   return nullptr;
 }
 
-// Writes what is in the buffer. The device changes nothing there, so any buffer in reach will do.
+// Writes the first sector of the buffer. The device changes nothing there, so it may share lines.
 template <machine::dma_domain Memory>
 bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
+  if (buffer.size() < 512)
+    return false;
   const auto address = memory.map(buffer, machine::dma_direction::to_device);
   if (!address)
     return false;
@@ -181,14 +197,26 @@ The direction says what a board without coherent devices has to do:
 | `from_device`: it writes | drops the cache's lines | drops them again |
 | `both` | the two of them | drops them |
 
-`dma_read_direction` picks between the last two for a buffer that a device is to fill:
-what is in it already must not be dropped. Call `unmap` in each case; on a system that
-counts its mappings, it gives one back.
+A mapping covers the bytes in the buffer and all the room after them, whatever the device
+uses of it, and so must the question to `owns_dma_lines`. When a device is to add to a
+buffer that holds something, give it the address plus `buffer.size()`, and let
+`dma_read_direction(buffer)` pick the direction: what is there already must not be
+dropped. Call `unmap` in each case; on a system that counts its mappings, it gives one
+back.
+
+What `map` and `unmap` do not do is keep the order. On any board, a coherent one too, a
+driver needs `dma_wmb` of the component `barrier` between its last write to memory and the
+register that starts the device, and `dma_rmb` between the read that says that the device
+is done and the first read of its data. The simulated disk works at once, so it needs
+neither.
 
 The board says how its memory looks. `linear_dma_domain` makes a domain of that and of a
 window, the part that the device reaches and what it calls it. On a real board, `phys_of`
-knows the page tables, and `clean` and `invalidate` are cache instructions. Here they copy
-between two arrays, so that a forgotten one shows on your PC:
+knows the page tables, and `clean` and `invalidate` are cache instructions, complete when
+the function returns. Let `invalidate` write changed lines back before it drops them, as
+AArch64's `dc civac` does and this repository uses: then a driver that forgets to ask for
+shared lines loses less. Here they copy between two arrays, so that a forgotten one shows
+on your PC:
 
 <!-- example: examples/machine_dma.cpp#board -->
 ```cpp
@@ -252,7 +280,8 @@ The line at 2048 is the fault from the first paragraph. The disk has written its
 and the processor reads what its cache had before. The second line is the same fault in a
 rarer form: when a line of the cache holds the end of your buffer and somebody else's
 counter, one of the two writes can be lost. `owns_dma_lines` finds that before the
-transfer.
+transfer, for lines of 64 bytes, as `machine::dma_line_bytes` says. A processor with
+longer ones needs another answer.
 
 On a board whose devices see the cache (`coherent` is true), the driver's text stays as it
 is, and the maintenance and the test for shared lines are not compiled into it.
@@ -273,9 +302,9 @@ part for that.
   buffer in reach, or give the driver's pool memory that is.
 - Between `map` and `unmap` the buffer is the device's. What you write there can be
   overwritten, and what you read can be old.
-- A type that is no `dma_domain` or `console` stops the compiler at the driver that wants
-  one. Put a `static_assert` beside your type, as the first program does, and it stops
-  there, with the operation that is missing.
+- A type that is no `dma_domain` stops the compiler at the driver that wants one. Put a
+  `static_assert` beside your type, as the first program does for its console, and it
+  stops there, with the operation that is missing.
 
 ## Testing your program
 
@@ -299,9 +328,12 @@ board; the README lists who has done so.
 - `memory.unmap(buffer, direction);` breaks 1: the driver has to come back with the same
   buffer and the same direction, on each way out. Wanted: a mapping that ends itself,
   `const auto mapped = memory.map(buffer);`.
-- `if (!machine::owns_dma_lines<Memory>(buffer, 0, 512))` breaks 4: a driver that forgets
-  the question compiles, and loses bytes now and then. Wanted: a `map` that refuses such a
-  buffer.
+- `if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers`
+  breaks 4: a driver that forgets the question, or asks for too few bytes, compiles, and
+  loses data now and then. Wanted: a `map` that refuses such a buffer.
+- `device.read(*address);` breaks 4: around this line a real driver needs two barriers
+  from another component, and nothing here reminds it. Wanted: a hand-over that has them,
+  `memory.give(buffer, doorbell)`.
 - `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
   breaks 4: the model of a cache is the best thing in the test, and everyone writes it.
   Wanted: `machine::testing::cached_memory<8192>`.

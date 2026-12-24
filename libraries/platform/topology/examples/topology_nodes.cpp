@@ -44,8 +44,11 @@ void share_out(const topo::machine& m) {
         work.add(id);
 
     std::println("node {}: {} answers fast", node, fast);
-    print("nothing else on its core:", its_core);
-    print("work on:", work);
+    if ((its_core & m.usable()).count() == its_core.count())
+      print("nothing else of ours on its core:", its_core);
+    else
+      print("others may run on its core:", its_core);
+    print("work on:", work); // none, if the node has only that core
   }
 }
 // guide: end

@@ -36,12 +36,13 @@ Footprint gate: `topology_footprint`.
 
 ## Ownership, cancellation, allocation
 
-A `machine` is a fixed-size value (about 6 KiB) that the caller places; nothing allocates,
+A `machine` is a fixed-size value (about 5 KiB) that the caller places; nothing allocates,
 blocks or runs in the background. Queries scan the CPU list (at most 256 entries).
 
 ## Limits and frames
 
-- CPU ids below `max_cpus` (256); a provider counts others in `cpus_ignored`.
+- CPU ids below `max_cpus` (256); a provider counts others in `cpus_ignored`, and a
+  program that fills `cpus` itself stops there.
 - `max_caches` (64) distinct caches; others are counted in `caches_ignored`.
 - Parsed numbers are below 10^9 (nine digits); a cache size may carry K, M or G.
 - No coroutines, no frames.
@@ -61,7 +62,7 @@ blocks or runs in the background. Queries scan the CPU list (at most 256 entries
 
 - Native discovery (ACPI MADT and SRAT): with the multicore bring-up on the UEFI platform.
 - Device locality (which node a NIC or its queues are attached to).
-- NUMA distances; memory per node.
+- NUMA distances; memory per node; a limit on CPU time (a container's quota).
 - CPU hot-plug after discovery.
 
 ## Verification

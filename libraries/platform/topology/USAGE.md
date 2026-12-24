@@ -32,16 +32,31 @@ topo::machine desktop() {
   return pc;
 }
 
+void print_group(const topo::cpu_set& group) {
+  for (unsigned id = 0; id < topo::max_cpus; ++id)
+    if (group.contains(id))
+      std::print(" {}", id);
+  std::println("");
+}
+
 void place_workers(const topo::machine& pc) {
-  const topo::cpu_set workers = pc.one_per_core(0);
-  for (const topo::cache& cache : pc.caches)
-    if (cache.level == 3) {
-      std::print("  {} MiB of cache for the workers on", cache.size >> 20);
-      for (unsigned id = 0; id < topo::max_cpus; ++id)
-        if ((workers & cache.shared).contains(id))
-          std::print(" {}", id);
-      std::println("");
+  for (unsigned node = 0; node < pc.node_count; ++node) {
+    const topo::cpu_set workers = pc.one_per_core(node);
+    for (const topo::cache& cache : pc.caches)
+      if (cache.level == 3 && !(workers & cache.shared).empty()) {
+        std::print("  {} MiB of cache for the workers on", cache.size >> 20);
+        print_group(workers & cache.shared);
+      }
+
+    topo::cpu_set others; // of which no such cache is known
+    for (unsigned id = 0; id < topo::max_cpus; ++id)
+      if (workers.contains(id) && !pc.cache_of(id, 3))
+        others.add(id);
+    if (!others.empty()) {
+      std::print("  no level 3 cache for the workers on");
+      print_group(others);
     }
+  }
 }
 
 int main() {
@@ -52,6 +67,11 @@ int main() {
   pc.allowed = *topo::parse_cpu_list("6-9,20-23");
   std::println("in a container that has processors 6-9 and 20-23:");
   place_workers(pc);
+
+  topo::machine board;
+  topo::single_node(board, 4); // all that is known is the number
+  std::println("a small board:");
+  place_workers(board);
 }
 ```
 
@@ -63,6 +83,8 @@ the whole machine:
 in a container that has processors 6-9 and 20-23:
   32 MiB of cache for the workers on 6 7 20 21
   32 MiB of cache for the workers on 8 9
+a small board:
+  no level 3 cache for the workers on 0 1 2 3
 ```
 
 The container is the interesting one. It has eight processors and only six cores: 22 and
@@ -73,25 +95,30 @@ A `machine` is a plain struct that you fill and read: processors with their core
 (`package`) and memory (`node`), caches with the processors that share them, and `allowed`
 for the ones that are yours. Leave that empty and all of them are; `usable()` says which
 that makes. What you leave out is one socket, one node and a cache for data and
-instructions alike. `one_per_core(0)` picks the lowest allowed processor of each core on
-node 0, and most desktops have only that node. It gives a `cpu_set`, which `&` cuts down
-to those that are in another. Link `vtr::topology`.
+instructions alike. `one_per_core(node)` picks the lowest allowed processor of each core
+on that node, a socket's memory; most desktops have one node, number 0. It gives a
+`cpu_set`, which `&` cuts down to those that are in another. Link `vtr::topology`.
 
 For the machine that you are on, the component `topology-linux` fills the struct on Linux:
 `topology::linux_sysfs::discover(m)` reads the processors, caches and nodes from `/sys`,
-and sets `allowed` to what `taskset` or a container left to the process. Then
-`pin_this_thread(id)` puts a thread on its processor. The plan above does not change,
-because it never knew where the machine came from. The example
-`examples/multicore-http/main.cpp` of this repository starts a web server that way.
+and sets `allowed` to the list of processors that `taskset` or a container left to the
+process. (A container can also be held to a share of the time on all of them, and the
+library does not see that: start fewer workers there.) Then `pin_this_thread(id)` puts a
+thread on its processor. The plan above does not change, because it never knew where the
+machine came from. The example `examples/multicore-http/main.cpp` of this repository finds
+its processors and pins its threads with these calls.
 
 A kernel without an operating system fills the struct from its firmware's tables; the
-library `acpi` finds them.
+library `acpi` finds them. If you fill `cpus` yourself, stop at `topo::max_cpus`, 256:
+nothing but your program checks that.
 
 ## Give one thread a core of its own
 
 On a server, memory belongs to a socket, and a thread that uses the other socket's waits
 longer. So plan each node for itself. Here one thread on each has to answer fast, and
-gets a core on which nothing else runs, not even on its second thread.
+gets a core that the rest of the program leaves alone, its second thread too. Other
+programs can still run there. To keep them off is for the system's administrator, but the
+plan can tell when a part of the core is not even yours.
 
 <!-- example: examples/topology_nodes.cpp#server -->
 ```cpp
@@ -124,8 +151,11 @@ void share_out(const topo::machine& m) {
         work.add(id);
 
     std::println("node {}: {} answers fast", node, fast);
-    print("nothing else on its core:", its_core);
-    print("work on:", work);
+    if ((its_core & m.usable()).count() == its_core.count())
+      print("nothing else of ours on its core:", its_core);
+    else
+      print("others may run on its core:", its_core);
+    print("work on:", work); // none, if the node has only that core
   }
 }
 ```
@@ -133,10 +163,10 @@ void share_out(const topo::machine& m) {
 <!-- output: examples/topology_nodes.out -->
 ```text
 node 0: 0 answers fast
-  nothing else on its core: 0 8
+  nothing else of ours on its core: 0 8
   work on: 1 2 3 9 10 11
 node 1: 4 answers fast
-  nothing else on its core: 4 12
+  nothing else of ours on its core: 4 12
   work on: 5 6 7 13 14 15
 ```
 
@@ -146,7 +176,7 @@ core 0 is there twice, and the library keeps the two apart. `node_cpus(node)` gi
 processors of a node. Both speak of the machine and not of what you may use, hence the `&`
 with `usable()`.
 
-`one_per_core` takes 20 us for 128 processors on a laptop of 2013, and four times that for
+`one_per_core` takes 20 us for 128 processors on a laptop of 2014, and four times that for
 twice as many, so ask when the program starts, and keep the answer.
 
 ## Find a partner that shares the cache
@@ -195,8 +225,8 @@ its core, and processors that are not yours.
 ## When it goes wrong
 
 A plan is only as good as what is known. When nothing is, `single_node` makes a machine of
-a number, and says of it that it is a guess. The struct holds 256 processors, and counts
-what does not fit:
+a number, and says of it that it is a guess. The struct holds 256 processors, and
+`single_node` counts what does not fit, as `discover` does:
 
 <!-- example: examples/topology_lists.cpp#guess -->
 ```cpp
@@ -212,7 +242,8 @@ so `one_per_core` gives all of them, second threads too.
 There is room for 64 caches, and that is soon full: with three to a core, for data,
 instructions and level 2, some twenty cores fill it. The first ones added are kept,
 `caches_ignored` counts the others, and `cache_of` answers `nullptr` for a cache that is
-not there. A plan by level 3 needs an answer for that, as `partner_of` has. A cache whose
+not there. A plan by level 3 needs an answer for that, as the first program has with
+`others`. A cache whose
 `size` is 0 is one of unknown size.
 
 Lists of processors arrive as text, from Linux or from your own settings.
@@ -263,11 +294,16 @@ few questions to ask, so a plan of your own soon counts to 256.
   through, so each program counts and asks. Wanted: `for (unsigned id : workers)`.
 - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: sets can be cut, and not
   joined or taken from each other. Wanted: `const cpu_set work = ours - its_core;`.
-- `if (cache.level == 3) {` breaks 4: the groups that share a cache are what a plan starts
-  from. Wanted: `for (cpu_set group : pc.sharing_cache(3))`.
+- `if (cache.level == 3 && !(workers & cache.shared).empty()) {` breaks 4: the groups that
+  share a cache are what a plan starts from, and half of the plan is for processors
+  without one. Wanted: `for (cpu_set group : pc.groups(workers, 3))`, each worker in one.
 - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
-  breaks 1: a machine for a test is written with a loop, a cast and a count kept by hand.
-  Wanted: `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`.
+  breaks 1: a machine for a test is written with a loop, a cast and a count kept by hand,
+  and the 257th writes past the end. Wanted:
+  `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`, and an `add_cpu` that
+  counts as `add_cache` does.
+- "a limit on CPU time (a container's quota)" breaks 4: a plan starts a worker for each
+  core of a machine of which it may use two. Wanted: `m.cpu_time`, in processors.
 - "distinct caches; others are counted in `caches_ignored`" breaks 5: on a server with
   many cores the plan has to do without some of the level 3 caches. Wanted: room for the
   caches of 256 processors.

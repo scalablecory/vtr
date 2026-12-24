@@ -54,11 +54,11 @@ struct disk {
 // Reads a sector into an empty buffer. Null, or why not.
 template <machine::dma_domain Memory>
 const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
-  if (buffer.tailroom() < 512)
-    return "too small";
-  if (!machine::owns_dma_lines<Memory>(buffer, 0, 512))
+  if (buffer.size() != 0 || buffer.tailroom() < 512)
+    return "not empty, or too small";
+  if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers
     return "shares a cache line with other data";
-  const auto direction = machine::dma_read_direction(buffer);
+  const auto direction = machine::dma_direction::from_device;
   const auto address = memory.map(buffer, direction);
   if (!address)
     return "out of the disk's reach";
@@ -68,9 +68,11 @@ const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
   return nullptr;
 }
 
-// Writes what is in the buffer. The device changes nothing there, so any buffer in reach will do.
+// Writes the first sector of the buffer. The device changes nothing there, so it may share lines.
 template <machine::dma_domain Memory>
 bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
+  if (buffer.size() < 512)
+    return false;
   const auto address = memory.map(buffer, machine::dma_direction::to_device);
   if (!address)
     return false;

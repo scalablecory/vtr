@@ -56,7 +56,7 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 | Concept | Library | Implemented by |
 |---|---|---|
 | `io::byte_stream`, `io::stream_listener`, `io::datagram_socket` | `async-io` | `uring`, `iocp`, `netstack` (native), `simulation`; datagrams also `rio` |
-| `io::packet_device` | `async-io` | `uring` TAP, `virtio` net, `hyperv` netvsc, `simulation` |
+| `io::packet_device` | `async-io` | `uring` TAP, `virtio` net, `hyperv` netvsc, `e1000`, `cadence`, `lan95xx`, `simulation` |
 | `io::event_source`, `exec::interrupt_source`, idle sources | `async-io`, `executor` | `uring`, `iocp`; the idle sources of `x86_64`, `aarch64`, `cortex_m`, `riscv`, `hyperv` |
 | `time::clock` | `time` | `uring`, `iocp`, `x86_64`, `aarch64`, `cortex_m`, `riscv`, `hyperv`, `simulation` |
 | `random::entropy_source` | `random` | `random-linux`, `random-windows`, `x86_64`, `aarch64`; `seeded_source` (tests) |
@@ -66,6 +66,11 @@ A new backend (`hal/<backend>/`) implements what its compositions use from this 
 | `machine::dma_domain`, `mmio_mapper` | `machine` | `x86_64`, `aarch64`; a domain also `rp1` |
 | `machine::interrupt_lines`, `console` | `machine` | `x86_64`, `aarch64`, `cortex_m`, `riscv`; a console also `uefi` |
 | `serial_bus::spi_controller`, `i2c_controller`, `delay` | `serial-bus` | `rp2350` (the controllers), `serial_bus::sim` (tests) |
+| `io::block_device` | `async-io` | `uring`, `ioring`, `virtio` blk, `hyperv` storvsc, `nvme` |
+| `i2c::controller`, `spi::controller`, `i2s::controller` | `i2c`, `spi`, `i2s` | `designware`, `bcm2835`, `rp1`; SPI also `sifive` |
+| `pwm::controller`, `adc::controller`; the pin concepts of `gpio` | `pwm`, `adc`, `gpio` | `rp1`; `bcm2835` but for the ADC |
+| `usb::host_controller`; `sdio::host_controller` | `usb`, `sdio` | `dwc2`, `xhci`; `sdhci` |
+| `alloc::paging_provider` | `allocators` | `allocators-hosted` |
 
 ## Ownership, cancellation, allocation
 
@@ -76,7 +81,8 @@ at a time: the HAL serializes its cores.
 
 ## Limits and frames
 
-One window per `linear_dma_domain`. No frames.
+One window per `linear_dma_domain`. `owns_dma_lines` knows cache lines of 64 bytes
+(`dma_line_bytes`), those of every CPU here. No frames.
 
 ## Known hazards
 
@@ -87,6 +93,15 @@ One window per `linear_dma_domain`. No frames.
   domain that is not coherent, a destination whose first or last line also holds bytes of
   someone else can come back with the CPU's old data. `map` does not refuse it: the driver
   asks `owns_dma_lines` first.
+- **Ask `owns_dma_lines` for all that `map` covers.** `map` and `unmap` maintain the whole
+  room of the lease (`dma_range`); a check of the bytes that the device writes alone
+  passes a buffer whose end shares a line. A platform's `invalidate` that writes dirty
+  lines back as it drops them (AArch64's here) keeps the neighbour's bytes.
+- **`map` and `unmap` are no barriers** between memory and a device's registers: the
+  driver uses `vtr::barrier`, on coherent boards too.
+- **A `serial_line` needs a fine clock.** A character earns `stall_ticks() / 64` ticks: on
+  a clock of 1 ms with a bound of 100 ms that is one tick, and a long text is dropped in
+  part on a port at 9,600 baud that works; below 64 ticks it is none.
 - `linear_dma_domain`'s window is one range: a device behind several `dma-ranges`
   entries needs a domain with more.
 - A `serial_line` whose far end takes a little now and then holds the core for each text:

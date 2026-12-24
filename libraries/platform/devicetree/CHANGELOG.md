@@ -6,8 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `USAGE.md`, the usage guide, with four examples; they replace the one on a made-up tree.
   The README has the common sections, names the hazards "reserved memory is only listed",
-  "a sound tree can hold wrong numbers" and "`interrupt` reads `interrupts` only", and
-  says that `each_compatible` gives disabled devices too.
+  "a sound tree can hold wrong numbers", "`interrupt` reads `interrupts` only",
+  "`clock_rate` is wrong behind a clock controller" and "`dma_address` answers for one
+  byte", and says that `each_compatible` gives disabled devices too.
 - `blob::map_interrupt(nexus, unit, irq)`: an `interrupt-map` lookup (mask, parent
   unit address and interrupt cells; refuses wrong cell counts, dangling phandles and
   truncated maps), for PCI INTx (phase 13f, decision 0090).

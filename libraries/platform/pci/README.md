@@ -13,7 +13,8 @@ message addresses, mappings and interrupt maps come from the platform (decisions
 
 - Enumeration with assignment: buses numbered depth first through bridges and root
   ports, BARs and bridge windows sized, placed from the host's apertures and programmed.
-- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after reset.
+- A fixed-capacity topology: parents, BARs, windows, the INTx swizzle, restore after
+  reset.
 - Capability walks, standard and extended.
 - MSI (32/64-bit, multiple messages, per-vector masks) and MSI-X.
 - The PCI Express capability: port type, link capabilities and status.
@@ -34,9 +35,9 @@ API: `vtr/pci/pci.hpp`, `vtr/pci/topology.hpp`, `vtr/pci/pcie.hpp`.
   memory) gives the physical address the CPU maps it at. `ecam_access` reads
   configuration space through a mapped window.
 
-Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers of
-a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses for
-every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
+Examples: `examples/pci_list.cpp` (a small `lspci`, on `examples/q35.txt`, the registers
+of a QEMU 11.1.4 `q35` in the form of `lspci -xxx`), `examples/pci_assign.cpp` (addresses
+for every device, and a disk started), `examples/pci_reset.cpp` (a device that hangs),
 `examples/pci_image.cpp` (through a mapped window, compiled only).
 
 Untrusted input: configuration space, fuzzed by `pci_config_fuzz`, `pci_topology_fuzz`.

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <print>
 #include <span>
 #include <string_view>
@@ -22,20 +23,18 @@ void describe_board(const dt::blob& tree) {
   std::println("  model    {}", text(tree.root(), "model"));
 
   std::uint64_t memory = 0;
-  int cpus = 0;
-  std::string_view core = "?";
+  std::map<std::string_view, int> cpus; // how many of each kind
   tree.each_node([&](const dt::node& node) {
     if (text(node, "device_type") == "memory")
       for (std::size_t i = 0; const auto bank = node.reg(i); ++i)
         memory += bank->size;
-    if (text(node, "device_type") == "cpu") {
-      ++cpus;
-      core = text(node, "compatible");
-    }
+    if (text(node, "device_type") == "cpu")
+      ++cpus[text(node, "compatible")];
     return true; // go on to the next node
   });
   std::println("  memory   {} MiB", memory >> 20);
-  std::println("  cpus     {} x {}", cpus, core);
+  for (const auto& [core, count] : cpus)
+    std::println("  cpus     {} x {}", count, core);
 
   if (const auto chosen = tree.find_path("/chosen"))
     if (const auto console = tree.resolve(text(*chosen, "stdout-path")))
@@ -48,6 +47,10 @@ int main(int argc, char** argv) {
     std::ifstream file(path, std::ios::binary);
     const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
     std::println("{}", path.filename().string());
+    if (!file) {
+      std::println("  cannot be read");
+      continue;
+    }
 
     const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes)));
     if (tree)

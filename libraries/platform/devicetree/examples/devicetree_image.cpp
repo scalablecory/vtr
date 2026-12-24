@@ -11,6 +11,8 @@ namespace dt = vtr::devicetree;
 
 // The tree at `address`, which an arm64 boot loader passes in register x0.
 std::optional<dt::blob> tree_at(const std::byte* address) {
+  if (!address || reinterpret_cast<std::uintptr_t>(address) % 8 != 0)
+    return std::nullopt;  // the loader has passed none
   std::uint32_t size = 0; // the second word of the tree, its high byte first
   for (int i = 4; i < 8; ++i)
     size = size << 8 | std::to_integer<std::uint32_t>(address[i]);

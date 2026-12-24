@@ -2,7 +2,8 @@
 
 Status: experimental (0.1.0).
 
-Names: target `vtr::devicetree`, include `<vtr/devicetree/...>`, namespace `vtr::devicetree`.
+Names: target `vtr::devicetree`, include `<vtr/devicetree/...>`, namespace
+`vtr::devicetree`.
 
 A reader of flattened device trees (Devicetree Specification 0.4, chapter 5): the
 firmware's description of an Arm machine (RAM, CPUs, interrupt controller, timer, UART,
@@ -54,7 +55,8 @@ only what `parse` checked.
 
 Nothing is allocated or copied: `blob`, `node` and `property` are small values holding
 spans into the bytes given to `parse`, which must outlive them. Nothing throws, blocks or
-is cancellable.
+is cancellable. The walks are `noexcept`, the caller's function included: an exception out
+of it terminates.
 
 ## Limits and frames
 
@@ -62,7 +64,8 @@ Nesting at most 32 levels (`max_depth`). `reg` decodes one or two cells per addr
 size (wider cell counts give no entry). Lookups are linear walks of the structure block
 (`find_path` walks each level's children, `by_phandle` the whole tree): boot-time code,
 not a hot path. `each_node` recurses once per level, so its stack is bounded by
-`max_depth`. No coroutines.
+`max_depth`; `parent`, `cpu_reg`, `dma_address` and `interrupt_parent` hold the nodes of a
+path, 2 KiB for 32 levels on a 64-bit target. No coroutines.
 
 ## Known hazards
 
@@ -73,6 +76,11 @@ not a hot path. `each_node` recurses once per level, so its stack is bounded by
   or a bank is there is the caller's to doubt.
 - `interrupt` reads `interrupts` only: a node that names its controllers in
   `interrupts-extended` gets no answer, as if it had no interrupt.
+- `clock_rate` is wrong behind a clock controller: a provider without a `clock-frequency`
+  counts as a gate, so the answer for a device on a controller that divides is the rate of
+  the controller's own first clock.
+- `dma_address` answers for one byte: the end of a buffer may lie outside the range, or in
+  another one.
 - `map_interrupt` does one level: a map whose parent is itself a nexus is the caller's
   to follow (none on the machines here).
 

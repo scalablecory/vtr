@@ -90,8 +90,10 @@ Each batch of 12l appends its components' items under its own heading below.
         HALs write the same class.
       - `memory.unmap(buffer, direction);` breaks 1: wanted
         `const auto mapped = memory.map(buffer);`.
-      - `if (!machine::owns_dma_lines<Memory>(buffer, 0, 512))` breaks 4: wanted a `map`
-        that refuses such a buffer.
+      - `if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers`
+        breaks 4: wanted a `map` that refuses such a buffer.
+      - `device.read(*address);` breaks 4: wanted a hand-over that has the two barriers,
+        `memory.give(buffer, doorbell)`.
       - `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
         breaks 4: wanted `machine::testing::cached_memory<8192>`; the tests of `dwc2` have
         such a model of their own.
@@ -131,8 +133,12 @@ Each batch of 12l appends its components' items under its own heading below.
         `node.text("model")`.
       - `if (text(node, "device_type") == "memory")` breaks 4: wanted `tree.memory()`,
         `tree.cpus()` and `tree.console()`.
-      - `if (text(node, "status") == "disabled")` breaks 4: wanted devices in use only,
-        unless asked.
+      - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: wanted
+        devices in use only, unless asked.
+      - `const auto clock = tree.clock_rate(node, 0);` breaks 5: wanted no answer behind a
+        clock controller, and the controller named instead.
+      - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: wanted
+        `tree.dma_address(node, address, size)`.
       - `return true; // go on to the next node` breaks 2: wanted
         `for (dt::node node : tree.nodes())`.
       - `size = size << 8 | std::to_integer<std::uint32_t>(address[i]);` breaks 1: wanted
@@ -144,6 +150,11 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] Defect: `blob::interrupt` answers nothing for a node with `interrupts-extended`,
         which the specification puts before `interrupts` when a node has both. No tree of
         the fuzz corpus has the property; a test needs one that does.
+  - [ ] Defect: `blob::clock_rate` takes any provider without a `clock-frequency` for a
+        gate and answers with the rate of that provider's first clock. A PL011 on
+        `<&cprman 19>`, with the controller fed by a 19.2 MHz oscillator, gives 19200000
+        (a review's tree), a baud rate that is wrong with no sign.
+        Callers: `examples/web-app/rpi.cpp` and the demos of `platforms/aarch64-kernel`.
 - [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
       and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
       the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
@@ -200,10 +211,13 @@ Each batch of 12l appends its components' items under its own heading below.
         `for (unsigned id : workers)`.
       - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: wanted
         `const cpu_set work = ours - its_core;`.
-      - `if (cache.level == 3) {` breaks 4: wanted
-        `for (cpu_set group : pc.sharing_cache(3))`.
+      - `if (cache.level == 3 && !(workers & cache.shared).empty()) {` breaks 4: wanted
+        `for (cpu_set group : pc.groups(workers, 3))`, each worker in one.
       - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
-        breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`.
+        breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`,
+        and an `add_cpu` that counts as `add_cache` does.
+      - "a limit on CPU time (a container's quota)" breaks 4: wanted `m.cpu_time`, in
+        processors.
       - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
         wanted `m.node_of(device)`.
       - "distinct caches; others are counted in `caches_ignored`" breaks 5: wanted room
