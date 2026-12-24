@@ -79,6 +79,12 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A42.** `mutate.py --since` selects every entry whose oracle includes a changed
+  header, even when the change only adds a member nothing in that oracle calls: 96 of
+  quic's 102 entries (1133 s) ran for a new harness method and a moved helper. Skip an
+  entry whose oracle cannot reach the changed lines. (From the QUIC and HTTP/3 batch's
+  self-review, 2026-12-24.)
+
 - [ ] **A0b.** `mutate.py --why-killed`: which check (file, line, message) killed each
   mutant, instead of digging it out of `build/logs/`. (From the M5 HTTP-versions
   self-review, 2026-12-23.)
@@ -1790,6 +1796,10 @@ Done:
 
 ## I. Fuzz
 
+- [ ] **I4.** `campaign.py --reach`: which seeds reach a named function (by coverage),
+  so a worker can show its hand-written seeds hit the path they were written for. (From
+  the QUIC and HTTP/3 batch's self-review, 2026-12-24.)
+
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
@@ -1815,6 +1825,16 @@ Done:
   fails on a missing or empty corpus (b02d447b8).
 
 ## J. QEMU, netns, lab and interop scripts
+
+- [ ] **J23.** `interop_runner.py`: keep a case's logs and capture when it times out, and
+  a `--reference CLIENT SERVER` mode that runs a case between two peers, so a finding is
+  checked against the runner before quic is blamed; and a per-packet decrypted summary of
+  a case's capture (packet type, number, frames), instead of reading tshark by hand. (From
+  the QUIC and HTTP/3 batch's self-review, 2026-12-24.)
+- [ ] **J24.** `tools/boards.py check` is not run until deps: a change to a library an
+  image links leaves its support page stale, found only after the merge. Run it from
+  `commit_checks.py` when a component a board page lists changed. (From the QUIC and
+  HTTP/3 batch's self-review, 2026-12-24.)
 
 - [x] **J1.** `interop_runner.py --sweep`: every case's seconds and the total,
   refusing to start while old runner containers or networks exist. (From the QUIC/HTTP/3

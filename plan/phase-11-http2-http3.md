@@ -363,6 +363,10 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           send size (1200). `config::max_udp_payload_size` now advertises what the
           receive buffers hold (RFC 9000 18.2), and `quic_hq` sets it to its buffers'
           2048 octets.
+      - [ ] Only `quic_hq` sets it: hello-web's HTTP/3 host still advertises 1200.
+            `quic::driver` should set it from (or check it against) its pool's buffer
+            size, so every host advertises what it can receive. (From the batch's intent
+            review and self-review, 2026-12-24.)
     - [ ] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
           tshark: quic-go's client uses zero-length connection IDs, so the server's first
           packet on the new path matches no connection by its addresses
