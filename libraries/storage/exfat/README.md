@@ -209,8 +209,8 @@ and an entry of about 1 KiB).
 ## Limits and frames
 
 - A repair takes 58 KB of coroutine frames at once in an optimized Clang 20 build, opening
-  a file 47 KB, and 11 and 21 KB with GCC 14 unoptimized (`examples/exfat_cost.cpp`): a
-  board with 64 KB of memory cannot repair a volume.
+  a file 47 KB, and 12 and 21 KB with GCC 14 in a debug build (`examples/exfat_cost.cpp`):
+  a board with 64 KB of memory cannot repair a volume in the first.
 - Sector size: the device's block size, 512 to 4096 bytes; clusters up to 32 MiB.
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
   bytes; names up to 255 UTF-16 units; paths of any length (no `.` or `..` components:

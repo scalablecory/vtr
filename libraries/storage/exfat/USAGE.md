@@ -7,9 +7,12 @@ card itself: directories, names in any script, renaming, and putting a card in o
 a power cut. It needs no operating system, and takes whatever holds blocks of 512 to 4096
 bytes: a card, a partition, a piece of memory.
 
-On a PC, let the system mount the card and use plain files: that is less code than anything
-here. Cards of up to 32 GB usually come with FAT, which is another file system: for those
-there is [`fat`](../fat/README.md), with nearly the same calls and smaller needs.
+On a PC, let the system mount the card and use plain files: that is less code than
+anything here. Cards of up to 32 GB usually come with FAT, which is another file system:
+for those there is [`fat`](../fat/README.md), with nearly the same calls and smaller
+needs. On a small controller look at FatFs first, a well-known C library that also writes
+exFAT. What this one adds is the repair after a power cut, and calls that let other work
+go on while the card is busy.
 
 ## A first program
 
@@ -111,10 +114,15 @@ section takes a card as it is.
 - `add` appends, because it writes at `file.size`, which `write` moves on. It hands its
   bytes over as a `vtr::lease`: `borrow` names the memory, and `commit` says how many bytes
   of it are filled. `write` gives the lease back beside its result, hence the `.first`.
-- Nothing else is safe on the card before `sync`, `rename` or `unmount` has returned.
-- `sectors` is for eight blocks, so its size is eight times the card's block size.
-  `letters` takes the card's own table of small and capital letters: `/clips` and `/Clips`
-  are one directory. Both, and the card, have to outlive the volume.
+- What you wrote is safe on the card once `sync`, `rename` or `unmount` has returned, and
+  not before. A volume that ends without `unmount`, as when an exception leaves the
+  function, writes nothing more, and the card needs a repair.
+- The loop over the directory ends at its last name, and at a failed read just the same.
+  `newest`, further down, tells them apart.
+- `sectors` is for eight blocks, so its size is eight times the card's block size. For
+  more of them, say `exfat::volume<card_type, 16>`. `letters` takes the card's own table
+  of small and capital letters: `/clips` and `/Clips` are one directory. Both, and the
+  card, have to outlive the volume.
 - Each call gives a value or an `exfat::error`, and `.value()` throws the error, so one
   `catch` is enough for all of them.
 - One thing at a time: a volume has no lock. If several coroutines use it, let them take
@@ -188,10 +196,12 @@ full of somebody's photographs in another file system, and your program cannot t
 apart for certain. So say what you found, and let a person decide. Erasing belongs behind
 a button.
 
-For another device, change `card_type`. Any `io::block_device` in the form that returns its
-errors will do: for an SD card on a board that is `vtr::sd::legacy::card` over the board's
-SD controller ([`sd`](../sd/README.md)). Some devices want aligned memory, so give
-`sectors` the alignment that `card.geometry().buffer_alignment` says.
+`partition::read_table` is in `<vtr/partition/partition.hpp>`, of `vtr::partition`. For
+another device, change `card_type`. Our devices come in two forms, and `exfat` takes the
+one that returns its errors, in a namespace called `legacy`: for an SD card on a board
+that is `vtr::sd::legacy::card` over the board's SD controller ([`sd`](../sd/README.md)).
+Some devices want aligned memory, so give `sectors` the alignment that
+`card.geometry().buffer_alignment` says.
 
 ## Record for hours, and lose the power
 
@@ -200,9 +210,10 @@ of use up to the moment when the power went, so make it safe piece by piece with
 Then you can count on this, with a card that keeps what it was told to flush:
 
 - **A file that was not changed since the last `sync` is as it was.**
-- **The file that was being changed has every byte of its last `sync`**, once the card is
-  repaired. Until then it can be missing from its directory, and to open it fails with
-  `corrupt`.
+- **The file that you were adding to has every byte of its last `sync`**, once the card is
+  repaired. Until then a list of the directory may leave it out, and `open` then fails
+  with `corrupt`. Bytes that you wrote over are another matter: they can be old in one
+  sector and new in the next.
 - **That file may not end where your bytes end.** A card can leave one sector half old and
   half new, and when that is the sector with the file's entry, the repair cannot know the
   length. It then gives the file too much rather than too little. What follows your bytes
@@ -239,8 +250,22 @@ std::uint32_t checksum(std::uint32_t before, std::span<const std::byte> bytes) {
 ```
 
 The checksum before it is part of each checksum. Without that, a whole record of a
-recording that was deleted would be taken for one of this. `crc32_update` is from
-`vtr::partition`.
+recording that was deleted would be taken for one of this. `crc32_update` is in
+`<vtr/partition/crc32.hpp>`, of `vtr::partition`.
+
+To write a record, `append` uses `add` of the first program. To read one, there is `read`,
+which takes a lease as `write` does and gives the number of bytes that it read:
+
+<!-- example: examples/exfat_power.cpp#read -->
+```cpp
+// Fills `out` from a file, or throws.
+vtr::task<void> read_at(volume_type& volume, exfat::file& file, std::uint64_t at,
+                        std::span<std::byte> out) {
+  const auto got = (co_await volume.read(file, at, vtr::lease::borrow(out))).first;
+  if (got.value() != out.size())
+    throw std::runtime_error("the file is shorter than that");
+}
+```
 
 <!-- example: examples/exfat_power.cpp#append -->
 ```cpp
@@ -274,8 +299,7 @@ vtr::task<std::string> record_at(volume_type& volume, recording& from, std::uint
 }
 ```
 
-`add` is that of the first program, and `read_at` fills its last argument from the file, or
-throws. `play` goes through the records and stops at the first that does not fit, and
+`play` goes through the records and stops at the first that does not fit, and
 `cut_to_records` ends the file there:
 
 <!-- example: examples/exfat_power.cpp#whole -->
@@ -319,7 +343,31 @@ vtr::task<std::uint64_t> cut_to_records(volume_type& volume, std::uint32_t numbe
 }
 ```
 
-Now a start: mount, repair, and cut the last recording.
+Which recording was the last one, the directory tells. People put files of their own on a
+card, so this takes only names like `17.rec`:
+
+<!-- example: examples/exfat_power.cpp#newest -->
+```cpp
+// The recorder's files are called 1.rec, 2.rec and so on. Returns the highest number, 0 for none.
+vtr::task<std::uint32_t> newest(volume_type& volume) {
+  std::uint32_t highest = 0;
+  const exfat::file directory = (co_await volume.open("/Recordings", {.write = false})).value();
+  exfat::dir_cursor place = volume.list(directory);
+  for (;;) {
+    const auto entry = co_await volume.next(place);
+    if (!entry && entry.error() == exfat::error::not_found)
+      co_return highest; // that was the last one
+    const std::string name(entry.value().name_view());
+    std::uint32_t number = 0;
+    std::from_chars(name.data(), name.data() + name.size(), number);
+    if (!entry->is_dir() && number < 1'000'000'000 && name == std::to_string(number) + ".rec")
+      highest = std::max(highest, number);
+  }
+}
+```
+
+Now a start: mount, repair, and cut the last recording. `exfat::repair` and what belongs to
+it are in `<vtr/exfat/check.hpp>`.
 
 <!-- example: examples/exfat_power.cpp#start -->
 ```cpp
@@ -354,7 +402,9 @@ vtr::task<after_a_cut> start(volume_type& volume, card_type& card, std::span<std
 ```
 
 - **A volume that needs a repair takes no writes.** Each fails with `needs_repair`, so a
-  program that forgets this works until the first power cut.
+  program that forgets this works until the first power cut. Every card needs one that was
+  mounted and not unmounted, even if nothing was written. A mount with
+  `{.read_only = true}` leaves no such mark.
 - **The notes are for people.** Each names a file whose entry was half written, with the
   length found and the one given, and `removed` when nothing could be brought back. They
   come once: when the power goes again after the repair, the next one finds nothing to
@@ -363,11 +413,10 @@ vtr::task<after_a_cut> start(volume_type& volume, card_type& card, std::span<std
 - **It checks one file, because the recorder writes to one,** the newest. If yours has
   several open at once, check each of them. It reads that file from end to end, so begin a
   new one every hour or so.
-- `newest` lists the directory and takes only names like `17.rec`. People put files of
-  their own on a card, and `cut_to_records` leaves one alone that has such a name and does
-  not begin with its number.
+- `cut_to_records` leaves a file alone that has the name of a recording and does not begin
+  with its number: it is somebody else's.
 
-And the recording itself:
+And the recording itself, which begins a new file at each start:
 
 <!-- example: examples/exfat_power.cpp#record -->
 ```cpp
@@ -387,22 +436,25 @@ vtr::task<void> record(volume_type& volume, std::string source, int records, int
 }
 ```
 
+`next_from` makes up the text of a record. With small records, call `sync` for every tenth
+only: what came after the last `sync` is lost.
+
 [`exfat_power.cpp`](examples/exfat_power.cpp) runs this on a simulated card on which an
-older recording was deleted. It cuts the power at each write, in a hundred ways, with a
-card that leaves every unflushed write half done. The next start loses its power as well,
-and the one after that has to find everything:
+older recording was deleted. It cuts the power at each write, a hundred times with other
+damage, on a card that leaves every unflushed write half done. The next start loses its
+power as well, and the one after that has to find everything:
 
 <!-- output: examples/exfat_power.out -->
 ```text
 3600 power cuts
 37 times the recording's entry was half written, and brought back
-1 of them with other bytes after the last record
+1 of those times it had other bytes after its last record
 after the next start, a synced record was missing 0 times,
 and the recording had something not its own 0 times
 ```
 
-The third line is the case that the records are for. It is rare, and with the power gone
-at the wrong moment it is somebody's deleted file at the end of yours.
+The one time with other bytes is what the records are for. It is rare, and it can put
+somebody's deleted file at the end of yours.
 
 ### What it costs
 
@@ -427,8 +479,9 @@ write 64 KiB, sync         4400       1      3       3
 read 64 KiB                1472       1      0       0
 the next name in a list    5536       0      0       0
 rename the file           21392       1      2       2
+repair, nothing torn      10800      27      0       0
+repair, the file torn     11696      27      1       1
 remove the file           12944       1      1       1
-repair                    10800      27      0       0
 the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
@@ -437,8 +490,9 @@ the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters
   table is what the measurement itself takes.
 - **How large are the frames?** Large. An optimizing Clang 20 makes one frame of a call and
   all that it calls: [there](examples/exfat_cost.clang.out) `open` takes 47 KB, and a
-  repair 58 KB. **A board with 64 KB of memory cannot repair a card,** and so cannot write
-  to one after a power cut. Reading and writing an open file take much less.
+  repair 58 KB. With the 12 KB for `sectors` and `letters`, **a board with 64 KB of memory
+  cannot repair a card in such a build,** and so cannot write to one after a power cut.
+  Reading and writing an open file take much less.
 - **What does a record cost the card?** Two or three writes and as many flushes, when it is
   synced. A card wears with each write, so sync many small records together, and accept
   that the last ones can be lost.
@@ -500,13 +554,25 @@ const char* in_words(exfat::error code) {
 All programs here ran without a card. `vtr::block::legacy::memory_device` is one made of
 memory. With `{.volatile_cache = false}`, as in the first program, it writes at once. With
 `{}` it keeps writes in a cache until it is told to flush, as real cards do, and needs two
-more pieces of memory for that. `test_card` in [`exfat_power.cpp`](examples/exfat_power.cpp)
-has them all.
+more pieces of memory for that:
 
-`cut_power_after_writes(1, ...)` cuts during the next write, `power_on` brings the card
-back, and `{.keep = false, .lose = false}` makes it a card that leaves all unflushed writes
-half done. `fail_reads(500, 100)` makes a hundred blocks unreadable from block 500 on, and
-`fail_writes` does the same for writing.
+<!-- example: examples/exfat_power.cpp#card -->
+```cpp
+// A card in memory that keeps writes in a cache until it is told to flush.
+struct test_card {
+  explicit test_card(std::vector<std::byte> content) : memory(std::move(content)) {}
+  std::vector<std::byte> memory;
+  std::vector<std::byte> cache = std::vector<std::byte>(memory.size());
+  std::vector<std::byte> log = std::vector<std::byte>(65536); // the unflushed writes
+  card_type card{{}, memory, cache, log};
+};
+```
+
+`cut_power_after_writes(1, {.seed = 7})` cuts during the next write, and another seed
+leaves other damage. `{.seed = 7, .keep = false, .lose = false}` leaves each unflushed
+write half done. From then on every request fails, so your calls return `io`, until
+`power_on()`. Then mount the card with a new volume. `fail_reads(500, 100)` makes a
+hundred blocks unreadable from block 500 on, and `fail_writes` does the same for writing.
 
 Write your code against a `volume_type` of your own, as here, and the test differs from the
 device in one line.

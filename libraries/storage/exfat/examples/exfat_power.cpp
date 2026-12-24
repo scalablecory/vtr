@@ -59,13 +59,15 @@ vtr::task<void> add(volume_type& volume, exfat::file& file, std::span<std::byte>
   (co_await volume.write(file, file.size, std::move(bytes))).first.value();
 }
 
-// Reads bytes that the file has, or throws.
+// guide: read
+// Fills `out` from a file, or throws.
 vtr::task<void> read_at(volume_type& volume, exfat::file& file, std::uint64_t at,
                         std::span<std::byte> out) {
   const auto got = (co_await volume.read(file, at, vtr::lease::borrow(out))).first;
   if (got.value() != out.size())
-    throw std::runtime_error("the file is shorter than it says");
+    throw std::runtime_error("the file is shorter than that");
 }
+// guide: end
 
 // guide: append
 vtr::task<void> append(volume_type& volume, recording& to, std::string_view data) {
@@ -138,6 +140,7 @@ vtr::task<std::uint64_t> cut_to_records(volume_type& volume, std::uint32_t numbe
 }
 // guide: end
 
+// guide: newest
 // The recorder's files are called 1.rec, 2.rec and so on. Returns the highest number, 0 for none.
 vtr::task<std::uint32_t> newest(volume_type& volume) {
   std::uint32_t highest = 0;
@@ -154,6 +157,7 @@ vtr::task<std::uint32_t> newest(volume_type& volume) {
       highest = std::max(highest, number);
   }
 }
+// guide: end
 
 // guide: start
 struct after_a_cut {
@@ -253,13 +257,16 @@ vtr::task<void> look(card_type& card, int& records, int& foreign) {
   foreign += end != what.file.size;
 }
 
+// guide: card
+// A card in memory that keeps writes in a cache until it is told to flush.
 struct test_card {
   explicit test_card(std::vector<std::byte> content) : memory(std::move(content)) {}
   std::vector<std::byte> memory;
   std::vector<std::byte> cache = std::vector<std::byte>(memory.size());
-  std::vector<std::byte> log = std::vector<std::byte>(65536);
+  std::vector<std::byte> log = std::vector<std::byte>(65536); // the unflushed writes
   card_type card{{}, memory, cache, log};
 };
+// guide: end
 
 vtr::task<void> note_success(vtr::task<void> work, bool& worked) {
   try {
@@ -296,7 +303,7 @@ int main() {
         std::printf("%d power cuts\n", cuts);
         std::printf("%d times the recording's entry was half written, and brought back\n",
                     brought_back);
-        std::printf("%d of them with other bytes after the last record\n", with_an_end);
+        std::printf("%d of those times it had other bytes after its last record\n", with_an_end);
         std::printf("after the next start, a synced record was missing %d times,\n", missing);
         std::printf("and the recording had something not its own %d times\n", not_its_own);
         return 0;

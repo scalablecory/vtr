@@ -417,10 +417,14 @@ parts of the same area, each closed as a batch.
       `spi-nor`.
   - [ ] `exfat`: an informed demo, the guide written; its second reader is still to come.
         today: the system's own exFAT driver and plain files, or `fat` for cards of up to
-        32 GB; not measured: mounting needs root, and the guide sends a PC's program there
-        in its opening. Found while writing it: the notes of a repair come once, so a
-        program that checks only the noted files misses one when the power goes again
-        after the repair; the guide's `start` checks its last recording after each repair.
+        32 GB, and FatFs on a small controller; none was measured: mounting needs root, and
+        the guide's opening sends a PC's program and a small controller's there. Found
+        while writing it: the notes of a repair come once, so a program that checks only
+        the noted files misses one when the power goes again after the repair; the guide's
+        `start` checks its last recording after each repair. A newcomer with the guide
+        alone wrote a temperature log that survives a power cut: it compiled and ran once
+        the names of two headers were corrected, which the guide did not say. It says them
+        now, and shows how to read, to find the newest file and to make the test's card.
 - [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
   - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the

@@ -158,6 +158,16 @@ vtr::task<bool> repair(std::allocator_arg_t, counting_frames&, bench& on, volume
   co_return (co_await exfat::repair(volume, on.bitmap)).has_value();
 }
 
+// Damages the entry of the one file as a power cut would: its checksum no longer fits.
+void tear_the_file(bench& on) {
+  constexpr std::size_t entry = 32;
+  constexpr std::byte directory{0x10};
+  for (std::size_t at = 0; at + 2 * entry <= on.memory.size(); at += entry)
+    if (on.memory[at] == std::byte{0x85} && on.memory[at + entry] == std::byte{0xc0} &&
+        (on.memory[at + 4] & directory) == std::byte{})
+      on.memory[at + 2] ^= std::byte{0xff};
+}
+
 } // namespace
 
 int main() {
@@ -177,8 +187,10 @@ int main() {
   measure_fresh("read 64 KiB", test, read_much);
   measure_fresh("the next name in a list", test, next_name);
   measure_fresh("rename the file", test, rename_file);
+  measure_fresh("repair, nothing torn", test, repair);
+  tear_the_file(test);
+  measure_fresh("repair, the file torn", test, repair);
   measure_fresh("remove the file", test, remove_file);
-  measure_fresh("repair", test, repair);
   std::printf("the volume: %zu bytes, %zu for its sectors, %zu for its letters\n",
               sizeof(volume_type), test.sectors.size(),
               test.letters.size() * sizeof test.letters[0]);

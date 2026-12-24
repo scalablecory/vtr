@@ -12,6 +12,7 @@ write 64 KiB, sync        12448       1      3       3
 read 64 KiB                1952       1      0       0
 the next name in a list    5280       0      0       0
 rename the file           47408       1      2       2
+repair, nothing torn      58056      27      0       0
+repair, the file torn     58056      27      1       1
 remove the file           24736       1      1       1
-repair                    58056      27      0       0
 the volume: 1552 bytes, 4096 for its sectors, 8192 for its letters

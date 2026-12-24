@@ -700,7 +700,10 @@ Each batch of 12l appends its components' items under its own heading below.
         `co_await volume.replace("/settings", bytes);`.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
-      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most.
+      - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
+        a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
+        17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
+        for `open` (now 47), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
