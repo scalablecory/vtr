@@ -44,10 +44,10 @@ int main() {
   }
   // guide: end
 
-  for (const double beat : beats)
-    std::printf("%.2f ", beat);
   if (beats.size() < 2)
     return 1;
-  std::printf("\n%.0f beats a minute\n",
+  for (const double& beat : beats)
+    std::printf("%.2f%c", beat, &beat == &beats.back() ? '\n' : ' ');
+  std::printf("%.0f beats a minute\n",
               60 * double(beats.size() - 1) / (beats.back() - beats.front()));
 }

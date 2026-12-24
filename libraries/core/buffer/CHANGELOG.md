@@ -6,12 +6,19 @@ unlicensed (decision 0001).
 
 ## Unreleased
 
+- Fix: a `chain` that was moved from is empty. It kept its size without its pieces, and
+  `consume` on it read past the array.
+- Changed behaviour: a piece of no bytes takes no place in a `chain`: `push_back` lets it
+  go and says true, also when the chain is full. Eight empty packets filled a chain of
+  eight for good, and a loop over `segment(0)` never ended.
+- `atomic_count` gives a reference up with one acquire-release operation, in place of a
+  release and a fence for the last: ThreadSanitizer does not model the fence, and reported
+  a race in correct programs. The same instructions on x86-64; one fence fewer on AArch64.
 - A usage guide (`USAGE.md`) and five examples whose output is tested; the old
   `buffer_example` only exercised what `buffer_test` covers.
-- Known hazards, now in the README; the code is as it was:
+- Known hazards, now in the README:
   "A small slice keeps its whole block." and "A full chain destroys what it refuses."
-  "A moved-from chain keeps its size." and "An empty lease stays in a chain."
-  "ThreadSanitizer reports `shared_slice`." and "A chain limits pieces, not bytes."
+  "A chain limits pieces, not bytes."
 - Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking: `device_address` and the `dma_mapper` concept are gone; a device's view of
   a lease is `machine::dma_domain` (decision 0039).

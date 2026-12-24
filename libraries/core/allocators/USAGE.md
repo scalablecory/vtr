@@ -277,10 +277,9 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
 - **There is no memory.** `allocate` and `create` return `nullptr`. A standard container
   cannot take that for an answer, so `std_allocator` ends the program:
   `vtr panic: std_allocator: out of memory`. An allocator for containers should therefore
-  have somewhere else to go, as `fast_first` has. `from_pmr` does not return `nullptr`
-  either: when its resource throws `std::bad_alloc`, the program ends. So a stranger
-  who sends a length ends your program if you pass it to `resize` unchecked, where
-  `std::allocator` would throw.
+  have somewhere else to go, as `fast_first` has. And a stranger who sends a length ends
+  your program if you pass it to `resize` unchecked, where `std::allocator` would throw.
+  `from_pmr` returns `nullptr` when its resource throws.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
   `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<fast_first>);` checks
@@ -374,6 +373,8 @@ operating system. A place of your own is easy to write. It should often not be n
 the heap in a block, the second choice and the counter are things that a library should
 have ready.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: `free_list_heap` frees
   without a size, so it is no allocator of this family and needs a type around it. Wanted:
   `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
@@ -383,9 +384,6 @@ have ready.
 - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2: when memory
   runs out the program ends, where every other allocator of a standard container throws
   `std::bad_alloc`. Wanted: the same line, and the exception.
-- `vtr::alloc::from_pmr on_the_stack(&buffer);` breaks 2: a resource that has no more
-  throws, and that ends the program inside a `noexcept` function. Wanted: `nullptr`, as
-  from every other allocator here.
 - `struct counting_memory {` breaks 4: each test writes this again. Wanted:
   `vtr::alloc::testing::counting<> memory;`, with the refusals.
 - "links the page source besides `vtr::allocators`" breaks 1: without that second target

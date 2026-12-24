@@ -193,6 +193,8 @@ The board's [firmware](../../../platforms/rp2350-gpsdo-hat/README.md) uses it, a
 simulated hardware so far. There is no program for the Pi yet; the first one above is
 where it would begin.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
   breaks 2: the type is checked by hand, and a mistake reads one record as another.
   Wanted: `if (const auto second = frame->as<hatproto::epoch>())`.

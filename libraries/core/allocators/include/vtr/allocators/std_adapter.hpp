@@ -15,8 +15,8 @@
 // before the aligned one; the size given back on deallocation is the same arithmetic.
 // std::allocator itself is asked for the exact size and alignment (aligned operator new,
 // hosted), with no over-allocation.
-// Allocation failure in a standard Allocator, which has no error return, panics (the
-// project builds without exceptions).
+// Running out: from_std and from_pmr return nullptr, whatever the Allocator or resource
+// throws; std_allocator and memory_resource_adapter, which have no such answer, panic.
 #pragma once
 
 #include <cstddef>
@@ -83,8 +83,7 @@ private:
 };
 
 // A standard Allocator (of any value type; rebound to 16-byte units) as an allocator of
-// the family. Its allocate may throw where exceptions are enabled; the project builds
-// without them, where it terminates instead.
+// the family. What its allocate throws is a refusal: nullptr.
 template <class Alloc>
 class from_std {
   struct alignas(alignment) unit {
@@ -106,8 +105,8 @@ public:
       return ::operator new(n == 0 ? 1 : n, std::align_val_t{a}, std::nothrow);
 #endif
     if (a <= alignment)
-      return traits::allocate(a_, count(n)); // NOLINT: no exceptions in this project
-    auto* raw = reinterpret_cast<std::byte*>(traits::allocate(a_, count(n + a))); // NOLINT
+      return take(count(n));
+    auto* raw = reinterpret_cast<std::byte*>(take(count(n + a)));
     if (!raw)
       return nullptr;
     // raw is 16-byte aligned and a is at least 32, so there are at least 16 bytes before
@@ -139,6 +138,13 @@ private:
   static constexpr bool is_std_allocator = std_allocator_v<Alloc>;
 
   static std::size_t count(std::size_t n) noexcept { return n == 0 ? 1 : (n - 1) / alignment + 1; }
+  unit* take(std::size_t n) noexcept {
+    try {
+      return traits::allocate(a_, n);
+    } catch (...) {
+      return nullptr;
+    }
+  }
   [[no_unique_address]] units a_;
 };
 
@@ -173,7 +179,8 @@ private:
   [[no_unique_address]] A a_{};
 };
 
-// A pmr memory resource as an allocator of the family.
+// A pmr memory resource as an allocator of the family. What the resource throws from its
+// allocate is a refusal: nullptr.
 class from_pmr {
 public:
   explicit from_pmr(std::pmr::memory_resource* r = std::pmr::get_default_resource()) noexcept
@@ -181,7 +188,11 @@ public:
   void* allocate(std::size_t n, std::size_t align = natural) noexcept {
     if (!valid_alignment(align))
       return nullptr;
-    return r_->allocate(n == 0 ? 1 : n, resolve_alignment(n, align)); // NOLINT: no exceptions
+    try {
+      return r_->allocate(n == 0 ? 1 : n, resolve_alignment(n, align));
+    } catch (...) {
+      return nullptr;
+    }
   }
   void deallocate(void* p, std::size_t n, std::size_t align = natural) noexcept {
     if (p)

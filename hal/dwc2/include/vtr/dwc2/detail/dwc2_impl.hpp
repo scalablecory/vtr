@@ -8,7 +8,7 @@
 namespace vtr::dwc2 {
 
 template <regs::bus B, machine::dma_domain Dma>
-std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
+std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma, std::uint32_t burst) noexcept {
   shutdown();
   r_ = regs::block<B>(bus);
   dma_ = &dma;
@@ -74,8 +74,7 @@ std::expected<void, init_error> host<B, Dma>::init(B bus, Dma& dma) noexcept {
   r_.template write<reg::haintmsk>(0);
   r_.template write<reg::gintsts>(~bits::gintsts_curmode_host); // clear what is pending
   r_.template write<reg::gintmsk>(bits::gintsts_hchint | bits::gintsts_prtint);
-  r_.template write<reg::gahbcfg>(bits::gahbcfg_dma_en | bits::gahbcfg_hbstlen_incr4 |
-                                  bits::gahbcfg_glbl_intr_en);
+  r_.template write<reg::gahbcfg>(bits::gahbcfg_dma_en | burst | bits::gahbcfg_glbl_intr_en);
   write_port(bits::hprt0_pwr);
   for (auto& ch : ch_)
     ch = {};

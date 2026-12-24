@@ -20,6 +20,26 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`bus-defects`:** four driver defects, for the Pi phases.
+  - **`dwc2` on a Pi could complete a read before its last bytes were in memory:** GAHBCFG
+    bit 4 is the BCM2835's own "wait for outstanding AXI writes", and the driver wrote
+    Synopsys's burst type over it. `init` has a third parameter for other chips. QEMU
+    ignores the bits: the first Pi's phase has the item to see it on a board.
+  - **The Pi's I2C, breaking:** a repeated START that went out as STOP and START is `fault`
+    now, unless `bsc_config::restart_may_become_stop_start` allows it. On QEMU, which always
+    does so, a composition must set it. Decisions 0094 and 0215 say "counted", still true.
+  - `hid::keyboard` releases the keys that were down when it was pulled out; `rp2350`'s I2C
+    checks the lines after an abort. hello_web does not change.
+- **Tools batch 12:**
+  - **`check.py test` chose its tests from an old list** when a merge had changed a CMake
+    file and one preset was given: new tests were left out without a word. Fixed (B27).
+    `ci.sh`'s whole tiers were right. `outer --only linux-gcc-changed` and `status outer`
+    still read the old list, by reading the code: E61, in `tools/ci/run.py`, is yours.
+  - **A guide's frictions need `usage.py sync NAME`,** or `ci.sh deps` fails. After an
+    example changed, `usage.py refresh NAME` does all of it.
+  - `check.py list` is in `tools/listing.py`.
+  - J61's rest is yours: the interop scripts of `quic` and `tls` still use `mkdtemp`
+    (`examples/https/interop_test.py` shows the change).
 - **The four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
   reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
   a clock controller, where it gave the input clock's rate; `topology` holds 832 caches;
@@ -64,6 +84,23 @@ Since a596484f9:
   Freed in order it is 12.1 ns, not 11.4; an allocation and its free are as before. A burst
   leaves two or three chunks behind, at most seven (1.75 MiB). A chunk's header is 1040
   bytes, not 64. The page heap below still gives back in quadratic time: 12h has the item.
+- **`core-defects`:** changes of behaviour that a caller can notice:
+  - `sync`: a canceled event wait answers `canceled` even if the event was set since;
+    destroying a locked mutex panics; `channel::lost()` counts a value whose receiver was
+    destroyed before it ran, when the channel had filled.
+  - `buffer`: a chain that was moved from is empty; a piece of no bytes takes no place.
+  - `random::between` is even over every range; small ranges give the same numbers as before.
+  - `from_pmr` and `from_std` return `nullptr` where a throw ended the program.
+  - hello_web shrinks by 1.8 KB of code.
+- **`dhcp-defects`:** the web host's two clients; no API changes.
+  - `dhcp`: a server that offers and then refuses made the client flood its network, 12,500
+    broadcasts a second. Now the second refusal and later ones wait, 4 s doubling to 64 s,
+    until an address is bound.
+  - Both ignore an address that no host may have (loopback, a network's own or broadcast
+    address, `::1`, IPv4-mapped), so that another server's offer wins.
+  - `dhcp6`: a Renew answered without our addresses is asked again at the normal pace, not
+    once a second.
+  - A returning link ends `dhcp`'s first random delay. hello_web grows by 0.9 KB of code.
 - **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
   `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
   which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
@@ -81,10 +118,19 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 
 ## On your paths, for you to know
 
-- `vtr::sync` reads freed memory when an event is set and destroyed before the woken task has
-  run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
-  http's pipeline or the web host's `live_log` can meet it is being checked, and you get
-  what is found.
+- **A use after free in http's `pipelined_client`,** proved with a program under ASan
+  (`research/http-turn-awaiter/turn_awaiter.cpp`, whose head says how to run it). A request
+  fails for want of a buffer and wakes a task that waits in `begin()`; the client is
+  destroyed before that task runs; `turn_awaiter` (`pipeline.hpp`, lines 369 to 391) then
+  reads `c->broken_`, in `await_resume` or in its destructor. The header's rule ("Requests
+  must be destroyed before the client") is kept: a waiting `begin()` has no request yet.
+  Mending the awaiter is not enough, since `start()` uses the client after its waits too.
+  Either state and assert the rule, counting woken waiters, which are no longer queued, or
+  make the wait safe.
+- `live_log.hpp` has the same shape, by reading only: `await_resume` (line 148) and
+  `~reader` use `feed_`, and nothing makes the feed outlive its streams.
+- `vtr::sync`'s own defect of this kind is fixed (below): an event, semaphore, mutex or
+  channel may be destroyed once it has let its waiters go.
 - **The image's size is stale on both pages again.** They say 1,684,480 bytes; `pool-release`
   adds 1,792 bytes of code to hello_web on x86-64 and 2,048 on arm64. The page is in your
   claim, so the PC has not touched either (`tools/readme_image.py measure --build`). **A

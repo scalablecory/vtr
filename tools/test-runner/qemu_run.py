@@ -27,6 +27,9 @@ import time
 
 import nor_flash
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'netns'))
+import run_dir  # noqa: E402
+
 OVMF_CODE = '/usr/share/OVMF/OVMF_CODE_4M.fd'
 OVMF_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
 AAVMF_CODE = '/usr/share/AAVMF/AAVMF_CODE.fd'
@@ -450,7 +453,7 @@ class Guest:
                  options=(), blank_mib=0, disk_texts=()):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
-        self.tmp = tempfile.mkdtemp(prefix='vtr-qemu-')
+        self.tmp = run_dir.make('qemu')
         sd_card = None
         if sd_mib:
             sd_card = os.path.join(self.tmp, 'sd.img')

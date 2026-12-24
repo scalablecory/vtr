@@ -221,6 +221,8 @@ private:
   }
   // No progress: ABORT (12.2.10.4); an abort that cannot finish resets the block. Then the
   // bus is checked: a stuck line is arbitration, a device that stretched too long timeout.
+  // After an abort that finished too: the block has issued its STOP, which a device that
+  // still holds SDA low does not see (12.2.13.1).
   bus_result<void> give_up() noexcept {
     auto& b = r_.bus();
     b.template write<std::uint32_t>(i2c_regs::enable,
@@ -231,7 +233,7 @@ private:
     if (aborted) {
       (void)b.template read<std::uint32_t>(i2c_regs::clr_tx_abrt);
       if (disable())
-        return std::unexpected(bus_error::timeout);
+        return std::unexpected(recover() ? bus_error::timeout : bus_error::arbitration);
     }
     return fail_hard();
   }

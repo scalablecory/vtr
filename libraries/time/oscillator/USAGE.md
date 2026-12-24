@@ -234,6 +234,8 @@ been tried on simulated oscillators only, and nothing in this project uses it ye
 missing is an answer to "how sure are you", without which the cellar looks as good as the
 living room.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `clock.frequency(now, degrees) * 86400` breaks 4: a bare number, whether it was learned
   or made up. Wanted: `clock.predict(now, degrees)` with an uncertainty.
 - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: pointers to

@@ -5,8 +5,10 @@
 #include <vtr/testing/reserved_addresses.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <atomic>
 #include <cstring>
 #include <string_view>
+#include <thread>
 
 using vtr::testing::reserved_addresses;
 
@@ -176,6 +178,125 @@ TEST_CASE("buffer: chain find, copy and consume across segments") {
   CHECK_EQ(c.size(), 6u);
   c.consume(6);
   CHECK_EQ(t.releases, 2);
+}
+
+TEST_CASE("buffer: threads drop slices of one block, and the last gives it back") {
+  for (int round = 0; round < 200; ++round) {
+    alignas(16) std::byte storage[128];
+    tracker t;
+    // The memory is written to as it goes back, as an allocator does: a race with the other
+    // threads' reads, unless each of them is over for the thread that gives it back.
+    vtr::lease l(
+        storage, sizeof storage,
+        [](void* ctx, std::byte* memory) noexcept {
+          std::memset(memory, 0, 128);
+          tracker::release(ctx, memory);
+        },
+        &t);
+    l.clear(vtr::share_headroom<vtr::atomic_count>);
+    put(l.append(3), "abc");
+    vtr::shared_slice mine = vtr::share<vtr::atomic_count>(std::move(l));
+    std::atomic<int> right = 0;
+    std::thread readers[3];
+    for (std::thread& reader : readers)
+      reader = std::thread([slice = mine, &right]() mutable {
+        right += text(slice.bytes()) == "abc";
+        slice.reset();
+      });
+    mine.reset();
+    for (std::thread& reader : readers)
+      reader.join();
+    CHECK_EQ(right.load(), 3);
+    CHECK_EQ(t.releases, 1);
+  }
+}
+
+namespace {
+// Leases for a chain, and the count of those given back.
+struct lender {
+  tracker given_back;
+  std::byte storage[4][16]{};
+  vtr::lease lend(std::size_t which, std::string_view bytes) {
+    vtr::lease l(storage[which], 16, &tracker::release, &given_back);
+    put(l.append(static_cast<std::uint32_t>(bytes.size())), bytes);
+    return l;
+  }
+};
+} // namespace
+
+TEST_CASE("buffer: a moved-from chain is empty and can be used again") {
+  lender from;
+  vtr::chain<vtr::lease, 2> a;
+  CHECK(a.push_back(from.lend(0, "hello")));
+  CHECK(a.push_back(from.lend(1, "world")));
+  vtr::chain<vtr::lease, 2> b = std::move(a);
+  CHECK_EQ(b.size(), 10u);
+  CHECK_EQ(b.segments(), 2u);
+  // NOLINTBEGIN(bugprone-use-after-move): the moved-from state is specified
+  CHECK_EQ(a.size(), 0u);
+  CHECK_EQ(a.segments(), 0u);
+  CHECK(!a.full());
+  a.consume(a.size());
+  CHECK(a.push_back(from.lend(2, "again")));
+  CHECK_EQ(a.size(), 5u);
+
+  a = std::move(b); // what it held goes back
+  CHECK_EQ(from.given_back.releases, 1);
+  CHECK_EQ(a.size(), 10u);
+  CHECK_EQ(b.size(), 0u);
+  CHECK_EQ(b.segments(), 0u);
+  // NOLINTEND(bugprone-use-after-move)
+  auto& self = a;
+  a = std::move(self);
+  CHECK_EQ(a.size(), 10u);
+  CHECK_EQ(a.segments(), 2u);
+  CHECK_EQ(text(a.segment(1).bytes()), "world");
+  CHECK_EQ(from.given_back.releases, 1);
+  a.consume(10);
+  CHECK_EQ(from.given_back.releases, 3);
+}
+
+TEST_CASE("buffer: a chain of slices can be copied, and each copy keeps the storage") {
+  alignas(64) static std::byte storage[128];
+  tracker t;
+  vtr::lease l(storage, sizeof storage, &tracker::release, &t);
+  l.clear(vtr::share_headroom<vtr::local_count>);
+  put(l.append(3), "abc");
+  vtr::chain<vtr::local_slice, 2> a;
+  CHECK(a.push_back(vtr::share<vtr::local_count>(std::move(l))));
+  {
+    vtr::chain<vtr::local_slice, 2> b = a;
+    a = vtr::chain<vtr::local_slice, 2>();
+    CHECK_EQ(t.releases, 0);
+    CHECK_EQ(b.size(), 3u);
+    a = b;
+    CHECK_EQ(b.size(), 3u);
+  }
+  CHECK_EQ(t.releases, 0);
+  CHECK_EQ(a.size(), 3u);
+  a.consume(3);
+  CHECK_EQ(t.releases, 1);
+}
+
+TEST_CASE("buffer: a piece of no bytes takes no place in a chain") {
+  lender from;
+  vtr::chain<vtr::lease, 2> c;
+  for (int i = 1; i <= 5; ++i) {
+    CHECK(c.push_back(from.lend(0, "")));
+    CHECK_EQ(from.given_back.releases, i); // given back at once
+  }
+  CHECK_EQ(c.segments(), 0u);
+  CHECK(c.push_back(from.lend(0, "ab")));
+  CHECK(c.push_back(from.lend(1, "")));
+  CHECK(c.push_back(from.lend(2, "cd")));
+  CHECK(c.full());
+  CHECK(c.push_back(from.lend(3, ""))); // room for nothing is there in a full one too
+  CHECK_EQ(c.segments(), 2u);
+  // Each turn of a loop that takes what lies in front gets bytes.
+  c.consume(c.segment(0).size());
+  CHECK_EQ(text(c.segment(0).bytes()), "cd");
+  c.consume(c.segment(0).size());
+  CHECK_EQ(c.segments(), 0u);
 }
 
 TEST_CASE("buffer: io_vector is bounded") {

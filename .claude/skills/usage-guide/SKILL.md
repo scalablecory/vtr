@@ -60,7 +60,14 @@ the one that a real caller has over the one that shows a feature.
   elsewhere, another order, empty, 0, a negative, a fraction, swapped ends; a count or
   length that a stranger chose, which needs a limit of its own; a resource that runs out,
   and each lender destroyed first; one object used for two things; a parameter left at its
-  default. List what you ran.
+  default; a callback that comes again with the same content; a run of days, a start that
+  comes late, a stop at every wait. List what you ran.
+- What ends the demo (a time limit, a cancel) stays in `main`, never in a function that
+  people will copy.
+- Code or a table that names a cause ("no server answers") is checked the other way too:
+  for each reading, list every path in the source that gives it. An answer that two causes
+  share names both.
+- Write one program that uses the component beside another one, as a real program does.
 
 ## 3. Grade it
 
@@ -160,8 +167,9 @@ after that guide until its two reviews are in (the phase file, "More pilots").
 
 The guide is the library's best showcase, and stays it:
 
-- An example's text changed: `tools/usage/usage.py sync NAME`, then read the prose around
-  the block.
+- An example's text changed: `tools/usage/usage.py refresh NAME`, which formats, builds and
+  runs the examples, writes their outputs and syncs the guide. Then read the prose around
+  the block, and the diff of each output: it is written, not checked.
 - A shorter way to do a task, or a new feature that a user would reach for: the example
   and the guide take it in the same commit.
 - A friction is gone: remove its item. When the last one goes, regrade.

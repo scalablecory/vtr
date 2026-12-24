@@ -18,13 +18,13 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.join(HERE, '..', '..')
 sys.path.insert(0, os.path.join(REPO, 'tools', 'netns'))
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 
 FETCHED = os.path.join(REPO, 'build', 'interop', 'ntpsec', 'root')
 
@@ -65,7 +65,7 @@ def main():
 
     srv = subprocess.Popen([tool, 'serve', '123', '100', '10.9.0.2'], stdout=subprocess.PIPE,
                            text=True)
-    work = tempfile.mkdtemp(prefix='vtr-ntpsec-')
+    work = run_dir.make('ntpsec')
     conf = os.path.join(work, 'ntp.conf')
     with open(conf, 'w') as f:
         f.write('interface ignore wildcard\ninterface listen 10.9.0.1\n'

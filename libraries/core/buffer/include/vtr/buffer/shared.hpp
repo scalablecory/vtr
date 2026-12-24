@@ -27,13 +27,9 @@ struct local_count {
 struct atomic_count {
   std::atomic<std::uint32_t> n{1};
   void increment() noexcept { n.fetch_add(1, std::memory_order_relaxed); }
-  bool decrement() noexcept {
-    if (n.fetch_sub(1, std::memory_order_release) == 1) {
-      std::atomic_thread_fence(std::memory_order_acquire);
-      return true;
-    }
-    return false;
-  }
+  // The last one sees all that the others did with the storage (acquire). Not a fence for the
+  // last alone, which ThreadSanitizer does not model and which costs AArch64 a barrier.
+  bool decrement() noexcept { return n.fetch_sub(1, std::memory_order_acq_rel) == 1; }
   std::uint32_t value() const noexcept { return n.load(std::memory_order_relaxed); }
 };
 

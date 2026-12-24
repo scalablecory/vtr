@@ -271,6 +271,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Every packet in vtr's network stack lies in one of these buffers. The object pool is
 good at reuse in order, and not yet at random order.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: a lease takes
   no text, so length, cast and copy are written by hand. Wanted: `letter.append(text)`.
 - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: how many are
