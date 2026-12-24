@@ -181,7 +181,7 @@ exit status:
 <!-- output: examples/wav_odd_files.out -->
 ```text
 an MP3, misnamed: 1  cannot read it: this is not a WAV file
-compressed:       1  cannot read it: a kind of WAV file that this program cannot read: is it compressed?
+compressed:       1  cannot read it: a kind of WAV file that this program does not know: is it compressed?
 header cut off:   1  cannot read it: the file ends too early
 sound cut off:    1  cannot read it: the sound is cut short or damaged
 nothing in it:    0  silence

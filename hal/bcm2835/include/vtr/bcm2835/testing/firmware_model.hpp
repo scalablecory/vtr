@@ -50,7 +50,8 @@ struct firmware_model {
   std::array<std::uint32_t, 8> otp{};
   // The framebuffer: its settings, where the VideoCore keeps it, whether it is allocated.
   struct fb_state {
-    std::uint32_t w = 640, h = 480, vw = 640, vh = 480, depth = 16, order = 1, x = 0, y = 0;
+    std::uint32_t width = 640, height = 480, vw = 640, vh = 480; // vw, vh: the virtual size
+    std::uint32_t depth = 16, order = 1, x = 0, y = 0;
   } fb;
   std::uint32_t vc_base = 0x3c000000u, vc_size = 0x04000000u, bus_alias = 0xc0000000u;
   bool fb_allocated = false;
@@ -203,10 +204,10 @@ private:
     const auto clamp = [&](std::uint32_t x) { return x > fb_max ? fb_max : x; };
     switch (id) {
     case tag::fb_set_physical_size:
-      p.w = clamp(v[0]);
-      p.h = clamp(v[1]);
-      v[0] = p.w;
-      v[1] = p.h;
+      p.width = clamp(v[0]);
+      p.height = clamp(v[1]);
+      v[0] = p.width;
+      v[1] = p.height;
       return 8;
     case tag::fb_set_virtual_size:
       p.vw = clamp(v[0]);
@@ -224,8 +225,8 @@ private:
       return 4;
     case tag::fb_set_virtual_offset:
       if (!fb_offset_clamped) {
-        p.x = v[0] > p.vw - p.w ? p.vw - p.w : v[0];
-        p.y = v[1] > p.vh - p.h ? p.vh - p.h : v[1];
+        p.x = v[0] > p.vw - p.width ? p.vw - p.width : v[0];
+        p.y = v[1] > p.vh - p.height ? p.vh - p.height : v[1];
       }
       v[0] = p.x;
       v[1] = p.y;

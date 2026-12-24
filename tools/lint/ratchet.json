@@ -664,7 +664,7 @@
   "hal/bcm2835/include/vtr/bcm2835/testing/bsc_model.hpp": ["local `m` in `on_write`", "local `v` in `on_write`", "member `a` of `bsc_model::entry`", "member `a` of `bsc_model::pending_t`", "member `b` of `byte_fifo`", "member `c` of `bsc_model`", "member `s` of `bsc_model`", "member `t` of `bsc_model::entry`", "member `t` of `vclock`"],
   "hal/bcm2835/include/vtr/bcm2835/testing/clock_models.hpp": ["member `s` of `cprman_model`", "member `s` of `thermal_model`"],
   "hal/bcm2835/include/vtr/bcm2835/testing/dma_model.hpp": ["local `k` in `on_write`", "local `m` in `on_write`", "local `v` in `on_write`", "member `s` of `dma_model`"],
-  "hal/bcm2835/include/vtr/bcm2835/testing/firmware_model.hpp": ["member `w` of `firmware_model::fb_config`", "name `l` in `operator`"],
+  "hal/bcm2835/include/vtr/bcm2835/testing/firmware_model.hpp": ["name `l` in `operator`"],
   "hal/bcm2835/include/vtr/bcm2835/testing/gpio_model.hpp": ["member `s` of `gpio_model`", "member `s` of `pads_model`"],
   "hal/bcm2835/include/vtr/bcm2835/testing/models.hpp": ["member `s` of `armctrl_model`", "member `s` of `local_model`", "member `s` of `mailbox_model`", "member `s` of `pm_model`", "member `s` of `rng_model`", "member `s` of `timer_model`"],
   "hal/bcm2835/include/vtr/bcm2835/testing/spi0_model.hpp": ["member `s` of `spi0_model`"],
