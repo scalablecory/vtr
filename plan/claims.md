@@ -67,7 +67,11 @@ Claude's reading, the protocol both leads follow:
   far as hello-web's responder is concerned. With it two new components, `net-config` in
   `libraries/net/` (an address, a name and a browser on the native stack) and `dns-linux` in
   `hal/linux/`, their lines in `cmake/registry.json`, the index READMEs and
-  `tools/check-deps/`, and decision 0244. Also corrections to the guides of `udp`, `ip`,
+  `tools/check-deps/`, and decision 0244. And one addition to `netstack`, outside its IP
+  layer and UDP send path, which are yours: a hook that tells when an IPv6 address became
+  usable or went. `web_host`'s `native_ipv6` looks for that once per `watch_period` because
+  there is none; turning it to the hook is yours. If you are in that part of the stack, say
+  so here. Also corrections to the guides of `udp`, `ip`,
   `ethernet`, `tcp`, `phy` (12m batch 4 has landed), `hal/uefi`, `hal/virtio` and
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
