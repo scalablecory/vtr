@@ -59,6 +59,7 @@ void try_it(const char* name, save_function save) {
     for (unsigned seed = 0; seed < 100; ++seed) {
       std::vector<std::byte> media(16 * 512), cache(16 * 512), log(16 * 512);
       disk_type disk({}, media, cache, log); // 16 blocks, and a write cache as disks have
+      run(disk, scores::prepare(disk));
       disk.cut_power_after_writes(write, {.seed = seed * 100 + write});
 
       std::uint32_t saved = 0;
@@ -91,6 +92,7 @@ writes to:
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <vtr/coro/task.hpp>
@@ -140,10 +142,21 @@ vtr::task<void> put(Disk& disk, score what) {
   written.status.value();
 }
 
-// Writes a score over the older of the two.
+// Makes the two blocks the game's, whatever is on them: for a person to ask for, once.
+template <vtr::io::block_device Disk>
+vtr::task<void> prepare(Disk& disk) {
+  co_await put(disk, {.number = 1});
+  co_await put(disk, {.number = 2});
+  const auto safe = co_await disk.flush();
+  safe.value();
+}
+
+// Writes a score over the older of the two. Blocks without a score are somebody else's.
 template <vtr::io::block_device Disk>
 vtr::task<void> store(Disk& disk, std::uint32_t points) {
   const score in_force = co_await load(disk);
+  if (in_force.number == 0)
+    throw std::runtime_error("no score of this game is here, and something else may be");
   co_await put(disk, {.number = in_force.number + 1, .points = points});
 }
 
@@ -212,11 +225,16 @@ if (file.is_device() || file.geometry().block_count < 102) {
   return 1;
 }
 vtr::block::slice part(file, /*first=*/100, /*count=*/2); // its block 0 is the file's 100
-vtr::exec::run(loop, keep(part, points, status), ring);
+vtr::exec::run(loop, is_new ? begin(part, status) : keep(part, points, status), ring);
 ```
 
 <!-- output: examples/block_file.out -->
 ```text
+$ block_file game.img 700
+not saved: no score of this game is here, and something else may be
+changed by that: False
+$ block_file game.img --new
+ready for a score
 $ block_file game.img 700
 the score was 0
 $ block_file game.img 900
@@ -298,6 +316,7 @@ while (disk.poll()) {
 
 <!-- output: examples/block_trouble.out -->
 ```text
+not saved: no score of this game is here, and something else may be
 saved 700
 saved 900
 cannot look: I/O failure
