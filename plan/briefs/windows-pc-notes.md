@@ -31,6 +31,15 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`web`: a route's `pulled_response` that is dropped answers 200 and runs nothing**
+  (one coroutine in the route table is enough): it wants `[[nodiscard]]`. Found while writing
+  the security guides.
+- **`cmake/vtr.cmake`: a component without a target for the processor is added once,** and a
+  `BOARD` example that needs it is skipped. An example of ours had stopped linux-aarch64
+  from configuring at all, and no tier saw it (E63).
+- **For `.claude/agents/vtr-worker.md`** (12l usage-formats self-review): the strings of an
+  edit do not end in a space, which broke every preset's configuring twice; and a command
+  that has printed nothing for five minutes is looked at, not waited for.
 - **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
   the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
   this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on
