@@ -5,8 +5,10 @@ For every library whose README says `Status: preview` or `stable` (the released 
 under libraries/ and hal/: a standalone configure, build and install into one prefix
 (dependencies come with it, built from sibling sources), then a consumer project outside
 the tree that does `find_package(vtr-<name> <version> REQUIRED)`, links `vtr::<name>` and
-compiles a file including every public header the package installed. A request for the
-next minor version must fail (0.x minors are breaking: SameMinorVersion).
+compiles a file including every public header the package installed. Where the package
+brings vtr's page source with it, the program takes a page and gives it back. It must link
+and end with status 0. A request for the next minor version must fail (0.x minors are
+breaking: SameMinorVersion).
 
 Usage: package_test.py [NAME...]   (default: every released library)
 Output: one line per library; logs under build/packages/.
@@ -22,6 +24,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = os.path.join(ROOT, 'build', 'packages')
 PREFIX = os.path.join(OUT, 'prefix')
 CXX = '/usr/bin/g++-14'
+PAGES_CMAKE = '''if(TARGET vtr::system-pages)
+  target_compile_definitions(consumer PRIVATE TAKES_A_PAGE)
+endif()
+'''
+MAIN = '''#ifdef TAKES_A_PAGE
+#include <vtr/allocators/pages.hpp>
+#endif
+int main() {
+#ifdef TAKES_A_PAGE
+  void* page = vtr::alloc::pages::allocate(1);
+  if (page == nullptr)
+    return 1;
+  *static_cast<volatile char*>(page) = 1;
+  vtr::alloc::pages::deallocate(page, 1);
+#endif
+  return 0;
+}
+'''
 
 
 def released():
@@ -46,9 +66,11 @@ def run(cmd, log, cwd=None):
 
 
 def headers(src):
+    """The public ones: a header in detail/ is the library's own (dependency-rules.md)."""
     inc = os.path.join(src, 'include')
     out = []
-    for dirpath, _, files in os.walk(inc):
+    for dirpath, dirs, files in os.walk(inc):
+        dirs[:] = [d for d in dirs if d != 'detail']
         for fn in sorted(files):
             if fn.endswith('.hpp'):
                 out.append(os.path.relpath(os.path.join(dirpath, fn), inc))
@@ -79,10 +101,11 @@ def check(name, src, version):
                     'find_package(vtr-%s %s REQUIRED)\nadd_executable(consumer main.cpp)\n'
                     'target_link_libraries(consumer PRIVATE vtr::%s)\n'
                     % (name, want, name))
+            f.write(PAGES_CMAKE)
         with open(os.path.join(consumer, 'main.cpp'), 'w') as f:
             for h in headers(src):
                 f.write('#include <%s>\n' % h)
-            f.write('int main() { return 0; }\n')
+            f.write(MAIN)
         cb = os.path.join(consumer, 'build')
         found = run(['cmake', '-S', consumer, '-B', cb, '-G', 'Ninja',
                      '-DCMAKE_CXX_COMPILER=' + CXX, '-DCMAKE_PREFIX_PATH=' + PREFIX], log)
@@ -91,6 +114,8 @@ def check(name, src, version):
                 'version %s accepted (should be refused)' % want)
         if found and not run(['cmake', '--build', cb], log):
             return 'consumer does not build against the package'
+        if found and not run([os.path.join(cb, 'consumer')], log):
+            return 'consumer fails: a memory page could not be taken'
     return None
 
 

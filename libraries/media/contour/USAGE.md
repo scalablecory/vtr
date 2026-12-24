@@ -99,6 +99,8 @@ does.
 Link `vtr::contour`, and for the file `vtr::audio-sample` and `vtr::wav`.
 (`examples/contour_picture.cpp` draws the picture.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Set the two knobs
 
 Each goes from 0 to 1, but not like the knobs on a radio. `bass` has done most of its work

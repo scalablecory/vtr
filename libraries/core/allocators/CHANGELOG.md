@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr::allocators` links the system's page source in a hosted build, as the archive
+  `vtr::system-pages`, which is also in its installed package (decision 0113 item 5). A
+  program outside this repository linked `vtr_allocators_hosted_pages` by hand, or did not
+  link. The property `VTR_OWN_SYSTEM_PAGES` leaves it out for a program that has its own.
+  Known hazard, now in the README; it was so before:
+  "A shared library can have a page heap of its own."
 - `default_pool` gives a burst's memory back in time that grows with the burst, not with
   its square (decision 0235). It took a chunk's blocks off the free lists by walking them,
   so blocks freed in a scattered order cost 21 s for a map of 1,600,000 nodes. Now the

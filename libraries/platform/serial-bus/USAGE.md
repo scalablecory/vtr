@@ -88,6 +88,8 @@ Half of the program is about answers that look right and are not. The bus only s
 whether the bytes arrived. What they mean is in the data sheet, and so is the bit that
 says that they mean nothing.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## See what is on the bus
 
 New board, new wires: ask every address first.

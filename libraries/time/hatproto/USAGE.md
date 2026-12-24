@@ -80,6 +80,8 @@ The numbers are whole numbers in small units, 1/65536 of a nanosecond for times,
 both ends agree to the last bit. The uncertainty is one standard deviation: about a third
 of the time the error is larger. Link `vtr::hatproto`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Send a command
 
 The serial line takes text, with a checksum at the end that nobody wants to work out by

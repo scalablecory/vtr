@@ -23,6 +23,7 @@ class Packages(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.ran = []
+        self.fails = ''  # the end of the path of a program that fails
         for name, value in (('ROOT', str(self.root)), ('OUT', str(self.root / 'out')),
                             ('PREFIX', str(self.root / 'out/prefix')), ('run', self.run_cmd)):
             p = patch.object(pt, name, value)
@@ -31,8 +32,10 @@ class Packages(unittest.TestCase):
 
     def run_cmd(self, cmd, log, cwd=None):
         self.ran.append(cmd)
+        if self.fails and cmd[0].endswith(self.fails):
+            return False
         # The next minor's consumer does not find the package; everything else works.
-        return not (cmd[1] == '-S' and cmd[2].endswith('/consumer-0.2'))
+        return not (cmd[1:2] == ['-S'] and cmd[2].endswith('/consumer-0.2'))
 
     def library(self, name, status='preview (0.1.0)', header=True):
         d = self.root / 'libraries/x' / name
@@ -55,6 +58,27 @@ class Packages(unittest.TestCase):
         self.assertEqual(status, 0, out)
         self.assertEqual(out[-1], 'packages: all 1 installed and consumed')
         self.assertTrue(out[0].startswith('[ok] package alpha 0.1.0 '), out)
+
+    def test_the_consumer_takes_a_page_where_the_package_brings_the_source(self):
+        self.library('alpha')
+        detail = self.root / 'libraries/x/alpha/include/vtr/alpha/detail'
+        detail.mkdir()
+        (detail / 'part.hpp').write_text('#error "not public"\n')
+        self.main()
+        consumer = self.root / 'out/alpha/consumer-0.1.0'
+        self.assertIn('if(TARGET vtr::system-pages)\n'
+                      '  target_compile_definitions(consumer PRIVATE TAKES_A_PAGE)\n',
+                      (consumer / 'CMakeLists.txt').read_text())
+        self.assertIn('#include <vtr/alpha/a.hpp>\n', (consumer / 'main.cpp').read_text())
+        self.assertNotIn('detail', (consumer / 'main.cpp').read_text())
+        self.assertIn('vtr::alloc::pages::allocate(1)', (consumer / 'main.cpp').read_text())
+
+    def test_a_consumer_that_fails_when_run_fails(self):
+        self.library('alpha')
+        self.fails = 'out/alpha/consumer-0.1.0/build/consumer'
+        status, out = self.main()
+        self.assertEqual(status, 1)
+        self.assertIn(': consumer fails: a memory page could not be taken', out[0])
 
     def test_no_released_library_fails(self):
         self.library('beta', status='experimental (0.1.0)')
