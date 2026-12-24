@@ -3,35 +3,33 @@
 // designware_i2c_test directly and, behind RP1's endpoint model, by rp1_i2c_test. Not for
 // images. The bodies are in detail/i2c_model.hpp.
 //
-// Modelled (12.2's description): IC_ENABLE with ABORT and IC_ENABLE_STATUS; IC_CON, IC_TAR
-// and the SCL counts writable only while disabled (a write while enabled is counted in
-// `config_live` and ignored); the TX FIFO of IC_DATA_CMD commands and the RX FIFO, each
-// `depth` deep (IC_COMP_PARAM_1 says so); IC_TXFLR, IC_RXFLR, IC_STATUS; IC_RAW_INTR_STAT
-// with RX_FULL (above IC_RX_TL) and TX_EMPTY (at or below IC_TX_TL) as levels and TX_ABRT,
-// STOP_DET, START_DET, RX_OVER, TX_OVER latched until their clear (or IC_CLR_INTR) is read;
-// IC_INTR_STAT and IC_INTR_MASK; the interrupt output (`on_irq`). A command is taken from
-// the TX FIFO when its byte begins: a START (or RESTART, when its RESTART bit is set or the
-// direction changes) and the address, then nine clocks a byte at the rate the counts give
-// (high HCNT + SPKLEN + 7, low LCNT + 1 cycles, 12.2.14.1) plus any stretch. A read waits for
-// RX FIFO room (RX_FIFO_FULL_HLD_CTRL) and is not acknowledged when its command has STOP or
-// the next command is a write or a RESTART. With the TX FIFO empty mid-transaction the master
-// holds the bus. STOP on a command with STOP.
-// Aborts (12.2.10.4): the address or a written byte refused, arbitration lost, or the
-// driver's ABORT set TX_ABRT with IC_TX_ABRT_SOURCE's cause and TX_FLUSH_CNT, flush the TX
-// FIFO and hold it flushed until IC_CLR_TX_ABRT (or IC_CLR_INTR) is read; all but arbitration
-// send STOP. ABORT lets the byte in progress (and its stretch) finish first. Disabling stops
-// a transfer after its byte with a STOP and flushes both FIFOs.
-// Read into the IP where 12.2 is silent (README, "To verify on hardware"): SDA held low at a
-// START is arbitration lost on the address; TX_FLUSH_CNT counts the commands left in the
-// TX FIFO and those written while it is held flushed; a target's stretch follows the
-// acknowledge of the byte before (or of the address). Misuse counted: `config_live`,
-// `lost_cmds` (a command while disabled), `tx_over` (written full), `rx_under` (read empty),
-// `unknown` (an offset without a register), `widths`. Faults: `fail_next` (the next
-// transaction aborts with ABRT_SBYTE_ACKDET: fault), `stall_next` (the next transaction takes
-// nothing and ignores ABORT until disabled), `lose_at` (arbitration lost at that data byte of
-// the next transaction, 0 the address, -1 none), `stretch_at`/`stretch` (a target holds SCL
-// that long before that data byte), `sda_hold_pulses` (a target holds SDA low until that many
-// SCL pulses, -1 for good), `scl_stuck` (SCL held low: nothing moves), `gone`.
+// Modelled (12.2's description): IC_ENABLE with ABORT and IC_ENABLE_STATUS; IC_CON, IC_TAR and the
+// SCL counts writable only while disabled (a write while enabled is counted in `config_live` and
+// ignored); the TX FIFO of IC_DATA_CMD commands and the RX FIFO, each `depth` deep (IC_COMP_PARAM_1
+// says so, or reads 0); IC_TXFLR, IC_RXFLR, IC_STATUS; IC_RAW_INTR_STAT with RX_FULL (above
+// IC_RX_TL) and TX_EMPTY (at or below IC_TX_TL) as levels and TX_ABRT, STOP_DET, START_DET,
+// RX_OVER, TX_OVER latched until their clear (or IC_CLR_INTR) is read; IC_INTR_STAT and
+// IC_INTR_MASK; the interrupt output (`on_irq`). A command is taken from the TX FIFO when its byte
+// begins: a START (or RESTART, when its RESTART bit is set or the direction changes) and the
+// address, then nine clocks a byte at the rate the counts give (high HCNT + SPKLEN + 7, low LCNT +
+// 1 cycles, 12.2.14.1) plus any stretch. A read waits for RX FIFO room (RX_FIFO_FULL_HLD_CTRL) and
+// is not acknowledged when its command has STOP or the next command is a write or a RESTART. With
+// the TX FIFO empty mid-transaction the master holds the bus. STOP on a command with STOP. Aborts
+// (12.2.10.4): the address or a written byte refused, arbitration lost, or the driver's ABORT set
+// TX_ABRT with IC_TX_ABRT_SOURCE's cause and TX_FLUSH_CNT, flush the TX FIFO and hold it flushed
+// until IC_CLR_TX_ABRT (or IC_CLR_INTR) is read; all but arbitration send STOP. ABORT lets the byte
+// in progress (and its stretch) finish first. Disabling stops a transfer after its byte with a STOP
+// and flushes both FIFOs. Read into the IP where 12.2 is silent (README, "To verify on hardware"):
+// SDA held low at a START is arbitration lost on the address; TX_FLUSH_CNT counts the commands left
+// in the TX FIFO and those written while it is held flushed; a target's stretch follows the
+// acknowledge of the byte before (or of the address). Misuse counted: `config_live`, `lost_cmds` (a
+// command while disabled), `tx_over` (written full), `rx_under` (read empty), `unknown` (an offset
+// without a register), `widths`. Faults: `fail_next` (the next transaction aborts with
+// ABRT_SBYTE_ACKDET: fault), `stall_next` (the next transaction takes nothing and ignores ABORT
+// until disabled), `lose_at` (arbitration lost at that data byte of the next transaction, 0 the
+// address, -1 none), `stretch_at`/`stretch` (a target holds SCL that long before that data byte),
+// `sda_hold_pulses` (a target holds SDA low until that many SCL pulses, -1 for good), `scl_stuck`
+// (SCL held low: nothing moves), `gone`.
 #pragma once
 
 #include <array>
@@ -51,6 +49,7 @@ public:
     std::uint32_t clock_hz = 200'000'000; // ic_clk
     std::uint32_t depth = 32;             // both FIFOs (RP1 3.5.1)
     std::uint32_t comp_type = i2c_regs::comp_type_value;
+    bool tells_depth = true; // false: IC_COMP_PARAM_1 reads 0, as the RP2350's does
   };
   i2c_model() : i2c_model(options{}) {}
   explicit i2c_model(const options& opts) : o_(opts) {}
@@ -166,6 +165,32 @@ public:
     i2c_model* m_;
   };
   unsigned widths = 0;
+
+  // SCL and SDA as pins that the driver moves by hand (designware::i2c_lines), open drain: a
+  // pull released is a pulse, or a STOP. The model outlives them.
+  struct lines {
+    i2c_model* model = nullptr;
+    bool taken = false; // from the block: between to_gpio() and to_i2c()
+    bool scl_pulled = false, sda_pulled = false;
+    unsigned takes = 0;
+    void to_gpio() noexcept {
+      taken = true;
+      ++takes;
+    }
+    void to_i2c() noexcept { taken = false; }
+    void pull_scl(bool on) noexcept {
+      if (scl_pulled && !on)
+        model->scl_pulse();
+      scl_pulled = on;
+    }
+    void pull_sda(bool on) noexcept {
+      if (sda_pulled && !on && !scl_pulled)
+        model->external_stop();
+      sda_pulled = on;
+    }
+    [[nodiscard]] bool scl() noexcept { return !scl_pulled && !model->scl_low(); }
+    [[nodiscard]] bool sda() noexcept { return !sda_pulled && !model->sda_low(); }
+  };
 
 private:
   struct entry {

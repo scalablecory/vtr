@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fixed: on the RP2040 and RP2350 `i2c_controller::start()` could only be `fault`, since
+  their IC_COMP_PARAM_1 is not implemented and reads 0. `i2c_config::fifo_depth` gives the
+  depth for such a block; one that tells its depths is believed. `i2c_model` has the case as
+  an option (`tells_depth`), and `i2c_model::lines`, the two wires for a bus clear.
+- `USAGE.md`, with `designware_freezer`, `designware_flash` and a board file for an RP2350.
+  They replace the one example there was.
 - Breaking: every `start()` is `[[nodiscard]]`. The I²C and SPI controllers' is `in_use`,
   touching nothing, while a transfer is queued or running.
 - Fixed: a second `start()` of the I²C or SPI controller disabled the block under a running
@@ -58,4 +64,4 @@ bus clear through recovery lines) and the DW_apb_ssi controller (modes 0 to 3, 4
 words, native and GPIO chip selects), polled or by interrupt; the DW_apb_i2c register map
 and SCL counts shared with `rp2350`; the register models, virtual clock and drive loop in
 `testing/`; `designware_i2c_test`, `designware_ssi_test`, `designware_fuzz`,
-`designware_bench` and `designware_example`.
+`designware_bench` and an example.
