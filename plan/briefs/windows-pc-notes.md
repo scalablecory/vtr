@@ -95,11 +95,20 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 
 Please leave these to it, or say here that they are yours:
 
-- `usage`: **phase 12l's three pilots,** claimed on 2026-12-23: `color`, `wav` and `hal/ti`.
-  Their two reviews found eleven errors, which are being fixed; the rest of batch 1 waits.
+- **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
+  - batch 1, core: `coro` and `gheap` first, as pilots of their kinds; then `core`,
+    `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`, `time`. **`pools` and
+    `arena` are left to the end of the batch,** as you are changing them (12h): say here
+    when they are quiet;
+  - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
+    `stability`, `gpsdo`, `hatproto`, `nmea`;
+  - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
+    `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
+    `contour`, `text-grid`; and `color`, `wav`, `hal/ti`, the first pilots, whose guides are
+    written and twice reviewed and come with the next push.
 - Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
-- `tools`, `pi`, `speed`: nothing at the moment; their workers take 12l batches once the
-  pilots' revision is in. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
+- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l and 12n. E9, E10
+  and E16 are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
