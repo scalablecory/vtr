@@ -283,6 +283,13 @@ const std::vector<std::byte>& past_256() {
   return image;
 }
 
+// A sanitizer looks at the same code with fewer draws, or the test takes over a minute.
+#if defined(__SANITIZE_ADDRESS__)
+constexpr unsigned draws = 1000;
+#else
+constexpr unsigned draws = 5000;
+#endif
+
 // Tears one of the last `of` writes of `work`, done `times` times. The old files must be whole,
 // the plain repair must settle every case, and no two entries may ever claim one cluster.
 template <class Work>
@@ -290,7 +297,7 @@ void expect_no_shared_cluster(const char* what, std::uint64_t of, int times, Wor
   for (const tear_shape shape : shapes) {
     int linked = 0, refused = 0, lost = 0;
     const unsigned cuts = tear_writes<disk>(
-        past_256(), shape, 5000, of,
+        past_256(), shape, draws, of,
         [&](disk& d) {
           fs f(d);
           if (!f.mount())
@@ -312,9 +319,9 @@ void expect_no_shared_cluster(const char* what, std::uint64_t of, int times, Wor
           for (int i = 0; i < old_files; ++i)
             lost += !same(f.get(numbered("/d/", i)), old_bytes(i));
         });
-    std::printf("%s, %s: of 5000 cuts %d cross-linked, %d refused; %d old files lost\n", what,
-                name_of(shape), linked, refused, lost);
-    CHECK_EQ(cuts, 5000u);
+    std::printf("%s, %s: of %u cuts %d cross-linked, %d refused; %d old files lost\n", what,
+                name_of(shape), cuts, linked, refused, lost);
+    CHECK_EQ(cuts, draws);
     CHECK_EQ(linked, 0);
     CHECK_EQ(refused, 0);
     CHECK_EQ(lost, 0);
