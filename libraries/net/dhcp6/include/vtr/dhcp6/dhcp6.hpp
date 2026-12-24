@@ -97,7 +97,8 @@ struct message {
   std::uint32_t t1 = 0, t2 = 0;
   std::optional<status> ia_status;
   // Its first address with a nonzero valid lifetime no shorter than the preferred one
-  // (RFC 8415 21.6) and no status other than Success.
+  // (RFC 8415 21.6) and no status other than Success, passing over those no host may be given:
+  // unspecified, loopback, IPv4-mapped, multicast and link-local.
   bool has_address = false;
   io::ipv6_address address{};
   std::uint32_t preferred = 0, valid = 0;
@@ -288,9 +289,9 @@ private:
 
   vtr::task<bool> send(const request_fields& f);
 
-  // A server message answering `xid` of type `want`, until `until`; nullopt on timeout,
+  // A server message of type `want` answering `f`, until `until`; nullopt on timeout,
   // stop or failure (a failure waits out the attempt, as dhcp::client does).
-  vtr::task<std::optional<message>> receive(std::uint32_t xid, message_type want,
+  vtr::task<std::optional<message>> receive(const request_fields& f, message_type want,
                                             time::instant until, io::cancel_token stop);
 
   // Every wait, a failure's included: until `until` or `stop` (io::pause_until).
@@ -313,7 +314,8 @@ private:
 
   // Takes the Reply's address as the lease (T1 and T2 0: 0.5 and 0.8 of the preferred
   // lifetime, RFC 8415 21.4's recommendation). False if the Reply has no address for us.
-  bool take_lease(const message& m, time::instant sent) noexcept;
+  // One copy: Clang would inline it into both callers, 600 bytes more in an image.
+  [[gnu::noinline]] bool take_lease(const message& m, time::instant sent) noexcept;
   void take_other(const message& m) noexcept;
 
   // Solicit -> Request -> DAD; ends bound, or back where it started after a failure wait.

@@ -1,0 +1,325 @@
+// dhcp_test: the client against a server that refuses what it asks for (DHCPNAK), once or
+// always, and against one that gives an address no host may have. It starts over, and never
+// so often that it floods the network.
+#include <vtr/net/testing/sim_network.hpp>
+
+#include <vtr/dhcp/dhcp.hpp>
+#include <vtr/net/host_adapters.hpp>
+#include <vtr/net/legacy.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include <algorithm>
+#include <optional>
+#include <vector>
+
+using namespace vtr;
+using namespace vtr::time;
+using net::testing::addr;
+
+namespace {
+constexpr io::ipv4_address mask_24 = io::ipv4_address::from_octets(255, 255, 255, 0);
+
+struct refusing_server {
+  unsigned naks = 0;    // how many REQUESTs it refuses, from now on
+  unsigned refused = 0; // how many it has
+  io::ipv4_address id = addr(1);
+  io::ipv4_address offers = addr(50);
+  std::optional<io::ipv4_address> acks = {}; // the ACK's address, if not the one asked for
+  std::optional<io::ipv4_address> mask = mask_24;
+  std::optional<io::ipv4_address> ack_mask = {}; // the ACK's mask, when it is another
+  std::uint32_t lease_seconds = 120;
+  std::vector<instant> discovers = {}, requests = {}; // when each arrived
+
+  std::uint32_t write_reply(std::span<std::byte> out, const dhcp::message& to) {
+    std::ranges::fill(out.first(300), std::byte{});
+    const bool offer = to.type == dhcp::message_type::discover;
+    dhcp::message_type type = offer ? dhcp::message_type::offer : dhcp::message_type::ack;
+    if (!offer && naks > 0) {
+      --naks;
+      ++refused;
+      type = dhcp::message_type::nak;
+    }
+    const io::ipv4_address asked = to.requested.value_or(to.ciaddr);
+    const io::ipv4_address given = offer ? offers : acks.value_or(asked);
+    const auto mask_of_reply = offer || !ack_mask ? mask : ack_mask;
+    out[0] = std::byte{2};
+    out[1] = std::byte{1};
+    out[2] = std::byte{6};
+    store_be32(out.data() + 4, to.xid);
+    store_be32(out.data() + 16, given.value);
+    std::memcpy(out.data() + 28, to.chaddr.bytes.data(), to.chaddr.bytes.size());
+    store_be32(out.data() + 236, dhcp::magic_cookie);
+    std::byte* at = out.data() + 240;
+    *at++ = std::byte{53};
+    *at++ = std::byte{1};
+    *at++ = static_cast<std::byte>(type);
+    const auto number = [&at](std::uint8_t code, std::uint32_t value) {
+      *at++ = std::byte{code};
+      *at++ = std::byte{4};
+      store_be32(at, value);
+      at += 4;
+    };
+    number(54, id.value);
+    number(51, lease_seconds);
+    if (mask_of_reply)
+      number(1, mask_of_reply->value);
+    *at = std::byte{255};
+    return 300;
+  }
+};
+
+task<void> serve(net::stack& st, refusing_server& server, io::cancel_token stop) {
+  auto socket = st.udp_bind(dhcp::server_port);
+  fixed_buffer_pool<2048, 8> pool;
+  while (!stop.requested()) {
+    auto got = co_await socket.receive_from(pool.try_acquire(), stop);
+    if (!got.status)
+      co_return;
+    const auto message = dhcp::parse(got.buffer.bytes());
+    if (!message || message->server_id.value_or(server.id) != server.id)
+      continue; // or it is another server's
+    if (message->type == dhcp::message_type::discover)
+      server.discovers.push_back(st.now());
+    else if (message->type == dhcp::message_type::request)
+      server.requests.push_back(st.now());
+    else
+      continue;
+    lease out = pool.try_acquire();
+    out.commit(server.write_reply(out.spare(), *message));
+    (void)co_await socket.send_to(std::move(out),
+                                  {io::ipv4_address::broadcast(), dhcp::client_port});
+  }
+}
+
+struct slot_store {
+  std::optional<dhcp::stored_lease>* slot;
+  std::optional<dhcp::stored_lease> load() noexcept { return *slot; }
+  void save(const dhcp::stored_lease& kept) noexcept { *slot = kept; }
+  void clear() noexcept { slot->reset(); }
+};
+
+// The server at 10.0.0.1 and a running client on a host without an address, with `stored`
+// as the lease it remembers.
+struct refusal_world {
+  explicit refusal_world(refusing_server script = {}, std::optional<dhcp::stored_lease> stored = {},
+                         duration initial_delay_max = {})
+      : server(std::move(script)), slot(stored), initial_delay(initial_delay_max) {
+    network.ex.spawn(serve(server_host.net, server, server_stop.token()));
+    network.ex.spawn(client.run(stop.token()));
+  }
+  refusal_world(const refusal_world&) = delete;
+  refusal_world& operator=(const refusal_world&) = delete;
+  ~refusal_world() {
+    stop.request_cancel();
+    run(seconds(1));
+    server_stop.request_cancel();
+    run(milliseconds(10));
+  }
+  void run(duration time) {
+    (void)network.run_until([] { return false; }, time);
+  }
+  bool discovers(std::size_t count, duration limit) {
+    return network.run_until([&] { return server.discovers.size() >= count; }, limit);
+  }
+  bool refusals(unsigned count, duration limit) {
+    return network.run_until([&] { return server.refused >= count; }, limit);
+  }
+  bool binds(duration limit) {
+    return network.run_until([&] { return client.current() == dhcp::state::bound; }, limit);
+  }
+  // From the last REQUEST, which was refused, to the DISCOVER that has just come.
+  [[nodiscard]] duration pause() const { return server.discovers.back() - server.requests.back(); }
+  [[nodiscard]] io::ipv4_address address() const { return client_host.net.interface().address; }
+
+  net::testing::sim_network network{9};
+  net::testing::sim_host& server_host = network.add_host(1);
+  net::testing::sim_host& client_host = network.add_host(2, false);
+  refusing_server server;
+  std::optional<dhcp::stored_lease> slot;
+  duration initial_delay;
+  fixed_buffer_pool<2048, 8> pool;
+  net::legacy::udp_socket socket = *net::legacy::udp_bind(client_host.net, dhcp::client_port);
+  net::dhcp_host_adapter host{client_host.net};
+  io::cancel_source stop, server_stop;
+  dhcp::client<net::legacy::udp_socket, exec::executor, net::dhcp_host_adapter, slot_store> client{
+      socket,
+      network.ex,
+      host,
+      client_host.net.mac(),
+      pool,
+      {.seed = random::key{0x6e61, 0x6b}, .initial_delay_max = initial_delay},
+      slot_store{&slot}};
+};
+
+constexpr unsigned always = 1'000'000;
+} // namespace
+
+TEST_CASE("dhcp: a server that refuses every request is asked on the backoff, not in a loop") {
+  refusal_world world({.naks = always});
+  world.run(seconds(60));
+  // At 0 s, at once after the first NAK, then 4, 8, 16 and 32 s later, each +/- 1 s.
+  REQUIRE(world.server.discovers.size() <= 6);
+  CHECK(world.server.discovers.size() >= 5);
+  world.run(seconds(3600));
+  CHECK(world.server.discovers.size() <= 6 + 60);
+  CHECK(world.server.discovers.size() >= 6 + 50); // it goes on asking, 64 s apart
+  CHECK(!world.client_host.net.interface().configured());
+}
+
+TEST_CASE("dhcp: after the first NAK the client starts over at once, after the second it waits") {
+  refusal_world world({.naks = 2});
+  REQUIRE(world.discovers(2, seconds(10)));
+  CHECK(world.pause() < milliseconds(10));
+  REQUIRE(world.discovers(3, seconds(10)));
+  CHECK(world.pause() >= seconds(3));
+  CHECK(world.pause() <= seconds(5));
+  CHECK(world.binds(seconds(20)));
+}
+
+TEST_CASE("dhcp: a bound address makes the next NAK a first one again") {
+  refusal_world world({.naks = 3});
+  REQUIRE(world.binds(seconds(60)));
+  world.server.naks = 2; // the renewal, and the request after it
+  const std::size_t before = world.server.discovers.size();
+  REQUIRE(world.refusals(4, seconds(100)));
+  REQUIRE(world.discovers(before + 1, seconds(10)));
+  CHECK(world.pause() < milliseconds(10));
+  REQUIRE(world.discovers(before + 2, seconds(10)));
+  CHECK(world.pause() >= seconds(3)); // and from the start of the backoff
+  CHECK(world.pause() <= seconds(5));
+}
+
+TEST_CASE("dhcp: a NAK to a stored lease counts as the first") {
+  refusal_world world({.naks = 2}, dhcp::stored_lease{addr(77), addr(1)});
+  REQUIRE(world.discovers(1, seconds(10)));
+  CHECK(world.pause() < milliseconds(10));
+  REQUIRE(world.discovers(2, seconds(10)));
+  CHECK(world.pause() >= seconds(3));
+}
+
+TEST_CASE("dhcp: a returning link ends the wait after a NAK, and the next NAK goes on with it") {
+  refusal_world world({.naks = always});
+  REQUIRE(world.refusals(3, seconds(10))); // the next wait is of 8 s
+  world.run(seconds(1));
+  const std::size_t before = world.server.discovers.size();
+  world.client.link_changed(true);
+  world.run(milliseconds(100));
+  CHECK_EQ(world.server.discovers.size(), before + 1);
+  world.run(seconds(14)); // refused again: 16 s now
+  CHECK_EQ(world.server.discovers.size(), before + 1);
+}
+
+TEST_CASE("dhcp: a returning link ends the initial delay, and one DISCOVER goes at once") {
+  refusal_world world({}, {}, seconds(3600));
+  world.run(seconds(5));
+  REQUIRE(world.server.discovers.empty());
+  world.client.link_changed(true);
+  world.run(milliseconds(10));
+  CHECK_EQ(world.server.discovers.size(), 1u);
+  CHECK(world.binds(seconds(20)));
+  CHECK_EQ(world.server.discovers.size(), 1u);
+}
+
+TEST_CASE("dhcp: a stop ends the wait after a NAK") {
+  refusal_world world({.naks = always});
+  REQUIRE(world.refusals(3, seconds(10)));
+  world.stop.request_cancel();
+  CHECK(world.network.run_until([&] { return world.network.ex.stats().live_tasks == 1; },
+                                milliseconds(100))); // the server's is left
+}
+
+namespace {
+// The address a client has after half a minute, with `server`.
+io::ipv4_address given(const refusing_server& server) {
+  refusal_world world(server);
+  world.run(seconds(30));
+  return world.address();
+}
+io::ipv4_address prefix(unsigned length) {
+  return {length == 0 ? 0 : 0xffffffffu << (32 - length)};
+}
+} // namespace
+
+TEST_CASE("dhcp: an offer of an address that no host may have is ignored (RFC 1122 3.2.1.3)") {
+  const auto ip = io::ipv4_address::from_octets;
+  for (const auto address :
+       {ip(127, 0, 0, 1), ip(127, 255, 255, 254), ip(224, 0, 0, 1), io::ipv4_address::broadcast(),
+        io::ipv4_address::any(), ip(0, 255, 255, 254)}) {
+    refusal_world world({.offers = address, .mask = prefix(32)}); // so the mask allows it
+    world.run(seconds(30));
+    CHECK(world.server.requests.empty());
+    CHECK(world.address().is_any());
+    CHECK(world.server.discovers.size() <= 4); // on the backoff
+  }
+  for (const auto address : {ip(1, 0, 0, 0), ip(126, 255, 255, 255), ip(128, 0, 0, 0)})
+    CHECK(given({.offers = address, .mask = prefix(32)}) == address);
+}
+
+TEST_CASE("dhcp: an offer without a mask is judged by the /24 that the lease would have") {
+  const auto ip = io::ipv4_address::from_octets;
+  CHECK(given({.offers = ip(10, 0, 7, 0), .mask = {}}).is_any());
+  CHECK(given({.offers = ip(10, 0, 7, 255), .mask = {}}).is_any());
+  CHECK(given({.offers = ip(10, 0, 7, 1), .mask = {}}) == ip(10, 0, 7, 1));
+  CHECK(given({.offers = ip(10, 0, 7, 254), .mask = {}}) == ip(10, 0, 7, 254));
+}
+
+TEST_CASE("dhcp: when one server offers an address no host may have, another's offer wins") {
+  refusal_world world({.offers = addr(255)});
+  refusing_server good{.id = addr(3), .offers = addr(60)};
+  io::cancel_source stop_good;
+  world.network.ex.spawn(serve(world.network.add_host(3).net, good, stop_good.token()));
+  CHECK(world.binds(seconds(20)));
+  CHECK(world.address() == addr(60));
+  CHECK_EQ(good.discovers.size(), 1u); // the first DISCOVER that reached both was enough
+  CHECK_EQ(world.server.discovers.back().ns, good.discovers.back().ns);
+  CHECK(world.server.requests.empty());
+  stop_good.request_cancel();
+  world.run(milliseconds(10));
+}
+
+TEST_CASE("dhcp: an offer of the network's own address or its broadcast address is ignored") {
+  const auto ip = io::ipv4_address::from_octets;
+  for (const unsigned length : {8u, 24u, 30u}) {
+    const std::uint32_t hosts = ~prefix(length).value;
+    const std::uint32_t network = ip(10, 0, 0, 0).value;
+    CHECK(given({.offers = {network}, .mask = prefix(length)}).is_any());
+    CHECK(given({.offers = {network | hosts}, .mask = prefix(length)}).is_any());
+    CHECK(given({.offers = {network | (hosts - 1)}, .mask = prefix(length)}).value ==
+          (network | (hosts - 1)));
+  }
+}
+
+TEST_CASE("dhcp: on a /31 and a /32 every address is a host's (RFC 3021)") {
+  const auto ip = io::ipv4_address::from_octets;
+  for (const auto address : {ip(10, 0, 0, 50), ip(10, 0, 0, 51)}) {
+    CHECK(given({.offers = address, .mask = prefix(31)}) == address);
+    CHECK(given({.offers = address, .mask = prefix(32)}) == address);
+  }
+}
+
+TEST_CASE("dhcp: an ACK that changes the offer to an address no host may have is no lease") {
+  const auto ip = io::ipv4_address::from_octets;
+  for (const auto address : {ip(127, 0, 0, 1), ip(10, 0, 0, 0), ip(10, 0, 0, 255)}) {
+    refusal_world world({.acks = address});
+    world.run(seconds(30));
+    CHECK(world.address().is_any());
+    CHECK(world.server.requests.size() >= 2);
+    CHECK(world.server.requests.size() <= 4); // on the backoff
+  }
+  // The address asked for, under a mask that makes it the broadcast address: 10.0.0.51/30.
+  CHECK(given({.offers = addr(51), .ack_mask = prefix(30)}).is_any());
+}
+
+TEST_CASE("dhcp: a renewal under a mask that spoils the address leaves the lease as it was") {
+  refusal_world world({.offers = addr(51)});
+  REQUIRE(world.binds(seconds(20)));
+  world.server.ack_mask = prefix(30);
+  const std::size_t before = world.server.requests.size();
+  REQUIRE(
+      world.network.run_until([&] { return world.server.requests.size() > before; }, seconds(100)));
+  world.run(seconds(1));
+  CHECK(world.address() == addr(51));
+  CHECK_EQ(world.client_host.net.interface().prefix_length, 24);
+  world.run(seconds(120)); // nothing extended it
+  CHECK(world.client.stats().expirations >= 1);
+}

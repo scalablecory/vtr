@@ -72,6 +72,15 @@ Since a596484f9:
   - `random::between` is even over every range; small ranges give the same numbers as before.
   - `from_pmr` and `from_std` return `nullptr` where a throw ended the program.
   - hello_web shrinks by 1.8 KB of code.
+- **`dhcp-defects`:** the web host's two clients; no API changes.
+  - `dhcp`: a server that offers and then refuses made the client flood its network, 12,500
+    broadcasts a second. Now the second refusal and later ones wait, 4 s doubling to 64 s,
+    until an address is bound.
+  - Both ignore an address that no host may have (loopback, a network's own or broadcast
+    address, `::1`, IPv4-mapped), so that another server's offer wins.
+  - `dhcp6`: a Renew answered without our addresses is asked again at the normal pace, not
+    once a second.
+  - A returning link ends `dhcp`'s first random delay. hello_web grows by 0.9 KB of code.
 - **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
   `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
   which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
