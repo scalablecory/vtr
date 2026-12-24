@@ -78,19 +78,22 @@ int main() {
 ```
 
 Both questions were on their way at once: the page had its two answers after 30 ms, not
-50. In between, `main` had control. `vtr::when_all` waits for everything it is given, and
-`start_detached` starts a coroutine that nobody waits for. Until one or the other, a
-`vtr::task` does nothing: `show_page(loop)` alone only prepares the page, and dropping it
-is harmless. Link `vtr::coro` and, on Linux, `vtr_allocators_hosted_pages` (on Windows
-`vtr_allocators_windows_pages`): the memory for coroutines comes from there.
+50. In between, `main` had control. A `vtr::task` does nothing until something starts it:
+`co_await` does, `vtr::when_all` starts all it is given and waits for them, and
+`start_detached` starts one that nobody waits for. Link `vtr::coro` and, on Linux,
+`vtr_allocators_hosted_pages` (on Windows `vtr_allocators_windows_pages`): the memory for
+coroutines comes from there.
 
-`question` is the part to adapt to your own callbacks. `await_suspend` gets the waiting
-coroutine as something to call, and calling it goes on after the `co_await`. Call it once,
-later and not from inside `await_suspend`, and from the thread that runs your loop: a
-callback that arrives on another thread first hands over to the loop. A callback that
-brings the answer with it stores it first:
-`[this, waiting](int a) { answer = a; waiting(); }`. The `question` stays where it is
-until the `co_await` is over.
+`question` is the part to adapt to your own callbacks:
+
+- `await_suspend` gets the waiting coroutine as something to call, and calling it goes on
+  after the `co_await`. Call it once, later and not from inside `await_suspend`, and from
+  the thread that runs your loop.
+- If the callback brings the answer, store it first:
+  `[this, waiting](int a) { answer = a; waiting(); }`. The `question` stays where it is
+  until the `co_await` is over.
+- If the answer is there already, from a cache say, return `true` from `await_ready`. Then
+  nothing waits, and `await_resume` is called at once.
 
 ## Know what it allocates
 
@@ -119,6 +122,17 @@ vtr::task<void> buffer_inside(std::allocator_arg_t, counting_frames&, event_loop
   co_await question{loop, 10, text[0]};
 }
 
+vtr::task<void> buffer_scoped(std::allocator_arg_t, counting_frames&, event_loop& loop) {
+  const int days = co_await question{loop, 10, 2};
+  int first = 0;
+  {
+    char text[4096]; // gone before the next wait
+    std::snprintf(text, sizeof text, "%d days", days);
+    first = text[0];
+  }
+  co_await question{loop, 10, first};
+}
+
 int first_letter(int days) {
   char text[4096];
   std::snprintf(text, sizeof text, "%d days", days);
@@ -130,28 +144,17 @@ vtr::task<void> buffer_outside(std::allocator_arg_t, counting_frames&, event_loo
 }
 ```
 
-<!-- example: examples/coro_cost.cpp#measure -->
-```cpp
-// Runs a coroutine to its end and prints what it took.
-void measure(const char* name, auto coroutine) {
-  event_loop loop;
-  counting_frames frames; // passes each request on to the default pool
-  const auto before = vtr::alloc::default_pool::stats().allocations;
-  const bool started = vtr::start_detached(coroutine(std::allocator_arg, frames, loop));
-  loop.run();
-  const auto taken = vtr::alloc::default_pool::stats().allocations - before;
-  std::printf("%-15s %5zu bytes, %llu allocations%s\n", name, frames.largest,
-              static_cast<unsigned long long>(taken), started ? "" : " (not started)");
-}
-```
-
-GCC 14 in this repository's debug build:
+[`coro_cost.cpp`](examples/coro_cost.cpp) starts each with
+`start_detached(one_question(std::allocator_arg, frames, loop))` and prints
+`frames.largest` and the allocations of the default pool. With GCC 14 in this repository's
+debug build:
 
 <!-- output: examples/coro_cost.gcc.out -->
 ```text
 one_question      112 bytes, 2 allocations
 product_page      216 bytes, 6 allocations
 buffer_inside    4224 bytes, 2 allocations
+buffer_scoped    4232 bytes, 2 allocations
 buffer_outside    136 bytes, 2 allocations
 ```
 
@@ -162,12 +165,16 @@ Clang 20 in its optimized one:
 one_question       80 bytes, 2 allocations
 product_page      264 bytes, 4 allocations
 buffer_inside    4176 bytes, 2 allocations
+buffer_scoped      80 bytes, 2 allocations
 buffer_outside     80 bytes, 2 allocations
 ```
 
 - **How large is a frame?** Here a hundred bytes or two, and what you declare in it. The
-  4 KiB buffer went into the frame, which holds it for as long as the coroutine runs. In a
-  plain function that the coroutine calls, the buffer is on the stack and gone again.
+  4 KiB buffer went into the frame, which holds it for as long as the coroutine runs. A
+  scope around the buffer helps with an optimizing Clang and not with GCC. In a plain
+  function that the coroutine calls, the buffer is on the stack and gone again, with
+  either. Clang without optimization makes frames several times larger, so measure the
+  build you ship.
 - **How many are there?** The page takes six: its own, one for each `ask`, one more for
   each task given to `when_all`, and one for `start_detached`. Clang puts the two `ask`
   frames inside the page's own, which is why it needs four and why that one is larger.
@@ -181,42 +188,10 @@ frame; one from the default pool takes 8 for that.
 
 ## Keep the frames in memory of your own
 
-On a small machine, or to put a bound on one customer's order, give the frames a place.
-Any object with these two functions will do. The unnamed number is the alignment; what is
-aligned to 64, as here, is right for every frame:
-
-<!-- example: examples/coro_memory.cpp#slots -->
-```cpp
-// Room for so many frames at once, each of up to `Bytes` bytes.
-template <std::size_t Slots, std::size_t Bytes>
-class frame_slots {
-public:
-  void* allocate(std::size_t bytes, std::size_t) noexcept {
-    for (slot& one : slots_)
-      if (!one.taken && bytes <= Bytes) {
-        one.taken = true;
-        return one.room;
-      }
-    return nullptr;
-  }
-  void deallocate(void* frame, std::size_t, std::size_t) noexcept {
-    for (slot& one : slots_)
-      if (one.room == frame)
-        one.taken = false;
-  }
-
-private:
-  struct slot {
-    alignas(64) std::byte room[Bytes];
-    bool taken = false;
-  };
-  slot slots_[Slots];
-};
-static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);
-```
-
-Keep the `static_assert`. An argument that lacks one of the two functions, or takes other
-arguments, is no compile error: the frames then come from the default pool without a word.
+On a small machine, or to keep one customer's order together, give the frames a place.
+Any object with an `allocate` and a `deallocate` will do.
+[`coro_memory.cpp`](examples/coro_memory.cpp) has one to copy, `frame_slots`: room for so
+many frames of up to so many bytes. Every coroutine that is to use it takes it first:
 
 <!-- example: examples/coro_memory.cpp#order -->
 ```cpp
@@ -232,17 +207,6 @@ vtr::task<void> order(std::allocator_arg_t, auto& frames, event_loop& loop) {
     std::printf("%d ms: %d.%02d euros\n", loop.now, total / 100, total % 100);
   } catch (const vtr::out_of_space& e) { // no room for the frame of a price
     std::printf("the order is off: %s\n", e.what());
-  }
-}
-
-void run_order(auto& frames) {
-  event_loop loop;
-  try {
-    if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))
-      std::puts("the default pool has no memory");
-    loop.run();
-  } catch (const vtr::out_of_space& e) { // no room for the frame of the order itself
-    std::printf("no order: %s\n", e.what());
   }
 }
 ```
@@ -267,11 +231,12 @@ Two slots are enough for three prices, since the frame of one price is gone befo
 next is asked for. `order` passes `frames` on to what it calls: a coroutine called without
 it takes the default pool. The slots have to outlive the frames in them. The one
 allocation outside them is the small frame of `start_detached` itself. The cramped order
-never got as far as that: its own frame is made, or refused, by the call `order(...)`.
+never got as far as that: its own frame is made by the call `order(...)`, which throws
+`vtr::out_of_space`, and `run_order` catches that.
 
-Measure how large the slots must be, with the compiler and the options you ship: an
-optimizing Clang puts frames inside their caller's here too, which takes fewer slots and
-larger ones.
+Check your own type with `static_assert(vtr::alloc::allocator<my_frames>);`. One that
+lacks a function, or whose functions are not `noexcept`, is no compile error where you
+pass it: the frames then come from the default pool without a word.
 
 ## When it goes wrong
 
@@ -310,8 +275,8 @@ dropped. What the other tasks wrote is there: a failure stops none of them. To w
 something more after a failure, do it below the `catch`, since C++ allows no `co_await`
 inside one.
 
-Three more things can happen, and a program that starts coroutines should hear of each:
-nobody catches the exception, an answer never comes, or there is no memory to start.
+Two more things can happen, and a program that starts coroutines should hear of both:
+nobody catches the exception, or an answer never comes.
 
 <!-- example: examples/coro_errors.cpp#hook -->
 ```cpp
@@ -324,28 +289,19 @@ struct page_hook : vtr::detached_hook {
         std::rethrow_exception(std::move(failure));
       } catch (const std::exception& e) {
         std::printf("a page failed: %s\n", e.what());
+      } catch (...) { // nothing may leave this function
+        std::puts("a page failed");
       }
     };
   }
 };
 ```
 
-<!-- example: examples/coro_errors.cpp#run -->
-```cpp
-void run(const char* name, event_loop& loop, vtr::task<void> page) {
-  page_hook hook;
-  const std::coroutine_handle<> running = vtr::make_detached(std::move(page), &hook);
-  if (!running) {
-    std::printf("%s: no memory to start it\n", name);
-    return;
-  }
-  running.resume(); // to its first wait; start_detached does these two in one
-  loop.run();
-  std::printf("%s: %s\n", name, hook.finished ? "over" : "still waiting, given up");
-  if (!hook.finished)
-    running.destroy(); // nobody will call it back: the loop has nothing left
-}
-```
+Give the hook to `start_detached(show_page(loop), &hook)`. To be able to give the page up
+as well, start it in two steps: `const auto running = vtr::make_detached(show_page(loop),
+&hook)`, then `running.resume()`. [`coro_errors.cpp`](examples/coro_errors.cpp) does that
+with three pages, and calls `running.destroy()` where the loop has nothing left and the
+page has not finished:
 
 <!-- output: examples/coro_errors.out -->
 ```text
@@ -357,20 +313,21 @@ forgotten_page: still waiting, given up
 ```
 
 - **Nobody catches it.** `on_failure` gets it, and then `on_done` is called as after a
-  success, so note the failure if you must tell the two apart. Without an
-  `on_failure` the program ends with `exception escaped the detached task` and, if you
-  gave `start_detached` a name as its third argument, that name.
+  success, so note the failure if you must tell the two apart. Without an `on_failure` the
+  program ends with `exception escaped the detached task` and, if you gave
+  `start_detached` a name as its third argument, that name. An exception that leaves
+  `on_failure` itself ends the program too, hence the `catch (...)`.
 - **The answer never comes.** The coroutine waits for ever and keeps its frame.
   `destroy()` gives it up and frees the frames of the coroutines it was waiting for. Make
   sure first that no callback will still call it, and do it only while `on_done` has not
-  come. One that waits in a `when_all`, as `show_page` does at first, cannot be given up
-  this way: the program ends with a panic. So see that each of those questions gets an
-  answer, a failure at the latest, or use `vtr::executor`, which has time limits.
-- **There is no memory.** Calling a coroutine whose frame is refused throws
-  `vtr::out_of_space`; `start_detached`, for its own small frame, returns `false`, and
-  `make_detached` an empty handle.
+  come. One that waits in a `when_all`, as `show_page` does, cannot be given up: the
+  program ends with a panic. So see that each question gets an answer, a failure at the
+  latest. `vtr::executor` has time limits, but they end only what listens to its cancel
+  token. Its sleeps do, and a `question` of your own does not until you write that.
 
-The hook has to outlive the coroutine. Here `run` waits for it to end, or ends it.
+The hook has to outlive the coroutine. When
+the machine is out of memory, calling a coroutine throws `vtr::out_of_space`, and
+`make_detached` returns an empty handle.
 
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and
@@ -379,47 +336,57 @@ do not give a coroutine lambda captures.
 ## Testing your program
 
 The event loop of the first program is already a test's: its time is a number, a half-hour
-wait takes none, and each run is the same. What is hard to bring about is running out of
-memory in the middle. `counting_frames` refuses the frame you choose, so refuse each of
-them once:
+wait takes none, and each run is the same. Let the test hand in the questions, and so
+choose the answers and when they come:
 
-<!-- example: examples/coro_refusals.cpp#refuse -->
+<!-- example: examples/coro_page_test.cpp#page -->
 ```cpp
-// Runs an order with frame number `nth` refused. Whether there was such a frame.
-bool refuse(std::size_t nth, int& unheard, int& left) {
-  event_loop loop;
-  vtr::testing::counting_frames frames{.refuse_after = nth, .refusals = 1};
-  int total = 0;
+// The code under test: when the customer can have it, or 0 when nobody knows.
+vtr::task<void> delivery(event_loop& loop, question price, question stock, int& days) {
+  int cents = 0, pieces = 0;
   try {
-    vtr::start_detached(order(std::allocator_arg, frames, loop, total));
-    loop.run();
-  } catch (const vtr::out_of_space&) {
-    total = -1; // the order's own frame
+    co_await vtr::when_all(ask(price, cents), ask(stock, pieces));
+    days = co_await question{loop, 15, pieces > 0 ? 2 : 14};
+  } catch (const vtr::connection_failure&) {
+    days = 0;
   }
-  unheard += frames.refused != 0 && total != -1;
-  left += frames.in_use() != 0;
-  return frames.refused != 0;
+}
+
+void check(const char* name, int pieces) {
+  event_loop loop;
+  int days = -1;
+  const bool started =
+      vtr::start_detached(delivery(loop, {loop, 30, 1299}, {loop, 20, pieces}, days));
+  loop.run();
+  std::printf("%-10s %2d days, after %d ms%s\n", name, days, loop.now, started ? "" : "?");
 }
 ```
 
-<!-- output: examples/coro_refusals.out -->
-```text
-every frame refused once: yes
-refusals not heard of: 0
-runs that left a frame behind: 0
+<!-- example: examples/coro_page_test.cpp#cases -->
+```cpp
+check("in stock:", 4);
+check("sold out:", 0);
+check("no answer:", fails);
 ```
 
-`refuse` is called with 0, 1, 2 and so on, until an order has no such frame. This `order`
-is the one from above, with a total of -1 in its `catch`. `in_use()` is also the check for
-a leak: 0 once everything is over.
+<!-- output: examples/coro_page_test.out -->
+```text
+in stock:   2 days, after 45 ms
+sold out:  14 days, after 45 ms
+no answer:  0 days, after 30 ms
+```
+
+For code that must survive running out of memory,
+[`coro_refusals.cpp`](examples/coro_refusals.cpp) refuses each frame of an order once.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It is what every waiting function in vtr is written with, from the drivers to the HTTP
-server, and errors behave as in ordinary C++. Bringing your own callbacks and your own
-memory still takes code that a library should have.
+server, and errors between coroutines behave as in ordinary C++. Where coroutines meet the
+rest of a program, at your callbacks, at the start and at the end, it still takes code
+that a library should have.
 
 - `int cents = 0, stock = 0;` breaks 1: `when_all` brings no results back, so each task
   writes to a variable declared before it, and `ask` exists only for that. Wanted:
@@ -427,6 +394,13 @@ memory still takes code that a library should have.
 - `bool await_ready() { return false; }` breaks 1: waiting for a callback takes a type
   with three functions, two of which say nothing. Wanted:
   `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
+- `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1: to
+  print why a page failed takes a struct, function pointers, a cast to one's own type and
+  a rethrow. Wanted:
+  `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+- `running.destroy(); // nobody will call it back: the loop has nothing left` breaks 2:
+  the same line ends the program when the page waits in a `when_all`. Wanted: a
+  `destroy()` that works wherever the coroutine waits.
 - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
   breaks 2: a start that finds no memory throws or returns `false`, depending on which of
   two frames was refused, so a careful caller checks both. Wanted: one of the two.

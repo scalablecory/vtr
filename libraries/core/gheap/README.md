@@ -46,7 +46,11 @@ heap::give_back();                                     // before a long time of 
 It is an allocator of the family (`vtr/allocators/allocator.hpp`): `create<T>`, the
 standard adapter and the `pmr` one work over it.
 
-Example: `examples/gheap_example.cpp` (a photo viewer's cache on Linux's ready-made heap).
+Examples: `examples/gheap_example.cpp` (a notebook that writes to a deleted note),
+`examples/gheap_misuse.cpp` (mistakes, here and with glibc's `malloc`),
+`examples/gheap_cache.cpp` (giving memory back), `examples/gheap_threads.cpp`,
+`examples/gheap_system.cpp` (a heap over one's own memory) and
+`examples/gheap_note_test.cpp` (a test).
 
 Untrusted input: none.
 Footprint gate: `gheap_heap_footprint`.
@@ -112,7 +116,11 @@ system pages, or huge ones when that wastes at most an eighth. No coroutines, no
 
 - **Not every misuse is found.** An overflow into a block that is out is not detected, a
   double free whose block was handed out again frees the new owner's, and `usable_size` of
-  a free block answers.
+  a free block answers. A write to a freed block is found only in its first two words, and
+  not at all in a freed large block.
+- **Most blocks freed is not most memory back.** With a tenth of a load of blocks to
+  300 kB left, the heap holds 326 MiB where glibc's `malloc` holds 83 without being asked;
+  `give_back()` brings it to 54 (`gheap_cache`, resident; `USAGE.md`).
 - **A free block's bytes give its page's key away.** They hold it for whoever knows the
   block's address; no other page's key follows from it. A block is handed
   out with its own two words cleared, but two ways are left: a read of a block after its

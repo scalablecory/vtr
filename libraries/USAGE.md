@@ -19,7 +19,7 @@ The contracts, limits and hazards of a component are in its README, listed in
 ### core
 
 - [coro](core/coro/USAGE.md): write code that waits as if it did not. **informed demo**
-- [gheap](core/gheap/USAGE.md): memory of any size, given back when you are done. **informed demo**
+- [gheap](core/gheap/USAGE.md): a heap that tells you when a block was misused. **informed demo**
 
 No guide yet: allocators, arena, buffer, charconv, core, core-cache, cxxabi, fmath,
 linalg, log, parse, pools, random, sync, telemetry, throw-trace, time, unwind, wide.

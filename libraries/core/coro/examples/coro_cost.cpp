@@ -35,6 +35,17 @@ vtr::task<void> buffer_inside(std::allocator_arg_t, counting_frames&, event_loop
   co_await question{loop, 10, text[0]};
 }
 
+vtr::task<void> buffer_scoped(std::allocator_arg_t, counting_frames&, event_loop& loop) {
+  const int days = co_await question{loop, 10, 2};
+  int first = 0;
+  {
+    char text[4096]; // gone before the next wait
+    std::snprintf(text, sizeof text, "%d days", days);
+    first = text[0];
+  }
+  co_await question{loop, 10, first};
+}
+
 int first_letter(int days) {
   char text[4096];
   std::snprintf(text, sizeof text, "%d days", days);
@@ -66,5 +77,6 @@ int main() {
   measure("one_question", one_question);
   measure("product_page", product_page);
   measure("buffer_inside", buffer_inside);
+  measure("buffer_scoped", buffer_scoped);
   measure("buffer_outside", buffer_outside);
 }

@@ -83,21 +83,22 @@ Each batch of 12l appends its components' items under its own heading below.
         same for `when_all`.
       - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
       - `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: wanted a
-        compile error, the defect below.
+        compile error (the defect in phase 13j, "Coroutine frames").
+      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
+        wanted
+        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+      - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
+        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all` it
+        panics.
       - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
         what a hosted program needs, or the linker's message to name the target.
-  - [ ] Defect: an object passed after `std::allocator_arg` that is not an
-        `alloc::allocator` is ignored without a word, and the frame comes from the default
-        pool. `alloc::arena` is one (it has no `deallocate`), although `frame.hpp`'s
-        comment and the README of `allocators` name an arena as usable. A test that counts
-        the default pool's allocations shows it.
-- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): out of memory that a container
-      reports, a limit, and a heap over one's own memory in one line. Target example:
-      examples/gheap_target.cpp (new): the photo cache with `heap::limit(256 << 20)`, a
-      `std::bad_alloc` caught at the picture that does not fit, and its memory in use read
-      from one number.
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number, and
+      a heap over one's own memory in one line. Target example: examples/gheap_target.cpp
+      (new): the photo cache on a heap declared in one line over the program's own pages,
+      its memory in use read from one number, and most of it back without `give_back()`
+      once most pictures are gone (the defects in phase 13i, "Memory return").
       - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
-        breaks 2: wanted the same line, and `catch (const std::bad_alloc&)`. The panic is
+        breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
         `allocators`' choice for every heap, so its item decides it.
       - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: wanted
         `heap::stats().in_use`.
@@ -106,8 +107,6 @@ Each batch of 12l appends its components' items under its own heading below.
       - "A ready-made heap anywhere but on Linux" breaks 4: wanted
         `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
         there.
-      - "A limit on what the heap takes" breaks 4: wanted `heap::limit(512 << 20)`, after
-        which `allocate` returns `nullptr`.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
         make or pass, and Linux's heap needs no setting up.
       - Holds 5: no example reaches inside the library or works around a defect.

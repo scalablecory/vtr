@@ -15,6 +15,8 @@ vtr_example(NAME coro_memory SOURCES examples/coro_memory.cpp DEPS coro
   OUTPUT examples/coro_memory.out)
 vtr_example(NAME coro_errors SOURCES examples/coro_errors.cpp examples/event_loop.hpp DEPS coro
   OUTPUT examples/coro_errors.out)
+vtr_example(NAME coro_page_test SOURCES examples/coro_page_test.cpp DEPS coro
+  OUTPUT examples/coro_page_test.out)
 vtr_example(NAME coro_refusals SOURCES examples/coro_refusals.cpp DEPS coro
   OUTPUT examples/coro_refusals.out)
 

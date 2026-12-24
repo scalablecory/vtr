@@ -1,4 +1,5 @@
 one_question       80 bytes, 2 allocations
 product_page      264 bytes, 4 allocations
 buffer_inside    4176 bytes, 2 allocations
+buffer_scoped      80 bytes, 2 allocations
 buffer_outside     80 bytes, 2 allocations

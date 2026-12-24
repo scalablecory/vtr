@@ -25,9 +25,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   thread's memory: the store holds its lock across no call of the provider's but the map's.
 - `gheap_fuzz`: any order of calls, against a model of the blocks that are out.
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
-  `gheap_example` (rewritten: a photo viewer's cache), `gheap_sizes`, `gheap_threads`,
-  `gheap_system`, `gheap_misuse` and `gheap_refusal`. The old example of one page alone is
-  gone: `gheap_page_test` covers what it showed.
-- Known hazards (README): Not every misuse is found; A free block's bytes give its page's
-  key away; Remote frees wait for the owner; Not safe from an interrupt handler; A memory
-  target breaks huge pages.
+  `gheap_example` (rewritten: a notebook with a bug), `gheap_cache`, `gheap_threads`,
+  `gheap_system`, `gheap_misuse` (beside glibc's `malloc`) and `gheap_note_test`. The
+  old example of one page alone is gone: `gheap_page_test` covers what it showed.
+- Known hazards (README): Not every misuse is found; Most blocks freed is not most memory
+  back; A free block's bytes give its page's key away; Remote frees wait for the owner; Not
+  safe from an interrupt handler; A memory target breaks huge pages.

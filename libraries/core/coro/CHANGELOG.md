@@ -6,9 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide, `USAGE.md`, and its examples, whose tests compare what they print:
   `coro_example` (rewritten: a page that waits for two answers at once), `coro_cost` (frame
-  bytes and allocations, held for GCC and for Clang), `coro_memory`, `coro_errors` and
-  `coro_refusals`.
-- Known hazard (README): An argument that is no allocator is ignored.
+  bytes and allocations, held for GCC and for Clang), `coro_memory`, `coro_errors`,
+  `coro_page_test` and `coro_refusals`.
+- Known hazards (README): An argument that is no allocator is ignored;
+  A refused `when_all` leaks a task.
 - The README's claim of fixed frame pools is gone: there are none. `tests/README.md` has
   what each test covers and the older measurements.
 - New: `task_awaiter.hpp`, a task as an awaiter, which the I/O concepts ask a device's

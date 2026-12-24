@@ -56,6 +56,7 @@ vtr::task<void> order(std::allocator_arg_t, auto& frames, event_loop& loop) {
     std::printf("the order is off: %s\n", e.what());
   }
 }
+// guide: end
 
 void run_order(auto& frames) {
   event_loop loop;
@@ -67,7 +68,6 @@ void run_order(auto& frames) {
     std::printf("no order: %s\n", e.what());
   }
 }
-// guide: end
 
 } // namespace
 

@@ -23,8 +23,12 @@ API: `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue), `vtr/coro/when
 `std::allocator_arg` parameter, the object's `coroutine_frame_allocator()`, the default
 pool). Each header's comments are the reference.
 
-Example: `examples/coro_example.cpp` (a page that waits for two answers at once and then
-for a third).
+Examples: `examples/coro_example.cpp` (a page that waits for two answers at once and then
+for a third), `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
+(frames in memory of the program's own, with a `frame_slots` to copy),
+`examples/coro_errors.cpp` (failures, and an answer that never comes),
+`examples/coro_page_test.cpp` (a test) and `examples/coro_refusals.cpp` (each frame
+refused once).
 
 Untrusted input: none.
 Footprint gate: `coro_footprint`.
@@ -116,7 +120,7 @@ nothing walks it in a program without throw-trace's capture.
   chunks back as frames are freed.
 - A task is one frame; `when_all` adds one wrapper frame per child, and a detached start
   one. Each task's promise holds one `exception_ptr` (a pointer). `coro_cost` prints the
-  bytes and the allocations of four small coroutines, and `coro_cost_runs` holds them on
+  bytes and the allocations of five small coroutines, and `coro_cost_runs` holds them on
   both compilers.
 - Frame sizes are the compiler's: an optimizing Clang elides callee frames into the
   caller's (HALO), so a chain of awaited coroutines can be one large frame where GCC
@@ -147,8 +151,8 @@ nothing walks it in a program without throw-trace's capture.
 
 - **An argument that is no allocator is ignored.** `std::allocator_arg` followed by an
   object that does not meet `alloc::allocator` compiles, and the frame comes from the
-  default pool. `alloc::arena` is one: it has no `deallocate`. Assert the concept where
-  the type is chosen.
+  default pool. `alloc::arena` is one: it has no `deallocate`. So is a type whose
+  functions are not `noexcept`. Assert the concept where the type is chosen.
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
   with one compiler does not hold for the other (`counting_frames` measures either).
@@ -171,6 +175,8 @@ nothing walks it in a program without throw-trace's capture.
   refusal passes it by reference and the coroutine moves it first (`http::serve`'s
   connections). A detached starter's frame is taken without a throw. Protocol limits
   (connections, request heads) bound how many frames a composition holds.
+- **A refused `when_all` leaks a task.** When the wrapper frame of its second child, or a
+  later one, is refused, the children wrapped before it are never freed, nor their tasks.
 - **A stateful allocator must outlive its frames**: the frame's trailer holds its
   address, as does a class that keeps it (`held_allocator`).
 - **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and

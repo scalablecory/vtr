@@ -22,17 +22,20 @@ if(TARGET gheap_model_test)
 endif()
 # The guide's examples run on Linux's ready-made heap where a reader would.
 vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap gheap-linux
-  OUTPUT examples/gheap_example.out)
-vtr_example(NAME gheap_sizes SOURCES examples/gheap_sizes.cpp DEPS gheap gheap-linux
-  OUTPUT examples/gheap_sizes.out FOOTPRINT gheap)
+  DRIVER examples/gheap_example.py OUTPUT examples/gheap_example.out FOOTPRINT gheap)
+vtr_example(NAME gheap_cache SOURCES examples/gheap_cache.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_cache.out)
 vtr_example(NAME gheap_threads SOURCES examples/gheap_threads.cpp DEPS gheap gheap-linux
   OUTPUT examples/gheap_threads.out)
 vtr_example(NAME gheap_system SOURCES examples/gheap_system.cpp DEPS gheap random-linux
   OUTPUT examples/gheap_system.out)
-vtr_example(NAME gheap_misuse SOURCES examples/gheap_misuse.cpp DEPS gheap gheap-linux
-  DRIVER examples/gheap_misuse.py OUTPUT examples/gheap_misuse.out)
-vtr_example(NAME gheap_refusal SOURCES examples/gheap_refusal.cpp DEPS gheap simulation
-  OUTPUT examples/gheap_refusal.out)
+# It shows glibc's own answers too, which a sanitizer's malloc replaces.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_example(NAME gheap_misuse SOURCES examples/gheap_misuse.cpp DEPS gheap gheap-linux
+    DRIVER examples/gheap_misuse.py OUTPUT examples/gheap_misuse.out)
+endif()
+vtr_example(NAME gheap_note_test SOURCES examples/gheap_note_test.cpp
+  DEPS gheap gheap-linux simulation OUTPUT examples/gheap_note_test.out)
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 
 # Decision 0205 item 8: a single-core page or heap has no atomic instruction, no remote list

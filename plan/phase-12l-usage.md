@@ -259,6 +259,14 @@ parts of the same area, each closed as a batch.
         a heap's memory in use is `held` less `returned`; a block can be more than a quarter
         larger than asked for; a pool is not always faster than the heap; `collect()`
         returns no gaps between blocks.
+  - [x] Their two reviews (the grades right) and the corrections. `gheap`'s opening sold
+        what plain `malloc` does better, giving memory back; it now leads with a write to a
+        freed note, which this heap names and glibc does not notice, and shows glibc's
+        numbers and answers beside its own. Corrected: `collect()`'s `false`, how far into a
+        freed block a write is found, that Linux overcommits, which time limits
+        `vtr::executor` has, an `on_failure` that lets an exception out, a buffer in a
+        scope. Both test ordinary behaviour first. The wish for a limit on the heap is
+        gone: a limit belongs to the work let in (`INTENT.md`, "Limits").
   - [ ] The other two, `throw-trace` and `dns`, are not written.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,

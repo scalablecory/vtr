@@ -47,6 +47,8 @@ struct page_hook : vtr::detached_hook {
         std::rethrow_exception(std::move(failure));
       } catch (const std::exception& e) {
         std::printf("a page failed: %s\n", e.what());
+      } catch (...) { // nothing may leave this function
+        std::puts("a page failed");
       }
     };
   }
