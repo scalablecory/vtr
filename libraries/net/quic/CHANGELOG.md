@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `endpoint::limit_receive`, called by `driver::serve` with its datagram pool's buffer
+  size: a server the driver runs advertises what its buffers receive as
+  max_udp_payload_size (under a configured value, within the send size and 65527), not
+  its send size; hello-web's HTTP/3 host now advertises 2048, where it advertised 1200.
 - `config::max_udp_payload_size`: the receive limit advertised as max_udp_payload_size,
   apart from the send size (`max_datagram_size`, still the default). `quic_hq` advertises
   its 2048-octet buffers, so ngtcp2's client probes the path MTU, and the interop

@@ -43,19 +43,22 @@ def serves(addr, port=123):
 
 class Chronyd:
     """chronyd serving NTP on `addr` port 123 to `allow`, and with `addr6` on that IPv6
-    address too, to `allow6`, until stop()."""
+    address too, to `allow6`, until stop(). With `also` (more IPv4 addresses of the
+    namespace) it binds no IPv4 address, so it answers on each (chrony binds one IPv4
+    address or all), and waits until each answers."""
 
-    def __init__(self, addr, allow, addr6=None, allow6=None):
+    def __init__(self, addr, allow, addr6=None, allow6=None, also=()):
         six = ['bindaddress ' + addr6, 'allow ' + allow6] if addr6 else []
+        bind = [] if also else ['bindaddress ' + addr]
         self.proc = subprocess.Popen(
-            [CHRONYD, '-d', '-x', '-u', 'root', 'port 123', 'bindaddress ' + addr,
-             'allow ' + allow] + six + ['local stratum 8', 'cmdport 0',
+            [CHRONYD, '-d', '-x', '-u', 'root', 'port 123'] + bind +
+            ['allow ' + allow] + six + ['local stratum 8', 'cmdport 0',
                                         'bindcmdaddress ' + CONTROL,
                                         'pidfile /run/chrony/hello.pid'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # `addr` is one of its clients too (the callers' ALLOW holds it).
         deadline = time.monotonic() + 10
-        while not serves(addr):
+        while not all(serves(a) for a in (addr,) + tuple(also)):
             if self.proc.poll() is not None:
                 raise RuntimeError('chronyd failed to start (status %d)' % self.proc.returncode)
             if time.monotonic() > deadline:

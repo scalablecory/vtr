@@ -450,6 +450,64 @@ TEST_CASE("hello-web twin: the pool registry lists more pools than its first pag
   CHECK_EQ(gauges.front().leased, 1u); // read refreshed every entry, the first included
 }
 
+// A page source for the registry that grants `grants` allocations, then refuses, from
+// alloc::pages; it counts what is out so a test sees every run given back.
+struct rationed_pages {
+  static inline int grants = 0;
+  static inline std::size_t bytes_out = 0;
+  static void* allocate(std::size_t bytes) noexcept {
+    if (grants == 0)
+      return nullptr;
+    --grants;
+    void* run = vtr::alloc::pages::allocate(bytes);
+    if (run != nullptr)
+      bytes_out += bytes;
+    return run;
+  }
+  static void deallocate(void* run, std::size_t bytes) noexcept {
+    if (run == nullptr)
+      return;
+    bytes_out -= bytes;
+    vtr::alloc::pages::deallocate(run, bytes);
+  }
+};
+
+TEST_CASE("hello-web twin: a join the page source refuses leaves the pool out, counts it in "
+          "pools_unlisted and keeps the pools listed") {
+  vtr::fixed_buffer_pool<64, 1> pool;
+  constexpr std::size_t first_page = vtr::alloc::page_bytes / sizeof(vtr::web_host::pool_gauge);
+  rationed_pages::bytes_out = 0;
+  {
+    vtr::web_host::basic_pool_registry<rationed_pages> registry;
+    rationed_pages::grants = 0; // the first page refused
+    registry.add("refused", pool);
+    CHECK(registry.read().empty());
+    CHECK_EQ(registry.unlisted(), 1u);
+    rationed_pages::grants = 1; // the first page granted, the doubling refused
+    for (std::size_t i = 0; i < first_page + 2; ++i)
+      registry.add(i == 0 ? "first" : "later", pool);
+    const auto gauges = registry.read();
+    REQUIRE(gauges.size() == first_page);
+    CHECK_EQ(gauges.front().name, "first");
+    CHECK_EQ(gauges.back().name, "later");
+    CHECK_EQ(gauges.back().buffer_bytes, 64u);
+    CHECK_EQ(registry.unlisted(), 3u); // the first add and the two past the page
+    vtr::alloc::arena_memory arenas{.page_bytes = 8192};
+    vtr::web::server_metrics out;
+    registry.fill_memory(out, arenas);
+    REQUIRE(out.memory.has_value());
+    CHECK_EQ(out.memory->pools.size(), first_page);
+    CHECK_EQ(out.memory->pools_unlisted, 3u);
+    rationed_pages::grants = 1; // room again: the next join doubles and lists
+    registry.add("after", pool);
+    REQUIRE(registry.read().size() == first_page + 1);
+    CHECK_EQ(registry.read().back().name, "after");
+    CHECK_EQ(registry.read().front().name, "first"); // the copy kept the old entries
+    CHECK_EQ(registry.unlisted(), 3u);
+  }
+  CHECK_EQ(rationed_pages::bytes_out, 0u); // the old room and the last went back
+}
+
 TEST_CASE("hello-web twin: the arenas' gauge is the pages and runs held now, with the "
           "memory's refusals and peaks") {
   vtr::alloc::arena_memory arenas{.page_bytes = 8192};

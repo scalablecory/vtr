@@ -24,6 +24,16 @@ endpoint::endpoint(const endpoint_config& cfg, std::span<connection* const> slot
                    std::span<closed_connection> closed) noexcept
     : cfg_(cfg), slots_(slots), closed_(closed) {}
 
+void endpoint::limit_receive(std::size_t octets) noexcept {
+  config& c = cfg_.connection;
+  constexpr std::size_t largest = 65527; // RFC 9000 18.2's maximum
+  const std::size_t configured = c.max_udp_payload_size != 0 ? c.max_udp_payload_size : largest;
+  std::size_t limit = octets < configured ? octets : configured;
+  if (limit < c.max_datagram_size)
+    limit = c.max_datagram_size;
+  c.max_udp_payload_size = limit;
+}
+
 closed_connection* endpoint::closed_for(std::span<const std::byte> dcid, instant now) noexcept {
   for (auto& k : closed_) {
     if (now >= k.until)

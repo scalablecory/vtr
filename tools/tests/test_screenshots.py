@@ -222,6 +222,39 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(shots.parse_size('64x4096'), (64, 4096))
 
 
+class AioquicTest(unittest.TestCase):
+    """aioquic's Python is needed only for traffic with HTTP/3 steps."""
+
+    def test_traffic_without_http3_needs_no_aioquic(self):
+        asked = []
+        found = shots.http3_interpreter([TRAFFIC[0], TRAFFIC[1]],
+                                        find=lambda: asked.append(1))
+        self.assertIsNone(found)
+        self.assertEqual(asked, [])  # not even looked for
+
+    def test_traffic_with_http3_is_refused_without_aioquic(self):
+        with self.assertRaises(RuntimeError) as caught:
+            shots.http3_interpreter(TRAFFIC, find=lambda: None)
+        self.assertIn('no aioquic Python', str(caught.exception))
+
+    def test_traffic_with_http3_runs_with_the_one_found(self):
+        self.assertEqual(shots.http3_interpreter(TRAFFIC, find=lambda: '/x/python'),
+                         '/x/python')
+
+
+class FixtureLabTest(unittest.TestCase):
+    def test_both_ntp_names_resolve_to_distinct_lab_addresses(self):
+        records = shots.fixture_dns_records()
+        self.assertEqual(records, ['--host-record=pool.ntp.org,' + shots.lab.HOST_ADDR,
+                                   '--host-record=time.local,' + shots.LOCAL_NTP_ADDR])
+        self.assertNotEqual(shots.LOCAL_NTP_ADDR, shots.lab.HOST_ADDR)
+
+    def test_the_local_address_is_on_the_lab_net_outside_the_lease_range(self):
+        last = int(shots.LOCAL_NTP_ADDR.rsplit('.', 1)[1])
+        self.assertTrue(shots.LOCAL_NTP_ADDR.startswith('192.168.100.'))
+        self.assertFalse(50 <= last <= 99)  # netns.Dnsmasq's range
+
+
 class CaptionsTest(unittest.TestCase):
     def test_each_picture_is_named_with_its_size_and_caption(self):
         text = shots.captions(shots.SHOTS, 'commit abc', (640, 480), 760, '2026-12-15',
