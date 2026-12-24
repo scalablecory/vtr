@@ -12,10 +12,13 @@
 
 namespace vtr::dns {
 
+// Record types a message can carry. `resolver::resolve` asks for type_a and type_aaaa alone;
+// the others are for a program that reads and writes messages itself, as mdns does.
 inline constexpr std::uint16_t type_a = 1, type_ptr = 12, type_txt = 16, type_aaaa = 28,
                                type_srv = 33, type_nsec = 47, type_any = 255;
 inline constexpr std::uint16_t class_in = 1, class_any = 255; // RFC 1035 3.2.5 QCLASS *
-inline constexpr std::size_t max_name = 255;
+inline constexpr std::size_t max_name = 255;                  // in wire form (RFC 1035 3.1)
+inline constexpr std::size_t max_labels = max_name / 2;       // of one byte each, and the root
 
 struct header {
   std::uint16_t id = 0;
@@ -82,24 +85,24 @@ public:
     pos_ = 12;
     return h;
   }
-  // Reads a possibly compressed name at the current position.
+  // Reads a possibly compressed name of up to max_name bytes at the current position.
   bool read_name(name& out) noexcept {
     out.size = 0;
     std::size_t p = pos_;
-    bool jumped = false;
-    for (int hops = 0;; ++hops) {
-      if (p >= m_.size() || hops > 64)
+    unsigned pointers = 0; // followed so far; the labels are bounded by max_name
+    for (;;) {
+      if (p >= m_.size())
         return fail_bool();
       const auto len = std::to_integer<std::uint8_t>(m_[p]);
       if ((len & 0xc0) == 0xc0) {
         if (p + 1 >= m_.size())
           return fail_bool();
         const std::size_t target = ((len & 0x3fu) << 8) | std::to_integer<std::uint8_t>(m_[p + 1]);
-        if (!jumped)
+        if (pointers == 0)
           pos_ = p + 2;
-        jumped = true;
-        if (target >= p)
-          return fail_bool(); // pointers must go backwards
+        // Backwards only, and no more than one before each label and one before the root.
+        if (target >= p || ++pointers > max_labels + 1)
+          return fail_bool();
         p = target;
         continue;
       }
@@ -109,7 +112,7 @@ public:
         return fail_bool();
       out.bytes[out.size++] = len;
       if (len == 0) {
-        if (!jumped)
+        if (pointers == 0)
           pos_ = p + 1;
         return true;
       }

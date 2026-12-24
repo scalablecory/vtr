@@ -90,6 +90,30 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
   return out;
 }
 
+namespace detail {
+// Whether `host` is an address and not a name (RFC 1123 2.1: seen before the DNS is asked).
+// Then `out`, whose type is set, is its answer: the address, or no_data for the other type.
+inline bool given_address(std::string_view host, result& out) noexcept {
+  std::uint16_t type = type_a;
+  if (const auto v4 = io::parse_ipv4(host)) {
+    store_be32(out.addresses[0].data(), v4->value);
+  } else if (const auto v6 = io::parse_ipv6(host)) {
+    type = type_aaaa;
+    std::memcpy(out.addresses[0].data(), v6->bytes.data(), v6->bytes.size());
+  } else {
+    return false;
+  }
+  if (out.type == type) {
+    out.code = status::ok;
+    out.count = 1;
+  } else {
+    out.code = status::no_data;
+    out.addresses[0] = {};
+  }
+  return true;
+}
+} // namespace detail
+
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams>
 void resolver<Sockets, Timers, Slots, Frames, Streams>::set_servers(
@@ -115,6 +139,10 @@ resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std
     out.code = status::bad_name;
     co_return out;
   }
+  if (detail::given_address(host, out)) {
+    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);
+    co_return out;
+  }
   if (auto* e = lookup(q, type)) {
     out = e->answer;
     out.from_cache = true;
@@ -130,9 +158,11 @@ resolver<Sockets, Timers, Slots, Frames, Streams>::resolve(const char* host, std
   time::duration wait = cfg_.timeout;
   for (unsigned round = 0; round < cfg_.attempts && !stop.requested(); ++round) {
     for (std::size_t i = 0; i < server_count_ && !stop.requested(); ++i) {
+      const std::uint32_t flushes = flushes_;
       auto r = co_await ask(servers_[i], q, type, wait, stop);
       if (r.kind == outcome::answer) {
-        store(q, type, r.answer);
+        if (flushes == flushes_)
+          store(q, type, r.answer);
         co_return r.answer;
       }
       if (r.kind == outcome::no_resources) { // answered at once (decision 0124 item 3)
@@ -216,6 +246,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams>::ask(endpoint server, con
     if (r->truncated) {
       ++stats_.truncated;
       if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
+        c.buffer.reset();      // before the retry takes one
         a = co_await ask_tcp(server, q, type, wait, stop);
         co_return a;
       }

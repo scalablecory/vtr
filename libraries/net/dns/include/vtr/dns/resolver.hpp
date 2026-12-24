@@ -13,6 +13,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/allocators/single_instance.hpp>
@@ -98,7 +99,7 @@ enum class status : std::uint8_t {
   server_failure, // every server failed (SERVFAIL, REFUSED, a truncated answer) or none answered
   timed_out,      // no server answered in time
   no_servers,
-  bad_name,     // not a valid host name
+  bad_name,     // not a valid host name, or a record type that is not type_a or type_aaaa
   no_resources, // no socket or buffer was free: said at once, no further server asked
   canceled,     // the lookup's token was canceled
 };
@@ -207,13 +208,18 @@ public:
   // The recursive servers, asked in order (more than max_servers are dropped). Port 0
   // means 53. Clears the cache: answers from other servers may differ.
   void set_servers(std::span<const endpoint> servers) noexcept;
+  // Empties the cache. A query under way still answers its own lookup, and its answer is not
+  // kept: it was asked for before.
   void flush() noexcept {
+    ++flushes_;
     for (auto& e : cache_)
       e = {};
   }
 
-  // Looks up `host`'s records of `type` (type_a or type_aaaa): from the cache while its
-  // TTL runs, else from the servers.
+  // Looks up `host`'s records of `type` (type_a or type_aaaa; bad_name for any other): from
+  // the cache while its TTL runs, else from the servers. An address as text ("192.0.2.1",
+  // "2001:db8::1") is its own answer for its type, `max_ttl` long, and no_data for the other;
+  // no server is asked (RFC 1123 2.1).
   vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {});
 
 private:
@@ -280,7 +286,8 @@ private:
   random::generator rng_;
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   std::array<endpoint, max_servers> servers_{};
-  std::size_t server_count_ = 0;
+  std::uint32_t server_count_ = 0;
+  std::uint32_t flushes_ = 0; // counted by flush(): an answer asked for before one is not kept
   std::array<entry, Slots> cache_{};
   resolver_stats stats_{};
   struct no_tcp {};

@@ -206,8 +206,8 @@
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
   "from": "    a.kind = outcome::no_resources;\n    co_return a;\n  }\n  const auto id = static_cast<std::uint16_t>(rng_.next32());\n  const std::size_t n = l.tailroom() > 2",
   "to": "    a.kind = outcome::failure;\n    co_return a;\n  }\n  const auto id = static_cast<std::uint16_t>(rng_.next32());\n  const std::size_t n = l.tailroom() > 2",
-  "test": "dns_test",
-  "why": "a TCP retry with no buffer ends the attempt as no_resources"
+  "test": "dns_exhaustion_test",
+  "why": "a TCP retry with no buffer ends the lookup with no_resources"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
@@ -636,5 +636,15 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    a.kind = ran_short(w.status.error()) ? outcome::no_resources : tcp_failed(src, stop);", "to": "    a.kind = tcp_failed(src, stop);", "test": "dns_exhaustion_test", "why": "so is a TCP write with no buffer"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "!c.status && ran_short(c.status.error()) ?", "to": "!c.status && ran_short(c.status.error()) && false ?", "test": "dns_exhaustion_test", "why": "so is a TCP read with no buffer"},
  {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    if (failure == io::error::no_buffer_space)\n      ++stats_.no_buffer;", "to": "    if (failure == io::error::no_buffer_space)\n      ++stats_.no_socket;", "test": "dns_exhaustion_test", "why": "a socket's no_buffer_space is counted as no_buffer"},
- {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    else if (failure == io::error::no_descriptors)", "to": "    else if (failure == io::error::no_descriptors && false)", "test": "dns_exhaustion_test", "why": "no_descriptors is a shortage too, counted as no_socket"}
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    else if (failure == io::error::no_descriptors)", "to": "    else if (failure == io::error::no_descriptors && false)", "test": "dns_exhaustion_test", "why": "no_descriptors is a shortage too, counted as no_socket"},
+ {"file": "libraries/net/dns/include/vtr/dns/message.hpp", "from": "      if (p >= m_.size())\n        return fail_bool();\n      const auto len", "to": "      if (p >= m_.size() || out.size > 128)\n        return fail_bool();\n      const auto len", "test": "dns_test", "why": "a name's labels are bounded by its 255 bytes alone: 127 are read"},
+ {"file": "libraries/net/dns/include/vtr/dns/message.hpp", "from": "++pointers > max_labels + 1)", "to": "++pointers > max_labels)", "test": "dns_test", "why": "a pointer before each label and the root is read"},
+ {"file": "libraries/net/dns/include/vtr/dns/message.hpp", "from": "++pointers > max_labels + 1)", "to": "++pointers > max_labels * 8)", "test": "dns_test", "why": "a longer chain of pointers is refused, so that a name costs a bounded time"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        if (flushes == flushes_)", "to": "        if (flushes == flushes_ || true)", "test": "dns_test", "why": "an answer asked for before set_servers or flush is not kept"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    ++flushes_;", "to": "    (void)flushes_;", "test": "dns_test", "why": "flush() tells the lookups under way"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        c.buffer.reset();", "to": "        (void)c;", "test": "dns_test", "why": "the truncated answer's buffer is back before the TCP retry takes one"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (detail::given_address(host, out)) {", "to": "  if (detail::given_address(host, out) && false) {", "test": "dns_test", "why": "an address as the host is its own answer (RFC 1123 2.1)"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    type = type_aaaa;\n    std::memcpy(out", "to": "    type = type_a;\n    std::memcpy(out", "test": "dns_test", "why": "an IPv6 address answers type_aaaa, not type_a"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.code = status::no_data;\n    out.addresses[0] = {};", "to": "    out.code = status::no_data;", "test": "dns_test", "why": "an address of the other type is not left in the answer"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);", "to": "    out.expires = timers_->now();", "test": "dns_test", "why": "an address holds for max_ttl"}
 ]

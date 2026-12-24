@@ -4,6 +4,7 @@
 // ways to make a resolver without naming its types.
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -30,6 +31,9 @@ struct shortage {
   unsigned send_refused = 0;     // the send finds no buffer in the stack
   unsigned receive_refused = 0;  // the receive does
   unsigned pool_empty_after = 0; // somebody takes every buffer once the query has left
+  // The answer comes in the socket's own buffer, as concepts.hpp allows, and somebody takes
+  // the pool's.
+  unsigned pool_empty_at_answer = 0;
 };
 
 // The native stack's sockets, with a shortage.
@@ -64,7 +68,16 @@ struct short_sockets {
     task<received_type> receive(vtr::lease buffer, io::cancel_token stop) {
       if (query == owner->when.receive_refused)
         co_return received_type{std::unexpected(io::error::no_buffer_space), std::move(buffer)};
-      co_return co_await inner.receive_from(std::move(buffer), stop);
+      auto done = co_await inner.receive_from(std::move(buffer), stop);
+      if (query == owner->when.pool_empty_at_answer) {
+        auto mine = owner->own.try_acquire();
+        const auto answer = done.buffer.bytes();
+        std::memcpy(mine.append(static_cast<std::uint32_t>(answer.size())).data(), answer.data(),
+                    answer.size());
+        done.buffer = std::move(mine);
+        owner->take_all();
+      }
+      co_return done;
     }
     endpoint_type local_endpoint() { return inner.local_endpoint(); }
   };
@@ -87,6 +100,7 @@ struct short_sockets {
   shortage when{};
   unsigned opened = 0, sent = 0;
   std::vector<lease> taken{};
+  fixed_buffer_pool<2048, 1> own{};
 };
 static_assert(dns::socket_source<short_sockets>);
 
@@ -238,6 +252,23 @@ TEST_CASE("dns exhaustion: with no socket a lookup ends at once with no_resource
   CHECK_EQ(t.took.ns, 0);
   CHECK_EQ(t.resolver.stats().no_socket, 1u);
   CHECK_EQ(t.sockets.opened, 1u);
+}
+
+TEST_CASE("dns exhaustion: with no buffer free for the TCP retry the lookup ends at once, nothing "
+          "connected") {
+  lab t;
+  t.scripts[0].mode = server_script::reply::truncated;
+  t.sockets.when.pool_empty_at_answer = 1;
+  short_streams streams{.at = short_streams::step::read};
+  dns::resolver asked(t.sockets, streams, t.sim.ex, t.pool, t.cfg);
+  const std::array<io::ipv4_endpoint, 2> servers{{{addr(2), 0}, {addr(3), 0}}};
+  asked.set_servers(servers);
+  CHECK(t.resolve(asked).code == dns::status::no_resources);
+  CHECK(t.took < milliseconds(10));
+  CHECK_EQ(asked.stats().no_buffer, 1u);
+  CHECK_EQ(asked.tcp_stats().queries, 1u);
+  CHECK_EQ(asked.tcp_stats().failures, 0u);
+  CHECK_EQ(streams.connects, 0u);
 }
 
 TEST_CASE("dns exhaustion: a TCP retry that finds no socket or no buffer, at its connect, its "
