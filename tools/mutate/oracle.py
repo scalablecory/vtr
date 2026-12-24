@@ -8,6 +8,7 @@ import time
 
 from . import apply
 from . import contain
+from . import verdicts
 
 
 def oracle_env():
@@ -67,21 +68,55 @@ def limit(m, timeout, baseline_s):
     return DEFAULT_TIMEOUT
 
 
-def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, log=None):
+SHOWN = 40  # lines of an oracle's output that --show-output prints
+
+
+def test_output(m, preset, root, since):
+    """What the tests of a "test" entry printed, from the logs check.py wrote at or after
+    `since` (a time.time()): it prints no output of a test that passes."""
+    out = ''
+    for name in m['test'].split(','):
+        path = os.path.join(root, 'build', 'logs', '%s-test-%s.log' % (preset, name))
+        try:
+            if os.path.getmtime(path) >= since:
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    out += f.read()
+        except OSError:
+            pass
+    return out
+
+
+def build_error(out):
+    """The first error of the build that failed in the oracle's output, or ''."""
+    at = BUILD_FAILED.search(oracle_text(out))
+    lines = oracle_text(out)[at.start():].splitlines() if at else ['']
+    # check.py's excerpt follows its line, indented; run_oracle's line holds a .py file's.
+    after = [l.strip() for l in lines[1:] if l.startswith('    ')]
+    errors = [l for l in after if 'error' in l.lower()] or after or \
+        lines[0].partition('does not compile: ')[2:]
+    return errors[0][:200]
+
+
+def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, log=None,
+           book=verdicts.NoBook(), show=False):
     """Runs the mutant's oracle and prints its line; returns its verdict. `timeout` is an
     explicit --timeout or None; `times` ({oracle key: seconds}) the baselines' times; `log`
-    (a times.Recorder) gets the time of a mutant that has a verdict."""
+    (a times.Recorder) gets the time of a mutant that has a verdict, `book` (a verdicts.Book)
+    the verdict; `show` prints the end of the oracle's output when the entry did not pass."""
     label = apply.label_of(m, tree.root, index)
     base = (times or {}).get(oracle_key(m, preset, timeout))
     seconds = limit(m, timeout, base)
-    start = time.monotonic()
+    start, clock = time.monotonic(), time.time()
     got, why = apply.with_mutant(m, tree, lambda path: run_oracle(
         m, m.get('preset') or preset, path, seconds, tree.root))
     if got is None:
         print('[INVALID] %s: %s' % (label, why))
+        book.add(m, 'invalid', why)
         return 'invalid'
     took = time.monotonic() - start
     verdict, why = classify(*got, by_check=not m.get('cmd'))
+    if why == NOT_BUILT and build_error(got[0]):
+        why += ': ' + build_error(got[0])
     if log and verdict != 'invalid':
         log.mutant(m, took)
     elif log:
@@ -89,7 +124,16 @@ def mutate(m, preset, tree, timeout=None, index=None, quiet=False, times=None, l
     if verdict == 'invalid' and 'timed out' in why and seconds != limit(m, timeout, None):
         why += ' (the limit, %d s, is %d times its baseline\'s %.1f s, at least %d s; ' \
                '--timeout S sets it)' % (seconds, SCALE, base, FLOOR)
-    return report(verdict, why, label, m, quiet)
+    verdict = report(verdict, why, label, m, quiet)
+    out = got[0]
+    if verdict in verdicts.FAILED:
+        if not m.get('cmd'):
+            out += test_output(m, m.get('preset') or preset, tree.root, clock)
+        if show:
+            for line in out.rstrip().splitlines()[-SHOWN:] or ['(the oracle printed nothing)']:
+                print('    | ' + line)
+    book.add(m, verdict, why, took, out)
+    return verdict
 
 
 def report(verdict, why, label, m, quiet=False):
@@ -195,6 +239,7 @@ def baseline(muts, preset, timeout, root, seen=None, times=None, log=None, befor
 # check.py's own (`check.py: timed out after N s`) or ctest's (`***Timeout`): a test's
 # output may say "timed out after" itself (curl's "Operation timed out after 5002
 # milliseconds" in a test that fails through it; review M4RR-7), which is a failed check.
+NOT_BUILT = 'the mutant did not build'
 TEST_SKIPPED = 'the test skipped'
 ALL_SKIPPED = 'every test the command ran was skipped'
 SKIP_WHYS = (TEST_SKIPPED, ALL_SKIPPED)
@@ -248,7 +293,7 @@ def classify(out, returncode, by_check=False):
     verdict: the test did not run."""
     own = oracle_text(out)
     if BUILD_FAILED.search(own):
-        return 'invalid', 'the mutant did not build'
+        return 'invalid', NOT_BUILT
     for marker, why in INVALID_MARKERS:
         if marker in own:
             return 'invalid', why

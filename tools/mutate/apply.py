@@ -106,14 +106,15 @@ def original_of(m, root):
     return original, None
 
 
-def applicable(sel, root):
+def applicable(sel, root, book):
     """The (index, entry) pairs of `sel` whose mutant can be written; an [INVALID] line for
-    each other, and how many there were."""
+    each other, also in `book` (a verdicts.Book), and how many there were."""
     keep = []
     for i, m in sel:
         why = original_of(m, root)[1]
         if why:
             print('[INVALID] %s: %s' % (label_of(m, root, i), why))
+            book.add(m, 'invalid', why)
         else:
             keep.append((i, m))
     return keep, len(sel) - len(keep)

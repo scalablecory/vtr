@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 import unittest.mock
@@ -157,6 +158,46 @@ class Signals(unittest.TestCase):
         got, why = oracle.classify(out, status)
         self.assertEqual(got, 'invalid')
         self.assertIn('timed' + ' out', why)
+
+
+class Failures(unittest.TestCase):
+    """What a verdict that is no pass says beyond its word."""
+
+    def judge(self, m, out, status, logs=(), **kw):
+        """(the lines printed, the arguments of the book's add) for an oracle's run."""
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, m['file']).write_text(m['from'])
+            os.makedirs(os.path.join(d, 'build', 'logs'))
+            for name, text, age in logs:
+                path = Path(d, 'build', 'logs', name)
+                path.write_text(text)
+                os.utime(path, (time.time() + age,) * 2)
+            book = unittest.mock.Mock()
+            with unittest.mock.patch.object(oracle, 'run_oracle', return_value=(out, status)), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                oracle.mutate(m, 'p', oracle.apply.Tree(d), book=book, **kw)
+        return printed.getvalue().splitlines(), book.add.call_args.args
+
+    def test_a_mutant_that_did_not_build_shows_the_first_error(self):
+        built = '[%s] build p (3.0 s)\n' % 'FAIL'
+        for out, want in (
+                (built + '    In file included from b.cpp:1:\n    a.hpp:3: error: no x\n'
+                 '    a.hpp:4: error: no y\n    log: build/logs/p-build.log\n',
+                 ': a.hpp:3: error: no x'),
+                (built + '    ninja: stopped\n', ': ninja: stopped'),
+                ('mutate: [%s] build: the mutant does not compile: bad (f, line 1)\n' % 'FAIL',
+                 ': bad (f, line 1)'), (built, '')):
+            lines, args = self.judge(entry(), out, 1)
+            self.assertEqual(lines, ['[INVALID] a.txt: w: the mutant did not build' + want])
+            self.assertEqual(args[1:3], ('invalid', 'the mutant did not build' + want))
+
+    def test_a_ctest_survivor_s_output_is_read_from_its_log(self):
+        m = {'file': 'f', 'from': 'a', 'to': 'b', 'test': 'x,y', 'preset': 'q', 'why': 'w'}
+        logs = [('q-test-x.log', 'of x\n', 1), ('q-test-y.log', 'an earlier run\n', -100),
+                ('p-test-x.log', 'another preset\n', 1)]
+        lines, args = self.judge(m, '[ok] test\n', 0, logs, show=True)
+        self.assertEqual(lines[1:], ['    | [ok] test', '    | of x'])
+        self.assertEqual((args[1], args[4]), ('survived', '[ok] test\nof x\n'))
 
 
 class SkipsHere(unittest.TestCase):

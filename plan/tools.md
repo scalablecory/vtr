@@ -90,15 +90,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   2026-12-22.)
 - [ ] **A11.** A mutant stopped by a `static_assert` counts as killed. (From the RP1 SPI
   and I²C self-review, 2026-12-13.)
-- [ ] **A12.** `--only failed`, or `--rerun-failed LOG`: rerun the entries the last run or
-  a log marked SURVIVED or INVALID. (From the 11b stream prototype self-review,
-  2026-12-18; also 12g (i2) connection chunks, 2026-12-16.)
-- [ ] **A13.** Why an entry failed, shown: the first build error of an INVALID mutant,
-  and `--show-output`, a surviving mutant's test output. (From the 12d host-options
-  self-review, 2026-12-14; also --only branch, 2026-12-15.)
-- [ ] **A14.** A run writes its verdict lines to a file as it goes, and prints a progress
-  line per entry under `--quiet`. (From tools batch 5, 2026-12-15: a run piped through
-  `tail` and stopped at its timeout lost every result.)
 - [ ] **A15.** A ledger of mutation coverage: compare required per-spec selections with
   retained entry results and report missing coverage before closeout. Record
   selection/composition scope, expected survivors, compile-pass, compile-unchecked and
@@ -228,6 +219,22 @@ Done:
   worktrees, and one shows such an end (`sync_model_test` on linux-tsan, 2026-12-22).
   (2026-12-23; `tools/tests/test_check_ended.py`, `test_mutate_oracle.py`.) (From the
   Windows PC's NetVSC, VMBus, heap and shim self-reviews, 2026-12-22.)
+- [x] **A12.** `mutate.py --rerun-failed [FILE]` runs the entries that did not pass in the
+  last run here, or in the run that wrote FILE, on that run's preset and `--timeout`, as
+  their specs have them now. (2026-12-23; `tools/tests/test_mutate_verdicts.py`.) (From the
+  11b stream prototype self-review, 2026-12-18; also 12g (i2) connection chunks,
+  2026-12-16.)
+- [x] **A13.** An `[INVALID]` line says the first build error also when the oracle's build
+  found it (the compile pass already did), and `--show-output` prints the end of the
+  oracle's output for an entry that did not pass. (2026-12-23;
+  `tools/tests/test_mutate_oracle.py`.) (From the 12d host-options self-review,
+  2026-12-14; also --only branch, 2026-12-15.)
+- [x] **A14.** A run writes each verdict as it is known to a file in
+  `build/mutate/verdicts/`, one format for A12 to A14 (`tools/mutate/verdicts.py`); the
+  last 10 files stay, with at most 16,000 characters of output for an entry that did not
+  pass. There is no progress line per entry under `--quiet`: the file is the progress.
+  (2026-12-23; `tools/tests/test_mutate_verdicts.py`.) (From tools batch 5, 2026-12-15: a
+  run piped through `tail` and stopped at its timeout lost every result.)
 - [x] **A61.** An oracle that skips on this machine (exfatprogs is missing on the PC) no
   longer makes `mutate.py` refuse the selection: its entries are left out, `[SKIPS HERE]`
   gives the test's own reason, a line names the entries, the summary counts them, and a

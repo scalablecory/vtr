@@ -7,6 +7,8 @@
     tools/mutate.py --since REV [--all-inputs] [--ignore-added]   what the changes since REV
                                                may affect, in every spec (or the --spec ones)
     tools/mutate.py ... --skip-proven          not what an earlier run proved at this code
+    tools/mutate.py --rerun-failed [FILE]      what did not pass in the last run, or FILE's
+    tools/mutate.py ... --show-output          also what the oracle of a survivor printed
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
                                                summary line per spec as it finishes and one
                                                for the run (each line `SPEC#N`; --only
@@ -185,6 +187,17 @@ messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
 `[killed]` lines, so a run prints only what needs a look, and the summary. Text that
 starts with `-` is given as `--from=-x`.
 
+A run writes each verdict, as soon as it is known, to a file in build/mutate/verdicts/ that
+it names at its start: a JSON object a line, with the entry, the verdict and, for one that is
+no pass, the end of the oracle's output (tools/mutate/verdicts.py has the format). So a run
+that was killed, or whose output was cut, loses nothing. The last 10 stay. `--show-output`
+prints the last 40 lines of that output under a `[SURVIVED]` or `[INVALID]` line (for a
+"test", its log's). `--rerun-failed` runs the entries that did not pass in the last run, or
+in the one that wrote FILE, on its preset and `--timeout` unless they are given. An entry is
+found in its spec as it is now: also one whose text was repaired, by its file and its `why`,
+or its index; one that is not there any more is named (`[GONE]`) and does not run. What such
+a run could not judge is still a failure for the next `--rerun-failed`.
+
 The original of a file being mutated is kept in build/mutate/ until it is restored;
 `--restore` puts back any left by a killed process. A run that writes files (a mutant, a
 restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
@@ -203,9 +216,9 @@ lock), `since` (what changed and what an oracle reads), `reasons` (why a change 
 baseline and the verdicts), `contain` (running a command so that nothing it started outlives it),
 `compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
 (what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
-`proven` (`--skip-proven`), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py`
-there checks `--since`'s rules on the recorded changes of verdict. This file is the entry point
-every document and spec names.
+`proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `rename` (`--rename-prefix`)
+and `cli` (this command line). `replay.py` there checks `--since`'s rules on the recorded changes of
+verdict. This file is the entry point every document and spec names.
 """
 import os
 import sys
