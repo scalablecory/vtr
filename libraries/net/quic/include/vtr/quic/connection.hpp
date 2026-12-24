@@ -62,7 +62,9 @@ struct config {
   std::size_t max_datagram_size = 1200;
   // The largest UDP payload we accept, advertised as max_udp_payload_size (RFC 9000 18.2):
   // what the receive buffers hold whole, max_datagram_size to 65527 (0: max_datagram_size).
-  // A peer sends no datagram past it, and probes up to it for its own sends (DPLPMTUD).
+  // A peer sends no datagram past it, and probes up to it for its own sends (DPLPMTUD). A
+  // server endpoint quic::driver runs lowers it, or sets it when 0, to the driver's
+  // datagram buffers (endpoint::limit_receive); a client sets it itself.
   std::size_t max_udp_payload_size = 0;
   // Advertised; the connection closes silently after min(ours, the peer's), at least
   // three PTOs (RFC 9000 10.1). Zero: none from our side.

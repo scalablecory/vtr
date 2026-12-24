@@ -535,15 +535,6 @@ line), each part's absence still proven by a footprint gate.
           pool's peak). hello_web on kvm-x86_64 against main: .bss -262,144, .text
           +7,968 (the pieces and the waits, with the event log's version change beside
           them), .rodata +112.
-        - [ ] The input buffer is held for the connection's life, not returned between
-          frames: a lease per read (taken when bytes are ready, returned once the frames
-          in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
-          - [ ] Not built: a read owns its lease until it completes, and
-            `source_bound_stream` went with decision 0124. What it needs is a
-            readiness wait as an optional refinement of `io::byte_stream` on uring, the
-            netstack's TCP socket and the simulated stream, with a contract suite, then
-            http2 opting in; an idle connection would then hold no pool buffer (it holds
-            one now).
         - [x] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`,
           and a body is no longer bounded by a buffer's size: since 11b's L4 a buffered
           or awaited body that outgrows the stream's buffer is gathered into the stream's
@@ -635,24 +626,6 @@ line), each part's absence still proven by a footprint gate.
             are both killed (`examples/hello-web/tests/mutations.json`). No server-side
             mutant serializes the streams while keeping every response: the host's
             stream limit at 1 refuses the GETs instead.
-        - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
-          block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
-          connection's coroutine frame from the default pool, not an `object_pool` sized
-          by the connection budget: a static pool of `max_https_connections` would add
-          about 1.4 MB of .bss until the field block and decoded list move to leases or
-          the request arena.
-        - [ ] A request's body in its request arena rather than a connection buffer (its
-          head and trailers already are). Partly done by 11b's L4: a body past the buffer
-          is gathered into the stream's arena (`gather`). Still open: a buffered or
-          awaited body that fits takes a connection buffer of its own for the request
-          (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
-          stream ends ("the lease stays, as the stream's body buffer").
-        - [ ] Growth with load: the pools have no ceiling of their own; where the
-          composition has a growing allocator (the general heap, phase 13i) they grow
-          from it until the system is out of memory and give memory back when idle. What
-          bounds memory is the protocol layer's limits, not the pools: concurrent
-          connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
-          the flow-control windows, the body limit (the owner, 2026-12-15).
         - [x] examples/https keeps its own `h2_request_buffers` and a pool sized by it
           (`examples/https/https_h2.hpp`): move it onto the shared connection pool as
           web-host did, or say in its README why it stays. Moved: `h2_request_buffers`,
@@ -1070,6 +1043,17 @@ line), each part's absence still proven by a footprint gate.
                 a chronyd on the host), not `--live-ntp`: time.local did not resolve on
                 this machine (getaddrinfo: no such name; avahi had no record). Retake with
                 `--live-ntp` once time.local resolves.
+            - [x] The fixture set retaken without warnings: the lab answers time.local at
+                  a second tap address (192.168.100.3, the same chronyd;
+                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
+                  "W dns time.local: server failure" lines; the GIF's leading
+                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
+                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
+                  frame first; then taken under the measurement lock in the lead's quiet
+                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
+                  capture's own load). 7 entries killed in
+                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
+                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1441,7 +1425,7 @@ line), each part's absence still proven by a footprint gate.
       (`readme_image.py`, merge-worker's section 3, the screenshots tool's captions,
       `docs/README.md`) point at the new places; `examples/hello-web/README.md` links to
       the showcase rather than repeating it.
-  - [ ] (i) A live dashboard as the index page (the owner, 2026-12-17): `/` serves a
+  - [x] (i) A live dashboard as the index page (the owner, 2026-12-17): `/` serves a
     static HTML page (no server-side templating) whose script uses the showcase's own
     APIs, so hello-web shows a website built on the libraries, not only REST routes. A
     decision record first (an amendment to 0108 or its own): the page's asset, the new
@@ -1485,10 +1469,10 @@ line), each part's absence still proven by a footprint gate.
         16 bytes, not 24, on kvm-x86_64 `hello_web` (`footprint.py diff --symbols --base
         4ebcdbc7`); an image with neither option binds no view (hello-minimal's gate
         forbids `host_view`).
-    - [ ] Server metrics panels: every counter the host collects (requests by version
-      and status, TLS handshakes and failures, connections open and refused, the TCP
-      and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page heap,
-      each pool's pages and leases, the request arenas), as one JSON route, the
+    - [x] Server metrics panels, landed: every counter the host collects (requests by
+      version and status, TLS handshakes and failures, connections open and refused, the
+      TCP and IP counters, DHCP and mDNS events, uptime) and the memory gauges (page
+      heap, each pool's pages and leases, the request arenas), as one JSON route, the
       memory gauges opt-in with their cost on the footprint gate.
       - [x] `web::metrics{}` and `/metrics` (decision 0116 amendment A1) on the Linux,
         UEFI and simulated hosts through `web::host_view`: uptime, the HTTP server's
@@ -1555,9 +1539,15 @@ line), each part's absence still proven by a footprint gate.
         buffers leased and none after, the registry past its first page, strides),
         `hello_web_linux` (the run's pools; the page heap's presence by build) and
         `hello_web_qemu` check it.
-        - [ ] A refused registry join (`pools_unlisted`) is not shown by a test: the
-          registry takes its entries from `alloc::pages`, whose refusal cannot be
-          injected into a host; its mutant stays `"expect": "survives"`.
+        - [x] A refused registry join (`pools_unlisted`) is shown by a test: the registry
+          is `basic_pool_registry<Pages>` (`pool_registry` its `alloc::pages` form, the
+          hosts'), and `hello_web_twin`'s "a join the page source refuses" case gives it a
+          source that refuses its first page, then its doubling, then grants: each refused
+          join counted in `unlisted()` and `/metrics`' `pools_unlisted`, the pools listed
+          before kept in order, the next granted join listed, every run given back. The
+          `++unlisted_` mutant (once `"expect": "survives"`) and three more are killed
+          (hello-web spec). kvm-x86_64 and qemu-aarch64 `hello_web`: the registry's
+          functions unchanged in size (renamed); `hello_minimal` +0.
     - [x] A live log view: the page shows the event log of part (d) as it happens,
       streamed by server-sent events (`text/event-stream`) through a `log::sink` that
       fans records out to the open streams, color-coded as on the console. It needs
@@ -1660,10 +1650,17 @@ line), each part's absence still proven by a footprint gate.
             its running streams until another connection turned the loop; a `/log` stream
             whose client went silently outlived it. The driver now runs the handler once
             more after its timer closes a connection (`quic_adapter_test`).
-          - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
-            the peer (two connection types, both behind the Alt-Svc wrapper), where
-            HTTP/2's grows 220; not looked into.
-            - [ ] partial: looked into, not shrunk. Measured by building `hello_web`
+          - [x] Closed without the change (the lead, 2026-12-24), the evidence below:
+            HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for the peer, a
+            feature `hello_web` uses (the logged line's address), and `hello_minimal` pays
+            +0. Of the forms measured the inline one is the smallest program: keeping
+            the handler calls out of the coroutine loses Clang's coroutine elision (+46
+            and a frame allocation per streamed request) or grows HTTP/2 too (+437). The
+            alternative, the peer kept per connection, trades a field in every HTTP/1.1
+            connection for about 1 KB of code, the wrong way for an embedded build. The
+            peer (two connection types, both behind the Alt-Svc wrapper), where HTTP/2's
+            grows 220.
+            - [x] Looked into, not shrunk. Measured by building `hello_web`
               (kvm-x86_64) with `call_stream`'s peer form disabled and diffing the two
               ELFs (`footprint.py diff --symbols A B --disasm stream_request`):
               `stream_request` (.resume) 7032 -> 7999 (+967), `run_streamed` +247,
@@ -1679,6 +1676,26 @@ line), each part's absence still proven by a footprint gate.
               connection (a field the connection fills at accept, passed by reference),
               so no address temporary lives in `stream_request`; not tried, as it adds a
               field to every HTTP/1.1 connection of a program with a peer handler.
+              - [x] The calls kept out of the coroutine, tried and reverted;
+                nothing tried shrinks the program without a field.
+                `footprint.py diff --symbols hello_web -p kvm-x86_64` against 9642f9188
+                (this batch's registry and quic changes, +71, in every row): (a) a
+                `[[gnu::noinline]]` member `start_stream(head, body, out, peer)` in http,
+                the peer a named local of `stream_request`'s frame: `stream_request`
+                (.resume) 7999 -> 7037 (-962), but the handler's coroutine is no longer
+                elided into `stream_request`'s frame (Clang's HALO):
+                `logged_handler::stream`'s `.destroy` functions appear (+506 each, two
+                connection types), `announced_handler::stream` goes out of line (+219
+                each), `start_stream` +18 each, the inlined parts -484: symbols +117,
+                `.text` +176, so +46 over the inline form, and a frame allocation per
+                streamed request. (b) The same local with the call inline: no symbol
+                changes (+71, the batch's). (c) `[[gnu::noinline]]` on
+                `announced_handler::stream` (the forwarding layer): `stream_request` -954,
+                but the same out-of-line pieces and HTTP/2's too (`logged_handler::stream`
+                +506 for http2, `announced_handler::stream` +219, `run_streaming` -70):
+                symbols +508, `.text` +528, so +437 over the inline form. For the lead:
+                close it as the cost of the peer in a feature hello_web uses (the live
+                log's address), or take the field.
         - [x] Closed without the change (the lead, 2026-12-24): the line's time is the
           console's (uptime, then UTC once NTP sets the clock), which is what the page
           should show; `log_feed_sink.hpp` prints records as `console_sink` does and

@@ -76,7 +76,10 @@ the one that a real caller has over the one that shows a feature.
   example's peer greets, stays silent, hangs up and resets, each once.
 - An example that must call something "so that it works" before each run names a defect: file
   it before the guide goes to a reader. A claim from a sweep says which party was watched.
-- A cost section measures the call that the guide recommends, not the cheapest one.
+- A cost section measures the call that the guide recommends, not the cheapest one. An
+  example whose output is a compiler's (frame sizes) has none under `CMAKE_CXX_FLAGS OR
+  WIN32` (`dhcp`'s CMakeLists.txt): windows-clang is Clang too, and `ci.sh deps` fails
+  where it is configured.
 
 ## 3. Grade it
 
