@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: a day's record, three clocks told apart,
+  the loss of a reference, clocks whose answer is known. They replace `adev_report.cpp`.
+- Hazards named in the README: "An estimator does not see that its history was cleared",
+  "A `holdover` does not say that its history is too small", "A steered clock's record
+  flatters its holdover".
 - Fixed: `edf_avar` divided by zero for 3 points of random-walk FM; it returns 0 (too few
   points).
 - The telemetry gauges' `_m<N>` names are written with `charconv::format_integer`:

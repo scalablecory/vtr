@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: three oscillators for a week, a loop
+  through an outage, and the same loop on a hundred clocks. They replace `free_run.cpp`.
+- Hazards named in the README: "The ninth outage is dropped without a word", "Two models
+  with one seed have the same noise".
 - Experimental: simulated oscillators (power-law noise, drift, warm-up, temperature,
   EFC), GNSS receiver PPS (sawtooth, qErr, bias, ionosphere, outages) and capture
   counters (decision 0032, proposed).

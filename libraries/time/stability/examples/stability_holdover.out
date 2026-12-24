@@ -1,0 +1,5 @@
+alone for   typically off by   at worst   tried
+   1 min        0.12 us         0.44 us   82741 times
+  10 min        0.22 us         0.69 us   82201 times
+  60 min        0.98 us         2.61 us   79201 times
+ 240 min        5.54 us        10.15 us   68401 times

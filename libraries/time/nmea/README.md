@@ -1,14 +1,15 @@
 # nmea
 
-Status: experimental (0.1.0). Target `vtr::nmea`, include `<vtr/nmea/...>`, namespace
-`vtr::nmea`.
+Status: experimental (0.1.0).
+
+Names: target `vtr::nmea`, include `<vtr/nmea/...>`, namespace `vtr::nmea`.
 
 The GNSS receiver protocol: NMEA 0183 sentences and ST Teseo's proprietary `$PSTM...`
 sentences as the Quectel LC99T (the GPSDO HAT's receiver) sends and accepts them. It turns
 a UART byte stream into checked sentences, decodes the ones a timing receiver needs into
 exact integer and decimal values, and writes sentences and receiver commands. It does no
 I/O, keeps no state between sentences, and is not a position solver or a receiver
-configuration manager.
+configuration manager. [USAGE.md](USAGE.md) shows it in use.
 
 - Framer: sentences found in chunks split anywhere, checksum and length checked, garbage,
   overlong lines and interrupted sentences dropped and counted.
@@ -41,13 +42,14 @@ list says which header holds what; each header's comments give the contracts.
 
 Adding a proprietary decoder: a function of `const parsed&` that checks
 `is_proprietary(p, "STM", "TYPE")` and reads `p.fields` with a `field_reader` in the
-order a cited document gives (`proprietary.hpp` says how; `pstm.hpp` has three).
+order a cited document gives (`proprietary.hpp` says how; `pstm.hpp` has four).
 
-Example: `examples/nmea_example.cpp` (a UART stream in 7-byte reads, decoded, and a
-sentence of the GPSDO's own written).
+Examples: `examples/nmea_where.cpp` (positions from a serial port), `nmea_clock.cpp`,
+`nmea_sky.cpp` (a picture of the satellites), `nmea_speed.cpp` (a decoder of one's own),
+`nmea_check.cpp` (why no position arrives) and `nmea_write.cpp`.
 
 Untrusted input: the receiver's byte stream, fuzzed by `nmea_stream_fuzz`.
-Footprint gate: `nmea_footprint`
+Footprint gate: `nmea_footprint`.
 
 ## Files
 
@@ -55,12 +57,31 @@ Footprint gate: `nmea_footprint`
 - `include/vtr/nmea/fields.hpp`: address parsing, field views and readers, value types
   (`decimal`, `utc_time`, `short_date`, `civil_date`, `coordinate`) and their parsers.
 - `include/vtr/nmea/sentences.hpp`: RMC, GGA, ZDA, GSA, GSV, GNS and GBS.
-- `include/vtr/nmea/proprietary.hpp`: the generic proprietary view and the extension point.
+- `include/vtr/nmea/proprietary.hpp`: the generic proprietary view and the extension
+  point.
 - `include/vtr/nmea/pstm.hpp`: ST's PSTM messages and commands as the LC99T documents them.
 - `include/vtr/nmea/writer.hpp`: the sentence writer.
 - `include/vtr/nmea/nmea.hpp`: all of the above.
 
-## Behaviour and choices
+## Ownership, cancellation, allocation
+
+No allocation, no exceptions, no I/O, no coroutines. A framed `sentence` and everything
+decoded from it (`parsed`, string views in decoded structs) borrow the framer's buffer
+and are valid until the next `feed` or `reset`. The writer borrows the caller's buffer.
+
+## Limits and frames
+
+- Framer: `Max - 2` bytes of buffer (80 for the standard framer, 254 for
+  `basic_framer<256>`), a few bytes of state and ten 64-bit counters; `Max >= 8`. At
+  115200 baud a 64-bit counter cannot wrap in the device's life, so counters are plain
+  increments.
+- Decimals: at most 18 digits and a scale of at most 18 (both checked: 19 digits is
+  `out_of_range`). Times: at most 9 fraction digits. Plain integers: at most 9 digits
+  (`parse_uint64`: 18).
+- GSA holds 12 satellite IDs, GSV 4 entries per sentence (the formats' maxima).
+- Frames: none.
+
+### What is accepted
 
 - **Line ends.** CR LF ends a sentence; LF alone or CR alone is accepted too and counted in
   `bare_terminators` (gpsd and minmea accept them). A CR at the end of one feed and an LF
@@ -82,37 +103,20 @@ Footprint gate: `nmea_footprint`
   and GSV system and signal IDs, GBS IDs) are optional; fields beyond the last one known
   are ignored. An all-empty GSV satellite entry is padding and skipped.
 - **Dates.** RMC's two-digit year stays two digits (`short_date`); `in_century_from(year)`
-  places it. February 29 is accepted in any year divisible by four there. ZDA,
-  `$PSTMUTC` and `in_century_from` give full years checked against the calendar.
+  places it. February 29 is accepted in any year divisible by four there, and
+  `in_century_from` does not check it again: it can give 29 February 2100. ZDA and
+  `$PSTMUTC` give full years checked against the calendar.
 - **`$PSTMPPSDATA`.** Every field is optional (the receiver's behaviour before a fix is
   not documented). `ref_second` is kept as sent: receivers skip seconds (RefSec jumps by
   2 when a message is lost, Quectel forum thread 55938), so a consumer must not assume
   consecutive seconds, and nothing here does. The quantization error's sign convention and
   the pulse it applies to are not documented [PS 2.3.8].
 - **`$PSTMUTC` time stamp.** The specification's example shows it counts the UTC clock
-  reading in seconds from 1980-01-06 (no leap seconds added): 2022-06-25 04:02:42 is
-  1340164962.
+  reading in seconds from 1980-01-06 (no leap seconds added): 2022-06-25 04:02:42
+  is 1340164962.
 - **`$PSTMSETPAR`.** Its fields are not documented ("contact Quectel"); `write_pstm_output`
   writes exactly the enable and disable lines the specification shows for each message,
   and `write_pstm_setpar` writes fields as given.
-
-## Ownership, cancellation, allocation
-
-No allocation, no exceptions, no I/O, no coroutines. A framed `sentence` and everything
-decoded from it (`parsed`, string views in decoded structs) borrow the framer's buffer
-and are valid until the next `feed` or `reset`. The writer borrows the caller's buffer.
-
-## Limits and frames
-
-- Framer: `Max - 2` bytes of buffer (80 for the standard framer, 254 for
-  `basic_framer<256>`), a few bytes of state and ten 64-bit counters; `Max >= 8`. At
-  115200 baud a 64-bit counter cannot wrap in the device's life, so counters are plain
-  increments.
-- Decimals: at most 18 digits and a scale of at most 18 (both checked: 19 digits is
-  `out_of_range`). Times: at most 9 fraction digits. Plain integers: at most 9 digits
-  (`parse_uint64`: 18).
-- GSA holds 12 satellite IDs, GSV 4 entries per sentence (the formats' maxima).
-- Frames: none.
 
 ## Known hazards
 

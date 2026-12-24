@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
+Names: target `vtr::robust`, include `<vtr/robust/...>`, namespace `vtr::robust`.
+
 Streaming statistics for measurement filtering and integrity monitoring of clock sources.
 Each statistic takes one sample at a time in bounded memory, and the integer ones are
 exact. Header-only.
@@ -12,12 +14,14 @@ exact. Header-only.
 - CUSUM change detection;
 - Kalman filter consistency (normalized innovation squared).
 
-Example: `examples/screen_samples.cpp` (Hampel outlier rejection, exact moments and a
-CUSUM that finds a small step).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/robust_first.cpp` (outliers
+thrown out of a sensor's readings), `robust_creep.cpp` (a small step found, drawn),
+`robust_slow.cpp` (quantiles of response times), `robust_trouble.cpp` (what refuses too
+much, and a test that counts it) and `robust_rates.cpp` (false alarms, delays and errors,
+counted).
 
-Untrusted input: none (measurement values, not bytes; rejecting bad values is the
-library's purpose, and its tests feed it outliers and steps)
-Footprint gate: `robust_footprint`
+Untrusted input: none (measurement values, not bytes).
+Footprint gate: `robust_footprint`.
 
 ## Files
 
@@ -37,10 +41,6 @@ Footprint gate: `robust_footprint`
   vector via LDL^T), `nis_gate` (per-sample chi-squared gate), `nis_monitor<N>` (window
   mean against two-sided chi-squared bounds: consistent, too large, too small).
 
-## Not supported
-Sketches for multiple quantiles (KLL), Page-Hinkley and GLR tests, Bayesian change
-points, Ljung-Box and runs tests (host-side analysis), rolling windows over doubles.
-
 ## Ownership, cancellation, allocation
 No allocation. `rolling_window` uses three caller-owned spans of W entries (ring, sorted
 copy, scratch) that must outlive it.
@@ -59,6 +59,15 @@ copy, scratch) that must outlive it.
   false alarms matter.
 - **P-squared is approximate** and poor for very few samples or discontinuous
   distributions; its tests bound the error on smooth ones.
+- **A window of accepted samples only never follows a real change.** Push the refused ones
+  into the `rolling_window` too: a level that has moved is refused for about half a
+  window, and otherwise for good.
+- **A NaN stays.** `cusum`, `p2_quantile`, the weighted moments and `nis_monitor` do not
+  check for one: `cusum` gives no alarm after it. Filter it before `add`.
+
+## Not supported
+Sketches for multiple quantiles (KLL), Page-Hinkley and GLR tests, Bayesian change
+points, Ljung-Box and runs tests (host-side analysis), rolling windows over doubles.
 
 ## Verification
 `tests/robust_test.cpp` (`robust_test`): exact variance against the pairwise-difference
@@ -71,7 +80,7 @@ respecting the MAD floor; P-squared within 0.01 to 0.05 sigma of exact quantiles
 1-sigma step (200 trials); NIS gate coverage (5%) and the monitor's verdicts for right,
 over-confident and pessimistic noise models, scalar and three-dimensional.
 
-## Performance
+## Benchmarks
 `benchmarks/robust_bench.cpp` (`robust_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
 2.8 GHz), Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not
 pinned, under the machine lock at a load average of 1.0 to 1.2:
