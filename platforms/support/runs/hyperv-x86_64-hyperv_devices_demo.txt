@@ -1,0 +1,56 @@
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 485 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 478 MiB
+vmbus: version 6.0
+offer: relid 1, connection 2001, subchannel 0, flags 0, class 525074dc-8985-46e2
+offer: relid 2, connection 2002, subchannel 0, flags 11, class f8e65716-3cb3-4a06
+offer: relid 3, connection 2003, subchannel 0, flags 10, class cfa8b69e-5b4a-4cc0
+offer: relid 4, connection 2004, subchannel 0, flags 0, class f912ad6d-2b17-48ea
+offer: relid 5, connection 2005, subchannel 0, flags 10, class da0a7802-e377-4aac
+offer: relid 6, connection 2006, subchannel 0, flags 11, class 3375baf4-9e15-4b30
+offer: relid 7, connection 2007, subchannel 0, flags 11, class 57164f39-9115-4e78
+offer: relid 8, connection 2008, subchannel 0, flags 11, class a9a0f4e7-5a45-4d96
+offer: relid 9, connection 2009, subchannel 0, flags 11, class 0e0b6031-5213-4934
+offer: relid 10, connection 200a, subchannel 0, flags 11, class 9527e630-d0ae-497b
+offer: relid 11, connection 200b, subchannel 0, flags 11, class 35fa2e29-ea23-4236
+offer: relid 12, connection 200c, subchannel 0, flags 11, class 276aacf4-ac15-426c
+offer: relid 13, connection 200d, subchannel 0, flags 0, class ba6163d9-04a1-4d29
+offer: relid 14, connection 200e, subchannel 0, flags 0, class f8615163-df3e-46c5
+storage: version 600, at most 262144 bytes to a request
+0 s: storage: 1 units: 0
+disk 0: 20480 blocks of 512 bytes, cache 1, forced writes 0, read only 0
+0 s: network: version 60001, address <mac>, MTU 1500
+0 s: network: link up, received 0, sent 0, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 0
+disk 0: a partition table
+disk 0: a flush: ok
+10 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 1
+20 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 3
+22 s: storage: 2 units: 0 5
+disk 5: 131072 blocks of 512 bytes, cache 1, forced writes 0, read only 0
+disk 5: blank
+disk 5: a flush: ok
+disk 5: a write: ok
+disk 5: a flush: ok
+disk 5: it reads back: yes
+disk 5: a write, forced: ok
+disk 5: a flush: ok
+disk 5: it reads back: yes
+22 s: disk 5 answers
+30 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 5
+40 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 6
+50 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 8
+60 s: network: link up, received 0, sent 1, failed 0, dropped 0, malformed 0, unexpected 0, called invalid 0, keepalives 9
+65 s: network: stopped, 1048576 bytes of receive buffer back
+65 s: network: done
+65 s: storage: still runs
+storage: stopped, 524288 bytes of rings back
+vmbus: 0 pages withheld, 0 unexpected
+devices demo ok.
+vtr: finished with status 0 (timer irqs 248, device irqs 194)
+
+--- Hyper-V's log
+22:16:18 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:16:19 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:17:24 18508 'vtr-test' was shut down by the guest operating system. (Virtual machine ID <id>)
+--- {"ok": true, "ended": "the VM turned off", "error": "", "seconds": 68.2, "events": [{"do": "add-disk", "at": 21.34, "said": "done"}]}

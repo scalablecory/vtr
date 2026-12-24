@@ -136,14 +136,19 @@ on after each of them.
 ## Bounded waits
 Every wait on a register has a bound and a counter: CPRMAN's BUSY (`cprman_max_polls`,
 `clock_error::busy`, `timeouts()`), the thermal sensor's VALID (`thermal_max_polls`),
-GPPUD's set-up and hold (150 reads each), the mailbox's full and empty flags
-(`mailbox_max_polls`, `mailbox_error::busy` or `no_answer`), the mini UART's transmit FIFO
+GPPUD's set-up and hold (150 reads each), the mini UART's transmit FIFO
 (`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO (`rng_max_polls`,
-`timeouts()`). A mailbox message that is no answer to the call (one left by a boot loader,
-or on another channel) is counted (`foreign()`) and dropped, at most `mailbox_max_polls`
-times; `reclaim`'s wait for a late answer is bounded the same way. Characters the mini
-UART lost because its receive FIFO was full are not counted one by one: `overruns()` says
-how often that was seen.
+`timeouts()`). Characters the mini UART lost because its receive FIFO was full are not
+counted one by one: `overruns()` says how often that was seen.
+
+**A firmware call blocks the core** until the VideoCore answers, for at most `mailbox_wait`
+(1 s, as long as Linux waits). That second covers the whole request: the late answer to an
+earlier call (`abandoned`), room to send (`busy`) and the answer (`no_answer`). It is
+measured by the clock given as `firmware`'s `Clock`; without one, by looks at the status
+register taken as 100 ns each (`poll_clock`). Make these calls while the image starts,
+before an executor runs, as every program here does; beside live work one would stop all of
+it, and no form for that exists. A message that is no answer to the call (one left by a
+boot loader, or on another channel) is dropped and counted (`foreign()`).
 
 The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
 plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
@@ -300,8 +305,9 @@ pointers, a run-time pin three.
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.
-- Interrupt-driven mini UART and VideoCore mailbox (both polled); the PL011 is in
-  `hal/arm`.
+- An interrupt-driven mini UART (it is polled); the PL011 is in `hal/arm`.
+- Firmware calls beside live work, by interrupt or by an executor's timer: a call blocks
+  the core ("Bounded waits").
 - FIQ routing. (The BCM2836 mailboxes are supported: `local_intc::send`, `mailbox` and
   `clear`, the inter-core doorbell `platforms/aarch64-kernel` uses.)
 - The BCM2711's RNG200 (a different block; QEMU does not model it) and its GIC-400 path

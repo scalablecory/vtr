@@ -205,7 +205,7 @@ its old parent:
 
       **Prepare once.**
       1. Build: `tools/check.py build -p qemu-aarch64-kernel
-         kernel_bcm_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,kernel_usb_storage_demo,rpi_3b_sd,rpi_3b_sdhost`.
+         kernel_bcm_demo,kernel_mini_uart_demo,kernel_bus_demo,kernel_bus_irq_demo,kernel_usb_kbd_demo,kernel_usb_hotplug_demo,kernel_usb_storage_demo,rpi_3b_sd,rpi_3b_sdhost`.
          The images are `build/qemu-aarch64-kernel/vtr/aarch64-kernel/<name>.img`, the last
          two in `vtr/rpi-3b/` beside it.
       2. A card of 4 GB or more, its first partition FAT32, holding `bootcode.bin`,
@@ -223,11 +223,15 @@ its old parent:
       kernel-image platform (entered at EL2, running at EL1)" and ends with "vtr: finished
       with status 0"; any other status is a failure, and the line before says of what. After
       it the board is off until its power is cut. No log at all is item 9's problem, or the
-      serial wiring, not the row's.
+      serial wiring, not the row's. Keep each log and record it (`tools/boards.py record
+      rpi-3b IMAGE LOG`). It takes only a log with the line "vtr: counter 19200 kHz": the
+      board's counter runs from its 19.2 MHz crystal, and QEMU's at 62500 kHz. If the
+      board prints another number, that line in `platforms/support/rpi-3b.json` is wrong.
 
       | Shows | Image | Plug in | The log should say | If not |
       |---|---|---|---|---|
-      | The platform, first of all | `kernel_bcm_demo` | nothing | "bcm demo ok" | Do no other row. |
+      | The platform, first of all | `kernel_bcm_demo` | nothing | "vtr: counter 19200 kHz", "system timer: 5 of 5 matches by interrupt", "generic timer: woke", "entropy: bcm2835-rng, 64 bytes", "bcm demo ok" | Do no other row. |
+      | The mini UART as the console | `kernel_mini_uart_demo` | nothing | "mini uart: hello from the AUX UART", "bcm demo ok" | The demo fails when the console is another UART. |
       | High speed SD, on the Arasan controller | `rpi_3b_sd` | the boot card | "4-bit bus at 41666666 Hz", "no test pattern: 1024 blocks read twice, the same; nothing written", "sd demo ok" | About 20.8 MHz: high speed was refused or failed, and the driver went back (`hal/sdhci/README.md`, High Speed Enable). |
       | The other SD controller, SDHOST | `rpi_3b_sdhost` | the boot card | "sd: SDHOST at", "4-bit bus at", the same line on 1024 blocks, "sd demo ok" | `hal/bcm2835/README.md`, "To verify on hardware". |
       | DMA, and I2C | `kernel_bus_demo` | A 24C02 EEPROM (address 0x50, 3.3 V) on pins 3 (SDA) and 5 (SCL) | "8 bytes written at 0x10 and read back", "0 repeated STARTs became STOP and START", "256 bytes copied in one control block", "3072 bytes copied in a chain of 3 control blocks", "bus demo ok" | Without the EEPROM only the two "dma:" lines count, and the status is 1. |
@@ -276,6 +280,11 @@ its old parent:
             to look at is in decision 0219 and `libraries/storage/sdio/README.md`, "To
             verify on hardware".
       - [ ] The PL011 by DMA (decision 0215): no image selects it.
+- [ ] The reset tests cannot tell a reset from a power-off (12n's second reader,
+      2026-12-23): `reset_qemu`, `hyperv_reset_qemu` and `kernel_reset_raspi3b_qemu` run
+      QEMU with `-no-reboot`, which ends it with status 0 for either. A cheap way: without
+      that option, wait for the demo's first line to come twice, then end QEMU. On a real
+      Hyper-V the recorded run tells them apart already.
 - [ ] 10. Cortex-A72 and A76: cache geometry and the errata that matter without an OS.
       Geometry and features are read at run time, never assumed, and tested against unit
       models of the ID registers. QEMU's CPUs differ from the SoCs: its A72 reports a

@@ -113,7 +113,8 @@ QEMU entries were selected once because it changed); a "test"'s are its executab
 (tools/cmake_tests.py) and the non-source files beside them, or for a test with no executable (a
 script, a QEMU runner) every file of the directory whose CMake files add it, else the tests/
 directory of the entry's component. `--ignore-added`: a file added since REV is no change.
-`--since REV` with no --spec selects so from every tracked spec (after a merge: `--since HEAD^1`).
+`--since REV` with no --spec selects so from every tracked spec (after a merge: `--since HEAD^1`),
+and so does `--only new` or `--only branch`: every entry that this tree, or the branch, added.
 `--only N[,N...]` the entries at those indices (0-based, as `[STALE] SPEC#N` and each line's `#N`
 count: the first entry is #0, and a run, `--list` and a `[STALE]` report say so in a line); a word
 may be a range `A-B` (both ends in), `new`: the entries not in HEAD's copy of the spec, or `branch`:

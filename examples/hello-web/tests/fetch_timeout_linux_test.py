@@ -21,7 +21,6 @@ import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -31,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 import netns  # noqa: E402
+import run_dir  # noqa: E402
 
 TYPE_A = 1
 NAME = 'upstream.test'  # events_app.cpp's fetch: change both
@@ -130,7 +130,7 @@ def main():
     binary = sys.argv[1]
     netns.reexec_in_netns(mount=True)
     netns.sh('ip', 'link', 'set', 'lo', 'up')
-    tmp = tempfile.mkdtemp(prefix='vtr-fetch-timeout-')
+    tmp = run_dir.make('fetch-timeout')
     conf = os.path.join(tmp, 'resolv.conf')
     with open(conf, 'w') as f:
         f.write('nameserver 127.0.0.1\n')

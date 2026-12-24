@@ -1,6 +1,9 @@
 # aarch64-kernel
 
-Status: experimental (0.1.0). Decisions 0049, 0050.
+Status: experimental (0.1.0). Decisions 0049, 0050. How far each function of a board has
+come: the support pages of the [Pi 3B](../support/rpi-3b.md),
+[Zero 2 W](../support/rpi-zero-2w.md), [Pi 4B](../support/rpi-4b.md),
+[Pi 5](../support/rpi-5.md) and [ZCU102](../support/zcu102.md).
 
 The AArch64 composition root for boards without UEFI: an arm64 Image (`kernel8.img` on a
 Raspberry Pi) that the firmware, or QEMU's `-kernel`, enters as it enters Linux, with the

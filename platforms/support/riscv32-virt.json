@@ -1,0 +1,42 @@
+{
+ "name": "RISC-V RV32 (QEMU virt)",
+ "about": "The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. The board exists only in QEMU; the RP2350 is the chip it stands for, with another timer and interrupt controller.",
+ "directory": "platforms/riscv32-virt",
+ "preset": "qemu-riscv32",
+ "emulator": {
+  "name": "QEMU's riscv32 `virt`",
+  "words": [["qemu_run.py", "--arch", "riscv32"]],
+  "not": [["--machine", "sifive_u"]],
+  "note": "It is the board itself, not a stand-in."
+ },
+ "images": ["rv_constrained_demo"],
+ "hardware": [
+  {"function": "Reset, trap entry and memory", "component": ["riscv32-virt"]},
+  {"function": "CPU and exceptions", "component": ["riscv"]},
+  {"function": "Stack overflow caught by a guard (PMP)", "component": ["riscv"]},
+  {"function": "Clock and timer interrupt (CLINT)", "component": ["riscv"]},
+  {"function": "Device interrupts (PLIC)", "component": ["riscv"]},
+  {"function": "Serial console (NS16550)", "component": ["riscv"]},
+  {"function": "Second hart", "not_needed": "the profile runs one hart; others are parked"},
+  {"function": "SPI NOR flash (SiFive SPI)", "component": ["sifive", "spi-nor"],
+   "note": "Its image boots on QEMU's `sifive_u`, another board; `virt` has no SPI controller"},
+  {"function": "Random numbers", "not_needed": "the profile has no network and keeps no secrets"},
+  {"function": "Network", "not_needed": "the constrained profile has none"}
+ ],
+ "exercises": {
+  "rv_constrained_qemu": ["Reset, trap entry and memory", "CPU and exceptions",
+   "Clock and timer interrupt (CLINT)", "allocators", "coro", "executor"],
+  "interrupt_hook_qemu": ["CPU and exceptions"],
+  "rv_overflow_qemu": ["Stack overflow caught by a guard (PMP)", "CPU and exceptions"],
+  "rv_guard_top_qemu": ["Stack overflow caught by a guard (PMP)"],
+  "rv_guard_load_qemu": ["Stack overflow caught by a guard (PMP)"],
+  "clock_contract_qemu": ["Clock and timer interrupt (CLINT)"],
+  "rv_plic_qemu": ["Device interrupts (PLIC)"],
+  "rv_console_stall_qemu": ["Serial console (NS16550)"],
+  "rv_frames_qemu": ["allocators"],
+  "rv_spi_nor_sim": ["SPI NOR flash (SiFive SPI)"],
+  "sifive_spi_test": ["SPI NOR flash (SiFive SPI)"],
+  "unwind_frames_qemu": ["unwind", "cxxabi"],
+  "coro_exceptions_qemu": ["coro", "executor"]
+ }
+}

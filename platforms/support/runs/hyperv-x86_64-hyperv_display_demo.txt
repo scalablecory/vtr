@@ -1,0 +1,25 @@
+vtr: x86-64 UEFI platform
+vtr: warning: TSC not reported invariant
+vtr: tsc 3400027 kHz, 487 MiB conventional memory in 9 regions, 1 cpu(s), rsdp 0x1fffa014
+vtr: memory: 8 regions, 480 MiB
+display: 1024x768, stride 1024, 4 bytes a pixel, masks 00ff0000 0000ff00 000000ff, at 0xf8000000, write-combining
+grid: 128 columns, 48 rows, scale 1
+display: whole screen painted in 5058 us
+display: before the VMBus: 0 of 786432 pixels differ, read in 270490 us
+vmbus: version 6.0
+display: the VMBus connected: 0 of 786432 pixels differ, read in 268867 us
+display: whole screen painted in 2774 us
+display: 100 scrolls, 2301 us each, longest 2794 us
+display: status line painted in 75 us
+display: drawn beside the VMBus: 0 of 786432 pixels differ, read in 268898 us
+display: the picture stays
+display: after a rest: 0 of 786432 pixels differ, read in 269984 us
+hyperv display demo ok
+vtr: finished with status 0 (timer irqs 1, device irqs 15)
+
+--- Hyper-V's log
+22:18:17 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
+22:18:17 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:18:26 18508 'vtr-test' was shut down by the guest operating system. (Virtual machine ID <id>)
+--- screen-1.png (the length of all bytes, big-endian, before them)
+--- {"ok": true, "ended": "the VM turned off", "error": "", "seconds": 11, "events": [{"do": "screenshot", "at": 7.21, "said": "done"}]}

@@ -30,7 +30,7 @@ using namespace vtr::platform;
 namespace {
 using ull = unsigned long long;
 using bus = regs::mmio_bus<>;
-using fw_t = bcm2835::firmware<bus, aarch64::noncoherent_memory>;
+using fw_t = bcm2835::firmware<bus, aarch64::noncoherent_memory, platform::clock>;
 
 alignas(64) std::uint32_t property_words[96];
 bool ok = true;

@@ -166,16 +166,16 @@ inline std::expected<fb_info, fb_failure> parse_framebuffer(std::span<const std:
 }
 
 // Gives the framebuffer back to the firmware.
-template <regs::bus B, class Memory>
-std::expected<void, firmware_error> release_framebuffer(firmware<B, Memory>& fw) noexcept {
+template <regs::bus B, class Memory, class Clock>
+std::expected<void, firmware_error> release_framebuffer(firmware<B, Memory, Clock>& fw) noexcept {
   return fw.query(tag::fb_release, {}, 0).transform([](auto) {});
 }
 
 // Asks the firmware for a framebuffer as `q` describes (one message), and checks its
 // answer. `window` as parse_framebuffer's. The buffer is the VideoCore's memory: the caller
 // maps fb_info::phys (fb_info::size bytes) to draw.
-template <regs::bus B, class Memory>
-std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
+template <regs::bus B, class Memory, class Clock>
+std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory, Clock>& fw,
                                                         const fb_request& q,
                                                         const fb_window& window) noexcept {
   if (!valid_request(q))
@@ -198,8 +198,8 @@ std::expected<fb_info, fb_failure> allocate_framebuffer(firmware<B, Memory>& fw,
 
 // Blanks (true) or unblanks the screen; refused (not_changed) if the firmware's answer
 // says otherwise.
-template <regs::bus B, class Memory>
-std::expected<void, firmware_error> blank_framebuffer(firmware<B, Memory>& fw,
+template <regs::bus B, class Memory, class Clock>
+std::expected<void, firmware_error> blank_framebuffer(firmware<B, Memory, Clock>& fw,
                                                       bool blank) noexcept {
   const std::uint32_t req[] = {blank ? 1u : 0u};
   const auto v = fw.query(tag::fb_blank, req, 1);
@@ -213,9 +213,10 @@ std::expected<void, firmware_error> blank_framebuffer(firmware<B, Memory>& fw,
 // Pans the physical screen to (x, y) of the virtual one (double buffering): refused before
 // anything is sent when the window would leave the virtual screen, and not_changed when
 // the firmware answers another offset.
-template <regs::bus B, class Memory>
-std::expected<void, firmware_error> pan_framebuffer(firmware<B, Memory>& fw, const fb_info& i,
-                                                    std::uint32_t x, std::uint32_t y) noexcept {
+template <regs::bus B, class Memory, class Clock>
+std::expected<void, firmware_error> pan_framebuffer(firmware<B, Memory, Clock>& fw,
+                                                    const fb_info& i, std::uint32_t x,
+                                                    std::uint32_t y) noexcept {
   if (i.virtual_width < i.width || i.virtual_height < i.height || x > i.virtual_width - i.width ||
       y > i.virtual_height - i.height)
     return std::unexpected(firmware_error::of(firmware_refusal::invalid_argument));
@@ -231,8 +232,8 @@ std::expected<void, firmware_error> pan_framebuffer(firmware<B, Memory>& fw, con
 // Sets palette entries first .. first + colors.size() - 1 (0x00BBGGRR each) of an 8-bit
 // framebuffer: refused before sending past entry 255 or with no colours (or more than the
 // buffer holds: no_room), and not_changed when the firmware answers the request invalid.
-template <regs::bus B, class Memory>
-std::expected<void, firmware_error> set_palette(firmware<B, Memory>& fw, std::uint32_t first,
+template <regs::bus B, class Memory, class Clock>
+std::expected<void, firmware_error> set_palette(firmware<B, Memory, Clock>& fw, std::uint32_t first,
                                                 std::span<const std::uint32_t> colors) noexcept {
   if (colors.empty() || first > 255 || colors.size() > 256 - first)
     return std::unexpected(firmware_error::of(firmware_refusal::invalid_argument));

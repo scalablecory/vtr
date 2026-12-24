@@ -654,5 +654,61 @@
   "test": "ntp_burst_test",
   "filter": "the driver sends a late server's burst",
   "why": "the driver waits out the old poll before the burst it was told to send"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "    return excess * excess / 4 + noise_;",
+  "to": "    return excess * excess / 12 + noise_;",
+  "test": "ntp_late_test",
+  "filter": "a sample's variance is its own delay's",
+  "why": "a late sample counts as if the lateness were spread over both ways"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "    const double excess = delay > last_.delay ? delay - last_.delay : 0.0;",
+  "to": "    const double excess = delay - last_.delay;",
+  "test": "ntp_late_test",
+  "filter": "a sample's variance is its own delay's",
+  "why": "a sample earlier than the least delay counts as late"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "    noise_ = (mean < most ? mean : most) / 2;",
+  "to": "    noise_ = (mean < most ? mean : most) / 4;",
+  "test": "ntp_late_test",
+  "filter": "a sample's variance is its own delay's",
+  "why": "the difference of two samples is taken for twice one's error"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "    noise_ = (mean < most ? mean : most) / 2;",
+  "to": "    noise_ = (true || mean < most ? mean : most) / 2;",
+  "test": "ntp_late_test",
+  "filter": "late samples do not count",
+  "why": "a late sample counts against the next seven: the defect"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "    noise_ = (mean < most ? mean : most) / 2;",
+  "to": "    noise_ = (true || mean < most ? mean : most) / 2;",
+  "test": "ntp_late_test",
+  "filter": "two logged runs",
+  "why": "the logged runs miss the server's rate again"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/filter.hpp",
+  "from": "inline constexpr std::size_t calm_samples = 5;",
+  "to": "inline constexpr std::size_t calm_samples = 4;",
+  "test": "ntp_late_test",
+  "filter": "late samples do not count",
+  "why": "four samples are enough to call the others late"
+ },
+ {
+  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_select.hpp",
+  "from": "  double variance = src.filter.sample_variance(o.delay) + prec * prec;",
+  "to": "  double variance = src.filter.jitter() * src.filter.jitter() / 4 + prec * prec;",
+  "test": "ntp_late_test",
+  "filter": "half the clock readings late",
+  "why": "the engine does not ask the filter for the sample's variance"
  }
 ]

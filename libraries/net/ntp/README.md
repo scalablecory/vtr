@@ -167,6 +167,10 @@ answers in the request's buffer. `query` and `run` end on their token.
   `discipline_config::noise.q2` and a temperature swing reads as spikes (held, then the
   phase variance re-opened); too large and the poll stays short. The default suits an
   uncompensated crystal.
+- **A host that reads its clock late finds the server's rate slowly.** Each reply's
+  arrival is the time at which the client runs, so a loaded host's scheduling is in it.
+  With half the readings late by a mean of 4 ms at a poll of 2 s, the frequency is 12 ppm
+  off (RMS) after 35 s; with 1 ms, 4 ppm. The discipline's own sigma says so.
 - **Path asymmetry is invisible.** The combined offset keeps the survivors' weighted
   asymmetry / 2 as a bias (in the twin, -72 to -146 us with asymmetries up to 0.5 ms).
 - **A network up 8 to 14 s after polling starts still costs a poll.** The burst's last
@@ -209,22 +213,22 @@ namespace, chronyd 4.5 as server to our client and as client (`chronyd -Q`) to o
 `client_config::valid` and `server_config::valid`, each refusal tested, and an invalid
 client (query, run, run_named) or server (every request dropped) tested where it is used.
 
-Full client. `tests/ntp_full_test.cpp` (`ntp_full_test`): interleaved mode without a network
-(exact to the timestamps where basic mode is 50 us off for a 100 us late transmit; a
-lost reply falls back to basic and recovers; a server without it answers basic; a
+Full client. `tests/ntp_full_test.cpp` (`ntp_full_test`): interleaved mode without a
+network (exact to the timestamps where basic mode is 50 us off for a 100 us late transmit;
+a lost reply falls back to basic and recovers; a server without it answers basic; a
 replayed or stale interleaved reply is ignored); then the simulated twin
-(`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing
-paths, true time known) asserting decision 0056's bounds B1 to B6 (as amended) over 12
-hours, each scenario on seeds 1 to 12: one step at 6 s (up to 12 s with 30% loss);
+(`tests/twin.hpp`: a `clocksim` oscillator, four servers over asymmetric queueing paths,
+true time known) asserting decision 0056's bounds B1 to B6 (as amended) over 12 hours,
+each scenario on seeds 1 to 12: one step at 6 s (up to 12 s with 30% loss);
 |time error| under 1 ms after 112 to 192 s (up to 560 s with loss); largest |time
-error| after 30 minutes 187 to 307 us (289 us with loss); the 900-s frequency under 1e-6
-after 17 to 20 minutes (24 with loss); RMS 25 to 40 us from 2 to 12 h (48 to 63 us with
-loss) about the asymmetry's mean of -73 to -151 us; the liar never a survivor after 10
+error| after 30 minutes 180 to 246 us (298 us with loss); the 900-s frequency under 1e-6
+after 17 to 19 minutes (24 with loss); RMS 24 to 42 us from 2 to 12 h (46 to 68 us with
+loss) about the asymmetry's mean of -70 to -152 us; the liar never a survivor after 10
 minutes; a server stepping 1 s at 4 h a falseticker, never chosen on a stepped sample, and
 the clock not stepped; at poll 1 (2 s) over a loopback-like path, a 30 ppm clock 0.25 s
-off steps once and holds |time error| under 89 us from 12 s and its frequency estimate
-within 0.44 ppm from 40 s, and with 2 us of queueing (chrony's noise on loopback) within 1
-ppm from 12 to 28 s. Unit tests of the clock filter (least delay, jitter, popcorn), the
+off steps once and holds |time error| under 96 us from 12 s and its frequency estimate
+within 0.37 ppm from 40 s, and with 2 us of queueing (chrony's noise on loopback) within 1
+ppm from 12 to 16 s. Unit tests of the clock filter (least delay, jitter, popcorn), the
 selection, the discipline (stepout, panic, holds) and the engine (loop detection,
 unsynchronized and unreachable servers, only samples the filter took reach the discipline,
 the interleaved resets and move to now, a step moving the last update and the last event,
@@ -241,6 +245,11 @@ to 450 us late (a loaded host): T1 is read before the send, and the frequency ho
 `ntp_full_interop_chrony_server` (our client against chronyd and two of ours) and
 `ntp_full_interop_chrony` (chronyd -x and ours tracking one server at the same time for 50
 s).
+
+A loaded host (`tests/ntp_late_test.cpp`, `ntp_late_test`, 4 cases): a sample's variance
+is its own lateness's and its source's noise, without the samples that came late; half the
+clock readings late by a mean of 1 and 4 ms, 1000 seeds each; and two logged runs of
+`sntp_tool sync` that had ended 2.6 and 3.2 ppm off, replayed, within 0.5 ppm.
 
 Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 18 cases), first the engine
 in its twin: any one request of the burst lost, from one server or from each of four, sets
@@ -283,7 +292,7 @@ The code has changed since those times, which have no newer run. In instructions
 operation (`tools/perf/insn.py`, linux-clang, 2,000 iterations): the server's answer is
 2,714.2, from 4,121.2 (its transmit time was converted twice, and each conversion divided
 by a power of two; 3,431.8 on 2026-12-09, before interleaved mode), and the full client's
-reply 7,907.7, from 24,051.6 (the square root instruction). The client's judging is
+reply 7,951.5, from 24,051.6 (the square root instruction). The client's judging is
 1,437.6 as before.
 
 The timestamp path's latency (from the packet's arrival to its stamp) has no benchmark.

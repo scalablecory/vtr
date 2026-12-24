@@ -13,7 +13,8 @@ lists that named several boards were split by board, each line kept. It follows 
 ## Items
 
 - [ ] The bring-up image on the Zero 2 W, to its last step. The results go in
-      `design/hardware/`, with each difference from the emulated machine explained.
+      `design/hardware/`, with each difference from the emulated machine explained. Each
+      run is recorded with `tools/boards.py record`.
 - [ ] The compositions and contract suites on the Zero 2 W, and the DMA,
       cache-coherency, interrupt and reset tests (13k item 3) run on it.
 - [ ] Cycle and latency costs on the Zero 2 W, with 13k item 4's harness (phase 15's

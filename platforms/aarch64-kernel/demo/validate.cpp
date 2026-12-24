@@ -167,8 +167,8 @@ void firmware() {
     print("firmware: the mailbox cannot be mapped\n");
     return;
   }
-  bcm2835::firmware<bus, aarch64::noncoherent_memory> fw(bus(b.mailbox), property_words,
-                                                         b.mailbox_dma_offset);
+  bcm2835::firmware<bus, aarch64::noncoherent_memory, platform::clock> fw(
+      bus(b.mailbox), property_words, b.mailbox_dma_offset);
   if (const auto r = fw.board_revision())
     print("firmware: board revision 0x%06x\n", *r);
   else

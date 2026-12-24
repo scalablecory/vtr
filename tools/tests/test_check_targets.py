@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check
 import gate
 
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
+
 
 class ScriptBuildTargets(unittest.TestCase):
     def run_plan(self, infos):
@@ -173,8 +175,9 @@ class GateRunsDepsFirst(unittest.TestCase):
         self.assertEqual(labels[0], 'deps')
         self.assertEqual(labels.count('deps'), 1)
         configure.assert_called()
-        build.assert_called()
-        self.assertEqual(result, 1)  # the preset could not be configured here
+        # The preset could not be configured here: that stops it (test_gate_progress.py).
+        build.assert_not_called()
+        self.assertEqual(result, 1)
 
 
 class GateBinary(unittest.TestCase):
@@ -232,7 +235,7 @@ class GateSeveral(unittest.TestCase):
                    patch.object(gate, 'standalone_skip', return_value=None)]
         if verdicts is not None:
             patches.append(patch.object(gate, 'gate_component',
-                                        side_effect=lambda n, *_: verdicts[n]))
+                                        side_effect=lambda n, *_, **__: verdicts[n]))
         out = io.StringIO()
         with contextlib.ExitStack() as stack:
             mocks = [stack.enter_context(p) for p in patches]
