@@ -1974,13 +1974,19 @@ Each batch of 12l appends its components' items under its own heading below.
         the board's, as `aarch64` takes a serial port in two functions.
       - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
         panic at the first interrupt without one.
+      - `VTR_CORTEX_M_INTERRUPT_HOOK(16 + meter_interrupt, &litre_came)` breaks 2: a defect.
+        `vtr_cm_irq` only counts and raises, so a device that holds its line re-enters it
+        for ever and no coroutine runs to serve it: `cm_guides_qemu` with the meter's clear
+        taken out printed nothing more and ran into its 55 s (2026-12-24). The hook is the
+        way round it, and an image has one. Wanted: the handler disables the line in the
+        NVIC, and the program enables it once the device is served, as `riscv`'s
+        `platform::enable_line` and `arm`'s `rearm_spi` do.
       - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
         wanted `vtr::platform::run(house());`, as for `aarch64`.
       - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
         address 0 and the program's code: a read through a null pointer gives a number
         today, and a write changes the program (seen in QEMU, 2026-12-24).
       - Held by the release check: `tests/drivers_test.cpp`.
-      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
       function's name.
       Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
