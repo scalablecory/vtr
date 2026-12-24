@@ -5,10 +5,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `USAGE.md`, with examples over kernel sockets (`dns_first`, `dns_banner`, `dns_cost`) and
-  on the simulated network (`dns_trouble`, `dns_app_test`). The README has its behaviour in
-  sections, and its hazards corrected: "An empty pool is waited out" (it said that a
-  receive without a buffer ends its attempt at once), "An answer is not proof" and "A silent
-  first server delays every lookup" are new.
+  on the simulated network (`dns_both`, `dns_trouble`, `dns_app_test`). The README has its
+  behaviour in sections, and its hazards corrected: "An empty pool is waited out" (it said
+  that a receive without a buffer ends its attempt at once). New ones: "An answer is not
+  proof", "Lookups must end before their resolver", "A name is read when its lookup starts"
+  and "A silent first server delays every lookup".
 
 - The racing connect's children carry no async frame header (decision 0107 item 1): each
   child's promise holds its group's address plus `async_end_tag`, and what its body lets

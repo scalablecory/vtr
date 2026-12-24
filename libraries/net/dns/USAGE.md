@@ -106,15 +106,70 @@ www..com: that is not a name
 `resolve` never throws for something that a server said or failed to say: the `code` of
 its result tells. For IPv6 addresses ask for `dns::type_aaaa` and read `found.v6(i)`. An
 answer is kept for as long as its server allows, a day at most, and until then the same
-name is not asked for again (`found.from_cache` tells).
-
-Everything given to the resolver has to outlive it: sockets, loop and buffers. One
-resolver serves all coroutines of its loop at the same time, and only those: it has no
-locks, so a second thread needs a loop and a resolver of its own.
+name is not asked for again (`found.from_cache` tells). To ask other servers than the
+machine's, fill `servers` yourself: `io::parse_ipv4("192.0.2.53")` gives an address, or
+nothing for a text that is none.
 
 Link `vtr::dns`; for the rest of this program `vtr::uring`, `vtr::executor`, `vtr::pools`
 and `vtr::random-linux`. The output is that of a test, which runs the program in a network
 of its own with a small name server.
+
+## Ask for several things at once
+
+One resolver serves all coroutines of its loop at the same time. So a name's IPv4 and IPv6
+addresses can be under way together, with one time limit for both:
+
+<!-- example: examples/dns_both.cpp#both -->
+```cpp
+vtr::task<void> ask(auto& resolver, std::string name, std::uint16_t type, io::cancel_token stop,
+                    dns::result& found) {
+  found = co_await resolver.resolve(name.c_str(), type, stop);
+}
+
+vtr::task<void> show_addresses(auto& resolver, vtr::exec::executor& loop, std::string name) {
+  io::cancel_source stop;
+  vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));
+  dns::result four, six;
+  co_await vtr::when_all(ask(resolver, name, dns::type_a, stop.token(), four),
+                         ask(resolver, name, dns::type_aaaa, stop.token(), six));
+
+  char address[48] = {};
+  for (std::size_t i = 0; i < four.count; ++i)
+    std::printf("  %.*s\n", static_cast<int>(io::format(four.v4(i), address)), address);
+  for (std::size_t i = 0; i < six.count; ++i)
+    std::printf("  %.*s\n", static_cast<int>(io::format(six.v6(i), address)), address);
+  if (four.count + six.count == 0)
+    std::printf("  no address\n");
+}
+```
+
+<!-- output: examples/dns_both.out -->
+```text
+a server that answers:
+  192.0.2.10
+  2001:db8::10
+  after 0 s
+one that does not:
+  no address
+  after 4 s
+```
+
+When the time is up, a lookup that waits ends with `canceled`. If its servers used up
+their own time before that, it ends with `timed_out`, so expect either. A cached answer is
+given even when the time is up already.
+
+A lookup that is under way uses the resolver, and the resolver its sockets, loop and
+buffers. Three rules follow:
+
+- **Every lookup ends before the resolver goes**, and the resolver before what it was
+  given. `exec::run` returns when its own task is done and does not wait for one that you
+  started with `loop.spawn`. A lookup left over like that uses freed memory, or ends the
+  program with `assertion failed: stats_.live_bytes == 0`, from the buffer pool.
+  `when_all` waits, so prefer it.
+- **The name is read at the `co_await`**, not at the call. With both in one line, as here,
+  anything will do. If you keep the task to await it later, keep the text too.
+- **One thread only.** The resolver has no locks: a second thread needs a loop and a
+  resolver of its own.
 
 ## Connect by name
 
@@ -291,8 +346,7 @@ you cancel after 1.5 s:            canceled       after 1.5 s
   that no other did better.
 
 `config::seed` is what makes those two numbers hard to guess, so take it from the system
-as the first program does, and never a constant outside a test. To stop a lookup, cancel
-its token and wait for it to return.
+as the first program does, and never a constant outside a test.
 
 ## Testing your program
 
@@ -363,8 +417,10 @@ it says nothing:  nowhere    after 3 s
 ```
 
 [`test_network.hpp`](examples/test_network.hpp) is the network, forty lines to copy: your
-host, two that can be name servers, and a resolver. Link `vtr::netstack` and
-`vtr::simulation` for it.
+host, two that can be name servers, and a resolver. Its `net.run` runs a task to its end
+and is `false` when the task got stuck. The script has to outlive the network, whose
+server reads it. The hosts are small ones, with 16 sockets each, so keep to eight lookups
+at a time. Link `vtr::netstack` and `vtr::simulation`.
 
 ## Where it stands
 
@@ -388,6 +444,15 @@ that only your machine or your network knows.
   program writes its own. Wanted: `dns::describe(found.code)`.
 - `ran &= no_buffer("no buffer is free:");` breaks 2: your own lack of memory is reported
   only after six seconds, as if a server had been silent. Wanted: `no_resources` at once.
+- "Lookups must end before their resolver" breaks 2: one that does not is found by the
+  buffer pool, whose message names neither the lookup nor the resolver. Wanted: the
+  resolver says `a lookup of www.example.com is still under way`.
+- `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: `resolve` takes
+  a C string and reads it late. Wanted: `resolver.resolve(name, type, stop)` with a
+  `std::string_view`, copied at the call.
+- `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
+  breaks 1: a time limit takes two objects and a sum. Wanted:
+  `resolver.resolve(name, type, vtr::time::seconds(4))`.
 - `vtr::alloc::default_pool, tcp_streams>;` breaks 3: to have TCP, you repeat two defaults
   that come before it. Wanted: `dns::resolver resolver(sockets, streams, loop, buffers,
   {.seed = secret});`.
@@ -399,6 +464,8 @@ that only your machine or your network knows.
 - "search lists, `/etc/hosts`" breaks 4: `localhost`, a bare `printer` and the names an
   administrator put into that file go to the name server, which may never have heard of
   them. Wanted: `resolver.add_host("printer", address)`, and a reader for the file.
+- "merging concurrent identical lookups" breaks 4: coroutines that need the same name at
+  the same time send a query each. Wanted: the later ones wait for the first one's answer.
 - "(4) addresses per answer" breaks 4: the others are dropped, and the result does not say
   so. Wanted: `found.dropped`.
 - Held by the release check: `vtr/dns/resolver.hpp config`.

@@ -57,6 +57,8 @@ elseif(NOT CMAKE_CXX_FLAGS AND dns_frames_key STREQUAL "Clang-RelWithDebInfo")
 endif()
 vtr_example(NAME dns_cost SOURCES examples/dns_cost.cpp
   DEPS dns uring executor pools random-linux ${dns_cost_output})
+vtr_example(NAME dns_both SOURCES examples/dns_both.cpp examples/test_network.hpp
+  DEPS dns netstack executor simulation OUTPUT examples/dns_both.out)
 vtr_example(NAME dns_trouble SOURCES examples/dns_trouble.cpp examples/test_network.hpp
   DEPS dns netstack executor simulation OUTPUT examples/dns_trouble.out)
 vtr_example(NAME dns_app_test SOURCES examples/dns_app_test.cpp examples/test_network.hpp

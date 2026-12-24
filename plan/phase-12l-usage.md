@@ -307,7 +307,14 @@ parts of the same area, each closed as a batch.
       `netstack`, `phy`.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
   - [ ] `dns`, the pilot of the protocol kind: an informed demo, written; its two reviews
-        are to come.
+        are to come. A fresh agent wrote a lookup of both address families and a
+        choice among three servers with its test: the first compiled at once, the second
+        after `resolve` had refused a `std::string_view`; both ran right. It broke what
+        the guide said of lifetimes: a lookup spawned and not waited for ends in the
+        buffer pool's panic, and a name freed between the call and the `co_await` is read
+        all the same. Both are in the guide and the README now, with an example of two
+        lookups at once. Claim corrected in the README: a receive that finds no buffer
+        waits its attempt out.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

@@ -219,6 +219,14 @@ Each batch of 12l appends its components' items under its own heading below.
       - `ran &= no_buffer("no buffer is free:");` breaks 2: wanted `no_resources` at once.
         Decision 0124 answers exhaustion at once and never waits it out, and this waits out
         every round.
+      - "Lookups must end before their resolver" breaks 2: wanted the resolver's own
+        assertion, which names the lookup, in place of the buffer pool's.
+      - `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: wanted
+        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the call.
+      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
+        breaks 1: wanted `resolver.resolve(name, type, vtr::time::seconds(4))`.
+      - "merging concurrent identical lookups" breaks 4: wanted one query, for whose answer
+        the later lookups wait.
       - `vtr::alloc::default_pool, tcp_streams>;` breaks 3: wanted
         `dns::resolver resolver(sockets, streams, loop, buffers, {.seed = secret});`.
       - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a

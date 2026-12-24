@@ -181,6 +181,11 @@ rethrow (`dns_connect_trace_test`).
 - **An answer is not proof.** Without DNSSEC, a name server, or someone who can read the
   query on its way, can answer what they like. The random ID and port keep out only those
   who have to guess. Authenticate the peer (TLS).
+- **Lookups must end before their resolver.** It does not count those under way. One that
+  outlives it, a task spawned and not waited for, uses freed memory; the buffer pool's
+  assertion at its end (`stats_.live_bytes == 0`) usually finds it first.
+- **A name is read when its lookup starts**, at the `co_await` and not at the call of
+  `resolve`: a task kept for later must not outlive the text.
 - **No TCP without a stream source.** A resolver built with the default `no_streams`
   cannot resolve a name whose answer does not fit in 512 bytes; the servers' truncated
   answers count as failures. With one, an answer over TCP is bounded by the pool's lease
@@ -209,18 +214,18 @@ ordered by family or more than three (section 3.1), NAT64 and DNS64 (section 7),
 First Address Family Count other than one.
 
 ## Verification
-`dns_test` runs scripted servers over a simulated segment: caching, CNAME chains,
-negative caching, failover, timeouts, forged answers, an empty pool, the TCP retry, the
-source contracts, the parser's limits and `named_pool`. `dns_connect_test` connects by
-name over IPv4, `dns_connect_dual_test` (23 cases) over dual-stack streams, with the races
-over timed lookups and simulated connections; `dns_happy_eyeballs_test` (15 cases) checks
-the decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
+`dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
+caching, failover, timeouts, forged answers, an empty pool, the TCP retry, the source
+contracts, the parser's limits and `named_pool`. `dns_connect_test` connects by name over
+IPv4, `dns_connect_dual_test` (23 cases) over dual-stack streams, with the races over
+timed lookups and simulated connections; `dns_happy_eyeballs_test` (15 cases) checks the
+decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
 `dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes the reader and
 `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser. The examples run against
 a small server over kernel sockets (`dns_first`, `dns_banner`, `dns_cost`) and on the
-simulated network (`dns_trouble`, `dns_app_test`). `examples/sntp-tool` resolves an NTP
-server by name against dnsmasq and in its twin `sntp_sim`. Per-test evidence is in
-`tests/README.md`, the mutation specs in `tests/mutations.json`.
+simulated network (`dns_both`, `dns_trouble`, `dns_app_test`). `examples/sntp-tool`
+resolves an NTP server by name against dnsmasq and in its twin `sntp_sim`. Per-test
+evidence is in `tests/README.md`, the mutation specs in `tests/mutations.json`.
 
 ## Benchmarks
 
