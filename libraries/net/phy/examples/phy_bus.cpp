@@ -1,9 +1,9 @@
 // The way to a PHY through a network device of your own: a bus is two functions.
-#include "sim_phy.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <expected>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 
@@ -86,7 +86,6 @@ int main() {
   // guide: end
 
   device.stuck = true;
-  const auto address = phy::find_c22(bus);
-  std::printf("stuck: %s\n",
-              !address && address.error() == phy::error::bus ? "the bus failed" : "not noticed");
+  if (const auto address = phy::find_c22(bus); !address)
+    std::printf("stuck: %s\n", phy::describe(address.error()));
 }

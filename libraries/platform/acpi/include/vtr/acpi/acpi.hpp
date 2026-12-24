@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <span>
 
 namespace vtr::acpi {
@@ -61,20 +62,42 @@ struct madt_info {
   bool has_8259 = false;
 };
 
+// Why there are no tables.
+enum class error : std::uint8_t {
+  no_root_pointer,  // nothing readable at the address, or no RSDP there
+  bad_root_pointer, // an RSDP whose checksum or length is wrong
+  bad_table_list,   // the XSDT or RSDT it points to is missing, or fails the same checks
+};
+
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::no_root_pointer:
+    return "no ACPI tables at this address";
+  case error::bad_root_pointer:
+    return "the pointer to the ACPI tables is damaged";
+  case error::bad_table_list:
+    return "the list of ACPI tables is missing or damaged";
+  }
+  return "unknown error";
+}
+
 class tables {
 public:
-  // Validates the RSDP (and its extended checksum for revision >= 2).
-  bool init(std::uint64_t rsdp_phys, translate_fn t = &identity) noexcept {
+  // Validates the RSDP (and its extended checksum for revision >= 2) and the list of tables.
+  std::expected<void, error> init(std::uint64_t rsdp_phys, translate_fn t = &identity) noexcept {
     tr_ = t;
     const std::byte* r = tr_(rsdp_phys, 36);
-    if (!r || std::memcmp(r, "RSD PTR ", 8) != 0 || !checksum_ok(r, 20))
-      return false;
+    if (!r || std::memcmp(r, "RSD PTR ", 8) != 0)
+      return std::unexpected(error::no_root_pointer);
+    if (!checksum_ok(r, 20))
+      return std::unexpected(error::bad_root_pointer);
     revision_ = load<std::uint8_t>(r + 15);
     if (revision_ >= 2) {
       // The extended length comes from the table: map that much before summing it.
       std::uint32_t len = load<std::uint32_t>(r + 20);
       if (len < 36 || len > 4096 || !(r = tr_(rsdp_phys, len)) || !checksum_ok(r, len))
-        return false;
+        return std::unexpected(error::bad_root_pointer);
       root_ = load<std::uint64_t>(r + 24);
       entry_size_ = 8;
     } else {
@@ -82,9 +105,9 @@ public:
       entry_size_ = 4;
     }
     const std::byte* h = header_at(root_);
-    if (!h)
-      return false;
-    return std::memcmp(h, entry_size_ == 8 ? "XSDT" : "RSDT", 4) == 0;
+    if (!h || std::memcmp(h, entry_size_ == 8 ? "XSDT" : "RSDT", 4) != 0)
+      return std::unexpected(error::bad_table_list);
+    return {};
   }
 
   // The `index`th table (from 0) with `sig`, validated, or an empty span.

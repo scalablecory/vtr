@@ -287,13 +287,13 @@ TEST_CASE("tcp: after a SYN or SYN-ACK timeout the RTO starts data at 3 s (RFC 6
     harness h; // the first SYN is lost
     h.c[0].open_active({1000}, h.now, 0);
     h.flush(0);
-    h.w.q.clear();
+    h.w.on_way.clear();
     h.now = h.c[0].next_deadline(); // 1 s: the SYN is retransmitted
     h.c[0].on_timer(h.now);
     h.flush(0);
-    REQUIRE(h.w.q.size() == 1u);
-    packet p = std::move(h.w.q.front());
-    h.w.q.pop_front();
+    REQUIRE(h.w.on_way.size() == 1u);
+    packet p = std::move(h.w.on_way.front());
+    h.w.on_way.pop_front();
     h.now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     REQUIRE(syn.has_value());
@@ -305,14 +305,14 @@ TEST_CASE("tcp: after a SYN or SYN-ACK timeout the RTO starts data at 3 s (RFC 6
     harness h; // the first SYN-ACK is lost
     h.c[0].open_active({1000}, h.now, 0);
     h.flush(0);
-    packet p = std::move(h.w.q.front());
-    h.w.q.pop_front();
+    packet p = std::move(h.w.on_way.front());
+    h.w.on_way.pop_front();
     h.now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     REQUIRE(syn.has_value());
     h.c[1].open_passive(*syn, {5000}, h.now, 0);
     h.flush(1);
-    h.w.q.clear();
+    h.w.on_way.clear();
     REQUIRE(h.run_until([&] {
       return h.c[0].current() == tcp::state::established &&
              h.c[1].current() == tcp::state::established;

@@ -23,6 +23,17 @@ enum class dma_error : std::uint8_t {
   exhausted,     // the domain has no mapping left (an IOMMU's or bounce pool's)
 };
 
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(dma_error why) noexcept {
+  switch (why) {
+  case dma_error::unaddressable:
+    return "the device cannot reach this memory";
+  case dma_error::exhausted:
+    return "the device has as much memory in use as it can: it needs some back first";
+  }
+  return "unknown error";
+}
+
 // The bytes a lease's mapping covers: its data and its tailroom, what a device reads
 // when sending it and may write when receiving into it. The lease's offset and size must
 // not change between map and unmap.

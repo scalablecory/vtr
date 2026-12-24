@@ -20,41 +20,9 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/devicetree/error.hpp> // IWYU pragma: export
 
 namespace vtr::devicetree {
-
-enum class error : std::uint8_t {
-  too_short,   // smaller than the header, or than totalsize says
-  bad_magic,   // not 0xd00dfeed
-  bad_version, // last compatible version above 17, or version below 16
-  bad_layout,  // a block outside the blob, misaligned or overlapping the header
-  bad_token,   // an unknown or misplaced token, or a truncated one
-  bad_name,    // a node name or property name not NUL-terminated inside its block
-  too_deep,    // nesting past max_depth
-  unbalanced,  // END_NODE without BEGIN_NODE, or a node left open at FDT_END
-};
-
-[[nodiscard]] constexpr std::string_view describe(error e) noexcept {
-  switch (e) {
-  case error::too_short:
-    return "device tree: shorter than its header or its totalsize";
-  case error::bad_magic:
-    return "device tree: bad magic";
-  case error::bad_version:
-    return "device tree: unsupported version";
-  case error::bad_layout:
-    return "device tree: a block lies outside the blob";
-  case error::bad_token:
-    return "device tree: bad structure token";
-  case error::bad_name:
-    return "device tree: unterminated name";
-  case error::too_deep:
-    return "device tree: nested too deep";
-  case error::unbalanced:
-    return "device tree: unbalanced nodes";
-  }
-  return "device tree: error";
-}
 
 inline constexpr unsigned max_depth = 32;
 inline constexpr std::uint32_t magic = 0xd00dfeed;

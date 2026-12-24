@@ -24,8 +24,9 @@ API: `vtr/machine/machine.hpp`, `vtr/machine/dma_lines.hpp`,
 `vtr/machine/serial_line.hpp`.
 
 - `dma_domain`: `map`, `unmap`, `map_static`, `unmap_static`, `coherent`; `dma_direction`,
-  `dma_error`, `dma_range(lease)`, and `dma_read_direction(lease)`, the direction for a
-  read into a lease, which may hold bytes already.
+  `dma_error` and its text (`describe`), `dma_range(lease)`, and
+  `dma_read_direction(lease)`, the direction for a read into a lease, which may hold bytes
+  already.
 - `linear_dma_domain<Memory>`: one `phys_addr` to `dma_addr` window over a `dma_memory`
   policy (`phys_of`, `coherent`, `clean`, `invalidate`).
 - `owns_dma_lines<Domain>(lease, offset, bytes)`: whether a device may write there without

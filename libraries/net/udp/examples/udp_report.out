@@ -2,3 +2,9 @@
 c0 a8 01 02 9c 40 02 02 00 1d 2f 80 3c 31 34 3e
 63 65 6c 6c 61 72 3a 20 64 6f 6f 72 20 6f 70 65
 6e
+60 00 00 00 00 1d 11 40 fe 80 00 00 00 00 00 00
+00 00 00 00 00 00 00 20 fe 80 00 00 00 00 00 00
+00 00 00 00 00 00 00 02 9c 40 02 02 00 1d b5 c3
+3c 31 34 3e 63 65 6c 6c 61 72 3a 20 64 6f 6f 72
+20 6f 70 65 6e
+no packet: the packet does not fit into its buffer: send less at once, or use a larger buffer

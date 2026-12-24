@@ -438,7 +438,7 @@ TEST_CASE("tcp: deviation: the initial window is 10 segments, and initial_window
     harness h(cfg, cfg, 32768, 32768, 32768);
     h.connect();
     CHECK_EQ(h.c[0].cwnd(), iw * 1000u);
-    h.w.q.clear();
+    h.w.on_way.clear();
     const auto before = h.data_segments[0];
     const auto data = pattern(20000, 5);
     h.c[0].write(data);

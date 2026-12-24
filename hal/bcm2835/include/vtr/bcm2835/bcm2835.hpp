@@ -1,6 +1,6 @@
 // BCM2835-family peripheral drivers (the BCM2835, BCM2836 and BCM2837 of the Pi 1 to 3
 // and Zero 2 W; the BCM2711's legacy blocks), each over a regs bus and tested against a
-// register model (tests/models.hpp) and on QEMU's raspi3b:
+// register model (testing/) and on QEMU's raspi3b:
 //   intc.hpp          BCM2835 interrupt controller, BCM2836 per-core local controller
 //   system_timer.hpp  1 MHz system timer, a second clock and timer
 //   aux_uart.hpp      AUX mini UART

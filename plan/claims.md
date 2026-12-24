@@ -61,14 +61,20 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12m batch 4** (2026-12-24): `libraries/net/udp`, `ip`, `ethernet`, `tcp` and
-  `phy`: the calls that their guides ask for (a whole packet written in one call, endpoints
-  in place of four numbers, a refusal, a line to test on). Only additions as far as
-  `netstack` is concerned: its calls stay as they are, and turning them to the new ones is
-  yours. Also `examples/web-app/gem_link.hpp`, which is to follow its PHY by the library's
-  class, a `format` for MAC addresses in async-io's `address.hpp` (nothing else there), the
-  include line of `hal/cadence/tests/sim_gem.hpp`, decision 0240, and later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
-  `netstack`'s guide waits for your work there.
+- **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
+  `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
+  stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
+  far as hello-web's responder is concerned. With it two new components, `net-config` in
+  `libraries/net/` (an address, a name and a browser on the native stack) and `dns-linux` in
+  `hal/linux/`, their lines in `cmake/registry.json`, the index READMEs and
+  `tools/check-deps/`, and decision 0244. And one addition to `netstack`, outside its IP
+  layer and UDP send path, which are yours: a hook that tells when an IPv6 address became
+  usable or went, and which name servers a router's advertisement told of (RFC 8106; `ip`
+  parses them, and the stack drops them today). `web_host`'s `native_ipv6` looks for the
+  addresses once per `watch_period` because there is no hook; turning it is yours. If you are
+  in that part of the stack, say so here. Also corrections to the guides of `udp`, `ip`,
+  `ethernet`, `tcp`, `phy` (12m batch 4 has landed), `hal/uefi`, `hal/virtio` and
+  `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
@@ -80,14 +86,17 @@ Claude's reading, the protocol both leads follow:
   Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
   interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
   `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
-  readers found.
-- **PC lead, 12m's two shared items** (2026-12-24): a `describe(error)` beside each error
-  enumeration that has none, in `libraries/media/wav`, `audio-sample`, the buses under
-  `libraries/platform/` (`serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`), its
-  `acpi`, `regs`, `devicetree` and `machine`, `libraries/time/nmea` and `timebase`, `hal/ti`
-  and `hal/uefi`; and the register models of `hal/ti`, `sciosense`, `skyworks`, `bcm2835`
-  and `rp2350` moved from `tests/` to include/vtr/NAME/testing/, with their users. `phy` and
-  `virtio` follow when the work on them has landed.
+  readers found. And `usb`'s disk (`mass_storage.hpp`): after a reset of the stick a flush
+  says that writes are saved which the stick may have forgotten.
+- **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
+  `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
+  `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
+  reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
+  `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
+  `platforms/rp2350-gpsdo-hat`. Decision 0243, and three new headers: `bytes.hpp` in
+  `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
+  `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
+  in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
 - **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
   `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
   another operation first); then what a volume of `fat` or `exfat` says after a failed flush

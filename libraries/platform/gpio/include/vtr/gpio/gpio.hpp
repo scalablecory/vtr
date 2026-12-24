@@ -39,6 +39,28 @@ enum class error : std::uint8_t {
   not_armed,        // wait_edge on a pin whose edges are not armed
   fault,            // a controller failure
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "there is no such pin, or the request is not a valid one";
+  case error::unsupported:
+    return "this pin cannot do that";
+  case error::in_use:
+    return "another part of the program has this pin";
+  case error::busy:
+    return "another task waits for this pin already";
+  case error::disarmed:
+    return "the pin was switched off for waiting while a task waited";
+  case error::not_armed:
+    return "the pin is not switched on for waiting";
+  case error::fault:
+    return "the pin's controller failed";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using result = std::expected<T, error>;

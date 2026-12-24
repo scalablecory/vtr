@@ -142,7 +142,7 @@ vtr::task<void> watch(i2s::port auto& port, sound_memory& memory) {
   for (;;) {
     const auto got = co_await port.read(vtr::lease::borrow(memory), frames);
     if (!got.status) {
-      std::puts(say(got.status.error()));
+      std::puts(describe(got.status.error()));
       co_return;
     }
     std::int64_t peak = 0;
@@ -224,7 +224,8 @@ program (ALSA).
 ## When it goes wrong
 
 Nothing on an open port throws; the Pi's controller can when it is made. Each buffer comes
-back with an `i2s::error` in `status`:
+back with an `i2s::error` in `status`. `describe` has a text for each to show, and they
+mean:
 
 - `stopped`: somebody called `stop()`, or the port has ended. This is how `play` ends.
 - `timeout`: no clock came. One of the two ends makes the clock, and here you said that it
@@ -307,9 +308,9 @@ while (controller.next_due() != vtr::time::instant::max()) {
  90 %
  90 %
  90 %, after a gap
-stopped
-stopped
-no clock comes
+the sound was stopped
+the sound was stopped
+the sound does not move on in time: does the other end give a clock?
 ```
 
 After the pause two buffers come at once, and they are fine: they were waiting. The gap is
@@ -339,6 +340,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `for (const auto [left, right] : got.frames())`.
 - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: each program
   writes the loop that drives the controller. Wanted: `controller.run_for(1s)`.
-- `const char* say(i2s::error why) {` breaks 2: the errors have names in the source and no
-  text. Wanted: `describe(why)`.
 - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.

@@ -59,6 +59,29 @@ enum class error : std::uint8_t {
   timeout,          // the controller's bound expired (in the target role: no clock came)
   fault,            // any other controller failure (a DMA error)
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "the request is not a valid one: nothing changed";
+  case error::unsupported:
+    return "this controller cannot do that: check the format, the rate and which end gives the "
+           "clock";
+  case error::in_use:
+    return "another part of the program has this port";
+  case error::no_buffer_space:
+    return "too many blocks of sound wait for this port";
+  case error::stopped:
+    return "the sound was stopped";
+  case error::timeout:
+    return "the sound does not move on in time: does the other end give a clock?";
+  case error::fault:
+    return "the sound controller failed";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using result = std::expected<T, error>;

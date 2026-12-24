@@ -49,6 +49,26 @@ enum class error : std::uint8_t {
   timeout,          // the counter never reached a period boundary within its bound
   fault,            // the controller reported an error loading the waveform
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "there is no such channel, or the signal is not a valid one";
+  case error::unsupported:
+    return "this channel cannot make that signal: check the period";
+  case error::in_use:
+    return "another part of the program has this channel";
+  case error::superseded:
+    return "a newer signal took its place";
+  case error::timeout:
+    return "the counter stands still: does its clock run?";
+  case error::fault:
+    return "the controller did not take the signal";
+  }
+  return "unknown error";
+}
 template <class T>
 using result = std::expected<T, error>;
 

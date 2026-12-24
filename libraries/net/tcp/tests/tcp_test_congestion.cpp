@@ -178,7 +178,7 @@ TEST_CASE("tcp: an ECE on the first ACK after the mark halves the congestion win
   h.connect();
   h.c[0].write(pattern(5000, 9));
   h.flush(0);
-  h.w.q.clear();
+  h.w.on_way.clear();
   h.now = h.c[0].next_deadline();
   h.c[0].on_timer(h.now);
   REQUIRE(h.c[0].stats().timeouts == 1u);
@@ -237,12 +237,12 @@ TEST_CASE("tcp: congestion window rules of RFC 5681") {
     harness h; // a lost SYN leaves an initial window of one segment (3.1)
     h.c[0].open_active({1000}, h.now, 0);
     h.flush(0);
-    h.w.q.clear();
+    h.w.on_way.clear();
     h.now = h.c[0].next_deadline();
     h.c[0].on_timer(h.now);
     h.flush(0);
-    packet p = std::move(h.w.q.front());
-    h.w.q.pop_front();
+    packet p = std::move(h.w.on_way.front());
+    h.w.on_way.pop_front();
     h.now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     REQUIRE(syn.has_value());

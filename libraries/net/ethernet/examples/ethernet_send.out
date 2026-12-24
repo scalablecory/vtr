@@ -1,12 +1,14 @@
     0 ms  asks for 192.168.1.1
 8.8.8.8 has to wait
-    2 ms  sends 64 bytes to ..:01
-    2 ms  sends 64 bytes to ..:ff
+    2 ms  sends 64 bytes to 02:00:00:00:00:01
+    2 ms  sends 64 bytes to ff:ff:ff:ff:ff:ff
+    2 ms  answers 192.168.1.1
+    2 ms  sends nothing: the packet does not fit into its buffer: send less at once, or use a larger buffer
     2 ms  asks for 192.168.1.99
  1002 ms  asks for 192.168.1.99
  2002 ms  asks for 192.168.1.99
  3002 ms  asks for 192.168.1.99
 192.168.1.99 does not answer
+64003 ms  sends 64 bytes to 02:00:00:00:00:01
 64003 ms  asks for 192.168.1.1
-64003 ms  sends 64 bytes to ..:01
-64004 ms  sends 64 bytes to ..:01
+64004 ms  sends 64 bytes to 02:00:00:00:00:01

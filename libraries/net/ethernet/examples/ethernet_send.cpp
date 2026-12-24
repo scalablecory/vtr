@@ -1,11 +1,10 @@
-// Sends IPv4 packets over Ethernet: finds out which machine each one goes to.
+// Sends IPv4 packets over Ethernet: finds out which machine each one goes to, and answers
+// the others that ask for us.
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <optional>
 #include <span>
-#include <vtr/ethernet/ethernet.hpp>
-#include <vtr/ip/ipv4.hpp>
+#include <vtr/ethernet/resolver.hpp>
 
 namespace ethernet = vtr::ethernet;
 namespace ip = vtr::ip;
@@ -15,92 +14,69 @@ using vtr::time::instant;
 
 constexpr mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
 constexpr mac_address router_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x01}};
-constexpr std::size_t shortest = 60; // a shorter frame is filled up with zeros
 
 struct text {
-  char chars[16]{};
-  explicit text(ipv4_address a) { vtr::io::format(a, chars); }
+  char chars[18]{};
+  explicit text(auto address) { vtr::io::format(address, chars); }
 };
 
 // The device. This one only tells what it is given.
-void transmit(std::span<const std::byte> frame, instant now) {
-  const auto outer = ethernet::parse(frame);
+void transmit(const ip::written& frame, instant now) {
   std::printf("%5lld ms  ", static_cast<long long>(now.ns / 1'000'000));
-  if (outer->type == ethernet::type_arp)
-    std::printf("asks for %s\n",
-                text(ethernet::parse_arp(frame.subspan(ethernet::header_size))->target_ip).chars);
-  else
-    std::printf("sends %zu bytes to ..:%02x\n", frame.size(), outer->destination.bytes[5]);
+  if (!frame) {
+    std::printf("sends nothing: %s\n", ip::describe(frame.error()));
+    return;
+  }
+  const auto outer = ethernet::parse(*frame);
+  if (!outer)
+    return;
+  if (outer->type != ethernet::type_arp)
+    std::printf("sends %zu bytes to %s\n", frame->size(), text(outer->destination).chars);
+  else if (const auto arp = ethernet::parse_arp(ethernet::payload_of(*frame)))
+    std::printf("%s %s\n", arp->op == ethernet::arp_op::request ? "asks for" : "answers",
+                text(arp->target_ip).chars);
 }
 
 // guide: port
-enum class outcome {
-  sent,
-  wait,  // the machine is being asked for: try again after the next on_arp
-  never, // too long, no router to the other network, or eight machines are asked for already
-};
-
 class port {
 public:
-  explicit port(ip::interface_config net) : net_(net) {}
+  explicit port(const ip::interface_config& net) : who_(my_mac, net) {}
 
-  // Sends one IPv4 packet.
-  outcome send(std::span<const std::byte> packet, ipv4_address to, instant now) {
-    std::array<std::byte, 1514> frame{};
-    const std::size_t size = ethernet::header_size + packet.size();
-    const ipv4_address hop = net_.next_hop(to); // `to` itself, or the router
-    if (hop.is_any() || size > frame.size())
-      return outcome::never;
-    const auto mac = find(hop, now);
-    if (!mac)
-      return neighbors_.known(hop) ? outcome::wait : outcome::never;
-    ethernet::write(frame, {*mac, my_mac, ethernet::type_ipv4});
-    std::ranges::copy(packet, frame.begin() + ethernet::header_size);
-    transmit(std::span(frame).first(std::max(size, shortest)), now);
-    return outcome::sent;
+  // Sends one IPv4 packet, if the answer is `send`. `wait`: try again after the next on_arp.
+  ethernet::answer send(std::span<const std::byte> packet, ipv4_address to, instant now) {
+    const auto way = who_.find(to, now);
+    if (way.answer == ethernet::answer::send)
+      transmit(ethernet::write_frame(room_, {way.mac, my_mac, ethernet::type_ipv4}, packet), now);
+    on_timer(now);
+    return way.answer;
   }
 
   // Each ARP packet that comes in, question or answer.
   void on_arp(const ethernet::arp_packet& heard, instant now) {
-    if (heard.sender_ip == net_.address) { // two machines with one address: neither works
-      std::printf("another machine has %s too\n", text(net_.address).chars);
+    switch (who_.learn(heard, now)) {
+    case ethernet::heard::question: // for our address
+      return transmit(ethernet::write_arp_reply(room_, heard, my_mac), now);
+    case ethernet::heard::conflict: // two machines with one address: neither works
+      std::printf("another machine has %s too\n", text(heard.sender_ip).chars);
+      return;
+    case ethernet::heard::nothing:
       return;
     }
-    if (!net_.on_link(heard.sender_ip)) // none of ours, and it would take a place
-      return;
-    neighbors_.learn(heard.sender_ip, heard.sender_mac, now, heard.target_ip == net_.address);
   }
 
-  // When this time has come, call on_timer.
-  instant next_deadline() const { return neighbors_.next_deadline(); }
+  // When next_deadline() has come, call on_timer.
+  instant next_deadline() const { return who_.next_deadline(); }
   void on_timer(instant now) {
-    neighbors_.service(
-        now, [&](ipv4_address who) { ask(who, now); },
-        [&](ipv4_address who) { std::printf("%s does not answer\n", text(who).chars); });
+    while (const auto out = who_.next_output(room_, now))
+      if (out->unanswered())
+        std::printf("%s does not answer\n", text(out->who).chars);
+      else
+        transmit(out->question, now);
   }
 
 private:
-  std::optional<mac_address> find(ipv4_address hop, instant now) {
-    if (hop.is_multicast())
-      return mac_address::for_ipv4_multicast(hop);
-    if (hop.is_broadcast() || hop == net_.subnet_broadcast())
-      return mac_address::broadcast();
-    const auto known = neighbors_.lookup(hop, now);
-    if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute
-      ask(hop, now);
-    return known;
-  }
-
-  void ask(ipv4_address who, instant now) {
-    std::array<std::byte, shortest> frame{};
-    ethernet::write(frame, {mac_address::broadcast(), my_mac, ethernet::type_arp});
-    ethernet::write_arp(std::span(frame).subspan(ethernet::header_size),
-                        {ethernet::arp_op::request, my_mac, net_.address, {}, who});
-    transmit(frame, now);
-  }
-
-  ip::interface_config net_;
-  ethernet::neighbor_cache<16> neighbors_; // 16 machines; the one unused longest gives way
+  ethernet::resolver<16> who_; // 16 machines; the one unused longest gives way
+  std::array<std::byte, 1514> room_;
 };
 // guide: end
 
@@ -111,12 +87,15 @@ int main() {
   const std::array<std::byte, 50> packet{};
 
   instant now{};
-  if (eth.send(packet, far_away, now) == outcome::wait)
+  if (eth.send(packet, far_away, now) == ethernet::answer::wait)
     std::puts("8.8.8.8 has to wait");
   eth.on_arp({ethernet::arp_op::reply, router_mac, {0xc0a8'0101}, my_mac, {0xc0a8'0114}},
              now += vtr::time::milliseconds(2));
   eth.send(packet, far_away, now);
   eth.send(packet, ipv4_address::from_octets(192, 168, 1, 255), now); // to all on this wire
+  eth.on_arp({ethernet::arp_op::request, router_mac, {0xc0a8'0101}, {}, {0xc0a8'0114}}, now);
+  const std::array<std::byte, 1501> too_long{};
+  eth.send(too_long, far_away, now);
 
   eth.send(packet, nobody, now);
   while (eth.next_deadline() != instant::max()) { // nothing else to wait for

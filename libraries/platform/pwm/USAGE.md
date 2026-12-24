@@ -104,7 +104,7 @@ vtr::task<void> set(pwm::channel auto& fan, pwm::waveform wanted) {
   if (got)
     std::printf("%u of %u ns\n", got->duty_ns, got->period_ns);
   else
-    std::puts(say(got.error()));
+    std::puts(describe(got.error()));
 }
 ```
 
@@ -180,8 +180,8 @@ that Linux gives a program (`/sys/class/pwm`).
 
 ## When it goes wrong
 
-`apply` does not throw. It returns a `pwm::error`, and `current()` still says what is on
-the wire:
+`apply` does not throw. It returns a `pwm::error`, which `describe` puts into words, and
+`current()` still says what is on the wire:
 
 <!-- example: examples/pwm_fan.cpp#faults -->
 ```cpp
@@ -202,11 +202,11 @@ std::printf("still at %u ns\n", fan->current().duty_ns);
 ```text
 11979 of 40000 ns
 high for 300 of 1000 looks
-a newer one came
+a newer signal took its place
 20000 of 40000 ns
-this channel cannot do that
-the controller did not take it
-the counter stands still
+this channel cannot make that signal: check the period
+the controller did not take the signal
+the counter stands still: does its clock run?
 still at 20000 ns
 ```
 
@@ -268,5 +268,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   that has no task needs one for a single `apply`. Wanted: `timer.run(fan.apply(speed))`.
 - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: each
   program writes the loop that drives the timer. Wanted: `timer.run_until_idle()`.
-- `const char* say(pwm::error why) {` breaks 2: the errors have names in the source and no
-  text. Wanted: `describe(why)`.

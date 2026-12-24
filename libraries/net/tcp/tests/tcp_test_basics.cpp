@@ -688,9 +688,9 @@ TEST_CASE("tcp: a refused pure ACK is owed again") {
   CHECK_EQ(h.c[1].write(e), 100u);
   h.flush(1);
   // Deliver the data without letting side 0 answer yet.
-  REQUIRE(!h.w.q.empty());
-  packet p = std::move(h.w.q.back());
-  h.w.q.pop_back();
+  REQUIRE(!h.w.on_way.empty());
+  packet p = std::move(h.w.on_way.back());
+  h.w.on_way.pop_back();
   h.now = p.at;
   auto s = tcp::parse(p.bytes, A, B, true);
   REQUIRE(s.has_value());

@@ -21,8 +21,6 @@
     "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/examples",
     "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/tests",
     "platforms/aarch64-kernel/CMakeLists.txt -> libraries/platform/devicetree/tests",
-    "platforms/rp2350-gpsdo-hat/CMakeLists.txt -> hal/sciosense/tests",
-    "platforms/rp2350-gpsdo-hat/CMakeLists.txt -> hal/ti/tests",
     "platforms/rpi-3b/CMakeLists.txt -> hal/sdhci/tests"
   ]
 }

@@ -1,6 +1,6 @@
 # 0241: After a failed flush, a volume writes again what it still holds, or says it is lost
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (a defect its guides for `fat` and `exfat` found)
 - Governs: `libraries/storage/fat/`, `libraries/storage/exfat/`, `libraries/storage/block/`

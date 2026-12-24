@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <vtr/phy/link_follower.hpp>
 #include <vtr/phy/phy.hpp>
 
 using namespace vtr;
@@ -81,6 +82,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)p.force(100, mode & 2);
     (void)p.set_loopback(mode & 4);
     check(p.status());
+    phy::link_follower port(p, {.offer = a, .started = (mode & 4) != 0});
+    for (int i = 0; i < 8; ++i) {
+      const bool before = port.link().up;
+      const auto told = port.poll(port.next_deadline());
+      check(std::expected<phy::link_status, phy::error>(port.link()));
+      if (told ? *told != port.link() : before != port.link().up)
+        __builtin_trap(); // a change that it did not tell
+      if (port.trouble() == phy::error::absent && port.link().up)
+        __builtin_trap();
+    }
   } else if (mode & 2) {
     phy::c45_phy p(bus, static_cast<std::uint8_t>(mode >> 3));
     (void)p.identify();

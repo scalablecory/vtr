@@ -64,6 +64,26 @@ enum class error : std::uint8_t {
   timeout,          // the controller did not finish within its own bound
   fault,            // any other controller failure (an overrun, a DMA error)
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::canceled:
+    return "canceled";
+  case error::invalid_argument:
+    return "the request is not a valid one: nothing was sent";
+  case error::unsupported:
+    return "this controller cannot do that: check the mode, the word size and the clock rate";
+  case error::in_use:
+    return "another part of the program has this chip select";
+  case error::no_buffer_space:
+    return "too many requests wait for this controller";
+  case error::timeout:
+    return "the controller did not finish in time";
+  case error::fault:
+    return "the bus controller failed";
+  }
+  return "unknown error";
+}
 
 template <class T>
 using result = std::expected<T, error>;

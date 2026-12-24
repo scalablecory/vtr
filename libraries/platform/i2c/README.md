@@ -21,6 +21,7 @@ block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in use.
   `probe()` (one empty write: START, the address, STOP).
 - `completion{status, transferred, buffer}`: the data bytes moved before an error.
 - `device` and `controller` concepts; `check_config` and `check`.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<Targets, Depth>` with targets (register models), virtual time and
   faults.
 - `testing::run_case`: the contract suite.

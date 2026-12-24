@@ -354,7 +354,7 @@ replacing an existing name, TRIM.
   `fat_exfat_format_test`: a device that `fat` or `exfat` formats over the other's volume.
 - `exfat_step_test` (4 cases): each operation broken off at each step, by a refused frame
   and by a failed request.
-- `exfat_flush_test` (12 cases): points 12 and 13. Each write and flush of eight changes,
+- `exfat_flush_test` (12 cases): points 12 and 13. Each write and flush of nine changes,
   a mount and an unmount fails in turn; what is then called saved survives a power cut,
   and a cut in the next try costs no other file.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.

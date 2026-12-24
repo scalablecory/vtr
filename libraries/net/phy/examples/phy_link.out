@@ -1,4 +1,4 @@
-nothing there: no PHY on the bus
-a gigabit switch: 1000 Mb/s, full duplex
-an old switch: 100 Mb/s, full duplex
-no cable: no link
+no port: no PHY answered; it may have no power, be held in reset, or be at another address
+1000 Mb/s, full duplex
+100 Mb/s, full duplex
+no link after five seconds: is there a cable?

@@ -4,12 +4,12 @@ Status: experimental (0.1.1). Decisions 0025, 0038, 0098.
 
 Names: target `vtr::rp2350`, include `<vtr/rp2350/...>`, namespace `vtr::rp2350`.
 
-Drivers for the Raspberry Pi RP2350's peripherals, written for the GPSDO HAT (ad-hoc
-plan `plan/adhoc/gpsdo-hat.md`, item F2) from the RP2350 datasheet (release 9 of
-19 November 2026; section and table numbers below are that release's). Header-only
-templates over a `regs` bus: `regs::mmio_bus` at the chip's addresses (`rp2350.hpp`'s
-`base::`), register models in the tests. QEMU has no RP2350, so nothing here has run on
-the chip: every block is tested against a model written from the datasheet, and the
+Drivers for the Raspberry Pi RP2350's peripherals, written for the GPSDO HAT (ad-hoc plan
+`plan/adhoc/gpsdo-hat.md`, item F2) from the RP2350 datasheet (release 9 of 19 November
+2026; section and table numbers below are that release's). Header-only templates over a
+`regs` bus: `regs::mmio_bus` at the chip's addresses (`rp2350.hpp`'s `base::`), register
+models (`vtr/rp2350/testing/`) in the tests. QEMU has no RP2350, so nothing here has run
+on the chip: every block is tested against a model written from the datasheet, and the
 Cortex-M33 build (`qemu-cortex-m`, the constrained profile's compiler) compiles each one
 over the real addresses (`rp2350_target_probe`). The composition root is item F3's.
 [USAGE.md](USAGE.md) shows it in use.
@@ -122,6 +122,13 @@ Footprint gate: `rp2350_footprint`.
   and RX requests, the chip select held across it; an aborted exchange resets the SSP so
   nothing queued goes out later. `open` during an exchange is refused (false) and touches
   nothing.
+- `vtr/rp2350/testing/`: the register models, for this library's tests, for a program's own
+  and for a board's twin: `testing/clocks_model.hpp`, `testing/models.hpp` (the timer and
+  the GPIO, with `testing/gpio_bus.hpp`'s driver over it), `testing/pio_model.hpp` (bodies
+  in `testing/detail/pio_model_impl.hpp`), `testing/spi_model.hpp`,
+  `testing/i2c_model.hpp`, `testing/dma_model.hpp`, and `testing/model_bus.hpp`, the bus
+  with the atomic aliases under all of them.
+- `tests/dma_model.hpp`: only includes the DMA model, for an old path.
 
 ## Ownership, cancellation, allocation
 Nothing here allocates. The drivers hold their bus handles and a few words of state (the
@@ -175,7 +182,7 @@ whose deadline ends them (`abort`, `abort_exchange`).
 
 ## Verification
 Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
-model in `tests/` written from the datasheet, behind a bus with the atomic aliases.
+model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the atomic aliases.
 - `rp2350_clocks_test`: the clock tree's glitch rules (8.1.3.2), start from the boot
   state, the TCXO and OCXO switches, a dead OCXO, a PLL that never locks, a stuck mux.
 - `rp2350_timer_gpio_test`: the carry-safe count, alarms across the wrap, the isolation

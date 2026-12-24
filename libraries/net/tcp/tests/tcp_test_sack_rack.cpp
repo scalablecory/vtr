@@ -309,7 +309,7 @@ TEST_CASE("tcp: a data segment carrying SACK blocks gives up payload for them") 
   h.w.drop_nth = 1; // side 1 holds side 0's second segment out of order
   h.c[0].write(pattern(2000, 2));
   h.flush(0);
-  REQUIRE(h.run_until([&] { return h.w.q.empty(); }));
+  REQUIRE(h.run_until([&] { return h.w.on_way.empty(); }));
   h.c[1].write(pattern(3000, 3));
   h.flush(1);
   const tcp::outgoing* with = nullptr;
@@ -521,7 +521,7 @@ TEST_CASE("tcp: RACK: the transmission log is bounded; the neighbours sent close
     h.flush(0);
     h.now = h.now + milliseconds(1);
   }
-  h.w.q.clear();
+  h.w.on_way.clear();
   // The first two merged, "sent" at t0 + 1 ms. The third is SACKed 10 ms after it left.
   h.now = t0 + milliseconds(12);
   const auto third = sack_ack(h, 1001, {{3001, 4001}});
@@ -571,7 +571,8 @@ TEST_CASE("tcp: TLP: a lost last segment is repaired by a probe, not a timeout (
     REQUIRE(transfer(h, 0, d, g));
     CHECK(g == d);
     // Until the last ACK reaches the sender.
-    REQUIRE(h.run_until([&] { return h.w.q.empty() && h.c[0].next_deadline() == instant::max(); }));
+    REQUIRE(h.run_until(
+        [&] { return h.w.on_way.empty() && h.c[0].next_deadline() == instant::max(); }));
     CHECK_EQ(h.c[0].stats().retransmissions, 1u);
     CHECK_EQ(h.c[0].stats().timeouts, rack ? 0u : 1u);
     CHECK_EQ(h.c[0].stats().tlp_probes, rack ? 1u : 0u);
@@ -583,7 +584,8 @@ TEST_CASE("tcp: TLP: a lost last segment is repaired by a probe, not a timeout (
     auto more = pattern(500, 6);
     std::vector<std::byte> g2;
     REQUIRE(transfer(h, 0, more, g2));
-    REQUIRE(h.run_until([&] { return h.w.q.empty() && h.c[0].next_deadline() == instant::max(); }));
+    REQUIRE(h.run_until(
+        [&] { return h.w.on_way.empty() && h.c[0].next_deadline() == instant::max(); }));
     CHECK_EQ(h.c[0].stats().tlp_recoveries, rack ? 1u : 0u);
     if (rack)
       CHECK(h.c[0].cwnd() < before);
@@ -598,7 +600,8 @@ TEST_CASE("tcp: TLP: two lost at the tail; the probe's SACK lets RACK resend the
   std::vector<std::byte> g;
   REQUIRE(transfer(h, 0, d, g));
   CHECK(g == d);
-  REQUIRE(h.run_until([&] { return h.w.q.empty() && h.c[0].next_deadline() == instant::max(); }));
+  REQUIRE(
+      h.run_until([&] { return h.w.on_way.empty() && h.c[0].next_deadline() == instant::max(); }));
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
   CHECK_EQ(h.c[0].stats().tlp_probes, 1u);
   CHECK_EQ(h.c[0].stats().rack_recoveries, 1u);

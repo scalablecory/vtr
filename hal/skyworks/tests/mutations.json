@@ -94,5 +94,6 @@
   "test": "skyworks_test",
   "filter": "whose update fails is not known",
   "why": "after a failed update the DCO's numerator is not known"
- }
+ },
+ {"file": "hal/skyworks/include/vtr/skyworks/testing/si5340_model.hpp", "from": "    if (full >= 0x0002 && full <= 0x0005) // the identity is read-only", "to": "    if (full >= 0x0002 && full <= 0x0005 && false) // the identity is read-only", "test": "skyworks_test", "filter": "a chip that lost its power", "why": "a write to the read-only identity changes the model's part number"}
 ]

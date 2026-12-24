@@ -1,0 +1,8 @@
+  500 ms: the clock runs
+          trimmed
+ 2100 ms: not locked, so from the beginning
+ 2601 ms: the clock runs
+          trimmed
+ 4101 ms: nobody answers at this address: check the wiring and the address pins
+ 5101 ms: nobody answers at this address: check the wiring and the address pins
+7988 turns of the loop, and 10000050 Hz

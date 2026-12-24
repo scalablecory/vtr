@@ -54,6 +54,8 @@ Footprint gate: `nmea_footprint`.
 ## Files
 
 - `include/vtr/nmea/framer.hpp`: the framer, checksum, character classes, counters.
+- `include/vtr/nmea/error.hpp`: `errc`, why a sentence could not be decoded, and its text,
+  `describe`; `reject` and `write_error` have one beside them in the headers they are in.
 - `include/vtr/nmea/fields.hpp`: address parsing, field views and readers, value types
   (`decimal`, `utc_time`, `short_date`, `civil_date`, `coordinate`) and their parsers.
 - `include/vtr/nmea/sentences.hpp`: RMC, GGA, ZDA, GSA, GSV, GNS and GBS.

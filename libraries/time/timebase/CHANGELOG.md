@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `describe(time_error)`: why a time cannot be converted, for the person who runs the
+  program.
 - A usage guide, `USAGE.md`, and its examples: a GPS time over a leap second, a clock from
   a wrapping timer, an offset removed without a step, a truncated week, and tests at
   compile time. They replace `gnss_to_utc.cpp`. A hazard is recorded: `counter_extender`

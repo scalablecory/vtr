@@ -172,5 +172,7 @@
     "to": "\"wb\"",
     "test": "contour_wav_cli",
     "why": "Exclusive output creation protects existing and aliased input files."
-  }
+  },
+ {"file": "libraries/media/wav/include/vtr/wav/error.hpp", "from": "\"the file ends too early\"", "to": "\"this is not a WAV file\"", "test": "wav_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "libraries/media/audio-sample/include/vtr/audio_sample/convert.hpp", "from": "\"there is no room for every sample\"", "to": "\"the sound ends inside a sample\"", "test": "sample_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

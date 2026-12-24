@@ -634,6 +634,12 @@ TEST_CASE("async-io: addresses") {
   CHECK_EQ(std::string_view(buf, n), "192.168.100.5");
 }
 
+TEST_CASE("async-io: a MAC address formats as six pairs of lower-case digits") {
+  char buf[17];
+  const auto n = format(mac_address{{0x02, 0x00, 0x5e, 0xff, 0x53, 0x0a}}, buf);
+  CHECK_EQ(std::string_view(buf, n), "02:00:5e:ff:53:0a");
+}
+
 TEST_CASE("async-io: an IPv4 endpoint formats within its bound, at both port limits") {
   char buf[ipv4_endpoint::text_max];
   auto n = format(ipv4_endpoint{ipv4_address::broadcast(), 65535}, buf);

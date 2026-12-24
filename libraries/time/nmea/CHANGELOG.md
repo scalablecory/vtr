@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `describe` for `errc`, `reject` and `write_error`: what is wrong with a sentence, for
+  the person who runs the program. `errc` is in `error.hpp`, which `fields.hpp` includes.
 - `writer::field` of an integer of more than 64 bits, a `double`, a `float`, a `bool` or an
   enumeration does not compile. Each was written as the character of its value; with the
   compiler's extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an

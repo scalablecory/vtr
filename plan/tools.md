@@ -1142,6 +1142,29 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
+  with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
+  time ("Unable to find build dependency", then "Failed test dependencies"), and the same
+  test passes in a gate, which builds the whole component. `fat_card_runs` has the same
+  shape. ctest adds the fixture's test by itself; `test_build_targets` has to add its
+  targets, from the properties FIXTURES_REQUIRED and FIXTURES_SETUP. (From the
+  self-review of `errors-and-models`, 2026-12-24.)
+- [ ] **E65.** One command settles every generated file of a merge and stages it: `PLAN.md`,
+  `libraries/USAGE.md`, `platforms/support/`, the indexes. Today it is four tools in two or
+  three calls, at nearly every merge of both leads and their workers. (From the same
+  self-review and the PC lead, 2026-12-24.)
+- [ ] **E66.** `rewrap.py --all FILE` refills every long paragraph, and leaves a README's
+  field lines (`Untrusted input:`, `Footprint gate:`) on one line, as the release check reads
+  them. With G5 and G23. (From the same self-review.)
+- [ ] **E67.** `footprint.py diff --patch FILE` measures what a patch costs in an image, in
+  a scratch copy, for a change that is only being tried (a shared table in `netstack`).
+  Today the files are edited in the tree and restored by hand. (From the `net-low-apis`
+  self-review, 2026-12-24. Its wish for a comparison of two benchmark builds exists:
+  `tools/bench/collect.py --ab`.)
+- [ ] **E68.** A ctest helper puts an example's packet function on a TUN device in
+  `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
+  `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
+  the same self-review.)
 
 Done:
 

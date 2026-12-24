@@ -52,24 +52,50 @@ stack) go together.
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
-      - `return "a damaged WAV file";` breaks 2: wanted `describe(used.error())`.
-      - `return "too loud for this format";` breaks 2: wanted `describe(result.error())`.
-      - `return "nothing at this address: check the wiring and the address pin";` breaks
-        2: wanted `describe(reading.error())`.
+      - The form, the same everywhere:
+        `[[nodiscard]] constexpr const char* describe(error why) noexcept`, directly below
+        its enumeration, in the same header and namespace, so that `describe(x.error())` is
+        found by its argument. It returns a static text that ends in 0, never a null
+        pointer: `printf` and an `error_domain` take it as it is, so when 13j's E9 makes the
+        errors throw, the domain calls the same function. A `switch` with a case for each
+        value and no `default`, so that a new value without a text is a compiler warning
+        (an error here), and "unknown error" after it. A value that means that nothing went
+        wrong ("none", "ok") has the text "no error".
+      - The words: for the person who runs the program. What happened, then, if it is
+        known, what to look at: "nobody answers at this address: check the wiring and the
+        address pins". A cause that is not certain is asked or offered, not stated. One line
+        without a full stop, no component's name in front (the caller knows whom it asked),
+        no name of a register or of a value of the enumeration.
+      - The cost: nothing until it is called. In an object file that includes the header and
+        handles the error without the call there is neither the function nor a text
+        (clang 20 and GCC 14, `-O0`, `-Og` and `-O2`).
+      - The test, in the component's own: each value has a text of its own, and a value
+        outside the enumeration gives "unknown error".
+      - [x] `wav`, `audio-sample`, `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+            `adc`,
+        `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
+        `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
+        one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [ ] The other libraries with an error enumeration and no text have none yet:
+        `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's
       `tests/` cannot be included by a program outside the repository, so nobody can test
-      a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
-      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
-      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices, and
-      for `phy` ([guide](../libraries/net/phy/USAGE.md)), whose `tests/sim_phy.hpp`
-      `cadence`'s tests use too.
+      a program without the part. It is so for `virtio`
+      ([guide](../hal/virtio/USAGE.md)), whose models are of devices.
+      Done for `phy`: `<vtr/phy/testing/sim_mdio.hpp>`.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
-      rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
-      GPSDO HAT's twin is that second user for some
-      (`platforms/rp2350-gpsdo-hat/CMakeLists.txt`, held in
-      `tools/check-deps/foreign-includes.json`).
-      - `#include "../tests/tmp117_model.hpp"` breaks 5: wanted
-        `#include <vtr/ti/testing/tmp117_model.hpp>`.
+      rule for a model that a second component uses (`.claude/rules/drivers.md`).
+      - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
+        `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
+      - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
+        `.claude/rules/drivers.md` names that path as its example. Its sentence should name
+        `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
+      - [ ] The five components' models keep public members of one letter (`s`, a block's
+        registers), which `tools/lint/ratchet.json` holds: their tests and examples use them.
+      - The form: include/vtr/NAME/testing/PART_model.hpp (a simulated device keeps its
+        name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
+        comment, a line under the README's "Files". No header of the driver includes one.
+        First the pure move in a commit of its own, then the rest.
 
 Each batch of 12l appends its components' items under its own heading below.
 
@@ -774,15 +800,36 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 4, the network stack, lower layers
 
-- [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame in one call, and a
-      resolver. Target example: examples/ethernet_target.cpp (new): the class of
-      `examples/ethernet_send.cpp` in half its lines.
-      - `ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});` breaks
-        1: wanted `ethernet::write_arp_reply(frame, *asked, my_mac)`, which writes the
-        whole frame and refuses a buffer that is too short.
-      - `if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute`
-        breaks 4: wanted a resolver that says "send to this machine", "ask this" or
-        "wait"; `netstack` has the same steps (`stack_frames.cpp`) and would use it.
+The five components below have one shape (decision 0240). `netstack` was another session's
+and is not changed, so nothing that is new here is used by an image yet.
+
+- [ ] `netstack` calls what `ip`, `udp`, `tcp` and `ethernet` have now, and its own copies
+      go. Decision 0240 lists them ("`netstack`'s copies"). Each step is measured on
+      `hello_minimal` and `hello_web`.
+      - [ ] `make_isn`, `make_ts_offset` and `isn_hash6`: `tcp::make_first_numbers`.
+      - [ ] `send_reset6` and its IPv4 twin: `tcp::refusal`.
+      - [ ] The pseudo-header sums in `stack_udp6.cpp` and `stack_tcp6.cpp`: `udp::finish`,
+        `udp::write_header`, and `tcp::parse` and `tcp::write_packet`.
+      - [ ] The source checks before an ICMP error: `can_answer`.
+      - [ ] The ARP steps of `send_ipv4`: `ethernet::resolver`, by its `find_hop`.
+      - [ ] Both reassembly tables: `ip::fragment_table` with a store of leases, once it costs
+        less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
+        `hello_web` (decision 0240, "Evidence").
+      - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
+- [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
+      way to an IPv4 neighbour another; IPv6 has none yet. Target example:
+      `examples/ethernet_send.cpp`.
+      - "`resolver` is for IPv4 only" breaks 4: wanted a resolver for IPv6 with the same
+        calls (RFC 4861 7.2 and 7.3: solicitations, unreachability detection, router
+        flags). `netstack` has one inside.
+      - Holds 1: an answer, a question and a packet are one call each.
+      - [x] `write_arp_reply`, `write_arp_frame` and `write_frame` write the whole frame and
+        refuse a buffer that is too short (2026-12-24).
+      - [x] `ethernet::resolver` says "send to this machine", "wait" or why not, and gives
+        the questions to send (2026-12-24).
+      - [x] `io::format(mac, chars)` (2026-12-24).
+      - [x] VLAN tags: `write_frame` with a `vlan_tag`, and `parse_tag`. Not in `header`,
+        which `netstack` parses for each frame (2026-12-24).
       - [x] `lookup` gives an expired neighbour's MAC address for as long as it is asked
         again, 4 s at most (RFC 4861 7.3.3's way, and Linux's), so a constant sender does
         not stall once a minute (2026-12-24).
@@ -793,25 +840,20 @@ Each batch of 12l appends its components' items under its own heading below.
         `stack_input.cpp`) speak of evicted resolutions. There are none now: the call in
         `stack_frames.cpp` drops the frame of an address that was refused, and the one in
         `stack_input.cpp` finds nothing.
-      - `std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);`
-        breaks 1: wanted `io::format(mac, chars)`.
-      - "VLAN tags (802.1Q)" breaks 4: wanted the tag in `header`.
       - Holds 2: the fields are named as people name them, and a refusal has one meaning.
       - Holds 3: the size and the times are a number and a `config`, and the caller has the
         clock and the device.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/ethernet/ethernet.hpp config`.
-- [ ] `ip` ([guide](../libraries/net/ip/USAGE.md)): ICMP for IPv4 as far along as ICMPv6,
-      and nothing left to know by offset. Target example: examples/ip_target.cpp (new): the
-      ping's answer of `examples/ip_ping.cpp` without a message byte written by hand.
-      - `message[2] = message[3] = std::byte{0};` breaks 1: wanted `ip::icmp::write_echo`
-        and `ip::icmp::seal`, as `icmp6` has them.
-      - `return vtr::load_be16(message.data() + 4) == my_id &&` breaks 1: wanted
-        `ip::icmp::parse_echo(message)`.
-      - `const auto got = ip::parse(packet, true); // true: check the header's sum` breaks
-        2: wanted `ip::verify::yes`.
-      - `bool is_a_machine(ipv4_address from, const ip::interface_config& net) {` breaks 4:
-        wanted `net.can_answer(from)`.
+- [ ] `ip` ([guide](../libraries/net/ip/USAGE.md)): graded shippable (2026-12-24): whole
+      packets and pings of both families by the same names, and nothing left to know by
+      offset. Target example: `examples/ip_ping.cpp`. Open are a test in `netstack` and what
+      the release check holds.
+      - [x] `parse_echo`, `write_echo`, `quoted_echo` and `icmp::seal` in place of message
+        bytes (2026-12-24).
+      - [x] `ip::verify` in place of `true`, and one `ip::error` with `describe`
+        (2026-12-24).
+      - [x] `net.can_answer(from)` and `v6::can_answer(from, me)` (2026-12-24).
       - [x] `subnet_broadcast()` is 255.255.255.255 on a /31 or /32, where a link has no
         address of its own for that (RFC 3021 2.2), so none of `netstack`'s four
         comparisons takes the peer for it (2026-12-24).
@@ -819,87 +861,65 @@ Each batch of 12l appends its components' items under its own heading below.
         never sent to as a broadcast.
       - [x] `nd::parse_ns`, `parse_na`, `parse_ra` and `parse_redirect` refuse every type
         but their own (2026-12-24).
-      - `room.size() < v6::header_size + 32) // 32: the answer to the first question`
-        breaks 2: wanted writers that refuse a buffer that is too small.
-      - `slot& slot_for(const ip::header& h, instant now) {` breaks 4: wanted the collector
-        of `examples/ip_pieces.cpp` in the library, for `netstack` too.
-      - Holds 3: each parser takes any bytes, and each writer any buffer.
-      - Holds 5: no example reaches inside the library or works around a defect.
-      - Found beside these: the comment at the head of `ipv4.hpp` says that reassembly is
-        the netstack's, though `reassembly.hpp` is here; `error_info::transport` is said to
-        be the transport header, which it is not when a later fragment is quoted.
+      - [x] The writers of whole packets refuse a buffer that is too small (2026-12-24).
+      - [x] `ip::reassembler`, and `ip::fragment_table` for memory of the program's own
+        (2026-12-24).
+      - [x] The comments at the head of `ipv4.hpp` and at `error_info::transport` say what
+        is so (2026-12-24).
       - Held by the release check: `vtr/ip/ipv4.hpp interface_config`.
       - Held by the release check: `tests/ipv6_test.cpp`.
-- [ ] `udp` ([guide](../libraries/net/udp/USAGE.md)): a whole packet from a line of text,
-      for both address families. Target example: examples/udp_target.cpp (new): the report
-      of `examples/udp_report.cpp` in one call.
-      - `const std::size_t size = ip::header_size + udp::header_size + line.size();` breaks
-        1: wanted `udp::write_packet(room, {from, 40000}, {to, 514}, line)`, which returns
-        the packet or nothing.
-      - `udp::finish(datagram, 40000, 514, from, to); // 514: where a log server listens`
-        breaks 2: wanted `udp::finish(datagram, {from, 40000}, {to, 514})`.
-      - `const auto inner = udp::parse(outer->payload, from, net.address, true); // its sum, too`
-        breaks 2: wanted `udp::parse(*outer, ip::verify::yes, &why)`, and
-        `inner->checked`, false when the sender made no checksum.
-      - `udp::write_header(udp_part, 40000, 5004, me, screen, data);` breaks 4: wanted its
-        `offload`, as `finish` has it.
-      - "The IPv6 pseudo-header" breaks 4: wanted `finish` and `parse` for
-        `io::ipv6_address`; `netstack` has them in `stack_udp6.cpp`.
-      - Holds 3: the data may be in the packet or elsewhere, and the checksum the
-        device's.
-      - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `tcp` ([guide](../libraries/net/tcp/USAGE.md)): the network around a connection comes
-      with it. Target example: examples/tcp_target.cpp (new): the server of
-      `examples/tcp_page.hpp` in thirty lines.
-      - `#include "tcp_line.hpp"` breaks 1: wanted `tcp::testing::line`. The tests'
-        `harness` in `tests/tcp_test.hpp` is one already, with more faults.
-      - `client.tcp.open_active(tcp::seq{1000}, now, 0); // fixed numbers: only for a simulation`
-        breaks 5: wanted `open_active(secret, me, peer, now)`, which makes the first number
-        and the offset of the timestamps from a keyed hash, as `netstack`'s `make_isn` and
-        `make_ts_offset` do.
+- [x] `udp` ([guide](../libraries/net/udp/USAGE.md)): graded shippable (2026-12-24): a
+      whole packet from a line of text, for both address families, and one read again with
+      the reason for each refusal. Target example: `examples/udp_report.cpp`.
+      - [x] `udp::write_packet`, and `udp::write_headers` for data that lies elsewhere.
+      - [x] Endpoints in place of loose addresses and ports.
+      - [x] `udp::parse(*outer, ip::verify::yes)`, whose error says why, and `checked`,
+        false when the sender made no checksum.
+      - [x] `ip::offload` in every writer.
+      - [x] IPv6 by the same names.
+- [ ] `tcp` ([guide](../libraries/net/tcp/USAGE.md)): graded shippable (2026-12-24): the
+      network around a connection comes with it. Target example: `examples/tcp_page.cpp`.
+      Open is only what the release check holds.
+      - [x] `tcp::testing::line`, which the tests' `harness` is made of (2026-12-24).
+      - [x] `open_active(secret, me, peer, now)` and `open_passive` with the same, by
+        `make_first_numbers` (2026-12-24).
       - [x] `ts_offset` has no default, so that forgetting it does not compile
         (2026-12-24).
-      - `segment.source_port = from.port;` breaks 4: wanted
-        `tcp::write_packet(room, connection, out, from, to)`.
-      - `no.acknowledgment = in.sequence + in.length();` breaks 4: wanted
-        `tcp::refusal(segment)`; `netstack` has its own.
+      - [x] `tcp::write_packet(room, connection, out, from, to)`, and `tcp::refusal(segment)`
+        (2026-12-24).
       - [x] A connection that ended has no timer left, whichever way it ended, and `abort`
         sends one reset; a second `abort` no longer takes back a reset that was not taken
         yet (2026-12-24).
       - [x] Keep-alive asks a peer in every state that has one, FIN-WAIT-2 included, and
         counts only what goes out. The same defect in the persist timer, unsent window
         probes counted with nothing left to send, is fixed too (2026-12-24).
-      - `if (visitor_.write_shut()) // answered: read what else comes, and forget it`
-        breaks 4: wanted `close(now, limit)`, which reads and drops until the peer has
-        ended its side. `orphan` is no such thing: it resets the connection when anything
-        is unread or still comes, and drops what was not delivered yet.
-      - `if (!served && now >= give_up_)` breaks 4: wanted `config::give_up_after`.
-      - Holds 2: the calls have TCP's own names, but for `orphan`, which `close` above
-        replaces.
-      - Holds 3: buffers, clock and carrier are the caller's, and a feature is one CMake
-        variable.
+      - [x] `limited_connection` has `close(now, limit)`, which reads and drops until the
+        peer has ended its side, and `give_up_at`. Not `config::give_up_after`, of which
+        every connection would keep a copy (2026-12-24).
       - Held by the release check: `vtr/tcp/tcp.hpp config`.
 - [ ] `phy` ([guide](../libraries/net/phy/USAGE.md)): a link that is followed by the
-      library. Target example: examples/phy_target.cpp (new): the follower of
-      `examples/phy_follow.cpp` as three lines around a `phy::link_follower`.
-      - `for (int tries = 0; tries < 50; ++tries) {` breaks 4: wanted
-        `port.wait_for_link(clock, 5s)`, and one that a task can await.
+      library. Target example: `examples/phy_follow.cpp`.
+      - [x] `port.wait_for_link(clock, 5s)`; a task has a loop of three lines, with its
+        executor's sleep (`examples/phy_task.cpp`) (2026-12-24).
       - [x] A PHY that is gone is `absent` from every call of `c22_phy` and `c45_phy` but
         the raw `read` and `write`, for no more reads while it is there (2026-12-24).
-      - `port_ = phy::c22_phy(bus_, port_.address());` breaks 4: wanted the class in the
-        library, with the new start; `examples/web-app/gem_link.hpp` would use it. There a
-        PHY that lost its power keeps its last link while it is `absent`, and is not
-        started again when it is back.
-      - `if (const auto id = port.identify(); !id) {` breaks 5: for `c45_phy`,
-        wanted `status()` asks by itself the first time.
-      - `link.error() == phy::error::absent ? "no PHY on the bus" : "the PHY failed");`
-        breaks 2: wanted `phy::describe(error)`, as the shared item on errors has it.
-      - `#include "sim_phy.hpp"` breaks 4: wanted `<vtr/phy/testing/sim_mdio.hpp>`, as the
-        shared item on register models has it.
+      - [x] `phy::link_follower`, which `examples/web-app/gem_link.hpp` uses. A PHY that
+        lost its power is a link down there now, and is started again when it is back
+        (`m1_sim_gem_phy_loss`) (2026-12-24).
+      - [x] `c45_phy::status()` identifies the PHY by itself the first time (2026-12-24).
+      - [x] `phy::describe(error)` (2026-12-24).
+      - [x] `<vtr/phy/testing/sim_mdio.hpp>` (2026-12-24).
+      - [ ] The include paths to `libraries/net/phy/tests` in `hal/cadence/CMakeLists.txt`
+        and `examples/web-app/cmake/kernel.cmake`, and their two entries in
+        `tools/check-deps/foreign-includes.json`, are needed no more.
       - "Vendor registers, PHY interrupts" breaks 4: wanted a place for a board's own step,
         when the first board needs one (phases 15 and later).
+      - [x] The link before a restart of negotiation is not reported after it, though the
+        PHY's registers hold it until the new one has begun (2026-12-24).
       - Holds 1: finding a PHY and starting it are one call each.
+      - Holds 2: an error has a text, and a mode is a speed and a duplex by name.
       - Holds 3: a bus is any type with two functions.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 5, the network services
 
@@ -1459,7 +1479,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
         `fix->utc(released)`, which corrects the week rollover.
       - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
-      - `if (const auto sent = w.finish())` breaks 2: the shared item on error texts.
+      - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1525,7 +1545,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `hour`, `minute` and `second`, or `timebase::format(*utc)`.
       - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
         `format`, with the number of digits.
-      - `if (!utc)` breaks 2: the shared item on error texts.
+      - [x] A time that cannot be converted says why in words.
       - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
@@ -1654,8 +1674,7 @@ Each batch of 12l appends its components' items under its own heading below.
         the use of a flag that `fields` does not list refused by the compiler.
       - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
         breaks 1: wanted a lambda that captures the model.
-      - `const char* text_of(fault_kind kind) {` breaks 2: wanted
-        `describe(port.chip.first_fault())`, as the shared item on errors asks.
+      - [x] The faults of the simulated space have a text, `describe(first.kind)`.
       - "`modify` can set every field of the register" breaks 4: wanted `set` of a
         read-only field or a flag refused inside `modify` too.
       - "indexed register arrays" breaks 4: wanted
@@ -1707,8 +1726,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: wanted the number that there are, beside the list.
       - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: wanted
         `pc.interrupt_input(4)`, for a legacy interrupt.
-      - `std::println("no ACPI tables here");` breaks 2: wanted
-        `acpi::describe(tables.error())`, as the shared item on errors asks.
+      - [x] `init` returns why there are no tables, and `describe` has a text for it.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `pci` ([guide](../libraries/platform/pci/USAGE.md)): from a class of device to its
       mapped registers and interrupts in one call, and names for what the specification
@@ -1772,8 +1790,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `chip.read_registers(0x00, r)`.
       - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
         `return done;`.
-      - `return "the bus failed";` breaks 2: wanted `describe(wrote.error())`, the shared
-        item above.
+      - [x] Its two error types have a text for each value.
       - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
         breaks 2: wanted a compiler warning when a result is dropped, for the library's own
         transfers too.
@@ -1784,10 +1801,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
         `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
         concept does not say that one may.
-      - `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
-        breaks 4: wanted `bus.recover()` in the concept.
-      - `if (!chip.transfer({}, in)) {` breaks 4: wanted `chip.exchange(out, in)`, full
-        duplex.
+      - `return; // and it would be so at every other address` breaks 4: wanted
+        `bus.recover()` in the concept.
+      - `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: wanted
+        `chip.exchange(out, in)`, full duplex.
       - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
         on `gpio` pins.
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
@@ -1821,7 +1838,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
       - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
         shared item above.
-      - `std::puts("a line is held low");` breaks 2: wanted `describe(number.error())`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
   - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
@@ -1843,8 +1860,7 @@ Each batch of 12l appends its components' items under its own heading below.
         the shared item above.
       - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
         shared item above.
-      - `std::puts(found.error() == spi::error::timeout ? "the controller does not finish"`
-        breaks 2: wanted `describe(found.error())`.
+      - [x] Its errors have a text each.
       - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
@@ -1859,7 +1875,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `for (const auto [left, right] : got.frames())`.
       - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
         shared item above.
-      - `const char* say(i2s::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.
       - Holds 5: a gap is reported in both directions.
@@ -1874,8 +1890,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: the shared item above.
       - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
         without it.
-      - `std::puts(end == gpio::error::canceled ? "stopped" : "failed");` breaks 2: wanted
-        `describe(end)`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
@@ -1890,7 +1905,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: the shared item above.
       - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
         shared item above.
-      - `const char* say(pwm::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
 - [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
@@ -1906,7 +1921,7 @@ Each batch of 12l appends its components' items under its own heading below.
         item above.
       - `struct in_step {` breaks 4: the shared item above; wanted
         `exec::run(time, task, world, converter)`.
-      - `const char* say(adc::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.
 - [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in one
@@ -1974,7 +1989,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `wav::reader reader(source);`.
       - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: wanted
         `for (auto block : reader.samples())`.
-      - Texts for its errors: the shared item above.
+      - [x] Its errors have a text each.
       - `wav::write_header(format, frames + samples.size() / format.channels, header)`
         breaks 4: wanted a writer whose `finish()` puts the length in.
       - "An odd payload needs a pad byte" breaks 4: wanted a writer that adds it.
@@ -1995,7 +2010,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `encode(format, sound, bytes, dither)`.
       - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
         breaks 2: wanted `name(f)`.
-      - Texts for its errors: the shared item above.
+      - [x] Its errors have a text each.
       - Holds 1: a conversion is one call over two spans.
       - Holds 3: a format is a value, and the storage is the caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -2411,8 +2426,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
         wanted `taken.memory`.
       - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
-      - `describe(now.error()).data()));` breaks 2: wanted one kind of text for the three
-        `describe`s, as in the shared item above.
+      - [x] The three `describe`s return one kind of text.
       - "Other boot services (events, file access" breaks 4: wanted
         `uefi::read_file(*firmware, image, u"settings.txt")`.
       - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
@@ -2588,8 +2602,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
         partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
         goes through `pm::reset()`.
-      - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
-        breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
+      - [x] The models are in `vtr/bcm2835/testing/`, for a program's own tests.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
         the mailbox's interrupt.
       - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
@@ -2626,8 +2639,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `.clkdiv_int = 15, // 150 MHz / 15: a step is 0.1 us` breaks 3: it is right for
         one clock only. Wanted: the time of a step, with the divider from the running
         `clock_plan`.
-      - `#include "../tests/pio_model.hpp" // the model: only this file needs it`
-        breaks 3: wanted the models in `testing/`.
+      - [x] The models are in `vtr/rp2350/testing/`, for a program's own tests.
       - "every block is tested against a model written" breaks 4: wanted a start-up for a
         Pico 2, with the image definition that `platforms/rp2350-gpsdo-hat` has, and a run
         (phase 15b).
@@ -2699,11 +2711,55 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1 reads
             0: `fifo_depth` in the configuration says what the block does not
             (`designware_i2c_test`).
-- [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include
-      them, and a DAC that takes volts.
+- [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
+      number, and a chip that says whether it is still there.
+      Target example: examples/sciosense_target.cpp (new): the rangefinder and the gauge,
+      with no arithmetic on periods and no guess by the time.
+      - `return periods * 100'000 + to.stop - from.stop;` breaks 1: wanted
+        `tdc.picoseconds(from, to)`.
+      - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
+        breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
+      - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
+        settings back.
+      - "Six zero bytes are a valid result" breaks 2: a data line that is held low gives
+        edges at period 0. Wanted an error from `drain` when every channel, enabled or not,
+        reads zeros.
+      - Held by the release check: `vtr/sciosense/as6500.hpp config`.
+      - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
+        on the model and on a board.
+      - Holds 4: every setting of the four inputs, the queues and the clock has a name, and
+        `gpsdo` goes on where a time scale is needed.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `skyworks` ([guide](../hal/skyworks/USAGE.md)): a plan taken from the export as it is,
+      and a chip that keeps itself running.
+      Target example: examples/skyworks_target.cpp (new): the chip started from an export's
+      text, polled from a loop, trimmed and slid in a line each.
+      - `auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6);` breaks 1: wanted
+        `chip.dco(0, 20e-6)`.
+      - `return moving.transform([](double) {});` breaks 1: wanted
+        `output->offset()` for what was set, and no result to drop.
+      - "the program holds the plan as a list of registers" breaks 4: wanted
+        `chip.bring_up(si534x::clockbuilder(text))`.
+      - `then(step::load, now_ms + 400); // the chip needs 300 ms from the end of the preamble`
+        breaks 4: wanted `chip.poll(now)`, which also sees a supply that failed between two
+        steps (the preamble's registers read back before the plan).
+      - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
+        `output->slide(25e-9)`.
+      - "A chip that lost its power answers as before" breaks 2: wanted an error from
+        `set_offset`, the open item below.
+      - Holds 3: the bus and the delay are types that the caller gives, and the same steps
+        run at once or from a loop.
+      - Holds 5: no half-written divider is made active, whatever the bus does.
+  - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
+        success, and because the driver believes page 3 where the chip is on page 0, its
+        bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has
+        it as a hazard, and `skyworks_test` ("a chip that lost its power after a DCO step")
+        shows today's behaviour. A fix to weigh: the page written with each step, and the
+        numerator read back before its update.
+- [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.
-      - Its two models, and texts for its errors: the shared items above.
+      - [x] Its two models are in `vtr/ti/testing/`, for a program's own tests.
       - `std::round(volts / reference * 65536)` breaks 4: wanted `dac.write_volts(3.3)`.
       - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
         breaks 1: wanted `dac8830::dac dac(controller, 0);`.
