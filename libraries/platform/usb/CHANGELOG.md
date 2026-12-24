@@ -15,6 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the disk in use for good, so every later one was refused, and `detach()` panicked.
 - Fixed: a device whose `hub_device::enumerate_port` a refused frame ended could answer at
   address 0 in the place of the next port's. Its port is now disabled first.
+  Usage guide unchanged: what it says of the frames a device and a stick take still holds,
+  and it does not reach a refused one.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
   what is plugged in, a keyboard that comes and goes, a stick, and the keyboard on a
   Raspberry Pi 3, which QEMU boots and types on. The README has a `Names:` line.
