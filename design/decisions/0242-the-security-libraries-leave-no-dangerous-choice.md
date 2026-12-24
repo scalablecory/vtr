@@ -22,9 +22,10 @@ of the guides found four defects:
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
 owner has not asked for them. The target programs were written out in full, before the
-library. Those of `crypto` are its examples now. `x509_target.cpp`,
-`x509_crypto_target.cpp`, `x509_crypto_server_target.cpp` and
-`x509_crypto_device_target.cpp` are in the components' `examples/`.
+library. Those of `crypto` are its examples now. Those of `x509` and `x509-crypto`
+(x509_target.cpp, x509_crypto_target.cpp, x509_crypto_server_target.cpp and
+x509_crypto_device_target.cpp) come back into their `examples/` from revision 1de2b141d
+with the calls that they need, items 9 to 11 and 14 to 16.
 
 Bounds: the calls of `tls`, `quic` and `web` stay as they are. `hello_web` grows only by
 what items 3 and 12 cost, whose defects lose content or make a useless certificate. The
