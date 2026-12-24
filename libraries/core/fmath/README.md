@@ -2,11 +2,13 @@
 
 Status: experimental (0.1.0). Decision 0032.
 
-Freestanding double-precision math in `vtr/fmath/fmath.hpp`, for estimators and
-statistics on targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`,
-the regularized incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`,
-`normal_quantile`, `chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision
-0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All `constexpr`; no errno,
+Freestanding double-precision math in `vtr/fmath/fmath.hpp` (`vtr/fmath/sqrt.hpp` alone
+has `sqrt`, `fabs`, `isnan`, `isinf` and `isfinite`), for estimators and statistics on
+targets with no libm: `sqrt`, `exp`, `expm1`, `log`, `log1p`, `lgamma`, the regularized
+incomplete gamma functions `gamma_p` and `gamma_q`, `normal_cdf`, `normal_quantile`,
+`chi2_cdf`, `chi2_sf` and `chi2_quantile`; and for color (decision
+0033) `pow`, `cbrt`, `hypot`, `sin`, `cos`, `atan`, `atan2`, `signbit` and `copysign`. All
+      `constexpr`; no errno,
 no global state, no allocation; every iteration bounded; NaN outside each domain.
 
 Accuracy (measured in `fmath_test` against glibc's long double functions rounded to
@@ -20,7 +22,7 @@ y = 0x1.e65f29767ddb4p+16, x = 0x1.e553fd6250444p+18), `expm1` 1.47, `log1p` 1.5
 
 | Function | Accuracy |
 |---|---|
-| `sqrt` | correctly rounded (equal to glibc on 200,000 random bit patterns, subnormals and exact squares' neighbours); an exact 128-bit integer root (`vtr::wide`) and round-to-nearest-even |
+| `sqrt` | correctly rounded (equal to glibc on 200,000 random bit patterns, subnormals and exact squares' neighbours); the target's instruction at run time where it has one, else an exact 128-bit integer root (`vtr::wide`) and round-to-nearest-even, with the same bits (`fmath_sqrt_test`) |
 | `exp` | within 1 ulp over the whole normal range |
 | `expm1`, `log1p` | within 2 ulp near zero |
 | `log` | within 0.52 ulp of the exact value over all positive doubles (the double-double logarithm rounded once; against mpmath on 1066 arguments, `log_reference.inc`, 600 of them in [0.5, 1/sqrt 2) where the double-only form reached 1.21 ulp, review NM-6: worst 0.511 ulp) |
@@ -86,8 +88,11 @@ round to nearest.
 Pure functions. No allocation.
 
 ## Limits and frames
-- `sqrt` uses a 128-bit integer square root: 373 ns measured (Performance), tens of
-  times a hardware square root; the estimators do not call it per sample.
+- `sqrt` is the target's instruction at run time on x86-64, on AArch64 and on 32-bit Arm
+  and RISC-V with double precision in hardware (`detail::sqrt_is_instruction`, from the
+  compiler's own macros). In constant evaluation, with software doubles (Cortex-M33,
+  RV32IMAC) and with GCC for anything but x86, whose builtin can be a call to libm, it is
+  an exact 128-bit integer root: about a hundred times the instructions (Performance).
 - Iteration bounds: 1,000,000 for the incomplete gamma series and continued fraction, a
   guard that no argument reaches (they run only where about 90 terms or fewer are
   needed: a < 100, or x more than a / 2 from a; Temme's expansion is O(1) for any a; a
@@ -114,8 +119,15 @@ references, closed forms and mpmath tables, over random arguments spanning each
 function's range, the edge cases (zeros, infinities, NaN, subnormals, the overflow and
 underflow boundaries) and constant evaluation; results are the same bit for bit with
 hardware FMA and with Clang. The per-test evidence is in `tests/README.md`; the mutation
-specs, each killed by `fmath_test`, are in `tests/mutations.json`. It is not built for
-Windows, whose long double is a double; the example and the benchmark run there.
+specs are in `tests/mutations.json`. It is not built for Windows, whose long double is a
+double; the example and the benchmark run there.
+
+`fmath_sqrt_test` (4 cases) compares the two evaluations of `sqrt` bit for bit: run time
+against 600 results computed by the compiler, the integer root against the instruction
+and the host's `std::sqrt` on 600,000 arguments (squares next to a rounding boundary,
+exact squares and their neighbours, subnormals, every exponent), and the zeros,
+infinities, NaNs and negatives. `freestanding_link_probe` takes a square root in an image
+with no libm.
 
 ## Performance
 `benchmarks/fmath_bench.cpp` (`fmath_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,
@@ -124,18 +136,26 @@ pinned, under the machine lock at a load average of 1.0 to 1.2:
 
 | Function | ns/call |
 |---|---|
-| sqrt (correctly rounded, integer root) | 373.3 |
+| sqrt (by the integer root; run time takes the instruction since) | 373.3 |
 | exp | 32.5 |
 | log (the double-only form this table measured; the double-double form's number belongs in this row, from `fmath_bench`) | 22.0 |
 | pow(x, 2.4), x in (0, 1) | 105.8 |
 | cbrt | 86.6 |
-| hypot | 353.7 |
+| hypot (its square root by the integer root) | 353.7 |
 | sin, \|x\| < 2 pi | 43.9 |
 | sin, x near 1e300 (Payne-Hanek) | 97.9 |
 | atan2 | 58.6 |
-| chi2_quantile(0.975, nu) | 13532.8 |
+| chi2_quantile(0.975, nu) (square roots by the integer root) | 13532.8 |
 
-`sqrt` and `hypot` pay for correct rounding through an integer root (the hardware
-instruction is not used, so constant evaluation gives the same bits); a caller on a hot
-path that can accept the hardware's (also correctly rounded) result uses
-`std::sqrt` at run time.
+What the square root instruction changed, in instructions per operation, which the
+machine and its load do not change (`tools/perf/insn.py`, linux-clang, 2,000 iterations;
+a square root takes longer than an addition, so times fall by less):
+
+| Benchmark | By the integer root | By the instruction |
+|---|---|---|
+| `fmath: sqrt` | 1,486.4 | 14.5 |
+| `fmath: hypot` | 1,413.8 | 159.5 |
+| `fmath: chi2_quantile(0.975, nu)` | 31,197.6 | 19,565.0 |
+| `ntp: full client takes a reply` (`ntp_bench`) | 24,051.6 | 8,383.7 |
+
+The table of times has no run with the instruction yet.

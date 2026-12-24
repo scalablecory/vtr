@@ -106,7 +106,7 @@ bool pwm_block<B, Clock>::wants(std::uint32_t index) const noexcept {
     return false;
   // Once its duty of 0 is in effect, a channel disabled with normal polarity is stopped.
   const bool to_stop = on(index) && !inverted(index) && !state.slot.target().enabled;
-  return state.slot.dirty() || state.pending || to_stop;
+  return state.slot.dirty() || state.slot.committed() || state.pending || to_stop;
 }
 
 template <regs::bus B, time::clock Clock>
@@ -204,8 +204,10 @@ bool pwm_block<B, Clock>::plan(std::uint32_t index, time::instant now) noexcept 
   channel_state& state = channels_[index];
   if (!wants(index))
     return false;
+  if (state.slot.dirty())
+    state.slot.commit(); // nothing written below is written back
   const pwm::waveform target = state.slot.target();
-  const bool dirty = state.slot.dirty();
+  const bool committed = state.slot.committed();
   const bool invert = target.polarity == pwm::polarity::inverted;
   const bool run = target.enabled || invert;    // whether the channel is to go on running
   if (on(index) && invert != inverted(index)) { // through the inactive level
@@ -234,10 +236,10 @@ bool pwm_block<B, Clock>::plan(std::uint32_t index, time::instant now) noexcept 
     begin_write(index, pwm_regs::rng(index), range, now);
   else if (set_duty)
     begin_write(index, pwm_regs::dat(index), duty, now);
-  else if (!on(index) || (!run && !dirty && !state.pending))
+  else if (!on(index) || (!run && !committed && !state.pending))
     begin_control(index, run, invert, now);
   else {
-    if (dirty)
+    if (committed)
       state.slot.written();
     if (state.pending)
       wait_boundary(state);

@@ -297,12 +297,21 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
-  "from": "  if (i.phys < arm_memory_end)",
-  "to": "  if (i.phys < arm_memory_end && false)",
+  "from": "  if (i.phys < window.arm_memory_end)",
+  "to": "  if (i.phys < window.arm_memory_end && false)",
   "test": "bcm2835_firmware_test",
   "filter": "bcm2835 framebuffer",
   "why": "a framebuffer in the ARM's memory is refused"
  },
+ {"file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp", "from": "  if (i.phys + i.size > window.peripherals)", "to": "  if (i.phys > window.peripherals)", "test": "bcm2835_firmware_test", "filter": "the answer's checks", "why": "a framebuffer whose end reaches the registers is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp", "from": "    while (!empty()) {\n      drop();", "to": "    while (!empty() && false) {\n      drop();", "test": "bcm2835_test", "filter": "an earlier stage left", "why": "an old answer that names this program's buffer is not the answer to a request not yet sent"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp", "from": "      drop();\n      if (++i == mailbox_max_polls)\n        return std::unexpected(mailbox_error::busy);", "to": "      drop();\n      if (++i == mailbox_max_polls)\n        break;", "test": "bcm2835_test", "filter": "never says it is empty", "why": "nothing is sent to a mailbox whose answers cannot be told from noise"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp", "from": "        return {};\n      }\n      ++foreign_;", "to": "        return {};\n      }\n      break;", "test": "bcm2835_test", "filter": "an earlier stage left", "why": "a message to another buffer does not end the call"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "    overruns_ += status.template get<mu_regs::rx_overrun>();", "to": "", "test": "bcm2835_test", "filter": "a receive overrun", "why": "an overrun is counted"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "return line_status().template get<mu_regs::tx_empty>();", "to": "return r_.template get<mu_regs::tx_empty>() != 0;", "test": "bcm2835_test", "filter": "a receive overrun", "why": "the writer's look at the status, which clears the bit, counts it too"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "&& c.index != sd::cmd::select_card &&", "to": "&&", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "CMD7 does not wait for an end of busy that may never come"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "(c.index != sd::cmd::stop_transmission || wrote_);", "to": "true;", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "nor does CMD12 after a read"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "    wrote_ = !reading;", "to": "    wrote_ = false;", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "CMD12 after a write does wait"},
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
   "from": " || (*offset)[0] != 0 || (*offset)[1] != 0)",
@@ -953,5 +962,6 @@
  {"file": "hal/bcm2835/include/vtr/bcm2835/thermal.hpp", "from": ".offset = 407'000};", "to": ".offset = 412'000};", "test": "bcm2835_soc_test", "filter": "each SoC's coefficients", "why": "a BCM2835 or BCM2836 reads 5 degrees high"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/pm.hpp", "from": "watchdog_ticks_per_s = 65'536;", "to": "watchdog_ticks_per_s = 62'500;", "test": "bcm2835_test", "filter": "the watchdog resets after", "why": "the watchdog fires before the time asked for"},
  {"file": "hal/bcm2835/include/vtr/bcm2835/pm.hpp", "from": "        pm_regs::wrcfg_full_reset)\n      return 0;", "to": "        pm_regs::wrcfg_full_reset)\n      (void)0;", "test": "bcm2835_test", "filter": "stop, clamping", "why": "a stopped watchdog reports time left"},
- {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "      aux_.template set<aux_regs::mini_uart_enable>(0); //", "to": "      //", "test": "bcm2835_test", "filter": "a bad rate turns off", "why": "a refused rate leaves the UART running at the old one"}
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "      aux_.template set<aux_regs::mini_uart_enable>(0); //", "to": "      //", "test": "bcm2835_test", "filter": "a bad rate turns off", "why": "a refused rate leaves the UART running at the old one"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp", "from": "  if (state.slot.dirty())\n    state.slot.commit(); // nothing written below is written back\n  const pwm::waveform target = state.slot.target();\n  const bool committed = state.slot.committed();", "to": "  const pwm::waveform target = state.slot.target();\n  const bool committed = state.slot.dirty();", "test": "bcm2835_pwm_test", "filter": "a cancel at any step", "why": "an apply canceled between its register writes ends canceled, with its duty or period in effect"}
 ]

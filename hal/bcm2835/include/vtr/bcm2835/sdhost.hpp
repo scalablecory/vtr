@@ -18,7 +18,9 @@
 //  - data: as many words as SDEDM's FIFO level allows, never waiting for more;
 //  - settle: every word has moved, and the state machine finishes the last block (its CRC,
 //    or the card's programming). Errors are looked at once more after it;
-//  - busy: an R1b command's end of busy (SDHSTS.BUSY_IRPT).
+//  - busy: an R1b command's end of busy (SDHSTS.BUSY_IRPT). Not for CMD7, nor for CMD12 after
+//    a read: the card is not writing, no source says that the block reports an end of busy
+//    that never began, and Linux does not ask for it there either (it sends both as R1).
 //
 // poll() never waits: it returns true while something is under way that no interrupt announces, so
 // that the loop calls it again: a command, the inside of a block, a whole write. It returns false
@@ -206,6 +208,8 @@ private:
   bool start_next() noexcept;
   progress step() noexcept;
   progress make_ready(sd::request& r) noexcept;
+  // Whether the block is told to wait for the card's busy after `c` (the header comment).
+  bool expects_busy(const sd::command& c) const noexcept;
   void issue(sd::request& r) noexcept;
   progress step_command(sd::request& r) noexcept;
   progress step_data(sd::request& r) noexcept;
@@ -245,6 +249,7 @@ private:
   phase phase_ = phase::ready; // of cur_
   power_state power_ = power_state::on;
   bool ready_ = false;          // between init() and shutdown()
+  bool wrote_ = false;          // the last command with data was a write
   std::uint32_t words_ = 0;     // of cur_'s data, moved through the FIFO
   time::instant since_{};       // when cur_'s phase began, or its last word moved
   time::instant power_since_{}; // when power_ changed

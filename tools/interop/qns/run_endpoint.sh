@@ -5,21 +5,23 @@
 # the http3 case hello_web_qns instead (examples/hello-web/qns/qns.cpp: hello-web's HTTP/3
 # path serving /www), with the chain as concatenated DER and the key as 64 hex digits.
 # Server only: as a client, and for a test case neither serves, it exits 127 (the
-# runner's "unsupported"). Its case list is mirrored in tools/interop/interop_runner.py's
-# CASES (by the names the runner gives the client): change both.
+# runner's "unsupported"). The test cases, each with its server and options, are
+# runner_cases.txt's `endpoint` lines.
 set -e
 /setup.sh
 
 if [ "$ROLE" != "server" ]; then
   exit 127
 fi
-case "$TESTCASE" in
-  handshake | transfer | chacha20 | multiconnect | keyupdate | ecn) extra="" ;;
-  retry) extra="--retry" ;;
-  resumption) extra="" ;;
-  http3) extra="" ;;
-  *) exit 127 ;;
-esac
+server="" extra=""
+while read -r kind name program options; do
+  if [ "$kind" = "endpoint" ] && [ "$name" = "$TESTCASE" ]; then
+    server=$program extra=$options
+  fi
+done < /runner_cases.txt
+if [ -z "$server" ]; then
+  exit 127
+fi
 
 work=$(mktemp -d)
 # The chain: each PEM block of cert.pem, leaf first, as DER.
@@ -39,7 +41,7 @@ printf "$(printf '%s' "$hex" | sed 's/../\\x&/g')" > "$work/key.raw"
 
 # Not exec'd: as the container's PID 1 the server would ignore docker's SIGTERM and wait out
 # the kill timeout at every case's end; this shell passes the signal on.
-if [ "$TESTCASE" = "http3" ]; then
+if [ "$server" = "hello_web_qns" ]; then
   for der in $(printf '%s' "$chain" | tr ',' ' '); do
     cat "$der" >> "$work/chain.der"
   done
@@ -50,6 +52,6 @@ else
   /usr/local/bin/quic_hq serve --chain "$chain" --key-file "$work/key.raw" --any \
     --port 443 --www /www --connections 1000000 --slots 32 --trace $extra &
 fi
-server=$!
-trap 'kill -TERM $server' TERM INT
-wait $server
+pid=$!
+trap 'kill -TERM $pid' TERM INT
+wait $pid

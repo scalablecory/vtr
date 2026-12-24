@@ -221,26 +221,19 @@ task<result<entry_info>> volume<D, CacheSectors>::search(const file& dir, const 
     co_return std::unexpected(error::not_dir);
   dir_cursor c = list(dir);
   scan_state s;
+  s.wanted = &want;
   for (;;) {
     std::uint64_t m = 0;
     kind mk = kind::dir;
     const step st = scan_step(c, s, m, mk);
-    if (st == step::miss) {
-      if (auto r = co_await load(m, mk); !r)
-        co_return std::unexpected(r.error());
-      continue;
-    }
+    if (st == step::ok)
+      co_return s.e;
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
-    if (st != step::ok)
+    if (st != step::miss)
       co_return std::unexpected(error::not_found);
-    if (s.units.size != want.size)
-      continue;
-    bool same = true;
-    for (std::size_t i = 0; i < want.size && same; ++i)
-      same = up_.up(s.units.units[i]) == want.units[i];
-    if (same)
-      co_return s.e;
+    if (auto r = co_await load(m, mk); !r)
+      co_return std::unexpected(r.error());
   }
 }
 

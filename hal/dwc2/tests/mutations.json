@@ -25,11 +25,43 @@
  },
  {
   "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
-  "from": "const bool aligned = t.buffer.empty() || reinterpret_cast<std::uintptr_t>(at) % 4 == 0;",
-  "to": "const bool aligned = true;",
+  "from": "!t.buffer.empty() && reinterpret_cast<std::uintptr_t>(at) % 4 == 0 &&",
+  "to": "!t.buffer.empty() &&",
   "test": "dwc2_test",
   "filter": "bounce buffer",
   "why": "an unaligned stage goes through the bounce buffer"
+ },
+ {
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "(!in || machine::owns_dma_lines<Dma>(t.buffer, t.buffer.size(), bytes));",
+  "to": "(!in || machine::owns_dma_lines<Dma>(t.buffer, t.buffer.size(), bytes) || true);",
+  "test": "dwc2_storage_test",
+  "filter": "part of a cache line loses no byte",
+  "why": "the core writes into a line shared with a neighbour, whose write-back undoes it"
+ },
+ {
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "(!in || machine::owns_dma_lines<Dma>(t.buffer, t.buffer.size(), bytes));",
+  "to": "(!in || Dma::coherent);",
+  "test": "dwc2_storage_test",
+  "filter": "straight to the caller's lease",
+  "why": "without coherence every read is copied"
+ },
+ {
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "ch.stage == stage_kind::transfer && bytes > bounce_bytes) {",
+  "to": "ch.stage == stage_kind::transfer && bytes > bounce_bytes && false) {",
+  "test": "dwc2_storage_test",
+  "filter": "comes in parts",
+  "why": "a long read into shared lines is refused"
+ },
+ {
+  "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",
+  "from": "ch.stage == stage_kind::transfer && bytes > bounce_bytes) {",
+  "to": "bytes > bounce_bytes) {",
+  "test": "dwc2_storage_test",
+  "filter": "comes in parts",
+  "why": "a control request's data stage is cut short"
  },
  {
   "file": "hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp",

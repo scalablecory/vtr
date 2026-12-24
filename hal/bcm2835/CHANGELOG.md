@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `allocate_framebuffer` and `parse_framebuffer` take an `fb_window`, the end of the
+  ARM's memory and the first peripheral register, where they took the first alone, and
+  refuse a framebuffer that reaches the registers (`fb_error::overlaps_registers`).
+- Breaking: a mailbox message that names another buffer no longer ends a call
+  (`mailbox_error::bad_answer` is gone): it is dropped and counted, and so is what an
+  earlier stage left there before the call. A boot loader's leftover answer made the first
+  call fail.
+- `aux_uart::overruns()` counts receive overruns.
+- `sdhost` no longer waits for the end of busy after CMD7 and after a read's CMD12, as Linux
+  does not: on a block that reports none, each would have failed at `wait_limit`.
+- Fixed: a PWM apply canceled after its registers were written completed with its waveform,
+  and then the old one came back; one canceled between two register writes completed
+  `canceled` with one of them in effect. From the first write an apply now completes with
+  its waveform, which stays.
 - Breaking: `dma_channel` refuses a destination that shares a cache line with bytes outside
   its lease when the domain is not coherent (`unsupported`, both leases back); it took it,
   and could lose received bytes behind a success. Known hazard: "A DMA destination needs

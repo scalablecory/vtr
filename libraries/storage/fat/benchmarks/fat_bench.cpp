@@ -1,7 +1,9 @@
 // What FAT operations cost over the simulated device (no I/O latency: the volume's own
 // work, its cache and the device model): a path lookup in a directory of 64 long names,
 // a 64 KiB sequential write and read through a 16-sector cache, 512-byte appends to a
-// long file, and a create-and-remove.
+// long file, a create-and-remove, and the search for the one free cluster of a volume.
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vtr/bench/bench.hpp>
@@ -91,6 +93,49 @@ struct world {
   volume v;
   world() { drive(d, setup(d, v)); }
 };
+
+// A case whose set-up or answer is not what its name says measures something else.
+void expect(bool as_named) {
+  if (!as_named) {
+    std::fputs("fat_bench: a case did not do what its name says\n", stderr);
+    std::abort();
+  }
+}
+
+// A volume of 512-byte clusters with one of them free: each write takes it, after a search of
+// the whole FAT, and the truncation gives it back.
+task<void> fill_volume(device& d, volume& v, fat::format_options::type_choice type) {
+  expect(
+      (co_await fat::format(d, scratch_mem, {.type = type, .sectors_per_cluster = 1})).has_value());
+  (void)co_await v.mount(d, cache_mem);
+  auto one = co_await v.open("/one.bin", {.create = true});
+  auto f = co_await v.open("/fill.bin", {.create = true});
+  expect(one.has_value() && f.has_value());
+  for (std::uint32_t size = sizeof data_mem; size >= 512;) {
+    lease w = lease::borrow(std::span(data_mem).first(size));
+    w.commit(size);
+    if (!(co_await v.write(*f, f->size, std::move(w))).first)
+      size /= 2;
+  }
+  (void)co_await v.truncate(*f, f->size - 512);
+  (void)co_await v.sync();
+}
+task<void> take_the_last(volume& v, std::uint64_t n) {
+  auto f = co_await v.open("/one.bin");
+  for (std::uint64_t i = 0; i < n; ++i) {
+    lease w = lease::borrow(std::span(data_mem).first(512));
+    w.commit(512);
+    expect((co_await v.write(*f, 0, std::move(w))).first.has_value());
+    (void)co_await v.truncate(*f, 0);
+  }
+}
+struct full {
+  device disk{{.block_size = 512, .volatile_cache = false}, media, {}, log_bytes};
+  volume vol;
+  explicit full(fat::format_options::type_choice type) {
+    drive(disk, fill_volume(disk, vol, type));
+  }
+};
 } // namespace
 
 BENCHMARK("fat: stat of the 64th long name in a directory", n) {
@@ -112,6 +157,10 @@ BENCHMARK("fat: 512-byte append to a 4 to 8 MiB file (16-sector cache)", n) {
 BENCHMARK("fat: create and remove a file (two syncs each)", n) {
   static world w;
   drive(w.d, churn(w.v, n));
+}
+BENCHMARK("fat: take and give back the one free cluster of 40000 (FAT16)", n) {
+  static full w(fat::format_options::type_choice::fat16);
+  drive(w.disk, take_the_last(w.vol, bench::smoke() ? 2 : n));
 }
 
 VTR_BENCH_MAIN

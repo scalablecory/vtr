@@ -34,20 +34,15 @@ class HelloLimits(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(redirect_stdout(io.StringIO()))
             stack.enter_context(patch.object(sys, 'argv', ['hello_qemu_test.py'] + args))
-            for obj, name in ((hello.netns, 'reexec_in_netns'),
-                              (hello.netns, 'setup_tap'), (hello.netns, 'sh'),
-                              (hello.ntp_peer, 'own_run_chrony'),
-                              (hello.ntp_peer, 'Chronyd'), (hello.netns, 'Dnsmasq'),
-                              (hello.tempfile, 'mkdtemp'), (hello, 'boot_command'),
-                              (hello.qemu_run, 'output_file')):
-                stack.enter_context(patch.object(obj, name))
+            for name in ('Lab', 'boot_command'):
+                stack.enter_context(patch.object(hello.hello_lab, name))
             stack.enter_context(patch.object(hello.ntp_peer, 'available', return_value=True))
             stack.enter_context(patch.object(hello.netns, 'resolve',
                                             return_value='192.168.100.2'))
             guest = MagicMock()
             guest.poll.return_value = None
             stack.enter_context(patch.object(hello.subprocess, 'Popen', return_value=guest))
-            stack.enter_context(patch.object(hello, 'output', return_value=console))
+            stack.enter_context(patch.object(hello.hello_lab, 'output', return_value=console))
             stack.enter_context(patch.object(hello, 'check_limits_line', side_effect=check))
             with self.assertRaises(Checked):
                 hello.main()
@@ -90,6 +85,12 @@ class HelloLimits(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertIsNone(hello.check_limits_line(LIMITS, True))
             self.assertIsNotNone(hello.check_limits_line(no_h3, True))
+
+    def test_https_image_without_tls_memory_is_refused(self):
+        # HTTP/3's part is there, so only the TLS part is wrong.
+        no_tls = LIMITS.replace('TLS 962', 'TLS 0').replace('17618', '16656')
+        with redirect_stdout(io.StringIO()):
+            self.assertIsNotNone(hello.check_limits_line(no_tls, True))
 
     def test_resource_checks_remain_enforced(self):
         for old, new in (('32 connections', '31 connections'), ('8192 bytes', '4096 bytes'),

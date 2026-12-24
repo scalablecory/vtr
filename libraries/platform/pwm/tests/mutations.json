@@ -116,5 +116,61 @@
   "test": "pwm_test",
   "filter": "a cancel of a loaded apply is due at once",
   "why": "the simulated controller hides a cancel until the boundary"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "  if (target_.seq == current_.seq) { // a restore",
+  "to": "  if (false) { // a restore",
+  "test": "pwm_test",
+  "filter": "a boundary before the restore wins",
+  "why": "the old waveform comes back after an apply completed with the new one"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "  if (partial_)\n    return;",
+  "to": "  if (false)\n    return;",
+  "test": "pwm_test",
+  "filter": "nothing withdraws an apply",
+  "why": "a boundary between two register writes completes the apply"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "return dirty_ && !committed_;",
+  "to": "return dirty_;",
+  "test": "pwm_test",
+  "filter": "nothing withdraws an apply",
+  "why": "a newer apply is loaded over a committed one"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "return committed_ ? written_.w : target_.w;",
+  "to": "return target_.w;",
+  "test": "pwm_test",
+  "filter": "nothing withdraws an apply",
+  "why": "the driver goes over to a newer apply halfway through its writes"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp",
+  "from": "  committed_ = partial_ = false;\n  target_ = current_;",
+  "to": "  target_ = current_;",
+  "test": "pwm_test",
+  "filter": "nothing withdraws an apply",
+  "why": "after a failure the slot stays committed, and nothing is loaded again"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "      if (opts_.commits)",
+  "to": "      if (opts_.commits && false)",
+  "test": "pwm_test",
+  "filter": "does not take a load back passes",
+  "why": "the simulated controller restores although it is asked not to"
+ },
+ {
+  "file": "libraries/platform/pwm/include/vtr/pwm/sim.hpp",
+  "from": "        s.slot.boundary(); // what is in effect",
+  "to": "        (void)0; // what is in effect",
+  "test": "pwm_test",
+  "filter": "works on after an early cancel",
+  "why": "a restore that changes nothing leaves the slot committed for good"
  }
 ]

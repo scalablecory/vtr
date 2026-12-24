@@ -8,6 +8,7 @@
 // Optional:
 //   void inject(pwm::error e);   // the next waveform load fails with e
 //   bool level(std::uint32_t n); // channel n's output now
+//   bool puts_out(std::uint32_t n, const waveform& w); // what the hardware runs now is w
 // Waveforms used: 1 kHz and 10 kHz, which every PWM block reaches; a waveform the counter
 // cannot reach is one of 10 ns (no block's counter runs at 200 MHz or more) and an hour.
 #pragma once
@@ -150,6 +151,82 @@ vtr::task<void> cancel_pending(F& f, report& r) {
   VTR_CONTRACT(r, again.has_value() && ch->current() == *again);
 }
 
+// Whether channel 0's waveform is `w`, by the driver and, where the fixture has it, by the
+// hardware.
+template <class F, class Ch>
+bool in_effect(F& fixture, const Ch& ch, const waveform& wave) {
+  if constexpr (requires { fixture.puts_out(0u, wave); })
+    return ch.current() == wave && fixture.puts_out(0u, wave);
+  else
+    return ch.current() == wave;
+}
+
+// Two milliseconds or more, spent in applies on `ch`: longer than any period in use.
+template <class Ch>
+vtr::task<void> pass_time(Ch& ch) {
+  for (int i = 0; i < 3; ++i) {
+    co_await ch.apply(khz1);
+    co_await ch.apply(khz10);
+  }
+}
+
+// Starts `other`, which takes a few register writes and no period: when that is done, the
+// apply made on another channel before has been loaded. Then cancels.
+template <class Ch>
+vtr::task<void> start_and_cancel(Ch& other, io::cancel_source& src) {
+  co_await other.apply(khz10);
+  src.request_cancel();
+}
+
+// A cancel after the load, before the boundary. The driver may take the apply as past
+// withdrawing or restore the old waveform; the result says which, and goes on being true.
+template <class F>
+vtr::task<void> cancel_loaded(F& fixture, report& checks) {
+  auto ch = fixture.controller().attach(0);
+  auto other = fixture.controller().attach(1);
+  VTR_CONTRACT(checks, ch.has_value() && other.has_value());
+  const auto first = co_await ch->apply(khz1);
+  VTR_CONTRACT(checks, first.has_value());
+  waveform half = khz1;
+  half.duty_ns = 500'000;
+  io::cancel_source src;
+  result<waveform> got{std::unexpected(error::fault)};
+  co_await vtr::when_all(apply_into(*ch, half, got, src.token()), start_and_cancel(*other, src));
+  VTR_CONTRACT(checks, got.has_value() || got.error() == error::canceled);
+  const waveform now = got.has_value() ? *got : *first;
+  VTR_CONTRACT(checks, in_effect(fixture, *ch, now));
+  co_await pass_time(*other);
+  VTR_CONTRACT(checks, in_effect(fixture, *ch, now));
+}
+
+template <class Ch>
+vtr::task<void> start_and_withdraw(Ch& other, Ch& ch, result<waveform>& out) {
+  io::cancel_source never, src;
+  co_await start_and_cancel(other, never);
+  co_await vtr::when_all(apply_into(ch, khz10, out, src.token()), cancel_now(src));
+}
+
+// An apply made after the load and canceled at once is withdrawn, and never takes effect.
+// The loaded one took effect or was superseded, as its result says.
+template <class F>
+vtr::task<void> cancel_behind(F& fixture, report& checks) {
+  auto ch = fixture.controller().attach(0);
+  auto other = fixture.controller().attach(1);
+  VTR_CONTRACT(checks, ch.has_value() && other.has_value());
+  const auto first = co_await ch->apply(khz1);
+  VTR_CONTRACT(checks, first.has_value());
+  waveform half = khz1;
+  half.duty_ns = 500'000;
+  result<waveform> got{std::unexpected(error::fault)}, late = got;
+  co_await vtr::when_all(apply_into(*ch, half, got), start_and_withdraw(*other, *ch, late));
+  VTR_CONTRACT(checks, !late && late.error() == error::canceled);
+  VTR_CONTRACT(checks, got.has_value() || got.error() == error::superseded);
+  const waveform now = got.has_value() ? *got : *first;
+  VTR_CONTRACT(checks, in_effect(fixture, *ch, now));
+  co_await pass_time(*other);
+  VTR_CONTRACT(checks, in_effect(fixture, *ch, now));
+}
+
 // Disabling takes effect like any waveform; the output goes to its inactive level.
 template <class F>
 vtr::task<void> disable(F& f, report& r) {
@@ -223,8 +300,9 @@ vtr::task<void> failures(F& f, report& r) {
 } // namespace cases
 
 inline constexpr const char* case_names[] = {
-    "attach_checks",  "quantize", "start",        "at_boundary",      "supersede", "cancel_before",
-    "cancel_pending", "disable",  "two_channels", "invalid_requests", "failures"};
+    "attach_checks", "quantize",         "start",         "at_boundary",   "supersede",
+    "cancel_before", "cancel_pending",   "cancel_loaded", "cancel_behind", "disable",
+    "two_channels",  "invalid_requests", "failures"};
 
 template <class F>
 report run_case(F& f, std::string_view name) {
@@ -241,6 +319,8 @@ report run_case(F& f, std::string_view name) {
       {"supersede", &supersede<F>},
       {"cancel_before", &cancel_before<F>},
       {"cancel_pending", &cancel_pending<F>},
+      {"cancel_loaded", &cancel_loaded<F>},
+      {"cancel_behind", &cancel_behind<F>},
       {"disable", &disable<F>},
       {"two_channels", &two_channels<F>},
       {"invalid_requests", &invalid_requests<F>},

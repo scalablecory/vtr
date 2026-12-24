@@ -29,7 +29,8 @@ struct lcr : regs::reg<0x0c, std::uint32_t, regs::access::rw> {};
 struct mcr : regs::reg<0x10, std::uint32_t, regs::access::rw> {};
 struct lsr : regs::reg<0x14, std::uint32_t, regs::access::ro> {};
 using data_ready = regs::field<lsr, 0, 1>;
-using tx_empty = regs::field<lsr, 5, 1>; // the FIFO takes at least one byte
+using rx_overrun = regs::field<lsr, 1, 1>; // characters were lost; any read of LSR clears it
+using tx_empty = regs::field<lsr, 5, 1>;   // the FIFO takes at least one byte
 using tx_idle = regs::field<lsr, 6, 1>;
 struct cntl : regs::reg<0x20, std::uint32_t, regs::access::rw> {};
 using rx_enable = regs::field<cntl, 0, 1>;
@@ -85,7 +86,7 @@ public:
   }
   // Whether the transmit FIFO takes a character now, and the write for a caller that knows
   // it does: for a writer with a wait of its own (a console's machine::serial_line).
-  [[nodiscard]] bool room() noexcept { return r_.template get<mu_regs::tx_empty>() != 0; }
+  [[nodiscard]] bool room() noexcept { return line_status().template get<mu_regs::tx_empty>(); }
   void send(char byte) noexcept { r_.template write<mu_regs::io>(static_cast<std::uint8_t>(byte)); }
   // Waits for room, for each character anew. True if the character went into the FIFO.
   bool put(char c) noexcept {
@@ -99,16 +100,27 @@ public:
   }
   // A received character, or -1 when the receive FIFO is empty.
   int get() noexcept {
-    if (!r_.template get<mu_regs::data_ready>())
+    if (!line_status().template get<mu_regs::data_ready>())
       return -1;
     return static_cast<int>(r_.template read<mu_regs::io>().raw() & 0xff);
   }
+  // Characters put() gave up on.
   [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
+  // Times the receive FIFO was found to have overrun (each lost one character or more). Only
+  // room(), put() and get() look.
+  [[nodiscard]] std::uint64_t overruns() const noexcept { return overruns_; }
 
 private:
+  // The one place that reads LSR, whose overrun bit the read clears.
+  auto line_status() noexcept {
+    const auto status = r_.template read<mu_regs::lsr>();
+    overruns_ += status.template get<mu_regs::rx_overrun>();
+    return status;
+  }
+
   regs::block<Aux> aux_;
   regs::block<Uart> r_;
-  std::uint64_t dropped_ = 0;
+  std::uint64_t dropped_ = 0, overruns_ = 0;
 };
 
 } // namespace vtr::bcm2835

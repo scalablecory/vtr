@@ -16,8 +16,10 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/ntp/packet.hpp>
@@ -39,14 +41,11 @@ constexpr duration from_seconds(double s) noexcept {
   const auto n = static_cast<std::int64_t>(scaled < 0 ? scaled - 0.5 : scaled + 0.5);
   return duration::from_q64(timebase::q64(n) << 32);
 }
-// 2^p seconds, for a precision or poll exponent.
+// 2^p seconds, for a precision or poll exponent (8 bits on the wire): the double whose
+// exponent field is p, so exact. `p` from -1022 to 1023, the normal numbers' exponents.
 constexpr double exp2_seconds(int p) noexcept {
-  double v = 1.0;
-  for (; p > 0; --p)
-    v *= 2;
-  for (; p < 0; ++p)
-    v *= 0.5;
-  return v;
+  static_assert(std::numeric_limits<double>::is_iec559);
+  return std::bit_cast<double>(static_cast<std::uint64_t>(p + 1023) << 52);
 }
 
 // One accepted exchange, as the filter takes it.

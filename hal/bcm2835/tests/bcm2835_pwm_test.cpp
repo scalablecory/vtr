@@ -44,6 +44,10 @@ struct fixture {
   bool run(task<void> t) { return drive(block, regs, std::move(t)); }
   time::instant now() { return regs.clock.t; }
   bool level(std::uint32_t n) { return regs.level(n); }
+  bool puts_out(std::uint32_t n, const waveform& w) {
+    return regs.ch[n].range == pwm::to_ticks(w.period_ns, regs.hz) &&
+           regs.ch[n].duty == pwm::to_ticks(w.duty_ns, regs.hz);
+  }
   void inject(error) { regs.fail_writes = bcm2835::pwm_write_tries; }
 };
 
@@ -392,6 +396,49 @@ TEST_CASE("bcm2835 pwm: a canceled or replaced apply that waits behind another i
   CHECK(c.error() == error::canceled);
   CHECK(waits());
   CHECK(!ha.done);
+}
+
+TEST_CASE("bcm2835 pwm: a cancel at any step ends before the first write or with the waveform") {
+  constexpr waveform inverted{1'000'000, 250'000, polarity::inverted, true};
+  constexpr waveform off{1'000'000, 250'000, polarity::normal, false};
+  for (const bool immediate : {false, true})
+    for (const waveform& next : {ms1_long, us100, inverted, off}) {
+      bool withdrawn = false, kept = false;
+      for (int steps = 0; steps < 40; ++steps) {
+        fixture f;
+        f.regs.immediate = immediate;
+        auto ch = f.block.attach(0);
+        REQUIRE(ch.has_value());
+        pwm::result<waveform> got = none;
+        REQUIRE(f.run(apply(*ch, ms1, got)));
+        bcm2835::model::settle(f.block, f.regs);
+        const std::uint64_t before = f.regs.writes;
+        bcm2835::model::done_hook hook;
+        io::cancel_source stop;
+        got = none;
+        start_detached(apply_until(*ch, next, stop.token(), got), &hook);
+        for (int i = 0; i < steps && !hook.done; ++i)
+          bcm2835::model::settle_once(f.block, f.regs);
+        const bool wrote = f.regs.writes != before;
+        stop.request_cancel();
+        bcm2835::model::settle(f.block, f.regs);
+        f.regs.advance_to(f.now() + time::milliseconds(3));
+        REQUIRE(hook.done);
+        CHECK_EQ(got.has_value(), wrote);
+        (wrote ? kept : withdrawn) = true;
+        if (!wrote) {
+          CHECK(got.error() == error::canceled);
+          CHECK_EQ(f.regs.writes, before);
+        }
+        const waveform now = wrote ? next : ms1;
+        CHECK(ch->current() == now);
+        CHECK_EQ(f.regs.on(0), now.enabled);
+        if (now.enabled)
+          CHECK(runs(f, 0, now));
+        CHECK_EQ(f.regs.violations, 0u);
+      }
+      CHECK(withdrawn && kept);
+    }
 }
 
 TEST_CASE("bcm2835 pwm: the channels take turns at the registers") {

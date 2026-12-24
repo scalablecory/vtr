@@ -54,7 +54,10 @@ image, and judges each case from the endpoints' output and the simulator's captu
   the runner's `InteropRunner`, reads its JSON result, and passes when the verdict is
   "succeeded" or the one `FINDINGS` lists for that case and peer (a listed finding that
   succeeds fails, so the list stays true). It stops a case at 55 s and removes the
-  runner's containers. Unit test `tools/tests/test_interop_runner.py`, mutations
+  runner's containers. The cases, whose ctest runs each, and the endpoint's test cases
+  are one list, `tools/interop/qns/runner_cases.txt`, which CMake, the driver and
+  `run_endpoint.sh` read. `--sweep QUIC_HQ` runs them all and prints each one's seconds
+  and the total. Unit test `tools/tests/test_interop_runner.py`, mutations
   `tools/tests/interop_runner_mutations.json`.
 - **The ctests** `quic_runner_<peer>_<case>` (libraries/net/quic/CMakeLists.txt), labelled
   `interop-runner`, one at a time (`RESOURCE_LOCK`: the runner's containers have fixed

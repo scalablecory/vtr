@@ -122,7 +122,8 @@ and checks the model's `violations` and `faults()` at zero.
 - `bcm2835_gpclk_test` against `tests/clock_models.hpp` and `tests/gpio_model.hpp`.
 - `bcm2835_pwm_test` against `tests/pwm_model.hpp` (RNG and DAT in effect at the period's
   end or at once, the synchroniser's BERR): the PWM contract suite under both readings;
-  a canceled apply behind another due at once; the channels taking turns.
+  a canceled apply behind another due at once; a cancel at each step of an apply; the
+  channels taking turns.
 - `bcm2835_pcm_test` against `tests/pcm_model.hpp` (a bit clock at a time: the wire
   decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
   I²S contract suite; every format's wire; gaps at every phase of a frame in both
@@ -130,7 +131,7 @@ and checks the model's `violations` and `faults()` at zero.
 
 ## SDHOST (decision 0080)
 
-- `bcm2835_sdhost_test` (37 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
+- `bcm2835_sdhost_test` (38 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
   `sd::testing::sim_card` in the slot:
   - bring-up: the divisor, the refused core clock, the power bit's two pauses, an SDHC card
     at 4 bits and 25 MHz with its registers whole, R3's missing CRC; the block contract for
@@ -143,6 +144,7 @@ and checks the model's `violations` and `faults()` at zero.
     says so, loses them silently), words left from an earlier transfer, words too many;
   - each bound, and the block after it: NEW that stays, also through a reset, a state
     machine that stays busy, a transfer or its last block that stops, busy without an end;
+    no end of busy waited for after CMD7 and after a read's CMD12;
   - a cancel in every phase, refused requests, shutdown, a stray interrupt, a data flag
     that stands in an idle block, a stale status; the card's pins on one controller only.
 - `sdhost_status_fuzz`: SDHSTS, SDEDM and the FIFO from the input while requests run; every

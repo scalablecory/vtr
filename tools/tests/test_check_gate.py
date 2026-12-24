@@ -380,6 +380,11 @@ class Changed(unittest.TestCase):
                             needs={'tcp', 'ip', 'udp'})[1]
         self.assertIn('cmake/vtr.cmake changed, which every component is built with', out)
         self.assertIn('not gated, though they require one of these: tcp, udp (', out)
+        # The outer tier tests the changed components alone, so neither note may name it.
+        self.assertNotIn('ci.sh outer', out)
+        self.assertIn('are not gated (`tools/ci.sh last-line` tests them)', out)
+        self.assertIn('(before the last line only `tools/check.py affected-tests HEADER` '
+                      'finds their tests)', out)
 
     def test_nothing_runs_when_git_cannot_tell_or_a_component_is_named(self):
         for changed, kw in ((None, {}), (set(), {'component': 'tcp'})):

@@ -227,13 +227,15 @@ def changed_reach(args):
         len(changed), len(reach.components), ', '.join(reach.components) or 'none'))
     if reach.everywhere:
         print('[note] %s changed, which every component is built with: every step of those '
-              'above runs, the other components are not gated (`tools/ci.sh outer` tests '
-              'them)' % gate_reach.list_some(reach.everywhere, 3))
+              'above runs, the other components are not gated (`tools/ci.sh last-line` '
+              'tests them)' % gate_reach.list_some(reach.everywhere, 3))
     others = dependents(n for n in reach.components if not reach.tests_left_out(n))
     others -= set(reach.components)
     if others:
-        print('[note] not gated, though they require one of these: %s (`tools/ci.sh outer` '
-              'tests them)' % gate_reach.list_some(others))
+        # The outer tier tests the changed components, not those that require them.
+        print('[note] not gated, though they require one of these: %s (before the last line '
+              'only `tools/check.py affected-tests HEADER` finds their tests)'
+              % gate_reach.list_some(others))
     return reach
 
 
