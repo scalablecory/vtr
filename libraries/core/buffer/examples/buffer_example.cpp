@@ -1,19 +1,30 @@
-// Builds a packet in a lease with headroom, then shares it and keeps a slice of the payload.
+// A web server knows how long a page is when the page is written, and the header that says so
+// goes in front of it.
 #include <cstdio>
 #include <cstring>
-#include <vtr/buffer/shared.hpp>
+#include <format>
+#include <span>
+#include <string>
+#include <vtr/buffer/lease.hpp>
+
+std::uint32_t size(const std::string& text) { return static_cast<std::uint32_t>(text.size()); }
+
+void put(std::span<std::byte> room, const std::string& text) {
+  std::memcpy(room.data(), text.data(), room.size());
+}
 
 int main() {
-  alignas(64) static std::byte storage[512];
-  auto l = vtr::lease::borrow(storage);
-  l.clear(64);                                 // leave room for headers
-  std::memcpy(l.append(5).data(), "hello", 5); // payload
-  std::memcpy(l.prepend(4).data(), "HDR:", 4); // header in front, no copy of the payload
-  std::printf("packet: %.*s\n", static_cast<int>(l.size()),
-              reinterpret_cast<char*>(l.bytes().data()));
-  auto whole = vtr::share<vtr::local_count>(std::move(l));
-  auto payload = whole.sub(4, 5);
-  whole.reset();
-  std::printf("payload slice: %.*s (refs %u)\n", static_cast<int>(payload.size()),
-              reinterpret_cast<const char*>(payload.bytes().data()), payload.use_count());
+  vtr::static_storage<2048> memory;
+  vtr::lease page = memory.borrow();
+  page.clear(100); // leaves 100 bytes in front
+
+  for (const char* item : {"tea", "bread", "apples"}) {
+    const std::string line = std::format("<li>{}</li>\n", item);
+    put(page.append(size(line)), line);
+  }
+  const std::string header =
+      std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", page.size());
+  put(page.prepend(size(header)), header);
+
+  std::fwrite(page.bytes().data(), 1, page.size(), stdout); // one piece, ready to send
 }
