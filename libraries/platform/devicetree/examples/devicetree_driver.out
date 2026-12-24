@@ -1,0 +1,20 @@
+Raspberry Pi 3 Model B (QEMU raspi3b)
+  registers at 0x3f201000 (its bus says 0x7e201000)
+  interrupt 2 25 of brcm,bcm2836-armctrl-ic
+  clock 48000000 Hz
+  memory at 0x100000: DMA uses 0xc0100000
+  memory at 0x50000000: out of reach for DMA
+Raspberry Pi 4 Model B (QEMU raspi4b)
+  registers at 0xfe201000 (its bus says 0x7e201000)
+  interrupt 0 121 4 of arm,gic-400
+  clock 48000000 Hz
+  memory at 0x100000: DMA uses 0xc0100000
+  memory at 0x50000000: out of reach for DMA
+linux,dummy-virt
+  registers at 0x9000000 (its bus says 0x9000000)
+  interrupt 0 1 4 of arm,cortex-a15-gic
+  clock 24000000 Hz
+  memory at 0x100000: DMA uses 0x100000
+  memory at 0x50000000: DMA uses 0x50000000
+ZynqMP ZCU102 (QEMU xlnx-zcu102)
+  no PL011 here

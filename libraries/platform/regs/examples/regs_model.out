@@ -1,0 +1,3 @@
+sent: 200 bytes arrived, 0 lost, 1680 looks
+in haste: 32 bytes arrived, 168 lost
+3 faults; the first at +1c: no register there, read as ffffffff

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, with two examples in the place of the old one, and the
+  common sections in the README. Its table of HAL concepts names today's backends, and it
+  names three hazards more:
+  "Ask `owns_dma_lines` for all that `map` covers",
+  "`map` and `unmap` are no barriers" and "A `serial_line` needs a fine clock".
 - `dma_lines.hpp`: `owns_dma_lines<Domain>(lease, offset, bytes)` and `dma_line_bytes`, for
   a driver over a domain that is not coherent. New hazard: "A device's write into a cache
   line that the CPU also writes can be lost".

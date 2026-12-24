@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, with three examples; they replace the one on made-up tables
+  and read those of a QEMU q35. The README has the common sections and names the hazard
+  "`identity` reads any address that a table holds".
 - Fixed: `tables::processor_ids` with a span of one wrote a second id past its end.
 - `tables::mcfg(segment)`: a PCI segment's ECAM window from the MCFG (base, first and last
   bus), the first entry naming it; a malformed one (no base, a base off a 1 MiB boundary,
