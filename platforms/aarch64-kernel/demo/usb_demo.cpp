@@ -377,7 +377,7 @@ std::optional<devicetree::node> node_of(const char* compatible) {
 // The USB block's power, through the firmware's property mailbox (as the web application's
 // rpi.cpp). A failure is printed, and the demo goes on: the block may have power anyway.
 void power_usb() {
-  alignas(16) static std::uint32_t words[16];
+  alignas(64) static std::uint32_t words[16];
   const auto& board = platform::info().board;
   if (!board.mailbox || !platform::map_mmio(phys_addr{board.mailbox}, 0x40)) {
     platform::print("usb: no firmware mailbox; the USB power domain is left as it is\n");

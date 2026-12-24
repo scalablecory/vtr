@@ -5,6 +5,7 @@
 #include "firmware_model.hpp"
 #include "models.hpp"
 
+#include <utility>
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/bcm2835/framebuffer.hpp>
 #include <vtr/bcm2835/revision.hpp>
@@ -16,7 +17,7 @@ namespace m = vtr::bcm2835::model;
 
 namespace {
 struct rig {
-  alignas(16) std::array<std::uint8_t, 4096> ram{};
+  alignas(64) std::array<std::uint8_t, 4096> ram{};
   m::mailbox_model hw;
   m::firmware_model vc;
   std::span<std::uint32_t> buffer;
@@ -308,6 +309,49 @@ TEST_CASE("bcm2835 framebuffer: what the firmware did not do as asked is refused
   }
 }
 
+TEST_CASE("bcm2835 framebuffer: one allocated by an answer that lacks another tag is released") {
+  rig r;
+  auto fw = r.fw();
+  bool first = true;
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    r.vc(w, n);
+    if (!std::exchange(first, false))
+      return;
+    for (std::uint32_t at = 2; at + 2 < n && w[at] != 0; at += 3 + w[at + 1] / 4)
+      if (w[at] == tag::fb_pitch)
+        w[at + 2] = 0; // the pitch tag, left unanswered
+  };
+  const auto i = allocate_framebuffer(fw, {.width = 640, .height = 480}, arm_end);
+  REQUIRE(!i.has_value());
+  CHECK(i.error() == fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)});
+  CHECK_EQ(r.vc.fb_allocations, 1u);
+  CHECK_EQ(r.vc.fb_releases, 1u);
+  CHECK(!r.vc.fb_allocated);
+}
+
+TEST_CASE("bcm2835 framebuffer: the alignment asked for reaches the firmware") {
+  rig r;
+  auto fw = r.fw();
+  std::uint32_t asked = 0;
+  r.hw.firmware = [&](std::uint32_t* w, std::uint32_t n) {
+    for (std::uint32_t at = 2; at + 3 < n && w[at] != 0; at += 3 + w[at + 1] / 4)
+      if (w[at] == tag::fb_allocate)
+        asked = w[at + 3];
+    r.vc(w, n);
+  };
+  REQUIRE(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 65'536}, arm_end)
+              .has_value());
+  CHECK_EQ(asked, 65'536u);
+  // The model's buffer is 1 MiB into the VideoCore's memory: aligned to that and no further.
+  CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 20}, arm_end)
+            .has_value());
+  const auto coarse =
+      allocate_framebuffer(fw, {.width = 64, .height = 64, .alignment = 1u << 21}, arm_end);
+  REQUIRE(!coarse.has_value());
+  CHECK(coarse.error().what == fb_error::bad_layout);
+  CHECK(!r.vc.fb_allocated);
+}
+
 TEST_CASE("bcm2835 framebuffer: requests refused before anything is sent") {
   rig r;
   auto fw = r.fw();
@@ -345,7 +389,7 @@ TEST_CASE("bcm2835 framebuffer: a firmware or mailbox failure is reported as suc
         (fb_failure{fb_error::firmware, firmware_error::of(mailbox_error::abandoned)}));
   // A property buffer too small for the message.
   rig small;
-  firmware<m::bus, m::test_memory> tiny{small.hw.s.bus(), small.buffer.first(24), 0xc0000000};
+  firmware<m::bus, m::test_memory> tiny{small.hw.s.bus(), small.buffer.first(16), 0xc0000000};
   CHECK(allocate_framebuffer(tiny, {.width = 64, .height = 64}, arm_end).error() ==
         (fb_failure{fb_error::firmware, prop(property_error::no_room)}));
 }
@@ -427,9 +471,12 @@ TEST_CASE("bcm2835 framebuffer: the answer's checks, on words written by hand") 
         fb_error::bad_layout); // a line does not fit the pitch
   CHECK(parse_framebuffer(answer(16, 0x3f000000u, 31), q, arm_end).error().what ==
         fb_error::bad_layout); // the lines do not fit the size
-  CHECK(parse_framebuffer(answer(16, 0x3ffffff0u, 32), q, arm_end).error().what ==
+  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1000), q, arm_end).has_value());
+  CHECK(parse_framebuffer(answer(16, 0x3ffff000u, 0x1001), q, arm_end).error().what ==
         fb_error::bad_layout); // past the VideoCore's 1 GiB
-  CHECK(parse_framebuffer(answer(16, 0x3bfffff0u, 32), q, arm_end).error().what ==
+  CHECK(parse_framebuffer(answer(16, 0x3f000800u, 32), q, arm_end).error().what ==
+        fb_error::bad_layout); // not at a multiple of 4096, the request's alignment
+  CHECK(parse_framebuffer(answer(16, 0x3bfff000u, 0x2000), q, arm_end).error().what ==
         fb_error::overlaps_arm_memory);
   CHECK(parse_framebuffer(answer(16, 0, 32), q, arm_end).error().what == fb_error::no_memory);
   auto unanswered = ok;

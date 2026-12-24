@@ -200,9 +200,9 @@ struct thermal_model {
         },
         nullptr, this);
   }
-  // The count for temperature_mc under the default coefficients (rounded to nearest).
+  // The count for temperature_mc on a BCM2837 (rounded to nearest).
   [[nodiscard]] std::uint32_t data() const {
-    const thermal_coefficients k;
+    const thermal_coefficients k = thermal_bcm2837;
     const std::int64_t d = (std::int64_t{temperature_mc} - k.offset + k.slope / 2) / k.slope;
     return static_cast<std::uint32_t>(d) & thermal_regs::data_mask;
   }

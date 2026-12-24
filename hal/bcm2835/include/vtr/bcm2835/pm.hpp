@@ -2,12 +2,11 @@
 // (`brcm,bcm2835-pm-wdt`, 0x7e100000). No public datasheet chapter covers it: the layout
 // is the one the device tree binding names and QEMU models.
 //
-// Every write carries the password 0x5a in bits 31:24; the block ignores a write without
-// it. RSTC's WRCFG field (bits 5:4) chooses what the watchdog does when WDOG's count
-// (bits 19:0, in ticks of 16 us) reaches zero: 2 is a full reset. RSTS's partition bits
-// (0, 2, 4, 6, 8, 10) tell the firmware which partition to boot after a reset; partition
-// 63 (all six set, 0x555) is the convention for "halt" that the Pi firmware, Linux and
-// QEMU follow, so a reset with it powers off.
+// Every write carries the password 0x5a in bits 31:24; the block ignores a write without it. RSTC's
+// WRCFG field (bits 5:4) chooses what the watchdog does when WDOG's count (bits 19:0) reaches zero:
+// 2 is a full reset. RSTS's partition bits (0, 2, 4, 6, 8, 10) tell the firmware which partition to
+// boot after a reset; partition 63 (all six set, 0x555) is the convention for "halt" that the Pi
+// firmware, Linux and QEMU follow, so a reset with it powers off.
 #pragma once
 
 #include <cstdint>
@@ -25,8 +24,10 @@ inline constexpr std::uint32_t partition_mask = 0x555u, halt_partition = 0x555u;
 inline constexpr std::uint32_t wdog_mask = 0xfffffu;
 } // namespace pm_regs
 
-// One watchdog tick is 16 microseconds; the count has 20 bits (about 16.7 s at most).
-inline constexpr std::uint32_t watchdog_tick_us = 16;
+// WDOG counts 65536 ticks a second: Linux's drivers/watchdog/bcm2835_wdt.c, "#define
+// SECS_TO_WDOG_TICKS(x) ((x) << 16)". No public manual gives the rate. The count has 20
+// bits: 16.0 s at most.
+inline constexpr std::uint32_t watchdog_ticks_per_s = 65'536;
 inline constexpr std::uint32_t watchdog_max_ticks = pm_regs::wdog_mask;
 
 template <regs::bus B>
@@ -37,7 +38,7 @@ public:
   // Starts (or restarts: the same call is the keep-alive) the watchdog: a full reset
   // `ms` milliseconds from now unless called again. Clamped to the 20-bit count.
   void watchdog_start(std::uint32_t ms) noexcept {
-    std::uint64_t ticks = std::uint64_t{ms} * 1000 / watchdog_tick_us;
+    std::uint64_t ticks = std::uint64_t{ms} * watchdog_ticks_per_s / 1000;
     if (ticks > watchdog_max_ticks)
       ticks = watchdog_max_ticks;
     r_.template write<pm_regs::wdog>(pm_regs::password | static_cast<std::uint32_t>(ticks));
@@ -49,10 +50,14 @@ public:
   void watchdog_stop() noexcept {
     r_.template write<pm_regs::rstc>(pm_regs::password | pm_regs::reset);
   }
-  // Milliseconds left before the reset (0 when stopped or expired).
+  // Milliseconds left before the reset (0 when stopped or expired). Stopping leaves WDOG's
+  // count as it is, so RSTC says whether it runs.
   [[nodiscard]] std::uint32_t watchdog_left_ms() noexcept {
+    if ((r_.template read<pm_regs::rstc>().raw() & pm_regs::wrcfg_mask) !=
+        pm_regs::wrcfg_full_reset)
+      return 0;
     const std::uint32_t t = r_.template read<pm_regs::wdog>().raw() & pm_regs::wdog_mask;
-    return t * watchdog_tick_us / 1000;
+    return t * 1000 / watchdog_ticks_per_s; // under 2^30
   }
   // Resets the SoC: the watchdog fires after 10 ticks. Booting partition 0.
   void reset() noexcept { fire(0); }

@@ -320,7 +320,7 @@
   "hal/bcm2835/include/vtr/bcm2835/rng.hpp": ["rng"],
   "hal/bcm2835/include/vtr/bcm2835/spi0.hpp": ["spi0", "spi0::device", "spi0::transfer_ops", "spi0_config"],
   "hal/bcm2835/include/vtr/bcm2835/system_timer.hpp": ["system_timer"],
-  "hal/bcm2835/include/vtr/bcm2835/thermal.hpp": ["thermal", "thermal_coefficients", "thermal_error"],
+  "hal/bcm2835/include/vtr/bcm2835/thermal.hpp": ["thermal", "thermal_error"],
   "hal/cadence/include/vtr/cadence/gem.hpp": ["gem_config", "gem_device", "gem_device::receive_awaiter", "gem_init_error", "gem_stats"],
   "hal/cadence/include/vtr/cadence/uart.hpp": ["baud_setting", "uart"],
   "hal/cortex_m/include/vtr/cortex_m/cmsdk_timer.hpp": ["timer"],

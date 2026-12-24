@@ -12,7 +12,7 @@ using namespace vtr;
 using bus = regs::mmio_bus<>;
 
 namespace {
-alignas(16) std::uint32_t words[32];
+alignas(64) std::uint32_t words[32];
 
 template <class F>
 std::uint64_t ns_per_call(F&& f, unsigned iters) {

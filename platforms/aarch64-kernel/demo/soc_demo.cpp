@@ -32,7 +32,7 @@ using ull = unsigned long long;
 using bus = regs::mmio_bus<>;
 using fw_t = bcm2835::firmware<bus, aarch64::noncoherent_memory>;
 
-alignas(16) std::uint32_t property_words[96];
+alignas(64) std::uint32_t property_words[96];
 bool ok = true;
 
 void check(bool c, const char* what) {
@@ -184,7 +184,7 @@ void thermal_check(fw_t& fw) {
     ok = false;
     return;
   }
-  bcm2835::thermal<bus> t(*b);
+  bcm2835::thermal<bus> t(*b, bcm2835::thermal_bcm2837);
   const bool started = t.init();
   const auto mc = t.read();
   check(mc.has_value(), "the sensor's reading");
