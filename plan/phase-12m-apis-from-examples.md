@@ -535,10 +535,6 @@ Each batch of 12l appends its components' items under its own heading below.
         which binds the one possible port and joins the one possible group.
       - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
         breaks 4: wanted `mdns::describe(names.last_trouble())`.
-      - `if (!(*c >= 'a' && *c <= 'z') && !(*c >= '0' && *c <= '9') && *c != '-')` breaks 2:
-        wanted `valid_hostname` to refuse a space or a dot; it checks the length alone.
-      - `responder_.link_changed(true); // somebody may have taken the name since the last run`
-        breaks 2: wanted that every `run` begins anew (the defect is in phase 12h).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
         text; false stands for five mistakes, and a long name shows only in a `run` that
         returns.
@@ -563,7 +559,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted
         `vtr::net::address_loss_report lost(machine, own_address);`, the type that `dhcp`
         wants.
-      - `client_.set_mac(machine_->mac()); // a client that has run believes that it has a lease still`
+      - `cable_in(); // a client that has run before believes that it has its address still`
         breaks 2: wanted that every `run` begins anew (the defect is in phase 12h).
       - Holds 1: the agent alone is an object, a hook and one `run`.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.

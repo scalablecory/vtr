@@ -2,9 +2,13 @@
 
 Your machine is on the network and shows a web page, and whoever wants to see it has to
 type 192.168.1.47, until the router gives the machine another number. With this library
-they type `coffee.local`. Computers and phones know this kind of name already, and nobody
-sets up a server for it: the machines on one network ask each other. The machine can also
-say what it offers, and then programs list it by itself, as they do with printers.
+they type `coffee.local`. Nobody sets up a server for that: the machines on one network ask
+each other. The machine can also say what it offers, and programs that look for such
+services then list it.
+
+Whoever types the name needs a computer that knows such names (multicast DNS, "Bonjour" to
+some). We have tried ours from Linux, with Avahi and `dig`, and from nothing else yet: try
+the computers and phones that you care about, and show the bare address as well.
 
 **On Linux you mostly do not need it.** There Avahi or systemd-resolved does this for the
 whole computer. Take this library when the network stack is in your program:
@@ -16,6 +20,13 @@ class to copy, [`finder`](#find-the-others), which asks and listens for a few se
 The names work in one network only: in a house, not through a router and not from outside.
 And they prove nothing. Any machine there can say that it is `coffee.local`. Let TLS tell
 you whom you talk to.
+
+**The machine tells everybody about itself, unasked.** Its name, its services with their
+titles, ports and remarks, and its addresses go to all who are on the network, also to
+strangers in a café. A name with the number of the network card in it is the same
+everywhere, so the machine can be recognized from one place to the next. Put no secret and
+no serial number into any of these texts, and do not run this on a network where the
+machine should stay unseen.
 
 ## A first program
 
@@ -221,16 +232,19 @@ private:
 ```
 
 A display shows what `name()` says, and draws again after `wait_for_change`; the
-[test below](#testing-your-program) has one. Two lines are there for a reason that you
-would not guess:
+[test below](#testing-your-program) has one.
 
-- **The letters.** The library takes any text of up to 50 bytes for a name, and sends it.
-  Few people could type "Coffee machine", and `coffee.kitchen` would be another name than
-  you meant. The title of a service may have any letters.
-- **`link_changed(true)` before `run`.** A responder that runs a second time believes that
-  the name is still its own. It would say nothing at its start, and nothing at its end.
+- **A name** has up to 50 letters, digits and hyphens. "Coffee machine" throws, for it has
+  a space; the title of a service may have any letters.
+- **Four services fit if their texts are short.** All that there is to say has to go into
+  one message. Four titles of 30 letters each fit, with a name like `box` and no remarks;
+  with `coffee-machine` as the name, it is 20 or fewer. When it is too much, the exception
+  has the code `message_too_long`. `state().message_size(offers)` is what these texts need,
+  and 2048 is what there is.
+- **It is for IPv4.** On a network with IPv6 alone it says "this machine has no address".
 
-If the machine has IPv6 addresses too, the name can stand for all of them. Then the
+The name can stand for the machine's IPv6 addresses too. That takes a stack that was built
+with IPv6 (`vtr::net::stack_protocols::ipv6`, off unless you turn it on), and then the
 socket, the groups and one more argument differ:
 
 <!-- example: examples/mdns_ipv6.cpp#both -->
@@ -401,9 +415,9 @@ get the next one, takes it three instead of one.
 
 | It says | Then look at |
 |---|---|
-| somebody asked for us, and has the answer | the other side: the port that you named, or a firewall there. Or it was another computer that asked |
+| somebody asked for us, and we sent an answer | the other side first: the port that you named, or a firewall there. But we do not know who asked, nor whether the answer arrived: it may be lost on the way back. And whoever wants an IPv6 address gets "there is none", which counts as an answer too |
 | somebody asks, but not for what we have | the kind of service: `_http._tcp` on one side and `_https._tcp` on the other never meet. In most houses somebody asks for something all the time, and then it means the same as the next line |
-| we hear no question | the way between. Another Wi-Fi, a guest network or a second router is another network. Many access points hold back what goes to a group. If you wired this yourself: `join_group` |
+| we hear no question | perhaps nothing is wrong: whoever has had an answer does not ask again for two minutes, and a sleeping phone does not ask at all. Ask now, from a second device that has never seen the name. If it still says so, look at the way between. Another Wi-Fi, a guest network or a second router is another network. Many access points hold back what goes to a group. If you wired this yourself: `join_group` |
 | another machine has our name, or our service's | the name that we got instead: `tag.name()`, and `tag.state().instance_name(0)` for the title |
 | the name is new: it is being checked and announced | nothing: this takes three seconds. If it says so for longer, another machine wants the same name at the same time |
 | this machine has no address | your DHCP client. The name comes by itself a second after the address |
@@ -412,7 +426,7 @@ get the next one, takes it three instead of one.
 | it has ended: no buffer was free | your program. `run` takes one buffer at its start and ends if there is none |
 | it does not run | your program: nobody calls `run`, or it has ended |
 
-One thing it cannot say: a cable that is out looks like a quiet network. Your card's
+One more thing it cannot say: a cable that is out looks like a quiet network. Your card's
 driver knows. Call `link_changed(true)` when the cable is in again, for the machine may be
 in another network now, where somebody has its name.
 
@@ -434,8 +448,8 @@ it stops
  120.0 s: coffee.local is 10.0.0.77, for 0 s; the service, for 0 s; where the service is, for 0 s;
 ```
 
-- **Stop it, do not just switch it off.** The last line, "for 0 s", takes the name out of
-  all lists. A machine whose power fails says nothing: its address stays with the others
+- **Stop it, do not just switch it off.** The line "for 0 s" takes the name out of all
+  lists. A machine whose power fails says nothing: its address stays with the others
   for up to two minutes, and its service in their lists for up to 75. Nothing is broken
   then. They find nobody behind it, and the machine itself, once it is back, says all
   anew.
@@ -449,6 +463,14 @@ it stops
 ```cpp
 house.machine.configure({io::ipv4_address::from_octets(10, 0, 0, 77), 24, {}});
 tag.address_changed();
+```
+
+- **Stop the name before the network.** The goodbye needs the address. If one token stops
+  the name and the DHCP client, the address may go first; then nothing is said, and the
+  others keep the name for up to two minutes, as in the case "at once" above. So:
+
+<!-- example: examples/mdns_life.cpp#order -->
+```cpp
 ```
 
 - **In your own machine** nothing stays: `run` holds nothing when it has ended. The socket
@@ -542,9 +564,23 @@ public:
 The laptop of this page lists services with it. It is good for "look for a printer now",
 and not for a list that stays right: it does not hear when somebody comes or goes.
 
-- What it finds was written by strangers. It shows control characters as question marks,
-  takes at most 32 services, and never trusts a length. Before you put a title into a web
-  page, escape it as any other foreign text.
+- What it finds was written by strangers. A character that could steer a display, or turn
+  the direction of the text, becomes a question mark, and it never trusts a length. Before
+  you put a title into a web page, escape it as any other foreign text.
+- It takes at most 32 services. Names without an address make room for others. But a
+  stranger who invents enough whole services, and answers before the coffee machine, hides
+  it, and so does one who fills the socket's queue with answers. In
+  [`mdns_crowd.cpp`](examples/mdns_crowd.cpp) one sits nearer to the laptop than the coffee
+  machine does:
+
+<!-- output: examples/mdns_crowd.out -->
+```text
+```
+
+- It finds only answers that fit into one packet. For a machine whose services do not, give
+  the stack `machine.enable_reassembly(pool)` with a buffer pool of its own.
+- Two network cards on one network are two machines for these names, and rivals: run one
+  responder on one of the two.
 - It asks over IPv4 only, and does not give you the remarks that a service may have in its
   TXT record. Your own service can have some: `mdns::service::txt`, in the raw form of
   such a record, each remark after a byte with its length.
@@ -624,11 +660,10 @@ messages sent: 29, for 23 questions
 wakeups:       36
 ```
 
-- **The numbers are today's** (2026-12-24). Work on the frames of the network services is
-  under way.
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
   allocator of your own as here. It holds one buffer all the time, and a second one while
-  it sends. Buffers of 2048 bytes are enough, and `set_services` is false if they are not.
+  it sends. Keep them at 2048 bytes: larger ones would let it send messages that the
+  network has to cut into pieces.
 - **It wakes the machine once a second** to look at the address. If your program calls
   `address_changed()` at each change, set `.address_poll = vtr::time::duration::zero()`.
   Then it wakes only when a message comes. Forget one such call, and the next one who asks
@@ -669,7 +704,7 @@ it sends noise, a thousand times a second
 | says "that is mine" to every name | the machine has no name for as long as that goes on, and tries another one each second. It ends as `coffee-71` or so, and stays that. Its address still works: show it when `name()` is null |
 | answers for our name with its own address | whoever asks may believe the stranger. Nothing in these names prevents it |
 | asks without end | it gets one answer a second for all, not one for each question |
-| asks from any other port | it gets an answer each time, as `finder` does: about as much work as each question makes for it |
+| asks from any other port | it gets an answer each time, as `finder` does: about as much work as each question makes for it. From outside your network nobody gets one: such a question is answered to the group, once a second at most |
 | sends noise | it is thrown away |
 
 ## Testing your program
@@ -805,12 +840,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
   breaks 4: the responder knows best what it met last. Wanted:
   `mdns::describe(names.last_trouble())`.
-- `if (!(*c >= 'a' && *c <= 'z') && !(*c >= '0' && *c <= '9') && *c != '-')` breaks 2: a
-  name with a space or a dot goes out as it is, and nobody can type it. Wanted:
-  `valid_hostname` refuses it.
-- `responder_.link_changed(true); // somebody may have taken the name since the last run`
-  breaks 2: without this line, a second `run` neither checks the name nor announces it nor
-  says goodbye. Wanted: every `run` begins anew.
 - `if (!names.set_services(web_page)) {` breaks 2: false for five different mistakes, and
   a name that is too long is found out only by a `run` that returns. Wanted: an exception
   that names the text.

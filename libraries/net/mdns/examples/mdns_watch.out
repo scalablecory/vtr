@@ -2,7 +2,7 @@ all is well
    1.0 s: we are coffee.local
   30.0 s: coffee.local is 10.0.0.2
   33.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
-  60.0 s: somebody asked for us, and has the answer
+  60.0 s: somebody asked for us, and we sent an answer
 no address
   33.0 s: coffee.local is not found
   36.0 s: nobody offers _http._tcp

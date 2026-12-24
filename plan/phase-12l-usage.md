@@ -372,8 +372,10 @@ parts of the same area, each closed as a batch.
         in batch `dhcp-frames`.
   - [x] `mdns`: an informed demo. It opens with a machine that others find by name, and
         answers what happens with two of one name and why nobody finds one. The library
-        only answers; the guide's `finder.hpp` asks. Found: a second `run` is silent
-        (phase 12h).
+        only answers; the guide's `finder.hpp` asks. Found: a second `run` was silent,
+        and any text was a host name (both fixed, phase 12h). A sceptical reader's eleven
+        findings on this guide and `linklocal`'s are answered in the libraries, the
+        examples and the text.
     - [ ] The finder has met only this repository's responders and crooked peers, not a
           real printer.
   - [x] `linklocal`: an informed demo, the shortest of the batch. Its main example joins

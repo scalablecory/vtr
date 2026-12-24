@@ -13,8 +13,10 @@ foreach(example linklocal_first linklocal_neighbors linklocal_cost)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/workshop.hpp
               DEPS linklocal dhcp netstack executor simulation OUTPUT examples/${example}.out)
 endforeach()
-vtr_example(NAME linklocal_dhcp SOURCES examples/linklocal_dhcp.cpp examples/any_address.hpp
-            examples/workshop.hpp
-            DEPS linklocal dhcp netstack executor sync simulation
-            OUTPUT examples/linklocal_dhcp.out)
+foreach(example linklocal_dhcp linklocal_moved)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/any_address.hpp
+              examples/workshop.hpp
+              DEPS linklocal dhcp netstack executor sync simulation
+              OUTPUT examples/${example}.out)
+endforeach()
 vtr_benchmark(NAME linklocal_bench SOURCES benchmarks/linklocal_bench.cpp DEPS linklocal)

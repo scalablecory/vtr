@@ -16,8 +16,8 @@
 #include <vtr/sync/sync.hpp>
 
 // guide: tag
-// A name for this machine, and up to four services under it. A name may have small letters,
-// digits and hyphens. All texts must live as long as this does.
+// A name for this machine's IPv4 address, and up to four services under it. A name may have
+// letters, digits and hyphens. All texts must live as long as this does.
 class name_tag {
   struct watcher {
     name_tag* tag;
@@ -29,18 +29,19 @@ public:
                                          vtr::alloc::default_pool, 4>;
 
   // Throws state_conflict when `machine` has a responder already, invalid_argument for a text
-  // that is not allowed, and out_of_space when the stack has no room for a socket or a group.
+  // that is not allowed or, with message_too_long, when all texts together do not fit in one
+  // message, and out_of_space when the stack has no room for a socket or a group.
   name_tag(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
            const char* hostname, std::span<const vtr::mdns::service> offers)
       : machine_(&machine), changed_(loop), socket_(machine.udp_bind(vtr::mdns::port)),
         responder_(socket_, loop, buffers_, &vtr::net::interface_address, &machine,
                    {.seed = secret, .hostname = hostname, .on_link = &vtr::net::interface_on_link},
                    watcher{this}) {
-    for (const char* c = hostname; *c != '\0'; ++c)
-      if (!(*c >= 'a' && *c <= 'z') && !(*c >= '0' && *c <= '9') && *c != '-')
-        vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
-    if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers))
-      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
+    if (!vtr::mdns::valid_hostname(hostname) || !responder_.set_services(offers)) {
+      const bool too_long = responder_.message_size(offers) > buffers_.buffer_size();
+      vtr::raise<vtr::invalid_argument>(too_long ? vtr::errc::message_too_long
+                                                 : vtr::errc::invalid_argument);
+    }
     if (!machine.join_group(vtr::mdns::group))
       vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   }
@@ -48,7 +49,8 @@ public:
   name_tag& operator=(const name_tag&) = delete;
   ~name_tag() { machine_->leave_group(vtr::mdns::group); }
 
-  // Has the name until `stop`, and gives it back. It may run again after it has ended.
+  // Has the name until `stop`, and gives it back, for which it needs the address still. It may
+  // run again after it has ended.
   vtr::task<void> run(vtr::io::cancel_token stop) {
     struct running {
       name_tag* tag;
@@ -58,7 +60,6 @@ public:
       }
     } mark{this};
     running_ = true;
-    responder_.link_changed(true); // somebody may have taken the name since the last run
     co_await responder_.run(stop);
   }
 
@@ -114,7 +115,7 @@ inline const char* why_not_found(const vtr::mdns::responder_stats& before, const
     return "the name is new: it is being checked and announced";
   if (more(&stats::answered_multicast) || more(&stats::answered_unicast) ||
       more(&stats::legacy_unicast) || more(&stats::suppressed) || more(&stats::rate_limited))
-    return "somebody asked for us, and has the answer"; // or had it, from a moment ago
+    return "somebody asked for us, and we sent an answer"; // or just had, for another
   if (more(&stats::queries))
     return "somebody asks, but not for what we have";
   return "we hear no question";

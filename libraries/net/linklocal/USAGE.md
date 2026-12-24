@@ -1,9 +1,10 @@
 # linklocal: an address when nobody gives one
 
 You connect a laptop to your machine with one cable, to set it up. There is no router, so
-no DHCP server gives either of them an address. The laptop helps itself: after a while it
-takes a number that starts with 169.254. With this library your machine does the same, and
-the two can talk.
+no DHCP server gives either of them an address. A laptop with Windows or macOS helps
+itself: after a while it takes a number that starts with 169.254. With this library your
+machine does the same, and the two can talk. On another system, look whether the laptop
+has such a number; you may have to turn that on ("link-local") in its network settings.
 
 Take it when the network stack is in your program: `vtr::net::stack`, in an image that
 boots by itself or in a Linux process on a TAP device. On Linux the system gives out the
@@ -14,7 +15,8 @@ in one house, with no router and no way out. So most machines want both: a serve
 address when there is one, and this one while there is none.
 [The class below](#beside-dhcp) does that, and it is probably what you came for.
 
-It is for IPv4. In IPv6 the stack gives itself such an address without help.
+It is for IPv4. With IPv6 a stack gives itself such an address without help, if it was
+built with it (`vtr::net::stack_protocols::ipv6`, off unless you turn it on).
 
 ## A first program
 
@@ -227,9 +229,21 @@ vtr::task<void> report(any_address& address, vtr::exec::executor& loop, io::canc
 - **After a server's address has come, a laptop with a 169.254 address gets no answer from
   the machine any more**, for the answers go to the router. In a real house the laptop has
   an address from the same server then.
-- **Nobody can guess 169.254.195.236.** Show it, or let the machine have a name:
+- **No person can guess 169.254.195.236.** (A program can: it follows from the number of
+  the network card.) Show it, or let the machine have a name:
   [`mdns`](../mdns/USAGE.md) works with such an address too. Call its `address_changed()`
   where `report` prints; only one task may wait for the change.
+
+**Tell it when the cable is in again.** A machine that comes from a house keeps the address
+from there until the loan ends, often a day, and the laptop on its cable gets no answer.
+The class does not see the cable. Your card's driver does: call `cable_in()` from there.
+Without a driver that can tell, switch the machine off and on.
+[`linklocal_moved.cpp`](examples/linklocal_moved.cpp) carries a machine from a house to a
+workshop, both ways:
+
+<!-- output: examples/linklocal_moved.out -->
+```text
+```
 
 If you write your own class, three things in it are easy to miss. The first two are in the
 sides that it shows to the stack:
@@ -355,7 +369,7 @@ a neighbor takes every address
 |---|---|
 | has the address already | the machine takes the next one, three seconds later |
 | takes the address | the machine says once that it has it. The neighbor says the same, so the machine gives in, and has another address after six seconds. Connections end |
-| takes every address | the machine has none. After ten attempts it tries one a minute, so as not to flood the network. `state().stats().conflicts` counts them |
+| takes every address | the machine has none. After ten attempts it tries one a minute, so as not to flood the network, until it has had one for a minute. `state().stats().conflicts` counts them |
 
 `own_address.state().current()` tells where it is: `waiting` and `probing` in the first
 seconds, `claiming` just before the end, `bound` when it has the address.
@@ -416,6 +430,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: whoever forgets this line
   leaves the stack a pointer to an agent that is gone. Wanted:
   `vtr::net::address_loss_report lost(machine, own_address);`, which ends by itself.
-- `client_.set_mac(machine_->mac()); // a client that has run believes that it has a lease still`
+- `cable_in(); // a client that has run before believes that it has its address still`
   breaks 2: without it, a client that runs a second time asks nobody. Wanted: every `run`
   begins anew.

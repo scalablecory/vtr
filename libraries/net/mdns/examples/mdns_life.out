@@ -6,3 +6,7 @@ it has another address
   62.0 s: coffee.local is 10.0.0.77, for 120 s; the service, for 4500 s; where the service is, for 120 s;
 it stops
  120.0 s: coffee.local is 10.0.0.77, for 0 s; the service, for 0 s; where the service is, for 0 s;
+name and address go at once
+  61.0 s: goodbyes heard: 0
+the name goes first
+  61.0 s: goodbyes heard: 1

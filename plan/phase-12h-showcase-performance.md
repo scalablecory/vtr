@@ -981,24 +981,46 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       a task type without the mark (`web::handler_task`, for the same reason). With the
       four sharing the block, `do_bound`'s 14,240 is the largest that is left; one call of
       `refresh` in place of two would halve that.
-    - To check in the same work: `http`'s `request_frames`, `mdns`'s `handle_frames` and
-      `ntp`'s client pass the same block to a call awaited at once, so it is probably
+    - To check in the same work: `http`'s `request_frames` and `ntp`'s client (`mdns` is
+      done: `step_frames`) pass the same block to a call awaited at once, so it is probably
       unused under Clang there too, though a single call site costs no more bytes.
 - From phase 12l, `mdns`'s and `linklocal`'s guides (2026-12-24), defects of behaviour
   and not of memory, here because the services' other findings are:
-  - [ ] `mdns::responder::run`, called again on one object with an unchanged address,
-    neither probes nor announces, and says no goodbye at its end: the state stays
-    `serving`, and `announced_` is false after the first goodbye. The name may meanwhile
-    be another machine's. The guide's `name_tag.hpp` calls `link_changed(true)` first,
-    which was checked over 82 stops and reruns.
+  - [x] `mdns::responder::run`, called again on one object, begins anew: it probes for the
+    name, announces it and says goodbye (`mdns_rerun_test.cpp`).
+  - [x] What strangers and a lost address do to `mdns` (a sceptical reader's findings): an
+    asker from off the subnet is answered to the group and not by unicast (RFC 6762 11);
+    a goodbye goes only out of an address that the machine still has. A question from
+    another port on the link stays unlimited: RFC 6762 6.7 wants an answer to each, and a
+    neighbour can write to its victim without us.
+  - [ ] `mdns` sends a message larger than the MTU in IP fragments when a full set of
+    services needs it: `set_services` compares `message_size` with the pool's buffer (2048
+    in the guide) and not with 1472 bytes. RFC 6762 17 forbids that for more than one
+    record. To do: split an answer over several messages, or refuse the set.
+  - [ ] `mdns::responder`'s constructor is `noexcept` and calls the socket's `set_ttl`: a
+    socket whose `set_ttl` throws ends the program there.
+  - [x] `mdns::responder::run` awaits its steps from the shared block of decision 0040
+    under Clang too. Most frame bytes at once in `mdns_cost` (a name; a name and a
+    service), and frames taken in 23 hours: Clang 20 optimized 3,752 and 4,568 to 2,440
+    and 2,688, 24 to 26 taken; GCC 14 debug 4,064 and 4,200 to 3,648 and 3,776, 38 to 33.
+    - [ ] With Clang two of the four calls of `goodbye` are still in `run`'s frame (488
+      bytes, `tools/frames/frames.py list`). Making the task in a variable first does not
+      change that; one call for all four would.
+  - [ ] The `linklocal` guide's `any_address.hpp` asks for a new lease with
+    `dhcp::client::set_mac`. When `dhcp-frames` has brought the client a call of its own
+    for that, use it.
   - [ ] `dhcp::client::run`, called again on one object that had an address, asks no
     server until the old lease's T1: `run` ends with `unbind()` and leaves the state
     `bound`, so the machine has no address. Seen in a sweep of 122 stops 411 ms apart
     (46 reruns with a server present got no lease in 100 s). The guide's `any_address.hpp`
     calls `set_mac` first, and then all 122 are right. Whether `dhcp6` does the same was
     not checked.
-  - [ ] `mdns::valid_hostname` checks the length alone: a name with a space, a dot or a
-    control character is announced as it is.
+  - [x] `mdns::valid_hostname` takes letters, digits and hyphens alone, no hyphen first or
+    last (RFC 1123 2.1). Only configuration goes through it, no name from the network.
+  - [ ] The web app's `--hostname` (`examples/web-app/linux_common.hpp`) and
+    `web::mdns` (`mdns_option.hpp`) name only the length when they refuse a name.
+  - [x] `linklocal` counts the conflicts that lead to the rate limit anew after an address
+    that was held for a minute.
 
 ## Code size
 

@@ -2,6 +2,7 @@
 // over IPv4. It asks and listens for a few seconds; it keeps nothing and watches nothing.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,7 +27,8 @@ struct found_service {
 
 class finder {
 public:
-  // Anyone can answer, as often as they like: more services than this are left out.
+  // Anyone can answer, as often as they like: more services than this are left out. One that
+  // nobody gives an address for makes room for the next.
   static constexpr std::size_t most = 32;
 
   finder(vtr::net::stack& machine, vtr::exec::executor& loop) : machine_(&machine), loop_(&loop) {}
@@ -70,11 +72,11 @@ public:
     bool news = true;
     for (int round = 0; (round < 3 || (news && round < 10)) && !stop.requested(); ++round) {
       const std::size_t before = found.size();
-      if (before < most)
+      if (std::ranges::count_if(found, has_address) < static_cast<std::ptrdiff_t>(most))
         co_await ask(socket, wanted, vtr::dns::type_ptr, found);
       int asked = 0; // most answers have told it all; ask for what is missing, a few at a time
       for (entry& e : found)
-        if (e.address.is_any() && e.attempts < 3 && asked < 6) {
+        if (!has_address(e) && e.attempts < 3 && asked < 6) {
           ++e.attempts;
           ++asked;
           co_await ask(socket, e.port == 0 ? e.instance : e.host,
@@ -90,7 +92,7 @@ public:
       news = asked != 0 || found.size() != before;
     }
     for (const entry& e : found)
-      if (!e.address.is_any())
+      if (has_address(e))
         complete.push_back({text(e.instance, wanted.size), text(e.host, 1), e.address, e.port});
     co_return complete;
   }
@@ -104,6 +106,7 @@ private:
     std::uint16_t port = 0;
     int attempts = 0; // questions for what its first answer left out
   };
+  static bool has_address(const entry& e) { return !e.address.is_any(); }
 
   // `known`: who has answered already and need not do so again, as far as they fit in one
   // packet. This makes room for the others: a socket holds only a few answers at once.
@@ -168,12 +171,17 @@ private:
     };
     each_record(message, vtr::dns::type_ptr, [&](const record& r) {
       vtr::dns::name instance;
-      if (found.size() == most || !equal(r.rname, type) || !name_at(r, 0, instance) ||
-          instance.size <= type.size)
+      if (!equal(r.rname, type) || !name_at(r, 0, instance) || instance.size <= type.size)
         return;
       for (const entry& e : found)
         if (equal(e.instance, instance))
           return;
+      if (found.size() == most) { // whoever has no address yet gives way, the oldest first
+        const auto weak = std::ranges::find_if_not(found, has_address);
+        if (weak == found.end())
+          return;
+        found.erase(weak);
+      }
       found.push_back({.instance = instance});
     });
     each_record(message, vtr::dns::type_srv, [&](const record& r) {
@@ -195,19 +203,51 @@ private:
   }
 
   // The name without its last `tail` bytes, for people. It comes from a stranger: what could
-  // steer a terminal becomes a question mark.
+  // steer a display becomes a question mark.
   static std::string text(const vtr::dns::name& name, std::size_t tail) {
     std::string out;
     for (std::size_t at = 0; at + tail < name.size; at += 1u + name.bytes[at]) {
       if (at != 0)
         out += '.';
-      for (std::size_t i = 1; i <= name.bytes[at]; ++i) {
-        const char c = static_cast<char>(name.bytes[at + i]);
-        const bool control = (c >= 0 && c < ' ') || c == 0x7f;
-        out += control ? '?' : c;
+      const std::span label(name.bytes + at + 1, name.bytes[at]);
+      for (std::size_t i = 0; i < label.size();) {
+        const std::size_t size = harmless(label.subspan(i));
+        if (size == 0)
+          out += '?';
+        else
+          out.append(reinterpret_cast<const char*>(&label[i]), size);
+        i += size == 0 ? 1 : size;
       }
     }
     return out;
+  }
+
+  // The bytes of the first letter in `utf8`, or 0 for one not to show: broken UTF-8, the
+  // control characters, and those that turn the direction of the text or cannot be seen.
+  static std::size_t harmless(std::span<const std::uint8_t> utf8) {
+    const std::uint8_t lead = utf8[0];
+    const std::size_t size = lead < 0x80   ? 1
+                             : lead < 0xc2 ? 0
+                             : lead < 0xe0 ? 2
+                             : lead < 0xf0 ? 3
+                             : lead < 0xf5 ? 4
+                                           : 0;
+    if (size == 0 || size > utf8.size())
+      return 0;
+    std::uint32_t letter = size == 1 ? lead : lead & (0x7fu >> size);
+    for (std::size_t i = 1; i < size; ++i) {
+      if ((utf8[i] & 0xc0) != 0x80)
+        return 0;
+      letter = letter << 6 | (utf8[i] & 0x3fu);
+    }
+    const auto within = [letter](std::uint32_t first, std::uint32_t last) {
+      return letter >= first && letter <= last;
+    };
+    const bool too_long = (size == 3 && letter < 0x800) || (size == 4 && letter < 0x10000);
+    const bool hidden = within(0, 0x1f) || within(0x7f, 0x9f) || letter == 0x61c ||
+                        within(0x200b, 0x200f) || within(0x2028, 0x202e) ||
+                        within(0x2060, 0x206f) || letter == 0xfeff;
+    return too_long || hidden || within(0xd800, 0xdfff) || letter > 0x10ffff ? 0 : size;
   }
 
   vtr::net::stack* machine_;
