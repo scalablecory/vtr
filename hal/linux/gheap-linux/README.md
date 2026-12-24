@@ -25,7 +25,7 @@ heap::collect();           // when a thread is idle; says when to call again
 heap::give_back();         // all that can go back to the kernel, now
 ```
 
-Example: `examples/gheap_linux_example.cpp`.
+API: `vtr/gheap/linux.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none
 Footprint gate: `gheap-linux_footprint`
@@ -92,6 +92,18 @@ with `tools/bench/collect.py --preset linux-clang --runs 5 gheap_linux_bench`.
 | 64 bytes, freed with the size | 5.5 |
 | 4 KiB, freed without the size | 17.4 |
 | 100 KiB, freed without the size | 79.6 |
+
+### Memory back to Linux
+
+The guide's game server closes a dungeon of 300,000 blocks of 100 to 2,000 bytes, 3,000 in
+each tick of 16 ms: `examples/gheap_linux_first.cpp` on this heap, with a `collect()` in
+each tick, and `examples/gheap_linux_malloc.cpp` on glibc 2.39's `malloc`, with a
+`malloc_trim(0)` at the end. MEASURE
+
+`glibc.malloc.hugetlb=1` in `GLIBC_TUNABLES` (glibc 2.35) makes `malloc` ask for transparent
+huge pages. It also changes glibc's column in the tables below, which are without it: in a
+try on a busy machine, 4 KiB took 24 ns and not 880, and `walk` 101 ns and not 118; 100 KiB
+stayed at 2.6 us.
 
 ### Beside other allocators
 

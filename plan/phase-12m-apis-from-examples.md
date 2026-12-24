@@ -1454,6 +1454,19 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
       - Holds 3: the default connection, a VPN's included, takes no option, and one that
         the user names is another call that gives the same number.
+- [ ] `gheap-linux` ([guide](../hal/linux/gheap-linux/USAGE.md)): a heap with other limits
+      in one line, and names for the containers on it.
+      Target example: examples/gheap_linux_target.cpp (new): the game server on a heap for a
+      container of 64 MiB, declared in one line, whose memory in use is one number.
+      - `const auto memory = heap::stats().store;` breaks 2: wanted `heap::stats().in_use`,
+        as in `gheap`'s item.
+      - `using thing = std::basic_string<char, std::char_traits<char>, on_heap<char>>; // a chest, a door`
+        breaks 1: wanted `vtr::gheap::string`, and `vector`, for the ready-made heap.
+      - `static vtr::gheap::store_options options() noexcept { return {.memory_target = 64 << 20}; }`
+        breaks 3: wanted the options as a template argument of a `linux_heap`.
+      - "NUMA placement; a heap for each CPU" breaks 4: wanted memory from the thread's own
+        socket.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
       Target example: examples/ioring_target.cpp (new): the page checker, on a file that
