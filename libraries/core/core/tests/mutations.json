@@ -115,7 +115,7 @@
  {
   "file": "libraries/core/core/include/vtr/core/bytes.hpp",
   "from": "  return Order == std::endian::native ? number : std::byteswap(number);",
-  "to": "  return number;",
+  "to": "  return Order == std::endian::native ? number : number;",
   "test": "core_bytes_test",
   "filter": "bytes: the first byte is the most significant one",
   "why": "from_be puts the first byte highest"

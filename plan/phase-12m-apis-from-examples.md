@@ -1820,30 +1820,25 @@ Each batch of 12l appends its components' items under its own heading below.
       time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
       The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
       settle it before their own APIs.
-- [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
-      Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
-      with no buffer in sight, and the memory's wait for its chip in one call.
-      - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
-        breaks 1: wanted `co_await sensor.read_register<2>(0x00)`.
-      - `const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |`
-        breaks 1: wanted `load_be<std::int16_t>(bytes)`.
-      - `std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it`
-        breaks 5: wanted a small buffer inside the operation, for a few bytes.
-      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_room(kitchen))`, the
-        shared item above.
-      - `if (done.status || done.status.error() != i2c::error::nack_address || tries == 0)`
-        breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
-      - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
-        shared item above.
+- [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
+      `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
+      `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
+      buffers, `when_ready` is the memory's wait for its chip, `vtr::from_be` makes the
+      number, and `exec::run` gives back the task's result. The guide's programs are
+      written with them. A program that polls too seldom is told `late`.
+      - [ ] `vtr::paged_buffer_pool<> buffers(16); // before the bus, which writes to them`
+            breaks 5: wanted the wrong order refused by the compiler.
+      - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
+            wanted the field in the chip's own configuration, not for the whole bus.
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
-  - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
+  - [x] The Pi's BSC says `late` when `poll()` came too late for a repeated START
         (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`), and `missed_restarts()` tells it from
         other faults. It was a success, with another register's bytes from a chip that
         forgets its register at a STOP. `restart_may_become_stop_start` allows it for chips
         that do not mind; QEMU needs it. A read that ended before any poll saw how it began
-        is `fault` too, since nothing shows whether a STOP came before it.
+        is `late` too, since nothing shows whether a STOP came before it.
 - [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
       line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
       display's command with a picture behind it, with no buffer sized by hand.

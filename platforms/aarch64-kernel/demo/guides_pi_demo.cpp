@@ -23,7 +23,7 @@
 // The guides' functions.
 bool tell_health_of_pi();
 std::optional<int> heat_of_pi();
-vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease buffer);
+vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz);
 vtr::spi::result<std::array<std::uint8_t, 3>> who_is_on_pi(std::uint32_t core_hz,
                                                            vtr::lease buffer);
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop);
@@ -58,15 +58,15 @@ int vtr::platform::app_main() noexcept {
     return 1;
   print("bcm2835: the sensor says %d C\n", heat_of_pi().value_or(-1));
 
-  static std::array<std::byte, 8> storage;
   for (int start = 0; start < 2; ++start) {
-    const auto number = count_start_on_pi(core_hz, lease::borrow(storage));
+    const auto number = count_start_on_pi(core_hz);
     if (!number) {
       print("guides: i2c: error %u\n", static_cast<unsigned>(number.error()));
       return 1;
     }
     print("guides: i2c: start number %u\n", *number);
   }
+  static std::array<std::byte, 8> storage;
   const auto found = who_is_on_pi(core_hz, lease::borrow(storage));
   if (!found) {
     print("guides: spi: error %u\n", static_cast<unsigned>(found.error()));

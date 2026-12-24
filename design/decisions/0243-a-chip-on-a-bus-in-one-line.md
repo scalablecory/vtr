@@ -27,12 +27,12 @@ guides of 12l show four defects besides:
   says "samples were lost, or the converter's controller failed".
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
-owner has not asked for them. The target programs are written out in full, before the
-library, in the components' `examples/`: `i2c_target.hpp` with `i2c_target.cpp` (the
-bench) and `i2c_target_pi.cpp` (a Pi 3), `gpio_target.hpp` with `gpio_target.cpp`,
-`rp2350_target.cpp` (the tasks of both headers on a Pico 2), `spi_target.cpp`,
-`pwm_target.cpp` and `adc_target.cpp`. Those of the two chips are built:
-`skyworks_power.cpp` and `sciosense_faults.cpp`.
+owner has not asked for them. The target programs were written out in full before the
+library, and are now the components' examples as each is built: `i2c_rooms.cpp`,
+`i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `skyworks_power.cpp` and
+`sciosense_faults.cpp`. Not built yet: `gpio_target.hpp` with `gpio_target.cpp`,
+`rp2350_target.cpp` (the same tasks on a Pico 2), `spi_target.cpp`, `pwm_target.cpp` and
+`adc_target.cpp`.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes
@@ -179,16 +179,16 @@ only by the check in `drain`.
   `wait_level`, beside the present `gpio`, and `rp2350::timer_clock` is the chip's timer
   as a clock.
 - **15. The Pi 3's I²C looks at its lines.** The BSC has no sense of them: with SDA held
-  low every address is acknowledged and every byte is zero, and a thermometer shows
-  0.00 °C. `bsc` gets an optional last argument, the two pins as GPLEV shows them. With it
-  the driver reads the level before each START and after each STOP. The Pi is the only
+  low every address is acknowledged and every byte is zero, and a thermometer shows 0.00
+  °C. `bsc` gets an optional last argument, the two pins as GPLEV shows them. With it the
+  driver reads the level before each START and after each STOP. The Pi is the only
   controller on its bus, so nothing may hold SDA at either moment: a chip pulls it only
   while the controller clocks. A chip that was cut off in the middle of a byte does hold
   it, and that is a stuck bus too. A low line is looked at again for one clock's time, for
   its slow rise, and is then `bus_stuck`. The price is two register reads for each
   transaction, against 0.3 ms on the wire, and nothing for a program that gives no pins. A
   short that comes and goes within a transaction is not seen. QEMU's GPLEV shows only what
-  the program drives, so in the emulator the look is off; `i2c_target_pi.cpp` shows how.
+  the program drives, so in the emulator the look is off, as `i2c_pi.cpp` is to show.
   `restart_may_become_stop_start` stays in that program: QEMU needs it, and both of its
   chips keep their place across a STOP.
 

@@ -71,7 +71,7 @@ and checks the model's `violations` and `faults()` at zero.
   START, a NACK dropping it; faults: stall, early DONE, a stretch past the bound): the
   I²C contract suite; CDIV, DEL and CLKT for 100 and 400 kHz, CLKT saturated; one
   transfer with a repeated START; a START that comes too late, one queued while the STOP
-  goes out and one whose segment ended unseen (each `fault` and counted, or taken once and
+  goes out and one whose segment ended unseen (each `late` and counted, or taken once and
   a success where the board allows STOP and START); segments of one byte chained one
   START at a time; 40- and 45-byte transfers through the 16-byte FIFO; a refused
   repeated START (nack_address after the bytes before it); NACKs at the last byte before

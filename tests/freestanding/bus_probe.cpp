@@ -1,0 +1,40 @@
+// The one-line calls of the bus libraries, compiled for each freestanding target, where a
+// header-only template is otherwise built by nothing: 32-bit ones among them.
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vtr/core/bytes.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/i2c/chip.hpp>
+#include <vtr/i2c/sim.hpp>
+#include <vtr/io/within.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+
+namespace {
+
+namespace i2c = vtr::i2c;
+
+// A count in a memory chip: read when it is ready, raised and written, with a limit.
+vtr::task<std::uint32_t> count_in(vtr::exec::executor& time, i2c::chip auto& memory) {
+  const auto was = co_await i2c::when_ready(time, vtr::time::milliseconds(10),
+                                            [&] { return i2c::read_register<4>(memory, 0x20); });
+  if (!was)
+    co_return 0;
+  const std::uint32_t number = vtr::from_be<std::uint32_t>(*was) + 1;
+  const auto stored =
+      co_await vtr::io::within(time, vtr::time::seconds(1), [&](vtr::io::cancel_token stop) {
+        return i2c::write_register(memory, 0x20, vtr::to_be(number), stop);
+      });
+  co_return stored ? number : 0;
+}
+
+} // namespace
+
+extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
+  static vtr::fixed_buffer_pool<16, 2> buffers;
+  static i2c::sim::controller<1> bus;
+  auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
+  return memory ? vtr::exec::run(time, count_in(time, *memory), bus) : 0;
+}

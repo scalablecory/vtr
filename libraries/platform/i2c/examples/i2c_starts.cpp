@@ -3,8 +3,10 @@
 
 #include <array>
 #include <cstdio>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/i2c/sim.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/sim/world.hpp>
 
 namespace i2c = vtr::i2c;
 using bus_type = i2c::sim::controller<1>;
@@ -43,31 +45,29 @@ struct at24c02 final : i2c::sim::target {
 };
 // guide: end
 
-vtr::task<void> show_start(i2c::device auto& memory, vtr::lease buffer) {
-  const auto number = co_await starts::count_start(memory, std::move(buffer));
-  if (number)
-    std::printf("start number %u\n", *number);
-  else if (number.error() == i2c::error::fault) // what count_start says when it is not there
-    std::puts("the number was not kept");
-  else
-    std::puts(describe(number.error()));
-}
-
 int main() {
-  std::array<std::byte, 5> storage;
+  // guide: bench
+  vtr::sim::world world;
+  vtr::sim::virtual_clock clock(world);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  vtr::paged_buffer_pool<> buffers(16);
   bus_type bus;
   at24c02 part(bus);
   bus.connect(i2c::address::seven(0x50), part);
-  auto memory = bus.attach({.address = i2c::address::seven(0x50), .max_hz = 100'000});
+  auto memory = i2c::chip_at(bus, buffers, 0x50, 100'000);
   if (!memory)
     return 1;
 
   const auto start = [&] {
-    vtr::start_detached(show_start(*memory, vtr::lease::borrow(storage)));
-    while (bus.in_flight() != 0)
-      if (!bus.poll())
-        bus.advance_to(bus.next_due());
+    const auto number = vtr::exec::run(time, starts::count_start(time, *memory), world, bus);
+    if (number)
+      std::printf("start number %u\n", *number);
+    else if (number.error() == i2c::error::fault) // what count_start says when it is not there
+      std::puts("the number was not kept");
+    else
+      std::puts(describe(number.error()));
   };
+  // guide: end
   // guide: faults
   start();
   start();
@@ -84,10 +84,10 @@ int main() {
   start();
   part.write_protected = false;
 
-  const auto before = bus.now();
+  const auto before = world.now();
   part.ready = vtr::time::instant::max(); // a chip that never gets ready
   start();
   std::printf("gave up after %lld ms\n",
-              static_cast<long long>((bus.now() - before).ns / 1'000'000));
+              static_cast<long long>((world.now() - before).ns / 1'000'000));
   // guide: end
 }
