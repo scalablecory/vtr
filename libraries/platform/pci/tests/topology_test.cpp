@@ -627,11 +627,179 @@ TEST_CASE("pci topology: restore programs a subtree again after its secondary bu
   // Everything below the port is back at its reset values: the bridge below routes
   // nothing, so the virtio function cannot be reached.
   CHECK(!s.reachable(v.vnet, {3, 1, 0}));
-  t.restore(s, rp2);
+  CHECK_EQ(t.restore(s, rp2), 0u);
   CHECK(s.reachable(v.vnet, {3, 1, 0}));
   layout_ok(s, t, virt_resources);
   // The functions outside the subtree were not touched.
   CHECK(s.reachable(v.nic, {1, 0, 0}));
+}
+
+namespace {
+// A switch below a root port, as QEMU's x3130 is or a dock's: the upstream port, two
+// downstream ports, a disk behind the first and a network card behind the second.
+//   00:01.0 root port -> 01:00.0 upstream port -> 02:00.0 -> 03:00.0 disk
+//                                                 02:01.0 -> 04:00.0 card
+struct switched {
+  std::size_t root, upstream, first, second, disk, card;
+};
+constexpr pci::address disk_at{3, 0, 0}, card_at{4, 0, 0};
+constexpr std::uint64_t never = ~std::uint64_t{0} / 2;
+
+switched build_switch(sim& s) {
+  s.clear();
+  switched parts{};
+  const auto port = [&](std::size_t parent, std::uint8_t dev, pci::port_type type) {
+    const auto i = s.add(parent, dev, 0, 0x104c, 0x8232, 0x060400, 1);
+    s.bridge_windows(i, 16, 64);
+    s.pcie(i, type);
+    return i;
+  };
+  parts.root = port(none, 1, pci::port_type::root_port);
+  parts.upstream = port(parts.root, 0, pci::port_type::upstream_port);
+  parts.first = port(parts.upstream, 0, pci::port_type::downstream_port);
+  parts.second = port(parts.upstream, 1, pci::port_type::downstream_port);
+  parts.disk = s.add(parts.first, 0, 0, 0x1b36, 0x0010, 0x010802);
+  s.bar(parts.disk, 0, 0x4000, bar_kind::mem64);
+  s.pcie(parts.disk, pci::port_type::endpoint);
+  parts.card = s.add(parts.second, 0, 0, 0x8086, 0x10d3, 0x020000);
+  s.bar(parts.card, 0, 0x20000, bar_kind::mem32);
+  s.pcie(parts.card, pci::port_type::endpoint);
+  s.snapshot();
+  return parts;
+}
+
+// Assigns, resets everything below the root port and restores it by the stepper; what is
+// left unanswered, and the microseconds the restore took.
+struct restored {
+  unsigned missing = 0, polls = 0;
+  std::uint64_t took = 0;
+};
+restored reset_and_restore(sim& s, pci::topology<24>& found, std::size_t root) {
+  pci::device<sim> port(s, found[root].addr);
+  const auto now = [&] { return s.now; };
+  const auto sleep = [&](std::uint64_t us) { s.now += us; };
+  CHECK(pci::reset_secondary_bus(port, now, sleep) == pci::reset_state::done);
+  const std::uint64_t start = s.now;
+  pci::subtree_restore<sim> restoring(s, found, root, s.now);
+  restored out;
+  while (const auto next = restoring.poll(s.now)) {
+    if (++out.polls > 100'000)
+      break; // one that never finishes fails here rather than hanging
+    if (*next > s.now)
+      s.now = *next;
+  }
+  CHECK(restoring.finished());
+  out.missing = restoring.missing();
+  out.took = s.now - start;
+  return out;
+}
+} // namespace
+
+TEST_CASE("pci topology: a restore without waiting counts what is not ready behind a switch") {
+  static sim s;
+  const auto parts = build_switch(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  const std::size_t root = *found.find({0, 1, 0});
+  s.at(parts.card).ready_after_reset = 400'000;
+  pci::device<sim> port(s, {0, 1, 0});
+  CHECK(pci::reset_secondary_bus(
+            port, [&] { return s.now; }, [&](std::uint64_t us) { s.now += us; }) ==
+        pci::reset_state::done); // the switch answers; the card does not yet
+  CHECK_EQ(found.restore(s, root), 1u);
+  s.now += 400'000;
+  CHECK_EQ(found.restore(s, root), 0u);
+  layout_ok(s, found, virt_resources);
+}
+
+TEST_CASE("pci topology: the restore by levels waits for the devices behind a switch") {
+  static sim s;
+  const auto parts = build_switch(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  const std::size_t root = *found.find({0, 1, 0});
+  s.at(parts.disk).ready_after_reset = 300'000;
+  s.at(parts.card).ready_after_reset = 700'000; // of which the reset takes 100 ms
+  const auto result = reset_and_restore(s, found, root);
+  CHECK_EQ(result.missing, 0u);
+  CHECK(result.took >= 600'000u);
+  CHECK(result.took < 610'000u); // no longer than the slowest device
+  CHECK(result.polls < 700u);    // a poll a millisecond, not a spin
+  CHECK(s.reachable(parts.disk, disk_at));
+  CHECK(s.reachable(parts.card, card_at));
+  layout_ok(s, found, virt_resources);
+  // Retries are visible at the root port only while it waits.
+  CHECK_EQ(s.get32(parts.root, 0x40 + pci::pcie_reg::root_control) & (1u << 4), 0u);
+}
+
+TEST_CASE("pci topology: the restore by levels gives a device 100 ms after its link is up") {
+  static sim s;
+  const auto parts = build_switch(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  s.at(parts.second).link_at = 500'000; // a link that trains long after the reset
+  const auto result = reset_and_restore(s, found, *found.find({0, 1, 0}));
+  CHECK_EQ(result.missing, 0u);
+  CHECK(s.now >= 600'000u);
+  CHECK(s.now < 610'000u);
+}
+
+TEST_CASE("pci topology: the restore by levels gives up on a device that never answers") {
+  static sim s;
+  const auto parts = build_switch(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  const std::size_t root = *found.find({0, 1, 0});
+  s.at(parts.card).ready_after_reset = never;
+  auto result = reset_and_restore(s, found, root);
+  CHECK_EQ(result.missing, 1u);
+  CHECK(result.took >= 1'100'000u); // the settle time and the ready bound, once
+  CHECK(result.took < 1'110'000u);
+  // Its neighbour has its address again.
+  pci::device<sim> disk(s, disk_at);
+  CHECK_EQ(disk.read_bar(0).base.value, found[*found.find(disk_at)].bar[0].base);
+
+  // A port that is gone: it and the card behind it are counted, and only it is waited for.
+  s.at(parts.card).ready_after_reset = 0;
+  s.at(parts.second).ready_after_reset = never;
+  result = reset_and_restore(s, found, root);
+  CHECK_EQ(result.missing, 2u);
+  CHECK(result.took < 1'210'000u);
+  CHECK(s.reachable(parts.disk, disk_at));
+}
+
+TEST_CASE("pci topology: the restore by levels waits a second behind a conventional bridge") {
+  static sim s;
+  s.clear();
+  const auto v = build(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  const auto result = reset_and_restore(s, found, *found.find({0, 2, 0}));
+  CHECK_EQ(result.missing, 0u);
+  CHECK(result.took >= 1'000'000u);
+  CHECK(result.took < 1'010'000u);
+  CHECK(s.reachable(v.vnet, {3, 1, 0}));
+  layout_ok(s, found, virt_resources);
+}
+
+TEST_CASE("pci topology: the blocking restore sleeps through the same levels") {
+  static sim s;
+  const auto parts = build_switch(s);
+  static pci::topology<24> found;
+  REQUIRE(pci::assign(s, virt_resources, found).complete());
+  s.at(parts.card).ready_after_reset = 700'000;
+  pci::device<sim> port(s, {0, 1, 0});
+  unsigned sleeps = 0;
+  const auto now = [&] { return s.now; };
+  const auto sleep = [&](std::uint64_t us) {
+    ++sleeps;
+    s.now += us;
+  };
+  CHECK(pci::reset_secondary_bus(port, now, sleep) == pci::reset_state::done);
+  CHECK_EQ(pci::restore_subtree(s, found, *found.find({0, 1, 0}), now, sleep), 0u);
+  CHECK(sleeps < 1'000u);
+  CHECK(s.reachable(parts.card, card_at));
+  layout_ok(s, found, virt_resources);
 }
 
 TEST_CASE("pci topology: the host bridge's windows become resources") {

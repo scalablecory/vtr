@@ -9,8 +9,10 @@
 // `Port`, a type the HAL supplies:
 //   bool room() noexcept;                  whether the port takes a character now
 //   void send(std::uint8_t) noexcept;      called only after room() said yes
-//   std::uint64_t ticks() noexcept;        a clock that counts up, also with interrupts masked
-//   std::uint64_t stall_ticks() noexcept;  the bound, in those ticks; 100 ms is usual
+//   std::uint64_t ticks() noexcept;        a clock that counts up, also with interrupts masked,
+//                                          in steps much shorter than a character takes
+//   std::uint64_t stall_ticks() noexcept;  the bound, in those ticks; 100 ms is usual, and
+//                                          at least 64 of them: a character earns a 64th
 //   void pause() noexcept;                 between two looks
 //
 // Not for two contexts at once: the HAL serializes its cores. Text printed by an interrupt

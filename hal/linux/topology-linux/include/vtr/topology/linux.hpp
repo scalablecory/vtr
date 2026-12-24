@@ -2,6 +2,8 @@
 // sysfs-devices-node). Reads, under `root` (normally /sys/devices/system):
 //   cpu/online                                   the online CPUs
 //   cpu/cpuN/topology/{core_id,physical_package_id}
+//   cpu/cpuN/topology/core_cpus_list             the CPUs of its core (thread_siblings_list
+//                                                before Linux 5.10; absent: not needed)
 //   cpu/cpuN/cache/indexM/{level,type,size,coherency_line_size,shared_cpu_list}
 //   node/nodeK/cpulist                           NUMA nodes (absent: one node)
 // Files that are missing or malformed leave the default for what they describe (core =
@@ -25,8 +27,12 @@ struct discovery_stats {
   unsigned files_malformed = 0; // files whose content did not parse
   unsigned nodes_ignored = 0;   // node directories whose id does not fit cpu::node
   // CPUs without a readable core_id: each was given a core id unused in its package,
-  // so it is never taken for an SMT sibling of another CPU.
+  // so it is an SMT sibling only of the CPUs that the kernel lists on its core.
   unsigned cores_unknown = 0;
+  // CPUs whose core_id is also that of another core of their package, by the kernel's
+  // lists of each core's CPUs: Linux on Arm counts from 0 again in each cluster. Each such
+  // core was given an id unused in its package.
+  unsigned cores_renumbered = 0;
 };
 
 // Fills `m`. `fallback_cpus` is used only when cpu/online cannot be read.

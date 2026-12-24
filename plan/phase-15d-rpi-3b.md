@@ -45,6 +45,13 @@ here.
       tests and benchmarks, which so far ran only under qemu-user (M3 review M3N-12).
 - [ ] SD on real cards. (Split from phase 15's "SPI NOR flash on a real part (13f's
       driver), and SD on real cards"; SPI NOR is 15b's.)
+  - [ ] The card's controller needs its clock's rate from the firmware. In the trees that
+        a Pi boots with, it is behind the clock manager, whose rates no tree says:
+        `clock_rate` answers nothing there, and `start_sd` in `examples/web-app/rpi.cpp`
+        serves without the card and says why. The mailbox knows
+        (`bcm2835::clock_id::emmc`). For the mini UART
+        `platforms/aarch64-kernel/src/board.cpp` takes 250 MHz where the tree says
+        nothing: right for a Pi 3 at its default, wrong for a Pi 4 (500 MHz).
 - [ ] Wi-Fi and Bluetooth on the 3B: 13k items 19 and 20, on its chip revision.
 - [ ] Multimedia on the 3B (optional, last): 13k item 21's drivers.
 - From phase 15, Raspberry Pi:

@@ -17,7 +17,8 @@ Portable, header-only and without allocation. It does not write or edit trees.
   `dma-ranges` decoded with the cell counts that apply.
 - A device's registers as the CPU sees them, through every bus's `ranges`, and memory as
   a DMA master at a node sees it.
-- A device's interrupts, `interrupt-map` included, its clocks and their rates.
+- A device's interrupts, from `interrupts-extended` or `interrupts` and through an
+  `interrupt-map`; its clocks, and their rates where the tree says them.
 - The memory reservation block.
 
 API: `vtr/devicetree/devicetree.hpp` (`blob`, `node`, `property`, `reg_entry`,
@@ -70,19 +71,19 @@ path, 2 KiB for 32 levels on a 64-bit target. No coroutines.
 ## Known hazards
 
 - Reserved memory is only listed: a caller leaves the reserved regions out itself, those
-  of `reservation(i)` and the children of `/reserved-memory`. `platforms/aarch64-kernel`
+  of `reservation(i)` and the `reg` of each child of `/reserved-memory` (a child with only
+  a `size` asks for memory, and reserves none yet). `platforms/aarch64-kernel`
   does; the UEFI platform takes RAM from the UEFI memory map, which already excludes them.
 - A sound tree can hold wrong numbers. `parse` checks the form; whether an address exists
   or a bank is there is the caller's to doubt.
-- `interrupt` reads `interrupts` only: a node that names its controllers in
-  `interrupts-extended` gets no answer, as if it had no interrupt.
-- `clock_rate` is wrong behind a clock controller: a provider without a `clock-frequency`
-  counts as a gate, so the answer for a device on a controller that divides is the rate of
-  the controller's own first clock.
+- `clock_rate` answers only where the tree says the rate: for fixed clocks, and through
+  dividers and gates whose binding fixes what they do. Behind a clock controller there is
+  no answer, and a driver that goes on with a default runs at a wrong speed.
 - `dma_address` answers for one byte: the end of a buffer may lie outside the range, or in
   another one.
-- `map_interrupt` does one level: a map whose parent is itself a nexus is the caller's
-  to follow (none on the machines here).
+- A nexus is followed for one level: behind a map whose parent is itself a nexus,
+  `interrupt` gives no answer, and `map_interrupt` gives the second nexus (none on the
+  machines here).
 
 ## Not supported
 
@@ -92,11 +93,15 @@ path, 2 KiB for 32 levels on a 64-bit target. No coroutines.
 
 ## Verification
 
-- `devicetree_test`: a virt-like tree (paths, compatible lists, `reg` with the parent's
-  cells and the defaults, phandles, walks stopped early); QEMU's own `virt` tree and trees
-  of its raspi3b, raspi4b and zcu102 (the fuzz seeds): translation, interrupts, clocks,
-  `dma-ranges` on two levels; `interrupt-map`; the reservation block; each malformed blob
-  refused with its reason, at 32 and 33 levels; unterminated strings.
+- `tests/devicetree_test.cpp`: a virt-like tree (paths, compatible lists, `reg` with the
+  parent's cells and the defaults, phandles, walks stopped early); QEMU's own `virt` tree
+  and trees of its raspi3b, raspi4b and zcu102 (the fuzz seeds): translation, interrupts,
+  clocks, `dma-ranges` on two levels; `interrupt-map`; the reservation block; each
+  malformed blob refused with its reason, at 32 and 33 levels; unterminated strings.
+- `tests/devicetree_references_test.cpp`: `interrupts-extended` on a tree shaped like
+  QEMU's RISC-V `virt`, a nexus on one shaped like Linux's vexpress, lists that are cut or
+  lead nowhere; the clocks of a raspi3b with its clock manager. Mutations:
+  `tests/mutations.json`.
 - `devicetree_fuzz`: every accessor over every node of whatever `parse` accepts.
 - The examples' output, line for line.
 

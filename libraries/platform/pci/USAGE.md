@@ -323,8 +323,8 @@ std::string_view text_of(pci::reset_state state) {
   }
 }
 
-// Resets the port that a card is plugged into and programs it and the card again. A driver
-// sleeps where this moves the simulated clock.
+// Resets the port that a card is plugged into, and programs again all that is behind it. A
+// driver sleeps where this moves the simulated clock.
 bool revive(board& b, const pci::topology_view& found, std::size_t card) {
   const std::size_t port = found[card].parent;
   if (port == pci::node::none)
@@ -339,9 +339,11 @@ bool revive(board& b, const pci::topology_view& found, std::size_t card) {
 
   pci::device device(b, found[card].addr);
   std::println("  its address is {:#x}", device.read_bar(0).base.value);
-  found.restore(b, port);
-  std::println("  restored: {:#x}", device.read_bar(0).base.value);
-  return true;
+  pci::subtree_restore restoring(b, found, port, b.now);
+  while (const auto next = restoring.poll(b.now))
+    b.now = *next;
+  std::println("  restored: {:#x}, {} missing", device.read_bar(0).base.value, restoring.missing());
+  return restoring.missing() == 0;
 }
 ```
 
@@ -350,7 +352,7 @@ bool revive(board& b, const pci::topology_view& found, std::size_t card) {
 a card that needs 250 ms:
   after 252 ms: it answers
   its address is 0x0
-  restored: 0xc0000000
+  restored: 0xc0000000, 0 missing
 a card that is broken:
   after 1102 ms: it never got ready
 a card that was pulled out:
@@ -364,19 +366,19 @@ any case, and 1 s more for the card. `reset_secondary_bus` is the same in one ca
 blocks, for a program that has nothing else to do.
 
 Everything behind the port is reset, and nothing behind another one. So stop the drivers
-of all that is there first. `restore` gives back the addresses, turns the bridges on with
-their bus numbers, and leaves the devices turned off; their drivers then start them from
-the beginning, interrupts included.
+of all that is there first. `subtree_restore` gives back the addresses, turns the bridges
+on with their bus numbers, and leaves the devices turned off; their drivers then start
+them from the beginning, interrupts included. (`restore_subtree` is the same in one call
+that blocks.)
 
-Two limits:
+`done` speaks for the device directly behind the port. When that is a switch, the devices
+behind it may need longer, and cannot even be asked before the switch has its bus numbers
+again. So `subtree_restore` goes down a level at a time, and gives the devices of each up
+to 1 s to answer. `missing()` counts those that never did: they have no address, and the
+rest has. Without a switch, as here, it is done at once.
 
-- `done` speaks for the device directly behind the port. When that is a switch, the
-  devices behind it may need longer, and what `restore` writes to one that is not ready is
-  lost. Go down a level at a time instead: `found.program(b, i)` for the switch, wait
-  until each device behind it has a vendor again, then `program` those.
-- `restore` needs the topology that `assign` has filled. Where the firmware gave the
-  addresses, read the bus numbers, windows and BARs before the reset, and write them back
-  yourself.
+It needs the topology that `assign` has filled. Where the firmware gave the addresses,
+read the bus numbers, windows and BARs before the reset, and write them back yourself.
 
 ## Use it in an image
 
@@ -425,7 +427,8 @@ it begins at bus 0; `assign` begins where you say.
   `clear_errors` clears what was read, so that an error of another kind which came in
   between is there the next time. (There is one bit for each kind, and no count.) To have
   an interrupt instead of asking, call `enable_error_reporting` for the device and for
-  each port above it, and set up the root port's own interrupt.
+  each port above it, and set up the root port's own interrupt. For a root port that
+  cannot raise one it returns false; go on asking there.
 
 `read_bar` finds the size of a BAR by writing to it, with the device's decoding off for a
 moment. That is for the start of a driver, and not for a device at work; where you have a
@@ -459,15 +462,15 @@ virtual functions, and what a specification numbers, your program still sees as 
 - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
   breaks 1: four questions that every driver has to know and ask. Wanted:
   `pci::open(device, host, map)`, which gives mapped registers and interrupts, or a reason.
-- `found.restore(b, port);` breaks 4: a reset that is not followed by this leaves the
-  devices without addresses, and where the firmware gave them there is no topology to
-  restore from. Wanted: a reset that saves, waits for each device behind a switch and
-  restores, with the interrupts too.
+- `pci::subtree_restore restoring(b, found, port, b.now);` breaks 4: a reset that is not
+  followed by this leaves the devices without addresses, and where the firmware gave them
+  there is no topology to restore from. Wanted: one reset that saves and restores, with
+  the interrupts too.
 - `pci::topology<16> found;` breaks 1: how many devices a machine has is what the program
   wanted to find out. Wanted: a topology on memory of the caller's, or one that grows.
 - `pc.snapshot(); // a reset brings back these registers` breaks 5: a board without it
-  comes back from a reset with vendor 0, and `done` is the answer all the same. Wanted:
-  registers kept from the building, and a reset that takes vendor 0 for no answer.
+  comes back from a reset with vendor 0, and each reset on it times out. Wanted: registers
+  kept from the building.
 - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4: it
   begins at bus 0, where a second host bridge has nothing. Wanted: the first bus as an
   argument.

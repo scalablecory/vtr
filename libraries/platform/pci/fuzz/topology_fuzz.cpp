@@ -106,11 +106,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       (void)x.table_fits(d.read_bar(x.table_bar & 7));
     if (n.bridge() && n.secondary) {
       // A reset below it, bounded whatever the devices answer, then restored.
-      const auto st = pci::reset_secondary_bus(
-          d, [] { return space.now; }, [](std::uint64_t us) { space.now += us ? us : 1; },
-          pci::reset_timing{1, 10, 100, 50, 50, 5});
-      check(st >= pci::reset_state::done);
-      topo.restore(space, i);
+      constexpr pci::reset_timing timing{1, 10, 100, 50, 50, 5};
+      const auto clock = [] { return space.now; };
+      const auto sleep = [](std::uint64_t us) { space.now += us ? us : 1; };
+      check(pci::reset_secondary_bus(d, clock, sleep, timing) >= pci::reset_state::done);
+      const std::uint64_t start = space.now;
+      check(pci::restore_subtree(space, topo, i, clock, sleep, timing) <= topo.size() - i);
+      // At each of the at most eight levels: the link, the settle time and the retries.
+      check(space.now - start <= 8 * (100 + 50 + 50 + 3 * 5));
+      check(topo.restore(space, i) <= topo.size() - i);
     }
   }
   return 0;

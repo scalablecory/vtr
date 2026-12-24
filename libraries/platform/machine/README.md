@@ -49,9 +49,10 @@ Footprint gate: `machine_footprint`.
 - `include/vtr/machine/dma_lines.hpp`: `owns_dma_lines`.
 - `include/vtr/machine/serial_line.hpp`: `serial_line`.
 
-### Every HAL concept
+### HAL concepts
 
-A new backend (`hal/<backend>/`) implements what its compositions use from this list:
+A new backend (`hal/<backend>/`) implements what its compositions use from this list. A
+concept for one kind of part (a flash chip, an Ethernet PHY) is in its library:
 
 | Concept | Library | Implemented by |
 |---|---|---|
