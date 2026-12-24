@@ -81,9 +81,9 @@ the test below; a container then takes `allocator_ref` of it, a pointer.
 
 `free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
 each block and aligns to 16, and ends the program when the memory you give it is smaller
-than about 100 bytes. Link `vtr::allocators`; a program that is not built with this
-repository's CMake also needs `vtr_allocators_hosted_pages`, which gets the pages from
-Linux.
+than 64 bytes, counted between multiples of 16. Link `vtr::allocators`; a program that is
+not built with this repository's CMake also needs `vtr_allocators_hosted_pages`, which
+gets the pages from Linux.
 
 The standard has another way, `std::pmr`: a container there keeps a pointer to a
 `memory_resource`, and each call is a virtual one. Take that if the choice is made while
@@ -242,7 +242,7 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `vtr::gheap` | the same, where a misused block must be noticed, or where there is no `malloc` |
 | `default_pool` | small blocks that come and go; also what coroutines use |
 | `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
-| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. In random order it is [slower than `new`](../pools/USAGE.md#lend-out-objects) |
+| `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. When any of many goes next, it takes [up to twice as long as `new`](../pools/USAGE.md#lend-out-objects) for objects of up to 200 bytes |
 | `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
 | `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |

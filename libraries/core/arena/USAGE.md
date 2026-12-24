@@ -68,14 +68,14 @@ the arena ends or you call `party.release()`. `used()` counts the bytes handed o
 
 An `arena_memory` is where arenas take their memory from, 4096 bytes at a time, and it
 keeps one such page for the next arena. Make one for each thread, and an arena for each
-job. An arena cannot be copied or moved: a function that returns something from one takes
-the caller's `alloc::arena&`, as `print_badges` does.
+job. **The memory must live longer than its arenas**, so make it first; nothing reports it
+when it does not. An arena cannot be copied or moved: a function that returns something
+from one takes the caller's `alloc::arena&`, as `print_badges` does.
 
-To read 20 pairs of short texts into an arena and drop them again took 0.13 to 0.21 µs
-here, and with a `std::vector` of `std::string`s 0.63 to 1.02 (Ryzen 9 5950X, Clang 20 and
-GCC 14 at `-O2`, on a busy machine). `std::pmr::monotonic_buffer_resource` is the
-standard's arena, at 0.24 to 0.27. **Take that one if you want containers in it:** a
-`std::pmr::vector` works there and not here. This one is for programs that must not throw
+An allocation takes [about 12 instructions](README.md#benchmarks) with Clang 20, and
+giving all of them back one call. `std::pmr::monotonic_buffer_resource` is the standard's
+arena. **Take that one if you want containers in it:** a `std::pmr::vector` works there
+and not here. This one is for programs that must not throw
 when memory runs out, have no standard heap, or want to take a part back, as in the next
 program.
 
@@ -144,8 +144,9 @@ rewind.** `list` is right only because `read_line` changes it when the whole lin
 and not before.
 
 The newest piece can also grow where it is: `extend(piece, 100, 150)` makes 100 bytes at
-the pointer `piece` into 150. It says `false` when something came after that piece or the
-page is full; then allocate a new one and copy.
+the pointer `piece` into 150. It says `false` when something came after that piece, when
+the page is full, and always when the piece did not fit into a page to begin with; then
+allocate a new one and copy.
 
 ## Start on the stack
 
@@ -173,16 +174,58 @@ for (int letter = 1; letter <= 3; ++letter) {
 1200 bytes used of 5120
 ```
 
-Of the room, 48 bytes are the arena's own. Without `&memory`, the arena has the room and
-nothing else, and then says no.
+Of the room, 48 bytes are the arena's own. The room must live longer than the arena, as
+the memory must. Without `&memory`, the arena has the room and nothing else, and then
+says no.
 
-A piece that does not fit into a page gets a block of its own size, so there is no
-largest one. **An arena has no limit either**: it grows until the computer has no more
-memory. If strangers send you the text, limit what you read, not the arena.
+## Limit what strangers can take
 
-A program with a page pool for its network packets can let the arenas use it too:
-`alloc::arena_memory memory{.pages = &pool};` takes any `vtr::buffer_pool`, from
-[`vtr::pools`](../pools/USAGE.md).
+A piece that does not fit into a page gets a block of its own size, and an arena grows
+until the computer has no more memory. So the limit belongs on what you let in. The
+length of a request is not enough: `items=20000000` is 14 bytes, and an array of so many
+numbers takes 80 MB. **Each count that somebody sends needs a limit of its own**, before
+the arena sees it:
+
+<!-- example: examples/arena_order.cpp#count -->
+```cpp
+constexpr std::size_t most_lines = 100;
+
+// Room for the lines of an order. data() is nullptr: too many lines, or no memory.
+std::span<int> order_lines(alloc::arena& notes, std::size_t count) {
+  if (count > most_lines)
+    return {};
+  return notes.make_array<int>(count);
+}
+```
+
+Where all requests together must not use more than their share, give the arenas a pool of
+pages and nothing else. The pool alone is no limit: when it is empty, the arena takes its
+pages from the heap. `take` is where it asks, and this one always says no:
+
+<!-- example: examples/arena_order.cpp#pages -->
+```cpp
+static vtr::fixed_buffer_pool<4096, 2> pages;
+alloc::arena_memory memory{
+    .pages = &pages,
+    .take = [](void*, std::size_t, std::size_t) noexcept -> void* { return nullptr; }};
+alloc::arena notes(memory);
+
+int pieces = 0;
+while (pieces < 100 && notes.allocate(1000) != nullptr)
+  ++pieces;
+std::printf("%d pieces of 1000 bytes, and then no more\n", pieces);
+```
+
+<!-- output: examples/arena_order.out -->
+```text
+an order of 3 lines: taken
+an order of 20000000 lines: refused
+8 pieces of 1000 bytes, and then no more
+```
+
+A piece larger than a page is then refused too. `pages` takes any `vtr::buffer_pool`, from
+[`vtr::pools`](../pools/USAGE.md), so a program with a pool for its network packets can
+let the arenas use that one.
 
 ## When it goes wrong
 
@@ -218,7 +261,10 @@ your own.
 - **You rewind to a mark that is no longer there**, after `release` or an earlier rewind.
   The program ends with `vtr panic: arena: rewind to a position already rewound past`, but
   only if a page went back in between. Within one page nobody notices, and pieces that you
-  still use are handed out again.
+  still use are handed out again. A mark of another arena is not noticed either, and one
+  of an empty arena drops all that yours has.
+- **The memory or the room is gone before the arena.** The arena then reads and writes
+  where something else may be. Only a pool of pages that goes first ends the program.
 - **An arena lives as long as the program.** It never gets smaller by itself. Release it
   after each round of work.
 - **Two threads share an arena or an `arena_memory`.** Nothing is locked, and nothing

@@ -99,11 +99,12 @@ No coroutines, no frames.
 ## Known hazards
 
 - **A buffer comes back with its old bytes.** Nothing clears it, so `append` over bytes
-  that are then not written shows, or sends, what the last borrower wrote.
+  that are then not written shows, or sends, what the last borrower wrote. A buffer that
+  nobody used yet starts with the free list's addresses.
 - **An object pool is slow in random order.** Where the object just given back is taken
   again, it is two to five times as quick as `new`. Where many are alive and any of them
-  goes back, it takes up to twice as long as `new` ([USAGE.md](USAGE.md#lend-out-objects)
-  has the numbers).
+  goes back, it takes up to twice as long as `new` for objects of up to 200 bytes, and up
+  to a third longer for 1500 ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is

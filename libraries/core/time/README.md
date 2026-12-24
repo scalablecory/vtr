@@ -26,9 +26,9 @@ API: `vtr/time/time.hpp` (`duration`, `instant`, `clock`, `clock_ref`),
 (`tick_scale`).
 
 Examples: `examples/time_example.cpp` (an egg timer on the system's clock),
-`examples/time_kitchen.cpp` (a timer queue), `examples/time_board.cpp` (a hardware
-counter), `examples/time_never.cpp` (the ends of time) and `examples/time_egg_test.cpp` (a
-test with a clock set by hand).
+`examples/time_kitchen.cpp` (a timer queue), `examples/time_blink.cpp` (a timer that
+repeats), `examples/time_board.cpp` (a hardware counter), `examples/time_never.cpp` (the
+ends of time) and `examples/time_egg_test.cpp` (a test with a clock set by hand).
 
 Untrusted input: none.
 Footprint gate: `time_footprint`.
@@ -60,6 +60,11 @@ GHz, and a count that does not wrap. No coroutines, no frames, no allocation.
   as a growing `std::vector` does, destroys it too.
 - **A copied node copies its links.** The copy of an armed node says `armed()`, and
   erasing it empties or breaks the heap that the original is in.
+- **A fraction is cut off.** `seconds(0.5)` and `seconds(1) * 0.5` are 0: the arguments
+  are integers, and a floating one converts without an error.
+- **A repeating timer can keep its loop busy.** One set again to a time not later than
+  `now` comes out of the same `pop_expired` loop again, and one set from its old time
+  comes out once for each missed turn ([USAGE.md](USAGE.md) has the form that does not).
 - **A single removal can be long.** After n inserts with no removal, one merges a list of
   n: milliseconds for a million nodes.
 

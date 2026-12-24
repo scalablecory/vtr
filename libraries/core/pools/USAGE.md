@@ -52,7 +52,8 @@ copied, like a `std::unique_ptr`, and `append` makes room for more bytes in it.
 
 To write an address in front of a text that is already there, ask for the room when you
 borrow: `letter = envelopes.try_acquire(12);`, and later `letter.prepend(12)` gives you
-those 12 bytes. They are part of the 200, so 188 are left for the text. [`buffer`'s
+those 12 bytes. They are part of the 200, so 188 are left for the text. Asking for more
+than the 200 ends the program. [`buffer`'s
 guide](../buffer/USAGE.md) shows this and all else that a lease can do, such as sending
 one text to many readers.
 
@@ -117,16 +118,26 @@ inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& ma
 An empty pool is an answer and not an error, so nothing waits. Do not ask again in a loop:
 try when a buffer may have come back.
 
+The limit holds for what borrows from the pool. An arena that takes its pages from one
+goes on to the heap when the pool is empty;
+[its guide](../arena/USAGE.md#limit-what-strangers-can-take) shows how to stop that.
+
 ## Lend out objects
 
-An `object_pool` is two to five times as quick as `new` when what comes back is lent again
-at once, and **up to twice as slow when many objects come and go in random order**; the
-numbers are below. It also
-tells you how many are alive, needs no standard heap, and answers when a computer has no
-more memory instead of throwing.
+Is a pool the right place for your objects? The numbers are further down.
 
-It makes your object in one of its places, and hands you a `pool_ptr`, which works like a
-`std::unique_ptr`, with `->`, `*` and `reset()`:
+- **Take an `object_pool`** when what comes back is lent again at once, where it is two to
+  five times as quick as `new`; when you want to know how many are alive; or when there is
+  no standard heap, or no exception wanted when memory runs out.
+- **Take `new` or [`vtr::gheap`](../gheap/USAGE.md)** when many are alive and any of them
+  may go next. For objects of up to 200 bytes the pool takes up to twice as long there;
+  for 1500 bytes it is about as quick as `new`, and with 100,000 alive up to a third
+  slower.
+- **Take a `std::vector`** when you make them all and drop them all, or go through them
+  often: they lie side by side, and each costs only its own size.
+
+An `object_pool` makes your object in one of its places, and hands you a `pool_ptr`, which
+works like a `std::unique_ptr`, with `->`, `*` and `reset()`:
 
 <!-- example: examples/pools_fireworks.cpp#rockets -->
 ```cpp
@@ -175,8 +186,7 @@ taken again on a quiet machine):
 
 The pool grows as long as there is memory; to have at most ten rockets, look at `live()`.
 Each place is a multiple of 64 bytes, so small objects waste most of theirs, and a
-`pool_ptr` is three pointers large. Many small objects are better off in one
-`std::vector`.
+`pool_ptr` is three pointers large.
 
 ## When it goes wrong
 
@@ -201,7 +211,9 @@ the end of it: ell anybody.
 ```
 
 `append` only makes room. Write all of it before you send it, or somebody else's secret
-goes along.
+goes along. That is so even in a buffer that nobody used: its first bytes are an address
+of the pool's own, which tells a stranger where your memory lies. A member that an
+object's constructor leaves out shows old bytes in the same way.
 
 - **The pool is empty.** The lease is empty and `if (letter)` is false. If you do not
   look, `append` ends the program: `vtr panic: assertion failed: n <= tailroom()`.

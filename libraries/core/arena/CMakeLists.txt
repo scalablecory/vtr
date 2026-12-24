@@ -34,6 +34,8 @@ vtr_example(NAME arena_guests SOURCES examples/arena_guests.cpp examples/guest_l
   DEPS arena OUTPUT examples/arena_guests.out)
 vtr_example(NAME arena_room SOURCES examples/arena_room.cpp DEPS arena
   OUTPUT examples/arena_room.out FOOTPRINT arena)
+vtr_example(NAME arena_order SOURCES examples/arena_order.cpp DEPS arena
+  OUTPUT examples/arena_order.out)
 vtr_example(NAME arena_late SOURCES examples/arena_late.cpp DEPS arena
   OUTPUT examples/arena_late.out)
 vtr_example(NAME arena_guests_test SOURCES examples/arena_guests_test.cpp

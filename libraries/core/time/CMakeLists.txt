@@ -9,6 +9,8 @@ vtr_example(NAME time_example SOURCES examples/time_example.cpp DEPS time
   OUTPUT examples/time_example.out)
 vtr_example(NAME time_kitchen SOURCES examples/time_kitchen.cpp DEPS time
   OUTPUT examples/time_kitchen.out FOOTPRINT time)
+vtr_example(NAME time_blink SOURCES examples/time_blink.cpp DEPS time
+  OUTPUT examples/time_blink.out)
 vtr_example(NAME time_board SOURCES examples/time_board.cpp DEPS time
   OUTPUT examples/time_board.out)
 vtr_example(NAME time_never SOURCES examples/time_never.cpp DEPS time

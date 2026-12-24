@@ -38,8 +38,9 @@ API: `vtr/arena/arena.hpp` (`arena`, `arena_memory`, `arena_stats`),
 
 Examples: `examples/arena_example.cpp` (an arena for each job),
 `examples/arena_guests.cpp` (a list of unknown length, and a broken line taken back),
-`examples/arena_room.cpp` (a room on the stack first), `examples/arena_late.cpp` (text
-kept too long) and `examples/arena_guests_test.cpp` (a test that refuses each allocation).
+`examples/arena_room.cpp` (a room on the stack first), `examples/arena_order.cpp` (limits
+on what strangers take), `examples/arena_late.cpp` (text kept too long) and
+`examples/arena_guests_test.cpp` (a test that refuses each allocation).
 
 Untrusted input: none.
 Footprint gate: `arena_footprint`.
@@ -108,6 +109,10 @@ that holds a block or draws from other memory are contract violations: they pani
   AddressSanitizer sees nothing. `testing::test_memory` frees and poisons it.
 - **An empty span is not a refusal.** `make_array<T>(0)` succeeds with one: a refusal is a
   null `data()`.
+- **A fixed pool of pages is no limit.** When `pages` is empty, the arena takes from the
+  heap. For a limit, `take` must refuse (`examples/arena_order.cpp`).
+- **A mark of another arena is not noticed.** `rewind` to one of an empty arena drops all
+  that this one holds.
 - **A page that leaves less room holds its request alone**: when a request does not fit
   the current page and a fresh page would leave less room than the current one, the
   fresh page holds that request and the current page stays current, so at most one

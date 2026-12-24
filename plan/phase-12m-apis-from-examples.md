@@ -352,6 +352,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `std::vector<pot>` that grows leaves the list pointing at freed memory
         (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
         that cannot be copied or moved.
+  - [ ] Durations take a floating value and cut it in silence (found by a reader,
+        2026-12-24): `seconds(0.5)` and `seconds(1) * 0.5` are 0, `milliseconds(1.9)` is
+        1 ms. GCC warns only with `-Wconversion`, and Clang by itself only for a literal.
+        The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
+        integers only.
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
       one way to say no, and late reads that a debug build shows. Target example:
       examples/arena_target.cpp (new): the badges and the guest list with
@@ -364,6 +369,17 @@ Each batch of 12l appends its components' items under its own heading below.
         that overwrites what goes back, as `test_memory` does.
       - Holds 2: each call does what its name says, `mark` and `rewind` included.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+        2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
+        memory, drops all that `a` holds. A position carries its block's address and
+        serial, and an empty arena has no block. Refuse it, for instance with the arena's
+        own address in the position.
+  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
+        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
+        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
+        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
+        `arena_order.cpp` has. Is that the right default, or should the two be named
+        apart ("pages from here first", "pages from here only")?
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
       call, the pool says how many are out, and old bytes do not look new. Target example:
       examples/pools_target.cpp (new): the post office with `letter.append(text)` and
@@ -395,9 +411,18 @@ Each batch of 12l appends its components' items under its own heading below.
         write to the records of neighbouring slabs too, and with 100,000 alive those are
         not in the cache. Before any fix, count the list moves per pair in the benchmark's
         random order: near four confirms the guess, near none refutes it.
-        The benchmark belongs in `pools_bench`. Every allocator there must construct the
-        same object: a first measurement zeroed the pool's and not the heap's, and said
-        wrongly that large objects take twice as long in the pool.
+        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        `pools_bench`. Every allocator there must construct the same object: a first
+        measurement zeroed the pool's and not the heap's, and said wrongly that large
+        objects take twice as long in the pool.
+  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
+        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
+        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
+  - [ ] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
+        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
+        that is not fully written tells a peer where the memory lies. Decide whether
+        `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
 

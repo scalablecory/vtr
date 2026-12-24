@@ -75,6 +75,10 @@ is a duration. Both are a whole number of nanoseconds, which you find in `.ns`; 
 also has `count_ms()` and `count_us()`. To print seconds with their milliseconds, print
 `count_ms() / 1000` and `count_ms() % 1000`.
 
+**All of them take whole numbers, and cut a fraction off.** `seconds(0.5)` is no time at
+all, and so is `seconds(1) * 0.5`. GCC says nothing about it unless you compile with
+`-Wconversion`. Write `milliseconds(500)`, or `seconds(1) / 2`.
+
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
 them all. If your code uses vtr's Linux I/O, there is one ready, `uring::monotonic_clock`,
 and an executor has its own `now()`. In a program that has nothing else from vtr,
@@ -127,14 +131,17 @@ int main() {
 ```
 
 `next()` says until when you can sleep; for an empty list it says `instant::max()`, never.
-`pop_expired(now)` takes out one pot whose time is `now` or earlier, or gives `nullptr`.
-A pot knows whether it is in the list, `soup.armed()`, and one that is out can go in
-again. Which pot is next, the list does not tell without taking it out.
+So do not put a pot in that is never done: the list then looks empty to whoever sleeps,
+and this loop takes the pot out at once. `pop_expired(now)` takes out one pot whose time
+is `now` or earlier, or gives `nullptr`. A pot knows whether it is in the list,
+`soup.armed()`, and one that is out can go in again. Which pot is next, the list does not
+tell without taking it out.
 
 The list takes no memory, since the links lie in the pots. So adding one cannot fail, and
-there may be any number. It also means that a pot must stay where it is while it is in the
-list: **do not keep them in a `std::vector` that grows**, but in a `std::deque`, or
-reserve first.
+there may be any number. It also means that **a pot must stay where it is while it is in
+the list**. A `std::vector` moves its elements when it grows or when one is erased, and a
+`std::deque` when one is erased from its middle. Keep the pots in a `std::list`, or in a
+vector of `std::unique_ptr`, and take each off the stove before you erase it.
 
 Adding one and asking for the next take the same short time for ten or a million. Taking
 one out is quick on average, but now and then one pays for many: after a million inserts,
@@ -147,6 +154,57 @@ this on the [README's](README.md#benchmarks) old laptop:
 | 16 | 44 ns | 54 ns |
 | 1,024 | 67 ns | 51 ns |
 | 65,536 | 103 ns | 63 ns |
+
+### Do something again and again
+
+A timer that repeats goes back into the list with a new time. Which one, matters when the
+program was held up meanwhile:
+
+<!-- example: examples/time_blink.cpp#turn -->
+```cpp
+struct lamp : time::timer_node {
+  time::duration every = time::seconds(1); // more than zero
+};
+
+// Sets the lamp to its first turn after `now`, and leaves out those that are over.
+void next_turn(lamp& light, time::instant now) {
+  const std::int64_t over = (now - light.when).ns / light.every.ns;
+  light.when += light.every * (over + 1);
+}
+```
+
+<!-- example: examples/time_blink.cpp#use -->
+```cpp
+time::timer_heap due;
+lamp porch;
+porch.when = time::instant{} + time::seconds(1);
+due.insert(porch);
+
+for (const int at : {1000, 2000, 7300, 8000}) { // when the program looks, in ms
+  const time::instant now = time::instant{} + time::milliseconds(at);
+  while (time::timer_node* node = due.pop_expired(now)) {
+    auto& light = static_cast<lamp&>(*node);
+    next_turn(light, now);
+    due.insert(light);
+    std::printf("%d ms: blink, and again at %d ms\n", at,
+                static_cast<int>(light.when.since_epoch().count_ms()));
+  }
+}
+due.erase(porch);
+```
+
+<!-- output: examples/time_blink.out -->
+```text
+1000 ms: blink, and again at 2000 ms
+2000 ms: blink, and again at 3000 ms
+7300 ms: blink, and again at 8000 ms
+8000 ms: blink, and again at 9000 ms
+```
+
+The turns that were missed are left out, and the lamp stays in step. With `when += every`
+alone it would make up for each of them: one that blinks every 10 ms, held up for an hour,
+would blink 360,001 times at once. And the new time must be later than `now`: with
+`when = now`, `pop_expired(now)` gives you the same timer again, and the loop never ends.
 
 If you write tasks, you do not need this list: `co_await ex.sleep_for(...)` of
 [`vtr::executor`](../../io/executor/README.md) uses it for you.
@@ -186,13 +244,15 @@ after 54001 counts
 The scale is a little too small and never too large, so exactly 2.5 ms read as 2,499,999
 ns, and `count_us()` cuts that to 2499. At 54 MHz the clock loses less than half a
 millisecond in a year by it. `deadline_tick`, which takes nanoseconds, allows for this: an
-alarm set to its count never rings before the clock says that the time has come. It may be
-one count later than it had to be.
+alarm set to its count does not ring before the clock says that the time has come (tried
+at random times in the first ten years of running, from 1 Hz to 5 GHz). It may be one
+count later than it had to be, and a few on a fast counter: three at 2.8 GHz.
 
 ## When it goes wrong
 
-No call here fails, and adding and subtracting do not overflow: they stop at the ends of
-time. That gives you a useful word, never:
+No call here fails. Only do not divide a duration by 0: as with any integer, that is
+undefined, and on a PC it ends the program. Adding, subtracting and multiplying do not
+overflow: they stop at the ends of time. That gives you a useful word, never:
 
 <!-- example: examples/time_never.cpp#never -->
 ```cpp
