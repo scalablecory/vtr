@@ -7,21 +7,22 @@
 [[gnu::noinline]] int port_from(const std::string& setting) { return std::stoi(setting) + 1; }
 
 // guide: handler
+std::terminate_handler usual; // prints the type and what(), and ends with abort()
+
 [[noreturn]] void say_where() {
-  if (const auto thrown = std::current_exception())
+  if (std::current_exception()) // none where a std::thread was not joined, for example
     try {
-      std::rethrow_exception(thrown);
+      throw;
     } catch (const std::exception& e) {
-      std::printf("nobody caught this: %s\n", e.what());
-      print_trace(e);
-    } catch (...) { // no std::exception, so there is nothing to print
+      print_trace(e, stderr);
+    } catch (...) { // no std::exception: it has no trace that one can ask for
     }
-  std::fflush(stdout);
-  std::_Exit(1);
+  usual();
+  std::abort();
 }
 
 int main() {
-  std::set_terminate(say_where);
+  usual = std::set_terminate(say_where);
   std::printf("port %d\n", port_from("eighty"));
 }
 // guide: end

@@ -1,41 +1,71 @@
 # throw-trace: where was this exception thrown?
 
-Your program has read ten thousand prices, and its log says `stod`. That is all
-`std::stod` tells about a text that is no number: not which text, and not who asked. By
-the time you catch the exception, the functions that led to it are gone. With throw-trace
-linked in, each exception remembers them, also one that the standard library throws. An
-application of [vtr's web server](../../net/web/README.md) has it already when its
+A program ends with `terminate called after throwing an instance of
+'std::invalid_argument'` and `what():  stoi`, or its log says `stod` and nothing else.
+Some text was no number, but which one, and who asked? With throw-trace linked in, each
+exception remembers the functions that led to it, also one that the standard library
+throws:
+
+<!-- output: examples/throw_trace_uncaught.out -->
+```text
+...
+  port_from(...)
+  main
+...
+  _start
+terminate called after throwing an instance of 'std::invalid_argument'
+  what():  stoi
+```
+
+A `...` in the outputs here is not printed. It stands for lines that differ between
+systems, such as `(libstdc++.so.6+0xa9276)`: a function in a shared library is printed as
+its file and the place in it.
+
+An application of [vtr's web server](../../net/web/README.md) has this already when its
 `vtr_app` line says `TRACES`: its error page then shows where the handler failed.
 
 ## What you get
 
-You link one more library, and change no `throw`. A `catch` can then ask
+You link one more library, and change no `throw` and no `catch`. A handler can then ask
 `vtr::throw_trace::find(e)` for the addresses of the functions that were running, the
-innermost first. For coroutines it also gets the tasks that were waiting for the one that
-failed, which are not on the stack.
+innermost first. For vtr's coroutines it also gets the tasks that were waiting for the one
+that failed, which are not on the stack.
 
 Three things to do in CMake, on Linux:
 
 - Link `vtr::throw-trace-capture` to the program. If you forget it, `find` does not link.
 - Call `vtr_trace_names(TARGET shop APP_SOURCES shop.cpp)`, with your own source files. It
-  writes the functions' names into the program file after each build. `strip` takes them
-  out again, and then the function below prints `(no trace)`.
+  compiles the program with `-g` and writes the functions' names into its file after each
+  build. For that it needs `/usr/bin/llvm-cxxfilt-20` and `/usr/bin/llvm-symbolizer-20`,
+  from the package `llvm-20`. Do not link with `-s`, or this step fails.
 - Copy [`print_trace.hpp`](examples/print_trace.hpp), which turns the addresses into
-  those names and prints them to standard output. The next section shows it.
+  those names. It is shown below.
+
+`strip` takes the names out of the finished program. A trace then has lines such as
+`(shop+0x342d)`, and `addr2line -Cfe shop 0x342d` (without `-no-pie`) gives the function,
+the file and the line, from a copy that you kept.
 
 It costs time only when something is thrown: on a Ryzen 9 5950X, throwing and catching
-took 2.9 µs instead of 1.7, and 6.4 instead of 4.5 from 20 calls further down. The program
-grew by 4 KB of code and 5 KB of memory, without the names. Recording a trace allocates
-nothing.
+took 3.0 µs instead of 1.7, and 6.5 instead of 4.5 from 20 calls further down. The program
+grew by 3 KB of code and 5 KB of memory, without the names. Recording a trace allocates
+nothing, and a throw waits for no other thread.
 
-**Look at Boost.Stacktrace and cpptrace too.** Both can say where a caught exception was
-thrown, with file and line, which this library cannot. They need debug information beside
-the program for that. This one is for coroutines, and for programs that run without an
-operating system.
+**Look at the others first.** If the program ends, a core dump or a debugger shows the
+whole stack, with the arguments. If it goes on, cpptrace and Boost.Stacktrace can say
+where a caught exception was thrown, with file and line, which this library cannot; both
+hold more functions than its 16, and need debug information.
+
+- cpptrace has a handler ready for exceptions that nobody catches. For one that you catch,
+  you write its macros `CPPTRACE_TRY` and `CPPTRACE_CATCH` there.
+- Boost.Stacktrace is a library to link, like this one. It takes whatever exception is
+  being handled, a `throw 42` too.
+
+Take this one for coroutines, for programs that run without an operating system, and where
+the installed program has no debug information.
 
 ## What then works
 
-This is the whole program; its `print_trace` follows below:
+This is a whole program; its `print_trace` follows below:
 
 <!-- example: examples/throw_trace_example.cpp -->
 ```cpp
@@ -77,49 +107,51 @@ stod
   cents(...)
   add_up(...)
   main
+...
   _start
 ```
 
-A `...` in these outputs is not printed. It stands for lines that differ between
-compilers: here what is left of `std::stod` itself, further down the event loop's. A
-function that the compiler has put into its caller is not in the list; its caller is.
+Not every function that ran is in the list. The compiler can put one into its caller; the
+caller is there. And a function that ends by returning what the next one returns can be
+gone before that one throws, `noinline` or not. With `g++ -O2`, a name can end in
+`(.cold)` or `(.actor.cold)`: that is the part of the function which GCC has put aside
+because it seldom runs.
 
-**When nobody catches it,** the same works in the handler that C++ calls last. Without it,
-this program would say `terminate called` and `stoi`:
+**When nobody catches it,** the handler that C++ calls last can print the trace. This one
+then calls the usual handler, so you still get its message and a core dump:
 
 <!-- example: examples/throw_trace_uncaught.cpp#handler -->
 ```cpp
+std::terminate_handler usual; // prints the type and what(), and ends with abort()
+
 [[noreturn]] void say_where() {
-  if (const auto thrown = std::current_exception())
+  if (std::current_exception()) // none where a std::thread was not joined, for example
     try {
-      std::rethrow_exception(thrown);
+      throw;
     } catch (const std::exception& e) {
-      std::printf("nobody caught this: %s\n", e.what());
-      print_trace(e);
-    } catch (...) { // no std::exception, so there is nothing to print
+      print_trace(e, stderr);
+    } catch (...) { // no std::exception: it has no trace that one can ask for
     }
-  std::fflush(stdout);
-  std::_Exit(1);
+  usual();
+  std::abort();
 }
 
 int main() {
-  std::set_terminate(say_where);
+  usual = std::set_terminate(say_where);
   std::printf("port %d\n", port_from("eighty"));
 }
 ```
 
-<!-- output: examples/throw_trace_uncaught.out -->
-```text
-nobody caught this: stoi
-...
-  port_from(...)
-  main
-  _start
-```
+Its output is the one at the top. For `throw 42`, or a `std::thread` that was not joined,
+the message comes without a trace.
+
+An exception that leaves a task started with `vtr::start_detached` does not get there. The
+program ends with `vtr panic: exception escaped the detached task` and no trace, so catch
+at the top of such a task, as `order_page` does here.
 
 **In a coroutine,** the functions that are running are the event loop's, since it is the
 loop that goes on with a task. Who wanted the price is in the lines that start with
-`task`:
+`task`; the first is the task that failed:
 
 <!-- example: examples/throw_trace_awaited.cpp#tasks -->
 ```cpp
@@ -152,6 +184,7 @@ stod
   price_of(...)
 ...
   main
+...
   _start
   task price_of(...)
   task bill(...)
@@ -159,48 +192,68 @@ stod
   task vtr::detail::run_detached(...)
 ```
 
+These lines are there once the exception has left a coroutine. Caught in the one that
+threw it, it has none. Only vtr's own task types are followed, not another library's.
+
 This is the function that prints it. `frames` are the functions, `awaiters` the tasks:
 
 <!-- example: examples/print_trace.hpp#print -->
 ```cpp
-// Where the program starts in memory. The linker knows it by this name.
-extern "C" const char __ehdr_start[]; // NOLINT(*-reserved-identifier,*-identifier-naming)
+// The names, opened before main: later there may be no file descriptor left for it.
+inline const vtr::throw_trace::linux_runtime::appended_names own_names("/proc/self/exe");
 
-inline void print_trace(const std::exception& e) {
-  static const vtr::throw_trace::linux_runtime::appended_names self("/proc/self/exe");
+// Prints the function at `address`. One without a name here, as in a shared library, is
+// printed as its file and the place in it.
+inline void print_function(std::FILE* to, const char* before, std::uintptr_t address) {
+  // Linux says where the program's segments are listed: right behind its first header.
+  const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));
+  char text[128];
+  std::uint32_t into = 0;
+  std::string_view name;
+  if (own_names.table() && address - start <= UINT32_MAX)
+    name = own_names.table()->function_at(static_cast<std::uint32_t>(address - start), text, into);
+  Dl_info in{};
+  if (!name.empty()) {
+    std::fprintf(to, "  %s%.*s\n", before, static_cast<int>(name.size()), name.data());
+  } else if (dladdr(reinterpret_cast<const void*>(address), &in) != 0) {
+    const char* slash = std::strrchr(in.dli_fname, '/');
+    std::fprintf(to, "  %s(%s+0x%zx)\n", before, slash != nullptr ? slash + 1 : in.dli_fname,
+                 address - reinterpret_cast<std::uintptr_t>(in.dli_fbase));
+  }
+}
+
+inline void print_trace(const std::exception& e, std::FILE* to = stdout) {
   const auto trace = vtr::throw_trace::find(e);
-  if (!trace || !self.table()) {
-    std::puts("  (no trace)");
+  if (!trace) {
+    std::fputs("  (no trace)\n", to);
     return;
   }
-  const auto print = [](const char* before, std::uintptr_t address) {
-    const auto offset = address - reinterpret_cast<std::uintptr_t>(__ehdr_start);
-    char text[128];
-    std::uint32_t into = 0;
-    if (offset > UINT32_MAX) // in a shared library, which has no names here
-      return;
-    const auto name = self.table()->function_at(static_cast<std::uint32_t>(offset), text, into);
-    if (!name.empty())
-      std::printf("  %s%.*s\n", before, static_cast<int>(name.size()), name.data());
-  };
   for (int i = 0; i < trace->count; ++i)
-    print("", trace->frames[i] - 1); // where a call returns to, so the call is before it
+    print_function(to, "", trace->frames[i] - 1); // a frame says where its call returns to
+  if (trace->truncated)
+    std::fputs("  (and their callers, for which the trace has no room)\n", to);
   for (int i = 0; i < trace->awaited; ++i)
-    print("task ", trace->awaiters[i]);
+    print_function(to, "task ", trace->awaiters[i]);
+  if (trace->awaited_truncated)
+    std::fputs("  (and the tasks that wait for these)\n", to);
 }
 ```
 
+It says when a trace was cut: a trace holds 16 functions and 16 tasks, the innermost. A
+throw from inside `std::regex` can fill it with the library's own.
+
 **When there is no trace.** `find` says `std::nullopt` in these cases:
 
+- You caught a copy: `catch (std::invalid_argument e)`, without the `&`, or a copy that
+  you kept for later. Catch by reference, and keep a `std::exception_ptr`, which has it.
 - It is the 17th exception alive in the whole program; the first 16 keep theirs. One that
   is caught and gone does not count. Many threads can reach that together: where 32
-  threads did nothing but throw, 64,000 times in all, one exception in eight had no trace.
+  threads did nothing but throw, 64,000 times in all, one exception in six had no trace.
 - The exception was made with `std::make_exception_ptr` and never thrown.
 
 What is no `std::exception`, such as `throw 42`, cannot be asked at all. An exception
 thrown in place of another shows its own place; `std::throw_with_nested` keeps both, and
-`cause_of` in [`causes.hpp`](include/vtr/throw_trace/causes.hpp) finds the inner one. A
-trace holds 16 functions and 16 tasks, the innermost.
+`cause_of` in [`causes.hpp`](include/vtr/throw_trace/causes.hpp) finds the inner one.
 
 On Windows and in a program without an operating system `find` is the same, and the names
 come another way:
@@ -217,17 +270,17 @@ the last step, a line of text without a function of your own.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `extern "C" const char __ehdr_start[];` breaks 1: a name of the linker's, a file of
-  the system's and two kinds of address stand between `find` and a line of text. Wanted:
-  `vtr::throw_trace::print(e);`.
-- `if (offset > UINT32_MAX)` breaks 5: without this line, an address in a shared library
-  can come out as the name of some other function. Wanted: a `name_table` that takes the
-  address and knows where the program lies.
+- `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1: a
+  number from the system, a file of the system's and two kinds of address stand between
+  `find` and a line of text. Wanted: `vtr::throw_trace::print(e);`.
+- `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: without the second
+  half, an address in a shared library can come out as the name of some other function.
+  Wanted: a `name_table` that takes the address and knows where the program lies.
 - `// noinline: or the compiler makes one function of these` breaks 4: an optimized
   program shows fewer functions than its source has, and no file or line. Wanted: both,
   where the program has its debug information.
 - "Further throws have no trace" breaks 4: that is what the README says of the 17th. With
   many threads, or many exceptions held for later, the one you need may have none. Wanted:
   a number of places that one can choose.
-- `} catch (...) { // no std::exception, so there is nothing to print` breaks 4: wanted a
-  `find` for the exception that is being handled, whatever its type.
+- `} catch (...) { // no std::exception: it has no trace that one can ask for` breaks 4:
+  wanted a `find` for the exception that is being handled, whatever its type.

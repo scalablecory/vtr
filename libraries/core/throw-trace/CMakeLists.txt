@@ -106,7 +106,7 @@ vtr_example(NAME throw_trace_awaited SOURCES examples/throw_trace_awaited.cpp
   OUTPUT examples/throw_trace_awaited.out)
 vtr_example(NAME throw_trace_uncaught SOURCES examples/throw_trace_uncaught.cpp
   examples/print_trace.hpp DEPS throw-trace core
-  OUTPUT examples/throw_trace_uncaught.out STATUS 1)
+  OUTPUT examples/throw_trace_uncaught.out DRIVER examples/throw_trace_uncaught.py)
 set(examples throw_trace_example throw_trace_awaited throw_trace_uncaught)
 foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench
     ${examples})

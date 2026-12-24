@@ -347,7 +347,11 @@ parts of the same area, each closed as a batch.
         (`research/exception-traces/capture_cost.cpp`). A fresh agent wrote an adder of
         lines `name=number` from the guide alone. It would use the library for coroutines
         and without an operating system, and cpptrace for this program, which is what the
-        guide advises. What it doubted is now said plainly.
+        guide advises. What it doubted is now said plainly. A sceptical reader ran the
+        copied code: the handler hid deaths (`throw 42`, a core dump), a plugin's trace
+        named a function that never ran, and a child of `fork()` hung at its first throw.
+        The handler now ends in the usual one, `print_trace` works from any library and
+        shows what has no name by its file, and the hang is fixed in the library.
   - [ ] No guide, nor `README.md`, says how a program outside this tree gets vtr: which
         CMake line brings a library in. The C++ standard and the compilers are in
         `README.md` only, as this tree's own. `throw-trace`'s fresh reader guessed all of

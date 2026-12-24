@@ -432,16 +432,18 @@ Each batch of 12l appends its components' items under its own heading below.
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
       line with file and line number where the program has its debug information.
-      - `extern "C" const char __ehdr_start[];` breaks 1: wanted
-        `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image.
-      - `if (offset > UINT32_MAX)` breaks 5: wanted a `name_table` that takes the address
-        and refuses one outside the program.
+      - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
+        also says when a trace was cut and which file a function without a name is in.
+      - `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: wanted a
+        `name_table` that takes the address and refuses one outside the program.
       - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
         inlined functions too, with file and line.
       - "Further throws have no trace" breaks 4: wanted a number of places that one can
-        choose, since 32 threads that throw at once lose one trace in eight.
-      - `} catch (...) { // no std::exception, so there is nothing to print` breaks 4:
-        wanted a `find` for the exception that is being handled, whatever its type.
+        choose, since 32 threads that throw at once lose one trace in six.
+      - `} catch (...) { // no std::exception: it has no trace that one can ask for`
+        breaks 4: wanted a `find` for the exception that is being handled, whatever its
+        type.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
       - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
   - [ ] `trace_names.py` classes some of an application's functions as the platform's
@@ -453,6 +455,17 @@ Each batch of 12l appends its components' items under its own heading below.
         `main`'s address shows it). hello-web's error page shades frames by this class.
         Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
         `llvm-dwarfdump`'s `decl_file`.
+  - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
+        child of `fork()` that throws, and a signal handler that calls `find`, get on
+        whatever other threads were doing (`throw_trace_linux_test`).
+  - [ ] An exception that leaves a detached task ends the program with `vtr panic:
+        exception escaped the detached task` and its type, but without its trace, even in
+        a program that has the capture (`escaped_detached`,
+        `libraries/core/coro/include/vtr/coro/detached.hpp`). Wanted: the frames and the
+        waiting tasks after that line, as an image's panic prints its own.
+  - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
+        and fails a link with `-s`, each at build time. Wanted: a CMake error, at
+        configure time, that names the package.
   - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
         `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
