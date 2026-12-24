@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `host::has(address)`: whether the device that was enumerated at this address is still
+  the one there, also after an exchange that its port does not show. `usb::root_watcher`
+  asks it, and the usage guide watches the ports with that one.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
   what is plugged in, what comes and goes, a stick, devices that fail, a controller that
   stops, and the board's side, which QEMU boots as a PC and as an Arm machine. It says

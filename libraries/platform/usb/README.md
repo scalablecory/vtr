@@ -36,6 +36,10 @@ it in use.
   endpoint, clears each change, debounces a connection, and tells the composition's sink
   what connected and what went; it polls the ports of a hub whose endpoint is missing or
   keeps failing.
+- `usb::root_watcher`: the same for a controller's root ports, and it enumerates: a sink
+  is told of each device with its address and configuration, of each that is gone, and of
+  each that failed two tries. A mute device holds up another port by 1.5 s at most, and
+  has itself the full time of USB in its second try.
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
@@ -86,6 +90,9 @@ Footprint gate: `usb_footprint`.
   functions.
 - `include/vtr/usb/shared_bus.hpp`: `shared_bus` and `enumerate_root`;
   `include/vtr/usb/detail/shared_bus_impl.hpp` has their bodies.
+- `include/vtr/usb/root_watch.hpp`: `root_watcher`, `place`, `root_watch_stats` and the
+  `port_sink`, `numbered_ports` and `watched_controller` concepts;
+  `include/vtr/usb/detail/root_watch_impl.hpp` has its bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
@@ -114,6 +121,9 @@ Footprint gate: `usb_footprint`.
   and sense; `include/vtr/usb/testing/detail/sim_storage_impl.hpp` has its bodies.
 - `include/vtr/usb/testing/next_port.hpp`: the contract that a controller and a hub keep:
   an enumeration that ends early, in every way, does not change what the next port gives.
+- `include/vtr/usb/testing/root_watch.hpp`: what a `root_watcher` owes its program, over
+  any controller's test bed; `include/vtr/usb/testing/detail/root_watch_impl.hpp` has its
+  bodies.
 - `include/vtr/usb/testing/storage_rig.hpp`: a disk, a stick model and their buffers over
   any controller's test bed.
 - `tests/usb_mass_storage_test.cpp` is a test of its own, as is `tests/hid_test.cpp`:
@@ -125,6 +135,7 @@ Footprint gate: `usb_footprint`.
 - `tests/usb_refused_test.cpp`: refused coroutine frames, over
   `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
 - `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.
+- `tests/usb_root_watch_test.cpp`: `root_watcher` on a controller with one port.
 
 ## Ownership, cancellation, allocation
 
@@ -220,11 +231,13 @@ not reported to the sender. The callers' conversion boundary is netstack's
 conversion boundaries for a coroutine frame that is refused (`out_of_space`), the sink's
 frames included: they count it (`no_memory`), wait, and make the step again. The devices
 of a lost hub are told gone in the same way, before `run` returns; if it is stopped first,
-`taken()` has those that the sink was not told of.
+`taken()` has those that the sink was not told of. `root_watcher::run` is one too, for its
+own frames and the sink's `disconnected()`; what the sink's `connected()` and `failed()`
+throw comes out of it, and the next `run()` goes on.
 
-An `enumerate` that ends early in any way may leave the device at address 0, where it would
-answer for the next one: its port is disabled before another is reset. `enumerate` does
-not know the port, so `hub_device::enumerate_port` does it for its hub's ports, the
+An `enumerate` that ends early in any way may leave the device at address 0, where it
+would answer for the next one: its port is disabled before another is reset. `enumerate`
+does not know the port, so `hub_device::enumerate_port` does it for its hub's ports, the
 controller for its root ports (`xhci::host`; the one port of the others resets
 everything), and the caller after `hub_device::reset_port`. A `shared_bus` does it across
 the hubs and root ports on it, and has no `reset_port`.
@@ -278,6 +291,13 @@ the hubs and root ports on it, and has no `reset_port`.
   port is looked at each `hub_poll_period` (250 ms) instead, until `run` ends. A port
   whose requests fail is tried `hub_port_tries` (3) times, 250 ms apart. Ports are handled
   one at a time, each connection debounced for 100 ms.
+- Root watcher: the ports are looked at every `root_look_period` (100 ms), also during a
+  try. The first try has `root_first_limit` (1 s) for all its requests, the second
+  `request_limit` (5 s) for each; the second gives way to another port `root_give_ways`
+  (3) times. With no memory or no address free, a port is tried again every
+  `root_memory_period` (250 ms). The object is 640 bytes at most with `xhci::host` (255
+  ports) and 128 with one port, on 64 bits; `run`'s frame is 192 bytes (Clang) or 248
+  (GCC) while nothing happens.
 - Mass storage: one command at a time, on logical unit 0; up to 64 KiB a request
   (`max_transfer_bytes`), in transfers of at most 512 packets; 30 s for a command that
   moves data or empties the cache (`data_limit`), 5 s for others (`command_limit`), 10 s
@@ -306,9 +326,10 @@ the hubs and root ports on it, and has no `reset_port`.
   | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
   On a `shared_bus` a hub's enumeration that waits for its turn holds 3,200 bytes with
-  Clang. `tests/frames.json`, `tests/mass_storage_frames.json` and
-  `tests/shared_bus_frames.json` hold the frames to their sizes (`usb_frames`,
-  `usb_mass_storage_frames`, `usb_shared_bus_frames`).
+  Clang. `tests/frames.json`, `tests/mass_storage_frames.json`,
+  `tests/shared_bus_frames.json` and `tests/root_watch_frames.json` hold the frames to
+  their sizes (`usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames`,
+  `usb_root_watch_frames`).
 
 ## Known hazards
 
@@ -347,6 +368,10 @@ the hubs and root ports on it, and has no `reset_port`.
 - A hub on a `shared_bus` that answers with an error when it is to turn off a port left at
   address 0 blocks every enumeration on that bus until it does so, is enumerated again, or
   its own address is given back.
+- `root_watcher` does not see a device that failed exchanged for another within
+  `root_look_period`: the new one is not tried until it is pulled out.
+- A sink's `disconnected()` that never returns keeps its port dead, and holds up the
+  `run()` that called it.
 - Every recovery starts from the root port's reset, so a hub port flap re-enumerates the
   hub and every device behind it (simple and leaves no stale address, but slower than
   resetting one port).
@@ -385,16 +410,17 @@ stick marked for it.
 ## Not supported
 
 Hot-plug in the compositions beyond the recovery of the one function (none uses
-`hub_watcher`; they stop when the bring-up finds no function), address allocation without
-a `shared_bus` (the sink hands out addresses), hubs behind hubs in the compositions (only
-the models have them), `hub_path` and `root_path` on a `shared_bus`, full- and low-speed
-functions behind a high-speed hub, and low-speed ones behind any hub, over a controller
-without `translates_transactions` (they are refused with `unsupported`; xHCI has it, and
-DWC2 as an option, `vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote
-wake-up, device mode, RNDIS, NCM, multiple configurations in use at once, string languages
-other than the first offered. For mass storage: USB Attached SCSI, logical units other
-than 0, blocks over 4096 bytes, spinning a disk up or down (START STOP UNIT), locking or
-ejecting a medium, TRIM (UNMAP), CD drives, and the sticks that need special handling.
+`hub_watcher` or `root_watcher`; they stop when the bring-up finds no function), address
+allocation without a `shared_bus` (the hub's sink hands out addresses), one sink for a
+hub's ports and the root ports, hubs behind hubs in the compositions (only the models have
+them), `hub_path` and `root_path` on a `shared_bus`, full- and low-speed functions behind
+a high-speed hub, and low-speed ones behind any hub, over a controller without
+`translates_transactions` (they are refused with `unsupported`; xHCI has it, and DWC2 as
+an option, `vtr/dwc2/splits.hpp`), isochronous transfers, suspend and remote wake-up,
+device mode, RNDIS, NCM, multiple configurations in use at once, string languages other
+than the first offered. For mass storage: USB Attached SCSI, logical units other than 0,
+blocks over 4096 bytes, spinning a disk up or down (START STOP UNIT), locking or ejecting
+a medium, TRIM (UNMAP), CD drives, and the sticks that need special handling.
 
 ## Verification
 
@@ -408,11 +434,11 @@ usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
 models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
 `usb_refused_test`: the disk and every `run` with coroutine frames refused.
-`usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once. `usb_frames`,
-`usb_mass_storage_frames`: the frames' sizes. The examples of the usage guide run as
-tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on
-`examples/usb_pi.cpp`. The cases of each test, and which mutation spec is its, are in
-`tests/README.md`.
+`usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
+`usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
+the root ports. The examples of the usage guide run as tests, and
+`kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`.
+The cases of each test, and which mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

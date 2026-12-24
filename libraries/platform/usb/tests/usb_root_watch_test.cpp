@@ -96,7 +96,7 @@ TEST_CASE("usb root watch: scratch is the caller's again, whatever was refused")
       const std::byte* const storage = x.scratch[0].storage();
       CHECK_EQ(b.pool.available(), 3u);
       x.plug(0);
-      x.go(155);
+      x.go(255); // its requests are next
       std::optional<refused_frames::emptied_pool> empty;
       int turn = 0;
       x.go(time::milliseconds(300), [&] {
@@ -202,4 +202,20 @@ TEST_CASE("usb root watch: a disconnected() with no memory is called again") {
   CHECK_EQ(x.sink.gones, 3);
   CHECK_EQ(x.watcher.stats().no_memory, 2u);
   CHECK(!x.done);
+}
+
+TEST_CASE("usb root watch: run() does not end before a refused disconnected() was called again") {
+  thrown_run x;
+  x.sink.gone_throws = 1;
+  x.hc.attach(&x.stick);
+  start_detached(thrown_run::guarded(x));
+  x.go(1000);
+  x.halt();
+  x.go(150);
+  CHECK_EQ(x.sink.gones, 1);
+  CHECK(!x.done);
+  x.go(800);
+  CHECK_EQ(x.sink.gones, 2);
+  CHECK(x.done);
+  CHECK(!x.threw);
 }

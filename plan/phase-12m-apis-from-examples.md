@@ -2238,26 +2238,23 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `describe(started.error())`.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
-      - `if (!controller.port(port).connected) {` breaks 4: wanted
-        `const unsigned port = co_await controller.port_changed(stop);`. The driver clears
-        each port's change bits and keeps one count for all ports, which its own resets
-        raise too (`host_stats::port_changes`): a stick that took a keyboard's place while
-        another device hung was never reported.
-      - `std::array<int, 256> tries{}; // by port; 0: nothing is there` breaks 1: wanted
-        `usb::root_watcher`, `hub_watcher`'s twin for root ports: tries again after a
-        contact that broke, with a limit, and hands over one device at a time. With the
-        moment at which a device has its address it could meet the next port while one
-        hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
-      - "The silent stick took 5 of those seconds" breaks 4: every request of
-        `usb::enumerate` gets 5 s, the specification's outer limit for a request with data
-        (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
-        small requests, and a second with the full time, so that a slow stick within the
-        specification is still met.
-      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the
-            frictions above on addresses, ports and tries; not built.
-        - What a program writes. `xhci_watch` on it, whole but for the bench. This text
-          compiles and runs on `xhci`'s model with both compilers, over a stand-in for the
-          watcher; it prints each arrival and loss, "the stick: not connected" once the
+      - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
+        plugged in needs a second sink, of another shape. Wanted `usb::hub_watcher` with
+        this sink: the open item under `usb::root_watcher` below.
+      - [x] `usb::root_watcher` (`vtr/usb/root_watch.hpp`) watches a controller's root
+            ports, gives out the addresses and tries a device twice. It replaces the
+            guide's `watch`, with its table of ports, and its wait of 5 s for each device
+            that hangs. Built as designed below, but for these:
+        - A second try gives way also to a device that was lost, and to another `run` that
+          waits for address 0 while this try has it. Without the second, the bound of two
+          `run`s did not hold.
+        - A device that is gone is told before one that came, so a sink with room for one
+          stick has let go of it when it shows at the other half of its socket.
+        - What `connected` and `failed` throw comes out of `run`; the next `run` goes on.
+        - `sim_host` and the test model of `dwc2` answered a silent or a broken device as
+          one that refuses. Both now tell the three apart.
+        - What a program writes is `hal/xhci/examples/xhci_watch.cpp`, whole but for the
+          bench. It prints each arrival and loss, "the stick: not connected" once the
           stick is pulled out, and "timed out" for a mute device:
 
           ```cpp
@@ -2268,7 +2265,7 @@ Each batch of 12l appends its components' items under its own heading below.
             vtr::io::cancel_token stop;
             usb::msc::disk<bench::driver, vtr::exec::executor> disk{controller, time};
             vtr::exec::task_scope reader{time};
-            usb::device stick;
+            usb::device stick{};
             usb::place where{};
 
             void connected(usb::place at, const usb::device& found,
@@ -2322,10 +2319,10 @@ Each batch of 12l appends its components' items under its own heading below.
           With two devices at a time the call is
           `vtr::when_all(ports.run(one, stop), ports.run(two, stop))`, each `run` with a
           `scratch` of its own. The sink stays as it is.
-        - Is it shorter? Today `watch` and `meet` are 62 lines, and only print. The same
-          on the watcher is about 20: `connected` without the stick, `disconnected`
-          without the join, `failed`, and `watch`. The rest above uses the stick, which
-          today's program does not do. No address, port loop, try or `meet` is left.
+        - Is it shorter? `watch` and `meet` were 62 lines, and only printed. The same on
+          the watcher is about 20: `connected` without the stick, `disconnected` without
+          the join, `failed`, and `watch`. The rest above uses the stick, which the old
+          program did not do. No address, port loop, try or `meet` is left.
         - The sink. `connected` is a plain function, so it cannot keep the watcher from
           the ports: it copies `device`, starts a task and returns. `configuration` lies
           in `scratch` and is good until then. A request to a device that is gone ends
@@ -2382,10 +2379,10 @@ Each batch of 12l appends its components' items under its own heading below.
           about 32 bytes and a few instructions in every image with xHCI (a bit for each
           of 255 ports; an estimate, not built). Not worth it: a hand is slower, and a
           loose plug that settles has two tries.
-        - The bounds, from plugging in until `connected`, while another device fails;
-          computed, for the contract to check. The device's own part is 0.1 s to settle,
-          0.06 s of reset and 0.01 s of requests. The 163 ms measured before were with a
-          stick that is mute after its address.
+        - The bounds, from plugging in until `connected`, while another device fails; the
+          contract checks them. The device's own part is 0.1 s to settle, 0.06 s of reset
+          and 0.01 s of requests. The 163 ms measured before were with a stick that is
+          mute after its address.
 
           | The other device is mute | one `run` | two `run`s |
           |---|---|---|
@@ -2405,12 +2402,11 @@ Each batch of 12l appends its components' items under its own heading below.
           try; then it is `disconnected` there and `connected` at the other place. If it
           leaves earlier, the sink hears only of the second. A USB 3 hub is two devices,
           one at each, and stays so.
-        - Memory, as aims before the build; the numbers replace them. The object: two
-          bytes for each port that the controller can have (255 on xHCI, 1 on DWC2), the
-          bus and the counts, at most 640 bytes on xHCI and 128 on DWC2, on 64 bits.
-          `run`'s frame while nothing happens: at most 448 bytes with GCC and with Clang;
-          the budget of `hub_watcher::run` is 384 in GCC's debug build. A try takes frames
-          of its own while it lasts, as `enumerate` does. Nothing else is allocated.
+        - Memory. The object: two bytes for each port that the controller can have (255 on
+          xHCI, 1 on DWC2), the bus and the counts, at most 640 bytes on xHCI and 128 on
+          DWC2, on 64 bits (`static_assert`s in the tests). `run`'s frame while nothing
+          happens: 192 bytes with Clang and 248 with GCC. A try takes frames of its own
+          while it lasts, as `enumerate` does. Nothing else is allocated.
         - What `enumerate` has to give for it: a call at the moment its device has an
           address, as a compile-time rule whose default is today's code. An image that
           only enumerates, or has only a hub, stays at +0 bytes.
