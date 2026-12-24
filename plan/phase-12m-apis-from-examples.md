@@ -1470,6 +1470,13 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
+- [ ] Defect: `hal/linux/uring/examples/tcp_echo.cpp` accepts again at once after every
+      failure (`if (!s) continue;`). `connection_aborted` is right that way; at the limit
+      of open files `accept` gives `no_descriptors` at once, again and again, so the loop
+      spins on the one thread that serves the connections too. The comment above it says
+      that such a failure ends the program. Found by reading, not run. Take
+      `io::accept_loop`, or its gate. The Linux lead's claim covers part of `uring`.
+
 ### Batch 14, CPUs and SoCs
 
 ### Batch 15, device drivers
