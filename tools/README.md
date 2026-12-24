@@ -142,7 +142,14 @@ Components:
   (a `--require` or a limit on it would be vacuous), and builds nothing: run it before
   writing a gate. Tests `tools/tests/test_footprint.py` (`BaseDiff` mocks the builds;
   `test_build_at.py` makes and keeps real ones), mutations
-  `tools/tests/footprint_mutations.json`. `propagating_saves.py IMAGE [SYMBOL...]`
+  `tools/tests/footprint_mutations.json`. `diff --symbols ... --disasm REGEX [--lines N]`
+  also says what changed inside the functions REGEX matches (`full_client::handle`:
+  template arguments may be left out; a function whose parameters changed is paired with
+  its old self): its calls, what is inlined in it with bytes and places, from the line
+  tables, and the instructions' diff with what only moved masked; the whole listings go to
+  `build/disasm/`, and it exits 2 when REGEX matches nothing (`disasm_diff.py`; tests
+  `tools/tests/test_disasm_diff.py`, mutations
+  `tools/tests/disasm_diff_mutations.json`). `propagating_saves.py IMAGE [SYMBOL...]`
   disassembles a Cortex-M image's propagating exception entries and fails one that writes
   a callee-saved register it does not push (`cortex_m_propagating_saves`; tests
   `tools/tests/test_propagating_saves.py`, mutations

@@ -718,16 +718,6 @@ Done:
   and async frames, 2026-12-15, as `diff-main TARGET`; tools batch 5, 2026-12-15: a diff
   showed only main's drift; 12g IPv6 coverage and mDNS address-line, 2026-12-16; 12g (h),
   2026-12-17.)
-- [ ] **D3.** A grown function read without hand work: `footprint.py diff --symbols
-  --disasm NAME`, one symbol's instructions in both builds, addresses masked, also for an
-  explicit unaffected consumer (raw instructions kept; opcodes, operands and target
-  symbols compared after normalizing only address relocations), and the callees of a
-  symbol that differ between base and branch (tools/footprint/callees.py was the name
-  asked). (Filed with no source named: the ready line's +114 bytes were read by hand;
-  also native TCP close, 2026-12-20: an unchanged sizeof
-  hid a two-byte UDP initializer change; 12g T1 boundary-chain, 2026-12-21; the host
-  HTTPS handshake's L4 self-review, 2026-12-22: the Clang inlining shift showed only by
-  comparing `value<T>`'s sizes by hand.)
 - [ ] **D4.** Diff two chosen states: `diff --base REV --head REV TARGET`, both built in
   scratch worktrees (a feature's cost from before its first commit); `--patch FILE` on
   the head and `--base-patch FILE` on the base (a synthetic "feature removed" baseline);
@@ -843,6 +833,17 @@ Done:
 
 Done:
 
+- [x] **D3.** A grown function read without hand work: `footprint.py diff --symbols
+  --disasm REGEX` prints, for each function of the two builds that differs, its calls,
+  what is inlined in it with bytes and places, and the instructions' diff with what only
+  moved masked; the raw listings are kept in `build/disasm/`; an unaffected consumer is
+  another TARGET. (The Windows PC's tools batch 10, 2026-12-23;
+  `tools/footprint/disasm_diff.py`. `full_client::handle`, 310 to 807 bytes between
+  4ebc309fd and 8e7a2554a: 323 of them are `engine::interval`, newly inlined, 248 of
+  those the loops of `exp2_seconds`. Data that has no symbol is not told from other such
+  data, and a `movw`/`movt` address that only moved shows. Filed with no source named: the
+  ready line's +114 bytes were read by hand; also native TCP close, 2026-12-20; 12g T1
+  boundary-chain, 2026-12-21; the host HTTPS handshake's L4 self-review, 2026-12-22.)
 - [x] `footprint.py check --max-text [REGEX=]BYTES` (`tools/tests/test_footprint.py`).
 - [x] `footprint.py diff A B --symbols [--top N] [--ignore REGEX] [--same]`
   (e9a05ac89); names demangled, which answers the web minimal-API research

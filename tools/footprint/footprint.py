@@ -40,6 +40,15 @@
                                                  once, for it is kept in build/bases, for
                                                  the three revisions used last. Exits 2 when
                                                  a build fails
+  footprint.py diff --symbols ... --disasm REGEX [--lines N]
+                                                 also what changed in the functions REGEX
+                                                 matches (`full_client::handle`: template
+                                                 arguments may be left out): the calls and
+                                                 what is inlined, with its bytes and places,
+                                                 then the first N lines (60) of the
+                                                 instructions' diff, addresses masked;
+                                                 whole listings in build/disasm/. Exits 2
+                                                 when it matches none (disasm_diff.py)
   footprint.py probe BINARY REGEX... [--top N]   per REGEX, the symbols it matches in an
                                                  existing image (as check's patterns
                                                  search), their bytes and the N largest;
@@ -60,6 +69,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import build_at  # noqa: E402  a past revision's binaries
+import disasm_diff  # noqa: E402  what changed inside a function
 import merge_base  # noqa: E402  what a branch is compared with
 
 NM = 'llvm-nm-20'
@@ -525,11 +535,13 @@ def base_files(sha, targets, preset, workdir, root):
 
 
 def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROOT,
-              show_all=False):
+              show_all=False, disasm=None):
     """symbol_diff of each target and preset built at `rev` (None: the merge base with main;
     a base is built once and kept, in a temporary git worktree in `workdir`, made when it
     does not exist) against the target built in `root`. Returns the changed rows of all, or
-    None when a build failed; the other diffs are still shown."""
+    None when a build failed; the other diffs are still shown. `disasm(BASE, HEAD, NAME)`,
+    when given, prints more of each and says whether it found anything: None too when it
+    found nothing in any."""
     try:
         sha, note = merge_base.base_revision(root, rev)
     except LookupError as e:
@@ -539,7 +551,7 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
         print('footprint: [note] ' + note)
     if workdir:
         os.makedirs(workdir, exist_ok=True)
-    changed, ok, summary = [], True, []
+    changed, ok, summary, matched = [], True, [], disasm is None
     for preset in presets:
         dirs = base_files(sha, targets, preset, workdir, root)
         for target in targets if dirs else ():
@@ -555,10 +567,12 @@ def base_diff(rev, targets, presets, workdir=None, top=20, ignore=None, root=ROO
                 print('\n== %s %s' % (target, preset))
                 summary.append('%s %s: %s' % (target, preset, section_line(base, head)))
             changed += symbol_diff(base, head, top, ignore, show_all=show_all)
+            if disasm:
+                matched = disasm(base, head, '%s-%s' % (preset, target)) or matched
         ok = ok and dirs is not None
     if summary:
         print('\n' + '\n'.join(summary))
-    return changed if ok else None
+    return changed if ok and matched else None
 
 
 def main(argv=None):
@@ -603,6 +617,10 @@ def main(argv=None):
                    help='with --symbols: list the zero-byte changes too (only a count differs)')
     d.add_argument('--same', action='store_true',
                    help='with --symbols: exit 1 when any name differs (a pure move\'s check)')
+    d.add_argument('--disasm', metavar='REGEX',
+                   help='with --symbols: what changed inside the functions it matches')
+    d.add_argument('--lines', type=int, default=60,
+                   help='with --disasm: the lines shown of each function\'s diff')
     pr = sub.add_parser('probe')
     pr.add_argument('binary')
     pr.add_argument('patterns', nargs='+', metavar='REGEX')
@@ -629,14 +647,29 @@ def main(argv=None):
         ap.error('diff takes A B, or --symbols [--base REV] TARGET[,TARGET...]')
     if args.b is None and os.path.isfile(args.a):
         ap.error('%s is a file: name the binary to compare it with, or a target' % args.a)
+    disasm = None
+    if args.disasm is not None:
+        if not args.symbols:
+            ap.error('--disasm goes with --symbols')
+        try:
+            re.compile(args.disasm)
+        except re.error as e:
+            ap.error('--disasm %r is no regular expression: %s' % (args.disasm, e))
+
+        def disasm(a, b, name):
+            return disasm_diff.show(a, b, args.disasm, fold,
+                                    os.path.join(ROOT, 'build', 'disasm', name), args.lines)
     if args.symbols:
         if args.b is None:
             rows = base_diff(args.base, args.a.split(','), args.preset.split(','), args.workdir,
-                             args.top, args.ignore, root=ROOT, show_all=args.all)
+                             args.top, args.ignore, disasm=disasm,
+                             root=ROOT, show_all=args.all)
             if rows is None:
                 return 2
         else:
             rows = symbol_diff(args.a, args.b, args.top, args.ignore, show_all=args.all)
+            if disasm and not disasm(args.a, args.b, os.path.basename(args.b)):
+                return 2
         return 1 if args.same and rows else 0
     diff(args.a, args.b)
     return 0
