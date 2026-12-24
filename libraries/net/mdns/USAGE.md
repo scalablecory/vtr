@@ -2,8 +2,8 @@
 
 Your machine is on the network and shows a web page, and whoever wants to see it has to
 type 192.168.1.47, until the router gives the machine another number. With this library
-they type `coffee.local`. Nobody sets up a server for that: the machines on one network ask
-each other. The machine can also say what it offers, and programs that look for such
+they type `coffee.local`. Nobody sets up a server for that: the machines on one network
+ask each other. The machine can also say what it offers, and programs that look for such
 services then list it.
 
 Whoever types the name needs a computer that knows such names (multicast DNS, "Bonjour" to
@@ -581,8 +581,8 @@ and not for a list that stays right: it does not hear when somebody comes or goe
 - It takes at most 32 services. Names without an address make room for others. But a
   stranger who invents enough whole services, and answers before the coffee machine, hides
   it, and so does one who fills the socket's queue with answers. In
-  [`mdns_crowd.cpp`](examples/mdns_crowd.cpp) one sits nearer to the laptop than the coffee
-  machine does:
+  [`mdns_crowd.cpp`](examples/mdns_crowd.cpp) one sits nearer to the laptop than the
+  coffee machine does:
 
 <!-- output: examples/mdns_crowd.out -->
 ```text
@@ -597,8 +597,8 @@ somebody has a title with a purpose
    8.0 s: "Coffee machine" on coffee.local, 10.0.0.67:80
 ```
 
-- It finds only answers that fit into one packet. For a machine whose services do not, give
-  the stack `machine.enable_reassembly(pool)` with a buffer pool of its own.
+- It finds only answers that fit into one packet. For a machine whose services do not,
+  give the stack `machine.enable_reassembly(pool)` with a buffer pool of its own.
 - Two network cards on one network are two machines for these names, and rivals: run one
   responder on one of the two.
 - It asks over IPv4 only, and does not give you the remarks that a service may have in its
@@ -686,8 +686,8 @@ four services of coffee-machine: titles of up to 28 letters each
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
   allocator of your own as here. It holds one buffer all the time, and a second one while
-  it sends. Buffers of 2048 bytes are enough. A message over 1472 goes out in pieces, which
-  not everybody puts together again, so short titles are found more surely.
+  it sends. Buffers of 2048 bytes are enough. A message over 1472 goes out in pieces,
+  which not everybody puts together again, so short titles are found more surely.
 - **It wakes the machine once a second** to look at the address. If your program calls
   `address_changed()` at each change, set `.address_poll = vtr::time::duration::zero()`.
   Then it wakes only when a message comes. Forget one such call, and the next one who asks

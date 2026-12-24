@@ -240,12 +240,12 @@ vtr::task<void> report(any_address& address, vtr::exec::executor& loop, io::canc
   [`mdns`](../mdns/USAGE.md) works with such an address too. Call its `address_changed()`
   where `report` prints; only one task may wait for the change.
 
-**Tell it when the cable is in again.** A machine that comes from a house keeps the address
-from there until the loan ends, often a day, and the laptop on its cable gets no answer.
-The class does not see the cable. Your card's driver does: call `cable_in()` from there.
-Without a driver that can tell, switch the machine off and on.
-[`linklocal_moved.cpp`](examples/linklocal_moved.cpp) carries a machine from a house to a
-workshop, both ways:
+**Tell it when the cable is in again.** A machine that comes from a house keeps the
+address from there until the loan ends, often after a day, and here after ten minutes. So
+long the laptop on its cable gets no answer. The class does not see the cable. Your card's
+driver does: call `cable_in()` from there. Without a driver that can tell, switch the
+machine off and on. [`linklocal_moved.cpp`](examples/linklocal_moved.cpp) carries a
+machine from a house to a workshop, both ways:
 
 <!-- output: examples/linklocal_moved.out -->
 ```text
