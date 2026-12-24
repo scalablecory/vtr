@@ -203,10 +203,12 @@ TEST_CASE("bsc: the divider, delays and stretch timeout follow the device's rate
   static_assert(bcm2835::bsc_divider(250'000'000, 100'000) == 2500);
   static_assert(bcm2835::bsc_divider(250'000'000, 400'000) == 626); // 625 is odd: up to even
   static_assert(bcm2835::bsc_divider(250'000'000, 1'000'000'000) == 2);
-  static_assert(bcm2835::bsc_divider(250'000'000, 7'630) == 32766);
-  static_assert(bcm2835::bsc_divider(250'000'000, 7'629) == 0); // slower than CDIV can go
-  static_assert(bcm2835::bsc_divider(32768, 1) == 32768);       // written as 0
   fixture f;
+  // CDIV's 16 bits, rounded down to even: 65534 is the slowest.
+  CHECK_EQ(bcm2835::bsc_divider(250'000'000, 3'815), 65532u);
+  CHECK_EQ(bcm2835::bsc_divider(250'000'000, 3'814), 0u);
+  CHECK_EQ(bcm2835::bsc_divider(65534, 1), 65534u);
+  CHECK_EQ(bcm2835::bsc_divider(65535, 1), 0u);
   auto slow = f.ctl.attach({address::seven(0x50), 100'000});
   auto fast = f.ctl.attach({address::seven(0x51), 1'000'000}); // the board caps it at 400 kHz
   REQUIRE(slow.has_value());
@@ -223,7 +225,11 @@ TEST_CASE("bsc: the divider, delays and stretch timeout follow the device's rate
   CHECK_EQ(f.m.last_div, 626u);
   CHECK_EQ(f.m.last_clkt, 9984u);
   CHECK_EQ(f.ctl.attach({address::ten(0x123), 100'000}).error(), error::unsupported);
-  CHECK_EQ(f.ctl.attach({address::seven(0x52), 7'000}).error(), error::unsupported);
+  CHECK_EQ(f.ctl.attach({address::seven(0x52), 3'000}).error(), error::unsupported);
+  auto slowest = f.ctl.attach({address::seven(0x50 + 3), 4'000});
+  REQUIRE(slowest.has_value());
+  CHECK(f.run(send(*slowest, filled(f, 1), message::write(1), c)));
+  CHECK_EQ(f.m.last_div, 62'500u); // past the 32768 that a CDIV of 0 stands for
   bsc_model m2;
   bcm2835::bsc<model_bus, bcm2835::model::vclock> nocore(m2.s.bus(), m2.clock, {});
   CHECK_EQ(nocore.attach({address::seven(0x50), 100'000}).error(), error::unsupported);
@@ -420,6 +426,26 @@ TEST_CASE("bsc: a stalled controller is timeout at the bound, stopped, and the b
   f.m.stall = false;
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
   CHECK(c.status.has_value());
+}
+
+TEST_CASE("bsc: the cancel of a queued transfer makes poll() due") {
+  fixture f;
+  auto d = f.ctl.attach({address::seven(0x50), 100'000});
+  REQUIRE(d.has_value());
+  io::cancel_source s;
+  i2c::completion a, b;
+  f.m.stall = true; // the one in flight ends only at its bound
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.m.clock.t);
+  s.request_cancel();
+  CHECK(f.ctl.next_due() <= f.m.clock.t);
+  f.ctl.poll();
+  REQUIRE(!b.status);
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
+  bcm2835::model::settle(f.ctl, f.m);
 }
 
 TEST_CASE("bsc: a controller that finishes before every byte moved is fault") {

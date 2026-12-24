@@ -107,8 +107,8 @@ lease filled(fixture<C>& f, std::uint32_t n) {
 }
 
 template <class D>
-task<void> send(D& d, lease buf, message m, spi::completion& out) {
-  out = co_await d.transfer(std::move(buf), m);
+task<void> send(D& d, lease buf, message m, spi::completion& out, io::cancel_token token = {}) {
+  out = co_await d.transfer(std::move(buf), m, token);
 }
 
 // Answers each word with its complement and keeps the count.
@@ -210,6 +210,34 @@ TEST_CASE("designware ssi: CTRLR0 carries each mode and word size, written disab
     CHECK_EQ(f.model.ctrlr0, expect);
   }
   CHECK_EQ(f.model.config_live, 0u);
+}
+
+TEST_CASE(
+    "designware ssi: a native select holds through a burst on a block that resets SSTE to 1") {
+  for (const spi::mode md :
+       {spi::mode::mode0, spi::mode::mode1, spi::mode::mode2, spi::mode::mode3}) {
+    fixture<native_t> f(false, {.sste = true});
+    auto d = f.ctl.attach({.chip_select = 0, .mode = md, .max_hz = 1'000'000});
+    REQUIRE(d.has_value());
+    spi::completion c;
+    CHECK(f.run(send(*d, filled(f, 4), message::write(4), c)));
+    CHECK(c.status.has_value());
+    CHECK_EQ(f.t0.words, 4u);
+    CHECK_EQ(f.t0.selects, 1u);
+    // The model does have the bit: set by hand, it splits the same burst where SCPH is 0.
+    using namespace designware::ssi_regs;
+    const std::uint32_t mode_word = f.model.ctrlr0;
+    f.model.write(ssienr, 0);
+    f.model.write(ctrlr0, mode_word | ctrlr0_sste);
+    f.model.write(ssienr, 1);
+    for (std::uint32_t i = 0; i < 4; ++i)
+      f.model.write(dr0, i);
+    f.model.write(ser, 1);
+    f.model.advance_to(f.model.clock.at + time::milliseconds(1));
+    CHECK_EQ(f.t0.words, 8u);
+    CHECK_EQ(f.t0.selects, spi::cpha(md) ? 2u : 5u);
+    CHECK_EQ(f.model.violations(), 0u);
+  }
 }
 
 TEST_CASE("designware ssi: attach refuses what the block cannot do") {
@@ -374,6 +402,47 @@ TEST_CASE("designware ssi: a GPIO select keeps its setup, hold and idle times") 
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
   CHECK(f.model.selected_at - released >= time::nanoseconds(20'000));
   CHECK_EQ(f.model.violations(), 0u);
+}
+
+TEST_CASE("designware ssi: the cancel of a queued transfer makes poll() due") {
+  fixture<native_t> f(true);
+  auto d = f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000});
+  REQUIRE(d.has_value());
+  io::cancel_source source;
+  spi::completion a, b, c;
+  f.model.stall_after = 1; // the one in flight ends only at its bound
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, source.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.model.clock.at);
+  source.request_cancel();
+  CHECK(f.ctl.next_due() <= f.model.clock.at);
+  f.ctl.poll();
+  REQUIRE(!b.status.has_value());
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.model.clock.at); // the one in flight goes on
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
+  CHECK_EQ(a.status.error_or(no_error), error::timeout);
+}
+
+TEST_CASE("designware ssi: a canceled wait for one select's idle time does not delay another's") {
+  fixture<gpio_t> f;
+  auto slow = f.ctl.attach({.chip_select = 0, .max_hz = 1'000'000, .cs_idle_ns = 1'000'000'000});
+  auto other = f.ctl.attach({.chip_select = 1, .max_hz = 1'000'000});
+  REQUIRE((slow.has_value() && other.has_value()));
+  spi::completion a, b, c;
+  REQUIRE(f.run(send(*slow, filled(f, 1), message::write(1), a)));
+  io::cancel_source source;
+  start_detached(send(*slow, filled(f, 1), message::write(1), b, source.token()));
+  f.ctl.poll(); // waits out select 0's second
+  CHECK(f.ctl.next_due() > f.model.clock.at);
+  source.request_cancel();
+  f.ctl.poll();
+  CHECK_EQ(b.status.error_or(no_error), error::canceled);
+  start_detached(send(*other, filled(f, 1), message::write(1), c));
+  CHECK(f.ctl.next_due() <= f.model.clock.at);
+  REQUIRE(f.run(send(*other, filled(f, 1), message::write(1), a)));
+  CHECK(c.status.has_value());
 }
 
 TEST_CASE("designware ssi: an active-high GPIO select idles low from attach") {

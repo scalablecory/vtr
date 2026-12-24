@@ -24,8 +24,9 @@
 // `overvolted`).
 //
 // The test's side: drive(), release(), the wire level and its changes, `stick` faults through
-// drive(), the counters below, `on_ints_read`, called after each PCIE_INTS read (to
-// raise an edge while the driver handles one), and `on_pin`, called when a line changes.
+// drive(), the counters below, `on_ints_read`, `on_status_read` and `on_irqreset`, called
+// after each PCIE_INTS read, STATUS read and IRQRESET (to move a line while the driver
+// handles an edge), and `on_pin`, called when a line changes.
 #pragma once
 
 #include <array>
@@ -95,6 +96,8 @@ public:
   }
 
   void (*on_ints_read)(void* ctx) = nullptr;
+  void (*on_status_read)(void* ctx, std::uint32_t n) = nullptr;
+  void (*on_irqreset)(void* ctx, std::uint32_t n) = nullptr;
   // Called after pin `n`'s wire level or whether it drives the wire changed (a bus model
   // follows the line through it).
   void (*on_pin)(void* ctx, std::uint32_t n) = nullptr;
@@ -102,7 +105,7 @@ public:
 
   unsigned unknown = 0;          // an access to an offset the model has no register at
   unsigned read_only_writes = 0; // STATUS, INTR, PCIE_INTS, RIO's inputs
-  unsigned ctrl_writes = 0, pad_writes = 0;
+  unsigned ctrl_writes = 0, pad_writes = 0, status_reads = 0;
   unsigned reserved_selects = 0; // FUNCSEL written with a value Table 4 leaves empty
   unsigned overvolted = 0;       // 1.8 V thresholds selected on a 3.3 V supply
 
@@ -191,6 +194,11 @@ private:
       const std::uint32_t v = peek(off);
       if (off == vtr::rp1::gpio_regs::pcie_ints && m_->on_ints_read != nullptr)
         m_->on_ints_read(m_->hook_ctx);
+      if (off < 8 * pins && off % 8 == 0) {
+        ++m_->status_reads;
+        if (m_->on_status_read != nullptr)
+          m_->on_status_read(m_->hook_ctx, off / 8);
+      }
       return v;
     }
     std::uint32_t peek(std::uint32_t off) noexcept override {
@@ -328,6 +336,8 @@ private:
     if ((value & ctrl_irqreset) != 0)
       p_[n].edge_low = p_[n].edge_high = false;
     update(n);
+    if ((value & ctrl_irqreset) != 0 && on_irqreset != nullptr)
+      on_irqreset(hook_ctx, n);
   }
 
   Rp1* rp1_;

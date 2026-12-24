@@ -2,17 +2,13 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
 #include <vtr/testing/panics.hpp>
+#include <vtr/testing/reserved_addresses.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstring>
 #include <string_view>
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#else
-#include <sys/mman.h>
-#endif
+
+using vtr::testing::reserved_addresses;
 
 static_assert(sizeof(vtr::lease) == 40);
 static_assert(sizeof(vtr::local_slice) == 16);
@@ -36,39 +32,6 @@ std::string_view text(std::span<const std::byte> b) {
 void put(std::span<std::byte> dst, std::string_view s) {
   std::memcpy(dst.data(), s.data(), s.size());
 }
-
-// Addresses with no memory behind them, for spans too large to allocate; null when refused.
-class reserved_addresses {
-public:
-#if defined(_WIN32)
-  explicit reserved_addresses(std::size_t size) noexcept
-      : base_(::VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS)) {}
-  ~reserved_addresses() {
-    if (base_ != nullptr)
-      ::VirtualFree(base_, 0, MEM_RELEASE);
-  }
-#else
-  explicit reserved_addresses(std::size_t size) noexcept
-      : base_(::mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0)),
-        size_(size) {
-    if (base_ == MAP_FAILED)
-      base_ = nullptr;
-  }
-  ~reserved_addresses() {
-    if (base_ != nullptr)
-      ::munmap(base_, size_);
-  }
-#endif
-  reserved_addresses(const reserved_addresses&) = delete;
-  reserved_addresses& operator=(const reserved_addresses&) = delete;
-  [[nodiscard]] std::byte* data() const noexcept { return static_cast<std::byte*>(base_); }
-
-private:
-  void* base_;
-#if !defined(_WIN32)
-  std::size_t size_;
-#endif
-};
 } // namespace
 
 TEST_CASE("buffer: lease regions, prepend and release") {

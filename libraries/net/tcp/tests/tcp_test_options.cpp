@@ -2,6 +2,8 @@
 // list of files are in tcp_test.hpp.
 #include "tcp_test.hpp"
 
+#include <vtr/testing/reserved_addresses.hpp>
+
 // --- window scaling and timestamps (RFC 7323) --------------------------------------------
 
 TEST_CASE("tcp: SYN windows are not scaled; later windows are, both ways (RFC 7323 2.2, 2.3)") {
@@ -35,20 +37,16 @@ TEST_CASE("tcp: SYN windows are not scaled; later windows are, both ways (RFC 73
 }
 
 TEST_CASE("tcp: the shift we offer stops at 14 however large the buffer (RFC 7323 2.3)") {
-  // 2 GiB of receive buffer would want shift 15; the mapping is reserved, never touched.
+  // 2 GiB of receive buffer would want shift 15; the buffers are never touched.
   constexpr std::size_t big = std::size_t{1} << 31;
-  void* m = mmap(nullptr, big + 8192, PROT_READ | PROT_WRITE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  REQUIRE(m != MAP_FAILED);
-  auto* p = static_cast<std::byte*>(m);
-  {
-    tcp::connection c;
-    c.reset({p, big}, {p + big, 8192}, test_config());
-    c.open_active({1000}, instant{});
-    auto syn = c.next_output(instant{});
-    CHECK(syn.has_value() && syn->seg.wscale == 14); // used once the SYN-ACK agrees
-  }
-  munmap(m, big + 8192);
+  const vtr::testing::reserved_addresses memory(big + 8192);
+  std::byte* const p = memory.data();
+  REQUIRE(p != nullptr);
+  tcp::connection c;
+  c.reset({p, big}, {p + big, 8192}, test_config());
+  c.open_active({1000}, instant{});
+  auto syn = c.next_output(instant{});
+  CHECK(syn.has_value() && syn->seg.wscale == 14); // used once the SYN-ACK agrees
 }
 
 TEST_CASE(

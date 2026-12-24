@@ -247,6 +247,8 @@ bool adc_block<W, Clock, Depth>::poll() noexcept {
 
 template <window W, time::clock Clock, std::size_t Depth>
 time::instant adc_block<W, Clock, Depth>::next_due() const noexcept {
+  if (q_.any_canceled())
+    return time::instant::min();
   if (active_ == nullptr) {
     if (q_.empty())
       return time::instant::max();

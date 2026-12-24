@@ -15,6 +15,9 @@ mappings of a `phys_addr`), `interrupt_lines` (MSI messages per line and the reg
 of the sink they are delivered to) and `console`. A backend is a type the composition
 names, so selection is static and an unselected backend adds nothing.
 
+`vtr/machine/dma_lines.hpp` has `owns_dma_lines<Domain>(lease, offset, bytes)`: whether a
+device may write there without sharing a cache line with bytes outside the lease.
+
 `vtr/machine/serial_line.hpp` is code that every HAL's console shares:
 `serial_line<Port>` puts a text's characters on a UART and does not let a far end that
 stops reading stop the image. A text waits for room at most `stall_ticks()` in all (100 ms
@@ -57,6 +60,10 @@ One window per `linear_dma_domain`. No frames.
 - A `dma_domain` whose `coherent` is false compiles against any driver that does not
   check the trait; drivers whose shared rings assume coherence `static_assert` it
   (`virtio` does).
+- **A device's write into a cache line that the CPU also writes can be lost.** Over a
+  domain that is not coherent, a destination whose first or last line also holds bytes of
+  someone else can come back with the CPU's old data. `map` does not refuse it: the driver
+  asks `owns_dma_lines` first.
 - `linear_dma_domain`'s window is one range: a device behind several `dma-ranges`
   entries needs a domain with more.
 - A `serial_line` whose far end takes a little now and then holds the core for each text:
@@ -86,6 +93,7 @@ data and tailroom; translation through a window; a range the window cuts is
 unaddressable, not truncated; a coherent domain does no maintenance; a non-coherent one
 cleans for `to_device`, invalidates in map and unmap for `from_device`, both for `both`,
 and nothing when it refuses. AArch64's maintenance runs on QEMU (`a64_dma_qemu`).
+`owns_dma_lines` at the last byte inside and the first outside each end of a lease.
 
 `tests/machine_serial_line_test.cpp`: 8 cases on a modelled UART: a UART at 9,600 baud
 loses nothing, a stalled one costs one wait and then one look a text, one that takes a

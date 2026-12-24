@@ -60,6 +60,14 @@
 // exchange is found with or without a card detect. What is not found: the same card
 // changed elsewhere meanwhile, and two cards of one CID (its makers must not do that).
 //
+// An empty slot whose controller reports no error: it gives a response of 0, and may give
+// blocks of 0 with the right CRC. So a data command, CMD6 and flush()'s CMD13 succeed only
+// if the response shows the card in `tran`, the state they need; any other marks the card
+// lost and fails the request with io_failure.
+//
+// The last block: a card sends on until CMD12, so after a CMD18 that ended with its last
+// block CMD12's answer may have OUT_OF_RANGE, which the host has to ignore (4.3.3).
+//
 // Every command runs under a time limit (`command_limit`, 1 s; the controllers have
 // shorter hardware timeouts): the limit cancels the request, and the controller completes
 // a canceled request at its next poll() (sd.hpp's contract; hal/sdhci also completes, with
@@ -187,6 +195,18 @@ private:
     }
     return {};
   }
+  // The R1 of a command only the transfer state accepts (4.8: CMD6, 17, 18, 24 and 25), or
+  // the status of a card that has to be idle. A response is a card's own only if it shows
+  // that state, the one the command found it in (4.10.1).
+  io::result<void> check_tran(std::uint32_t r1) noexcept {
+    if (auto e = check_r1(r1); !e)
+      return e;
+    if (state_of(r1) == card_state::tran)
+      return {};
+    ++stats_.status_errors;
+    lost_ = true;
+    return std::unexpected(io::error::io_failure);
+  }
 
   // One request under command_limit; its errors counted.
   task<io::result<void>> run(request& q, io::cancel_token stop);
@@ -200,14 +220,16 @@ private:
                                           io::cancel_token stop);
   task<io::result<std::uint32_t>> app_command(std::uint8_t index, std::uint32_t arg,
                                               response_type rt, io::cancel_token stop);
+  // CMD13 to a card that has to be idle (check_tran).
   task<io::result<std::uint32_t>> send_status(io::cancel_token stop);
 
   // After a data command: CMD12 when the card may still be in a data state (a multi-block
   // command, or a failure), then for writes (or a failure) CMD13 until the card is back in
   // the transfer state. `r` is the data command's result; a failure in the cleanup after a
-  // success is the result. A removed card is not chased.
+  // success is the result. A removed card is not chased. `expected`: error bits that CMD12's
+  // answer may have after a success.
   task<io::result<void>> finish_transfer(io::result<void> r, bool multi, bool write,
-                                         io::cancel_token stop);
+                                         std::uint32_t expected, io::cancel_token stop);
 
   // Unsupported for a slot that answers neither CMD8 nor ACMD41 (an MMC card does that).
   // Once init() has handed a card out (`ready_`), a card found that is not that one, or

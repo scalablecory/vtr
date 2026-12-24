@@ -299,6 +299,40 @@ TEST_CASE("rp1 pwm: an apply canceled before the poll writes no RANGE or DUTY") 
   CHECK(r.clean());
 }
 
+TEST_CASE("rp1 pwm: a cancel of an apply that waits behind another is due at once") {
+  constexpr waveform slow{1'000'000'000, 250'000'000, polarity::normal, true};
+  rig r;
+  REQUIRE(r.ready());
+  auto ch = r.blk.attach(0);
+  REQUIRE(ch.has_value());
+  pwm::result<waveform> got{std::unexpected(pwm::error::fault)}, behind = got;
+  REQUIRE(r.run(apply_into(*ch, slow, got)));
+  struct hook_type : detached_hook {
+    bool done = false;
+  } written, waiting;
+  for (hook_type* hook : {&written, &waiting})
+    hook->on_done = [](detached_hook* h) noexcept { static_cast<hook_type*>(h)->done = true; };
+  io::cancel_source stop;
+  start_detached(apply_into(*ch, khz1, got), &written);
+  while (r.blk.poll()) {
+  }
+  start_detached(apply_with(*ch, khz10, stop.token(), behind), &waiting);
+  while (r.blk.poll()) {
+  }
+  CHECK(r.blk.next_due() > r.now());
+  stop.request_cancel(); // nothing of it has reached a register
+  CHECK(r.blk.next_due() <= r.now());
+  CHECK(r.blk.poll());
+  CHECK(waiting.done && !written.done);
+  CHECK_EQ(behind.error_or(no_pwm_error), pwm::error::canceled);
+  CHECK(r.blk.next_due() > r.now()); // and no spin until the overflow
+  CHECK(r.clean());
+  while (!written.done) {
+    r.pm.advance_to(r.blk.next_due());
+    r.blk.poll();
+  }
+}
+
 TEST_CASE("rp1 pwm: disabling waits for an overflow at DUTY 0, then stops the channel") {
   rig r;
   REQUIRE(r.ready());

@@ -1200,4 +1200,94 @@ TEST_CASE("usb: a transfer the controller may not run yet stays in line, and oth
   q.deliver();
 }
 
+TEST_CASE("usb: a transfer that fails keeps its pipe until its completion has run, which can "
+          "cancel what waits behind it") {
+  transfer_queue q;
+  pipe out{1, 2, direction::out, transfer_type::bulk, 64, 0, speed::full};
+  struct node : transfer {
+    io::cancel_source* cancels = nullptr;
+  } a, b;
+  io::cancel_source stop;
+  a.p = b.p = &out;
+  a.cancels = &stop;
+  b.token = stop.token();
+  a.on_complete = [](transfer& t) noexcept {
+    CHECK(!t.p->busy);
+    static_cast<node&>(t).cancels->request_cancel();
+  };
+  b.on_complete = [](transfer&) noexcept {};
+  q.submit(a);
+  q.submit(b);
+  CHECK(q.next() == &a);
+  q.finish(a, std::unexpected(io::error::canceled));
+  CHECK(q.next() == nullptr);
+  CHECK(out.busy);
+  q.deliver();
+  CHECK(!out.busy);
+  CHECK(q.next() == nullptr);
+  q.deliver();
+  CHECK(b.untouched); // it never left the queue
+  REQUIRE(!b.status);
+  CHECK(b.status.error() == io::error::canceled);
+}
+
+TEST_CASE("usb: a waiting transfer that is canceled leaves its pipe to the one running") {
+  transfer_queue q;
+  pipe out{1, 2, direction::out, transfer_type::bulk, 64, 0, speed::full};
+  io::cancel_source stop;
+  transfer a, b;
+  a.p = b.p = &out;
+  b.token = stop.token();
+  a.on_complete = b.on_complete = [](transfer&) noexcept {};
+  q.submit(a);
+  q.submit(b);
+  CHECK(q.next() == &a);
+  stop.request_cancel();
+  CHECK(q.reap_canceled());
+  q.deliver();
+  CHECK(out.busy);
+  q.finish(a, std::size_t{0});
+  CHECK(!out.busy); // free at once: it succeeded
+  q.deliver();
+}
+
+TEST_CASE("usb: a failed OUT says whether the device took none of it") {
+  using usb::testing::reply;
+  struct outcome {
+    std::size_t packets; // taken before the fault
+    reply fault;
+    bool untouched;
+  };
+  for (const outcome& x : {outcome{0, reply::nak, true}, outcome{1, reply::nak, false},
+                           outcome{0, reply::stall, true}, outcome{1, reply::stall, false},
+                           outcome{0, reply::error, false}, outcome{1, reply::error, false}}) {
+    bench b;
+    b.hc.set_port_reset(true);
+    b.hc.set_port_reset(false);
+    b.fn.configuration = 2;
+    b.fn.alternates[1] = 1;
+    pipe out{0, 2, direction::out, transfer_type::bulk, 64, 0, speed::full};
+    io::cancel_source stop;
+    transfer t;
+    t.p = &out;
+    t.token = stop.token();
+    t.buffer = b.pool.try_acquire();
+    t.buffer.append(200);
+    t.on_complete = [](transfer&) noexcept {};
+    b.hc.submit(t);
+    b.hc.poll(); // it starts
+    for (std::size_t i = 0; i < x.packets; ++i)
+      b.hc.poll();
+    b.fn.nak_bulk_out = x.fault == reply::nak;
+    b.fn.halted_out = x.fault == reply::stall;
+    b.fn.error_bulk_out = x.fault == reply::error;
+    b.hc.poll();
+    stop.request_cancel();
+    b.hc.poll();
+    REQUIRE(b.hc.running() == 0u);
+    REQUIRE(!t.status);
+    CHECK_EQ(t.untouched, x.untouched);
+  }
+}
+
 } // namespace

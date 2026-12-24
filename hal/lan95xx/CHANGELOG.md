@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a send that ended with part of its frame taken left the device inside that frame,
+  and the next frames could go out misframed until a restart. The device now stops:
+  `gone()` is true, so the supervisor restarts it. New: `device_stats::tx_cut`. Hazards: a
+  cut send costs the link; on xHCI a packet whose ACK was lost is not seen.
+- Fixed: a whole-packet frame the device refused left its zero-length packet to go out
+  alone. It is canceled with its frame.
 - `lan95xx.hpp` keeps the declarations and their contracts; the member functions'
   bodies moved, unchanged, into `detail/lan95xx_impl.hpp`, which it includes. No change
   in behaviour or API.

@@ -16,7 +16,14 @@
 // chain of them, each at most 65532 bytes, up to the control blocks the caller gave.
 // Lengths and addresses are whole 32-bit words (unsupported otherwise).
 //
-// poll() starts the next transfer, sees END (cleared by writing it) or ERROR (DEBUG's bits
+// Under a domain that is not coherent, a destination owns the cache lines it touches: the
+// bytes that complete its first and last lines (dma_line_bytes) are its lease's own headroom
+// and tailroom, which nobody writes until the completion. Any other destination is
+// unsupported: a line shared with something the CPU writes meanwhile goes back to memory
+// over the bytes the engine put there, and no maintenance afterwards finds them again. A
+// source may share its lines.
+//
+// poll() starts the next transfer, sees END with no write outstanding or ERROR (DEBUG's bits
 // cleared, the channel stopped: fault), unmaps and completes. No END by the bound (the
 // slack plus the bytes at the slowest rate allowed) is timeout, and a cancel of the active
 // transfer stops it; `transferred` is what the engine had moved (the control blocks done
@@ -63,6 +70,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/time/time.hpp>
@@ -75,7 +83,8 @@ inline constexpr time::duration dma_wedged_recheck = time::milliseconds(1);
 enum class dma_error : std::uint8_t {
   canceled = 1,     // the cancel token was requested
   invalid_argument, // a malformed request (sizes that differ, an empty one)
-  unsupported,      // what the channel cannot do (not whole words, past its control blocks)
+  unsupported,      // what the channel cannot do (not whole words, past its control blocks, a
+                    // destination that shares a cache line)
   unaddressable,    // a buffer or the control blocks outside what the engine reaches
   no_buffer_space,  // the channel's queue is full
   timeout,          // no END within the bound

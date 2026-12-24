@@ -9,6 +9,8 @@ vtr_test(NAME ntp_full_test SOURCES tests/ntp_full_test.cpp DEPS ntp clocksim ex
          TIMEOUT 900)
 vtr_test(NAME ntp_full_client_test SOURCES tests/ntp_full_client_test.cpp
          DEPS ntp executor simulation TIMEOUT 300)
+vtr_test(NAME ntp_burst_test SOURCES tests/ntp_burst_test.cpp
+         DEPS ntp clocksim netstack executor simulation TIMEOUT 300)
 vtr_fuzz(NAME ntp_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS ntp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME ntp_example SOURCES examples/ntp_example.cpp DEPS ntp RUN FOOTPRINT ntp)
 # Pay-for-use (phase 13): an SNTP composition (the example: client and server) carries

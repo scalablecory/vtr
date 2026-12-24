@@ -72,9 +72,12 @@ std::span<bcm2835::dma_cb> blocks(std::size_t n) {
   auto* p = new (g_mem.cpu.data() + cb_at) bcm2835::dma_cb[n];
   return {p, n};
 }
-// A lease over the arena at byte `at`, of `n` bytes, filled with `v + i`.
+// `n` bytes up to a whole cache line.
+constexpr std::uint32_t to_line(std::uint32_t n) { return (n + 63) / 64 * 64; }
+// A lease over the arena at byte `at`, of `n` bytes, filled with `v + i`; the rest of its last
+// cache line is its tailroom.
 lease region(std::size_t at, std::uint32_t n, std::uint8_t v) {
-  lease l = lease::borrow({g_mem.cpu.data() + at, n});
+  lease l = lease::borrow({g_mem.cpu.data() + at, to_line(n)});
   auto s = l.append(n);
   for (std::uint32_t i = 0; i < n; ++i)
     s[i] = static_cast<std::byte>(v + i);
@@ -256,7 +259,7 @@ TEST_CASE("dma: malformed and unreachable requests are refused with the leases b
   CHECK(f.run(copy_into(f.chan, region(buffers_at, 8, 0), region(buffers_at + 64, 12, 0), c)));
   CHECK_EQ(c.status.error(), dma_error::invalid_argument); // sizes differ
   CHECK(c.buffer.size() == 8 && c.destination.size() == 12);
-  static std::byte outside[64];
+  alignas(64) static std::byte outside[64];
   lease far = lease::borrow(outside);
   far.append(64);
   CHECK(f.run(copy_into(f.chan, region(buffers_at, 64, 0), std::move(far), c)));
@@ -389,7 +392,7 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
   CHECK_EQ(b.status.error(), dma_error::canceled);
   CHECK(b.buffer && b.destination);
   CHECK_EQ(f.m.blocks_loaded, 1u);
-  // Abandoned while on the engine: it runs to its end, and the slot is freed with both
+  // Abandoned while on the engine: the next poll() stops it, and the slot is freed with both
   // leases given back (counted by their release).
   int released = 0;
   const release_fn count = [](void* ctx, std::byte*) noexcept { ++*static_cast<int*>(ctx); };
@@ -397,7 +400,7 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
     bcm2835::dma_completion c;
     lease src(g_mem.cpu.data() + buffers_at, 4000, count, &released);
     (void)src.append(4000);
-    lease dst(g_mem.cpu.data() + buffers_at + 8192, 4000, count, &released);
+    lease dst(g_mem.cpu.data() + buffers_at + 8192, to_line(4000), count, &released);
     (void)dst.append(4000);
     auto t = copy_into(f.chan, std::move(src), std::move(dst), c);
     t.handle().resume();
@@ -409,6 +412,255 @@ TEST_CASE("dma: a queued transfer canceled never starts; an abandoned one is sto
   CHECK_EQ(f.chan.in_flight(), 0u);
   CHECK_EQ(released, 2);
   CHECK_EQ(f.m.ch[4].cs & bcm2835::dma_regs::cs_active, 0u);
+}
+
+TEST_CASE("dma: a chain whose last write is out is not done, though ACTIVE is clear") {
+  for (const std::uint32_t per_block : {0u, 64u}) { // one block, then two
+    model_t m{g_mem};
+    g_mem.cpu.fill(std::byte{0});
+    g_mem.sync();
+    m.idle_before_landed = true;
+    domain_of<noncoherent_memory> dom;
+    channel_t<noncoherent_memory> ch(
+        m.s.bus(), dom, m.clock, blocks(2),
+        {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = per_block});
+    REQUIRE(ch.init().has_value());
+    bcm2835::dma_completion c;
+    bcm2835::model::done_hook hook;
+    start_detached(copy_into(ch, region(buffers_at, 128, 1), region(buffers_at + 4096, 128, 0), c),
+                   &hook);
+    ch.poll();
+    m.advance_to(m.clock.t + time::nanoseconds(31 * m.word_ns));
+    m.writes_stuck = true;
+    m.advance_to(m.clock.t + time::nanoseconds(m.word_ns));
+    REQUIRE(m.ch[4].late); // the 32nd word, launched and not landed
+    REQUIRE((m.ch[4].cs & bcm2835::dma_regs::cs_active) == 0u);
+    ch.poll();
+    CHECK(!hook.done);
+    m.land_writes();
+    bcm2835::model::settle(ch, m);
+    REQUIRE(hook.done);
+    CHECK(c.status.has_value());
+    CHECK(holds(c.destination, 1));
+  }
+}
+
+TEST_CASE("dma: a chain whose last write never lands ends at the bound, with the leases kept") {
+  model_t m{g_mem};
+  g_mem.sync();
+  m.idle_before_landed = true;
+  domain_of<noncoherent_memory> dom;
+  channel_t<noncoherent_memory> ch(m.s.bus(), dom, m.clock, blocks(2),
+                                   {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 64});
+  REQUIRE(ch.init().has_value());
+  bcm2835::dma_completion c;
+  bcm2835::model::done_hook hook;
+  start_detached(copy_into(ch, region(buffers_at, 128, 1), region(buffers_at + 4096, 128, 0), c),
+                 &hook);
+  ch.poll();
+  m.advance_to(m.clock.t + time::nanoseconds(31 * m.word_ns));
+  m.writes_stuck = true;
+  m.advance_to(ch.next_due());
+  ch.poll();
+  REQUIRE(hook.done);
+  REQUIRE(!c.status);
+  CHECK_EQ(c.status.error(), dma_error::fault);
+  CHECK(!c.destination);
+  CHECK(ch.wedged());
+  m.land_writes();
+  ch.poll();
+  CHECK(!ch.wedged());
+}
+
+namespace {
+// A lease over the arena's `room` bytes at `at`, its data `n` zeros after `headroom`.
+lease placed(std::size_t at, std::uint32_t room, std::uint32_t headroom, std::uint32_t n) {
+  lease buffer = lease::borrow({g_mem.cpu.data() + at, room});
+  buffer.clear(headroom);
+  std::memset(buffer.append(n).data(), 0, n);
+  return buffer;
+}
+} // namespace
+
+TEST_CASE("dma: a destination that shares a cache line is refused, both ways it is written") {
+  constexpr std::size_t line = buffers_at + 1024;
+  struct place {
+    std::size_t at;
+    std::uint32_t room, headroom, n;
+    bool whole;
+  };
+  constexpr place places[] = {
+      {line, 64, 0, 64, true},        {line, 128, 0, 100, true},     {line, 64, 32, 32, true},
+      {line, 64, 4, 56, true},        {line + 32, 32, 0, 32, false}, // its first line's start
+      {line + 4, 124, 0, 124, false}, {line, 32, 0, 32, false},      // its last line's end
+      {line, 127, 0, 124, false},     {line + 32, 32, 4, 28, false},
+  };
+  for (const place& p : places) {
+    for (const bool copying : {true, false}) {
+      fixture<noncoherent_memory> f;
+      REQUIRE(f.chan.init().has_value());
+      bcm2835::dma_completion c;
+      lease to = placed(p.at, p.room, p.headroom, p.n);
+      if (copying)
+        CHECK(f.run(copy_into(f.chan, region(buffers_at, p.n, 1), std::move(to), c)));
+      else
+        CHECK(f.run(take_from(f.chan, std::move(to), {dma_addr{0x7e204004u}, 7}, c)));
+      REQUIRE(c.status.has_value() == p.whole);
+      CHECK_EQ((copying ? c.destination : c.buffer).size(), p.n); // the lease back either way
+      if (p.whole && copying)
+        CHECK(holds(c.destination, 1));
+      if (!p.whole) {
+        CHECK_EQ(c.status.error(), dma_error::unsupported);
+        CHECK_EQ(f.m.blocks_loaded, 0u);
+      }
+    }
+  }
+}
+
+TEST_CASE("dma: a source, and any buffer of a coherent engine, may share a cache line") {
+  constexpr std::size_t line = buffers_at + 1024;
+  {
+    fixture<noncoherent_memory> f;
+    REQUIRE(f.chan.init().has_value());
+    bcm2835::dma_completion c;
+    CHECK(f.run(copy_into(f.chan, placed(line + 32, 32, 0, 32), region(buffers_at, 32, 0xff), c)));
+    REQUIRE(c.status.has_value());
+    CHECK(c.destination.bytes()[31] == std::byte{0});
+    CHECK(f.run(send_to(f.chan, placed(line + 32, 32, 0, 32), {dma_addr{0x7e204004u}, 6}, c)));
+    CHECK(c.status.has_value());
+  }
+  fixture<coherent_memory> f(4, 4, true);
+  REQUIRE(f.chan.init().has_value());
+  bcm2835::dma_completion c;
+  CHECK(f.run(copy_into(f.chan, region(buffers_at, 32, 1), placed(line + 32, 32, 0, 32), c)));
+  REQUIRE(c.status.has_value());
+  CHECK(holds(c.destination, 1));
+}
+
+TEST_CASE("dma: a cancel and an abandoned transfer make poll() due") {
+  for (const bool abandon : {false, true}) {
+    fixture<noncoherent_memory> f;
+    REQUIRE(f.chan.init().has_value());
+    io::cancel_source s;
+    bcm2835::dma_completion c;
+    {
+      auto t = send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, c, s.token());
+      t.handle().resume();
+      f.chan.poll();
+      CHECK(f.chan.next_due() > f.m.clock.t);
+      if (!abandon) {
+        s.request_cancel();
+        CHECK(f.chan.next_due() <= f.m.clock.t);
+        f.chan.poll();
+        CHECK(t.done());
+      }
+    }
+    if (abandon)
+      CHECK(f.chan.next_due() <= f.m.clock.t);
+    f.chan.poll();
+    CHECK(f.chan.next_due() == time::instant::max()); // finished: nothing is due again
+    CHECK_EQ(f.chan.in_flight(), 0u);
+  }
+}
+
+TEST_CASE("dma: the cancel of a queued transfer makes poll() due") {
+  fixture<noncoherent_memory> f;
+  REQUIRE(f.chan.init().has_value());
+  io::cancel_source s;
+  bcm2835::dma_completion a, b;
+  start_detached(send_to(f.chan, region(buffers_at, 64, 1), {dma_addr{0x7e204004u}, 6}, a));
+  start_detached(
+      send_to(f.chan, region(buffers_at + 64, 64, 1), {dma_addr{0x7e204004u}, 6}, b, s.token()));
+  f.chan.poll();
+  CHECK(f.chan.next_due() > f.m.clock.t);
+  s.request_cancel();
+  CHECK(f.chan.next_due() <= f.m.clock.t);
+  f.chan.poll();
+  REQUIRE(!b.status);
+  CHECK_EQ(b.status.error(), dma_error::canceled);
+  CHECK(f.chan.next_due() > f.m.clock.t); // the one in flight goes on
+  bcm2835::model::settle(f.chan, f.m);
+  CHECK(a.status.has_value());
+}
+
+TEST_CASE("dma: errors an earlier owner left in DEBUG do not fail the first transfer") {
+  fixture<noncoherent_memory> f;
+  f.m.ch[4].debug = bcm2835::dma_regs::debug_errors;
+  REQUIRE(f.chan.init().has_value());
+  bcm2835::dma_completion c;
+  CHECK(f.run(copy_into(f.chan, region(buffers_at, 64, 1), region(buffers_at + 256, 64, 0), c)));
+  REQUIRE(c.status.has_value());
+  CHECK_EQ(f.chan.faults(), 0u);
+}
+
+TEST_CASE("dma: the two priorities reach CS") {
+  model_t m{g_mem};
+  g_mem.sync();
+  domain_of<noncoherent_memory> dom;
+  channel_t<noncoherent_memory> ch(
+      m.s.bus(), dom, m.clock, blocks(1),
+      {.channel = 4, .channel_mask = pi3_mask, .priority = 5, .panic_priority = 9});
+  REQUIRE(ch.init().has_value());
+  bcm2835::dma_completion c;
+  start_detached(copy_into(ch, region(buffers_at, 64, 1), region(buffers_at + 256, 64, 0), c));
+  ch.poll();
+  CHECK_EQ((m.ch[4].cs >> bcm2835::dma_regs::cs_priority_shift) & 0xffu, 0x95u);
+  bcm2835::model::settle(ch, m);
+  CHECK(c.status.has_value());
+}
+
+namespace {
+// A domain that counts the mappings in use, over a window placed anywhere.
+struct counting_domain : machine::linear_dma_domain<noncoherent_memory> {
+  using base = machine::linear_dma_domain<noncoherent_memory>;
+  explicit counting_domain(std::uint64_t to) : base({phys_addr{0}, dma_addr{to}, arena}) {}
+  int live = 0;
+  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, machine::dma_direction d) {
+    const auto at = base::map(buffer, d);
+    live += at ? 1 : 0;
+    return at;
+  }
+  void unmap(const lease& buffer, machine::dma_direction d) {
+    --live;
+    base::unmap(buffer, d);
+  }
+};
+using counting_channel =
+    bcm2835::dma_channel<model_bus, counting_domain, bcm2835::model::vclock, 4>;
+} // namespace
+
+TEST_CASE("dma: a copy whose destination is refused leaves its source unmapped") {
+  model_t m{g_mem};
+  g_mem.sync();
+  counting_domain dom{bcm2835::model::pi3_bus_base};
+  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1), {.channel = 4, .channel_mask = pi3_mask});
+  REQUIRE(ch.init().has_value());
+  alignas(64) static std::byte outside[64];
+  lease far = lease::borrow(outside);
+  far.append(64);
+  bcm2835::dma_completion c;
+  CHECK(drive(ch, m, copy_into(ch, region(buffers_at, 64, 0), std::move(far), c)));
+  REQUIRE(!c.status);
+  CHECK_EQ(c.status.error(), dma_error::unaddressable);
+  CHECK_EQ(dom.live, 0);
+}
+
+TEST_CASE("dma: a buffer past the engine's 32 address bits is refused, the last one before not") {
+  model_t m{g_mem};
+  g_mem.sync();
+  // The arena's byte buffers_at + 64 is at 4 GiB.
+  counting_domain dom{0x1'0000'0000ull - buffers_at - 64};
+  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1), {.channel = 4, .channel_mask = pi3_mask});
+  REQUIRE(ch.init().has_value());
+  bcm2835::dma_completion c;
+  const bcm2835::dma_peripheral fifo{dma_addr{0x7e204004u}, 6};
+  CHECK(drive(ch, m, send_to(ch, region(buffers_at, 64, 1), fifo, c)));
+  REQUIRE(!c.status);
+  CHECK_EQ(c.status.error(), dma_error::fault); // the engine had it; the model has no RAM there
+  CHECK(drive(ch, m, send_to(ch, region(buffers_at + 4, 64, 1), fifo, c)));
+  REQUIRE(!c.status);
+  CHECK_EQ(c.status.error(), dma_error::unaddressable);
+  CHECK_EQ(dom.live, 0);
 }
 
 // --- interrupts --------------------------------------------------------------------------

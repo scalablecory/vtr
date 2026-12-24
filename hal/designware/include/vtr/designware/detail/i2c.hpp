@@ -166,6 +166,8 @@ bool i2c_controller<B, Clock, Lines, Depth, Devices>::poll() noexcept {
 
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 time::instant i2c_controller<B, Clock, Lines, Depth, Devices>::next_due() const noexcept {
+  if (q_.any_canceled())
+    return time::instant::min(); // a queued one completes at the next poll()
   if (active_ == nullptr)
     return q_.empty() ? time::instant::max() : time::instant::min();
   switch (phase_) {

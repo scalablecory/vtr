@@ -63,8 +63,8 @@ lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
 }
 
 template <class D>
-task<void> send(D& d, lease l, message m, spi::completion& out) {
-  out = co_await d.transfer(std::move(l), m);
+task<void> send(D& d, lease l, message m, spi::completion& out, io::cancel_token t = {}) {
+  out = co_await d.transfer(std::move(l), m, t);
 }
 
 spi::device_config at(std::uint32_t cs, std::uint32_t hz = 1'000'000) {
@@ -266,6 +266,58 @@ TEST_CASE("aux spi: a device's next transaction waits out its chip select's idle
   // 8 us for the word, after at least 50 us of idle.
   CHECK((f.m.clock.t - end1).ns >= 50'000 + 8'000);
   CHECK_EQ(f.m.selects, 2u);
+}
+
+TEST_CASE("aux spi: a set-up of a whole clock and a hold of half a clock are what it gives") {
+  fixture f; // 1 MHz: a clock is 1000 ns
+  spi::device_config c = at(0);
+  c.cs_setup_ns = 1001;
+  CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
+  c.cs_setup_ns = 1000;
+  c.cs_hold_ns = 501;
+  CHECK_EQ(f.ctl.attach(c).error(), error::unsupported);
+  c.cs_hold_ns = 500;
+  CHECK(f.ctl.attach(c).has_value());
+}
+
+TEST_CASE("aux spi: the cancel of a queued transfer makes poll() due") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  io::cancel_source s;
+  spi::completion a, b;
+  f.m.stall_armed = true; // the one in flight ends only at its bound
+  f.m.stall_after = 1;
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, s.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.m.clock.t);
+  s.request_cancel();
+  CHECK(f.ctl.next_due() <= f.m.clock.t);
+  f.ctl.poll();
+  REQUIRE(!b.status);
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.m.clock.t); // the one in flight goes on
+  bcm2835::model::settle(f.ctl, f.m);
+}
+
+TEST_CASE("aux spi: a canceled wait for a chip select's idle time does not delay another's") {
+  fixture f;
+  spi::device_config slow = at(0);
+  slow.cs_idle_ns = 1'000'000'000;
+  auto d = f.ctl.attach(slow), other = f.ctl.attach(at(1));
+  REQUIRE((d.has_value() && other.has_value()));
+  io::cancel_source s;
+  spi::completion c, c2;
+  REQUIRE(f.run(send(*d, filled(f, 1), message::write(1), c)));
+  start_detached(send(*d, filled(f, 1), message::write(1), c, s.token()));
+  f.ctl.poll(); // waits out chip select 0's second
+  s.request_cancel();
+  f.ctl.poll();
+  REQUIRE(f.ctl.in_flight() == 0u);
+  start_detached(send(*other, filled(f, 1), message::write(1), c2));
+  CHECK(f.ctl.next_due() <= f.m.clock.t);
+  bcm2835::model::settle(f.ctl, f.m);
 }
 
 TEST_CASE("aux spi: a stall is timeout; a stray word is fault; the bus works after") {

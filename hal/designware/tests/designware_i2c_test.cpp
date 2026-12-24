@@ -116,8 +116,8 @@ lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
 }
 
 template <class D>
-task<void> send(D& d, lease buf, message m, i2c::completion& out) {
-  out = co_await d.transfer(std::move(buf), m);
+task<void> send(D& d, lease buf, message m, i2c::completion& out, io::cancel_token token = {}) {
+  out = co_await d.transfer(std::move(buf), m, token);
 }
 
 bool clean(const i2c_model& model) { return model.violations() == 0; }
@@ -493,6 +493,27 @@ TEST_CASE("designware i2c: without lines a stuck SDA is arbitration_lost and a s
   CHECK_EQ(c.status.error_or(no_error), error::timeout); // SCL cannot be read
   CHECK(f.run(send(*d, f.buffer(), message::probe(), c)));
   CHECK(c.status.has_value());
+}
+
+TEST_CASE("designware i2c: the cancel of a queued transfer makes poll() due") {
+  fixture f(true);
+  auto d = f.ctl.attach({.address = {0x50}, .max_hz = 100'000});
+  REQUIRE(d.has_value());
+  io::cancel_source source;
+  i2c::completion a, b, c;
+  f.model.stall_next = true; // the one in flight ends only at its bound
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, source.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.model.clock.at);
+  source.request_cancel();
+  CHECK(f.ctl.next_due() <= f.model.clock.at);
+  f.ctl.poll();
+  REQUIRE(!b.status.has_value());
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.model.clock.at); // the one in flight goes on
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
+  CHECK_EQ(a.status.error_or(no_error), error::timeout);
 }
 
 TEST_CASE("designware i2c: a dropped link is fault, bounded, and counted") {

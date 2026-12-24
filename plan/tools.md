@@ -949,17 +949,17 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
-- [ ] **E22.** `run.py select FILE...`: what a change selects in each tier (components,
+- [ ] **E25.** `run.py select FILE...`: what a change selects in each tier (components,
   tests, targets), and `--base REV` for a tier run; and `tools/perf/floor.py TARGET...`:
   the cold CPU-seconds of a set of targets from `.ninja_log`, against a budget. (From the
   F-outer self-review, 2026-12-23.)
-- [ ] **E23.** deps' tool tests run from a ledger like the presets' tests: at about 165 s
-  deps is most of a change-scoped outer run (203 s and 229 s). Also: `tidy_base` and
-  `record_tidy_base` become `change_base` and `record_change_base`; `inner()` uses
-  `tests_under`; `status` counts the stages that run every time as the others. (From
-  the F-outer self-review, 2026-12-23.) Those times are from before E62, which took
-  `ci.sh deps` from 148 s to 40 s on the PC: measure again before building the ledger.
-- [ ] **E24.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
+- [ ] **E26.** deps' tool tests run from a ledger like the presets' tests: at about 165 s
+  deps was most of a change-scoped outer run (203 s and 229 s); E23 (side by side, 131 s
+  to 18 s on the PC) came after: measure again before building the ledger. Also:
+  `tidy_base` and `record_tidy_base` become `change_base` and `record_change_base`;
+  `inner()` uses `tests_under`; `status` counts the stages that run every time as the
+  others. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
 
@@ -970,18 +970,18 @@ Done:
   ten-minute limit run on a clock that only the oracles move, and in `test_mutate_contain`
   an oracle's limit is over once it has started its processes. All 34 tests of the two
   files pass on 2 cores beside 12 busy loops. (The lead, 2026-12-23.)
-- [x] **E61.** (E22 in its commits.) `run.py ctest` does not run a test whose program is
+- [x] **E22.** `run.py ctest` does not run a test whose program is
   older than its build, lists it as `[INCOMPLETE]` and fails: after `cmake --build ... --
   -k 0` failed for two programs of windows-clang, the tests of both passed with the
   programs of an earlier build. One `ninja -n` answers for a tree that is up to date
   (`tools/ci/stale.py`); `check.py test` and `build -k` asked already. (The Windows
   worker, 2026-12-23.)
-- [x] **E60.** (E21 in its commits.) `tools/commit_checks.py`: the six checks before a
+- [x] **E21.** `tools/commit_checks.py`: the six checks before a
   commit at the same time, with one exit status, only those that read a changed file.
   Typed one after the other, with their output cut by `tail`, a failure was missed twice.
   E13, which also runs a component's gates, stays open. (The Windows PC's tools batch 6
   self-review, 2026-12-23.)
-- [x] **E62.** (E20 or E23 in its commits.) The tool tests of `ci.sh deps` run several
+- [x] **E23.** (E20 in its commits.) The tool tests of `ci.sh deps` run several
   files at a time, each in a process of its own, at most 8 and no more than the cores to
   use: 131 s before, 18 s now (8 at a time), 35 s on 4 cores, 69 s on 2 (the PC, load 1
   to 3). What they share was found by running each file alone under inotify watches of the checkout, `build/`,
@@ -1006,7 +1006,8 @@ Done:
   failed at once. Its browser cases ran through E4's relay on the PC. (2026-12-23;
   `tools/tests/test_screenshots_dashboard.py`, `screenshots_mutations.json` there.) (The
   lead, merging `tools`, 2026-12-23.)
-- [x] **E21 (F-outer).** One run of a tier is its budget, and outer runs one compiler (the
+- [x] **E28 (F-outer; E21 in its commits).** One run of a tier is its budget, and outer
+  runs one compiler (the
   owner, 2026-12-23: `plan/rules.md`, "A budget is the run's length"). Before, on main
   after header-wide merges, the old outer (format, deps, compliance, linux-gcc,
   linux-clang, tidy, linux-tsan, linux-fma, kvm-x86_64) took five runs: linux-gcc build

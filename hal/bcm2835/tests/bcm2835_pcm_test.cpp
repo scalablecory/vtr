@@ -17,6 +17,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/i2s/testing/contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -570,6 +571,74 @@ TEST_CASE("bcm2835 pcm: stop ends both streams at once with what moved") {
   CHECK(!b.discontinuity);
   CHECK(f.far.played == std::vector<std::int32_t>({7, 8, 9, 10})); // none of the old stream's
   CHECK_EQ(f.regs.violations, 0u);
+}
+
+namespace {
+// Closes a port three quarters through a read of `frames` frames of two bytes, and opens
+// another format before poll() completes the read. Whether it then holds what arrived.
+bool closed_read_holds(std::uint32_t frames) {
+  ear_fixture f;
+  i2s::completion r;
+  done_hook hr;
+  {
+    auto p = f.pcm.open(stream(8, 0, 1, i2s::format::dsp_a));
+    if (!p || i2s::frame_bytes(stream(8, 0, 1)) != 2)
+      return false;
+    start_detached(read_into(*p, f.buffer(), frames, r), &hr);
+    if (!f.run_until([&] { return f.far.sent >= frames * 3 / 4; }) || hr.done)
+      return false;
+  }
+  auto next = f.pcm.open(stream(32));
+  if (!next || !f.run_until([&] { return hr.done; }))
+    return false;
+  // Of the frames sent, a FIFO's at most were not read yet.
+  const std::uint32_t got = r.transferred / 2;
+  return err(r) == error::stopped && got <= f.far.sent &&
+         got + bcm2835::pcm_fifo_words >= f.far.sent && r.buffer.size() == r.transferred;
+}
+} // namespace
+
+TEST_CASE("bcm2835 pcm: a read a closed port ended counts its bytes in its own format") {
+  CHECK(closed_read_holds(400));
+  CHECK(testing::holds_in_child([] { return closed_read_holds(2000); })); // of 4096 bytes
+}
+
+TEST_CASE("bcm2835 pcm: the cancel of a queued operation, and stop, are due at once") {
+  for (const bool reads : {false, true}) {
+    ear_fixture ear;
+    const auto c = stream(16);
+    auto port = ear.pcm.open(c);
+    REQUIRE(port.has_value());
+    i2s::completion a, b;
+    done_hook ha, hb;
+    io::cancel_source cancel;
+    const auto start = [&](i2s::completion& out, done_hook& hook, io::cancel_token t) {
+      if (reads)
+        start_detached(read_into(*port, ear.buffer(), 300, out, t), &hook);
+      else
+        start_detached(write_into(*port, samples(ear, c, 300), out, t), &hook);
+    };
+    start(a, ha, {});
+    start(b, hb, cancel.token()); // waits behind the first
+    REQUIRE(ear.run_until([&] { return (reads ? ear.far.sent : ear.far.frames) >= 100; }));
+    while (ear.pcm.poll()) {
+    }
+    CHECK(ear.pcm.next_due() > ear.now());
+    cancel.request_cancel();
+    CHECK(ear.pcm.next_due() <= ear.now());
+    while (ear.pcm.poll()) {
+    }
+    CHECK(hb.done && !ha.done);
+    CHECK_EQ(err(b), error::canceled);
+    CHECK(ear.pcm.next_due() > ear.now());
+    port->stop();
+    CHECK(ear.pcm.next_due() <= ear.now());
+    while (ear.pcm.poll()) {
+    }
+    CHECK(ha.done);
+    CHECK_EQ(err(a), error::stopped);
+    CHECK(ear.pcm.next_due() == time::instant::max());
+  }
 }
 
 TEST_CASE("bcm2835 pcm: with no bit clock both directions time out, then start afresh") {

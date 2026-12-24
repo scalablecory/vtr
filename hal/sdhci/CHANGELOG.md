@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: over a domain that is not coherent, an ADMA2 read whose first or last cache line
+  also holds bytes outside its lease could lose received bytes behind a success. It goes
+  through the data port now (`adma2_stats::by_port`).
 - `adma2` (`adma2.hpp`): ADMA2 with 32-bit descriptors, over a `machine::dma_domain`,
   selected by the host's bus type; `host::dma_stats()`. A host without it is unchanged.
   Hazard: ADMA2 is not tried on hardware.

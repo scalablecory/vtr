@@ -18,6 +18,8 @@ device does.
 - The ECM transmit deadline: a function that NAKs its OUT data for good, the running
   send's channel halted at the deadline, and with CHDIS ignored the slot and the mapping
   kept until the channel completes.
+- Whether a failed OUT was taken in part, for a NAK, a stall, a bus error and a refused
+  mapping; and that nothing starts on its pipe before its completion ran.
 - Recovery after a loss: the device detached mid-transfer and the supervisor
   re-enumerating it; a teardown that waits for a channel that does not halt, and a
   restart refused meanwhile.

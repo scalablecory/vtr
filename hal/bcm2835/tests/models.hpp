@@ -424,6 +424,7 @@ struct mailbox_model {
 // Memory as the mailbox model sees it: a test buffer is "physical" at its offset in the
 // model's RAM from ram_phys, and cleaning and invalidating are counted.
 struct test_memory {
+  static constexpr bool coherent = false;
   static inline std::uint8_t* base = nullptr;
   static inline std::uint64_t phys_base = 0x1000;
   static inline unsigned cleans = 0, invalidates = 0;
@@ -435,6 +436,10 @@ struct test_memory {
   }
   static void clean(std::span<const std::byte>) noexcept { ++cleans; }
   static void invalidate(std::span<const std::byte>) noexcept { ++invalidates; }
+};
+// The same memory, snooped by the device.
+struct snooped_memory : test_memory {
+  static constexpr bool coherent = true;
 };
 
 // --- RNG -------------------------------------------------------------------------------------

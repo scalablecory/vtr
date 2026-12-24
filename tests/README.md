@@ -33,11 +33,13 @@ the test that proves it.
   registered with the compositions themselves.
 - `windows/`: the layers above the sockets over Windows' completion port (`hal/windows/iocp`),
   their sources as they are. `include/` gives the names of `vtr::uring` to `vtr::iocp`, so
-  the HTTP client and the HTTPS examples (HTTP/1.1 and HTTP/2) compile for Windows without an
-  edit and run their `--self-test`, and so does `integration/http_failure_test.cpp`.
+  the HTTP client, the HTTPS examples (HTTP/1.1 and HTTP/2) and QUIC's `hq.cpp` compile for
+  Windows without an edit and run their `--self-test`, and
+  `integration/http_failure_test.cpp` compiles and runs there too.
   `layers_test.cpp` (`iocp_layers_test`, 9 cases) runs DNS, NTP and DHCP, and
   `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of port
-  unreachables. Mutations: `windows/mutations.json`.
+  unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
+  (`windows_loop_bench`) measures an idle pass of the event loop over the port.
 
 A new kind of cross-library test gets its directory here when its first test is written.
 

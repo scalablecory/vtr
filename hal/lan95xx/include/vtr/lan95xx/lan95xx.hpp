@@ -42,14 +42,21 @@
 // try_transmit, as cdc::ecm_device's (decision 0070): a device that NAKs its bulk OUT for
 // good (the controller retries NAKs) does not keep the slots. At the deadline the transfer
 // is canceled; it completes (counted in tx_timeouts) when the controller has let go of the
-// lease, and only then is the slot free. A send canceled after some of its packets moved
-// leaves the device inside a frame whose length its TX command words gave; what the
-// device makes of the next transfer then is a hardware assumption (README).
+// lease, and only then is the slot free.
+//
+// A send that ends short, by its deadline, a STALL or a bus error, may leave the device
+// inside a frame whose length its TX command words gave, and the next transfer's bytes
+// would then be taken as the rest of it. Unless the controller knows that the device took
+// nothing (usb::transfer::untouched) and no zero-length packet was still due, the driver
+// assumes that, counts it (tx_cut) and stops the device as if it were gone, so that a
+// supervisor detaches and starts it (start()'s Lite Reset ends the frame). Nothing waiting
+// behind the cut send reaches the device: a failed transfer keeps its pipe until stop() has
+// canceled the rest.
 //
 // Halted endpoints (a STALL, `unsupported`): the endpoint's toggle goes back to DATA0 and
 // CLEAR_FEATURE(ENDPOINT_HALT) is sent (USB 2.0 9.4.5): for bulk IN within the receive
-// (once; a second STALL fails it), for bulk OUT after the send that stalled (that frame
-// is lost, counted), for the interrupt endpoint by run() before its next read.
+// (once; a second STALL fails it), for bulk OUT after a send that stalled at its start (that
+// frame is lost, counted), for the interrupt endpoint by run() before its next read.
 //
 // Stop and disconnect: stop() refuses new sends and receives (closed) and cancels the
 // device's own transfers (sends, halt clears); receives in flight complete when their
@@ -141,6 +148,7 @@ struct device_stats {
   std::uint64_t tx_full = 0;        // sends refused: every slot in flight
   std::uint64_t tx_errors = 0;      // OUT transfers that failed
   std::uint64_t tx_timeouts = 0;    // OUT transfers canceled at their deadline (tx_limit)
+  std::uint64_t tx_cut = 0;         // sends cut inside their frame: the device stopped
   std::uint64_t tx_zero_length = 0; // zero-length packets after a whole-packet transfer
   std::uint64_t halts = 0;          // halted endpoints cleared
   std::uint64_t disconnects = 0;    // transfers that found the device gone
@@ -182,7 +190,8 @@ public:
                                std::optional<io::mac_address> mac = std::nullopt);
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
-  // A transfer found the device gone (not_connected); stopped since.
+  // A transfer found the device gone (not_connected), or a send was cut inside its frame
+  // (stats().tx_cut); stopped since, until the next start().
   [[nodiscard]] bool disconnected() const noexcept { return disconnected_; }
   // The same, under ecm_device's name (usb::cdc::ecm_supervisor's check).
   [[nodiscard]] bool gone() const noexcept { return disconnected_; }
@@ -279,18 +288,27 @@ private:
   struct tx_slot : usb::transfer {
     device* owner = nullptr;
     bool in_use = false;
-    bool torn = false; // canceled by stop() (or detach, or a loss), not by its deadline
+    bool torn = false; // canceled by the driver (stop(), its frame lost), not its deadline
+    bool due = false;  // a zero-length packet whose frame the device has taken
     io::cancel_source cancel;
     std::optional<typename T::deadline> deadline; // armed while in use (sends only)
-    alignas(8) std::byte zero[8]{};               // a zero-length packet's (empty) buffer
+    // A whole-packet frame's zero-length packet, and that one's frame: each set only while
+    // both are in use.
+    tx_slot* end = nullptr;
+    tx_slot* frame = nullptr;
+    alignas(8) std::byte zero[8]{}; // a zero-length packet's (empty) buffer
   };
   // A free slot (the caller checked there is one), taken, with its deadline armed.
   tx_slot& reserve() noexcept;
   void launch(tx_slot& s, vtr::lease buffer) noexcept;
   static void sent(usb::transfer& t) noexcept;
+  // A send ended with an error; `end`: its zero-length packet, if that still waits.
+  void send_failed(const tx_slot& failed, tx_slot* end) noexcept;
   static void out_cleared(usb::transfer& t) noexcept;
   // The device is gone: stopped, and said so (gone()).
   void lose() noexcept;
+  // A send ended with the device perhaps inside its frame: as lose(), for a restart.
+  void cut() noexcept;
   // Gone or detached: receives fail with not_connected until the next start.
   [[nodiscard]] bool down() const noexcept { return disconnected_ || lost_; }
   void set_link(bool up) noexcept;
@@ -332,8 +350,8 @@ private:
   bool ready_ = false;
   bool link_up_ = false, reported_ = false;
   bool discarding_ = false;
-  bool phy_pending_ = false; // a PHY interrupt not yet handled
-  bool disconnected_ = false, out_clearing_ = false;
+  bool phy_pending_ = false;                         // a PHY interrupt not yet handled
+  bool disconnected_ = false, out_clearing_ = false; // disconnected_: by lose() or cut()
   bool started_ = false; // start() succeeded once: a restart keeps the address
   bool lost_ = false;    // detached: receives fail with not_connected until a start
   bool bounced_ = false; // the link went and came back since link_changed() last reported

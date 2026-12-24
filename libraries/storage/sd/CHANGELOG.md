@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a request to an empty slot no longer succeeds with zeros over a controller that
+  reports no error for it (the BCM2835's SDHOST): a data command's response must say
+  `tran`. A read that ends at the card's last block no longer fails for the OUT_OF_RANGE a
+  card may report there. `sim_card` has the fault `empty_reads_zero`.
 - Fixed: `card` and `high_speed_card` are `io::block_device`s, as was said and never
   checked. Their requests were tasks, which are not awaiters, so that no file system took
   them and `legacy::card` compiled for no controller; they are `task_awaiter`s now

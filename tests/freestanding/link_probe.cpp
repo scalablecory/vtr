@@ -11,6 +11,7 @@
 // Whole-archive includes throw-trace's optional capture, so this image selects its
 // wrap interface too. freestanding_link_probe_no_gc proves that an unused undefined
 // reference fails this selected link; tests/freestanding/mutations.json restores GC.
+#include <coroutine>
 #include <exception>
 #include <new>
 #include <typeinfo>
@@ -206,6 +207,16 @@ int vtr::platform::app_main() noexcept {
     return 17;
   led->write(true);
   if (!pins.level(1) || pins.take_output<1>(false).error() != gpio::error::in_use)
+    return 18;
+  auto button = pins.take_input<2>(gpio::pull::down);
+  if (!button)
+    return 18;
+  auto pressed = button->wait_level(true);
+  if (pressed.await_ready())
+    return 18;
+  pressed.await_suspend(std::noop_coroutine());
+  pins.drive(2, true);
+  if (!pins.poll() || !pressed.await_resume())
     return 18;
   const auto spi_message = spi::message::write_read(2, 2);
   if (!spi::check({}, 4, spi_message) || !i2c::address::seven(0x48).valid())

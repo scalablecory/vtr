@@ -1,0 +1,50 @@
+[
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/rng.hpp",
+    "from": "inline constexpr std::uint32_t rng_warmup = 0x40000;",
+    "to": "inline constexpr std::uint32_t rng_warmup = 4;",
+    "test": "bcm2835_test",
+    "why": "the case compares the register with the constant itself, and the model has no warm-up (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
+    "from": "order[] = {static_cast<std::uint32_t>(q.order)}, offset[] = {0, 0},\n                      align[] = {q.alignment};",
+    "to": "order[] = {static_cast<std::uint32_t>(q.order)}, offset[] = {0, 0},\n                      align[] = {q.alignment & 0};",
+    "test": "bcm2835_firmware_test",
+    "why": "no case looks at the alignment the firmware was asked for (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp",
+    "from": "  if (stop_pending_ || tx_q_.any_canceled() || rx_q_.any_canceled())",
+    "to": "  if (stop_pending_)",
+    "test": "bcm2835_pcm_test",
+    "why": "no case checks that the cancel of a queued operation is due at once (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/pcm_impl.hpp",
+    "from": "  if (stop_pending_ || tx_q_.any_canceled() || rx_q_.any_canceled())",
+    "to": "  if (tx_q_.any_canceled() || rx_q_.any_canceled())",
+    "test": "bcm2835_pcm_test",
+    "why": "no case checks that what stop() ended is due at once (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/pwm_impl.hpp",
+    "from": "  first_ = (index + 1) % pwm_channels;",
+    "to": "  first_ = 0;",
+    "test": "bcm2835_pwm_test",
+    "why": "no case keeps one channel busy while the other waits for its turn (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  },
+  {
+    "file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp",
+    "from": "  write(sdhost_regs::hblc, 0); // no more blocks of it",
+    "to": "  (void)0;",
+    "test": "bcm2835_sdhost_test",
+    "why": "no case sees whether a failed request's block count is cleared (BCM2835 review of 2026-12-23, second half, 'Tests that prove nothing')",
+    "expect": "survives"
+  }
+]

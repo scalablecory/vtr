@@ -20,7 +20,11 @@ check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO 
 driver and pull state, write-1-to-clear event status, GPPUD's timing checked; the pads
 with their password): the GPIO contract suite with static and run-time pins, the level
 before the function, claims and give-back, the GPFSEL field, the pull's sequence and the
-refused pad options, the pad groups, edge kinds, stray status, give-back disarms.
+refused pad options, the pad groups, edge kinds, stray status, give-back disarms; an edge
+at each step of a poll reported once (the model moves a pin right after a chosen register
+access); level waits: the detector off before the status is cleared, a pulse, edges
+refused beside one, a pin given back (its next owner may wait at once) and a task destroyed;
+each of the six detectors left on by firmware, turned off on a stray status and by `arm`.
 
 `bcm2835_gpio_asm_check`: AArch64 code (clang-20, -O2) for `take_gpio<17>()`'s write
 over the run-time base (`ldr` of the base, `mov #0x20000`, `str [x, #28]`), with a fixed
@@ -89,8 +93,13 @@ and checks the model's `violations` and `faults()` at zero.
   channel and with `max_block_bytes`; a cancel in the second block (bytes moved across
   blocks); malformed and unreachable requests (both leases back); DREQ-paced transfers
   to and from a FIFO address; an engine error (fault, reset, usable after); the bound
-  (timeout, stuck writes counted); a cancel in flight; a queued cancel and an abandoned
-  copy whose leases come back when it ends.
+  (timeout, stuck writes counted); a cancel in flight; a queued cancel, and an abandoned
+  copy, which the next `poll()` stops and whose leases then come back; a chain whose last
+  write is still out with ACTIVE clear (the manual's CS bit 28), not done until it lands; a
+  destination that shares a cache line, refused; both priorities; an address past 32 bits;
+  errors an earlier owner left in DEBUG (the model's reset does not clear them).
+- `poll()` is due after the cancel of a queued transfer, on each bus and the DMA channel,
+  and a canceled wait for a chip select's idle time does not hold up another device.
 - By interrupt (decision 0215): the bus tests run their contract suite again with the
   driver polled only when the model's line is high or at `next_due()`, and check that the
   line ends low; with the interrupts lost, a transfer the FIFO holds completes at the
@@ -112,28 +121,30 @@ and checks the model's `violations` and `faults()` at zero.
 
 - `bcm2835_gpclk_test` against `tests/clock_models.hpp` and `tests/gpio_model.hpp`.
 - `bcm2835_pwm_test` against `tests/pwm_model.hpp` (RNG and DAT in effect at the period's
-  end or at once, the synchroniser's BERR): the PWM contract suite under both readings.
+  end or at once, the synchroniser's BERR): the PWM contract suite under both readings;
+  a canceled apply behind another due at once; the channels taking turns.
 - `bcm2835_pcm_test` against `tests/pcm_model.hpp` (a bit clock at a time: the wire
   decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
   I²S contract suite; every format's wire; gaps at every phase of a frame in both
-  directions.
+  directions; a read ended by closing its port, then another format opened.
 
 ## SDHOST (decision 0080)
 
-- `bcm2835_sdhost_test` (33 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
+- `bcm2835_sdhost_test` (37 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
   `sd::testing::sim_card` in the slot:
   - bring-up: the divisor, the refused core clock, the power bit's two pauses, an SDHC card
     at 4 bits and 25 MHz with its registers whole, R3's missing CRC; the block contract for
     SDHC and SDSC; a loop that sleeps whenever `poll()` allows it; a block below the FIFO's
     interrupt threshold;
   - each error: no answer, a bad CRC on a response or on any block either way, FAIL alone,
-    no data, a card taken out;
+    no data, a card taken out, also from a block that reports no error for an empty slot;
+    no block count left behind;
   - a late `poll()` in the three readings of a full FIFO (the block waits, loses words and
     says so, loses them silently), words left from an earlier transfer, words too many;
   - each bound, and the block after it: NEW that stays, also through a reset, a state
     machine that stays busy, a transfer or its last block that stops, busy without an end;
-  - a cancel in every phase, refused requests, shutdown, a stray interrupt, a stale status;
-    the card's pins on one controller only.
+  - a cancel in every phase, refused requests, shutdown, a stray interrupt, a data flag
+    that stands in an idle block, a stale status; the card's pins on one controller only.
 - `sdhost_status_fuzz`: SDHSTS, SDEDM and the FIFO from the input while requests run; every
   request ends within its bounds, and none writes past its lease. Whether the data is right
   is not looked at: a block that lies about its FIFO cannot be read rightly.
@@ -150,16 +161,16 @@ No fuzz target for the buses, DMA, PWM and PCM: the drivers parse no input (stat
   controllers, the generic timer through the local controller, the RNG as the entropy
   source), `kernel_mini_uart_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`,
   `kernel_poweroff_raspi3b_qemu`, and `kernel_validate_raspi3b_qemu` (the firmware calls).
-- `kernel_soc_raspi3b_qemu` (`platforms/aarch64-kernel/demo/soc_demo.cpp`): the board
-  and SoC from the revision code against the tree and MIDR, the OTP rows,
-  `take_gpio<17>()` and `take_gpio(27)` driven and read back, ALT0, a pull; CPRMAN's PLLD
-  and UART rates against the tree's UART clock, GP0 programmed, reprogrammed and
-  stopped; the sensor (20.178 °C: QEMU's 25 °C through its offset, under Linux's
-  coefficients) beside the firmware's 25 °C, limit and throttling; the firmware's clocks
-  and the USB domain; a 640x480 framebuffer drawn in four colours, which the harness
-  checks in a screendump (`qemu_run.py --screendump-after`, `--pixel`).
-  `rpi_3b_no_function_qemu` and `rpi_zero_2w_no_function_qemu` check the board against
-  the composition (the Zero 2 W image on raspi3b: another board with its SoC).
+- `kernel_soc_raspi3b_qemu` (`platforms/aarch64-kernel/demo/soc_demo.cpp`): the board and
+  SoC from the revision code against the tree and MIDR, the OTP rows, `take_gpio<17>()`
+  and `take_gpio(27)` driven and read back, ALT0, a pull; CPRMAN's PLLD and UART rates
+  against the tree's UART clock, GP0 programmed, reprogrammed and stopped; the sensor
+  (25.178 °C: QEMU's 25 °C as the nearest count, under Linux's coefficients for the
+  BCM2837) beside the firmware's 25 °C, limit and throttling; the firmware's clocks and
+  the USB domain; a 640x480 framebuffer drawn in four colours, which the harness checks in
+  a screendump (`qemu_run.py --screendump-after`, `--pixel`). `rpi_3b_no_function_qemu`
+  and `rpi_zero_2w_no_function_qemu` check the board against the composition (the Zero 2 W
+  image on raspi3b: another board with its SoC).
 - `kernel_bus_raspi3b_qemu` (QEMU 11.1.4, `demo/bus_demo.cpp`, 0.5 s): BSC1 routed to
   GPIO 2 and 3 (ALT0 read back), `at24c-eeprom` on `i2c-bus.1`: 0x60 absent is
   nack_address, the EEPROM answers a probe, takes 8 bytes at 0x10 and returns them

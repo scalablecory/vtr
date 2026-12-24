@@ -61,7 +61,7 @@ task<void> work(exec::executor& ex, exec::interrupt_source& irq, unsigned core) 
 void run_core(unsigned core) noexcept {
   const hyperv::features offered = hyperv::require_hyperv();
   hyperv::synic synic(offered, message_pages[core], event_pages[core]);
-  hyperv::idle_source idle(offered, synic);
+  hyperv::idle_source idle(offered, *shared_clock, synic);
   exec::executor ex{time::clock_ref(*shared_clock)};
   exec::interrupt_source irq(ex);
   platform::set_interrupt_sink(&irq);

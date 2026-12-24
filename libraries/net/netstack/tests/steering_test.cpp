@@ -4,9 +4,6 @@
 // frames reach a core that does not own them and steered_receive_loop must hand them on.
 #include <vtr/net/testing/sim_network.hpp>
 
-#include <csignal>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -14,10 +11,8 @@
 #include <vector>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/steering.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
-
-#include <sys/wait.h>
-#include <unistd.h>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -366,21 +361,8 @@ TEST_CASE("steering: a datagram for another share's ephemeral port draws no port
 // fails as if exhausted), and steering split differently from the stacks' shares, are
 // refused at once rather than failing later.
 TEST_CASE("steering: a share past the count, or steering that disagrees with it, is refused") {
-  const auto dies = [](auto body) -> bool {
-    const ::pid_t pid = ::fork();
-    if (pid < 0)
-      return false;
-    if (pid == 0) {
-      // Quiets the expected abort's message. If /dev/null cannot be opened the message
-      // shows and the outcome is the same, so the result is not checked.
-      [[maybe_unused]] std::FILE* const quiet = std::freopen("/dev/null", "w", stderr);
-      body();
-      std::_Exit(0);
-    }
-    int status = 0;
-    ::waitpid(pid, &status, 0);
-    return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
-  };
+  // Keeps the expected panic's message out of the output.
+  const auto dies = [](auto body) { return vtr::testing::panics_with(body).first; };
   CHECK(dies([] {
     net::testing::sim_network n(7);
     n.configure = [](net::stack_config& c) {

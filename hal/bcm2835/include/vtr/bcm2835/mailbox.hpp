@@ -35,12 +35,13 @@ inline constexpr std::uint32_t full = 1u << 31, empty = 1u << 30;
 } // namespace mailbox_regs
 
 inline constexpr unsigned property_channel = 8;
-// Polls of a mailbox status are bounded: about 100 ms of register reads on a Cortex-A53,
-// more than the firmware takes for any property request.
-inline constexpr unsigned mailbox_max_polls = 1'000'000;
+// Polls of a mailbox status are bounded: about 1 s of register reads on a Cortex-A53 (100 ns
+// each), as long as Linux's drivers/firmware/raspberrypi.c waits for an answer.
+inline constexpr unsigned mailbox_max_polls = 10'000'000;
 
 enum class mailbox_error : std::uint8_t {
-  misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits
+  misaligned, // the buffer's bus address is not 16-byte aligned or does not fit 32 bits, or
+              // the buffer shares a cache line with other data (firmware.hpp)
   busy,       // mailbox 1 stayed full
   no_answer,  // mailbox 0 stayed empty, or held only other channels' messages
   bad_answer, // the answer named another buffer

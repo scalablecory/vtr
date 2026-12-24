@@ -62,9 +62,9 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
 - `sdhost.hpp`: the SDHOST controller (decision 0080's SD host controller), its registers
   and its counters. Not in the umbrella header, which would bring in `vtr/sd`.
-- `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp`,
-  `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of those headers'
-  functions.
+- `detail/gpio_impl.hpp`, `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`,
+  `detail/pwm_impl.hpp`, `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of
+  those headers' functions.
 - `include/vtr/bcm2835/testing/sdhost_model.hpp`: the SDHOST register model with a simulated
   card, for this library's tests and for a board's twin.
 - `error.hpp`: the codes the drivers throw, with their descriptions.
@@ -80,20 +80,25 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `revision.hpp`: board and SoC detection from the board revision code.
 
 ## Ownership and lifetime
-The drivers own no memory. `firmware` borrows the caller's 16-byte-aligned word buffer
-for the property message and owns it for the duration of one call: it cleans the buffer
-to memory before the doorbell and invalidates it after the answer, through the
-`Memory` policy (`phys_of`, `clean`, `invalidate`), so a non-coherent board sees what the
-VideoCore wrote. The bus address it hands the VideoCore is the physical address plus the
-offset from the tree's `dma-ranges` (`0xc0000000` on the Pi 3, uncached alias).
+The drivers own no memory. `firmware` borrows the caller's word buffer for the property
+message: it cleans the buffer to memory before the doorbell and invalidates it after the
+answer, through the `Memory` policy (`phys_of`, `clean`, `invalidate`), so a non-coherent
+board sees what the VideoCore wrote. On such a board the buffer must be whole 64-byte
+cache lines, or every call fails with `misaligned` and sends nothing. After a call without
+an answer the buffer stays the VideoCore's, which only that object knows: a program has
+one `firmware` object, over a buffer that lives as long as the program. The bus address it
+hands the VideoCore is the physical address plus the offset from the tree's `dma-ranges`
+(`0xc0000000` on the Pi 3, uncached alias).
 
-The bus drivers and the DMA channel hold a transfer's lease (or, for a DMA copy, both)
-in its op slot from submit to completion; an abandoned transfer keeps running until it
-ends or its bound passes, and its leases are given back then (a DMA copy's destination at
-completion, the source with the slot). `dma_channel::copy` keeps the destination in the
-awaiter until the slot takes it, so a refused or canceled copy returns both. The DMA
-channel borrows its control blocks from the caller for its life (unmapped in the
-destructor). A domain map failure, or an address past 32 bits, is `unaddressable`.
+The bus drivers and the DMA channel hold a transfer's lease (or, for a DMA copy, both) in
+its op slot from submit to completion. A transfer that is canceled or abandoned on a bus
+keeps running until it ends or its bound passes; on a DMA channel the next `poll()` stops
+it. Its leases are given back then (a DMA copy's destination at completion, the source
+with the slot). After a cancel `next_due()` is due at once, if that `poll()` has something
+to do. `dma_channel::copy` keeps the destination in the awaiter until the slot takes it,
+so a refused or canceled copy returns both. The DMA channel borrows its control blocks
+from the caller for its life (unmapped in the destructor). A domain map failure, or an
+address past 32 bits, is `unaddressable`.
 
 A stopped DMA channel may have writes under way. Until they have landed its memory is not
 given back: `dma_channel` and `pl011_dma` are `wedged()`, keep the leases, look again by
@@ -170,10 +175,17 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - **SDHOST is known from two programs only.** Broadcom's manual has no chapter on it: see
   "SDHOST's registers" below for which of the two says what, and what only a board can
   settle.
-- QEMU's GPIO has no pulls, pads, edge detection or GPIO interrupts (GPLEV mirrors
-  GPSET and GPCLR), and moving pins 48 to 53 reparents its SD card: edges, pulls and
-  pads are checked against the register model only (`gpio_model.hpp`), the silicon in
-  phase 15.
+- QEMU's GPIO has no pulls, pads, edge or level detection or GPIO interrupts (GPLEV
+  mirrors GPSET and GPCLR), and moving pins 48 to 53 reparents its SD card: edges, levels,
+  pulls and pads are checked against the register model only (`gpio_model.hpp`), the
+  silicon in phase 15.
+- To verify on hardware: that GPEDS stays set through a write of 1 while an enabled
+  detector's level holds, and clears once GPHEN and GPLEN are off (the manual's 6.1); and
+  how much later than GPLEV the edge detector sees an edge. An edge that GPLEV shows
+  before GPEDS does is reported twice.
+- **An edge while a pin is being armed for both kinds.** `arm` reads the level, then turns
+  the detectors on: an edge just before they are on goes unseen, and the next one is
+  reported as `both`.
 - The OTP block's registers have no public description (QEMU stubs them): the customer
   rows are read through the firmware's tag, the raw registers not at all.
 - The ARM clock and power state on QEMU: SET_CLOCK_RATE echoes the request without
@@ -184,8 +196,35 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - The bus and DMA models read the manual where it is silent; phase 15 checks each on
   silicon: the BSC's DLEN counting a byte when it is loaded (not when acknowledged), a
   NACK dropping a queued START and ending with STOP and DONE, DONE staying until written
-  1; the SPI chip selects' half-clock lead and lag; the DMA engine's DEBUG.LITE on
-  channels 7 to 14 and WAITING_FOR_OUTSTANDING_WRITES on a pause.
+  1; SPI0's half-clock lead and lag; the DMA engine's DEBUG.LITE on channels 7 to 14 and
+  WAITING_FOR_OUTSTANDING_WRITES on a pause.
+- **An empty SD slot may answer.** The Raspberry Pi kernel's driver says that SDHOST
+  "doesn't report any errors for a disconnected interface": a response reads as 0, and data
+  too if the lines are low. `sd::card` therefore takes no data command as done whose
+  response does not say `tran`. With pull-ups on the card's pins the data lines read high
+  and the request ends as `timed_out`; `route()` sets no pulls.
+- **A canceled PWM apply can still take effect.** Once its registers are written the driver
+  waits for the boundary and writes nothing back, so the apply completes with its waveform.
+  Decision 0088 asks for the old waveform to be restored; `hal/rp1`'s driver does the same
+  as this one.
+- **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`), so
+  16.0 s at most. No public document gives it, and QEMU does not count. Leave a margin
+  between the keep-alive and the timeout. To verify on hardware, with whether a stop
+  clears the count.
+- **A target that stretches the clock can corrupt a BSC transfer.** The BCM2835's block may
+  send a clock pulse that is too short when a target stretches SCL; the target can miss it
+  and the bytes after it shift, with no error to report. The manual (3.1) says that
+  stretching is supported. Against it: "2835 I2C interface" (22 March 2013) by G.J. van
+  Loo of Broadcom, a write-up with measurements (Advamation, August 2013: only a stretch
+  that begins right after a read's ACK and lasts over half a clock is safe), and Linux's
+  driver, which refuses devices that must stretch. No source says whether the BCM2711 has
+  it. For such a device use a lower bus rate or another controller. The register model
+  stretches cleanly, so no test here shows the defect.
+- **A DMA destination needs whole cache lines** when the domain is not coherent: one that
+  shares its first or last 64-byte line with bytes outside its lease is refused
+  (`unsupported`, `machine::owns_dma_lines`), because a CPU write to those bytes would put
+  old data over what the engine wrote. A pool's buffers are whole lines when their size is
+  a multiple of 64; a borrowed or offset lease may not be.
 - The BSC's repeated START is queued in the last byte's time on the wire. A poll that
   comes later gives STOP and START (the transaction still completes; `missed_restarts()`
   counts it): a device that loses its register pointer at a STOP needs `poll()` called
@@ -232,6 +271,9 @@ To verify on hardware:
   source says; Linux works as if it stopped. The driver fails a request that lost words.
 - Whether a reset frees a command that never ends, and whether FORCE_DATA_MODE ends a
   canceled transfer. If not, each request fails at `command_limit`.
+- What a command and a read report with no card in the slot, with and without pull-ups.
+- Whether BUSY_IRPT comes when a card answers a busy command without going busy (CMD7, and
+  CMD12 after a read). If not, each fails at `wait_limit`.
 - Whether SDVDD switches a card's supply on any board. The Pi's slot has its own.
 - Whether REW_TIME_OUT and CRC16 raise an interrupt. If not, a loop that sleeps sees them
   at `sd::card`'s timer (1 s).
@@ -240,12 +282,14 @@ To verify on hardware:
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
 without edges is its bus and 8 bytes of claims; with them it adds 54 latches and the
-enable copies. A static pin is two pointers, a run-time pin three.
+enable copies, and level waits (`Levels`) a pointer and 16 bytes more. A static pin is two
+pointers, a run-time pin three.
 
 ## Not supported
 - GPIO: a toggle (no register for it), per-pin drive, slew or hysteresis (per group:
-  `pads<B>`), level-triggered and asynchronous edge detection (GPHEN, GPLEN, GPAREN,
-  GPAFEN), the BCM2711's pull registers (GPIO_PUP_PDN_CNTRL).
+  `pads<B>`), edges and a level wait on one pin at once (GPEDS has one bit for both),
+  asynchronous edge detection (GPAREN, GPAFEN), the BCM2711's pull registers
+  (GPIO_PUP_PDN_CNTRL).
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.
@@ -262,7 +306,7 @@ enable copies. A static pin is two pointers, a run-time pin three.
 - SPI0: words other than 8 bits, LSB first, half duplex, LoSSI, DMA mode, the 3-wire
   bidirectional mode, chip-select set-up or hold above half a clock.
 - AUX SPI: LSB first, modes 1 and 3 (no CPHA), active-high chip selects, words over 24
-  bits.
+  bits, chip-select set-up above a clock or hold above half of one.
 - DMA: 2D mode, 128-bit widths, the DMA4 channels (BCM2711), the SPI, PCM and PWM drivers'
   DMA modes.
 - PCM: DMA and interrupts, more than two channels, PDM, gray-code input. PWM: the FIFO,
@@ -279,7 +323,7 @@ enable copies. A static pin is two pointers, a run-time pin three.
   `bcm2835_spi_test` and `bcm2835_aux_spi_test` (polled and by interrupt),
   `bcm2835_pwm_test`, `bcm2835_pcm_test`, `bcm2835_pl011_dma_test`; and
   `bcm2835_dma_test`, `bcm2835_gpclk_test`.
-- `bcm2835_sdhost_test` (33 cases): `sd::card` and the block contract over SDHOST's model,
+- `bcm2835_sdhost_test` (37 cases): `sd::card` and the block contract over SDHOST's model,
   each error and bound, late polls and lost words; fuzzed by `sdhost_status_fuzz`; booted
   as `rpi_3b_sdhost_qemu` (`platforms/rpi-3b`).
 - Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu` (polled),

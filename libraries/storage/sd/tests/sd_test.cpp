@@ -529,6 +529,11 @@ template <class C>
 task<void> write_task(C& c, std::uint64_t lba, lease l, io::completion<std::size_t>& out) {
   co_await settle(c.write_blocks(lba, std::move(l)), out);
 }
+template <class C>
+task<void> read_task(C& c, std::uint64_t lba, std::uint32_t count, lease into,
+                     io::completion<std::size_t>& out) {
+  co_await settle(c.read_blocks(lba, count, std::move(into)), out);
+}
 } // namespace
 
 TEST_CASE("sd: an error bit a CMD13 reports during programming fails the write (injected)") {
@@ -685,4 +690,26 @@ TEST_CASE("sd: a card that only timed out once is checked, not identified again"
   CHECK(f.read(1).status.has_value());
   CHECK_EQ(f.count(2), before); // no CMD2: the card answered CMD13 in tran
   CHECK_EQ(f.card.stats().reidentified, 0u);
+}
+
+TEST_CASE("sd: OUT_OF_RANGE from CMD12 is ignored after the card's last block, and only there") {
+  inj_fixture f;
+  io::result<void> up = std::unexpected(io::error::closed);
+  REQUIRE(f.run(init_task(f.card, up)));
+  REQUIRE(up.has_value());
+  const std::uint64_t blocks = f.card.info().blocks;
+  const auto read = [&](std::uint64_t lba, std::uint32_t error) {
+    f.ih.index = sd::cmd::stop_transmission;
+    f.ih.bits = error;
+    f.ih.orig = nullptr;
+    io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+    REQUIRE(f.run(read_task(f.card, lba, 4, f.buffers.pool.try_acquire(), out)));
+    CHECK_EQ(f.ih.bits, 0u); // CMD12 was sent, and answered with it
+    return out.status.has_value();
+  };
+  CHECK(read(blocks - 4, sd::status::out_of_range));
+  CHECK(!read(blocks - 5, sd::status::out_of_range));
+  CHECK(!read(blocks - 4, sd::status::card_ecc_failed));
+  CHECK(!read(blocks - 4, sd::status::out_of_range | sd::status::card_ecc_failed));
+  CHECK_EQ(f.card.stats().status_errors, 3u);
 }

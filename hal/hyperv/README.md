@@ -51,7 +51,7 @@ for several cores):
 const auto offered = vtr::hyperv::require_hyperv();
 vtr::hyperv::reference_clock clock(offered, reference_page); // the boot core, for all
 vtr::hyperv::synic synic(offered, message_page, event_page);
-vtr::hyperv::idle_source idle(offered, synic);
+vtr::hyperv::idle_source idle(offered, clock, synic);
 ```
 
 VMBus on top of that, with `bus` and `interrupts` polled by the core's loop beside `idle`
@@ -145,8 +145,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   `tests/netvsc_fixture.hpp`, the adapter on it.
 - `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
   host; `tests/storvsc_fixture.hpp`, the driver on it.
-- `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine looks
-  empty, before a demo writes to it. No proof: it reads the first MiB and the last 64 KiB.
+- `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine
+  looks empty, before a demo writes to it. No proof: it reads the first MiB and the last
+  64 KiB.
 - `include/vtr/hyperv/testing/detail/vmbus_host_impl.hpp`,
   `include/vtr/hyperv/testing/detail/netvsp_model_impl.hpp`,
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
@@ -160,7 +161,8 @@ Nothing is allocated but the coroutine frames of `vmbus`'s operations. Each obje
 shares a page with the hypervisor takes it from the caller: identity mapped, 4 KiB aligned
 (`page` is), outliving the object, and touched by nothing else meanwhile. Every destructor
 turns off what its constructor turned on, except a hypercall page the firmware locked. No
-object is copied or moved. `idle_source` keeps a pointer to its `synic`.
+object is copied or moved. `idle_source` keeps pointers to its `reference_clock` and
+its `synic`.
 
 `hypercall_page` and `reference_clock` are one per partition, made on the boot core before
 other cores start (making a page executable changes a present mapping) and used from any.
@@ -304,6 +306,8 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
   link fails.
 - **The clock and the idle source go together.** A deadline from another clock
   (`tsc_clock`, whose zero is another moment) arms the timer for the wrong time.
+  `idle_source` reads its clock twice in a wait: without a valid reference TSC page
+  (`page_valid`) each of those reads leaves the guest, as every other does.
 - **One connection per interrupt source on KVM.** KVM reports the end of a message to the
   last route made for a SINT, so a host device that puts a message connection and an event
   connection on one source stops sending after its first full slot. Seen with
@@ -375,7 +379,8 @@ frame. `read_blocks`, `write_blocks` and `flush` have no frame and allocate noth
 ## Verification
 What each test covers is in `tests/README.md`; in short:
 
-- On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases).
+- On the scripted hypervisor: `hyperv_test` (22 cases), `hyperv_synic_test` (14 cases),
+  `hyperv_timer_test` (9 cases).
 - VMBus on the simulated host: `hyperv_vmbus_message_test` (6 cases),
   `hyperv_vmbus_ring_test` (19 cases), `hyperv_vmbus_test` (60 cases),
   `hyperv_vmbus_growth_test` (5 cases), `hyperv_vmbus_channel_test` (22 cases).
@@ -411,6 +416,31 @@ involved.
 | vmbus: receive 40 bytes, one at a time | 29.4 |
 | vmbus: receive 40 bytes, of 16 | 10.9 |
 | vmbus: receive 1000 bytes, of 8 | 23.9 |
+
+What a request costs the web app's image, with the timer's count written at every idle and
+as it is now, when an earlier expiry stays armed (2026-12-23, the same machine, **QEMU/KVM
+nested under Hyper-V** with `hv-stimer`, expiries by message; `wrk` for 5 s, three rounds
+in turn, load average 1.9 to 2.4, medians, and ranges for the core time):
+
+| | 1 connection, before | now | 24 connections, before | now |
+|---|---|---|---|---|
+| Exits a request | 4.02 | 3.02 | 0.29 | 0.23 |
+| Core time a request, us | 29.6 (29.1 to 30.2) | 25.3 (24.9 to 25.5) | 2.81 (2.68 to 2.89) | 2.50 (2.48 to 2.54) |
+
+Core time is as `hal/x86_64/README.md` measures it. Requests a second did not change beyond
+the noise, and nothing is expected of a core that is never idle.
+
+`hyperv_timer_demo` times the parts in the guest, the mean of a thousand calls (one boot
+each, 2026-12-23, by vector on both):
+
+| | **Hyper-V**, Windows build 26300 | **QEMU/KVM**, nested |
+|---|---|---|
+| a write of the timer's count | 645 ns | 3,622 ns |
+| a wait whose deadline moved later, without the halt | 15 ns | 15 ns |
+| a wait whose deadline moved nearer, without the halt | 541 ns | 3,614 ns |
+
+On Hyper-V itself the exits and the core time of a request were not measured: the guest
+cannot read them.
 
 NetVSC: `hyperv_netvsc_bench` on the same machine and compiler, 2026-12-22, at 174d84cdd,
 load 0.98 to 0.99, fastest of 5 runs

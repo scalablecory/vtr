@@ -109,6 +109,13 @@ until `init()` ("Status errors and lost cards"). Values: the bytes moved,
 
 ## Status errors and lost cards
 
+- A data command, CMD6 and a flush's CMD13 succeed only if the response gives the card's
+  state as `tran`, the one state they are taken in (4.8). Some controllers (the BCM2835's
+  SDHOST) report no error for an empty slot, whose response then reads as 0: without the
+  check its zeros would be the card's blocks. Such a request fails with `io_failure` and
+  marks the card lost.
+- OUT_OF_RANGE in CMD12's answer after a read that ends at the card's last block is no
+  failure: the card may have gone on to a block that does not exist (4.3.3).
 - A write succeeds only if no CMD13 after it, in `prg` or back in `tran`, reported an
   error bit (the bits are clear-on-read, so each response is checked as it comes).
 - CMD55's answer must have APP_CMD; ILLEGAL_COMMAND and COM_CRC_ERROR there are the

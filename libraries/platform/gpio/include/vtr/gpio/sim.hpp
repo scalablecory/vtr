@@ -1,6 +1,6 @@
-// A simulated GPIO bank (decision 0088): Count pins with outputs, inputs driven from the
-// test, pulls, a function select, pads, edge latches, and faults. It meets every concept
-// of gpio.hpp and edge.hpp and passes the contract suite (testing/contract.hpp).
+// A simulated GPIO bank (decision 0088): Count pins with outputs, inputs driven from the test,
+// pulls, a function select, pads, edge latches, level waits, and faults. It meets every concept of
+// gpio.hpp, edge.hpp and level.hpp and passes the contract suite (testing/contract.hpp).
 // Freestanding: fixed arrays, no allocation.
 //
 // The wire level of a pin: a stuck fault's level if one is set; else the pin's output
@@ -14,7 +14,8 @@
 //   unstick(pin)
 //   lose_interrupts = true   edges are latched in the hardware status, but poll()
 //                            delivers none until it is cleared (an interrupt line that
-//                            never fires); clearing it delivers what was latched
+//                            never fires); clearing it delivers what was latched. Level
+//                            waits do not complete meanwhile either
 //   unsupported_pads(mask)   pad options the bank refuses (see pad_option)
 //   no_edges(pin)            the pin cannot detect edges: arm() is unsupported
 #pragma once
@@ -24,6 +25,7 @@
 #include <utility>
 #include <vtr/gpio/edge.hpp>
 #include <vtr/gpio/gpio.hpp>
+#include <vtr/gpio/level.hpp>
 
 namespace vtr::gpio::sim {
 
@@ -52,11 +54,15 @@ struct pin_state {
   edge hw_armed = edge::none;  // what the hardware detects
   edge hw_status = edge::none; // latched in hardware, not yet delivered
   bool can_edge = true;
+  bool level_watched = false;   // the pin's level interrupt is enabled
   std::uint32_t contention = 0; // output and the test drove opposite levels
 };
 
 template <std::uint32_t Count>
 class bank {
+  friend class level_awaiter<bank>;
+  friend class level_waiters<bank>;
+
 public:
   using function_type = function;
   static constexpr std::uint32_t count = Count;
@@ -91,6 +97,9 @@ public:
     void disarm() noexcept { b_->arm(i_.value(), edge::none); }
     edge_awaiter wait_edge(io::cancel_token t = {}) noexcept {
       return edge_awaiter(b_->latch_[i_.value()], t);
+    }
+    level_awaiter<bank> wait_level(bool level, io::cancel_token token = {}) noexcept {
+      return level_awaiter<bank>(*b_, i_.value(), level, token); // NOLINT(value-call)
     }
     [[nodiscard]] constexpr I index() const noexcept { return i_; }
     explicit operator bool() const noexcept { return b_ != nullptr; }
@@ -172,7 +181,8 @@ public:
   }
 
   // --- io::event_source -----------------------------------------------------------------
-  // Delivers latched edges to their latches and resumes waiters with something to report.
+  // Delivers latched edges to their latches, completes the level waits whose pin is at the
+  // level, and resumes waiters with something to report.
   bool poll() noexcept {
     bool any = false;
     for (std::uint32_t n = 0; n < Count; ++n) {
@@ -182,9 +192,12 @@ public:
         s.hw_status = edge::none;
         ++delivered_;
       }
+      if (!lose_interrupts && s.level_watched)
+        if (level_awaiter<bank>* w = levels_.find(n); w != nullptr && w->level() == s.wire)
+          w->settle({});
       any = latch_[n].service() || any;
     }
-    return any;
+    return levels_.service() || any;
   }
 
   // --- the test's side ------------------------------------------------------------------
@@ -216,6 +229,12 @@ public:
   void no_edges(std::uint32_t n) noexcept { state_[n].can_edge = false; }
 
 private:
+  // What level.hpp's awaiter calls.
+  level_waiters<bank>& level_waits() noexcept { return levels_; }
+  result<bool> level_now(std::uint32_t n) noexcept { return state_[n].wire; }
+  void begin_level_wait(std::uint32_t n, bool) noexcept { state_[n].level_watched = true; }
+  void end_level_wait(std::uint32_t n) noexcept { state_[n].level_watched = false; }
+
   void make_output(std::uint32_t n, bool level) noexcept {
     state_[n].out = level;
     state_[n].fn = function::output;
@@ -228,8 +247,11 @@ private:
     update(n);
   }
   void give_back(std::uint32_t n) noexcept {
-    (void)arm(n, edge::none);       // disarming cannot fail
-    state_[n].fn = function::input; // a released pin stops driving
+    (void)arm(n, edge::none); // disarming cannot fail
+    state_[n].level_watched = false;
+    if (level_awaiter<bank>* w = levels_.find(n); w != nullptr)
+      w->settle(std::unexpected(error::disarmed)); // resumed by the next poll
+    state_[n].fn = function::input;                // a released pin stops driving
     update(n);
     claims_.release(n);
   }
@@ -273,6 +295,7 @@ private:
 
   std::array<pin_state, Count> state_{};
   std::array<edge_latch, Count> latch_{};
+  level_waiters<bank> levels_; // the suspended level waits
   claims<Count> claims_;
   std::uint8_t refused_ = 0;
   std::uint64_t delivered_ = 0;

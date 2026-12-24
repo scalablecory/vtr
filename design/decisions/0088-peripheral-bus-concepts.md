@@ -196,3 +196,30 @@ stays `partial: one implementation (simulated)` until the drivers land.
   implementation passes its contract suite, and its faults are tested.
 - `gpio_asm_check`: a static pin's write over `regs::fixed_mmio_bus` is one `mov` to a
   constant address; a dynamic pin's computes its word and bit.
+
+## Amendment (proposed, 2026-12-23): `level_input`
+RP1's bank had a wait for a level that `edge_input` cannot express (decision 0097 item 8),
+and the BCM2835 can detect levels too (GPHEN, GPLEN). The GPIO concepts gain one more:
+
+- **`level_input`**: a `digital_input` with `wait_level(level, token)`, a one-shot wait. It
+  completes at once when the pin is at the level; else the level's interrupt is on only
+  while the task waits, and is off before the task runs, so a level that holds cannot keep
+  a single core in its interrupt. Errors: `busy` (a second waiter on the pin), `canceled`,
+  `disarmed` (the pin was given back), `fault`, and `unsupported`. A pulse that ended
+  before the driver's poll leaves the wait waiting: a wait that must not miss one uses
+  edges.
+- **The shared part** is `vtr/gpio/level.hpp`: the awaiter and one intrusive list of the
+  tasks that wait, a pointer in the bank rather than a pointer a pin. A driver provides
+  four calls: the list, the pin's level now, and the interrupt on and off.
+- **A level wait and edges on one pin**: RP1 has a status bit for each kind and allows
+  both. The BCM2835 has one bit in GPEDS for both, so an armed pin refuses a level wait and
+  a waited pin refuses `arm`, both with `unsupported`; the concept allows the refusal.
+- **Cost**: none for a bank that does not ask. On the BCM2835 it is a template argument
+  (`Levels`), off by default; on RP1 it comes with `Edges`.
+- **Contract**: four cases in the GPIO suite, run by the simulated bank, RP1's and the
+  BCM2835's.
+
+Not chosen: a level interrupt that stays on and delivers at each poll, which holds the
+core while the level lasts; and emulating the wait with `edge_input`, which needs the
+caller to arm, read and re-check in the right order, and fails on a pin another task has
+armed. This replaces "GPIO level interrupts (edges only)" under Consequences.
