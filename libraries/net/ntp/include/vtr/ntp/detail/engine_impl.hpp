@@ -137,7 +137,6 @@ constexpr reply_outcome engine<N, Interleaved>::reply(std::size_t i, const packe
     if (v.kiss_code == rate_code) {
       a.burst_left = 0;
       a.burst_lost = a.burst_extra = 0;
-      out.reschedule = true;
       a.floor = a.floor + 1 > cfg_.max_poll ? cfg_.max_poll : a.floor + 1;
       if (a.poll < a.floor)
         a.poll = a.floor;

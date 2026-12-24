@@ -11,8 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   hazard: "A network up 8 to 14 s after polling starts still costs a poll or two."
 - `reply_outcome::reschedule`: a driver of `engine` other than `full_client` sets the
   association's next request to `interval` from then when it is true, and `request` may
-  return nullopt for a request no longer needed. A RATE kiss now also stops the request
-  that was due 2 s after it.
+  return nullopt for a request no longer needed.
 - `association_event::kind::queried` reports successful request sends through the event
   form of `full_client::run`; failed sends and skipped polls emit no query event.
 

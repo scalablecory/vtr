@@ -530,14 +530,6 @@
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
-  "from": "      out.reschedule = true;\n      a.floor",
-  "to": "      a.floor",
-  "test": "ntp_burst_test",
-  "filter": "the driver sends no request after a RATE kiss",
-  "why": "the request due 2 s after the kissed one still goes (RFC 5905 7.4: immediately reduce)"
- },
- {
-  "file": "libraries/net/ntp/include/vtr/ntp/detail/engine_impl.hpp",
   "from": "      a.burst_lost = a.burst_extra = 0;",
   "to": "      a.burst_lost = 0;",
   "test": "ntp_full_test",
@@ -605,8 +597,8 @@
   "from": "          due_[i] = timers_->now() + to_duration(engine_.interval(i));\n          out_rescheduled = true;",
   "to": "          out_rescheduled = true;",
   "test": "ntp_burst_test",
-  "filter": "the driver sends no request after a RATE kiss",
-  "why": "the driver keeps the time set at the send: a request 2 s after a RATE kiss"
+  "filter": "the driver sends a late server's burst",
+  "why": "the driver keeps the time set at the send: the burst a reply starts waits a poll"
  },
  {
   "file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp",

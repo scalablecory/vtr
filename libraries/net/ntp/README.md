@@ -240,16 +240,16 @@ to 450 us late (a loaded host): T1 is read before the send, and the frequency ho
 `ntp_full_interop_chrony` (chronyd -x and ours tracking one server at the same time for 50
 s).
 
-Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 16 cases), first the engine
+Lost requests (`tests/ntp_burst_test.cpp`, `ntp_burst_test`, 15 cases), first the engine
 in its twin: any one request of the burst lost, from one server or from each of four, sets
-the clock at 8 s, not at the next poll (70 s); four lost set it by 14 s; nothing is made up
-once another source has set the clock, or after the burst. The requests one server draws
-in an hour: 21 when silent (8 of them the burst), 6 when it answers RATE (one, then the
-longer polls), 1 on DENY, 61 to 63 when it loses half, 375 (one per 9.6 s) when it answers
-exactly one in eight. A server first heard after its burst, or unsynchronized through it,
-starts another; one that sent RATE never does. Then the driver over the native stack: the
-request DAD keeps from leaving is made up for (8 s over IPv6, 6 s over IPv4), a late
-server's burst follows its first reply, and a RATE kiss stops the request already due.
+the clock at 8 s, not at the next poll (70 s); four lost set it by 14 s; nothing is made
+up once another source has set the clock, or after the burst. The requests one server
+draws in an hour: 21 when silent (8 of them the burst), 7 when it answers RATE (the one
+already due at the kiss is still sent), 1 on DENY, 61 to 63 when it loses half, 375 (one
+per 9.6 s) when it answers exactly one in eight. A server first heard after its burst, or
+unsynchronized through it, starts another; one that sent RATE never does. Then the driver
+over the native stack: the request DAD keeps from leaving is made up for (8 s over IPv6, 6
+s over IPv4), and a late server's burst follows its first reply.
 
 Snapshot, events and pool (`ntp_full_client_test`): the snapshot's system and per-source
 values; the events for state changes, a DENY kiss and a removed server; successful query

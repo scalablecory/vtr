@@ -98,8 +98,8 @@ struct engine_stats {
 struct reply_outcome {
   verdict::kind what = verdict::ignore;
   std::optional<adjustment> adjust; // apply it to the clock now
-  // The reply ended or started the association's burst, or is a RATE kiss: the next
-  // request is due `interval` from now, not when it was after the last request.
+  // The reply was the burst's last or started a burst: the next request is due `interval`
+  // from now, not when it was after the last request.
   bool reschedule = false;
 };
 
