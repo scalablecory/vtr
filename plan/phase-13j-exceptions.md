@@ -262,6 +262,17 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         later one is refused: a `detail::when_all_child` owns its frame until it is started
         (`coro_refused_test`). hello_web grows by 80 bytes of code (the unwinding, and the
         handles set to null), hello_minimal by none.
+  - [x] `dns::connector`'s racing connect ends the race and throws `out_of_space` when a
+        lookup's or an attempt's frame is refused. It panicked, as it left while its other
+        children ran: found by looking for other places that make several frames before one
+        owner has them all. `exec::when_all` and `when_any` pass tasks, which own their
+        frames, on to `when_all`; `http2` and `http3` make one frame a stream and check it.
+  - [ ] `exec::task_scope` has the same shape in its callers' hands: when the second of two
+        `scope.spawn(f())` calls throws because `f`'s frame is refused, the scope is
+        destroyed with a child live and panics. A hazard in the executor's README now; in
+        the tree only `http`'s `pipeline_client` example and the aarch64 kernel's
+        `uart_demo` spawn so. Wanted: a scope that a throw can leave, for example a
+        function that is given the scope, and joins it whatever happens.
   - [ ] An object passed after `std::allocator_arg` that is not an `alloc::allocator` is
         ignored without a word, and the frame comes from the default pool. `alloc::arena` is
         one (it has no `deallocate`), although `frame.hpp`'s comment and the README of

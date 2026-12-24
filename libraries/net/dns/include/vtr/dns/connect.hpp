@@ -113,7 +113,7 @@ public:
 
   // Resolves `host` and connects to its addresses' `port`, in the order the answer gave
   // them. Every failure is in the status. Throws: what the resolver or the stream
-  // source throws (`std::bad_alloc` for a frame, none from this tree's).
+  // source throws, and `out_of_space` (`no_space`) when a frame is refused.
   vtr::task<connection<stream_type>> connect(const char* host, std::uint16_t port,
                                              io::cancel_token stop)
     requires(!dual)
@@ -161,7 +161,8 @@ public:
   // one per call; `attempts` counts those started, `attempt_failures` those that failed
   // before a win. The connect must be awaited to its end: destroying it while its lookups
   // or attempts run is a contract violation (asserted). Throws: as the IPv4 connect, the
-  // first exception a lookup or an attempt let escape, once every other has ended.
+  // first exception a lookup or an attempt let escape, or the refusal of one's frame,
+  // once every other has ended.
   vtr::task<connection<stream_type, endpoint_type>> connect(const char* host, std::uint16_t port,
                                                             io::cancel_token stop)
     requires dual;

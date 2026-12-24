@@ -5,6 +5,7 @@
 
 #include <exception>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/dns/connect.hpp>
 
 namespace vtr::dns {
@@ -22,7 +23,7 @@ connector<Resolver, Streams, Timers, Frames>::connect(const char* host, std::uin
   detail::race_start(r, lookup(r, host, happy_eyeballs::a));
   for (;;) {
     r.wake.reset(); // what woke the wait is in the decisions now
-    if (r.failure || r.end.token().requested())
+    if (r.failure || r.refused || r.end.token().requested())
       break;
     const happy_eyeballs::step step = r.eyes.next(timers_->now());
     if (step.what == happy_eyeballs::step::done)
@@ -46,6 +47,8 @@ connector<Resolver, Streams, Timers, Frames>::connect(const char* host, std::uin
   }
   if (r.failure)
     std::rethrow_exception(std::exchange(r.failure, nullptr));
+  if (r.refused)
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   settle(r, stop);
   co_return std::move(r.out);
 }

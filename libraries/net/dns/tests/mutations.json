@@ -534,13 +534,13 @@
   "test": "dns_connect_dual_test", "filter": "both lookups are asked before",
   "why": "the AAAA query goes first, the A query at once after it (RFC 8305 3)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "    if (r.failure || r.end.token().requested())",
-  "to": "    if (r.end.token().requested())",
+  "from": "    if (r.failure || r.refused || r.end.token().requested())",
+  "to": "    if (r.refused || r.end.token().requested())",
   "test": "dns_connect_dual_test", "filter": "attempt that throws",
   "why": "a child's exception ends the race at once"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "    if (r.failure || r.end.token().requested())",
-  "to": "    if (r.failure)",
+  "from": "    if (r.failure || r.refused || r.end.token().requested())",
+  "to": "    if (r.failure || r.refused)",
   "test": "dns_connect_dual_test", "filter": "stop mid-race",
   "why": "after the caller's stop no attempt starts"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
@@ -625,5 +625,9 @@
   "why": "the caller's stop is canceled, not connect_failed"},
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    } else if ((link & async_end_tag) != 0) {", "to": "    } else if ((link & async_end_tag) != 0 && false) {", "test": "dns_connect_trace_test", "filter": "ends there", "why": "a group child's end link stops the walk: the record ends at the attempt, not the group read as a frame"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "        vtr_coro_store_exception(&g.failure);", "to": "        vtr_coro_keep_exception(&g.failure);", "test": "dns_connect_trace_test", "filter": "own body", "why": "the group's store is not a wrapped boundary: wrapped, it would give the record a chain walked from the group's slot, and the connect's rethrow would not"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    unsigned char* link = nullptr;", "to": "    unsigned char* link = nullptr;\n    void* failure_slot = nullptr;", "test": "dns_frames", "why": "a word back in each child's frame (the header's failure slot) is over the children's budgets"}
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    unsigned char* link = nullptr;", "to": "    unsigned char* link = nullptr;\n    void* failure_slot = nullptr;", "test": "dns_frames", "why": "a word back in each child's frame (the header's failure slot) is over the children's budgets"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "  if (!child.handle) [[unlikely]] {", "to": "  if (false) {", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refused child is noted, not started through a null handle"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    group.refused = true;", "to": "    (void)group;", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the connect hears of a refused child"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "r.failure || r.refused || ", "to": "r.failure || ", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refusal ends the race: nothing more is tried"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  if (r.refused)", "to": "  if (false)", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the refusal of a child's frame throws out_of_space from the connect"}
 ]
