@@ -5,12 +5,12 @@
 // name used twice, more than `max_fields` placeholders) does not compile, and the logger
 // checks that a call passes one argument per placeholder.
 //
-// Field types a call may pass, and what each is stored as: any signed integer
-// (`signed_int`), unsigned integer (`unsigned_int`), `bool`, `float` or `double` (`real`),
+// Field types a call may pass, and what each is stored as: any signed integer of up to 64 bits
+// (`signed_int`), such unsigned integer (`unsigned_int`), `bool`, `float` or `double` (`real`),
 // `time::duration`, `io::ipv4_address`, `io::ipv6_address`, and text (`std::string_view`,
-// `const char*`, a string literal). Text is copied into the record, truncated at a UTF-8
-// character boundary once the record's `text_capacity` is used up, and flagged; a null
-// `const char*` is empty text. Any other type does not compile.
+// `const char*`, a string literal). Text is copied into the record, truncated at a UTF-8 character
+// boundary once the record's `text_capacity` is used up, and flagged; a null `const char*` is empty
+// text. Any other type does not compile.
 #pragma once
 
 #include <concepts>
@@ -126,7 +126,8 @@ inline constexpr site site_of = detail::make_site<L, C, S>();
 // The types a field may be passed as (see the header comment).
 template <class T>
 concept field_arg =
-    std::integral<std::remove_cvref_t<T>> || std::floating_point<std::remove_cvref_t<T>> ||
+    (std::integral<std::remove_cvref_t<T>> && sizeof(std::remove_cvref_t<T>) <= 8) ||
+    std::floating_point<std::remove_cvref_t<T>> ||
     std::same_as<std::remove_cvref_t<T>, time::duration> ||
     std::same_as<std::remove_cvref_t<T>, io::ipv4_address> ||
     std::same_as<std::remove_cvref_t<T>, io::ipv6_address> ||

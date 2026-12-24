@@ -49,11 +49,6 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `math-defects`** (2026-12-24): headers and tests of `libraries/core/linalg`,
-  `wide` and `fmath`: `nnls`, NaN and rank; a signed `add_overflow` into its own operand;
-  `__int128` cut to 64 bits under gnu++23, also in the integer fields of `json`, `log` and
-  `nmea` (one condition and a test each). Tests of `libraries/time/stability`, which sums
-  that way, and of `tests/consumer/`.
 - **PC lead, `dns-failures`** (2026-12-24): `libraries/net/dns`: failures remembered and
   queries limited (RFC 9520), with its rows in `research/protocols/`; `dhcp` and `dhcp6`: a
   stop between a Request and its answer gives the lease back.

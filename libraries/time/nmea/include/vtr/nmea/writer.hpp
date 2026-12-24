@@ -81,9 +81,9 @@ public:
 
   constexpr writer& field(char c) noexcept { return field(std::string_view(&c, 1)); }
 
-  // An integer in decimal ('-' for a negative one).
+  // An integer of up to 64 bits in decimal ('-' for a negative one).
   template <std::integral T>
-    requires(!std::same_as<T, char> && !std::same_as<T, bool>)
+    requires(!std::same_as<T, char> && !std::same_as<T, bool> && sizeof(T) <= 8)
   constexpr writer& field(T v) noexcept {
     if (!begin_field())
       return *this;
@@ -97,6 +97,10 @@ public:
     put_uint(static_cast<std::uint64_t>(v));
     return *this;
   }
+  // A compiler's 128-bit integer: without this it would become a character.
+  template <std::integral T>
+    requires(sizeof(T) > 8)
+  writer& field(T) = delete;
 
   // A decimal with exactly its scale's fraction digits: {-5, 2} is "-0.05". A scale above
   // 18 (more than any parser here produces) is refused.

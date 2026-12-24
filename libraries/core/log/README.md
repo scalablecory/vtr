@@ -180,6 +180,7 @@ the wait, and unregistered however the wait ends.
 - `log_drain_test` and `log_paced_test`: the task that writes, sinks that wait or fail,
   and the console on a model of a UART.
 - `log_cores_test`: several cores, two real threads among them.
+- `log_gnu_test`, with the compiler's extensions on: `__int128` is refused.
 - `log_refused_0` to `_7`: a malformed message does not compile.
 - `log_call_site_footprint`: a compiled-out call is no larger than an empty function.
 - The examples' output, compared line for line.

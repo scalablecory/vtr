@@ -63,6 +63,19 @@ Since a596484f9:
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
     system writes to it. The PC goes on with the same questions for `exfat`.
+- **Silent wrong answers in `wide` and `linalg` are fixed** (`math-defects`):
+  - A signed `add_overflow(total, x, total)` never reported an overflow; `stability`'s
+    `gcodev` sums that way, and could be wrong with a 64 or 128 bit sum, not by default.
+  - `wide`, `json`, `log` and `nmea` cut an `__int128` to 64 bits in a program compiled as
+    gnu++23, which is CMake's default and not ours. `wide` converts it whole, the other
+    three no longer compile. `consumer_every_library` now compiles all public headers with
+    extensions on and off, so **a new public header has to compile both ways.**
+  - `nnls` said "not converged" for one exact problem in ten, and `lstsq` refused a trend
+    over seconds since 1970; both have `finite`, false for a NaN or an infinity.
+  - **The image's documented size:** `hello_web.efi` is 1,695,232 bytes, 1,258,026 of them
+    code, and the minimal one 351,232, measured on main at 21763f588; `protocol-list` adds 48.
+    The README and the showcase say 1,689,088, 1,253,514 and 350,720. They are yours; say so
+    here if the PC may run `readme_image.py measure` after its merges.
 - **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
   `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
   run at each moment and runs the same object again; `sweep_events` lets something happen at

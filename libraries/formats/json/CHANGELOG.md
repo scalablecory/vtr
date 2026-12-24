@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An integer of more than 64 bits, as `basic_writer::value`'s argument or as a described
+  member, does not compile. With the compiler's extensions on (`-std=gnu++23`, CMake's
+  default) `__int128` was taken as an integer and its low 64 bits were written.
 - Experimental (decision 0109): `basic_reader`, a pull reader validating RFC 8259's
   grammar, UTF-8, escapes and surrogate pairs, with a depth limit and an optional path;
   `basic_writer` over any all-or-nothing sink (`buffer_sink`), escaping strings and
