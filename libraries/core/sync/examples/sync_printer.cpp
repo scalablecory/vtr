@@ -19,5 +19,6 @@ int main() {
   exec::executor ex{time::clock_ref(clock)};
   printer office{sync::mutex(ex), {}};
   exec::run(ex, morning(ex, office), world);
+  office.paper.pop_back(); // the space after the last page
   std::printf("%s\n", office.paper.c_str());
 }

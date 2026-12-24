@@ -245,6 +245,8 @@ This project's network time client steers the clock with this filter, and its
 GPS-disciplined oscillator with the one of three numbers. It was made for clocks. For
 anything else you bring the two matrices, and need to know what they are.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
   breaks 2: two functions with a 2 in their name, and the 60 twice. Wanted:
   `clock.pass(60s)` on an `estimation::clock_filter`.

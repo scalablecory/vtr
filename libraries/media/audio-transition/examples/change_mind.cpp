@@ -19,14 +19,17 @@ int main() {
       !silence.bind(none, 1, {other_state, other_scratch}) || !player.bind(sound, 1, {from, to}))
     return 1;
 
+  const char* gap = ""; // before a sample: none before the first
   const auto play = [&](int samples) {
     std::array<float, 32> block;
     block.fill(1);
     const auto part = std::span(block).first(samples);
     if (player.process(part, part).why == audio::reason::failed)
       return false;
-    for (const float sample : part)
-      std::printf("%.1f ", sample);
+    for (const float sample : part) {
+      std::printf("%s%.1f", gap, sample);
+      gap = " ";
+    }
     return true;
   };
   // guide: cancel

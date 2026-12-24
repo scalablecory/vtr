@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check
+import listing
 
 COMPONENTS = [('sd', 'libraries/storage/sd', ['sd'], 'vtr::sd'),
               ('gpsdo', 'libraries/time/gpsdo', ['gpsdo'], 'vtr::gpsdo'),
@@ -26,7 +27,7 @@ FILES = ['libraries/storage/sd/include/vtr/sd/card.hpp',
 
 class Exact(unittest.TestCase):
     def test_exact_match(self):
-        m = check.exact_match
+        m = listing.exact_match
         self.assertTrue(m('comp', 'sd', 'sd'))
         self.assertFalse(m('comp', 'sd', 'sdhci'))
         self.assertTrue(m('test', 'sd', 'sd_test'))
@@ -43,12 +44,12 @@ class Exact(unittest.TestCase):
         args = argparse.Namespace(substr='sd', preset='linux-gcc', limit=100, exact=exact)
         git = subprocess.CompletedProcess([], 0, '\n'.join(FILES), '')
         with patch.object(check, 'components', return_value=COMPONENTS), \
-                patch.object(check, 'list_test_names', return_value=(TESTS, None)), \
-                patch.object(check, 'test_marks',
+                patch.object(listing, 'list_test_names', return_value=(TESTS, None)), \
+                patch.object(listing, 'test_marks',
                              return_value={'sd_test': '  (builds an image)'}), \
-                patch.object(check.subprocess, 'run', return_value=git), \
+                patch.object(listing.subprocess, 'run', return_value=git), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            check.cmd_list(args)
+            listing.cmd_list(args)
         self.assertIn('test   sd_test  (builds an image)\n', out.getvalue())
         return [line.split()[1] for line in out.getvalue().splitlines()]
 
@@ -92,20 +93,20 @@ class Tests(unittest.TestCase):
         git = subprocess.CompletedProcess([], 0, '\n'.join(FILES), '')
         with patch.object(check, 'components', return_value=COMPONENTS), \
                 patch.object(check, 'component_dir', side_effect=PLACES.get), \
-                patch.object(check, 'list_test_names',
+                patch.object(listing, 'list_test_names',
                              side_effect=lambda p: (list(DIRS.get(p, {})), 'a note')), \
-                patch.object(check.cmake_tests, 'test_dirs',
+                patch.object(listing.cmake_tests, 'test_dirs',
                              side_effect=lambda p, root: DIRS.get(p, {})), \
-                patch.object(check, 'test_marks', return_value={}), \
-                patch.object(check.subprocess, 'run', return_value=git), \
+                patch.object(listing, 'test_marks', return_value={}), \
+                patch.object(listing.subprocess, 'run', return_value=git), \
                 contextlib.redirect_stdout(io.StringIO()) as out, \
                 contextlib.redirect_stderr(io.StringIO()) as err:
-            status = check.cmd_list(args)
+            status = listing.cmd_list(args)
         return status, out.getvalue(), err.getvalue()
 
     def test_tests_of_a_component_or_a_directory_are_one_line_for_check_py_test(self):
         for what in ('async-io', 'libraries/io/async-io', 'libraries/io/async-io/'):
-            with patch.object(check.os.path, 'isdir', return_value=True):
+            with patch.object(listing.os.path, 'isdir', return_value=True):
                 status, out, err = self.run_list(tests=what)
             self.assertEqual((status, out), (
                 0, 'async_io_test,async-io_footprint,address_text_fuzz_replay\n'), what)

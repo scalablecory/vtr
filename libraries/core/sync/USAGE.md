@@ -167,7 +167,7 @@ task<void> morning(exec::executor& ex, printer& p) {
 
 <!-- output: examples/sync_printer.out -->
 ```text
-report tickets map 
+report tickets map
 ```
 
 The lock ends with `mine`, also when an exception leaves the task. **Give it a name.**
@@ -382,6 +382,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 The tools for one thread are complete enough that vtr's own disk, card and web code uses
 them. The rings carry the messages between cores in its multicore examples. The step from
 one to the other is the rough one.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `site.release();` breaks 1: every way out of a task must release, an exception too, and
   the mutex has a guard for this. Wanted: `const auto turn = co_await site.acquire();`,

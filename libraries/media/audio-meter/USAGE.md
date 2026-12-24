@@ -213,6 +213,8 @@ The numbers can be trusted: the sums keep what rounding would lose over a long r
 and tests compare them with a more precise calculation. The way to them has more steps
 than it should, and loudness as broadcasters mean it is not there.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `for (std::size_t i = 0; i < sound.size(); i += 2)` breaks 1: sound comes in blocks, and
   the meter takes a frame. Wanted: `meter.process(sound)`.
 - `std::array<vtr::audio_meter::channel_state, 2> channels;` breaks 1: an array that only

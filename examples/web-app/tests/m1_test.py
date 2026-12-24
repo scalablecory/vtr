@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 import listener_options  # noqa: E402
 import netns  # noqa: E402
 import qemu_run  # noqa: E402
+import run_dir  # noqa: E402
 import tcp_control  # noqa: E402
 
 HOST_ADDR = '192.168.100.1'
@@ -404,7 +405,7 @@ def main():
             ca = (sys.argv[sys.argv.index('--ca') + 1] if '--ca' in sys.argv[3:]
                   else os.path.join(HERE, 'test_ca.pem'))
         else:
-            ca, chain, key = make_credentials(tempfile.mkdtemp(prefix='vtr-m1-tls-'))
+            ca, chain, key = make_credentials(run_dir.make('m1-tls'))
             tls_args = ['--tls-chain', chain, '--tls-key', key]
     logs = []
     procs = []
@@ -436,7 +437,7 @@ def main():
                         net += ['-device', 'usb-hub,port=1',
                                 '-device', 'usb-net,netdev=n0,mac=02:76:74:72:00:02,port=1.1']
                         # The board's SD card, which the image reads at boot (rpi_sd.hpp).
-                        sd_card = os.path.join(tempfile.mkdtemp(prefix='vtr-m1-'), 'sd.img')
+                        sd_card = os.path.join(run_dir.make('m1'), 'sd.img')
                         qemu_run.sd_pattern_image(sd_card, SD_MIB)
                         net += ['-drive', 'if=sd,format=raw,file=' + sd_card]
                     else:
@@ -446,14 +447,14 @@ def main():
                     # The arm64 Image on --machine (TCG), the tree from --dtb (QEMU fills
                     # its rng-seed with random bytes at reset), the tap on the board's
                     # first NIC.
-                    tmp = tempfile.mkdtemp(prefix='vtr-m1-')
+                    tmp = run_dir.make('m1')
                     mon = os.path.join(tmp, 'monitor')
                     cmd = qemu_run.qemu_command_kernel(
                         target, machine, dtb,
                         netdev='tap,id=n0,ifname=tap0,script=no,downscript=no',
                         mac='02:76:74:72:00:02') + ['-monitor', 'unix:%s,server,nowait' % mon]
             else:
-                tmp = tempfile.mkdtemp(prefix='vtr-m1-')
+                tmp = run_dir.make('m1')
                 vars_ = os.path.join(tmp, 'vars.fd')
                 mon = os.path.join(tmp, 'monitor')
                 shutil.copy(qemu_run.vars_template(arch), vars_)

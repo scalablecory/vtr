@@ -385,6 +385,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 Once a device is ready, it is pleasant: characters come out of a queue, and a stick is a
 block device. The way there is long, and each program walks it again.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
   three calls with nine arguments come before the first line about a keyboard. Wanted:
   `const auto device = co_await usb::meet(host, time, stop);`.

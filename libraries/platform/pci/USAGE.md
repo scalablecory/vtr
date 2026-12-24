@@ -452,6 +452,8 @@ It is ready for the PCI of an image: this repository's virtio, NVMe and Intel ne
 drivers start through it, on QEMU's PC and Arm machines. It has no hot plug and no
 virtual functions, and what a specification numbers, your program still sees as numbers.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `std::string_view kind(std::uint8_t class_code) {` breaks 4: each listing has this
   table, and each driver compares with a number out of it. Wanted: `device.kind()` and
   `pci::kind::nvme`.

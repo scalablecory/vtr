@@ -249,6 +249,8 @@ This project's GPS-disciplined oscillator uses `cusum` to notice when a time sou
 begun to drift away. The methods are the well-known ones, tested against exact answers.
 What makes the window awkward is that its memory is yours and its numbers are integers.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: three arrays that
   the reader has to declare and never uses. Wanted: `robust::rolling_window<31> last;`.
 - `const robust::hampel odd(15, 1);` breaks 2: a fraction in units of a typical distance.

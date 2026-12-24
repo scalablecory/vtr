@@ -384,6 +384,8 @@ The rest of vtr reports its errors through it, on Linux and on boards without an
 system. What it asks of you is some writing out by hand, and care
 with lengths and with what is still in a list.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: it says the same
   thing twice. Wanted: `vtr::raise<vtr::malformed_data>();`.
 - `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }` breaks

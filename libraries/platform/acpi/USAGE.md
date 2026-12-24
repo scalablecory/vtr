@@ -277,6 +277,8 @@ It is ready for a kernel that wants its processors and PCI on an x86-64 machine;
 repository's UEFI image starts its cores and finds its network card by it. For any other
 table you get honest bytes and read them yourself.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `std::vector<piece> memory;` breaks 3: `look` is a plain function with no argument of
   yours, so what it reads has to be global. Wanted: a lambda that captures it.
 - `constexpr char names[][5] = {"HPET", "SRAT", "TPM2"};` breaks 4: a program can ask for

@@ -67,12 +67,10 @@ class Diagnostics(unittest.TestCase):
         output = io.StringIO()
         with contextlib.ExitStack() as patches:
             credentials = patches.enter_context(tempfile.TemporaryDirectory())
-            actual_mkdtemp = tempfile.mkdtemp
+            actual_make = m1.run_dir.make
 
-            def owned_directory(*args, **kwargs):
-                if kwargs.get('prefix') == 'vtr-m1-tls-':
-                    return credentials
-                return actual_mkdtemp(*args, **kwargs)
+            def owned_directory(name):
+                return credentials if name == 'm1-tls' else actual_make(name)
 
             for owner, name, value in [
                     (sys, 'argv', ['m1_test.py', 'linux-sockets', 'fixture', '--https']),
@@ -83,7 +81,7 @@ class Diagnostics(unittest.TestCase):
                     (m1.qemu_run, 'output_file', mock.Mock(return_value=io.StringIO('SERVER LOG'))),
                     (m1.subprocess, 'Popen', launch)]:
                 patches.enter_context(mock.patch.object(owner, name, value))
-            patches.enter_context(mock.patch.object(m1.tempfile, 'mkdtemp', owned_directory))
+            patches.enter_context(mock.patch.object(m1.run_dir, 'make', owned_directory))
             patches.enter_context(contextlib.redirect_stderr(output))
             with self.assertRaises(SystemExit) as raised:
                 m1.main()

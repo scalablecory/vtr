@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tools batch 12:**
+  - **`check.py test` chose its tests from an old list** when a merge had changed a CMake
+    file and one preset was given: new tests were left out without a word. Fixed (B27).
+    `ci.sh`'s whole tiers were right. `outer --only linux-gcc-changed` and `status outer`
+    still read the old list, by reading the code: E61, in `tools/ci/run.py`, is yours.
+  - **A guide's frictions need `usage.py sync NAME`,** or `ci.sh deps` fails. After an
+    example changed, `usage.py refresh NAME` does all of it.
+  - `check.py list` is in `tools/listing.py`.
+  - J61's rest is yours: the interop scripts of `quic` and `tls` still use `mkdtemp`
+    (`examples/https/interop_test.py` shows the change).
 - **The four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
   reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
   a clock controller, where it gave the input clock's rate; `topology` holds 832 caches;

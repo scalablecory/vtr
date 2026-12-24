@@ -160,8 +160,9 @@ after that guide until its two reviews are in (the phase file, "More pilots").
 
 The guide is the library's best showcase, and stays it:
 
-- An example's text changed: `tools/usage/usage.py sync NAME`, then read the prose around
-  the block.
+- An example's text changed: `tools/usage/usage.py refresh NAME`, which formats, builds and
+  runs the examples, writes their outputs and syncs the guide. Then read the prose around
+  the block, and the diff of each output: it is written, not checked.
 - A shorter way to do a task, or a new feature that a user would reach for: the example
   and the guide take it in the same commit.
 - A friction is gone: remove its item. When the last one goes, regrade.

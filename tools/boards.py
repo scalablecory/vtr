@@ -11,7 +11,9 @@ support has come, computed from evidence.
 
 A level is never written by hand. A row takes the highest that its evidence shows:
 
-  tested       the last recorded run on the board of a test that exercises it passed
+  tested       the last recorded run on the board of a test that exercises it passed; with
+               "at REV, changed since" when code of the component changed after it (not its
+               documents, tests, examples, benchmarks or fuzz targets, which no image holds)
   emulated     a test that boots an image in the board's emulator exercises it
   modeled      a test on a register model, or in the simulator (the board's twin), does
   host-tested  a linked library that has its own tests for the development machine, and that no
@@ -91,6 +93,10 @@ KEYS = {'name', 'about', 'directory', 'phase', 'preset', 'emulator', 'modeled_in
         'hardware', 'exercises', 'hardware_tests', 'board_mark', 'library_notes'}
 ROW_KEYS = {'function', 'component', 'here', 'driver', 'note', 'plan', 'not_needed'}
 SHOWN = 3  # tests named in a row; the rest are counted
+NO_CODE = ('tests', 'examples', 'benchmarks', 'fuzz')  # a component's, that no image holds
+# A whole call of a CMakeLists.txt that declares one of those. One with parentheses in its
+# arguments is not matched, so a change of it counts.
+NO_CODE_CALL = re.compile(r'^vtr_(?:test|example|benchmark|fuzz)\([^()]*\)\n', re.M)
 
 
 class Preset:
@@ -211,13 +217,31 @@ class Tree:
         return errors
 
     def changed_since(self, rev, directories):
-        """Whether a file under the directories differs from its state at rev."""
-        p = subprocess.run(['git', 'diff', '--quiet', rev, '--', *directories], cwd=self.root,
-                           capture_output=True, text=True)
-        if p.returncode > 1:
+        """Whether a file of these components' directories that an image can hold differs from
+        its state at rev: all but NO_CODE and documents, and a CMakeLists.txt without its
+        calls that declare those (NO_CODE_CALL). Another change of one counts, whatever it
+        does."""
+        left_out = [':(exclude)%s/%s' % (d, name) for d in directories for name in NO_CODE]
+        left_out += [':(exclude)%s/*.md' % d for d in directories]
+        changed = self._git(rev, 'diff', '--name-only', '--no-renames', '-z', rev, '--',
+                            *directories, *left_out).split('\0')[:-1]
+        return any(self._builds_otherwise(rev, rel) for rel in changed)
+
+    def _builds_otherwise(self, rev, rel):
+        """Whether a changed file can change what is built."""
+        path = self.root / rel
+        if path.name != 'CMakeLists.txt' or not path.exists() \
+                or not self._git(rev, 'ls-tree', rev, '--', rel):
+            return True
+        old, new = self._git(rev, 'show', '%s:%s' % (rev, rel)), path.read_text()
+        return NO_CODE_CALL.sub('', old) != NO_CODE_CALL.sub('', new)
+
+    def _git(self, rev, *args):
+        p = subprocess.run(['git', *args], cwd=self.root, capture_output=True, text=True)
+        if p.returncode:
             raise ValueError('git does not know the revision %s of a recorded run: %s'
                              % (rev, p.stderr.strip()))
-        return p.returncode == 1
+        return p.stdout
 
 
 class Row:

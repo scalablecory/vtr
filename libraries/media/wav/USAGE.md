@@ -224,6 +224,8 @@ It writes the forms that the standard asks for, and refuses damaged files. The p
 around it are longer than they should be: a user thinks of a sound and a file, and the
 library offers a header and bytes.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header))`
   breaks 1: a second library and an offset, to put samples after the header. Wanted:
   `wav::write(file, format, sound)`.

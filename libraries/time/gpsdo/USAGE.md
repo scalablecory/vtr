@@ -422,6 +422,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It was written for one board, the GPSDO HAT, whose firmware uses it. So far it has met
 only simulated quartzes and receivers, never a real one.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
   breaks 1: nobody knows these for the quartz on the desk. Wanted:
   `gpsdo::quartz::ovenized`, and for a clock with one receiver what `characterizer` does
