@@ -8,7 +8,15 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME gpio KIND portable HEADER_ONLY DEPS core buffer coro time async-io regs)
 vtr_test(NAME gpio_test SOURCES tests/gpio_test.cpp DEPS gpio)
 vtr_benchmark(NAME gpio_bench SOURCES benchmarks/gpio_bench.cpp DEPS gpio)
-vtr_example(NAME gpio_example SOURCES examples/gpio_example.cpp DEPS gpio RUN FOOTPRINT gpio)
+vtr_example(NAME gpio_first SOURCES examples/gpio_first.cpp DEPS gpio
+  OUTPUT examples/gpio_first.out FOOTPRINT gpio)
+vtr_example(NAME gpio_lamp SOURCES examples/gpio_lamp.cpp examples/gpio_lamp.hpp
+  DEPS gpio executor simulation OUTPUT examples/gpio_lamp.out)
+vtr_example(NAME gpio_ready SOURCES examples/gpio_ready.cpp DEPS gpio executor simulation
+  OUTPUT examples/gpio_ready.out)
+# Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
+vtr_example(NAME gpio_pi SOURCES examples/gpio_pi.cpp DEPS gpio executor bcm2835
+  BOARD aarch64)
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # Uses the concepts do not allow must not compile (case 0, the allowed ones, must).
   set(gpio_includes -I${CMAKE_CURRENT_SOURCE_DIR}/include

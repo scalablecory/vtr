@@ -9,7 +9,7 @@ controller serializes the devices on one bus, and a device binding owns its chip
 or address and its configuration. Drivers are templates over an endpoint concept, so a
 board's controller and the simulated controllers of the tests plug in alike, and a bus
 that is not selected adds nothing. It is not a controller driver: those live in `hal/`
-with their chip (the RP2350's is a later item of the GPSDO HAT).
+with their chip (the RP2350's are in `hal/rp2350`). [USAGE.md](USAGE.md) shows it in use.
 
 - `spi_controller` and `i2c_controller`: one transfer or transaction, `std::expected`
   errors (`bus_error`: a NAK of the address or of a byte, a lost or stuck bus, a timeout,
@@ -25,8 +25,8 @@ with their chip (the RP2350's is a later item of the GPSDO HAT).
   register models), a simulated clock, and faults injected at a chosen transaction and
   byte.
 
-Untrusted input: none (the bus moves bytes; the drivers that read them validate them)
-Footprint gate: `serial-bus_footprint`
+Untrusted input: none (the bus moves bytes; the drivers that read them validate them).
+Footprint gate: `serial-bus_footprint`.
 
 ## Files
 - `include/vtr/serial_bus/serial_bus.hpp`: the error types, the SPI and I2C controller,
@@ -34,7 +34,7 @@ Footprint gate: `serial-bus_footprint`
 - `include/vtr/serial_bus/sim.hpp`: the simulated clock, controllers and target
   interfaces, and fault injection.
 
-## SPI and I2C transfers
+### SPI and I2C transfers
 SPI (`transfer(config, write, read)`): chip select asserted, `write` clocked out (what
 arrives meanwhile is dropped), then `read.size()` bytes clocked in while 0x00 goes out,
 chip select released. Each call is one chip-select assertion, so a device that wants a
@@ -67,7 +67,7 @@ linear search. One injected fault at a time. No coroutines.
 - Full-duplex SPI (the bytes that arrive while `write` goes out are dropped).
 - 10-bit I2C addresses, SMBus packet error checking, clock stretching limits (the
   controller's own bound), multi-master arbitration beyond reporting its loss.
-- Asynchronous (DMA, interrupt-completed) transfers.
+- Asynchronous (DMA, interrupt-completed) transfers: `i2c` and `spi` have them.
 
 ## Verification
 - `serial_bus_test`: bindings carry their chip select, mode and address; reads with no

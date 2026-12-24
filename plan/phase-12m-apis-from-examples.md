@@ -44,8 +44,9 @@ stack) go together.
       `enum class error` and no text, so each program writes the same `switch`. Components
       whose guides show it cite this item instead of asking for it alone: `wav`
       ([guide](../libraries/media/wav/USAGE.md)), `audio-sample`
-      ([guide](../libraries/media/audio-sample/USAGE.md)) and `serial-bus`'s
-      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)). Wanted:
+      ([guide](../libraries/media/audio-sample/USAGE.md)), `serial-bus`'s
+      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), and the buses of batch
+      10: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`. Wanted:
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
@@ -705,6 +706,180 @@ Each batch of 12l appends its components' items under its own heading below.
         machine.
 
 ### Batch 10, platform, the buses
+
+- [ ] `serial-bus` ([guide](../libraries/platform/serial-bus/USAGE.md)): a chip's driver
+      that reads like its data sheet. Target example: examples/serial_bus_target.cpp
+      (new): the memory of `examples/serial_bus_eeprom.cpp` with neither a copy nor a
+      loop for its wait.
+      - `const std::array<std::uint8_t, 1> first_register{0x00};` breaks 1: wanted
+        `chip.read_registers(0x00, r)`.
+      - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
+        `return done;`.
+      - `return "the bus failed";` breaks 2: wanted `describe(wrote.error())`, the shared
+        item above.
+      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
+        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
+        transfers too.
+      - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
+        `bus_.write(address_bytes, data)`, one transaction from two spans.
+      - `for (int ms = 0;; ++ms) {` breaks 4: wanted
+        `sb::retry_for(delay_, 10ms, transaction)`.
+      - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
+        `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
+        concept does not say that one may.
+      - `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
+        breaks 4: wanted `bus.recover()` in the concept.
+      - `if (!chip.transfer({}, in)) {` breaks 4: wanted `chip.exchange(out, in)`, full
+        duplex.
+      - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
+        on `gpio` pins.
+      - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
+      - Holds 3: the bus and the delay are types that the caller gives.
+      - Holds 5: the simulated bus calls a chip as a wire would, faults included.
+  - [ ] Check: `rp2350`'s `give_up` (`hal/rp2350/include/vtr/rp2350/i2c.hpp`) returns
+        `timeout` after an abort that finished, without looking at the lines, where the
+        file's first comment says that after a timeout the bus is checked and recovered.
+        Seen by reading, not shown to do harm.
+- [ ] Shared: a bus's operation without a program around it. Every guide of the
+      asynchronous buses writes the loop that drives the controller, and a task that only
+      stores what another one returned. Wanted: one `run(task)` that takes the task, the
+      event sources and, where there is one, the executor, and gives back the task's
+      result. `exec::run` has the loop and drops the result. The simulated controllers of
+      `i2c`, `spi`, `i2s`, `pwm` and `adc` cannot be its sources as they are: each has a
+      time of its own that nobody moves, and no `next_deadline()`, so the program hangs.
+      The items of `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc` below cite this one;
+      settle it before their own APIs.
+- [ ] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register read in one line.
+      Target example: examples/i2c_target.cpp (new): the rooms of `examples/i2c_rooms.cpp`
+      with no buffer in sight, and the memory's wait for its chip in one call.
+      - `buffer.append(3)[0] = std::byte{0x00}; // the register, then room for what it holds`
+        breaks 1: wanted `co_await sensor.read_register<2>(0x00)`.
+      - `const auto steps = static_cast<std::int16_t>(std::to_integer<unsigned>(bytes[1]) << 8 |`
+        breaks 1: wanted `load_be<std::int16_t>(bytes)`.
+      - `std::array<std::array<std::byte, 3>, 3> storage; // outlives the bus that writes to it`
+        breaks 5: wanted a small buffer inside the operation, for a few bytes.
+      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_room(kitchen))`, the
+        shared item above.
+      - `if (done.status || done.status.error() != i2c::error::nack_address || tries == 0)`
+        breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
+      - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
+        shared item above.
+      - `std::puts("a line is held low");` breaks 2: wanted `describe(number.error())`.
+      - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
+      - Holds 3: one task runs on the simulated bus and on three families of controllers.
+  - [ ] Defect: the Pi's BSC ends a transaction and starts a new one where the caller asked
+        for a repeated START, when `poll()` comes later than about a byte's time, and
+        reports success; only `missed_restarts()` counts it
+        (`hal/bcm2835/include/vtr/bcm2835/bsc.hpp`). A chip that forgets its register at a
+        STOP answers with the wrong one. Wanted: the completion says so, or an error.
+- [ ] `spi` ([guide](../libraries/platform/spi/USAGE.md)): a command and its answer in one
+      line. Target example: examples/spi_target.cpp (new): the flash chip's identity and a
+      display's command with a picture behind it, with no buffer sized by hand.
+      - `buffer.append(4)[0] = std::byte{0x9f}; // the command, then room for the answer`
+        breaks 1: wanted `co_await chip.command<3>(0x9f)`.
+      - `std::array<std::byte, 3> storage; // outlives the bus that writes to it` breaks 5:
+        wanted a small buffer inside the operation, for a few bytes.
+      - `auto converter = bus.attach({.chip_select = 0, .max_hz = 1'000'000});` breaks 2:
+        wanted a compiler error for a missing `max_hz`.
+      - `while (bus.in_flight() != 0)` breaks 4: wanted `bus.run(show_knob(converter, 0))`,
+        the shared item above.
+      - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
+        shared item above.
+      - `std::puts(found.error() == spi::error::timeout ? "the controller does not finish"`
+        breaks 2: wanted `describe(found.error())`.
+      - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
+      - Held by the release check: `vtr/spi/spi.hpp device_config`.
+      - Holds 3: the same task runs on the simulated bus and on a board's.
+- [ ] `i2s` ([guide](../libraries/platform/i2s/USAGE.md)): a sound as a function of frames.
+      Target example: examples/i2s_target.cpp (new): the tone and the meter, each as a
+      function that fills or looks at frames of numbers, with no buffer and no second task.
+      - `vtr::start_detached(play(*port, a440, two, end_two));` breaks 1: wanted
+        `co_await i2s::stream(port, memory, fill)`.
+      - `vtr::i2s::store_sample(room, form.channels * i + side, form.sample_bits, sample);`
+        breaks 1: wanted `frame = {sample, sample};`.
+      - `peak = std::max(peak, std::abs(std::int64_t{i2s::load_sample(got.buffer.bytes(), i, bits)}));`
+        breaks 1: wanted `for (const auto [left, right] : got.frames())`.
+      - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
+        shared item above.
+      - `const char* say(i2s::error why) {` breaks 2: wanted `describe(why)`.
+      - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
+      - Holds 3: one task plays on the simulated port and on a board's.
+      - Holds 5: a gap is reported in both directions.
+- [ ] `gpio` ([guide](../libraries/platform/gpio/USAGE.md)): a button. Target example:
+      examples/gpio_target.cpp (new): `examples/gpio_lamp.hpp` as three lines, with
+      `co_await button.pressed()`, and a wait with a limit in one.
+      - `for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge`
+        breaks 4: wanted `gpio::button button(pin, time);`.
+      - `const vtr::exec::executor::deadline end(time, stop, time.now() + limit);` breaks 1:
+        wanted `co_await line.wait_level(false, 100ms)`.
+      - `vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {`
+        breaks 1: the shared item above.
+      - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
+        without it.
+      - `std::puts(end == gpio::error::canceled ? "stopped" : "failed");` breaks 2: wanted
+        `describe(end)`.
+      - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
+      - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
+      - Holds 5: an edge between two waits is kept.
+- [ ] `pwm` ([guide](../libraries/platform/pwm/USAGE.md)): a waveform said as people say it.
+      Target example: examples/pwm_target.cpp (new): the servo in degrees and milliseconds
+      and the fan in hertz and percent, with no nanosecond computed.
+      - `return {.period_ns = 20'000'000, .duty_ns = 1'000'000 + part * 1'000'000 / 90, .enabled = true};`
+        breaks 1: wanted `pwm::pulse(20ms, 1ms + 1ms * degrees / 90)`.
+      - `return {.period_ns = period, .duty_ns = period / 100 * std::min(percent, 100u), .enabled = true};`
+        breaks 1: wanted `pwm::duty(25_kHz, 0.30)`.
+      - `vtr::task<void> hold(pwm::channel auto& fan, pwm::waveform wanted,`
+        breaks 1: the shared item above.
+      - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
+        shared item above.
+      - `const char* say(pwm::error why) {` breaks 2: wanted `describe(why)`.
+      - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
+      - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
+- [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
+      example: examples/adc_target.cpp (new): the battery and the mean without a code or a
+      byte in sight.
+      - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
+        breaks 1: wanted `co_await input.read_microvolts()`.
+      - `sum += adc::to_microvolts(std::to_integer<std::uint32_t>(bytes[i]) |` breaks 1:
+        wanted `for (const auto uv : got.microvolts(input))`.
+      - `co_return std::unexpected(adc::error::fault);` breaks 2: wanted
+        `adc::error::samples_lost`, for callers who want all or nothing.
+      - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
+        item above.
+      - `struct in_step {` breaks 4: the shared item above; wanted
+        `exec::run(time, task, world, converter)`.
+      - `const char* say(adc::error why) {` breaks 2: wanted `describe(why)`.
+      - Holds 3: the channel brings its scale, so one task runs on any converter.
+      - Holds 5: a hole in a capture is reported.
+- [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in one
+      call. Target example: examples/usb_target.cpp (new): what is typed on a keyboard that
+      comes and goes, directly in the port or behind a hub, in one loop over keys.
+      - `const auto speed = co_await vtr::usb::reset_root_port(host, time, stop);` breaks 1:
+        wanted `const auto device = co_await usb::meet(host, time, stop);`.
+      - `auto& keys = on.keys.emplace(host, time); // the one before remembers which keys were down`
+        breaks 2: wanted `start()` that forgets them, the defect below.
+      - `while (host.port().enabled && !stop.requested()) {` breaks 4: wanted `keys.run()`
+        that returns `not_connected`.
+      - `while (const auto key = keys.next())` breaks 1: wanted
+        `co_await keys.pressed(stop)`.
+      - `return why == vtr::io::error::canceled && !stop.requested() ? vtr::io::error::timed_out : why;`
+        breaks 2: wanted `timed_out` from the library's own limit.
+      - `alignas(64) std::array<std::byte, 4096> memory{};` breaks 4: wanted a device that
+        brings its own.
+      - `const char* say(vtr::io::error why) {` breaks 2: wanted an error for an empty port
+        and another for a reader without a card.
+      - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
+      - Holds 3: the same task runs on a board's controller and a simulated one.
+      - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
+  - [ ] Defect: `hid::keyboard::start()` keeps the report that was last seen
+        (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`), so a key that is held
+        while the keyboard is pulled out does nothing when it is pressed first after the
+        keyboard is back. Shown on the simulated port: `a`, pulled out, back, `a` and `b`
+        gave only `b`. The guide's example makes a new `keyboard` each time instead.
+  - [ ] Check: on a Raspberry Pi, whether the DWC2 driver must wait for its writes to memory
+        (GAHBCFG bit 4 on the BCM2835, as a reader remembers Linux setting it) before a
+        transfer counts as done; `hal/dwc2/include/vtr/dwc2/detail/dwc2_impl.hpp` does not
+        set it. QEMU cannot show it. A suspicion, not looked up.
 
 ### Batches 11 and 12, audio, signals and pictures
 

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
+  door's lamp, a push button that bounces, a chip's ready line with a limit, and the button
+  on a Raspberry Pi 3, which QEMU boots. The README has the common sections.
 - Fixed: a pin given back while a task waited for its level refused its next owner's
   `wait_level` with `busy` until the bank's next `poll()`. A settled waiter no longer counts,
   and its end leaves a new waiter's interrupt on.

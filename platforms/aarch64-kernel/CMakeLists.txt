@@ -313,6 +313,32 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
+  # The board code of the usage guides of devicetree, pci and regs, booted: their example
+  # files themselves, on virt.
+  set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
+  vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
+    ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
+    ${guides}/regs/examples/regs_board.cpp DEPS aarch64-kernel regs)
+  vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
+    ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
+    EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
+    "guides: pci: a network card at 00:05.0" "Hello from wherever I am." "guides demo ok")
+  # And of the bus libraries' guides, on raspi3b: an EEPROM on BSC1, a flash chip on
+  # SPI0, a keyboard on the USB port. The same three keys again and again: the first ones come
+  # before the keyboard is ready.
+  vtr_kernel_image(NAME kernel_guides_pi_demo SOURCES demo/guides_pi_demo.cpp
+    ${guides}/i2c/examples/i2c_pi.cpp ${guides}/spi/examples/spi_pi.cpp
+    ${guides}/gpio/examples/gpio_pi.cpp ${guides}/usb/examples/usb_pi.cpp
+    DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor gpio i2c spi usb)
+  string(REPEAT "sendkey v\\nsendkey t\\nsendkey r\\n" 20 guides_typed)
+  vtr_qemu_test(NAME kernel_guides_raspi3b_qemu IMAGE kernel_guides_pi_demo TIMEOUT 60
+    ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
+    --device w25q80,bus=spi --device usb-kbd,port=1
+    --monitor --input "\\x01c${guides_typed}\\x01c" --input-after "guides: usb: type now"
+    EXPECT "guides: i2c: start number 1" "guides: i2c: start number 2"
+    "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
+    "guides: usb: vtr was typed" "guides pi demo ok")
+
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
   # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.
   vtr_kernel_image(NAME kernel_sd_pci_demo SOURCES demo/sd_pci_demo.cpp

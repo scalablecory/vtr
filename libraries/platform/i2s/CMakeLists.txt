@@ -8,4 +8,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME i2s KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
 vtr_test(NAME i2s_test SOURCES tests/i2s_test.cpp DEPS i2s pools)
 vtr_benchmark(NAME i2s_bench SOURCES benchmarks/i2s_bench.cpp DEPS i2s pools)
-vtr_example(NAME i2s_example SOURCES examples/i2s_example.cpp DEPS i2s RUN FOOTPRINT i2s)
+vtr_example(NAME i2s_first SOURCES examples/i2s_first.cpp examples/i2s_tone.hpp DEPS i2s
+  OUTPUT examples/i2s_first.out FOOTPRINT i2s)
+vtr_example(NAME i2s_meter SOURCES examples/i2s_meter.cpp DEPS i2s OUTPUT examples/i2s_meter.out)
+vtr_example(NAME i2s_pi SOURCES examples/i2s_pi.cpp DEPS i2s bcm2835 BOARD aarch64)

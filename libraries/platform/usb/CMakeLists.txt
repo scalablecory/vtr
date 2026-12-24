@@ -15,4 +15,12 @@ vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
 vtr_fuzz(NAME usb_mass_storage_fuzz SOURCES fuzz/mass_storage_fuzz.cpp DEPS usb executor simulation
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/mass_storage_corpus)
 vtr_benchmark(NAME usb_bench SOURCES benchmarks/usb_bench.cpp DEPS usb)
-vtr_example(NAME usb_example SOURCES examples/usb_example.cpp DEPS usb RUN FOOTPRINT usb)
+vtr_example(NAME usb_first SOURCES examples/usb_first.cpp examples/usb_meet.hpp
+  DEPS usb executor simulation OUTPUT examples/usb_first.out FOOTPRINT usb)
+vtr_example(NAME usb_typing SOURCES examples/usb_typing.cpp examples/usb_typing.hpp
+  DEPS usb executor simulation OUTPUT examples/usb_typing.out)
+vtr_example(NAME usb_stick SOURCES examples/usb_stick.cpp DEPS usb executor simulation
+  OUTPUT examples/usb_stick.out)
+# Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
+vtr_example(NAME usb_pi SOURCES examples/usb_pi.cpp
+  DEPS usb executor dwc2 bcm2835 aarch64 BOARD aarch64)

@@ -398,8 +398,36 @@ parts of the same area, each closed as a batch.
   - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock
         rate behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for
         an absent vendor or before the devices behind a switch are ready.
-- [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+- [x] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
+  - [x] Grades: all eight are informed demos, each with a 12m item. What they share is one
+        item: every program writes the loop that drives its bus.
+  - [x] Boards: the programs of `i2c`, `spi`, `gpio` and `usb` for a Raspberry Pi 3 are
+        booted on QEMU's model of it (`kernel_guides_raspi3b_qemu`), and each guide says
+        what that did not show. Those of `pwm` and `i2s` are only compiled, because QEMU
+        models neither. `adc` has no board program. Batch 9's boot programs are booted
+        now too (`kernel_guides_virt_qemu`, and `acpi`'s on UEFI). Nothing has run on a
+        real board.
+  - [x] Claude's choice: every board program is for the Raspberry Pi 3, which QEMU can
+        boot. The alternative was the RP2350, which QEMU does not model.
+  - [x] Claude's choice: `usb` reads a stick's first block and sends the reader to `fat`
+        and `exfat` for files. The alternative, a file read from a stick, needs two more
+        libraries on the page.
+  - [x] Sceptical readers read every guide. What they found was mostly in the examples:
+        a button's bounce of more than 20 ms counted twice, a tone and a meter for one
+        format only, buffers that ended before the controller, a USB device that hangs
+        reported as canceled; and in the texts, wiring, voltages and the loss of data on a
+        stick. Corrected. Programs written to break them tried the new button, tone and
+        USB timeout, not the meter.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide but `serial-bus`'s.
+        All seven compiled the first time and gave the right answers. It could not find
+        how a simulated bus shares an executor's loop, and without that a program hangs;
+        `adc` has a program for it now, which the others point to.
+  - [x] Intent review: "serves", no findings. As it proposed, `adc` says at the start that
+        its only driver has never run on a board.
+  - [x] Defects found, open in 12m: the Pi's I2C controller reports success when it lost a
+        repeated start; `usb`'s keyboard remembers a held key over a replug; and two
+        suspicions to check.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,

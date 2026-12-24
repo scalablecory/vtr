@@ -7,4 +7,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME spi KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
 vtr_test(NAME spi_test SOURCES tests/spi_test.cpp DEPS spi pools)
 vtr_benchmark(NAME spi_bench SOURCES benchmarks/spi_bench.cpp DEPS spi pools)
-vtr_example(NAME spi_example SOURCES examples/spi_example.cpp DEPS spi RUN FOOTPRINT spi)
+vtr_example(NAME spi_knob SOURCES examples/spi_knob.cpp DEPS spi
+  OUTPUT examples/spi_knob.out FOOTPRINT spi)
+vtr_example(NAME spi_who SOURCES examples/spi_who.cpp examples/spi_who.hpp
+  DEPS spi OUTPUT examples/spi_who.out)
+# Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
+vtr_example(NAME spi_pi SOURCES examples/spi_pi.cpp DEPS spi bcm2835 BOARD aarch64)

@@ -27,9 +27,10 @@ API: `vtr/acpi/acpi.hpp`.
 
 Examples: `examples/acpi_machine.cpp` (what a PC is made of),
 `examples/acpi_processors.cpp` (which processors to start, the memory near them, and a
-damaged table), `examples/acpi_image.cpp` (in an image, compiled only). They read
-`examples/q35-rsdp.bin` and `examples/q35-tables.bin`, the memory of a QEMU 11.1.4 `q35`
-(SeaBIOS, six of eight processors, two NUMA nodes) at 0xf5290 and 0xffe23b4.
+damaged table), `examples/acpi_image.cpp` (in an image; `guides_qemu` boots it with UEFI's
+pointer). The first two read `examples/q35-rsdp.bin` and `examples/q35-tables.bin`, the
+memory of a QEMU 11.1.4 `q35` (SeaBIOS, six of eight processors, two NUMA nodes) at
+0xf5290 and 0xffe23b4.
 
 Untrusted input: firmware tables (pointers, lengths), fuzzed by `acpi_tables_fuzz`.
 Footprint gate: `acpi_footprint`.
