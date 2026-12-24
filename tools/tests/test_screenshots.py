@@ -409,6 +409,25 @@ class AnimationTest(unittest.TestCase):
         self.assertEqual(data.count(b'\x21\xf9\x04'), 2)
         self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
 
+    def test_leading_firmware_pictures_are_left_out(self):
+        def picture(colors):  # a row of `colors` pixels, each a color of its own
+            return (colors, 1, b''.join(bytes([i, 0, 0]) for i in range(colors)))
+        logo = picture(shots.GRID_MAX_COLORS + 1)
+        text = picture(shots.GRID_MAX_COLORS)
+        self.assertEqual(shots.firmware_frames([logo, logo, text, logo]), 2)
+        self.assertEqual(shots.firmware_frames([text, logo]), 0)
+        self.assertEqual(shots.firmware_frames([logo]), 0)  # never the last picture
+        text_b = (text[0], 1, text[2][3:] + text[2][:3])  # the same colors, moved
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_of(tmp, [logo, text, text_b])
+            target = os.path.join(tmp, 'a.gif')
+            shots.write_animation(run, target, log=lambda s: None)
+            data = Path(target).read_bytes()
+        # The logo's picture is gone: its 17th color is not in the color table (2^(N+1)
+        # entries, N the low bits of the screen descriptor's packed byte), and two frames.
+        self.assertLessEqual(2 ** ((data[10] & 7) + 1), shots.GRID_MAX_COLORS)
+        self.assertEqual(data.count(b'\x21\xf9\x04'), 2)
+
     def test_an_animation_over_the_limit_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(shots, 'MAX_GIF_BYTES', 10):

@@ -132,6 +132,9 @@ LAST_FRAME_CS = 300  # the pause on the last frame before the animation loops, u
 # frame's speed, as its delay is.
 IDLE_CAP_CS = 100
 MAX_GIF_BYTES = 1_000_000
+# The most colors one picture of the event log's text grid has (its palette is the
+# console's 16); firmware_frames drops leading pictures with more.
+GRID_MAX_COLORS = 16
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
 # connection to port 80; ('h2', [request, ...]) sends its requests at once as streams of
@@ -666,11 +669,27 @@ def boot(args, tmp, shell, interpreter):
         guest.wait()
 
 
+def firmware_frames(pictures):
+    """How many leading pictures still show the firmware's screen: the console prints the
+    display line before the screen is redrawn, so the first screendump can catch the boot
+    logo. The grid draws from a palette of a handful of colors (GRID_MAX_COLORS); the
+    logo's picture has many more. Never the last picture."""
+    skip = 0
+    while skip + 1 < len(pictures):
+        rgb = pictures[skip][2]
+        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) <= GRID_MAX_COLORS:
+            break
+        skip += 1
+    return skip
+
+
 def write_animation(run, path, log=print):
     """The GIF of a boot's frames and its last picture: its size in bytes. Refuses one
     over MAX_GIF_BYTES (a longer --interval takes fewer frames)."""
     pictures = [png.read_ppm(p) for _, p in run['frames']] + [png.read_ppm(run['last'])]
     times = [t for t, _ in run['frames']]
+    skip = firmware_frames(pictures)
+    pictures, times = pictures[skip:], times[skip:]
     speeds = frame_speeds(times, run['traffic'], run.get('traffic_end'))
     delays = frame_delays(times, run['end'], LAST_FRAME_CS, speeds)
     colors, frames = animation_frames(pictures, delays, speeds, LAST_FRAME_CS)

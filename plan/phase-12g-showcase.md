@@ -1070,6 +1070,17 @@ line), each part's absence still proven by a footprint gate.
                 a chronyd on the host), not `--live-ntp`: time.local did not resolve on
                 this machine (getaddrinfo: no such name; avahi had no record). Retake with
                 `--live-ntp` once time.local resolves.
+            - [x] The fixture set retaken without warnings: the lab answers time.local at
+                  a second tap address (192.168.100.3, the same chronyd;
+                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
+                  "W dns time.local: server failure" lines; the GIF's leading
+                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
+                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
+                  frame first; then taken under the measurement lock in the lead's quiet
+                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
+                  capture's own load). 7 entries killed in
+                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
+                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
