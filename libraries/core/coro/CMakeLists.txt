@@ -15,6 +15,7 @@ if(TARGET coro_refused_test)
   set_target_properties(coro_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(coro_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
+vtr_test(NAME coro_refuse_nth_test SOURCES tests/coro_refuse_nth_test.cpp DEPS coro REFUSES_NTH)
 # Something that is no allocator, named for a coroutine's frame, must not compile, and the
 # message says what it lacks (tests/coro_frames_refused.cpp; case 0, allocators, compiles).
 # The include directories and definitions are coro_test's, in a response file.

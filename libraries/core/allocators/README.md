@@ -91,6 +91,9 @@ Each header opens with its contract; these lines say only what lives where.
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
 - `include/vtr/allocators/testing/refused_frames.hpp`: a default pool that a test can
   empty (`emptied_pool`), to see what a refused coroutine frame does.
+- `include/vtr/allocators/testing/refuse_nth.hpp`: `refuse_nth`, which refuses exactly the
+  n-th request to the default pool, so that a test gives each frame of an operation its
+  turn (`vtr_test`'s `REFUSES_NTH`; `coro_refuse_nth_test` tests it).
 - `examples/playlist.hpp`: the class that two of the examples share.
 
 ## Ownership, cancellation, allocation
