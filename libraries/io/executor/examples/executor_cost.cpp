@@ -25,7 +25,7 @@ task<void> thousand_lamps(exec::executor& ex) {
   counting_frames frames; // counts, and passes each request on to the default pool
   exec::task_scope lamps(ex);
   const auto before = allocations();
-  for (int i = 0; i < 1000; ++i)
+  for (int i = 0; i < 1000; ++i) // without memory, the program ends here
     if (!lamps.spawn(blink(std::allocator_arg, frames, ex, 100)))
       std::puts("no memory for a lamp");
   const auto started = allocations();

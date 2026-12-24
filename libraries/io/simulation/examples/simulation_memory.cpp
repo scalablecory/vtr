@@ -10,7 +10,7 @@ namespace {
 
 task<void> customer(exec::executor& ex, sim::datagram_socket& radio, auto& papers,
                     io::ipv4_endpoint shop, io::cancel_source& closing) {
-  if (!co_await order_pizza(ex, radio, papers, shop))
+  if (!co_await order_pizza(ex, radio, papers, shop, "pizza, order 17"))
     tell(ex, "customer: then I will cook");
   closing.request_cancel();
 }
@@ -31,7 +31,7 @@ int main() {
   // guide: memory
   sim::faulty_allocator<> memory(/*seed=*/1);
   paged_buffer_pool<alloc::allocator_ref<sim::faulty_allocator<>>> papers(100, memory);
-  memory.fail_after = 0; // from now on it refuses
+  memory.fail_after = 0; // the pool finds none for its first message
   world.after(time::milliseconds(2500), [&] { memory.recover(); });
   // guide: end
 

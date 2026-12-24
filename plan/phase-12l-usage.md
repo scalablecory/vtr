@@ -387,6 +387,17 @@ parts of the same area, each closed as a batch.
         headers, now named. Its sceptical pass found the race's "go" when nobody had
         answered, a `catch` that missed `std::bad_alloc`, and that `exec::when_all` was not
         shown at all, though it is the easier tool.
+  - [x] `simulation`: an informed demo. A pizza ordered over a radio that loses messages: a
+        search over a thousand seeds finds the evening with two pizzas and shows the cure
+        in foul weather; memory that runs out; text in pieces. The same code orders over
+        `uring::udp_socket` (run by hand). Writing it found that a receive with an empty
+        lease loses a message (12m). A fresh agent's collector of readings was right after
+        three compiles; the guide had not named the settings of the network, now a table.
+        Its sceptical pass found the check that a storm breaks, a shop that remembered one
+        order, and that an allocator which refuses in the middle of a run changes nothing.
+        Cut: "Every network test runs on it".
+  - [ ] `async-io`, the last of the batch, waits for the branches that change it
+        (`plan/claims.md`).
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh

@@ -292,7 +292,7 @@ task<void> thousand_lamps(exec::executor& ex) {
   counting_frames frames; // counts, and passes each request on to the default pool
   exec::task_scope lamps(ex);
   const auto before = allocations();
-  for (int i = 0; i < 1000; ++i)
+  for (int i = 0; i < 1000; ++i) // without memory, the program ends here
     if (!lamps.spawn(blink(std::allocator_arg, frames, ex, 100)))
       std::puts("no memory for a lamp");
   const auto started = allocations();
@@ -320,8 +320,10 @@ the executor itself:   168 bytes
 ```
 
 - **Where does it allocate?** Where a task starts, twice: the frame of your coroutine and
-  a small one of `spawn`. Sleeping, waking, limits and tokens allocate nothing. What
-  they need lies in the frame of the task that waits.
+  a small one of `spawn`, which is not in the bytes above. Sleeping, waking, limits and
+  tokens allocate nothing. What they need lies in the frame of the task that waits.
+  `when_any` and `exec::when_all` take one frame of their own and two for each task,
+  before Clang, optimizing, puts most of them into others.
 - **How large is a task?** What you declare in it, 104 bytes for a sleep, and what the
   compiler adds, as above. The guide of
   [`coro`](../../core/coro/USAGE.md#know-what-it-allocates) shows how to measure one and
@@ -412,9 +414,10 @@ and all are fine:
 14 s: ready
 ```
 
-**With a scope, no exception may get past `join`:** the scope would be gone while its
-tasks are running, and the program ends. A call like `try_engine(...)` can throw, since it
-needs memory for its frame and copies what you pass, hence the first `catch`.
+**Between the first `spawn` and `join`, no exception may leave the function:** the scope
+would be gone while its tasks are running, and the program ends. A call like
+`try_engine(...)` can throw, since it needs memory for its frame and copies what you pass,
+hence the first `catch`.
 
 What else can happen, by what you see:
 
@@ -435,7 +438,8 @@ What else can happen, by what you see:
   `wait` of your machine. The one call for other threads is `irq_line::raise`, in
   `<vtr/exec/interrupt.hpp>`, and your `wait` has to wake up for it.
 - **Everything is slow in fits.** A task computes, and nobody else gets a turn. To find
-  out, set a threshold. To cure it, step aside with `yield`:
+  out, set a threshold. To cure it, step aside with `yield`. Two courses are computed
+  here, each beside a task that wants to read a gauge every millisecond:
 
 <!-- example: examples/executor_stall.cpp#courses -->
 ```cpp

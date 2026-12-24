@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vtr/exec/executor.hpp>
@@ -12,6 +13,7 @@
 
 using namespace vtr;
 
+// guide: tell
 inline bool aloud = true;
 
 inline void tell(exec::executor& ex, const char* what) {
@@ -19,32 +21,30 @@ inline void tell(exec::executor& ex, const char* what) {
     std::printf("%5.2f s  %s\n", static_cast<double>(ex.now().ns) / 1e9, what);
 }
 
-// guide: say
-template <io::datagram_socket Socket>
-task<void> say(Socket& radio, lease paper, std::string_view text, io::ipv4_endpoint to) {
-  if (!paper)
-    co_return; // no memory: as good as lost
-  paper.clear();
-  std::memcpy(paper.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-              text.size());
-  (void)co_await radio.send_to(std::move(paper), to);
+inline std::string_view text_of(const lease& paper) {
+  return {reinterpret_cast<const char*>(paper.bytes().data()), paper.bytes().size()};
 }
 // guide: end
 
 // guide: customer
-// Asks for one pizza, once a second. False when nobody has answered after ten times.
+// Orders once a second until the shop repeats the order. False after ten times.
 template <io::datagram_socket Socket>
-task<bool> order_pizza(exec::executor& ex, Socket& radio, auto& papers, io::ipv4_endpoint shop) {
+task<bool> order_pizza(exec::executor& ex, Socket& radio, auto& papers, io::ipv4_endpoint shop,
+                       std::string_view order) {
   for (int attempt = 0; attempt < 10; ++attempt) {
-    tell(ex, "customer: a pizza, please, for order 17");
-    co_await say(radio, papers.try_acquire(), "pizza, 17", shop);
+    tell(ex, "customer: a pizza, please");
+    if (lease paper = papers.try_acquire()) { // no memory is as good as lost
+      std::memcpy(paper.append(static_cast<std::uint32_t>(order.size())).data(), order.data(),
+                  order.size());
+      (void)co_await radio.send_to(std::move(paper), shop);
+    }
 
     const auto next_attempt = ex.now() + time::seconds(1);
     if (lease paper = papers.try_acquire()) {
       io::cancel_source give_up;
       const exec::executor::deadline limit(ex, give_up, next_attempt);
       const auto answer = co_await radio.receive_from(std::move(paper), give_up.token());
-      if (answer.status && answer.status->source == shop) {
+      if (answer.status && answer.status->source == shop && text_of(answer.buffer) == order) {
         tell(ex, "customer: thank you");
         co_return true;
       }
@@ -57,19 +57,18 @@ task<bool> order_pizza(exec::executor& ex, Socket& radio, auto& papers, io::ipv4
 
 // guide: shop
 struct kitchen {
-  bool careful = false; // looks whether it has had this order before
+  bool careful = false; // looks whether it has had an order before
   int pizzas = 0;
-  std::string last_order{};
+  std::set<std::string> orders{};
 
   void take(std::string_view order) {
-    if (careful && order == last_order)
-      return;
-    last_order = order;
-    ++pizzas;
+    const bool is_new = orders.emplace(order).second;
+    if (is_new || !careful)
+      ++pizzas;
   }
 };
 
-// Bakes what is ordered and answers, until it is told to close.
+// Bakes what is ordered and repeats the order, until it is told to close.
 template <io::datagram_socket Socket>
 task<void> run_shop(exec::executor& ex, Socket& radio, auto& papers, kitchen& oven,
                     io::cancel_token closing) {
@@ -84,10 +83,9 @@ task<void> run_shop(exec::executor& ex, Socket& radio, auto& papers, kitchen& ov
       co_await ex.sleep_for(time::seconds(1), closing);
       continue;
     }
-    const auto text = order.buffer.bytes();
-    oven.take({reinterpret_cast<const char*>(text.data()), text.size()});
+    oven.take(text_of(order.buffer));
     tell(ex, "shop:     it is on its way");
-    co_await say(radio, std::move(order.buffer), "on its way", order.status->source);
+    (void)co_await radio.send_to(std::move(order.buffer), order.status->source);
   }
 }
 // guide: end

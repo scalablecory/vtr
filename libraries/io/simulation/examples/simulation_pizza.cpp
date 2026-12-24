@@ -2,6 +2,6 @@
 #include "evening.hpp"
 
 int main() {
-  const int pizzas = evening(/*seed=*/4, /*loss=*/0.4, /*careful=*/false);
-  std::printf("pizzas: %d\n", pizzas);
+  const sim::datagram_config storm{.latency = time::milliseconds(80), .loss = 0.4};
+  std::printf("pizzas: %d\n", evening(/*seed=*/4, storm, /*careful=*/false).pizzas);
 }

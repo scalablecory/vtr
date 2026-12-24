@@ -490,12 +490,16 @@ Each batch of 12l appends its components' items under its own heading below.
       `sim::search`, and no printing of its own.
       - `sim::io_backend devices(world);` breaks 1: wanted `sim::test_bench bench(seed);`,
         with the world, the clock, the devices, a network and an executor in it.
-      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed)` breaks 1: wanted
+      - `for (std::uint64_t seed = 1; seed <= 1000; ++seed) {` breaks 1: wanted
         `sim::search(1000, evening_is_good)`.
-      - `tell(ex, "customer: a pizza, please, for order 17");` breaks 4: wanted a trace
-        that a person can read; today no datagram's loss is in it (only `udp.send`).
-      - `sim::datagram_network air(devices, {.latency = time::milliseconds(80), .loss = loss});`
-        breaks 4: wanted a live `config()`, as `ethernet_segment` has.
+      - `tell(ex, "customer: a pizza, please");` breaks 4: wanted a trace that a person can
+        read; today no datagram's loss is in it (only `udp.send`).
+      - `sim::datagram_network air(devices, weather);` breaks 4: wanted a live `config()`,
+        as `ethernet_segment` has.
+      - `memory.fail_after = 0; // the pool finds none for its first message` breaks 2:
+        wanted a pool for tests that lends nothing from now on. A pool that has a page
+        lends its other buffers, so an outage in the middle of a run is none (the guide's
+        reader had 0 refusals from 25 s to 55 s).
       - `if (!paper) { // no memory now, perhaps in a second` breaks 2: wanted a
         `receive_from` that answers `no_buffer_space` for an empty lease. Today it waits,
         and the next datagram comes truncated to nothing, a success of size 0; the

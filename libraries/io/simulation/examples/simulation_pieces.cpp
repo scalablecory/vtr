@@ -17,21 +17,27 @@ namespace {
 // guide: hasty
 // Takes what the first read gives for the whole order.
 template <io::byte_stream Stream>
-task<void> hasty_shop(Stream& line, paged_buffer_pool<>& papers, std::string& order) {
-  const auto heard = co_await line.read(papers.try_acquire());
+task<void> hasty_shop(Stream& line, auto& papers, std::string& order) {
+  lease paper = papers.try_acquire();
+  if (!paper)
+    co_return;
+  const auto heard = co_await line.read(std::move(paper));
   const auto text = heard.buffer.bytes();
   order.assign(reinterpret_cast<const char*>(text.data()), text.size());
 }
 // guide: end
 
 // guide: patient
-// Reads on until the line is complete, or the customer has hung up.
+// Reads on until the line is complete. Without its end, the order is none.
 template <io::byte_stream Stream>
-task<void> patient_shop(Stream& line, paged_buffer_pool<>& papers, std::string& order) {
+task<void> patient_shop(Stream& line, auto& papers, std::string& order) {
   while (!order.ends_with('\n') && order.size() < 100) {
-    const auto heard = co_await line.read(papers.try_acquire());
+    lease paper = papers.try_acquire();
+    if (!paper)
+      break; // no memory
+    const auto heard = co_await line.read(std::move(paper));
     if (!heard.status || *heard.status == 0)
-      break;
+      break; // the customer has hung up
     const auto text = heard.buffer.bytes();
     order.append(reinterpret_cast<const char*>(text.data()), text.size());
   }
@@ -70,7 +76,7 @@ void call(const char* name, auto shop) {
 
 int main() {
   // guide: main
-  call("the hasty shop", hasty_shop<sim::stream>);
-  call("the patient shop", patient_shop<sim::stream>);
+  call("the hasty shop", hasty_shop<sim::stream, paged_buffer_pool<>>);
+  call("the patient shop", patient_shop<sim::stream, paged_buffer_pool<>>);
   // guide: end
 }
