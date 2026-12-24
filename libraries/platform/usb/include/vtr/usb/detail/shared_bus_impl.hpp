@@ -58,13 +58,13 @@ void shared_bus<H>::hub_leaves(const pipe* hub) noexcept {
 template <host_controller H>
 template <io::timer_service T>
 task<io::result<void>> shared_bus<H>::hold(T& timers, const pipe* hub, std::uint8_t port,
-                                           io::cancel_token stop) {
+                                           std::uint8_t mine, io::cancel_token stop) {
   while (held_)
     if (auto r = co_await timers.sleep_until(timers.now() + bus_poll, stop); !r)
       co_return std::unexpected(r.error());
   held_ = true;
-  turn mine(*this);
-  if (port_ != 0 && (hub_ != hub || port_ != port)) {
+  turn taken(*this);
+  if (port_ != 0 && !owes(hub, port) && copy_.address != mine) {
     // A port does not leave its reset for this request: that ends first.
     if (auto r = co_await timers.sleep_until(timers.now() + hub_reset_longest, stop); !r)
       co_return std::unexpected(r.error());
@@ -74,12 +74,12 @@ task<io::result<void>> shared_bus<H>::hold(T& timers, const pipe* hub, std::uint
           co_await control(*h_, timers, *hub_, clear_port_feature(port_, hub_feature::port_enable),
                            vtr::lease{}, stop);
       asking_ = false;
-      if (!c.status && c.status.error() != io::error::not_connected)
+      if (!c.status && c.status.error() != io::error::not_connected && port_ != 0)
         co_return std::unexpected(c.status.error());
       port_ = 0;
     }
   }
-  mine.pass_on();
+  taken.pass_on();
   co_return io::result<void>{};
 }
 
@@ -99,7 +99,7 @@ struct root_turn {
   }
   template <class T>
   task<io::result<void>> before_reset(T& timers, io::cancel_token stop) {
-    return bus->hold(timers, nullptr, 0, stop);
+    return bus->hold(timers, nullptr, 0, 0, stop);
   }
 };
 } // namespace detail
@@ -108,7 +108,7 @@ template <host_controller H, root_hub Root, io::timer_service T>
 task<io::result<void>> enumerate_root(shared_bus<H>& bus, Root& root, T& timers,
                                       std::uint8_t address, vtr::lease& scratch, device& found,
                                       io::cancel_token stop, time::duration connect_limit) {
-  found = device{};
+  found.address = 0; // and no more yet: a hub that was here may be asked through found.ep0
   detail::root_turn<H, Root> port{&bus, &root};
   const auto speed = co_await reset_root_port(port, timers, stop, connect_limit);
   if (!speed)

@@ -195,13 +195,19 @@ public:
   // invalid_argument for a pool of smaller buffers, and while a request of an earlier start
   // is in flight.
   [[gnu::noinline]] task<io::result<void>> start(device& d, io::cancel_token stop) {
-    if (in_flight_ != 0)
+    if (busy())
       co_return std::unexpected(io::error::invalid_argument);
+    if constexpr (shares_bus<H>)
+      if (h_->asks(d.ep0.address)) // a hub_device that it had before left a port behind
+        co_return std::unexpected(io::error::invalid_argument);
     ready_ = false;
-    if constexpr (shares_bus<H>) { // the hub was reset, and its ports with it
+    // The hub was reset, and its ports with it.
+    if constexpr (shares_bus<H>) {
       forget_ports();
       if (dev_ != nullptr)
-        h_->hub_was_reset(&dev_->ep0);
+        h_->hub_leaves(&dev_->ep0);
+      dev_ = &d;
+      h_->hub_starts(d.ep0);
     } else {
       at_zero_ = 0;
     }
@@ -245,7 +251,12 @@ public:
   void stop() noexcept { ready_ = false; }
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
-  [[nodiscard]] bool busy() const noexcept { return in_flight_ != 0; }
+  [[nodiscard]] bool busy() const noexcept {
+    if constexpr (shares_bus<H>)
+      if (dev_ != nullptr && h_->asks(&dev_->ep0))
+        return true;
+    return in_flight_ != 0;
+  }
   // Reads refused because the pool was empty.
   [[nodiscard]] std::uint32_t no_buffer() const noexcept { return no_buffer_; }
   [[nodiscard]] std::uint8_t ports() const noexcept { return desc_.ports; }
@@ -366,14 +377,14 @@ public:
       co_return std::unexpected(io::error::closed);
     if (port == 0 || port > desc_.ports)
       co_return std::unexpected(io::error::invalid_argument);
-    if (auto r = co_await h_->hold(*timers_, &dev_->ep0, port, stop); !r)
+    if (auto r = co_await h_->hold(*timers_, &dev_->ep0, port, addresses_.of[port], stop); !r)
       co_return r;
     const typename H::turn turn(*h_);
     const auto chosen = h_->choose(address, addresses_.of[port]);
     if (!chosen)
       co_return std::unexpected(chosen.error());
     auto s = co_await reset(port, true, stop);
-    if (h_->owed()) // the reset was asked for: the port's former device is gone
+    if (h_->owes(&dev_->ep0, port)) // the reset was asked for: the port's former device is gone
       forget(port);
     io::result<void> r{};
     if (s) {
@@ -382,7 +393,7 @@ public:
     } else {
       r = std::unexpected(s.error());
     }
-    if (!r && (turn.given() || h_->owed())) {
+    if (!r && (turn.given() || h_->owes(&dev_->ep0, port))) {
       if (!s) // as above
         (void)co_await timers_->sleep_until(timers_->now() + hub_reset_longest, {});
       if (const auto off = co_await disable_port(port, {}); !off)

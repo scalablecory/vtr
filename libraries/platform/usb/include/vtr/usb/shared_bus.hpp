@@ -24,7 +24,10 @@
 // with forget(port), when it is started again, and when it is destroyed; hub_watcher calls
 // forget() once its sink's disconnected() has ended. The address of a device on a root port is
 // given back by the program, with give_back(). Nothing may use a `device` whose address was
-// given back: the next device may have it, and would get what is sent.
+// given back: the next device may have it, and would get what is sent. So a hub is started again
+// only after it was enumerated again, and its hub_device destroyed only once the hub is gone, or
+// its ports are off: a device that is still on would share its address with the next one. Nor is
+// it destroyed while it is busy(): another's turn may be asking it to turn a port off.
 //
 // Everything on the controller has to go through the one bus. What uses the controller itself
 // beside it is not seen, and neither is a second shared_bus.
@@ -96,12 +99,13 @@ public:
   };
 
   // Waits for address 0 and takes it. If a hub left a device there, it is asked to turn the port
-  // off first, unless that is the caller's own port (`hub`: its control pipe). The caller makes a
-  // `turn` of it at once. Errors: canceled, or what the hub answered, in which case the next one
-  // asks again. A hub that is gone has no port to turn off.
+  // off first, unless the caller's reset does it: that is its own port (`port` of the hub with
+  // the control pipe `hub`), or the hub is what was on that port, at address `mine`. The caller
+  // makes a `turn` of it at once. Errors: canceled, or what the hub answered, in which case the
+  // next one asks again. A hub that is gone has no port to turn off.
   template <io::timer_service T>
   [[gnu::noinline]] task<io::result<void>> hold(T& timers, const pipe* hub, std::uint8_t port,
-                                                io::cancel_token stop);
+                                                std::uint8_t mine, io::cancel_token stop);
   // `address`, or for 0 the highest one that is free. `mine` is one that the caller gives back
   // before it is given anew. invalid_argument for one in use or over max_address,
   // no_buffer_space when all are in use.
@@ -111,19 +115,28 @@ public:
   // control pipe, until it is given an address or turned_off().
   void left_at(pipe& hub, std::uint8_t port) noexcept;
   void turned_off() noexcept { port_ = 0; }
-  // Whether a hub's device may be at address 0.
+  // Whether a hub's device may be at address 0; and whether it is this hub's, on that port.
   [[nodiscard]] bool owed() const noexcept { return port_ != 0; }
+  [[nodiscard]] bool owes(const pipe* hub, std::uint8_t port) const noexcept {
+    return port_ != 0 && hub_ == hub && port_ == port;
+  }
+  // Whether whoever has the turn is asking a hub to turn a port off: through this control pipe,
+  // or the hub at `address`.
+  [[nodiscard]] bool asks(const pipe* hub) const noexcept { return asking_ && hub_ == hub; }
+  [[nodiscard]] bool asks(std::uint8_t address) const noexcept {
+    return asking_ && copy_.address == address;
+  }
   // Where given() writes the address too, for as long as the turn lasts.
   void write_to(std::uint8_t& out_address) noexcept { entry_ = &out_address; }
   // enumerate(): the turn's device has `address` now.
   void given(std::uint8_t address) noexcept;
-  // The hub with this control pipe was reset, its ports with it.
-  void hub_was_reset(const pipe* hub) noexcept {
-    if (hub_ == hub)
-      port_ = 0;
+  // The hub with this control pipe is driven from now on: what it owes is asked for through it.
+  void hub_starts(pipe& hub) noexcept {
+    if (copy_.address == hub.address)
+      hub_ = &hub;
   }
-  // Its hub_device is destroyed, after which its `device` may go: a port that is still to be
-  // turned off is asked for through a copy of the pipe. Not while that request runs.
+  // It is driven no more, and its `device` may go: what it owes is asked for through a copy of
+  // the pipe. Not while asks().
   void hub_leaves(const pipe* hub) noexcept;
 
 private:

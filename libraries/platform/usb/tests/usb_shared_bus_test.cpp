@@ -295,7 +295,7 @@ TEST_CASE("usb shared bus: with all 127 addresses in use the next device is refu
   x.outer_model.plug(2, &a);
   for (std::uint8_t address = 3; address <= max_address; ++address) { // the hubs have 1 and 2
     REQUIRE(x.run([](bed& at) -> task<void> {
-      CHECK((co_await at.bus.hold(at.ex, nullptr, 0, {})).has_value());
+      CHECK((co_await at.bus.hold(at.ex, nullptr, 0, 0, {})).has_value());
     }(x)));
     x.bus.given(address);
   }
@@ -350,6 +350,58 @@ TEST_CASE("usb shared bus: a hub that is gone owes nothing") {
   CHECK(one(x, *x.outer, 2, 0).ok);
 }
 
+TEST_CASE("usb shared bus: a hub that is pulled out blocks nobody before its loss is known") {
+  bed x;
+  named_device left(1), next(2);
+  x.inner_model.plug(2, &left);
+  x.outer_model.plug(2, &next);
+  leave_at_zero(x, *x.inner, x.inner_model, 2, left);
+  x.outer_model.unplug(1); // the inner hub, whose address nobody has given back
+  CHECK(x.bus.owed());
+  CHECK(one(x, *x.outer, 2, 0).ok);
+  CHECK(!x.bus.owed());
+}
+
+TEST_CASE("usb shared bus: a port that was turned off is not turned off again") {
+  bed x;
+  named_device broken(1), next(2);
+  broken.how = breaks::stall;
+  x.outer_model.plug(2, &broken);
+  x.inner_model.plug(2, &next);
+  CHECK(!one(x, *x.outer, 2, 0).ok);
+  CHECK(!x.bus.owed());
+  CHECK(one(x, *x.inner, 2, 0).ok);
+  CHECK_EQ(x.outer_model.disables, 1u);
+}
+
+TEST_CASE("usb shared bus: a port that may still be in its reset is left there for its longest "
+          "time") {
+  bed x;
+  named_device left(1), next(2);
+  x.outer_model.plug(2, &left);
+  x.inner_model.plug(2, &next);
+  x.outer_model.how = breaks::lost_answer;
+  x.outer_model.at = x.outer_model.seen + 2; // after the port's status and its change bit
+  // While it is waited for, the hub breaks once more: at the request to turn the port off.
+  const time::instant began = x.world.now();
+  x.world.after(time::milliseconds(10), [&] {
+    x.outer_model.how = breaks::stall;
+    x.outer_model.at = x.outer_model.seen;
+  });
+  const ended first = one(x, *x.outer, 2, 0);
+  CHECK(!first.ok);
+  CHECK(first.at - began >= hub_reset_longest);
+  CHECK_EQ(x.outer_model.resets, 2u); // the inner hub's port and this one
+  CHECK_EQ(x.outer_model.disables, 0u);
+  REQUIRE(x.bus.owed());
+  // The next one does not know when that reset was.
+  unsigned early = 1;
+  x.world.after(time::milliseconds(19), [&] { early = x.outer_model.disables; });
+  CHECK(one(x, *x.inner, 2, 0).ok);
+  CHECK_EQ(early, 0u);
+  CHECK_EQ(x.outer_model.disables, 1u);
+}
+
 TEST_CASE("usb shared bus: a hub that is driven no more still turns its port off") {
   bed x;
   named_device left(1), next(2);
@@ -365,6 +417,77 @@ TEST_CASE("usb shared bus: a hub that is driven no more still turns its port off
   CHECK(!x.inner_model.port_[2].enabled);
 }
 
+namespace {
+// Starts the inner hub at the device it is.
+io::result<void> start_inner(bed& x) {
+  io::result<void> up{};
+  REQUIRE(x.run([](bed& at, io::result<void>& out) -> task<void> {
+    out = co_await at.inner->start(at.inner_device, {});
+  }(x, up)));
+  return up;
+}
+} // namespace
+
+TEST_CASE("usb shared bus: a hub that is driven again knows the port it had left") {
+  bed x;
+  named_device left(1);
+  x.inner_model.plug(2, &left);
+  leave_at_zero(x, *x.inner, x.inner_model, 2, left);
+  x.inner.reset();
+  x.inner.emplace(x.bus, x.ex, x.pool);
+  CHECK(start_inner(x).has_value());
+  CHECK(x.bus.owes(&x.inner_device.ep0, 2));
+  const time::instant began = x.world.now();
+  const ended r = one(x, *x.inner, 2, 0); // its reset sees to it: nothing is asked first
+  CHECK(r.ok);
+  CHECK(r.at - began < time::milliseconds(45));
+  CHECK(!x.bus.owed());
+}
+
+TEST_CASE("usb shared bus: a hub that is asked to turn a port off is busy") {
+  bed x;
+  named_device left(1), next(2);
+  x.inner_model.plug(2, &left);
+  x.outer_model.plug(2, &next);
+  leave_at_zero(x, *x.inner, x.inner_model, 2, left);
+  x.inner_model.how = breaks::silent;
+  x.inner_model.at = x.inner_model.seen;
+  hub other(x.bus, x.ex, x.pool); // for the same device
+  io::result<void> again{}, by_other{};
+  ended waited;
+  bool busy = false;
+  x.world.after(time::milliseconds(100), [&] { busy = x.inner->busy() && !x.outer->busy(); });
+  REQUIRE(x.run(
+      [](bed& at, hub& second, ended& a, io::result<void>& b, io::result<void>& c) -> task<void> {
+        co_await when_all(
+            enumerate_on(at, *at.outer, 2, 0, a),
+            [](bed& on, hub& also, io::result<void>& d, io::result<void>& e) -> task<void> {
+              co_await on.ex.sleep_for(time::milliseconds(200));
+              d = co_await on.inner->start(on.inner_device, {});
+              e = co_await also.start(on.inner_device, {});
+            }(at, second, b, c));
+      }(x, other, waited, again, by_other)));
+  CHECK(busy);
+  CHECK(!waited.ok);
+  REQUIRE(!again);
+  CHECK_EQ(again.error(), io::error::invalid_argument);
+  REQUIRE(!by_other);
+  CHECK_EQ(by_other.error(), io::error::invalid_argument);
+  CHECK(!x.inner->busy());
+  CHECK(x.bus.owed());
+}
+
+TEST_CASE("usb shared bus: a hub that owes a port is not asked before its own reset") {
+  bed x;
+  named_device left(1);
+  x.inner_model.plug(2, &left);
+  leave_at_zero(x, *x.inner, x.inner_model, 2, left);
+  const unsigned seen = x.inner_model.seen;
+  CHECK(one(x, *x.outer, 1, 0).ok);
+  CHECK_EQ(x.inner_model.seen - seen, 3u); // its own enumeration
+  CHECK(!x.bus.owed());
+}
+
 TEST_CASE("usb shared bus: a hub gives its ports' addresses back when it is started again or "
           "destroyed") {
   bed x;
@@ -376,11 +499,10 @@ TEST_CASE("usb shared bus: a hub gives its ports' addresses back when it is star
     if (destroyed) {
       x.inner.reset();
     } else {
-      io::result<void> up{};
-      REQUIRE(x.run([](bed& at, io::result<void>& out) -> task<void> {
-        out = co_await at.inner->start(at.inner_device, {});
-      }(x, up)));
-      CHECK(up.has_value());
+      const ended r = one(x, *x.outer, 1, 0);
+      REQUIRE(r.ok);
+      x.inner_device = r.found;
+      CHECK(start_inner(x).has_value());
     }
     CHECK(!x.bus.in_use(20));
   }

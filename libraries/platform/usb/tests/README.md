@@ -98,8 +98,31 @@ the way is refused once.
   a second: `run()` goes on, and clears the halt afterwards. With Clang the clear's frame
   is a part of `run()`'s, so only GCC refuses it.
 
-`usb_frames` and `usb_mass_storage_frames` hold the frames of `usb_test` and
-`usb_mass_storage_test` to `frames.json` and `mass_storage_frames.json`.
+## usb_shared_bus_test
+
+`tests/usb_shared_bus_test.cpp`: a hub on the root port and one on that hub's port, on a
+`shared_bus`.
+
+- The next-port contract for two ports of one hub, and from either hub to the other. After
+  each way to end early there is one device at address 0 at a time, a refused frame and a
+  hub that breaks included.
+- Four ports of the two hubs enumerated at once: each gives its own device, at an address
+  of its own. A device that is silent after its address holds up no other; one that is
+  silent at address 0 does, and a stop ends the wait.
+- An address in use is refused, before the port is reset; the port's own may be given
+  again. With all 127 in use the next device is refused, until one is given back.
+- A port left at address 0: nobody is enumerated while its hub refuses to turn it off, and
+  then it is off first. A hub that is gone owes nothing; one whose `hub_device` was
+  destroyed is still asked.
+- A hub gives its ports' addresses back when it is started again or destroyed, and
+  `hub_watcher` a port's once `disconnected()` has ended, or once the port of a device
+  that the sink did not take is off.
+
+## Frames
+
+`usb_frames`, `usb_mass_storage_frames` and `usb_shared_bus_frames` hold the frames of
+`usb_test`, `usb_mass_storage_test` and `usb_shared_bus_test` to `frames.json`,
+`mass_storage_frames.json` and `shared_bus_frames.json`.
 
 ## On QEMU
 

@@ -4,13 +4,24 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::shared_bus` and `enumerate_root` (`vtr/usb/shared_bus.hpp`): several hubs, and
+  root ports beside them, on one controller, each driven by a task of its own. One of them
+  at a time has a device at address 0, also after an enumeration that a refused coroutine
+  frame ended or a hub that did not disable its port, and an address is given once.
+  `hub_device` on it takes 0 for "a free address" and has `forget(port)`, which
+  `hub_watcher` calls. Hazards: a `shared_bus` knows only what goes through it; an address
+  that is given back goes to the next device; a hub that does not turn off a port left at
+  address 0 blocks every enumeration on its bus.
+  - Usage guide unchanged: it has one device and no hub, and a program without a shared
+    bus is the same, byte for byte.
 - Fixed: `hub_device::enumerate_port` could give the next port's caller the device of the
   port before, which still answered at address 0: after a cancel, after a port reset whose
   answer was lost, and when the hub refused to disable the port. The port is now disabled
   after each of those, or first thing in the next call, which fails if it cannot. Hazard:
-  a canceled call sends that request too, and waits for it (`request_limit`, 5 s, for a hub
-  that is silent). `vtr/usb/testing/next_port.hpp` is the test of it for any controller.
-  Usage guide unchanged: it has no hub, and says nothing of an enumeration that fails.
+  a canceled call sends that request too, and waits for it (`request_limit`, 5 s, for a
+  hub that is silent). `vtr/usb/testing/next_port.hpp` is the test of it for any
+  controller.
+  - Usage guide unchanged: it has no hub, and says nothing of an enumeration that fails.
 - `vtr/usb/testing/next_port.hpp` also exchanges the device for another at each moment of
   an enumeration, and takes ports that share no bus (`own_links`).
   Usage guide unchanged: only a controller's tests run the contract.
