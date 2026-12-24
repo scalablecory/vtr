@@ -14,7 +14,9 @@
 // FATs (every copy) and FSInfo, then directory sectors. A dirty FAT or directory sector
 // evicted from the cache makes a full sync. remove() and a shrinking truncate() make the
 // directory change durable (a sync) before the clusters are freed, so a cluster is never
-// referenced by an old entry and a new file at once. While mounted for writing, the
+// referenced by an old entry and a new file at once. A create in a deleted entry's slot first
+// clears the cluster and size that one still names, in a sync of its own, so that a torn write
+// of the new entry cannot bring them back. While mounted for writing, the
 // volume's dirty flag (FAT16, FAT32) is set on disk and cleared by unmount().
 //
 // Ownership: the volume owns its cache memory (the caller's span, which must outlive it)

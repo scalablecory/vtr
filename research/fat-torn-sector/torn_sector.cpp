@@ -8,39 +8,29 @@
 // The card is memory_device with its volatile cache. The power goes at the write whose
 // number the case names (counted from the mount), and `power_faults::seed` draws what the
 // unflushed writes leave. A card that writes each sector whole or not at all
-// (`torn_blocks = false`) shows none of the three.
+// (`torn_blocks = false`) shows none of them.
 //
 //   case                                       write  shape       draws  bad  first seeds
 //   lost: a log synced after each line            35  any         20000    1  17577
 //                                                 35  new_prefix  20000   19  1447 2095 3142
-//   blocked: a new file in a deleted one's slot    2  any          5000    9  178 1133 1609
-//                                                  2  new_prefix   5000   86  5 48 56
+//   blocked: a new file in a deleted one's slot    2  any          5000    0
+//                                                  2  new_prefix   5000    0
 //   mixed: a file's first cluster, past 255        5  any          5000    2  2473 4789
 //                                                  5  new_prefix   5000    2  3089 3257
 //
-// lost     A size of 240 becomes 256; torn between its two low bytes it is 0. repair() cuts
-//          the file to its size and frees the clusters: 15 synced lines are gone, and
-//          nothing says so.
-// blocked  The slot still held the deleted file's first cluster and size. Torn, it has the
-//          new name with those, and another file has the cluster by now. Two sound entries
-//          claim it, repair() gives up with `corrupt`, and the volume refuses every write
-//          from then on.
+// lost     A size of 240 becomes 256; torn between its two low bytes it is 0. The plain
+//          repair() this program calls cuts the file to its size and frees the clusters, 15
+//          synced lines among them; it counts them (`tails`), and with
+//          `repair_options::keep_tails` it keeps them.
+// blocked  The slot of a deleted file still names its first cluster, which another file has
+//          by now. A torn write of the new entry could keep that claim: 9 and 86 of the 5000
+//          draws, each a volume that repair() refused, until create cleared the slot in a
+//          write and flush of its own.
 // mixed    The two bytes of the first cluster mix, and the new file names another file's
-//          cluster. repair() decides this one for the other file.
+//          cluster. repair() decides these for the other file; tests/fat_torn_test.cpp has
+//          cases that it refuses, which `shared_clusters::copy` settles.
 //
-// Proposals, none of them tried:
-// - `remove()` clears the slot's first cluster and size with its name. It syncs the slot
-//   before the cluster is free, so nobody can have that cluster while the slot still names
-//   it. Open: other systems usually change only the slot's first byte (not checked here),
-//   so a card that was used elsewhere has old ones. Creating may have to clear the
-//   slots it takes in a write and flush of its own, before the entry; that costs each new
-//   file a write.
-// - The same for `mixed`: the cluster of a file that had none could go out before its size,
-//   or a repair could refuse to believe an entry whose size and chain do not agree with both.
-// - `repair()` reports the files whose chain is longer than their size, and the bytes cut;
-//   on request it leaves such a file or keeps the rest as a recovered one. A chain longer
-//   than its size is also the usual trace of an append that was never synced, and the report
-//   has to say that it cannot tell the two apart.
+// Not tried: for `mixed`, the cluster of a file that had none could go out before its size.
 //
 // `exfat` (from its README, not run here): its entry sets carry a 16-bit checksum, so a torn
 // set is dropped whole and never read as another file's clusters: `blocked` and `mixed` do

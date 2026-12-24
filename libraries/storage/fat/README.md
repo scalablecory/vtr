@@ -46,6 +46,8 @@ Header-only.
   of the checker's walk are in `detail/check_impl.hpp`.
 - `include/vtr/fat/detail/check_claims.hpp`: which of two entries keeps a cluster both
   claim.
+- `include/vtr/fat/detail/check_settle.hpp`: one file's size and chain made to agree, the
+  copy or emptying of a file that shares clusters, and the notes.
 
 ## Ownership, cancellation, allocation
 
@@ -79,9 +81,11 @@ lost, torn or reordered):
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
    reused at once.
-3. **What a completed `sync()` or `unmount()` wrote stays**, unless the file is changed
-   again and power fails during that change: its entry may then be torn ("A torn directory
-   sector" under "Known hazards").
+3. **What a completed `sync()` or `unmount()` wrote stays on the volume.** When the file is
+   changed again and power fails during that change, a device that tears a sector can mix
+   the bytes of its size. A size that comes out too small hides synced bytes:
+   `repair_report::tails` counts such files, `repair_options` names them and keeps the
+   bytes when asked ("A torn directory sector" under "Known hazards").
 4. **Files and directories not changed since the last completed sync are never
    damaged**: a torn sector holds bytes of its old or new contents, and the entries of
    other files are the same in both.
@@ -90,8 +94,10 @@ lost, torn or reordered):
    orphan long-name entries, and, for a file being written, truncated, created or
    removed when power failed, a size that disagrees with its chain or a chain that ends
    in a free cluster; and on FAT32 a FSInfo free count that disagrees with the FAT
-   (`fsinfo_stale`). Never a broken `.` or `..`, and a cross-link only when a directory
-   sector was torn inside the entry being written ("Known hazards"). The volume's
+   (`fsinfo_stale`). Never a broken `.` or `..`, and a cross-link only when a sector was
+   torn between the two bytes of a new file's first cluster ("Known hazards"): a deleted
+   entry's old cluster is cleared, in a write and flush of its own, before its slot is used
+   again. The volume's
    dirty flag is set while mounted for writing and cleared by `unmount()`, so a volume
    that was not unmounted says so (`was_dirty()`; `fsck.fat` reports it): FAT[1]'s
    clean-shutdown bit on FAT16 and FAT32, and on FAT12, which has none, bit 0 of the
@@ -126,11 +132,16 @@ lost, torn or reordered):
    the tree, so a wrong first cluster, size or link costs no other file anything. Two
    entries that prove one cluster with the same first cluster and size are one file under
    two names: the one found first keeps it, the other is left empty (a directory's second
-   entry is deleted). Two whose claims differ cannot be told apart: repair changes nothing
-   and fails with `corrupt`, and `repair_report::undecided` counts the collisions. Of
-   entries that prove nothing the one found first keeps a cluster. A FAT32 root keeps its
-   chain against any entry. A repair that fails leaves the volume refusing writes and
-   marked dirty, also one mounted clean.
+   entry is deleted), and that one may be the older. Two whose claims differ cannot be
+   told apart: repair changes nothing and fails with `corrupt`, and
+   `repair_report::undecided` counts the collisions. With `repair_options` the caller
+   settles both cases: `shared_clusters::copy` gives the file found second clusters of its
+   own with the same bytes, before anything else is changed, and every file stays as it
+   could be read; `empty` empties it, for a volume without room. Only two directories stay
+   undecided. A `repair_note` names each file changed. Of entries that prove nothing the
+   one found first keeps a cluster. A FAT32 root keeps its chain against any entry. A
+   repair that fails leaves the volume refusing writes and marked dirty, also one mounted
+   clean.
 
 ### Ownership and frames
 
@@ -174,6 +185,12 @@ on a directory of a few thousand slots.
 - A write past a file's end walks its chain from the handle's position, which the last
   write left at its last cluster: appends through one handle cost the same at any
   length. A new handle, or a write before the position, walks from the first cluster.
+- Creating a file takes a write and a flush at its `sync()` when its slot in the directory
+  is clean. A slot whose deleted entry still names a cluster costs one more of each, once.
+- Without a cluster size, `format` takes the one that the specification's tables
+  (`DskTableFAT16`, `DskTableFAT32`) give for the volume's size, as `mkfs.fat` does, or
+  the nearest that fits the type: on a card of 32 GB 16 KiB, two FATs of 8 MB each, and
+  488 KB of bitmap and 45,771 reads to repair it empty. FAT12 gets the smallest that fits.
 - Format takes a power-of-two cluster size up to 128 sectors, a media byte of 0xF0 or
   0xF8 to 0xFF, and a FAT12/16 root of at least one entry (`invalid_argument`).
 - The cache holds at least 4 sectors (`static_assert`), the most a step needs at the same
@@ -187,35 +204,35 @@ on a directory of a few thousand slots.
   reached), a repair `repair_bitmap_words(layout)` (a second bit: proved); both walk
   directories to depth `max_check_depth` (32). A repair walks the tree twice, and up to
   eight times more when entries share first clusters; with more than eight clusters shared
-  so it changes nothing (point 8).
-
-- Without a cluster size, `format` takes the smallest that the type allows, on FAT32 one
-  sector up to 128 GiB. A card of 32 GB then gets two FATs of 250 MB each, all written,
-  and a repair needs a bitmap of 15 MB. With `.sectors_per_cluster = 64` it is 4 MB and
-  244 KB.
+  so it changes nothing (point 8). One that copies or empties files starts again after
+  each eight of them. A copy finds its clusters among the free ones only: lost clusters
+  are given back after it, so it can fail with `no_space` on a volume that has those.
 - An operation's frames take up to 18 KB at once with GCC 14 in a debug build, and up to
-  38 KB with an optimizing Clang 20, which makes one frame of a call and what it calls.
+  43 KB with an optimizing Clang 20, which makes one frame of a call and what it calls.
   The largest belong to `open`, `mkdir` and `remove`, with Clang also to `repair`; `read`,
   `write` and `sync` take 1 to 9 KB. `examples/fat_cost.cpp` measures them.
 
 ## Known hazards
 
 - **A torn directory sector**: a power cut that leaves one sector part old and part new,
-  which a card may or may not rule out, can mix the fields of the entry being written. The
-  size: a file that grew or shrank comes back with a wrong one, 0 at worst; `repair()`
-  then frees the clusters past it, those that an earlier `sync()` had made durable too,
-  and reports only their number (`clusters_freed`). The first cluster: a new file in the
-  slot of a deleted one may name that one's old cluster, which another file has by now; if
-  both claims are sound, `repair()` fails with `corrupt` and the volume takes no write
-  again. `research/fat-torn-sector/torn_sector.cpp` shows both, and how often.
+  which a card may or may not rule out, can mix the bytes of the entry being written. The
+  size: a file that grew or shrank comes back with a wrong one, 0 at worst, and a plain
+  `repair()` frees the clusters past it, those that an earlier `sync()` had made durable
+  too, counting them in `tails` and `tail_bytes`. `repair_options::keep_tails` keeps them,
+  and the bytes of appends that were never synced with them: nothing on the volume tells
+  the two apart. A size that needs as many clusters as the chain has shows no trace at all.
+  The first cluster: a new file whose cluster number is past 255 may come back with one
+  old byte in it, and so name another file's cluster. When both claims are sound a plain
+  `repair()` empties the one found second or fails with `corrupt`: repair with
+  `shared_clusters::copy` where files must not be lost.
+  `research/fat-torn-sector/torn_sector.cpp` shows both, and how often.
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that
   mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
   whose root chain runs into a free cluster (damage, not a power cut) needs it too.
 - **Two sound entries that claim one cluster differently stop a repair** (`corrupt`,
-  point 8). Every file stays readable and no write is taken. This library offers no way to
-  go on: copy the files off and format. One of the files that collide holds another's
-  bytes, and the report gives their number only, not their names, so compare the copies
-  with what they should hold.
+  point 8). Every file stays readable and no write is taken until a repair with
+  `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
+  the notes give the name of the one that was changed, not which of the two is right.
 - **Two handles to one file** (or a handle to a removed file) can corrupt the volume;
   the API does not track open files.
 - **Short-name generation is quadratic** in the number of similar names in a directory.
@@ -227,8 +244,9 @@ on a directory of a few thousand slots.
 ## Not supported
 
 exFAT (a separate library, `exfat`), FAT32 FSVer other than 0.0, rename and move,
-timestamps from a clock (the composition sets one date and time with `set_time()`;
-access dates are not updated), case folding beyond ASCII, OEM code pages (short names
+timestamps from a clock (the composition sets one date and time with `set_time()`, which
+a mount keeps; access dates are not updated), setting or clearing the read-only mark (a
+file that has it is not written), case folding beyond ASCII, OEM code pages (short names
 with bytes above 0x7F are shown as stored), the volume label after formatting, TRIM.
 
 ## Verification
@@ -237,10 +255,12 @@ with bytes above 0x7F are shown as stored), the volume label after formatting, T
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with
-  lost, torn and reordered writes; its few draws a cut do not reach the torn entries of
-  "Known hazards". `fat_run_test`: data in runs of sectors, and a cut at each write of
-  one.
-- `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency").
+  lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
+  each write of one.
+- `fat_torn_test`: torn directory sectors in two shapes, thousands of draws each: reused
+  slots, sizes, first clusters, a repair and a format cut short.
+- `fat_claims_test`: whose a cluster is (point 8 of "Crash consistency"), and each option
+  of a repair.
 - `fat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `fat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `fat_repair_check_test`).

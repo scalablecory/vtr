@@ -7,11 +7,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a first
   log, one that goes on after every start and power cut, a reader for real cards, settings
   that survive a power cut, the errors, and what each operation costs.
-- The README's guarantees after a power cut were too strong for a device that tears a
-  sector, and are corrected. New hazard: "A torn directory sector" can cost a file that was
-  being changed, synced lines included, and can leave a volume that takes no write again.
-  The README also states the frames of each operation and what `format` chooses for large
-  cards.
+- Fixed: a new file in a deleted one's slot could, when a power cut tore the directory
+  sector, name the old cluster, which another file had by then; `repair()` could refuse such
+  a volume. `open` and `mkdir` now clear the old claim first, in a write and flush made only
+  when the slot has one.
+- Fixed: a `format` cut short could leave a volume that mounts and is not clean. It now
+  takes the old boot sector's signature away first, and writes the new one after
+  everything else is durable.
+- `repair()` takes `repair_options`: a file that shares clusters with a sound entry gets
+  clusters of its own (`shared_clusters::copy`) or is emptied, a chain longer than its
+  file's size is kept (`keep_tails`), and a `repair_note` names each file changed. The
+  plain repair counts the tails that it frees (`tails`, `tail_bytes`).
+- `format` without a cluster size takes the specification's for the volume's size, no
+  longer the smallest: on a card of 32 GB two tables of 8 MB, not of 250.
+- `set_time()` holds over a mount (`mount_options::date` is 0 by default), and takes a
+  `calendar_time`, which it refuses when FAT cannot write it.
+- Fixed: a file marked read-only could be written; it now fails with `read_only`. A list of
+  a file gave its bytes as names; it now fails with `not_dir`.
+- New hazard: "A torn directory sector" can hide synced bytes of the file being changed,
+  or make a new file name another's cluster, until a repair with options brings them back.
+  The README also states the frames of each operation.
 - Fixed: `repair()` let the entry it found first keep a cluster that two claimed, so a
   file with a wrong first cluster or a wrong link could empty or cut a sound file, or
   delete a sound directory. It now decides whose each such cluster is before it changes

@@ -478,43 +478,54 @@ Each batch of 12l appends its components' items under its own heading below.
         that says `no space` by itself (E9 as well).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
-      - `if (!mounted && mounted.error() == fat::error::not_fat && co_await is_blank(card)) {`
-        breaks 2: wanted an error of its own for a blank card. A power cut during the first
-        `format` can leave a card that is neither blank nor FAT (12 of 2500 simulated cuts in
-        the first start of `fat_log`), so that error should cover it.
+      - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(fat::first_of(card))`.
+      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
+        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
+        whose `format` was cut short, or another file system.
       - `volume_type again; // the old one still belongs to the card that went` breaks 2:
         wanted `volume.abandon();`.
-      - `if (volume.needs_repair()) {` breaks 1: wanted
-        `co_await volume.mount(card, {.repair = true})`.
+      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
+        wanted `co_await volume.mount(card, {.repair = true})`.
       - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
         `co_await volume.replace("/settings", bytes);`, and `rename`.
       - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
+      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
+        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
       - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
         and a scan's names are copied from frame to frame, and an optimizing Clang adds the
         frames of all calls in one.
       - "coroutine frames come from the default pool" breaks 3: wanted
         `co_await volume.open(std::allocator_arg, frames, path)`.
       - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
-      - "Without a cluster size, `format` takes the smallest" breaks 3: wanted `format` to
-        choose as other systems do.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
-- [ ] `fat` loses synced data when a power cut tears a directory sector. A defect, so it comes
-      before the wishes above; the batch `fat-defects` takes it. The programs, seeds and
-      untried repairs are in `research/fat-torn-sector/`.
-      - [ ] A synced log comes back empty (`lost`), and `repair()` cuts its clusters without
-            a word. Suggestions: its report names the files whose chain was longer than
-            their size, with the bytes cut, and says that an append which was never synced
-            leaves the same trace; on request it keeps such a chain, or makes it a
-            recovered file.
-      - [ ] A new file in a deleted one's slot can claim another file's cluster (`blocked`):
-            `repair()` fails with `corrupt`, and the volume takes no write again.
-      - [ ] The first cluster of a file itself can be mixed (`mixed`); `repair()` decided
-            the cases seen for the other file.
-      - [ ] A cut during `format` can leave a volume that mounts and is not clean, because
-            nothing is flushed before the boot sector (`cut_format.cpp`); `format.hpp`'s
-            comment says that cannot be.
-      - [ ] The comments of `fat.hpp` ("Order of writes, and what power loss leaves") and
-            the README's guarantees 3, 5 and 8 go back to the strong form once it holds.
+- [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
+      asks for it (`repair_options`); the plain `repair()` does not. The programs and
+      numbers are in `research/fat-torn-sector/` and `libraries/storage/fat/tests/README.md`.
+      - [x] A log whose size was torn (`lost`): `repair_report::tails` and `tail_bytes` count
+            the files whose chain was longer than their size, a `repair_note` names each,
+            and `keep_tails` keeps the bytes. An append that was never synced leaves the
+            same trace, and nothing on the volume tells the two apart.
+      - [x] A new file in a deleted one's slot (`blocked`): the slot's old claim is cleared
+            in a write and flush of its own, only when it has one, whoever deleted the file.
+      - [x] A first cluster that is itself mixed (`mixed`): `shared_clusters::copy` settles
+            every case of the sweep with all older files intact.
+      - [x] A cut during `format` leaves nothing that mounts and is not clean.
+      - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to ask
+            for.
+      - [ ] `mixed` still happens: 70 and 142 of 5000 cuts at the worst write. The plain
+            `repair()` refused 26 of the 70, and of two equal claims it empties the entry
+            found second, which can be the older, synced file. Suggestion: write a new
+            file's first cluster in a sync of its own while the size is still 0, so that a
+            mixed cluster is never a sound claim; it costs each new file a write and a flush.
+      - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
+            at all: the synced bytes past it are hidden and no report counts them.
+      - [ ] A repair that copies counts only the clusters that are free before it: on a
+            nearly full volume it fails with `no_space` though lost clusters would do.
+- [ ] `sd`'s card never reports the lock switch: `geometry()`
+      (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
+      false, so a locked card is written until the card itself refuses. Wanted: the host
+      controller says how the switch stands, and the geometry with it.
 
 ### Batch 8, time
 

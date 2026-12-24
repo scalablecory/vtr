@@ -171,6 +171,8 @@ TEST_CASE("fat: only a create in a slot that names a cluster costs a write and a
   CHECK(of_create("/C") == cost{2, 2});
   REQUIRE(f.remove("/C"));
   CHECK(of_create("/D") == plain); // cleared once
+  REQUIRE(f.create("/E"));
+  CHECK(of_create("/F") == plain); // both in one write: a create does not sync by itself
 }
 
 TEST_CASE("fat: a slot whose clearing failed is cleared again before it is used") {

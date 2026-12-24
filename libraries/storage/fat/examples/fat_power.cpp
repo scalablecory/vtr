@@ -27,7 +27,7 @@ vtr::task<void> start(volume_type& volume, card_type& card, std::span<std::byte>
   (co_await volume.mount(card, sectors)).value();
   if (volume.needs_repair()) {
     std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    (co_await fat::repair(volume, bitmap)).value();
+    (co_await fat::repair(volume, bitmap, {.on_shared = fat::shared_clusters::copy})).value();
   }
 }
 
@@ -48,16 +48,19 @@ std::uint32_t checksum(std::span<const std::byte> file) {
   return vtr::partition::crc32(file.subspan(sizeof(header::checksum)));
 }
 
-// What is in one of the two files, or nothing when it is missing, unreadable or half written.
+// What is in one of the two files, or nothing when it is missing or half written. A card that
+// does not answer is neither: this throws, or save() would take the other file's place.
 vtr::task<settings> look(volume_type& volume, const char* place) {
   auto file = co_await volume.open(place, {.write = false});
-  if (!file || file->size < sizeof(header) || file->size > longest)
+  if (!file && file.error() == fat::error::not_found)
+    co_return settings{};
+  if (file.value().size < sizeof(header) || file->size > longest)
     co_return settings{};
   std::vector<std::byte> bytes(file->size);
-  const auto count = (co_await volume.read(*file, 0, vtr::lease::borrow(bytes))).first;
+  (co_await volume.read(*file, 0, vtr::lease::borrow(bytes))).first.value();
   header head;
   std::memcpy(&head, bytes.data(), sizeof head);
-  if (!count || *count != bytes.size() || head.checksum != checksum(bytes))
+  if (head.checksum != checksum(bytes))
     co_return settings{};
   const auto text = std::span(bytes).subspan(sizeof head);
   co_return settings{head.number, {reinterpret_cast<const char*>(text.data()), text.size()}};
@@ -89,10 +92,15 @@ vtr::task<void> save(volume_type& volume, std::string text) {
 }
 // guide: end
 
-vtr::task<void> save_on(card_type& card, std::string text) {
+constexpr std::uint64_t none = ~std::uint64_t{0};
+
+// With a block that cannot be read once the volume is mounted.
+vtr::task<void> save_on(card_type& card, std::string text, std::uint64_t bad_block = none) {
   std::vector<std::byte> sectors(8 * 512);
   volume_type volume;
   co_await start(volume, card, sectors);
+  if (bad_block != none)
+    card.fail_reads(bad_block, 1);
   co_await save(volume, std::move(text));
   (co_await volume.unmount()).value();
 }
@@ -136,28 +144,55 @@ bool run(card_type& card, vtr::task<void> work) {
   return worked;
 }
 
+// What the card holds after some trouble.
+struct outcomes {
+  int old_ones = 0, new_ones = 0, neither = 0;
+
+  void look_at(card_type& card) {
+    std::string text;
+    run(card, load_from(card, text));
+    ++(text == "volume=11" ? old_ones : text == "volume=20" ? new_ones : neither);
+  }
+  void print(const char* trouble) const {
+    std::printf("%d %s: the old settings %d times, the new ones %d, neither %d\n",
+                old_ones + new_ones + neither, trouble, old_ones, new_ones, neither);
+  }
+};
+
+outcomes cut_the_power(const std::vector<std::byte>& before) {
+  outcomes seen;
+  for (unsigned write = 1;; ++write)             // the power goes during this write
+    for (unsigned seed = 0; seed < 50; ++seed) { // and this decides what it leaves
+      test_card test(before);
+      test.card.cut_power_after_writes(write, {.seed = seed * 1000 + write});
+      run(test.card, save_on(test.card, "volume=20"));
+      if (test.card.powered()) // there are fewer writes than that
+        return seen;
+      test.card.power_on();
+      seen.look_at(test.card);
+    }
+}
+
+outcomes break_a_block(const std::vector<std::byte>& before) {
+  outcomes seen;
+  for (std::uint64_t block = 0; block < before.size() / 512; ++block) {
+    if (before[block * 512] == std::byte{0}) // nothing in it
+      continue;
+    test_card test(before);
+    run(test.card, save_on(test.card, "volume=20", block));
+    test.card.fail_reads(0, 0); // it was only a moment
+    seen.look_at(test.card);
+  }
+  return seen;
+}
+
 int main() {
   test_card before(std::vector<std::byte>(1 << 20));
   if (!run(before.card, new_card(before.card)) ||
-      !run(before.card, save_on(before.card, "volume=3")))
+      !run(before.card, save_on(before.card, "volume=3")) ||
+      !run(before.card, save_on(before.card, "volume=11")))
     return 1;
-
-  int cuts = 0, old_ones = 0, new_ones = 0, neither = 0;
-  for (unsigned write = 1; write <= 1000; ++write) // the power goes during this write
-    for (unsigned seed = 0; seed < 50; ++seed) {   // and this decides what it leaves
-      test_card test(before.memory);
-      test.card.cut_power_after_writes(write, {.seed = seed * 1000 + write});
-      run(test.card, save_on(test.card, "volume=11"));
-      if (test.card.powered()) { // there are fewer writes than that
-        std::printf("%d power cuts: the old settings %d times, the new ones %d, neither %d\n", cuts,
-                    old_ones, new_ones, neither);
-        return 0;
-      }
-      test.card.power_on();
-      std::string text;
-      run(test.card, load_from(test.card, text));
-      ++cuts;
-      ++(text == "volume=3" ? old_ones : text == "volume=11" ? new_ones : neither);
-    }
+  cut_the_power(before.memory).print("power cuts");
+  break_a_block(before.memory).print("blocks that could not be read");
 }
 // guide: end

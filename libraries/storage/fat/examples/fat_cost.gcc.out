@@ -1,16 +1,16 @@
                          bytes of     requests
-                         frames   reads writes
-nothing                     240       0      0
-format a card of 8 MiB     3040       0     11
-mount                      2176       1      1
-unmount                    1824       0      1
-make a directory          17968       2      0
-open a new file in it     17808       2      0
-the first line, sync       2736       2      4
-one more, sync             2656       2      2
-write 64 KiB, sync         2736       2      4
-read 64 KiB                1808       3      0
-the next name in a list    5808       1      0
-remove the file           11824       3      1
-repair                     6304      38      0
+                         frames   reads writes flushes
+nothing                     240       0      0       0
+format a card of 8 MiB     3552       1     12       2
+mount                      2176       1      1       1
+unmount                    1824       0      1       1
+make a directory          18192       2      0       0
+open a new file in it     18032       2      0       0
+the first line, sync       2736       2      4       3
+one more, sync             2656       2      2       2
+write 64 KiB, sync         2736       2      4       3
+read 64 KiB                1808       3      0       0
+the next name in a list    5808       1      0       0
+remove the file           11824       3      1       1
+repair                     6528      38      0       0
 the volume: 416 bytes, and 4096 for its sectors

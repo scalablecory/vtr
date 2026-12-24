@@ -24,7 +24,7 @@ const char* in_words(fat::error code) {
   case fat::error::no_space:
     return "the card is full, or its first directory is";
   case fat::error::read_only:
-    return "the card is write-protected, or was opened for reading only";
+    return "the file or the card is marked read-only, or was opened so";
   case fat::error::not_fat:
     return "the card has no FAT file system, or a broken one";
   case fat::error::needs_repair:

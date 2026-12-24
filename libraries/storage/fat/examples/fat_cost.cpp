@@ -80,9 +80,10 @@ void measure(const char* what, bench& on, volume_type& volume, operation work) {
   // An optimizing Clang puts the frames of a call into that of its caller. The pool passes on
   // a request for more than its largest block, so such a frame is not in its lists.
   const std::size_t outside = own > buckets::max_bytes ? own : 0;
-  std::printf("%-24s %6zu %7zu %6zu\n", what, take_free_blocks() + outside,
+  std::printf("%-24s %6zu %7zu %6zu %7zu\n", what, take_free_blocks() + outside,
               static_cast<std::size_t>(after.reads - before.reads),
-              static_cast<std::size_t>(after.writes - before.writes));
+              static_cast<std::size_t>(after.writes - before.writes),
+              static_cast<std::size_t>(after.flushes - before.flushes));
 }
 
 vtr::task<bool> mount(std::allocator_arg_t, counting_frames&, bench& on, volume_type& volume) {
@@ -157,7 +158,7 @@ int main() {
   bench test;
   volume_type first;
   std::puts("                         bytes of     requests");
-  std::puts("                         frames   reads writes");
+  std::puts("                         frames   reads writes flushes");
   measure("nothing", test, first, nothing);
   measure("format a card of 8 MiB", test, first, format);
   measure("mount", test, first, mount);

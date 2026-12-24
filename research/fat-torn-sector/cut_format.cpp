@@ -1,16 +1,13 @@
-// Power cuts during fat::format, on a card in memory that holds old bytes. format.hpp says "The
-// boot sector last [...]: a format cut short leaves no volume that looks valid". It writes the
-// boot sector last, but flushes only once, after it, so a card with a cache may keep the boot
-// sector and lose the FATs that came before.
+// Power cuts during fat::format, on a card in memory that holds old bytes. It flushes everything
+// before it writes the boot sector's signature, so what mounts afterwards is whole.
 //
 //   python3 tools/probe.py research/fat-torn-sector/cut_format.cpp --link coro
 //       --flags=hal/linux/allocators-hosted/src/system_chunks.cpp
 //
-// 500 draws (seed = draw * 1000 + write) for each of the 9 writes, 2026-12-24:
-//   old bytes 0x00   4500 cuts   163 mount afterwards    75 of them not clean
-//   old bytes 0x55   4500 cuts   163 mount afterwards   155 of them not clean
-//
-// Proposal, not tried: a flush before the boot sector is written.
+// 500 draws (seed = draw * 1000 + write) for each of its writes, 2026-12-24:
+//   old bytes 0x00   5000 cuts   233 mount afterwards   0 of them not clean
+//   old bytes 0x55   5500 cuts   248 mount afterwards   0 of them not clean
+// With one flush at the end, as it was before: 4500 cuts each, 163 mount, 75 and 155 not clean.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

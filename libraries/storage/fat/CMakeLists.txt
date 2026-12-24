@@ -26,7 +26,8 @@ if(TEST fat_card_runs)
   set_tests_properties(fat_first_runs PROPERTIES FIXTURES_SETUP fat_card_image)
   set_tests_properties(fat_card_runs PROPERTIES FIXTURES_REQUIRED fat_card_image)
 endif()
-vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block OUTPUT examples/fat_log.out)
+vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
+  OUTPUT examples/fat_log.out)
 vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
   OUTPUT examples/fat_power.out)
 vtr_example(NAME fat_trouble SOURCES examples/fat_trouble.cpp DEPS fat block

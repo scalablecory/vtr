@@ -365,6 +365,10 @@ TEST_CASE("fat: a file is copied before a directory that runs into it is repaire
   for (const std::string_view file : {"/m", "/z"}) { // found before the directory, and after
     volume_under_test v;
     v.link(v.first("/dir"), v.first(file)); // its entries go on in the file's bytes
+    std::byte* slots = v.drive.media.data() + v.geo.cluster_sector(v.first("/dir")) * 512;
+    for (std::uint32_t at = 0; at < v.cb; at += 32)
+      if (slots[at] == std::byte{0}) // no end before those
+        slots[at] = std::byte{0xe5};
     const auto fixed = v.settle({.on_shared = ways::copy});
     REQUIRE(fixed);
     CHECK_EQ(fixed->files_copied, 1u);
@@ -416,10 +420,10 @@ TEST_CASE("fat: a copy for which there is no room leaves both files to read") {
     fs f(v.drive);
     REQUIRE(f.mount());
     const std::uint32_t free = f.check().free_clusters;
-    REQUIRE(f.put("/full", pattern(6, std::size_t{free} * v.cb)));
+    REQUIRE(f.put("/full", pattern(6, std::size_t{free - 1} * v.cb)));
     REQUIRE(f.unmount());
   }
-  // The two clusters it had are lost ones and make room, but the copy takes three.
+  // The copy takes three clusters: there is one, and the two it had are lost ones.
   v.claim(v.entry("/dir/in"), v.first("/m"), 3 * v.cb);
   const auto seen = v.read("/dir/in");
   for (int time = 0; time < 2; ++time) { // the first leaves nothing the second trips over
@@ -428,6 +432,9 @@ TEST_CASE("fat: a copy for which there is no room leaves both files to read") {
     CHECK(r.error() == fat::error::no_space);
     CHECK(same(v.read("/dir/in"), seen));
     v.expect_files("/dir/in");
+    fs f(v.drive);
+    REQUIRE(f.mount({.read_only = true}));
+    CHECK_EQ(f.check().free_clusters, 1u); // what the copy took is given back
   }
   const auto fixed = v.settle({.on_shared = ways::empty}); // it needs none
   REQUIRE(fixed);
