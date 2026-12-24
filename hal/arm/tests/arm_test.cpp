@@ -1008,6 +1008,23 @@ TEST_CASE(
   for (int i = 0; i < 400; ++i)
     f.step();
   CHECK_EQ(f.ma.breaks_sent, 1u); // newest's end
+  auto last = f.a.connect();      // the port does not look for newest, which is gone
+  io::completion<std::size_t> w4{};
+  start_detached(write_text(last, f, "z", w4));
+  CHECK(w4.status.has_value());
+}
+
+TEST_CASE("arm pl011: characters in a FIFO that was on before open are kept") {
+  arm::testing::pl011_model m;
+  p::uart u(m.bus());
+  REQUIRE(u.open(48'000'000, 115200)); // the firmware's, for one
+  m.receive('k');
+  REQUIRE(u.open(48'000'000, 115200));
+  byte_sink in;
+  byte_source out;
+  (void)u.service(in, out);
+  CHECK(in.got == "k");
+  CHECK_EQ(m.misuse, 0u);
 }
 
 // What waits on a stream belongs to that stream: it must not take the next one's bytes.
