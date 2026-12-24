@@ -30,7 +30,7 @@ parameters and defaults), `vtr/quic/recovery.hpp`, `vtr/quic/protection.hpp`
 (`packet_key`), and the codecs `vtr/quic/varint.hpp`, `packet.hpp`, `frame.hpp`,
 `transport_params.hpp`.
 
-Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`
+Untrusted input: every datagram (headers, frames, transport parameters, Retry and Version Negotiation), fuzzed by `quic_packet_fuzz`, and 1-RTT packets into an established connection by `quic_connection_fuzz`
 Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_no_quic_footprint`
 
 ## Files
@@ -70,8 +70,13 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   and two scripted sessions.
 - `include/vtr/quic/testing/harness.hpp`: testing support (hosted): `basic_harness`, a
   client and a server connection behind an endpoint on an in-memory link with seeded
-  faults and a virtual clock, and `transfer` for one-way stream transfers; used by these
-  tests and by `http3`'s.
+  faults and a virtual clock (`settle` steps it without jumping to an idle timeout), and
+  `transfer` for one-way stream transfers; used by these tests, the fuzz targets and
+  `http3`'s.
+- `include/vtr/quic/testing/packets.hpp`: testing support (hosted): `seal_packet`, a
+  protected packet built by hand with any frames, for a misbehaving peer holding the keys.
+- `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
+  double's keys into an established client or server (key updates included).
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
@@ -171,8 +176,8 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
   ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221; the http3 case's server is
   hello-web's `hello_web_qns`, so `examples/hello-web` registers it).
-- Fuzz target `quic_packet_fuzz`, 22 seeds; matrices `rfc9000.md`, `rfc9001.md`,
-  `rfc9002.md`.
+- Fuzz targets `quic_packet_fuzz`, 22 seeds, and `quic_connection_fuzz`, 6; matrices
+  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
   `tests/mutations.json`.
 - `partial: adversarial review not run`.

@@ -12,6 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   inline, then the response's `http::response_more`) sends them. A streaming response's
   `add_field` past its inline fields now grows into the server's memory instead of
   refusing. `testing::exchange` gains `trailers` and `response_trailers`.
+- `http3_server_fuzz`: the server connection over quic's in-memory harness, fed what a
+  client writes on its request, control, QPACK and other unidirectional streams.
 
 - A streaming handler that asks for the peer (`http::peer_streaming_handler`) gets the
   QUIC connection's remote address.

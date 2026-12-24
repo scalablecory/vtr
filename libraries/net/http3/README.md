@@ -49,7 +49,7 @@ Example: `examples/hello.cpp` (a GET answered over quic's in-memory link).
 
 Standards: RFC 9114 (June 2022); RFC 9204 through `qpack`.
 
-Untrusted input: every stream a peer opens (frames, SETTINGS, field sections, QPACK instructions); the frame reader fuzzed by `http3_frame_fuzz`, the rest by `qpack_fuzz`.
+Untrusted input: every stream a peer opens (frames, SETTINGS, field sections, QPACK instructions); the frame reader fuzzed by `http3_frame_fuzz`, field sections by `qpack_fuzz`, and the whole server connection (every stream, trailers and the response kinds) over a QUIC connection by `http3_server_fuzz`.
 Footprint gate: `http3_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.md`.
 
@@ -182,6 +182,8 @@ memory.
   handler's gathered and pulled bodies and a gathered 413, back-pressure and its timeout,
   a peer's reset, stop, a lossy link at three seeds.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
+- `http3_server_fuzz`, 6 seeds: a client's streams into the server connection over
+  quic's harness, answered whole, in steps with trailers, reset or held.
 - `http3_hello_runs`: the example.
 - `vtr_freestanding_probe` (`tests/freestanding/http3_probe.cpp`): the server template
   with a pulling and a streaming handler, built on every freestanding preset

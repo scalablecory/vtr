@@ -124,8 +124,9 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `rfc9114.md` rows 41, 44 to 46; tests in `http3_connection_test`,
           `http3_steps_test`, `http3_pulled_test`, `http3_server_test`; 15 mutations
           killed (`libraries/net/http3/tests/mutations.json`).
-      - [ ] partial: no fuzz target reaches the server connection's trailer path (WR-T7
-            below; the frame fuzz reads frames only).
+      - [x] `http3_server_fuzz` reaches the server connection's trailer path: its seeds
+            `post-trailers-answered-in-steps` and `pulled-body-with-trailers` send a
+            request's trailers and answer with `respond_trailers`.
       - [ ] Not offered: trailers on a buffered or awaited response (`http::response` has
             no `add_trailer` in any version).
   - [x] `web::h3{}`: the same handler object over HTTP/3 (decision 0125 item 8) on every
@@ -291,14 +292,23 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
-- [ ] No fuzz target reaches an open QUIC connection or the HTTP/3 server (WR-T7, M; from
+- [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
-      findings to take): `sink_tls::complete()`
-      (`libraries/net/quic/fuzz/packet_fuzz.cpp`) returns false, so no 1-RTT keys, and
-      quic's README says more than that. A client that finishes a handshake sends exactly
-      this input. A TLS stub with fixed keys and a null AEAD (the pattern is in the tree)
-      opens the connection; the target then feeds 1-RTT packets and HTTP/3 frames, with
-      seeds.
+      findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/
+      connection_fuzz.cpp`) completes a handshake over quic's harness with the TLS double
+      (`fake_tls`, whose secrets the target reads: real AEAD keys rather than a null
+      AEAD), then seals the input's frames as 1-RTT packets (`seal_packet`, moved to
+      `vtr/quic/testing/packets.hpp`) into the client or the server, key updates and wrong
+      key phases included; 6 seeds. `http3_server_fuzz` (`libraries/net/http3/fuzz/
+      http3_server_fuzz.cpp`) runs a server connection over the same harness and writes
+      the input on the client's request, control, QPACK and other unidirectional streams,
+      answering whole, in steps with trailers, reset or held; 6 seeds. quic's README's
+      Untrusted input line names both.
+  - [ ] partial: a packet injected into the client makes it acknowledge packet numbers
+        the server never sent, so the target drops the client's datagrams to the server
+        from then on (else the server closes at once, RFC 9000 13.1), and drops the
+        server's to the client throughout: neither side's own answers reach the other,
+        only the input's packets do.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;

@@ -29,6 +29,9 @@ if(TARGET quic_adapter_test) # the TLS examples' credentials, for the real hands
 endif()
 vtr_fuzz(NAME quic_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS quic
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+# 1-RTT packets into an established connection, over the in-memory harness.
+vtr_fuzz(NAME quic_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS quic
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME quic_bench SOURCES benchmarks/quic_bench.cpp DEPS quic)
 vtr_example(NAME quic_initial SOURCES examples/initial.cpp DEPS quic RUN FOOTPRINT quic)
 # HTTP/0.9 over QUIC with the TLS library's handshake on io_uring UDP sockets; the run is
