@@ -9,9 +9,11 @@
 #include <vtr/dwc2/splits.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sdhci/adma2.hpp>
 #include <vtr/sdhci/sdhci.hpp>
 #include <vtr/usb/mass_storage.hpp>
+#include <vtr/usb/shared_bus.hpp>
 
 // (Not an unnamed namespace: the instantiations would be local, and unused functions.)
 namespace driver_options {
@@ -52,3 +54,16 @@ template class vtr::dwc2::host<vtr::dwc2::splits<driver_options::register_bus>,
 template class vtr::usb::msc::disk<
     vtr::dwc2::host<driver_options::register_bus, driver_options::direct_domain>,
     vtr::exec::executor>;
+
+namespace driver_options {
+using usb_host = vtr::dwc2::host<register_bus, direct_domain>;
+using usb_buffers = vtr::fixed_buffer_pool<64, 2>;
+} // namespace driver_options
+
+template class vtr::usb::shared_bus<driver_options::usb_host>;
+template class vtr::usb::hub_device<vtr::usb::shared_bus<driver_options::usb_host>,
+                                    vtr::exec::executor, driver_options::usb_buffers>;
+template vtr::task<vtr::io::result<void>>
+vtr::usb::enumerate_root(vtr::usb::shared_bus<driver_options::usb_host>&, driver_options::usb_host&,
+                         vtr::exec::executor&, std::uint8_t, vtr::lease&, vtr::usb::device&,
+                         vtr::io::cancel_token, vtr::time::duration);

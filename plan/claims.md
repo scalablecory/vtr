@@ -58,8 +58,7 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `xhci-exchange` (a USB 3 device exchanged between two polls keeps the old one's slot), then
-  `usb::shared_bus` and `usb::root_watcher`.
+  `usb::root_watcher`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
   frames are to shrink (a repair takes 58 KB with Clang).
