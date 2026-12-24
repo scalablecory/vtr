@@ -379,7 +379,7 @@ TEST_CASE("bcm2835 framebuffer: a firmware or mailbox failure is reported as suc
   r.vc.unknown_tags = true;
   const auto i = allocate_framebuffer(fw, {.width = 64, .height = 64}, arm_end);
   CHECK(i.error() == fb_failure{fb_error::firmware, prop(property_error::tag_unanswered)});
-  CHECK_EQ(r.vc.fb_releases, 0u); // nothing to give back
+  CHECK_EQ(r.vc.messages, 1u); // nothing to give back, so no release
   r.vc.unknown_tags = false;
   r.hw.answer = false;
   CHECK(allocate_framebuffer(fw, {.width = 64, .height = 64}, arm_end).error() ==

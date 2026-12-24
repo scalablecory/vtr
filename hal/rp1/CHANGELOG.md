@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Fixed: a pin given back during a level wait can be waited for by its next owner before the
-  next `poll()`; and the ADC's `next_due()` is due at once after a queued capture's cancel.
+  next `poll()`; the ADC's `next_due()` is due at once after a queued capture's cancel, and
+  the PWM's after the cancel of an apply that waits behind another.
 - Fixed: on a pin armed for both kinds, an edge between STATUS's read and IRQRESET was
   lost. The driver reads STATUS once more and delivers it. The read costs one PCIe round
   trip an edge, on such pins only. Hazard: a pulse between STATUS's read and IRQRESET is

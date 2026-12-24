@@ -352,6 +352,21 @@ TEST_CASE("pwm: update slot: service() is due for what no boundary decides, and 
   CHECK_EQ(first.error(), error::fault);
 }
 
+TEST_CASE("pwm: update slot: a replaced apply canceled before the poll is still due") {
+  pwm::update_slot slot{khz1};
+  pwm::result<waveform> first = khz1, second = khz1;
+  io::cancel_source stop;
+  done_hook h1, h2;
+  start_detached(apply_slot(slot, khz10, stop.token(), first), &h1);
+  start_detached(apply_slot(slot, khz1, {}, second), &h2);
+  stop.request_cancel();
+  CHECK(slot.due()); // no restore to ask for, only its end
+  CHECK(slot.service());
+  CHECK(h1.done && !h2.done);
+  CHECK_EQ(first.error(), error::canceled);
+  CHECK(!slot.due());
+}
+
 TEST_CASE("pwm: a cancel of a loaded apply is due at once, long before the boundary") {
   fixture f;
   auto ch = f.c.attach(0);

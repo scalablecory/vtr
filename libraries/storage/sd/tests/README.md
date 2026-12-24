@@ -15,7 +15,8 @@ each killed by the test it names, with the filter given.
   timeout, removal, a controller that never completes, cancellation.
 - Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a
   version 1 card's ILLEGAL_COMMAND; R6 status bits; a refused init; a failed read's
-  lease; a card pulled and put back with and without card detect.
+  lease; a card pulled and put back with and without card detect; OUT_OF_RANGE from CMD12
+  after the last block, after any other, and with another error.
 
 `tests/sd_exchange_test.cpp`, in the same binary, over both card classes: a card taken out
 in use. The second card is full of one byte, and is read whole afterwards.
@@ -23,6 +24,8 @@ in use. The second card is full of one byte, and is read whole afterwards.
 - Another card, put in while idle (seen by the slot, or not), after 3 blocks of an 8-block
   write, and while the first is switched to high speed again: `not_found` from then on, no
   command sent, no byte changed, and a working card after `init()`.
+- An empty slot whose controller reports no error and reads zeros: every read, write and
+  flush fails, and so does an `init()` whose card goes before the switch.
 - An unreadable CID, and an empty slot when the card is looked for: the same.
 - The same card, reset within a write: identified again, and the write repeated. A cancel,
   or a failure after the CID, leaves the identification to the next request.

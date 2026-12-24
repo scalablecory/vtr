@@ -19,6 +19,25 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   line for good; `poll()` turns it off when it fires, and `arm` turns all of a pin's
   detectors off before it turns its own on. A pin given back during a level wait can be
   waited for by its next owner before the next `poll()`.
+- Breaking: `firmware` refuses a buffer that is not whole cache lines when its memory is not
+  coherent (`misaligned`, nothing sent); a write beside it could undo the VideoCore's answer.
+- Breaking: `thermal` takes its SoC's coefficients, `thermal_bcm2835` (the BCM2836's too) or
+  `thermal_bcm2837`; its default read 5 °C low on a BCM2837.
+- Fixed: the watchdog counts 65536 ticks a second (`watchdog_ticks_per_s`, was
+  `watchdog_tick_us` of 16), so it no longer fires 4.6% early; its longest timeout is
+  16.0 s. `watchdog_left_ms()` is 0 when it is stopped. Known hazard: "The watchdog's tick
+  is Linux's".
+- Fixed: `allocate_framebuffer` gives back a framebuffer whose message has another tag
+  unanswered, and refuses one that is not aligned as asked. A refused rate turns the mini
+  UART off, also when an earlier stage had it on.
+- Fixed: the PWM's `next_due()` is due at once for a canceled or superseded apply that
+  waits behind another. A PCM read ended by closing its port is counted in its own
+  stream's format, not in the next one's.
+- Fixed: SDHOST's data flag, which is a state and no event, no longer keeps an idle host's
+  `poll()` returning true.
+- The mailbox is waited for up to about 1 s (`mailbox_max_polls`), as Linux does, not 100 ms.
+- Known hazards, new: "An empty SD slot may answer" and "A canceled PWM apply can still take
+  effect".
 - `bsc` takes rates down to core clock / 65534 (`bsc_max_cdiv`, was 32768); `aux_spi` takes a
   chip-select set-up of up to a whole clock.
 - Known hazard, new: "A target that stretches the clock can corrupt a BSC transfer".

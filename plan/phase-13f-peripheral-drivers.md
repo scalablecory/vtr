@@ -50,6 +50,13 @@ under the delegation; each item's history is in the 13b file):
             (Linux moves them by the processor), and QEMU models no DREQ.
       - [ ] Untested: SDHOST on a board. Its README's "To verify on hardware" has the
             list, a full FIFO first.
+      - [x] The adversarial review. BSF-01: a data command succeeds only if its response
+            says `tran` (`sd::card`, every host), since an empty slot may answer with
+            zeros. OUT_OF_RANGE after the card's last block is no failure, and the data
+            flag no longer keeps an idle `poll()` busy.
+      - [ ] Two suspicions of the review that only a board settles (the README's "To
+            verify on hardware"): what an empty slot reports, and whether BUSY_IRPT comes
+            for a card that does not go busy.
 - [x] exFAT repair keeps a sound file whose clusters a damaged one claims: it decides
       whose each is by valid data length, bitmap and chain before it changes anything, cuts
       the other, and changes nothing when that does not decide it
@@ -241,14 +248,31 @@ QEMU models the blocks of the first six items; the last has register models.
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
       - [x] `cprman.hpp` (decision 0092): PLL and channel rates are read; the ARM's... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review: no fault in the clock manager. In the firmware's
+                  calls BSF-07: a property buffer that shares a cache line is refused.
+                  BSF-11: one `firmware` object owns the mailbox (a written contract, not
+                  checked). In the small blocks BSF-06: the watchdog counts 65536 ticks a
+                  second, from Linux's driver; BSF-09: a stopped one has 0 ms left;
+                  BSF-10: a refused rate turns the mini UART off.
+            - [ ] A property answer that a boot loader left in the mailbox makes the first
+                  call fail with `bad_answer`. Not seen on QEMU; emptying the mailbox at
+                  the start would take it, but also another owner's message.
+            - [ ] The watchdog's tick, and whether a stop clears its count, checked on
+                  silicon (phase 15).
+            - [ ] `rng::read()` right after `init()` may end at its bound while the block
+                  discards its first samples; `random::hardware_source` tries again. How
+                  long the warm-up takes has no source: measure it on a board.
+            - [ ] The mini UART's receive overrun (LSR bit 1, cleared by any read of LSR) is
+                  neither reported nor counted.
 - [ ] Thermal sensor, and the firmware's throttling state.
       - [x] `thermal.hpp`, plus `temperature`, `max_temperature` and... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-03: a BCM2837 read 5 °C low; the coefficients
+                  have no default now, and `thermal_bcm2837` has Linux's 412000.
 - [ ] OTP and the board revision code: board and SoC detection, checked against the
       composition.
       - [x] `revision.hpp` (decision 0092): new- and old-style codes, the... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [ ] The adversarial review. The one of 2026-12-23 read `revision.hpp` but
+                  compared its tables with no document.
 - [ ] BCM DMA engine (the legacy channels), with DMA tests against cache maintenance
       through the DMA domains.
       - [x] `dma.hpp` (decision 0094): `dma_channel`, copies and DREQ-paced peripheral... (done: plan/done/phase-13f-peripheral-drivers.md)
@@ -275,7 +299,12 @@ QEMU models the blocks of the first six items; the last has register models.
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
       - [x] `framebuffer.hpp` (decision 0092): the framebuffer is allocated in one... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-08: a framebuffer whose message has another tag
+                  unanswered is given back. One not aligned as asked is refused, and the
+                  mailbox is waited for as long as Linux waits (1 s).
+            - [ ] `parse_framebuffer` accepts an address in the ARM's peripheral window
+                  (0x3f000000 up on a BCM2837): where the window is depends on the SoC, so
+                  the caller would have to pass it, as it does the end of the ARM's memory.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. QEMU 9 and later model SPI0
       (`hw/ssi/bcm2835_spi.c`) and the I²C controller, so `spi0.hpp` gets a raspi3b
       run (research/drivers-13f.md); the rest get a register model from the
@@ -310,7 +339,7 @@ QEMU models the blocks of the first six items; the last has register models.
                   which reads as `fault` (no source; the model's STOP takes no time).
       - [x] PCM/I²S (decision 0216): `pcm.hpp`, one port of one or two channels in all
             five formats, controller or target, its FIFOs served by `poll()`; the `i2s`
-            contract suite and 20 more cases over a register model
+            contract suite and 22 more cases over a register model
             (`bcm2835_pcm_test`). QEMU has no PCM block.
             - [ ] DMA streaming, for a composition that cannot promise the FIFO's service
                   deadline (`service_slack()` after `next_due()`): 979, 489 and 244 us
@@ -320,16 +349,25 @@ QEMU models the blocks of the first six items; the last has register models.
                   way (decision 0216, "Alternatives").
             - [ ] The model's readings (the FIFO's depth, clearing the error flags while
                   the block runs, TXSYNC and RXSYNC) checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-02: a read that a closed port ended is counted
+                  in its own stream's format.
       - [x] PWM (decision 0216): `pwm.hpp`, both channels in mark and space mode; the
-            `pwm` contract suite under both readings of when a write takes effect, and 11
+            `pwm` contract suite under both readings of when a write takes effect, and 13
             more cases (`bcm2835_pwm_test`). QEMU has no PWM block.
             - [ ] When RNG and DAT take effect, a stopped channel's level with POLA set,
                   and the spacing of writes checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BSF-04: the cancel of an apply that waits behind
+                  another is due at once (`pwm::update_slot::due()`), in RP1's driver and
+                  the simulated one too.
+            - [ ] BSF-05: an apply canceled after its registers are written still takes
+                  effect, here and in `hal/rp1`; `pwm.hpp` and decision 0088 say that the
+                  old waveform is restored. Proposed: the contract says that a driver may
+                  take a written apply as past canceling, and that its result tells. To
+                  write the old values back would be right only where the block takes them
+                  at the period's end, which only a board can show for this one.
       - [x] GPCLK (decision 0216): `gpclk.hpp`, a generator and one of its pins owned
             together (`bcm2835_gpclk_test`, 7 cases).
-            - [ ] The adversarial review.
+            - [x] The adversarial review: no fault.
 - [x] 5. PL011 DMA through the BCM DMA engine (decision 0215): `pl011_dma.hpp`, a device
       under `arm::pl011::port`, against register models of the engine and the UART; the
       byte stream contract over two ports, and writes that do not land
