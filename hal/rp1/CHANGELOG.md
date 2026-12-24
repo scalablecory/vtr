@@ -8,6 +8,7 @@
 - Fixed: a second `adc_block::start()` drained the FIFO and started the converter again
   under a running read or capture. After a refused restart the ADC and the PWM block still
   counted as started.
+  Usage guide unchanged: it starts none of these blocks, and names them only.
 - [USAGE.md](USAGE.md), a guide, with the examples `rp1_quiz`, `rp1_quiz_pi5` and `rp1_lost`
   in place of `rp1_example`.
 - Fixed: a task in `wait_edge` or `wait_level` slept on when the chip was lost. The poll
