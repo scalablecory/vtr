@@ -137,16 +137,19 @@ the case is about the entry.
 | Case | draws | `any` | `new_prefix` |
 |---|---|---|---|
 | 14 new files in deleted slots, 14 victims (1000 and 100 a write) | 14,000 and 1400 cuts | 0 cross-linked | 0 |
-| new files whose clusters pass 255, 270 older ones | 5000 each | 70 cross-linked, 26 undecided by a plain repair | 142, 0 |
+| new files whose clusters pass 256, 40 older ones on the clusters that a torn number names | 5000 each | 0 cross-linked, 0 refused by the plain repair | 0, 0 |
+| the same: the first bytes of empty files; new directories; files made empty; rewritten | 5000 each | 0, 0 | 0, 0 |
+| new files up to a second directory sector full of stale entries (200 a write) | all | none comes back | none |
 | appends that take a size from 240 to 256 | 5000 each | 30 with a file cut short | 153 |
 | a copying repair cut short (100 a write) | over 500 cuts each | all finished by the next | all |
 | a format over zeros, `0x55` and an old volume (300 a write) | 1500 to 1800 cuts each | 0 mount unclean | 0 |
 
 Before the fixes the first gave 9 of 800 cuts and 22 of 200, and the last 33 to 446 of
-1200. In each cross-linked volume a repair with `shared_clusters::copy` succeeds and all
-270 older files keep their bytes; in each with a file cut short `keep_tails` keeps every
-synced byte. The rest of the cases count the writes and flushes of a create, and fail the
-write that clears a slot.
+1200. Cross-linked before the fix, of 5000 in the two shapes: new files 7 and 46, first
+bytes 33 and 68, directories 1 and 6, made empty 0 and 3, rewritten 1 and 6; the plain
+repair may refuse such a volume. In each volume with a file cut short `keep_tails` keeps
+every synced byte. The rest of the cases count the writes and flushes of each operation,
+and fail the write that clears a slot.
 
 ## fat_claims_test
 
@@ -160,6 +163,9 @@ byte of the disk, refuses writes and leaves the volume dirty. A directory withou
 two names; an entry naming the directory it is in), nor does a file in one. The FAT32 root
 keeps its cluster. Eight shared first clusters are repaired, nine refused. A bitmap one
 word short is refused.
+
+A file of size 0 that names a cluster takes none of another file's, also with tails kept
+and also when there are more such files than a repair notes at once.
 
 With options: six ways of sharing clusters, with a file and with a directory, each from
 before and from after its victim, copied and emptied; a directory whose chain runs into a
