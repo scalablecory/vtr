@@ -708,7 +708,7 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       `gem_bench`), `hal/dwc2` (`dwc2_example`), `hal/e1000`
                       (`e1000_example`, `e1000_bench`), `hal/lan95xx`
                       (`lan95xx_example`, `lan95xx_bench`), `hal/virtio`
-                      (`virtio_example`, `virtio_bench`), `hal/xhci` (`xhci_stick`).
+                      (`virtio_first`, `virtio_bench`), `hal/xhci` (`xhci_stick`).
                       An example shows the catch the README's Errors asks for.
                       - `platforms/aarch64-kernel/demo/gem_demo.cpp`,
                         `usb_demo.cpp`, `xhci_demo.cpp`: catch `vtr::failure` around

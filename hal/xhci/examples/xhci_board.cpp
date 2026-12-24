@@ -1,13 +1,10 @@
 // The board's side of xhci_ports.hpp: an xHCI controller on PCI Express, on a 64-bit Arm
 // machine without an operating system.
-#include "xhci_ports.hpp"
+#include "xhci_board.hpp"
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vtr/aarch64/aarch64.hpp>
-#include <vtr/exec/event_loop.hpp>
 #include <vtr/pci/topology.hpp>
 
 std::optional<vtr::pci::resource> find_usb(vtr::pci::ecam_access config,
@@ -33,25 +30,7 @@ std::optional<pci::resource> find_usb(pci::ecam_access config, const pci::resour
 // guide: end
 
 // guide: show
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-// `registers` is where the image has mapped them, as device memory.
 bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
-  using bus = vtr::regs::mmio_bus<>;
-  alignas(64) static std::array<std::byte, 4096> memory; // the controller writes here
-  static vtr::aarch64::identity_dma dma;                 // it sees memory as the processor does
-  static vtr::aarch64::counter_clock clock;
-  static vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static vtr::xhci::host<bus, vtr::aarch64::identity_dma> controller;
-
-  if (!controller.init(bus(registers), size, dma, vtr::time::clock_ref(clock)))
-    return false;
-  vtr::lease scratch = vtr::lease::borrow(memory);
-  no_sleep idle;
-  vtr::exec::run(executor, show_ports(controller, executor, scratch, show), idle, controller);
-  return controller.ready();
+  return show_on<vtr::aarch64::identity_dma, vtr::aarch64::counter_clock>(registers, size, show);
 }
 // guide: end

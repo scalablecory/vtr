@@ -45,8 +45,10 @@ stack) go together.
       whose guides show it cite this item instead of asking for it alone: `wav`
       ([guide](../libraries/media/wav/USAGE.md)), `audio-sample`
       ([guide](../libraries/media/audio-sample/USAGE.md)), `serial-bus`'s
-      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), and the buses of batch
-      10: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`. Wanted:
+      `device_error`, by way of `ti` ([guide](../hal/ti/USAGE.md)), the buses of batch 10:
+      `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm` and `adc`, and `virtio`
+      ([guide](../hal/virtio/USAGE.md)). `uefi`'s three `describe`s differ in what they
+      return. Wanted:
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
@@ -57,7 +59,8 @@ stack) go together.
 - [ ] Shared: register models where a user can include them. A model in a driver's
       `tests/` cannot be included by a program outside the repository, so nobody can test
       a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
-      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`.
+      `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
+      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
       rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
       GPSDO HAT's twin is that second user for some
@@ -1840,6 +1843,69 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a build that cannot have it is refused, with the reason.
       - Holds 4: every throw is traced, those of Microsoft's library too, with file and line.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `hyperv` ([guide](../hal/hyperv/USAGE.md)): the machine in one object, devices that
+      take their own memory, and an adapter that comes back by itself.
+      Target example: examples/hyperv_target.cpp (new): the diary with a machine made in one
+      line, and no size chosen by hand.
+      - `inline hv::page time_memory[4], disk_memory[32], block_memory[1];` breaks 1: wanted
+        `controller.start(*offer, pages)`, with a page source as `vmbus` takes one, and
+        `read_host_time` the same.
+      - `vtr::exec::run(loop, std::move(program), idle, arrivals, bus, channels, controller);`
+        breaks 1: wanted `hv::machine m(line);` and `m.run(program, controller);`. The web
+        host's `hyperv_boot.hpp` and the demos write the same set-up.
+      - `{.vp = vm.vp, .out_ring_bytes = sizeof(disk_memory) / 2}` breaks 1: wanted the bus's
+        processor and two equal rings unless the caller says otherwise.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: `io::must`, as in the item
+        of `virtio`.
+      - `mute.time.silent = true;` breaks 2: `host_timeout` says "VMBus: the host did not
+        answer in time" for the bus, the time service, a disk controller and an adapter
+        alike; wanted a text that names the device.
+      - `vtr::task<void> keep(hv::netvsc& card, hv::vmbus& bus, std::uint32_t vp, adapter_memory& memory,`
+        breaks 4: wanted `hv::kept_adapter`, from the web host's `hyperv_adapter.hpp`.
+      - "Of the integration services: all but the time (shutdown" breaks 4: wanted
+        `co_await hv::shutdown_requested(...)`.
+      - Holds 3: the bus and the interrupts take any hypervisor, so the same program runs on
+        the simulated host and in an image.
+      - Holds 5: the simulated host is a public header, and no example works around a
+        defect.
+- [ ] `uefi` ([guide](../hal/uefi/USAGE.md)): the answer to one call in one piece, and a
+      program that needs no file of `memcpy`.
+      Target example: examples/uefi_target.cpp (new): the stick that tells what computer it
+      is in, with one file, and its greeting read from the stick.
+      - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
+        wanted `taken.memory`.
+      - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
+      - `describe(now.error()).data()));` breaks 2: wanted one kind of text for the three
+        `describe`s, as in the shared item above.
+      - "Other boot services (events, file access" breaks 4: wanted
+        `uefi::read_file(*firmware, image, u"settings.txt")`.
+      - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
+        wanted a component with the C functions that compiled code calls, which
+        `platforms/uefi-common/src/runtime.cpp` keeps for the two platforms.
+      - Holds 3: the retry rules take any firmware, so a test scripts one.
+      - Held by the release check: `tests/exit_boot_test.cpp`, `tests/memory_map_test.cpp`.
+- [ ] `virtio` ([guide](../hal/virtio/USAGE.md)): a device that one call starts, and a
+      disk that nobody waits for without end.
+      Target example: examples/virtio_target.cpp (new): the start counter on a disk found
+      and started in two lines, with a time limit and no guard of its own.
+      - `vtr::io::raise_failure(read.status.error());` breaks 1: wanted
+        `auto block = co_await io::must(disk.read_blocks(0, 1, std::move(buffer)));`. It
+        belongs to `async-io`, and every program with one request at a time gains it.
+      - `registers.set_msix(0, interrupt) &&` breaks 1: wanted
+        `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
+      - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
+        `virtio::is_disk(device)`. The web host and the storage demo write the same line.
+      - `return "the device breaks the virtio rules";` breaks 2: wanted
+        `describe(started.error())`, as in the shared item above.
+      - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
+        an MSI-X entry for the configuration change, as `net_config::config_vector` is.
+        Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
+      - `#include "../tests/sim_blk_device.hpp" // the simulated disk` breaks 5: wanted
+        `#include <vtr/virtio/testing/sim_blk_device.hpp>`, as in the shared item above.
+      - Holds 3: the transport and the DMA domain are types that the caller gives, so the
+        same driver runs on the model, on x86-64 and on Arm.
+      - Held by the release check: `vtr/virtio/blk.hpp blk_config`,
+        `vtr/virtio/net.hpp net_config`, `tests/blk_test.cpp`.
 
 ### Batch 14, CPUs and SoCs
 
@@ -1875,6 +1941,53 @@ Each batch of 12l appends its components' items under its own heading below.
         contact that broke, with a limit, and hands over one device at a time. With the
         moment at which a device has its address it could meet the next port while one
         hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
+      - "The silent stick took 5 of those seconds" breaks 4: every request of
+        `usb::enumerate` gets 5 s, the specification's outer limit for a request with data
+        (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
+        small requests, and a second with the full time, so that a slow stick within the
+        specification is still met.
+      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the frictions
+            above on addresses, ports and tries; not built.
+        - What a program writes: a sink, and `co_await watcher.run(scratch, stop);`. The
+          sink is told `connected(port, device, configuration, stop)` with the device
+          addressed and its configuration read, copies `device` and says whether it takes
+          it, and `disconnected(port)`. `hub_watcher` keeps its own sink: a hub's port is
+          enumerated by the sink there, at an address that the sink chose.
+        - Works over what a controller has: `ports()` and `root_port(n)` (xHCI), or one
+          root port (DWC2). Addresses go down from 127, so that hubs and what is behind
+          them count up from 1.
+        - Tries: two for each time something is plugged in. The first gives each request
+          1 s, twice what 9.2.6.4 allows for the first 8 bytes (500 ms and 50 ms), the
+          second 5 s as today. A silent device then costs about 6 s, once. A device that
+          the sink refuses is not tried again.
+        - `stop` ends `run` with `canceled` at once, also in a try. The devices stay and
+          the sink is not told. A controller that has stopped ends it with `closed`, after
+          the sink was told of each loss, as when `hub_watcher` loses its hub.
+        - Two ports at once: a program that runs `run` twice, each with its own scratch,
+          has two. Address 0 is held from a port's reset until SET_ADDRESS has succeeded,
+          so a device that hangs later holds up nobody. One `run` costs nothing for this.
+          `enumerate` gets a compile-time rule {a request's limit, a call when the address
+          is given}, whose default is today's code.
+        - An exchange: no `port_changed`. The watcher looks ten times a second, less than
+          the 100 ms that a plug needs to settle, and compares the device: a USB 2 port
+          that lost its device is off until its next reset, and on xHCI the driver knows
+          whether an address still has its device (`host.has(address)`, a search in the
+          slots). Neither needs a field or an instruction in an image without a watcher;
+          a record of each port's changes would. What stays unseen: with one `run`, during
+          a try, a device that failed without an address and was exchanged.
+        - A defect that this needs fixed, found on the model: a USB 3 device exchanged
+          between two polls keeps the old one's slot, since the port is on again when the
+          driver looks. A request to the old one ends in `io_failure`, not `not_connected`.
+          Fix: a connection change drops the port's devices, whatever the port says now.
+        - Proof: one contract for the watcher over `usb`'s model, `xhci`'s and `dwc2`'s: a
+          contact broken at each moment of a try, a silent device, one that needs 900 ms
+          for an answer and one that needs 3 s, an exchange while another port hangs, a
+          stop in each step, two `run`s, a refused frame, a controller that stops. Then
+          `xhci_watch` on it, a boot with a stick plugged in while the image runs, frame
+          budgets, and +0 bytes for an image that only enumerates.
+        - Not in it: `rpi_usb.hpp`. Its supervisor already looks at the port every 250 ms
+          and starts its one function again; a second watcher would do that twice. It may
+          take the shorter first try later.
       - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
         that asks the driver for `next_due()`.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
