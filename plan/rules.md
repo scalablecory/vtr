@@ -199,7 +199,9 @@ hardware is brought up one target per milestone (M10 to M17).
   2026-12-24): linux-gcc's whole tree and tests; every other compiler and preset
   (kvm-x86_64 among them: an image is another compiler) on what differs there, the
   libraries' and hal's own tests, an architecture's, an image's QEMU tests; and the full
-  tidy.
+  tidy. Each stage after linux-gcc has a share of what it leaves, and a preset takes its
+  tests nearest the dependency root first while they fit; the verdict names per preset
+  what it did not reach, never ending the run over budget (the lead, 2026-12-24).
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.

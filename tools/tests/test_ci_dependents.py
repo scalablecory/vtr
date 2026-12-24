@@ -1,5 +1,6 @@
-"""tools/ci/run.py's linux-gcc-dependents stage, tools/ci/dependents.py's choice of the
-dependents that fit, and tools/ci/cost.py's prices, on fixture graphs, logs and trees.
+"""tools/ci/run.py's linux-gcc-dependents stage and the last line's shares (stage_shared),
+tools/ci/dependents.py's choice of the groups that fit, and tools/ci/cost.py's prices, on
+fixture graphs, logs and trees.
 The stage runs under main(), so its verdict line is the tier's; every program it would
 run (ctest, ninja, the build) is faked. Mutations: tools/tests/ci_dependents_mutations.json."""
 import contextlib
@@ -327,11 +328,188 @@ class Stage(unittest.TestCase):
         self.assertEqual((status, self.rounds, self.bases), (0, [], 1))
 
 
+class Share(unittest.TestCase):
+    """The last line's cut: linux-asan's scope in its share of what is left, nearest the
+    dependency root first, run under main() as a two-stage last line (linux-asan, then a
+    stand-in tidy: shares 300 and 200, so linux-asan's is 60 % of what is left), on one
+    job: a prediction is 1.5 * (build + tests) + 15."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = os.path.realpath(tmp.name)
+        asan = os.path.join(self.root, 'build', 'linux-asan')
+        os.makedirs(asan)
+        Path(asan, 'build.ninja').write_text('')
+        Path(asan, 'vtr-manifest.json').write_text(json.dumps(
+            [dict(c, dir=os.path.join(self.root, c['dir'])) for c in MANIFEST]))
+        self.listing = listing(self.root, [
+            ('http_test', 'libraries/net/http', 'http_test'),
+            ('core_test', 'libraries/core/core', 'core_test'),
+            ('dns_test', 'libraries/net/dns', 'dns_test'),
+            ('tcp_test', 'libraries/net/tcp/tests', 'tcp_test'),
+            ('web_example', 'examples/web', 'web')])  # not in linux-asan's scope
+        self.dirty = {t: ['c ' + t] for t in ('core_test', 'tcp_test', 'http_test',
+                                              'dns_test', 'web')}
+        self.prices = {'c core_test': 40, 'c tcp_test': 100, 'c http_test': 500,
+                       'c dns_test': 20, 'c web': 1}
+        self.rounds, self.tidy, self.state, self.cmds = [], [], 'ok', []
+        stages = dict(run.STAGES, tidy=self.tidied)
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        for name, value in (
+                ('ROOT', self.root), ('STATE', self.root + '/state'),
+                ('LOGS', self.root + '/logs'), ('JOBS', 1), ('STAGES', stages),
+                ('TIERS', {'last-line': (['linux-asan', 'tidy'], 3600)}),
+                ('run_cmd', lambda cmd, *a, **k: self.cmds.append(cmd) or (0, False)),
+                ('listing', lambda bdir, select: self.listing),
+                # A test's fingerprint changes when its binary is built.
+                ('test_units', lambda p, s, only=None: [
+                    (n, 'fp' if n in self.dirty else 'built') for n in sorted(only or ())]),
+                ('stage_preset', self.preset)):
+            stack.enter_context(patch.object(run, name, value))
+        for name, value in (('ninja_commands',
+                             lambda bdir, targets, cold=False: [
+                                 c for t in targets for c in self.dirty.get(t, [])]),
+                            ('tree_prices', lambda bdir, reference=None: types_of(self.prices)),
+                            ('test_costs', lambda bdir: {'other': 1})):  # 1 s a test
+            stack.enter_context(patch.object(cost, name, value))
+        stack.enter_context(patch.object(run.held, 'stop_if_held', lambda root: None))
+        self.addCleanup(setattr, run, 'RUN', run.RUN)
+
+    def tidied(self, dl, dry):
+        self.tidy.append(round(dl.left()))
+        return run.Result('ok', 'tidied')
+
+    def preset(self, preset, select, dl, dry, only=None, tag=None):
+        self.assertEqual((preset, tag, dry), ('linux-asan', 'linux-asan', False))
+        self.rounds.append((sorted(only), round(dl.left())))
+        if self.state in ('ok', 'partial'):  # partial: the first passes, then the share ends
+            run.RUN = 'fixture-run'
+            ledger = run.Ledger('test-linux-asan')
+            for n in sorted(only)[:1] if self.state == 'partial' else only:
+                ledger.record(n, 'built')
+                self.dirty.pop(n, None)
+            ledger.save()
+            runs = run.load_runs()
+            runs.setdefault('completed', []).append('fixture-run')
+            os.makedirs(os.path.dirname(run.runs_path()), exist_ok=True)
+            Path(run.runs_path()).write_text(json.dumps(runs))
+        return run.Result('left' if self.state == 'partial' else self.state, 'ran')
+
+    def last_line(self, budget):
+        out = io.StringIO()
+        with patch.object(sys, 'argv', ['run.py', 'last-line', '--budget', str(budget)]), \
+                contextlib.redirect_stdout(out):
+            status = run.main()
+        self.out = out.getvalue()
+        return status, self.out.splitlines()[-1]
+
+    def test_the_groups_nearest_the_root_that_fit_the_share_run_and_the_rest_are_named(self):
+        # A 600 s share: core 76.5; with tcp 228; with http 15 + 1.5 * 643, over; with dns
+        # 259.5. Then http alone: 15 + 1.5 * 501 = 766.5, over the 590 s left.
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds], [['core_test', 'dns_test', 'tcp_test']])
+        self.assertLessEqual(self.rounds[0][1], 590)  # the share, less the round's stop
+        self.assertGreater(self.rounds[0][1], 580)
+        self.assertEqual(self.cmds, [['cmake', '--preset', 'linux-asan']])
+        self.assertIn('3 of 4 groups tested in 1 rounds in a 600 s share', self.out)
+        self.assertIn('every stage has passed at this tree; not reached in their shares: '
+                      'linux-asan 1 (libraries/net/http)', last)
+        # What the preset did not use is the next stage's: the tidy has the rest.
+        self.assertGreater(self.tidy[0], 990)
+
+    def test_a_second_round_takes_what_fits_once_the_first_has_built(self):
+        self.prices['c http_test'] = 300  # alone: 15 + 1.5 * 301 = 466.5
+        status, last = self.last_line(1000)
+        self.assertEqual([r[0] for r in self.rounds],
+                         [['core_test', 'dns_test', 'tcp_test'], ['http_test']])
+        self.assertEqual(status, 0)
+        self.assertNotIn('not reached', last)
+
+    def test_the_share_is_the_preset_s_weight_over_the_stages_ahead(self):
+        dl = run.Deadline(1000)
+        with patch.object(run, 'AHEAD', ['linux-gcc', 'linux-asan', 'tidy', 'fuzz']):
+            self.assertAlmostEqual(run.share('linux-asan', dl), 1000 * 300 / 560, delta=1)
+        with patch.object(run, 'AHEAD', ['tidy']):  # a stage is always among its own
+            self.assertAlmostEqual(run.share('linux-asan', dl), 600, delta=1)
+        self.assertEqual(set(run.LAST_SHARES), set(run.LAST_LINE[run.LAST_LINE.index(
+            'linux-gcc') + 1:]) - {'linux-gcc'})
+
+    def test_when_nothing_fits_its_share_the_cheapest_group_runs_in_the_tier_s_time(self):
+        # A 60 s share (50 s after the stop): nothing fits; dns, the cheapest (61.5 s),
+        # fits the 90 s the tier has after its stop. Only once: then core (76.5 s) would
+        # fit the tier's time too, but not the share.
+        self.prices['c dns_test'] = 30
+        status, last = self.last_line(100)
+        self.assertEqual(status, 0)
+        self.assertEqual([r[0] for r in self.rounds], [['dns_test']])
+        self.assertGreater(self.rounds[0][1], 80)  # the tier's time, not the share's
+        self.assertIn('linux-asan 3 (libraries/core/core, libraries/net/tcp, '
+                      'libraries/net/http)', last)
+
+    def test_when_not_even_the_cheapest_fits_the_tier_nothing_runs_and_all_are_named(self):
+        self.prices['c dns_test'] = 40  # 76.5 s, over the 60 s the tier has after its stop
+        status, last = self.last_line(70)
+        self.assertEqual((status, self.rounds), (0, []))
+        self.assertIn('linux-asan 4 (libraries/core/core, libraries/net/tcp, '
+                      'libraries/net/http, libraries/net/dns)', last)
+
+    def test_a_failed_round_fails_the_tier_and_names_what_it_did_not_reach(self):
+        self.state = 'FAIL'
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 1)
+        self.assertIn('1 stages failed: linux-asan', last)
+        self.assertIn('linux-asan 1 (libraries/net/http)', last)
+
+    def test_a_round_stopped_at_its_share_is_not_reached_not_over_budget(self):
+        self.state = 'left'
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertIn('every stage has passed at this tree; not reached in their shares: '
+                      'linux-asan 4 (libraries/core/core, libraries/net/tcp, '
+                      'libraries/net/dns, libraries/net/http)', last)
+
+    def test_of_a_round_stopped_at_its_share_the_groups_that_passed_are_reached(self):
+        self.state = 'partial'  # core passes, at its rebuilt binary's fingerprint
+        status, last = self.last_line(1000)
+        self.assertEqual(status, 0)
+        self.assertIn('1 of 4 groups tested in 1 rounds', self.out)
+        self.assertIn('not reached in their shares: linux-asan 3 (libraries/net/tcp, '
+                      'libraries/net/dns, libraries/net/http)', last)
+
+    def test_groups_built_and_passed_are_reached_without_a_round(self):
+        self.last_line(1000)
+        self.rounds, self.prices['c http_test'] = [], 300
+        status, last = self.last_line(1000)
+        self.assertEqual([r[0] for r in self.rounds], [['http_test']])
+        self.assertIn('4 of 4 groups tested in 1 rounds', self.out)
+
+    def test_a_tree_without_its_manifest_fails_the_stage(self):
+        Path(self.root, 'build', 'linux-asan', 'vtr-manifest.json').unlink()
+        status, last = self.last_line(1000)
+        self.assertEqual((status, self.rounds), (1, []))
+        self.assertIn('no vtr-manifest.json in', self.out)
+
+    def test_the_verdict_lists_each_preset_s_groups_apart_from_outer_s_dependents(self):
+        said = run.verdict([], [], unreached=['libraries/net/tcp', 'linux-asan:hal/virtio',
+                                               'kvm-x86_64:platforms/pc',
+                                               'linux-asan:libraries/net/ip'])
+        self.assertEqual(said, 'every stage has passed at this tree; not reached in the '
+                         'budget, for the last line: 1 dependents (libraries/net/tcp); not '
+                         'reached in their shares: linux-asan 2 (hal/virtio, '
+                         'libraries/net/ip); kvm-x86_64 1 (platforms/pc)')
+
+
 def types_of(prices):
     """A stand-in for cost.Prices over a {command: seconds} table."""
     class Table:
         def of(self, command):
             return prices[command]
+
+        def real_compiles(self, commands):
+            return {}
     return Table()
 
 

@@ -114,8 +114,8 @@
  {
   "file": "tools/ci/run.py",
   "why": "a dependent with nothing to build or run is not counted as reached",
-  "from": "        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed",
-  "to": "        pass",
+  "from": "        work = dependents_work(left, groups, ch.bdir, ledger, fps, costs)\n        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed",
+  "to": "        work = dependents_work(left, groups, ch.bdir, ledger, fps, costs)\n        pass",
   "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
  },
  {
@@ -142,8 +142,8 @@
  {
   "file": "tools/ci/run.py",
   "why": "a round stopped short counts its groups as reached",
-  "from": "            left = cut + left",
-  "to": "            left = left",
+  "from": "            cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]\n            done += [g for g in taken if g not in cut]\n            left = cut + left\n            break\n        done += taken\n        ledger = Ledger('test-' + preset)\n        fps.update(dict(test_units(preset, select, {n",
+  "to": "            cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]\n            done += [g for g in taken if g not in cut]\n            left = left\n            break\n        done += taken\n        ledger = Ledger('test-' + preset)\n        fps.update(dict(test_units(preset, select, {n",
   "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
  },
  {
@@ -201,5 +201,30 @@
   "from": "    return build_cpu / jobs, max(sum(tests) / jobs, max(tests, default=0))",
   "to": "    return build_cpu / jobs, sum(tests) / jobs",
   "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"
- }
+ },
+ {"file": "tools/ci/run.py", "why": "a stage's share is its weight over those ahead, not all the time left", "from": "    return dl.left() * LAST_SHARES[name] / sum(LAST_SHARES[n] for n in ahead)", "to": "    return dl.left()", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a stage is always among the stages its share is divided over", "from": "    ahead = {n for n in AHEAD if n in LAST_SHARES} | {name}", "to": "    ahead = {n for n in AHEAD if n in LAST_SHARES}", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the tier tells the stages which stages are still to run", "from": "        AHEAD[:] = [n for n, _ in stages[i:]]", "to": "        AHEAD[:] = []", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a share runs its preset's scope only, not every test of the tree", "from": "        mine = {n: t for n, t in tests.items() if n in names}", "to": "        mine = dict(tests)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a share orders every component, nearest the dependency root first", "from": "    order = dependents.candidates(groups, manifest, ROOT, set(), True, lambda a, d: True)", "to": "    order = dependents.candidates(groups, manifest, ROOT, set(), False, lambda a, d: True)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a preset's rounds end within its share, not the tier's deadline", "from": "    sdl = Deadline(max(0, min(mine, dl.left()) - dependents.STOP))", "to": "    sdl = Deadline(max(0, dl.left() - dependents.STOP))", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a share's rounds end STOP seconds before it does", "from": "    sdl = Deadline(max(0, min(mine, dl.left()) - dependents.STOP))", "to": "    sdl = Deadline(max(0, min(mine, dl.left())))", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "groups built and passed already count as reached", "from": "        work = dependents_work(left, groups, bdir, ledger, fps, costs)\n        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed", "to": "        work = dependents_work(left, groups, bdir, ledger, fps, costs)\n        done += []", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "equivalent: dependents.choose neither takes nor passes over a group with nothing to do, so not filtering them first changes nothing", "from": "        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed\n        left = [g for g in left if work[g][0] or work[g][1]]\n        priced = {c: prices.of(c) for cmds, _ in work.values() for c in cmds}\n        taken, rest", "to": "        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed\n        left = list(left)\n        priced = {c: prices.of(c) for cmds, _ in work.values() for c in cmds}\n        taken, rest", "expect": "survives", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a round takes what fits the share, not the tier's time left", "from": "        taken, rest = dependents.choose(left, work, priced, sdl.left(), JOBS)", "to": "        taken, rest = dependents.choose(left, work, priced, dl.left(), JOBS)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "when nothing fits its share a preset still runs its cheapest group", "from": "        if not taken and not rounds and left:", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the cheapest group runs past the share once only, at the first round", "from": "        if not taken and not rounds and left:", "to": "        if not taken and left:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the cheapest group must fit the tier's time left", "from": "            if guess_of(cheapest) <= dl.left() - dependents.STOP:", "to": "            if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the cheapest group is the one predicted cheapest, not the first", "from": "            cheapest = min(left, key=guess_of)", "to": "            cheapest = left[0]", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the cheapest group's round runs on the tier's time, not the share it does not fit", "from": "                rdl = Deadline(dl.left() - dependents.STOP)", "to": "                rdl = sdl", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a round runs its preset's tests with their evidence tagged by the preset", "from": "        r = as_result(stage_preset(preset, select, rdl, False, only=tests, tag=preset))", "to": "        r = as_result(stage_preset(preset, select, rdl, False, only=tests, tag=None))", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a failed round names the groups it did not reach", "from": "            r.unreached = [preset + ':' + g for g in left]", "to": "            r.unreached = []", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "groups a round stopped at its share did not pass are named as not reached", "from": "  # stopped at its share: what did not pass is not reached\n            cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]", "to": "  # stopped at its share: what did not pass is not reached\n            cut = []", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the groups a share did not reach go to the verdict", "from": "                  unreached=[preset + ':' + g for g in left])", "to": "                  unreached=[])", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a tree without its manifest fails the stage", "from": "        return Result('FAIL', 'no vtr-manifest.json in ' + bdir)", "to": "        manifest = []", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "the verdict keeps outer's dependents apart from the presets' groups", "from": "    outer = [u for u in unreached if ':' not in u]  # linux-gcc-dependents'", "to": "    outer = list(unreached)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "only PRESET:GROUP entries are listed per preset", "from": "        if ':' in u:", "to": "        if True:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"},
+ {"file": "tools/ci/run.py", "why": "a dry run counts the scope's pending tests, without the shares' rounds", "from": "        if dry:\n            return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),", "to": "        if False:\n            return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_run_select.py"},
+ {"file": "tools/ci/run.py", "why": "a share runs the preset's own scope", "from": "        return stage_shared(p, listed, scoped(listed, LAST_SCOPE[p]), dl)", "to": "        return stage_shared(p, listed, scoped(listed, 'qemu'), dl)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_run_select.py"},
+ {"file": "tools/ci/run.py", "why": "after a round the tests' fingerprints are read again, at their new binaries", "from": "        fps.update(dict(test_units(preset, select, set(names)) or []))", "to": "        fps.update({})", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_dependents.py"}
 ]

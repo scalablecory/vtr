@@ -43,11 +43,14 @@ line linux-gcc builds and tests the whole tree (examples, benchmarks and fuzz re
 every other preset tests its LAST_SCOPE (the libraries' and hal's own tests; on
 linux-aarch64 those whose code differs by architecture; on an image its QEMU tests) and
 builds only the targets those tests name in their build-target labels, and a selected
-test that names none fails the stage; fuzz builds its fuzz targets alone and gives each
-its share of FUZZ_WALL; the full tidy analyzes each source once. When every failure of
-a preset stage is a QEMU test's timeout, each runs again alone, as `run.py ctest` does:
-one that passes there counts as passed, and the stage names it ("load timeout, passed
-alone: NAME (N s)").
+test that names none fails the stage. Each of those presets has a share of the time
+linux-gcc leaves (LAST_SHARES, by weight over the stages still to run) and takes its
+scope's tests nearest the dependency root first while they are predicted to fit it
+(stage_shared); the verdict names, per preset, the groups it did not reach. fuzz builds
+its fuzz targets alone and gives each its share of FUZZ_WALL; the full tidy analyzes
+each source once. When every failure of a preset stage is a QEMU test's timeout, each
+runs again alone, as `run.py ctest` does: one that passes there counts as passed, and
+the stage names it ("load timeout, passed alone: NAME (N s)").
 
 A tier's budget is one run's length (the owner, 2026-12-23): a run that reaches it stops
 starting work, lets ctest stop (--stop-time), and fails as over budget. Each ledger entry
@@ -243,7 +246,8 @@ class Ledger:
     def __init__(self, name):
         self.path = os.path.join(scope.state_dir(STATE), name + '.json')
         try:
-            self.data = json.load(open(self.path))
+            with open(self.path) as stream:
+                self.data = json.load(stream)
         except (OSError, ValueError):
             self.data = {}
         self.completed = set(load_runs().get('completed', []))
@@ -1673,9 +1677,113 @@ def preset_stage(p):
         listed = listing(os.path.join(ROOT, 'build', p), selection(p))
         if listed is None:
             return 'ctest failed to list' if dry else Result('FAIL', 'ctest -N')
-        return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),
-                            tag=p)
+        if dry:
+            return stage_preset(p, selection(p), dl, dry, only=scoped(listed, LAST_SCOPE[p]),
+                                tag=p)
+        return stage_shared(p, listed, scoped(listed, LAST_SCOPE[p]), dl)
     return stage
+
+
+# The last line's cut (the lead, 2026-12-24, from Claude's proposal; the alternatives were
+# linux-clang folded into linux-asan, or linux-gcc cut to its own scope): linux-gcc's
+# whole tree first, then each stage below takes a share of the time left, by these
+# weights over the weighted stages still to run (AHEAD); a preset takes, in its scope,
+# the tests nearest the dependency root first while they are predicted to fit its share
+# (dependents.choose), and the verdict names per preset the groups it did not reach. The
+# other weighted stages run on the tier's deadline: their weight is the time kept back
+# for them.
+LAST_SHARES = {
+    'linux-clang': 200, 'linux-tsan': 30, 'linux-fma': 30, 'kvm-x86_64': 60,
+    'linux-asan': 300, 'kvm-x86_64-1core': 60, 'qemu-aarch64': 60,
+    'qemu-aarch64-kernel': 60, 'qemu-cortex-m': 60, 'qemu-riscv32': 60, 'tidy': 200,
+    'linux-aarch64': 100, 'boot-netns': 20, 'fuzz': 60, 'release': 20, 'packages': 20,
+    'standalone': 20, 'interop-runner': 20}
+AHEAD = []  # the stages of the running tier not yet finished, this one first (main sets it)
+
+
+def share(name, dl):
+    """The seconds of the deadline DL's time left that the stage NAME may use: its weight
+    over those of the weighted stages AHEAD (itself always among them)."""
+    ahead = {n for n in AHEAD if n in LAST_SHARES} | {name}
+    return dl.left() * LAST_SHARES[name] / sum(LAST_SHARES[n] for n in ahead)
+
+
+def stage_shared(preset, listed, names, dl):
+    """PRESET's tests NAMES (of its ctest LISTED) within its share of the last line: by
+    owner (test_groups), nearest the dependency root first (the manifest's order, then
+    the applications by name), in rounds of what dependents.choose predicts to fit, as
+    linux-gcc-dependents does. When nothing fits at the first round, the cheapest group
+    runs, inside the tier's deadline, so each preset runs something. A round's work ends
+    dependents.STOP seconds before its share does. The groups not reached are the
+    result's `unreached`, as PRESET:GROUP."""
+    bdir, select = os.path.join(ROOT, 'build', preset), selection(preset)
+    try:
+        with open(os.path.join(bdir, 'vtr-manifest.json')) as stream:
+            manifest = json.load(stream)
+    except (OSError, ValueError):
+        return Result('FAIL', 'no vtr-manifest.json in ' + bdir)
+    components = [os.path.relpath(c['dir'], ROOT) for c in manifest]
+    groups = {}
+    for g, tests in test_groups(listed, components, bdir).items():
+        mine = {n: t for n, t in tests.items() if n in names}
+        if mine:
+            groups[g] = mine
+    order = dependents.candidates(groups, manifest, ROOT, set(), True, lambda a, d: True)
+    mine = share(preset, dl)
+    sdl = Deadline(max(0, min(mine, dl.left()) - dependents.STOP))
+    ledger = Ledger('test-' + preset)
+    fps = dict(test_units(preset, select, set(names)) or [])
+    gcc = os.path.join(ROOT, 'build', 'linux-gcc')
+    reference = cost.tree_prices(gcc).real_compiles(
+        cost.ninja_commands(gcc, ['all'], cold=True) or [])
+    prices, costs = cost.tree_prices(bdir, reference), cost.test_costs(bdir)
+    done, rounds, left, timing = [], 0, order, []
+    while left:
+        work = dependents_work(left, groups, bdir, ledger, fps, costs)
+        done += [g for g in left if not (work[g][0] or work[g][1])]  # built and passed
+        left = [g for g in left if work[g][0] or work[g][1]]
+        priced = {c: prices.of(c) for cmds, _ in work.values() for c in cmds}
+        taken, rest = dependents.choose(left, work, priced, sdl.left(), JOBS)
+        rdl = sdl
+        if not taken and not rounds and left:
+            def guess_of(g):
+                return dependents.ROUND + dependents.predict(set(work[g][0]),
+                                                             list(work[g][1]), priced, JOBS)
+            cheapest = min(left, key=guess_of)
+            if guess_of(cheapest) <= dl.left() - dependents.STOP:
+                taken, rest = [cheapest], [g for g in left if g != cheapest]
+                rdl = Deadline(dl.left() - dependents.STOP)
+        left = rest
+        if not taken:
+            break
+        rounds += 1
+        tests = {n for g in taken for n in groups[g]}
+        guess = dependents.ROUND + dependents.predict(
+            {c for g in taken for c in work[g][0]}, [s for g in taken for s in work[g][1]],
+            priced, JOBS)
+        began = time.monotonic()
+        r = as_result(stage_preset(preset, select, rdl, False, only=tests, tag=preset))
+        timing.append('%.0f s predicted, %.0f s taken' % (guess, time.monotonic() - began))
+        if r.state == 'FAIL':
+            r.note = '%d groups of round %d (%s): %s' % (len(taken), rounds,
+                                                         ', '.join(taken[:6]), r.note)
+            r.unreached = [preset + ':' + g for g in left]
+            return r
+        ledger = Ledger('test-' + preset)  # as the round left it, at its new binaries
+        fps.update(dict(test_units(preset, select, set(names)) or []))
+        if r.state == 'left':  # stopped at its share: what did not pass is not reached
+            cut = [g for g in taken if any(not ledger.done(n, fps.get(n)) for n in groups[g])]
+            done += [g for g in taken if g not in cut]
+            left = cut + left
+            break
+        done += taken
+    note = '%d of %d groups tested in %d rounds in a %.0f s share%s%s' % (
+        len(done), len(done) + len(left), rounds, mine,
+        ' (%s)' % '; '.join(timing) if timing else '',
+        '' if not left else '; not reached: %d (%s)' % (
+            len(left), ', '.join(left[:6]) + (' and more' if len(left) > 6 else '')))
+    return Result('ok' if rounds else 'clean', note,
+                  unreached=[preset + ':' + g for g in left])
 
 
 STAGES = dict([
@@ -1929,7 +2037,8 @@ def main():
     start = time.monotonic()
     dl = Deadline(budget)
     failed, left, unreached = [], [], []
-    for name, fn in stages:
+    for i, (name, fn) in enumerate(stages):
+        AHEAD[:] = [n for n, _ in stages[i:]]
         if dl.left() < MIN_START:
             print('ci: [left] %s (not started: the budget is spent)' % name)
             left.append(name)
@@ -2023,10 +2132,22 @@ def verdict(failed, left, selected=None, limit=None, over=None, unreached=()):
         # Finished under a --budget above the tier's, and past the tier's own.
         said.append('over the tier\'s %d s budget (%d s since the last completed run): a '
                     'later run redoes this one\'s work' % (limit, over))
-    if unreached:
+
+    def listed(groups):
+        return ', '.join(groups[:8]) + (
+            ' and %d more' % (len(groups) - 8) if len(groups) > 8 else '')
+    outer = [u for u in unreached if ':' not in u]  # linux-gcc-dependents'
+    if outer:
         said.append('not reached in the budget, for the last line: %d dependents (%s)' % (
-            len(unreached), ', '.join(unreached[:8]) +
-            (' and %d more' % (len(unreached) - 8) if len(unreached) > 8 else '')))
+            len(outer), listed(outer)))
+    shares = {}  # the last line's: PRESET:GROUP, from stage_shared
+    for u in unreached:
+        if ':' in u:
+            p, g = u.split(':', 1)
+            shares.setdefault(p, []).append(g)
+    if shares:
+        said.append('not reached in their shares: ' + '; '.join(
+            '%s %d (%s)' % (p, len(gs), listed(gs)) for p, gs in shares.items()))
     if failed or left:
         return '; '.join(said)
     if selected is not None:

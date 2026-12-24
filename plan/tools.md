@@ -1218,9 +1218,10 @@ Done:
   - [ ] **The last line is one cold run inside 3,600 s with every compiler and preset
     present** (the lead, 2026-12-24: not several runs, which would be the multi-hour
     testing the owner removed). Its scopes and levers below are built; with them the
-    estimate is still about three times the budget, and the cut proposed below is the
-    lead's to choose. Before the scopes, the floor of every stage's whole selection,
-    from `tools/ci/cost.py estimate` on main's trees (2026-12-24; each build step priced
+    estimate is still about three times the budget, and the cut below, which the lead
+    chose, gives every stage after linux-gcc a share of what is left. Before the
+    scopes, the floor of every stage's whole selection, from `tools/ci/cost.py
+    estimate` on main's trees (2026-12-24; each build step priced
     from its `.ninja_log`, a ccache hit at linux-gcc's time for its source times the
     trees' ratio; tests at `CTestCostData.txt`; wall = CPU / 8): build CPU-s, build s,
     test s:
@@ -1304,22 +1305,40 @@ Done:
       the six images together (1,410 s), tidy. linux-gcc's whole tree and the stages
       before it alone take about 2,360 s, leaving about 1,240 s for every other stage,
       whose builds and tidy alone need 6,150 to 7,200 s.
-    - [ ] **The cut that keeps every compiler and preset present, proposed (Claude's
-      reading; the lead's to choose):** every stage after linux-gcc gets a share of what
-      linux-gcc leaves, and in its scope takes the tests nearest the root of the
-      dependency graph first (core, allocators, coro, executor, buffer, then upward)
-      while its build and tests are predicted to fit its share, as outer's
-      `linux-gcc-dependents` does with `tools/ci/dependents.py`'s `choose`; the verdict
-      names, per stage, the components it did not reach. Shares of about 1,240 s: asan
-      300, clang 200, tidy 200, the six images 60 each (each one boot test's image),
-      linux-aarch64 100, tsan and fma 60, fuzz 60 (its targets' build dominates), the
-      tree stages 100. Each compiler (gcc-14 for linux-gcc, clang-20 for the rest) and
-      each preset still builds and runs something every last line; what the shares leave
-      out is the libraries' own tests on that preset, which the gates run per component
-      (`check.py gate`: linux-gcc, linux-clang, linux-asan). The alternatives: linux-clang
-      folded into linux-asan (both clang-20; saves about 1,930 s, but loses the `-O2`
-      build); or linux-gcc's whole tree cut to its own scope too (saves about 900 s of
-      build, but the examples and twins then compile on no compiler in the last line).
+    - [x] **The cut that keeps every compiler and preset present** (the lead, 2026-12-24,
+      from Claude's proposal; the alternatives it was chosen over: linux-clang folded
+      into linux-asan, both clang-20, saving about 1,930 s but losing the `-O2` build; or
+      linux-gcc's whole tree cut to its own scope too, saving about 900 s of build, but
+      then the examples and twins compile on no compiler in the last line). linux-gcc
+      builds and tests the whole tree first; every stage after it has a weight
+      (`LAST_SHARES` in `tools/ci/run.py`: asan 300, clang 200, tidy 200, each image 60,
+      linux-aarch64 100, tsan and fma 30 each, fuzz 60, each tree stage 20), and a
+      preset's share is the time left times its weight over the weights of the stages
+      still to run (`share`, over `AHEAD`, which the tier sets before each stage), so
+      what a stage leaves unused goes to those after it. In its share a preset takes its
+      scope's tests by owner, nearest the dependency root first (the manifest's order,
+      then the applications), in rounds of what `tools/ci/dependents.py`'s `choose`
+      predicts to fit, as `linux-gcc-dependents` does (`stage_shared`); a round's work
+      ends 10 s before the share does. When nothing fits at its first round, its
+      cheapest group runs, inside the tier's deadline, so each preset runs something.
+      The verdict names per preset the groups it did not reach ("not reached in their
+      shares: linux-asan 3 (...)"); they are not a backlog and the stage passes. What
+      the shares leave out is the libraries' own tests on that preset, which the gates
+      run per component (`check.py gate`: linux-gcc, linux-clang, linux-asan). The
+      `Share` cases of `tools/tests/test_ci_dependents.py` (12; a two-stage last line
+      under `main()`); `tools/tests/ci_dependents_mutations.json`, 25, 24 killed and one
+      equivalent kept as `"expect": "survives"`.
+      - [ ] Tidy, fuzz and the tree stages are not cut to their weights: they run on
+        the tier's deadline, and their weight only keeps that time back from the presets.
+        Cold, the full tidy is estimated at about 800 s against its 200, so a cold last
+        line can still end over budget at the tidy, or leave the stages after it
+        (linux-aarch64, fuzz, the tree stages) unstarted. The next lever: the full tidy
+        through the same choice (its units by owner, nearest the root first, in its
+        share), and fuzz's wall from its share rather than `FUZZ_WALL`.
+      - [ ] The weights are the proposal's, not fitted: the first cold last line's stage
+        times (`build/ci-logs/`) should set them.
+      - [ ] Not run cold on the tree (the batch had no build slot): only the fixture
+        tests show the shares; the first last line is its first real run.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
       dominates these compiles; unmeasured, and the probe build failed on file-local
       names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
@@ -1329,9 +1348,10 @@ Done:
     - ccache is not a lever: "cold builds included" (the owner, 2026-12-23) prices every
       compile as a miss. Even warm, the stages the old logs time add up past the budget
       (linux-aarch64 2,466 to 2,726 s, linux-gcc 826, linux-tsan 580, linux-fma 680).
-    - [ ] `fmath_test` takes 552 s under qemu-user (linux-aarch64), a test over a
+    - [x] `fmath_test` takes 552 s under qemu-user (linux-aarch64), a test over a
       minute: it bounds that stage; a smaller size there would take it to the stage's
-      next longest, `gpsdo_test` (372 s), then `sync_rings_test_3` (261 s).
+      next longest, `gpsdo_test` (372 s), then `sync_rings_test_3` (261 s). Filed as
+      phase 13h's F14, for a build-slot batch (2026-12-24).
     - [ ] Measure with the build slot, `CCACHE_DISABLE=1`, under `tools/perf/lock.py`:
       `cmake --preset linux-asan -B build/asan-cold && time ninja -C build/asan-cold`
       its time and `build/asan-cold/.ninja_log` replace the asan row's ratio.

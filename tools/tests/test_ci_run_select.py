@@ -545,8 +545,11 @@ class LastScope(unittest.TestCase):
                 patch.object(run, 'configured', lambda p: True), \
                 patch.object(run, 'listing', lambda bdir, select: listed), \
                 patch.object(run, 'stage_preset',
-                             lambda *a, **k: calls.append((a[0], k)) or 'staged'):
-            self.assertEqual(run.STAGES['linux-clang'](run.Deadline(60), False), 'staged')
+                             lambda *a, **k: calls.append((a[0], k)) or 'staged'), \
+                patch.object(run, 'stage_shared',
+                             lambda p, lst, names, dl: calls.append((p, {'only': names,
+                                                                         'tag': p})) or 'shared'):
+            self.assertEqual(run.STAGES['linux-clang'](run.Deadline(60), False), 'shared')
             self.assertEqual(run.STAGES['kvm-x86_64'](run.Deadline(60), True), 'staged')
             run.STAGES['linux-gcc'](run.Deadline(60), True)
         self.assertEqual(cmds, [['cmake', '--preset', 'linux-clang']])  # not when dry
