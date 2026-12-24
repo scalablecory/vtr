@@ -38,6 +38,7 @@
 #include <vtr/io/op_table.hpp>
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/parse/feeder.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
@@ -52,6 +53,13 @@
 namespace {
 vtr::task<int> child() { co_return 1; }
 vtr::task<void> parent(int* out) { *out = co_await child(); }
+vtr::task<void> rests(vtr::exec::executor& ex, bool* out) {
+  const auto rested =
+      co_await vtr::io::within(ex, vtr::time::milliseconds(1), [&](vtr::io::cancel_token stop) {
+        return ex.sleep_for(vtr::time::seconds(1), stop);
+      });
+  *out = rested.has_value();
+}
 
 // A message is two bytes: the least for which a feeder keeps one.
 struct pair_kernel {
@@ -78,6 +86,12 @@ int bytes_fed() {
   return bytes;
 }
 } // namespace
+
+extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
+  static bool rested = false;
+  vtr::start_detached(rests(ex, &rested));
+  return rested;
+}
 
 extern "C" int vtr_freestanding_probe() {
   static vtr::fixed_buffer_pool<256, 4> pool;

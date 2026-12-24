@@ -70,6 +70,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `stream_adapters.hpp` (bodies in `detail/stream_adapters_impl.hpp`):
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
+- `within.hpp`: `within`, a limit for any call that takes a token, whose `canceled` at the
+  limit is `timed_out`; `outcome_of`, where a result keeps its code (decision 0243).
 - `testing/report.hpp`: result reporting for the contract suites and
   `VTR_CONTRACT_THROWS`.
 - `testing/stream_contract.hpp`, `testing/datagram_contract.hpp`,
@@ -181,6 +183,8 @@ a pooled one empty. `converted()` gives the converted device, for the contract.
 ## Cancellation
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
 only ask the backend to stop, they never resume coroutines. Cancellation is not reclamation.
+`within` cancels at a limit, and ends when the call has ended: a call that ignores its
+token makes it wait.
 
 ## Concurrency
 Single core; no atomics.
@@ -215,10 +219,11 @@ Single core; no atomics.
   them (doubled from four entries) from its page source as slots are needed, and gives a
   chunk back when it is wholly free, keeping one spare (never inside `for_each_live`).
   Operations own the caller's leases.
-- Frames: operations are awaiters and take none; so is `pause_until` (the service's
-  sleep awaiter). `write_all` and `send_owned` are coroutines of one frame each (from the
-  allocator passed as `std::allocator_arg, a`, its type a template argument, else the
-  default pool).
+- Frames: operations are awaiters and take none; so is `pause_until` (the service's sleep
+  awaiter), and so is `within`, which holds the call's awaiter, a deadline and a
+  `cancel_source`; a task that is its call has the frame that a task has. `write_all` and
+  `send_owned` are coroutines of one frame each (from the allocator passed as
+  `std::allocator_arg, a`, its type a template argument, else the default pool).
 - The `stream` prototype: `stream_ops.hpp`'s awaiters and `reader::fill` take no frame;
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
@@ -305,6 +310,12 @@ the table records is what the loop does next.
   with none open pausing for the back-off; a stop during a wait. The mutation specs, each
   killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
   `pause_until` one with `executor_test`).
+- `tests/async_io_within_test.cpp` (15 cases, in `async_io_test`): `within` in time, at the
+  limit and in spite of it; the program's token before, after and without the limit; a
+  code in an `expected`, in its error, in a completion and beside a type; a task, its
+  exception, a move-only result, `within` inside `within`, and a waiting task destroyed.
+  `async_io_within_refused_0` to `_3`: a result without an error, or an error without
+  `timed_out`, does not compile and says why.
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and
