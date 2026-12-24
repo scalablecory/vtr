@@ -172,6 +172,25 @@ coroutine frame refused, the n-th request failed, alone or with all later ones.
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
 
+## exfat_flush_test
+
+`tests/exfat_flush_test.cpp`, on `vtr/block/testing/failed_flush.hpp` (decision 0241), with
+the smallest cache and on a disk that loses writes in a failed flush and goes on showing
+them until the power goes. The sweeps:
+
+| What fails in turn | Runs | Then |
+|---|---|---|
+| each write and flush of eight changes and their `sync()` | 624 | the change is made again and saved (`writes_lost`: by a new mount, 48 runs), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 726 | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of `unmount()` | 72 | a volume that took another write asks for a repair, one that did not is unmounted again |
+| each write and flush of `mount()` | 32 | the second mount takes a file, and the volume asks for a repair after a cut |
+
+For the second, every free cluster held a directory once: a new one that is named before
+it is emptied would show old files. Single cases: twenty failed flushes and a good one;
+the smallest cache full of sectors that wait; `writes_lost` until another mount; a device
+without a cache, which loses nothing; a flush whose answer never came; handles and cursors
+of an earlier mount.
+
 ## exfat_torn_test
 
 `tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with

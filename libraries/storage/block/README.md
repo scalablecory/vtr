@@ -138,6 +138,7 @@ the test injects).
   what a flush's answer makes of the sectors that were sent.
 - `block_run_test`: the length of a run at every limit and with cached sectors in its way,
   what a write leaves cached, and the request itself.
+- `block_scores_test`: what the guide does after a failed flush saves the last good score.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

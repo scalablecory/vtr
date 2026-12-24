@@ -195,6 +195,25 @@ steps of one fault alone (GCC takes a frame for every inner call, Clang for few)
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
 
+## fat_flush_test
+
+`tests/fat_flush_test.cpp`, on `vtr/block/testing/failed_flush.hpp` (decision 0241), with
+the smallest cache and on a disk that loses writes in a failed flush and goes on showing
+them until the power goes. The sweeps, on FAT12, FAT16 and FAT32:
+
+| What fails in turn | Runs | Then |
+|---|---|---|
+| each write and flush of seven changes and their `sync()` | 784, 784, 112 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1341, 1350 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of `unmount()` | 96, 104, 14 | a volume that took another write asks for a repair, one that did not is unmounted again |
+| each write and flush of `mount()` | 32, 48, 6 | the second mount takes a file, and the volume asks for a repair after a cut |
+
+For the second, every free cluster held a directory once: a new one that is named before
+it is emptied would show old files. Single cases: twenty failed flushes and a good one;
+the smallest cache full of sectors that wait; `writes_lost` until another mount; a device
+without a cache, which loses nothing; a flush whose answer never came; handles and cursors
+of an earlier mount; the free count in FSInfo.
+
 ## fat_fuzz
 
 Random volumes on disks sized for FAT12, FAT16 and FAT32 (the first input byte picks),
