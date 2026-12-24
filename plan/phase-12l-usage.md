@@ -129,7 +129,8 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`;
-and `malloc-shim`, which a program is started with and does not call.
+and `malloc-shim`, which a program is started with and does not call. From batch 14
+`sifive`, one bus driver whose use is taught by `spi`'s guide.
 
 ## Who does it
 

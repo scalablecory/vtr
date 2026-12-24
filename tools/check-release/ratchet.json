@@ -62,7 +62,6 @@
     "nvme": ["Initialization", "Ownership and lifetime", "Completions", "Cancellation"],
     "partition": ["What is accepted"],
     "quic": ["Limits", "Known hazards after Not supported"],
-    "riscv": ["RP2350 differences (for phase 15)"],
     "rp2350": ["Ownership and lifetime", "Bounded waits", "Allocation"],
     "rp2350-gpsdo-hat": ["The composition", "The image and its budget"],
     "sciosense": ["Where it lives, and why", "API", "Register model", "Datasheet questions"],
@@ -77,8 +76,7 @@
     "virtio": ["Ownership and lifetime", "Cancellation", "Features", "Locality and concurrency", "Allocation", "virtio-blk"],
     "wide": ["Ownership, cancellation, allocation after Not supported", "Limits and frames after Not supported", "Known hazards after Not supported", "Performance"],
     "x509": ["API", "The profile"],
-    "x509-crypto": ["API"],
-    "x86_64": ["Several cores"]
+    "x509-crypto": ["API"]
   }},
   "names-line": {"held": {
     "aarch64-kernel": ["no Names: line"],
@@ -88,7 +86,6 @@
     "block": ["no Names: line"],
     "cadence": ["no Names: line"],
     "core-cache": ["no Names: line"],
-    "cortex_m": ["no Names: line"],
     "crypto": ["no Names: line"],
     "dwc2": ["no Names: line"],
     "e1000": ["no Names: line"],
@@ -102,7 +99,6 @@
     "nvme": ["no Names: line"],
     "partition": ["no Names: line"],
     "quic": ["no Names: line"],
-    "riscv": ["no Names: line"],
     "riscv32-virt": ["no Names: line"],
     "rp2350": ["no Names: line"],
     "rp2350-gpsdo-hat": ["no Names: line"],
@@ -120,7 +116,6 @@
     "wide": ["no Names: line"],
     "x509": ["no Names: line"],
     "x509-crypto": ["no Names: line"],
-    "x86_64": ["no Names: line"],
     "x86_64-uefi": ["no Names: line"],
     "xhci": ["no Names: line"]
   }},

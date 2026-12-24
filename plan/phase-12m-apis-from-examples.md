@@ -1664,6 +1664,69 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: another serial port, another interrupt controller and more cores are
         fields or one call.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
+      Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(flash());`, as for `aarch64`.
+      - `const long long late = (executor.now() - due).ns;` breaks 1: wanted a `print` that
+        knows a duration.
+      - "CPU hot-plug, a core stopping" breaks 4: wanted a core that can be stopped and
+        started again.
+      - Held by the release check: `tests/console_test.cpp`,
+        `tests/crypto_features_test.cpp`, `tests/entropy_test.cpp`,
+        `tests/tsc_math_test.cpp`.
+      - Holds 2: a mistake of the four kinds is named, and a processor that lacks a part
+        is refused by the part's name.
+      - Holds 3: the timer is a type that the caller chooses; `hyperv` brings another.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `cortex_m` ([guide](../hal/cortex_m/USAGE.md)): a chip that can be bought.
+      Target example: examples/cortex_m_target.cpp (new): the door alarm with a clock that
+      the board brings, SysTick for one.
+      - `cm::timer_clock clock;` breaks 3: wanted `setup` over a clock and a serial port of
+        the board's, as `aarch64` takes a serial port in two functions.
+      - `cm::set_interrupt_sink(&interrupts);` breaks 2: wanted that `run` sets it, or a
+        panic at the first interrupt without one.
+      - `vtr::exec::run(executor, house(executor, interrupts), idle, interrupts);` breaks 1:
+        wanted `vtr::platform::run(house());`, as for `aarch64`.
+      - "TrustZone partitioning (SAU, IDAU) and the MPU" breaks 4: wanted the MPU over
+        address 0 and the program's code: a read through a null pointer gives a number
+        today, and a write changes the program (seen in QEMU, 2026-12-24).
+      - Held by the release check: `tests/drivers_test.cpp`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `riscv` ([guide](../hal/riscv/USAGE.md)): the RP2350's cores, and a fault by its
+      function's name.
+      Target example: examples/riscv_target.cpp (new): the robot's report says `paint`.
+      - "Naming the place of a fault" breaks 2: wanted `tools/symbolize/symbolize.py` to
+        read `mepc`, as for `aarch64`.
+      - "The RP2350's external interrupt controller, Xh3irq" breaks 4: wanted its driver
+        (phase 13f has it).
+      - "Interrupt nesting and priorities" breaks 4: wanted the PLIC's priorities, which
+        the driver sets all alike.
+      - Held by the release check: `tests/drivers_test.cpp`, `vtr/riscv/plic.hpp config`.
+      - Holds 1: the example is the bug and one `print`.
+      - Holds 3: a serial port and an interrupt controller of the board's go in by one
+        macro and one function.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `barrier` ([guide](../hal/barrier/USAGE.md)): a missing barrier that a test finds.
+      Target example: examples/barrier_target.cpp (new): the same ring, whose test fails
+      when any one of the three barriers is taken out.
+      - "A missing `dma_rmb` is caught by no test" breaks 2: wanted a model of a device that
+        sees loads as well as stores, or a checker of the compiled driver.
+      - Holds 1: each barrier is one call without arguments.
+      - Holds 3: there is nothing to replace; each processor has its own instruction.
+      - Holds 4: the three are all that the nine DMA drivers here use.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `sifive` ([guide](../hal/sifive/USAGE.md)): a transfer that wakes the processor.
+      Target example: examples/sifive_target.cpp (new): the flash chip's name read by
+      `run`, with the processor asleep between the bytes.
+      - "Nothing wakes a sleeping core" breaks 2: wanted the block's interrupt, or a
+        `next_due()` that is due at once while frames are on their way. Today a plain idle
+        source makes a transfer of up to 8 bytes last to its bound, 2 ms, and a longer one
+        `timeout`: read in `spi.hpp` (`next_due`, `step`), and shown by no test.
+      - "two and four data lines" breaks 4: wanted four, with `spi-nor`'s quad reads.
+      - Holds 1: the block is a type, two numbers and a flag.
+      - Holds 3: the registers and the clock are types that the caller gives.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 15, device drivers
 

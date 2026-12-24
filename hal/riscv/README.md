@@ -2,10 +2,12 @@
 
 Status: experimental (0.1.0). Decision 0041 (the RV32 constrained profile).
 
+Names: target `vtr::riscv`, include `<vtr/riscv/...>`, namespace `vtr::riscv`.
+
 The RV32 machine backend for the constrained profile on the RP2350's Hazard3 cores:
 machine mode, one hart, no MMU, no heap, no networking. It runs on QEMU's riscv32 `virt`
 board today. The register-level drivers are generic over a `regs` bus, so the host tests
-run them against simulated registers.
+run them against simulated registers. [USAGE.md](USAGE.md) shows it in use.
 
 - One direct-mode trap vector, every trap on a stack of its own (`mscratch`).
 - A clock from the 64-bit machine timer, which does not wrap.
@@ -20,10 +22,11 @@ run them against simulated registers.
 - An NS16550 console and semihosting exit.
 
 The board's composition root (`platforms/riscv32-virt`) owns reset: it installs the trap
-vector and its stack before anything can trap, then calls `setup` with the SoC's addresses.
+vector and its stack before anything can trap, then calls `setup` with the SoC's
+addresses.
 
-Untrusted input: none (no network, device or file input is parsed; the UART is output only)
-Footprint gate: `rv_constrained_footprint`
+Untrusted input: none (nothing is parsed; the UART is output only).
+Footprint gate: `rv_constrained_footprint`.
 
 API: `vtr/riscv/riscv.hpp` has `setup(board)`, `timer_clock`, `ticks`, `soft_lines`,
 `self_interrupt`, `idle_source`, `print`, `semihosting_exit`, and the trap entry for the
@@ -112,6 +115,7 @@ generic over a `regs` bus, so the host tests run them against simulated register
 - User mode, PMP regions other than the guard, the RP2350's Xh3pmpm.
 - The second hart (harts other than 0 park in `_start`; `rv_smp2_qemu`).
 - Interrupt nesting and priorities.
+- Naming the place of a fault: the report has its address (`mepc`).
 
 QEMU's PLIC does not forward a level-triggered source again while it stays asserted after
 its claim completes (a PLIC gateway does), so `rv_plic_qemu` shows the held claim with an
@@ -127,7 +131,7 @@ register that still returns a source (stuck, or a device model gone wrong) is a 
 not a handler that never returns (`detail::claim_all`; test "riscv plic: claims are taken
 until 0, at most one per source; a stuck register is refused").
 
-## RP2350 differences (for phase 15)
+### RP2350 differences
 
 What QEMU's virt board stands in for, and what the chip needs instead (RP2350 datasheet,
 chapter 3.8 and the SIO chapter). These are assumptions from the datasheet, to be checked

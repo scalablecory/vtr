@@ -26,7 +26,8 @@ Only the `qemu-riscv32` preset builds the images
 build (GCC 15.2) under `~/.local/opt/xpack` by default, or the one at `VTR_RISCV_NONE_ELF`
 (decision 0041).
 
-Example: `demo/constrained_demo.cpp` (`rv_constrained_qemu`).
+Example: `demo/constrained_demo.cpp` (`rv_constrained_qemu`). `demo/guides_demo.cpp` boots
+the program of `riscv`'s usage guide (`rv_guides_qemu`).
 
 Untrusted input: none (no network, device or file input is parsed)
 Footprint gate: `rv_constrained_footprint`
