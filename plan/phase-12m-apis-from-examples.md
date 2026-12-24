@@ -1353,6 +1353,13 @@ Each batch of 12l appends its components' items under its own heading below.
       and a power cut in 102 of 640 runs (`fat`) and 72 of 448 (`exfat`), and nothing asked
       for a repair. Wanted: the failure stays until the volume is mounted again.
       `exfat_step_test` runs with `failed_flush_loses = false` until then.
+- [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
+      copies, exFAT) over the finished disk of each other one and over a blank disk, whole
+      and with a power cut at each write, and asks every reader: the new owner alone finds
+      the disk, or after a cut at most one. It found an MBR over a FAT or exFAT volume.
+      - [ ] `sd` has no test with `exfat` or with a partition table.
+- [x] `take_free_blocks`, which was copied in five cost examples, is one helper of
+      `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the pool.
 
 ### Batch 8, time
 
