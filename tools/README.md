@@ -202,8 +202,9 @@ Components:
   two web images there (`tools/hyperv/README.md`; tests `tools/tests/test_hv_run.py`,
   `test_hv_traffic.py`, `test_hv_relay.py`).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
-  DISK.vhdx [--raw DISK.raw]`, the ESP in a GPT disk as a fixed VHDX for Hyper-V (decision
-  0204; tests `tools/tests/test_mkvhdx.py`, mutations
+  DISK.vhdx [--raw DISK.raw] [--first-bytes TEXT]`, the ESP in a GPT disk as a fixed VHDX
+  for Hyper-V, with TEXT before the partition table for a program that looks for its mark
+  (decision 0204; tests `tools/tests/test_mkvhdx.py`, mutations
   `tools/tests/mkvhdx_mutations.json`); `trace_names.py`,
   the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size

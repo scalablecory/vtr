@@ -46,17 +46,18 @@ struct hyperv_machine {
   }
 };
 
-vtr::task<void> diary_program(vm_devices& vm, say_times say, const char*& problem) {
-  problem = co_await write_diary(vm, {.lun = 1}, say);
+vtr::task<void> diary_program(vm_devices& vm, hv::scsi_address where, say_times say,
+                              const char*& problem) {
+  problem = co_await write_diary(vm, where, say);
 }
 
-// Returns what went wrong, or a null pointer.
-const char* keep_diary(say_times say) {
+// Keeps the diary on the disk at `where`. Returns what went wrong, or a null pointer.
+const char* keep_diary(hv::scsi_address where, say_times say) {
   try {
     hyperv_machine m(0);
     vm_devices vm{m.loop, m.bus, m.channels, m.controller, m.vp};
     const char* problem = nullptr;
-    m.run(diary_program(vm, say, problem));
+    m.run(diary_program(vm, where, say, problem));
     return problem;
   } catch (const vtr::failure& failed) {
     return failed.what();
