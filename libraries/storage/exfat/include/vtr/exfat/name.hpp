@@ -193,6 +193,13 @@ public:
     return true;
   }
   [[nodiscard]] constexpr char16_t up(char16_t c) const noexcept {
+    if (count_ == 0 || c < room_[0] >> 16)
+      return c;
+    // The first mapping and those of the characters after it are side by side: of ASCII, the
+    // letters of the usual table.
+    const std::size_t guess = c - (room_[0] >> 16);
+    if (guess < count_ && room_[guess] >> 16 == c)
+      return static_cast<char16_t>(room_[guess] & 0xffff);
     std::size_t lo = 0, hi = count_;
     while (lo < hi) {
       const std::size_t mid = lo + (hi - lo) / 2;

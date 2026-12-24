@@ -121,9 +121,10 @@ BENCHMARK("bcm2835: framebuffer answer checked", n) {
                                            0,
                                            0};
   const vtr::bcm2835::fb_request q{.width = 640, .height = 480};
+  const vtr::bcm2835::fb_window window{.arm_memory_end = 0x3c000000, .peripherals = 0x3f000000};
   std::uint64_t sum = 0;
   for (std::uint64_t i = 0; i < n; ++i)
-    sum += vtr::bcm2835::parse_framebuffer(resp, q, 0x3c000000)->pitch;
+    sum += vtr::bcm2835::parse_framebuffer(resp, q, window)->pitch;
   vtr::bench::do_not_optimize(sum);
 }
 

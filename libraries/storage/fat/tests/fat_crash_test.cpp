@@ -237,9 +237,10 @@ void crash_sweep(std::size_t blocks, fat::format_options o, int stride, int seed
       t.dirty += r.dirty;
       t.clean += r.clean();
       // Repaired: clean, and every file the workload touched holds one of its versions.
-      std::vector<std::uint64_t> bits(fat::check_bitmap_words(f.vol.geometry()));
+      std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
       fat::repair_report fixed;
       REQUIRE(wait(d.dev, fat::repair(f.vol, std::span(bits), &fixed)));
+      CHECK_EQ(fixed.undecided, 0u); // no cut leaves two entries on one cluster
       t.repaired += fixed.changed();
       CHECK(!f.vol.needs_repair());
       expect_clean(f.check());

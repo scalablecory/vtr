@@ -320,6 +320,9 @@ not the DMA controller, before any access.
   the composition must call `chip::set_clock_hz`, or drivers attached after compute
   dividers from the old rate. clk_dma, clk_i2s and clk_adc start unknown (0).
 - **Several sources on one line** each cost their drivers a poll per MSI on that line.
+- **A canceled PWM apply can still take effect.** From its first register write an apply is
+  past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
+  behind it. The result tells.
 - **A pulse between STATUS's read and IRQRESET is lost.** IRQRESET clears both of a pin's
   edge latches (Table 8) and there is no per-bit write-one-to-clear. On a pin armed for
   both kinds the driver therefore reads STATUS again after it, and delivers an edge whose
@@ -434,9 +437,9 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
 - `rp1_pwm_test`: decision 0088's PWM contract polled and by MSI over the PWM model as
   PWM0; the counts a period; inversion; a change at an overflow with no runt; a stop and a
   polarity change through the inactive level; starts side by side and a load beside a
-  waiting channel (no stale read taken); a cancel before the poll writing nothing;
-  clk_pwm stopped before and while running; the refusals; Table 4's pins; INTE clear when
-  idle, PWM1's vector and a dropped link.
+  waiting channel (no stale read taken); a cancel before the poll writing nothing, and one
+  after it changing nothing; clk_pwm stopped before and while running; the refusals; Table
+  4's pins; INTE clear when idle, PWM1's vector and a dropped link.
 - `rp1_adc_test`: decision 0099's ADC contract polled and by MSI over the ADC model; the
   sensor's temperature against a long double reference of RP2040 4.9.5 for every code at
   three references; TS_EN; a capture paced by DIV with no CS read; a late poll's lost

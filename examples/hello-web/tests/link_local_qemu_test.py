@@ -18,24 +18,22 @@ nothing answers DHCP. In order:
    confirmed, and GET / is the greeting again.
 
 usage: link_local_qemu_test.py IMAGE [--arch x86_64|aarch64] [--cpu MODEL]
-                               [--expect TEXT]...   (both as hello_qemu_test.py's)
+                               [--expect TEXT]... [--keep-console FILE]
+       (hello_lab.py's options)
 """
 import os
 import re
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
-sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 sys.path.insert(0, HERE)
+import hello_lab  # noqa: E402  (first: it finds the tools' modules)
 import hello_qemu_test as hello  # noqa: E402
 import netns  # noqa: E402
-import qemu_run  # noqa: E402
+from hello_lab import plain, wait_for  # noqa: E402
 
 LINK_LOCAL_HOST = '169.254.200.1'
 GREETING = 'Hello from vtr!\n'
@@ -49,21 +47,6 @@ LOG_BOUND = r' I net  link-local address %s bound$'
 LOG_GIVEN_UP = r' I net  link-local address %s given up for a lease$'
 # And of host_events::link: change both.
 LOG_LINK = r' %s net  link %s$'
-
-
-def plain(out):
-    """The console so far, its colours removed."""
-    return qemu_run.screen_text_module().SGR.sub('', hello.output(out))
-
-
-def wait_for(out, guest, pattern, deadline, what):
-    """The first match of `pattern` on the console before `deadline` (time.monotonic())."""
-    while time.monotonic() < deadline and guest.poll() is None:
-        found = re.search(pattern, plain(out), re.MULTILINE)
-        if found:
-            return found
-        time.sleep(0.2)
-    raise RuntimeError('no %s on the console' % what)
 
 
 def arp_socket():
@@ -94,10 +77,10 @@ def arp_problem(arp, address):
 def flap(out, guest, dns, tmp, lease, scale):
     """The carrier taken away and given back, and the lease confirmed after it."""
     acks = dns.read_log().count('DHCPACK(tap0) ' + lease)
-    hello.monitor(tmp, 'set_link n0 off')
+    hello_lab.monitor(tmp, 'set_link n0 off')
     wait_for(out, guest, LOG_LINK % ('W', 'down'), time.monotonic() + 5 * scale,
              'event log line for the carrier gone')
-    hello.monitor(tmp, 'set_link n0 on')
+    hello_lab.monitor(tmp, 'set_link n0 on')
     wait_for(out, guest, LOG_LINK % ('I', 'up'), time.monotonic() + 5 * scale,
              'event log line for the carrier back')
     until = time.monotonic() + 10 * scale
@@ -111,17 +94,17 @@ def flap(out, guest, dns, tmp, lease, scale):
     print('link_local_qemu: the carrier gone and back, the lease confirmed, GET / 200')
 
 
-def run(image, arch, out, tmp, started):
+def run(args, out, tmp, started):
     arp = arp_socket()
-    command = hello.boot_command(image, arch, tmp) + [
-        '-monitor', 'unix:%s,server=on,wait=off' % os.path.join(tmp, 'monitor')]
-    guest = subprocess.Popen(command, stdout=out, stderr=subprocess.STDOUT)
-    scale = 1 if arch == 'x86_64' else 3
+    guest = subprocess.Popen(hello_lab.boot_command(args.image, args.arch, tmp, cpu=args.cpu,
+                                                    monitor=True),
+                             stdout=out, stderr=subprocess.STDOUT)
+    scale = 1 if args.arch == 'x86_64' else 3
     dns = None
     try:
         # 1. No lease: the option's wait (10 s), probing and ANNOUNCE_WAIT (about 6 s).
         claimed = wait_for(out, guest, CLAIMED, started + 40 * scale, 'link-local address')
-        absent = hello.missing_texts(hello.output(out))
+        absent = hello_lab.missing_texts(args.expect, plain(out))
         if absent:
             raise RuntimeError('not on the console: %r' % absent)
         address = claimed.group(1)
@@ -136,7 +119,7 @@ def run(image, arch, out, tmp, started):
             raise RuntimeError('GET / at %s: %r' % (address, got))
         print('link_local_qemu: vtr.local is %s, GET / 200 there' % address)
         # 2. A DHCP server: the lease's offer reaches the image by the BROADCAST flag.
-        dns = netns.Dnsmasq('tap0')
+        dns = netns.Dnsmasq('tap0', extra=[hello_lab.NO_PING])
         leased = wait_for(out, guest, LEASED, time.monotonic() + 45 * scale, 'lease')
         lease = leased.group(1)
         wait_for(out, guest, GIVEN_UP % re.escape(address), time.monotonic() + 5 * scale,
@@ -164,22 +147,20 @@ def run(image, arch, out, tmp, started):
 
 
 def main():
-    image = sys.argv[1]
-    arch = sys.argv[sys.argv.index('--arch') + 1] if '--arch' in sys.argv else 'x86_64'
-    netns.reexec_in_netns()
+    args = hello_lab.arguments(__doc__).parse_args()
     # The link-local address first: the mDNS query goes out from it.
-    netns.setup_tap('tap0', LINK_LOCAL_HOST + '/16')
-    netns.sh('ip', 'addr', 'add', hello.HOST_ADDR + '/24', 'dev', 'tap0')
-    tmp = tempfile.mkdtemp(prefix='vtr-link-local-')
-    out = qemu_run.output_file()
+    lab = hello_lab.Lab(ntp=False, address=LINK_LOCAL_HOST + '/16')
+    netns.sh('ip', 'addr', 'add', hello_lab.HOST_ADDR + '/24', 'dev', 'tap0')
+    out = lab.console(args.keep_console)
     started = time.monotonic()
-    problem, dns = run(image, arch, out, tmp, started)
+    problem, dns = run(args, out, lab.tmp, started)
     if problem:
-        sys.stdout.write(hello.output(out)[-4000:])
+        sys.stdout.write(hello_lab.output(out)[-4000:])
         if dns:
             sys.stdout.write(dns.read_log()[-2000:])
         sys.exit('link_local_qemu FAILED: ' + problem)
-    print('link_local_qemu ok: %s, %.1f s' % (arch, time.monotonic() - started))
+    lab.done()
+    print('link_local_qemu ok: %s, %.1f s' % (args.arch, time.monotonic() - started))
 
 
 if __name__ == '__main__':

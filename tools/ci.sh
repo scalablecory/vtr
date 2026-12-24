@@ -370,6 +370,12 @@ case "$1" in
     fi ;;
 esac
 
+# A stage that builds does not start while a mutation run changes the sources (run.py and
+# check.py ask the same).
+case "$1" in
+  build-test|standalone|packages|tidy|fuzz) python3 tools/mutate/held.py || exit 2 ;;
+esac
+
 case "$1" in
   build-test)
     shift

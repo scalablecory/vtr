@@ -10,19 +10,25 @@
 //  apply(w, t)    makes w (quantized) the channel's waveform: it completes with the
 //                 waveform now in effect, at the first period boundary after the driver
 //                 wrote it (at once from a disabled channel, which has no period running).
-//                 A newer apply before that boundary supersedes it: the older completes
-//                 with superseded and never takes effect. A cancel restores the waveform in
-//                 effect and completes canceled, unless the boundary came first, in which
-//                 case it completes with the waveform (a cancel is a request, not an undo).
+//                 The result says what happened, and the output stays that way until the
+//                 next apply: a cancel is a request, not an undo.
+//                 A newer apply supersedes one that can still be withdrawn: the older
+//                 completes with superseded and never takes effect. A cancel withdraws it:
+//                 the waveform in effect stays, and it completes canceled. From the first
+//                 register a driver writes for an apply it may take it as past withdrawing
+//                 (update_slot::commit()): a cancel is then ignored, a newer apply waits
+//                 behind it, and it completes with its waveform, or with the error that kept
+//                 the hardware from taking it. A driver that does not say so writes the old
+//                 waveform back before the apply completes canceled.
 //                 An apply whose awaiter is destroyed still takes effect.
 //  current()      the waveform in effect.
 //
 // The machinery every driver shares is update_slot: the requested, written and in-effect
 // waveforms of one channel and the applies waiting on them. A driver's poll() reports what
-// the hardware did (written() after it loads the shadow registers, boundary() when they
-// take effect, fail() when they cannot) and calls service() until it returns false, which
-// resumes the applies that are decided. Nothing is resumed from an interrupt handler or
-// from inside apply() or a cancel.
+// the hardware did (commit() before it writes a register it will not write back, written()
+// after it loaded the shadow registers, boundary() when they take effect, fail() when they
+// cannot) and calls service() until it returns false, which resumes the applies that are
+// decided. Nothing is resumed from an interrupt handler or from inside apply() or a cancel.
 #pragma once
 
 #include <concepts>
@@ -112,17 +118,34 @@ public:
   // --- the driver's side ----------------------------------------------------------------
   // The shadow registers must be loaded with target(): a new apply, a cancel's restore, or
   // a rewrite after a failure.
-  [[nodiscard]] bool dirty() const noexcept { return dirty_; }
-  [[nodiscard]] const waveform& target() const noexcept { return target_.w; }
-  // The shadow registers now hold target().
-  void written() noexcept {
+  // False from commit() to boundary() or fail(): what came since waits behind.
+  [[nodiscard]] bool dirty() const noexcept { return dirty_ && !committed_; }
+  // The waveform to load; the committed one from commit() to boundary() or fail().
+  [[nodiscard]] const waveform& target() const noexcept {
+    return committed_ ? written_.w : target_.w;
+  }
+  // The driver is about to write the first register for target() and will not take it back:
+  // neither a cancel nor a newer apply does until boundary() or fail(). Called when dirty(),
+  // in the poll that writes; a driver that can restore the old waveform leaves it out.
+  void commit() noexcept {
     written_ = target_;
     dirty_ = false;
+    committed_ = partial_ = true;
+  }
+  [[nodiscard]] bool committed() const noexcept { return committed_; }
+  // The shadow registers now hold target().
+  void written() noexcept {
+    if (!committed_) {
+      written_ = target_;
+      dirty_ = false;
+    }
+    partial_ = false;
   }
   // Whether a boundary would change the waveform (the shadow differs from what is in
   // effect): a driver with nothing pending need not watch for boundaries.
   [[nodiscard]] bool changing() const noexcept { return written_.seq != current_.seq; }
-  // A period boundary passed: what the shadow registers held is now in effect.
+  // A period boundary passed: what the shadow registers held is now in effect. One between
+  // commit() and written() changes nothing here: the registers do not hold target() yet.
   inline void boundary() noexcept;
   // The hardware cannot take the waveform (a load error, no counter clock): every apply
   // waiting completes with e, and the waveform in effect is to be written again.
@@ -143,9 +166,13 @@ private:
   };
   inline bool decide(apply_awaiter& a) noexcept;
 
+  // The waveform in effect; the last asked for, or a restore of the one before it; and the
+  // one the shadow registers hold (while committed_: hold, or are being given).
   tagged current_, target_, written_;
   std::uint64_t next_seq_ = 0;
-  bool dirty_ = false;
+  bool dirty_ = false;     // target_ is to be loaded, once nothing is committed
+  bool committed_ = false; // written_ will take effect or fail: commit() to its boundary
+  bool partial_ = false;   // committed_, and not all of written_ is in the registers
   apply_awaiter* head_ = nullptr;
 };
 
@@ -226,6 +253,13 @@ inline update_slot::~update_slot() {
 }
 
 inline void update_slot::boundary() noexcept {
+  if (partial_)
+    return;
+  if (target_.seq == current_.seq) { // a restore that came too late: this is in effect
+    target_ = written_;
+    dirty_ = false;
+  }
+  committed_ = false;
   current_ = written_;
   for (apply_awaiter* a = head_; a != nullptr; a = a->next_)
     if (a->seq_ == current_.seq)
@@ -236,6 +270,7 @@ inline void update_slot::fail(error e) noexcept {
   for (apply_awaiter* a = head_; a != nullptr; a = a->next_)
     if (!a->took_effect_ && a->forced_ == error{})
       a->forced_ = e;
+  committed_ = partial_ = false;
   target_ = current_;
   dirty_ = true;
 }
@@ -252,7 +287,7 @@ inline bool update_slot::decide(apply_awaiter& a) noexcept {
   }
   if (a.cancel_requested_) {
     if (target_.seq == a.seq_) { // still the one to load: load what is in effect instead
-      target_ = current_;
+      target_ = current_;        // which boundary() drops, if another apply takes effect first
       dirty_ = true;
     }
     if (written_.seq == a.seq_)

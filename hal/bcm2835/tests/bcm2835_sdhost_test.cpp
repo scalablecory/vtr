@@ -616,17 +616,35 @@ TEST_CASE("sdhost: a transfer that stops moving fails at wait_limit") {
 TEST_CASE("sdhost: an end of busy that never comes fails at wait_limit") {
   fixture f;
   REQUIRE(f.up);
-  bare_request deselect(sd::cmd::select_card, 0, sd::response_type::none);
-  f.host.submit(deselect);
-  REQUIRE(f.finish(deselect));
+  std::array<std::byte, 512> mem{};
+  bare_request write(sd::cmd::write_multiple_block, 0, sd::response_type::r1);
+  write.data = sd::data_direction::write;
+  write.blocks = 1;
+  write.buffer = lease::borrow(std::span(mem));
+  write.buffer.append(512);
+  f.host.submit(write);
+  REQUIRE(f.finish(write));
+  REQUIRE(write.status.has_value());
   f.dev.busy_never_ends = true;
-  bare_request select(sd::cmd::select_card, std::uint32_t{f.card.info().rca} << 16,
-                      sd::response_type::r1b);
-  f.host.submit(select);
-  CHECK(!f.finish(select, driver::wait_limit - time::milliseconds(1)));
-  REQUIRE(f.finish(select, time::milliseconds(3)));
-  CHECK(select.error() == io::error::timed_out);
+  bare_request end(sd::cmd::stop_transmission, 0, sd::response_type::r1b);
+  f.host.submit(end);
+  CHECK(!f.finish(end, driver::wait_limit - time::milliseconds(1)));
+  REQUIRE(f.finish(end, time::milliseconds(3)));
+  CHECK(end.error() == io::error::timed_out);
   CHECK_EQ(f.host.stats().resets, 1u);
+}
+
+// The model reports no end of a busy that never began; it refuses a stop after a write
+// without BUSYWAIT.
+TEST_CASE("sdhost: CMD7, and CMD12 after a read, wait for no end of busy") {
+  fixture f; // selects the card with CMD7
+  REQUIRE(f.up);
+  CHECK(f.write(8, 2, 0x5a).status.has_value()); // its stop does wait
+  f.still_works();                               // a read of three blocks, and its stop
+  CHECK(f.write(8, 2, 0xa5).status.has_value());
+  CHECK(f.slot.stops >= 3);
+  CHECK_EQ(f.host.stats().limits, 0u);
+  CHECK_EQ(f.host.stats().resets, 0u);
 }
 
 // --- cancellation, refusals and the end ----------------------------------------------------------

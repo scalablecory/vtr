@@ -58,6 +58,10 @@ the register model: the block contract at high and full speed; a 64 KiB request 
 speed, which has more packets than one channel program; a stick pulled out while it moves
 data; a status that never comes, and the recovery after it with every toggle in step.
 
+Over `tests/line_dma.hpp`, a domain that is not coherent: the stick's data goes straight to
+the caller's lease; bulk and control reads into shared cache lines lose nothing; one that the
+bounce buffer cannot hold comes in parts.
+
 ## dwc2_channel_fuzz
 
 `fuzz/channel_fuzz.cpp` feeds hostile halt status (HCINT, HCTSIZ) to running channels and

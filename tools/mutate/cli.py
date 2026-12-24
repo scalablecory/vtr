@@ -21,6 +21,7 @@ from . import rename
 from . import since
 from . import spec as specs
 from . import times
+from . import verdicts
 from .warn import merge_base
 
 # A run whose low estimate is over this many seconds needs --yes.
@@ -84,6 +85,12 @@ def parse_args(doc, argv=None):
     ap.add_argument('--skip-proven', action='store_true',
                     help='leave out the selected entries that an earlier run here proved at '
                     'the same code (the summary counts them)')
+    ap.add_argument('--rerun-failed', nargs='?', const='', metavar='FILE',
+                    help='the entries that did not pass in the last run here, or in the run '
+                    'whose verdict file is FILE, on its preset and --timeout unless given')
+    ap.add_argument('--show-output', action='store_true',
+                    help='print the end of the oracle\'s output for each entry that does not '
+                    'pass (its verdict file keeps more)')
     ap.add_argument('--ignore-added', action='store_true',
                     help='with --since: a file added since REV changes no old entry\'s '
                     'oracle (a new source of its test); entries added since still run')
@@ -93,7 +100,8 @@ def parse_args(doc, argv=None):
     ap.add_argument('--with-patch', metavar='PATCH',
                     help='with --check-spec or --check: a filter may name a TEST_CASE '
                     'that PATCH adds (a review\'s; per entry: "needs_patch": true)')
-    ap.set_defaults(all_specs=False, proved=[])
+    ap.set_defaults(all_specs=False, proved=[], here=0)  # here: entries whose oracle skips
+    ap.set_defaults(places={})  # {id(entry): (its spec's path, its index)}, for the verdicts
     ap.add_argument('--only', metavar='N[,A-B,new,branch...]',
                     help='with --spec: only these entries; A-B a range, new those not in '
                     'HEAD\'s copy of the spec, branch those not in its copy where the '
@@ -133,7 +141,7 @@ def parse_args(doc, argv=None):
                     'and filters checked or not')
     ap.add_argument('--restore', action='store_true')
     ap.add_argument('--self-test', action='store_true')
-    ap.add_argument('-p', '--preset', default=specs.DEFAULT_PRESET)
+    ap.add_argument('-p', '--preset', help='default: %s' % specs.DEFAULT_PRESET)
     # FILE --from A --to B TEST: positionals around the options.
     return ap, ap.parse_intermixed_args(argv)
 
@@ -298,6 +306,15 @@ def run_main(doc, argv, root, held):
     # VTR_MUTATE_SAVE moves the originals' directory (the unit tests: a run of theirs must
     # not restore the files of a real run in progress).
     tree = apply.Tree(root, os.environ.get('VTR_MUTATE_SAVE'))
+    failed = None
+    if a.rerun_failed is not None:
+        if (spec_list or a.file or a.since or a.only or a.match or a.by_test or a.append_to
+                or a.at or a.check or a.check_spec is not None or a.restore or a.union):
+            ap.error('--rerun-failed selects the entries itself, in this checkout: not with a '
+                     'mutation, --spec, another selection, --append-to, --at, --check, '
+                     '--check-spec, --restore or --union')
+        failed = failed_groups(ap, a, tree)
+    a.preset = a.preset or specs.DEFAULT_PRESET
     if a.self_test:
         return oracle.self_test()
     if a.write and not a.rename_prefix:
@@ -402,7 +419,12 @@ def run_main(doc, argv, root, held):
         home = tree.root if a.at and showing else root
         spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
         a.all_specs = True
-    groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    if failed is None:
+        groups = selection_groups(ap, a, spec_list, tree.root, since_state)
+    else:
+        spec_list, groups = failed
+        if not groups:
+            return 0
     left = sum(since_state.left.values()) if since_state else 0
     if left and len(spec_list) > 1 and not a.indices:
         print('mutate: in all: %s' % left_out(since_state.left))
@@ -467,7 +489,7 @@ def run_main(doc, argv, root, held):
     # out may have gone stale (`ci.sh deps` once failed on an entry next to the ones a
     # `--match` run had just passed). The selected entries still run; the exit status says.
     whole = 0
-    if spec_list and (a.only or a.match or a.since or a.by_test) and not a.check:
+    if spec_list and (a.only or a.match or a.since or a.by_test or failed) and not a.check:
         whole = specs.check_specs([os.path.relpath(os.path.abspath(s), tree.root)
                                    for s in spec_list], tree.root, tables,
                                    numbering=not noted)
@@ -483,14 +505,25 @@ def run_main(doc, argv, root, held):
     results = []
     log = times.Recorder(tree, a.preset, lambda m: estimate.kind(m, a.preset, tables))
     held.callback(log.save)
+    book = verdicts.NoBook()
+    if not a.check and any(sel for _, sel in groups):
+        book = verdicts.Book(tree, sys.argv[1:] if argv is None else argv, a.preset, a.timeout,
+                             a.places, [m for _, sel in groups for _, m in sel],
+                             failed is not None)
+        held.callback(book.close)
+        print('mutate: each verdict goes to %s' % os.path.relpath(book.path, tree.root))
+        sys.stdout.flush()
 
     def in_time():
         """Called before each oracle: a run without --yes starts none past the limit."""
         if not a.yes and time.monotonic() - began > STOP_AFTER:
             raise OutOfTime
+    before = file_ids(tree)
     try:
         status = run_groups(a, groups, tree, bool(whole), bool(checked), results, log, left,
-                            skipped, proofs, in_time)
+                            skipped, proofs, in_time, book)
+        status = status if settled(a, tree, before) else 1
+        book.end(status)
         proofs.save()
         if len(results) == sum(len(sel) for _, sel in groups):
             log.whole([m for _, sel in groups for _, m in sel], a.since,
@@ -499,6 +532,8 @@ def run_main(doc, argv, root, held):
     except Stopped as e:
         proofs.save()
         append_proved(a, tree.root)
+        settled(a, tree, before)
+        book.end(130)
         print('mutate: stopped by %s: %d of %d entries have a verdict (%d killed); the others '
               'did not run' % (e, len(results), sum(len(sel) for _, sel in groups),
                                results.count('killed')))
@@ -506,14 +541,47 @@ def run_main(doc, argv, root, held):
     except OutOfTime:
         proofs.save()
         append_proved(a, tree.root)
-        oracle.summarize(results, None, left, skipped)
+        settled(a, tree, before)
+        book.end(OUT_OF_TIME)
+        oracle.summarize(results, None, left, skipped, a.here)
         print(out_of_time(argv, time.monotonic() - began, len(results),
-                          sum(len(sel) for _, sel in groups), proofs.kept()))
+                          sum(len(sel) for _, sel in groups) - a.here, proofs.kept()))
         return OUT_OF_TIME
+
+
+def file_ids(tree):
+    """{path: id of its content} of the repository's files that an oracle may read; {} when
+    git cannot say. What the run itself writes is none of them, also where git does not
+    ignore it."""
+    own = os.path.relpath(tree.save, tree.root) + os.sep
+    try:
+        return {p: i for p, i in proven.Files(tree.root).ids.items()
+                if not p.endswith(('.md', 'mutations.json')) and not p.startswith(own)}
+    except proven.Unreadable:
+        return {}
+
+
+def settled(a, tree, before):
+    """After the last oracle: apply.check_restored, and a line that names the other files
+    that changed since `before` (file_ids)."""
+    whole = apply.check_restored(tree)
+    after = file_ids(tree)
+    skip = set(tree.mutated) | {os.path.relpath(os.path.abspath(a.append_to), tree.root)
+                                if a.append_to else None}
+    changed = sorted(p for p in set(before) | set(after)
+                     if before.get(p) != after.get(p) and p not in skip)
+    if changed:
+        print('[WARNING] %d other file(s) changed during the run, so a verdict may be of '
+              'other code: %s%s' % (len(changed), ', '.join(changed[:5]),
+                                    ', ...' if len(changed) > 5 else ''))
+    return whole
 
 
 # The exit status of a run that stopped at its limit, as tools/wait.py's for "not done yet".
 OUT_OF_TIME = 3
+# That of a run whose every verdict passed, but which left out entries whose oracle skips on
+# this machine: not a full pass, and nothing to fix here.
+SKIPPED_HERE = 4
 
 
 def out_of_time(argv, seconds, judged, entries, proved):
@@ -544,20 +612,21 @@ def stop(signum, _):
     raise Stopped(signal.Signals(signum).name)
 
 
-def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time):
+def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, proofs, in_time,
+               book):
     """Runs the selected entries of `groups`; the exit status. Each entry's verdict is
-    appended to `results` as it is known, `log` (a times.Recorder) gets the times, `proofs`
-    (a proven.Proofs) the verdicts, and the summary says that --since left out `left`
-    entries and --skip-proven `skipped`. `in_time` is called before each oracle and may
-    raise."""
+    appended to `results` and written to `book` (a verdicts.Book) as it is known, `log` (a
+    times.Recorder) gets the times, `proofs` (a proven.Proofs) the verdicts, and the summary
+    says that --since left out `left` entries and --skip-proven `skipped`. `in_time` is
+    called before each oracle and may raise."""
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
     # shows before any oracle's build and run (--check returned above unless --compile).
     ready, dbs = [], {}
     for name, sel in groups:
-        sel, early = apply.applicable(sel, tree.root)
+        sel, early = apply.applicable(sel, tree.root, book)
         if not a.no_compile:
-            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log)
+            sel, broken = compile_.compile_pass(sel, a.preset, tree, dbs, log, book)
             early += broken
         ready.append((name, sel, early))
     invalid = sum(early for _, _, early in ready)
@@ -580,6 +649,14 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
                   % (' ' + name if many else ''))
             refused.append(name)
             continue
+        here = [(i, m) for i, m in sel if seen.get(
+            oracle.oracle_key(m, a.preset, a.timeout)) == oracle.SKIPS]
+        if here:
+            print('mutate: %s: not run, the oracle skips on this machine (above)' % (
+                '%s: %d entries (%s)' % (name, len(here), specs.ranges(
+                    index_of(i) for i, _ in here)) if name else 'the mutation'))
+            a.here += len(here)
+            sel = [e for e in sel if e not in here]
         first = len(results)
         results += ['invalid'] * early
         if not a.no_baseline:
@@ -587,7 +664,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
         for i, m in sel:
             in_time()
             proofs.start(m)
-            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log))
+            results.append(oracle.mutate(m, a.preset, tree, a.timeout, i, a.quiet, took, log,
+                                         book, a.show_output))
             proofs.verdict(m, results[-1])
             if results[-1] in ('killed', 'expected'):
                 a.proved.append(m)
@@ -598,9 +676,13 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     if refused and not results:
         return 1
     append_proved(a, tree.root, len(results) + skipped)
+    if any(oracle.builds(m) for _, sel, _ in ready for _, m in sel):
+        print('mutate: the programs in build/ are still those of the last mutant: build again '
+              'before you run one by hand (check.py test does)')
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
-    return oracle.summarize(results, None, left, skipped) or (1 if whole or refused else 0)
+    return oracle.summarize(results, None, left, skipped, a.here) or (
+        1 if whole or refused else SKIPPED_HERE if a.here else 0)
 
 
 def append_refused(a, spec_list):
@@ -641,11 +723,54 @@ def selection_groups(ap, a, spec_list, root, since_state):
     for s in spec_list:
         a.spec = s
         sel = load_selection(ap, a, root, since_state)
+        a.places.update({id(m): (os.path.relpath(os.path.abspath(s), root), i)
+                         for i, m in sel})
         if len(spec_list) > 1:
             sel = [('%s#%d' % (os.path.basename(s), i), m) for i, m in sel]
         if sel or not a.all_specs:
             groups.append((os.path.basename(s), sel))
     return groups
+
+
+def failed_groups(ap, a, tree):
+    """(the specs, selection_groups' value) of --rerun-failed: the entries that did not pass
+    in a run here, as their specs have them now. Takes that run's preset and --timeout where
+    none is given, and names each entry that is gone. No groups when nothing is left."""
+    files = [a.rerun_failed] if a.rerun_failed else verdicts.files(tree)[-1:]
+    if not files:
+        ap.error('--rerun-failed: no run here has written its verdicts')
+    try:
+        head, places, judged = verdicts.failed(files[0])
+    except (OSError, ValueError, KeyError) as e:
+        ap.error('--rerun-failed: %s' % e)
+    a.preset = a.preset or head['preset']
+    a.timeout = a.timeout or head['timeout']
+    name = os.path.relpath(files[0], tree.root)
+    print('mutate: %s: %d of its %d entries have a verdict; %d to rerun, on %s' % (
+        name, judged, head['entries'], len(places), a.preset))
+    if [p for p in places if p['spec'] is None]:  # a single mutation
+        return [], [(None, [(None, places[0]['entry'])])]
+    specs_of, groups = list(dict.fromkeys(p['spec'] for p in places)), []
+    for s in specs_of:
+        path = os.path.join(tree.root, s)
+        muts = json.loads(specs.read_text(path)) if os.path.isfile(path) else []
+        found = {}
+        for p in places:
+            if p['spec'] == s:
+                i = verdicts.locate(p, muts)
+                if i is None:
+                    print('[GONE] %s: no such entry now, so it does not run' % apply.label_of(
+                        p['entry'], tree.root, '%s#%s' % (s, p['index'])))
+                else:
+                    found[i] = muts[i]
+        a.places.update({id(m): (s, i) for i, m in found.items()})
+        if found:
+            groups.append((s, sorted(found.items())))
+    if len(groups) > 1:
+        groups = [(s, [('%s#%d' % (os.path.basename(s), i), m) for i, m in sel])
+                  for s, sel in groups]
+    return ([os.path.join(tree.root, s) for s, _ in groups],
+            [(os.path.basename(s), sel) for s, sel in groups])
 
 
 def index_of(label):

@@ -7,6 +7,8 @@
     tools/mutate.py --since REV [--all-inputs] [--ignore-added]   what the changes since REV
                                                may affect, in every spec (or the --spec ones)
     tools/mutate.py ... --skip-proven          not what an earlier run proved at this code
+    tools/mutate.py --rerun-failed [FILE]      what did not pass in the last run, or FILE's
+    tools/mutate.py ... --show-output          also what the oracle of a survivor printed
     tools/mutate.py --spec A.json,B.json,...   several specs (or --spec A --spec B), a
                                                summary line per spec as it finishes and one
                                                for the run (each line `SPEC#N`; --only
@@ -44,6 +46,9 @@ survive]`: drop the field).
 Before any mutant, each distinct oracle runs once on the unmodified tree (the baseline):
 if one fails, its spec does not run (`[BASELINE FAILS]`, `mutate: refused`), since every
 mutant would then count as killed; the other specs run, and the exit status is 1.
+An oracle that skips there (a tool it needs is not on this machine) judges nothing: its
+entries do not run, `[SKIPS HERE]` gives the test's reason, a line names the entries, the
+summary counts them, and a run whose other entries all passed has the exit status 4.
 `--no-baseline` skips it (a test run green a moment ago). Several specs run one after
 another, each the baselines of the oracles no earlier spec ran, its entries, and a
 `mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts of the specs it
@@ -173,18 +178,41 @@ One line per mutation:
   [SURVIVED] the test passed against the broken code: it does not (fix the test)
   [INVALID]  OLD was not found once, or the mutant did not build (choose another mutation)
 The exit status is 0 only if every mutation was killed (or, marked "expect": "survives",
-survived). A failure that is not the test
-failing (no such test, a filter matching nothing, a skip, a timeout) is [INVALID], not
+survived): 1 for any other verdict or a problem, 2 for a usage error or a refusal, 3 out of
+time, 4 when only entries whose oracle skips here did not pass, 130 stopped by a signal. A
+failure that is not the test failing (no such test, a filter matching nothing, a skip, a
+timeout, SIGKILL or SIGTERM from outside the test, as when memory runs out) is [INVALID], not
 [killed]; these markers are not read inside a unittest run's failure reports, whose
 messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
 `[killed]` lines, so a run prints only what needs a look, and the summary. Text that
 starts with `-` is given as `--from=-x`.
 
+A run writes each verdict, as soon as it is known, to a file in build/mutate/verdicts/ that
+it names at its start: a JSON object a line, with the entry, the verdict and, for one that is
+no pass, the end of the oracle's output (tools/mutate/verdicts.py has the format). So a run
+that was killed, or whose output was cut, loses nothing. The last 10 stay. `--show-output`
+prints the last 40 lines of that output under a `[SURVIVED]` or `[INVALID]` line (for a
+"test", its log's). `--rerun-failed` runs the entries that did not pass in the last run, or
+in the one that wrote FILE, on its preset and `--timeout` unless they are given. An entry is
+found in its spec as it is now: also one whose text was repaired, by its file and its `why`,
+or its index; one that is not there any more is named (`[GONE]`) and does not run. What such
+a run could not judge is still a failure for the next `--rerun-failed`.
+
 The original of a file being mutated is kept in build/mutate/ until it is restored;
 `--restore` puts back any left by a killed process. A run that writes files (a mutant, a
 restore) holds build/mutate/lock (a flock; the file holds its PID): a second run in the
 same tree is refused, naming that PID, so it never restores a live run's mutant as a
-leftover. The kernel drops a dead run's lock, and the next run takes it over.
+leftover. The kernel drops a dead run's lock, and the next run takes it over. While it is
+held, or an original is left, what builds refuses to start (`[REFUSED]`, exit 2; the run's
+own oracles go on): `check.py build`, `test`, `gate` and `precheck` (so `footprint.py` and
+`readme_image.py` too), the tiers and building stages of `ci.sh`, the fuzz campaign and the
+coverage (tools/mutate/held.py).
+After its last oracle, also when it was stopped, a run compares each file it mutated with
+what it was before the first mutant: one that still holds a mutant is restored; one that
+holds something else was written by another program, stays, and fails the run. A
+`[WARNING]` names a file that was changed while it held a mutant (that text is kept in
+build/mutate/) and the other files of the repository that changed during the run
+(documents and specs aside), since a verdict may then be of other code.
 Nothing an oracle started outlives it: every process below it is ended when it ends, at
 its time limit, and when the run is stopped (SIGINT, SIGTERM, SIGHUP: the file is restored
 and the last line says how many entries have a verdict) or killed. A Docker container is
@@ -198,9 +226,10 @@ lock), `since` (what changed and what an oracle reads), `reasons` (why a change 
 baseline and the verdicts), `contain` (running a command so that nothing it started outlives it),
 `compile` (the compile pre-pass), `spec` (checking, selecting, appending and merging specs), `warn`
 (what the check warns of), `times` and `estimate` (the recorded times, `--list` and `--estimate`),
-`proven` (`--skip-proven`), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py`
-there checks `--since`'s rules on the recorded changes of verdict. This file is the entry point
-every document and spec names.
+`proven` (`--skip-proven`), `verdicts` (the file of a run's verdicts), `held` (whether anything may
+be built), `rename` (`--rename-prefix`) and `cli` (this command line). `replay.py` there checks
+`--since`'s rules on the recorded changes of verdict. This file is the entry point every document
+and spec names.
 """
 import os
 import sys

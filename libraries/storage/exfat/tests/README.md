@@ -50,7 +50,9 @@ run each operation to completion, format, the clean-report check and seeded cont
 - Critical primaries (exFAT 8.2): an unknown one in the root (0x80, 0x84, 0x9F) fails the
   mount with `unsupported`, a volume GUID there mounts clean; a label in a subdirectory,
   or two unknown critical primaries there (one with a secondary), make one invalid
-  directory, and repair deletes them (with the secondary as an orphan), its files kept.
+  directory, and repair deletes them (with the secondary as an orphan), its files kept,
+  also those after an entry of type 0x80, which clearing its InUse bit would make the end
+  mark.
 - A system cluster the bitmap calls free needing repair before writes; a chain loop read
   without a hang, a contiguous file running off the volume read as `corrupt`, a read past
   2^32 clusters `corrupt`.
@@ -62,7 +64,8 @@ run each operation to completion, format, the clean-report check and seeded cont
   sets behind it as well; a set that starts inside another file, or on the bitmap, is
   deleted; two sound-looking claims, and two unsound ones, change no byte past the boot
   regions, refuse writes and leave the volume dirty; a collision inside a directory whose
-  own cluster is contested is seen; a looping chain and a directory holding itself end.
+  own cluster is contested is seen; a looping chain and a directory holding itself end; a
+  file made a directory at a longer directory's first cluster changes nothing.
 - With exfatprogs: eight volumes (sound, both kinds of length past the volume, a length
   into other files, a set starting inside another file, two names, an empty file with a
   cluster) that `fsck.exfat -n` and `check()` judge alike before `repair()`, and that
@@ -166,3 +169,17 @@ walked, every file read, then a file created, written, read, truncated, grown, r
 and removed and a directory made; every call must end, and once mounted no request may
 reach past the volume's last sector (`vtr/block/testing/fenced_device.hpp`). Seeds:
 `mkfs.exfat` images and this library's, with files.
+
+## exfat_repair_fuzz
+
+`fuzz/repair_damage.hpp`: a volume with 20 files whose bytes are known (with chains and
+without, a valid data length below the length, directories in directories), damaged in up
+to 16 steps of five bytes each, then `repair()`. Each file has the list of bytes it rests
+on: its entry set, its FAT entries when it has a chain, its bits in the bitmap, and the
+same of the directories above it. A file none of whose bytes differs from the sound
+image's has to be there byte for byte, under its own set or one that made the same claim,
+whether the repair succeeded or gave up. Seeds: `type_80h_deleted` and
+`two_directories_one_start` (the two repairs it found that lost files),
+`first_cluster_moved`, and the first campaigns' corpus. `exfat_repair_check_test` checks
+the harness itself: which files a damage touches, and that a file gone, cut or changed
+counts as lost.

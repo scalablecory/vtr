@@ -230,6 +230,12 @@ bool sdhost<B>::drained(std::uint32_t edm) noexcept {
 }
 
 template <regs::bus B>
+bool sdhost<B>::expects_busy(const sd::command& c) const noexcept {
+  return c.response == sd::response_type::r1b && c.index != sd::cmd::select_card &&
+         (c.index != sd::cmd::stop_transmission || wrote_);
+}
+
+template <regs::bus B>
 void sdhost<B>::issue(sd::request& r) noexcept {
   using namespace sdhost_regs;
   write(hsts, sts_errors | sts_events); // an earlier request's must not end this one
@@ -238,12 +244,13 @@ void sdhost<B>::issue(sd::request& r) noexcept {
     word |= cmd_no_response;
   if (r.cmd.response == sd::response_type::r2)
     word |= cmd_long_response;
-  if (r.cmd.response == sd::response_type::r1b) {
+  if (expects_busy(r.cmd)) {
     word |= cmd_busywait;
     irqs = cfg_busy_irq;
   }
   if (r.data != sd::data_direction::none) {
     const bool reading = r.data == sd::data_direction::read;
+    wrote_ = !reading;
     word |= reading ? cmd_read : cmd_write;
     irqs |= reading ? cfg_data_irq : 0;
     write(hbct, r.block_size);
@@ -277,7 +284,7 @@ auto sdhost<B>::step_command(sd::request& r) noexcept -> progress {
   }
   if (r.data != sd::data_direction::none)
     enter(phase::data);
-  else if (r.cmd.response == sd::response_type::r1b)
+  else if ((word & cmd_busywait) != 0)
     enter(phase::busy);
   else
     finish({});

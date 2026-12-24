@@ -162,7 +162,8 @@ waveform the hardware produces (quantized to its counter); `quantize` says what 
 would be without applying it. An apply made while one is pending supersedes it
 (`superseded`, never in effect). A canceled apply restores the waveform in effect and
 completes `canceled` once the restore is loaded, unless the boundary came first, when it
-completes with its waveform: the result says what happened. Drivers share
+completes with its waveform: the result says what happened (what a driver may do once it
+has written registers: the amendment "a written PWM apply"). Drivers share
 `pwm::update_slot`, which keeps the requested, loaded and in-effect waveforms and decides
 each waiting apply from what the driver's poll reports (loaded, boundary, failed).
 
@@ -197,7 +198,34 @@ stays `partial: one implementation (simulated)` until the drivers land.
 - `gpio_asm_check`: a static pin's write over `regs::fixed_mmio_bus` is one `mov` to a
   constant address; a dynamic pin's computes its word and bit.
 
-## Amendment (proposed, 2026-12-23): `level_input`
+## Amendment (auto-accepted, 2026-12-23): a written PWM apply
+The BCM2835's and RP1's drivers wrote nothing back when an apply was canceled after its
+registers were written, though "PWM" above promises the old waveform. What they did was
+worse than a late cancel: the apply completed with its waveform at the boundary, and then
+the old waveform was loaded after all, so the result was false a period later. On the
+BCM2835 an apply canceled between its two register writes completed `canceled` with one of
+them in effect.
+
+- **The rule that stays**: the result says what happened, and the output stays that way
+  until the next apply.
+- **Past withdrawing**: from the first register a driver writes for an apply, it may take
+  the apply as past withdrawing. A cancel is then ignored, a newer apply waits behind it
+  instead of superseding it, and it completes with its waveform or with the error that kept
+  the hardware from taking it. It never completes `canceled` or `superseded`.
+- **A driver says so** with `update_slot::commit()` before that write; the slot then holds
+  `target()` still until `boundary()` or `fail()`, and a boundary that passes before
+  `written()` decides nothing. A driver that can take a loaded waveform back leaves it out,
+  and restores as before. A restore that a boundary overtakes is dropped.
+- **Contract**: two cases, a cancel after the load and an apply canceled behind a loaded
+  one, each looked at again after more than a period. The BCM2835's and RP1's drivers and
+  the simulated controller pass them, the last both ways (`sim::options::commits`).
+- **Cost**: two flags in a slot, in what was padding.
+
+Not chosen: writing the old values back. It is right only where the block takes a new value
+at the period's end; the BCM2835's manual does not say that it does (decision 0216), and
+with two registers a restore can itself be cut in half by the boundary.
+
+## Amendment (auto-accepted, 2026-12-23): `level_input`
 RP1's bank had a wait for a level that `edge_input` cannot express (decision 0097 item 8),
 and the BCM2835 can detect levels too (GPHEN, GPLEN). The GPIO concepts gain one more:
 

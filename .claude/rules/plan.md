@@ -18,6 +18,8 @@ are in `plan/rules.md`; this file is where things are recorded.
 - `plan/milestones.md`: milestone definitions. `plan/rules.md`: the every-phase rules.
 - `plan/decisions-and-risks.md`: open decisions and risks.
 - `plan/upkeep.md`: repository upkeep outside the phases.
+- `plan/tools.md`: requests for tools, by bucket. The Windows PC's sessions number theirs
+  from 60 up in each bucket (E60, J60); every other session stays below 60.
 - `plan/reviews/`: review reports. `plan/self-reviews/`: author retrospectives.
 
 Prose lines are wrapped at 90 characters (no check bounds them; tables are not wrapped).
@@ -42,30 +44,29 @@ its marker and hanging indent.
 
 ## When work lands
 
-- Tick its checkbox in the phase file in the same commit as the work, each gap an
-  unticked sub-item (`plan/rules.md`, "What a tick claims"). When ticking, reword the
-  item's first clause from the defect to what landed (docs-check refuses a ticked line
-  that still says "untested"). Check the retained body for stale pre-fix present/future
-  claims too. Work that closes another open item's gap in passing (a test that now
-  covers what an item calls untested) ticks or rewords that item in the same commit:
-  grep the phase files for the test's and the feature's names. A measured regression (instructions, bytes, time) is an
-  unticked sub-item with its numbers, not only a number in the tick's text.
+- Tick its checkbox in the phase file in the same commit as the work, each gap an unticked
+  sub-item (`plan/rules.md`, "What a tick claims"). When ticking, reword the item's first
+  clause from the defect to what landed (docs-check refuses a ticked line that still says
+  "untested"). Check the retained body for stale pre-fix present/future claims too. Work
+  that closes another open item's gap in passing (a test that now covers what an item
+  calls untested) ticks or rewords that item in the same commit: grep the phase files for
+  the test's and the feature's names. A measured regression (instructions, bytes, time) is
+  an unticked sub-item with its numbers, not only a number in the tick's text.
 - A decision not to do a planned item (it cannot be done as written, or should not be)
   is the owner's: leave the item open with an unticked sub-item saying why and what would
   let it be done, and report it; never tick or close it.
 - An open item states the defect and its evidence; a fix it names is a suggestion, and
   the worker checks it first.
-- Run `tools/plan.py write` as the last step before any commit touching a phase file
-  (an edit after it leaves `PLAN.md` stale; a worker whose harness refuses it says so in
-  its report; the lead asks the owner before running what a worker was refused): it regenerates
-  `PLAN.md`'s "What's left" section (a line per open phase, so two branches conflict
-  there only when both tick in one phase), and `ci.sh deps` fails when it is stale. A
-  conflict there is resolved by taking either side and running it again, never by hand:
-  `tools/plan.py resolve` does both and stages `PLAN.md` (it refuses a conflict
-  elsewhere in the file).
-  When a worker brief reserves generated PLAN.md for the lead, the worker leaves it
-  unchanged and reports any stale-plan dependency-check failure. The lead regenerates
-  after merging, then runs the complete dependency check.
+- Run `tools/plan.py write` as the last step before any commit touching a phase file (an
+  edit after it leaves `PLAN.md` stale; a worker whose harness refuses it says so in its
+  report; the lead asks the owner before running what a worker was refused): it
+  regenerates `PLAN.md`'s "What's left" section (a line per open phase, so two branches
+  conflict there only when both tick in one phase), and `ci.sh deps` fails when it is
+  stale. A conflict there is resolved by taking either side and running it again, never by
+  hand: `tools/plan.py resolve` does both and stages `PLAN.md` (it refuses a conflict
+  elsewhere in the file). When a worker brief reserves generated PLAN.md for the lead, the
+  worker leaves it unchanged and reports any stale-plan dependency-check failure. The lead
+  regenerates after merging, then runs the complete dependency check.
   `tools/plan.py left [PHASE...]` lists what is left; never count by hand.
 - Update the status row and the "Last updated" date in `PLAN.md`.
 - Add a line to `plan/history.md` when a phase or milestone changes status.
