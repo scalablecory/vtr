@@ -62,6 +62,11 @@ under the delegation; each item's history is in the 13b file):
       the other, and changes nothing when that does not decide it
       (`libraries/storage/exfat/README.md`, "Crash consistency" point 8). `fsck.exfat -n`
       calls the repaired volumes clean (`exfat_check_test`, with exfatprogs).
+- [ ] The exFAT and FAT fuzz targets do not check that a repair keeps the data (WR-T8,
+      M): exFAT now bounds how many sets a repair removes, which is not the same. Files
+      whose entries and chains the damage did not touch must survive the repair, byte for
+      byte; the targets assert it. The review found a repair that lost data only by
+      reading.
 - [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
       neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
       reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second
@@ -91,7 +96,7 @@ under the delegation; each item's history is in the 13b file):
       - [x] The `sdhci-pci` composition, on `virt`: `kernel_sd_pci_demo`.
 - [x] DWC2 split transactions, control, bulk and interrupt: a full- or low-speed device
       behind a high-speed hub. An option of the driver, `dwc2::host<dwc2::splits<Bus>,
-      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, proposed), `dwc2_split_test`.
+      Dma>` (`hal/dwc2`, `splits.hpp`, decision 0231, auto-accepted), `dwc2_split_test`.
       - [ ] Only the register model has run them: QEMU's DWC2 ignores HCSPLT and its hub is
             full speed. To verify on hardware (phase 15, a Pi 3B): a keyboard and a
             full-speed network adapter behind the LAN9514's hub; which halt reasons the
@@ -628,6 +633,19 @@ QEMU models the blocks of the first six items; the last has register models.
             the unit has reported the change and carries out the next write, on the new
             medium. Ending the use at every broken command would close it, and would end a
             volume at each bus error, since a medium has no identity to compare.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] exFAT's lookup does its dearest work for every entry it passes (WR-A9, S):
+        `finish_set` (`libraries/storage/exfat/include/vtr/exfat/detail/scan.hpp`) sums
+        the set, up-cases the name for the hash and makes UTF-8 before any comparison,
+        and reads the stored name length without using it to reject. Compare the length
+        first; the review's reading, that this alone removes most of the work, fits the
+        code.
+  - [ ] exFAT and FAT look for free clusters a bit at a time (WR-A2, S; the shared,
+        ordered sector cache M): `bit_peek`
+        (`libraries/storage/exfat/include/vtr/exfat/detail/exfat_table_impl.hpp`) maps
+        one cluster to its sector and tests one bit for each call. Scan a word at a time
+        inside a bitmap sector, with WR-A9. The sector cache the two keep twice is shared
+        and ordered only if a write benchmark asks for it.
 
 ## Precision-time hardware
 

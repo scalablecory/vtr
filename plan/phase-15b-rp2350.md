@@ -21,3 +21,7 @@ moved word for word, and the every-board items became one item each per target.
   - [ ] RP2350: the constrained profile and `hal/rp2350` on the real chip, on both the
         Cortex-M33 cores (decision 0038) and the Hazard3 RISC-V cores (decision 0041).
         Verify the assumptions in `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).
+- [ ] ChaCha20 runs one block at a time (WR-S8, M; from the whole-repository review,
+      placed by the lead 2026-12-23). Phase 12k left it out: it matters on boards without
+      AES, and the RP2350 is the first of them. Several blocks in parallel, with the
+      RP2350's numbers before and after.

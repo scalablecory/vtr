@@ -1,6 +1,6 @@
 # 0223: uProf timer profiles for Windows builds
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-23)
 - Date: 2026-12-23
 - Phase: 12j
 - Governs: `tools/perf/uprof.py`, `.claude/skills/profile-uprof/`

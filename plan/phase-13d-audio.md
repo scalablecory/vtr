@@ -74,6 +74,11 @@ The order is the close-out's ("Limitations and recommended order of further work
 - [ ] The WAV library and `contour_wav` (the owner's extension) to implemented. Gates,
       fuzzing, review and 22 mutations passed (`research/projects/smartvektor/wav-example.md`).
       Partial: the quiet baselines; no production-ZO calibration is claimed.
+- [ ] Audio checks everything again for each frame (WR-A10, M; from the whole-repository
+      review, placed by the lead 2026-12-23; read in part: the frame-at-a-time interface
+      is there). No CPU budget is written, so the first step is the budget: write one per
+      target from the baselines above, then hoist the per-frame checks to the block only
+      if a stage misses it.
 
 ## 4. The general streaming design, apart from the shipped subset
 
