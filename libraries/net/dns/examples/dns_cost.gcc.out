@@ -1,0 +1,8 @@
+$ dns_cost
+the first one:  found, frames: 3 of 2176 bytes together, other allocations: 1
+asked again:    found, frames: 3 of 2176 bytes together, other allocations: 0
+from the cache: found, frames: 2 of 952 bytes together, other allocations: 0
+buffers at once: 1 of 2048 bytes
+the resolver: 3104 bytes, without a cache 232
+a connect:      made, frames: 8, at most 5632 bytes at once, from elsewhere: 2
+buffers at once: 2 of 2048 bytes

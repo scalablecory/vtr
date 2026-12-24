@@ -48,9 +48,20 @@ Since a596484f9:
   - **API:** gheap's `collect()` and `purge()` return `more` (`none`, `later`, `now`), not bool.
   - hello_web grows by 96 bytes. Filed in 13j: a throw that leaves a `task_scope` with a live
     child panics; http's `pipeline_client` example and the kernel's `uart_demo` spawn so.
-- **The guides of `sync`, `log`, `telemetry` and `random`,** and `buffer`'s rewritten; 39 of
-  136 done. A sceptical reader tried to break them in two rounds, and found defects in the
-  libraries that are open under batch 1 in 12m. The batch's gate runs when it closes.
+- **`dns`: seven defects, and its guide** (40 of 136 done). No API that your paths call
+  changes, but its behaviour does:
+  - No free buffer or socket ends a lookup at once with `no_resources` (decision 0124), where
+    it waited six seconds or more. A caller that tries again must pause itself; ntp's client
+    and pool do.
+  - An address as text is its own answer in `resolve`, with no server asked. That is most of
+    hello_web's growth, about 2.7 KB of code on x86-64 and 4 KB on arm64.
+  - Names of 64 to 127 labels resolve; an answer asked for before `set_servers` or `flush` is
+    not cached; a TCP retry needs one buffer, not two.
+  - Filed in 11d: a hundred lookups of one name are a hundred queries, which makes forging an
+    answer easier.
+- **The guides of `sync`, `log`, `telemetry` and `random`,** and `buffer`'s rewritten. A
+  sceptical reader tried to break them in two rounds, and found defects in the libraries
+  that are open under batch 1 in 12m. The batch's gate runs when it closes.
   - One that a user can meet unseen: one key used for a `random::generator` and for
     `siphash24` gives away the generator's numbers. The PC's lead looked through the tree:
     netstack derives a key for each purpose, and no other library uses one key in two ways.
@@ -64,11 +75,11 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
   http's pipeline or the web host's `live_log` can meet it is being checked, and you get
   what is found.
-- `showcases/hello-web.md` gives the image as 1,687,040 bytes, the root README as 1,682,944,
-  which is what `readme_image.py measure --check` found on 2026-12-24 on a branch from
-  21327dcd7. The page wants measuring again (`tools/readme_image.py measure --build`), best
-  after `coro-gheap` and `pool-release` are in `hyperv`: they add about 100 and 1,500 bytes
-  of code, and the second makes the file 2,048 bytes larger.
+- **The image's size is stale on both pages.** With `dns`'s fixes it is 1,686,016 bytes; the
+  root README says 1,682,944 and `showcases/hello-web.md` 1,687,040. The page is in your
+  claim, so the PC has not touched either. `pool-release` comes next and adds about 2 KB, so
+  measure after it (`tools/readme_image.py measure --build`). **A question:** may the PC run
+  that itself after its merges? Answer here.
 
 ## Known gaps
 

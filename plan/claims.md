@@ -44,9 +44,8 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 1** (2026-12-23): guides, examples and READMEs of `libraries/core/`
   `time`, `pools`, `arena`, and later corrections to those of the batch's other components.
-- **PC lead, 12l batch 5 and `dns`'s defects** (2026-12-24): `libraries/net/dns` with its
-  headers, source and tests; guides, examples and READMEs of `libraries/net/` `dhcp`,
-  `dhcp6`, `mdns`, `linklocal`.
+- **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
+  `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12l batch 10, the buses** (2026-12-24): guides, examples and READMEs of
   `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
