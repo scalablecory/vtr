@@ -77,22 +77,23 @@ design choice in it skips this.
   A brief never asks the worker for `ci.sh outer` or `status outer` (`vtr-worker.md`
   forbids running them): it names the gates and tests, and the lead runs outer on main
   after the merge. A brief that cites a plan id another branch may be filing says "merge
-  main before writing the plan entry". A brief that says "as X does" names the
-  function or lines in X. A brief that runs the interop runner
-  (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once, on linux-gcc.
-  A pay-for-use brief names both programs to measure: one that uses the changed code
-  without the optional feature, and one that links the feature without using the changed
-  code. Where the brief departs from a plan sub-item's text, it says which wins. It quotes
-  a decision's failure-path consequences (what is announced or refused when a resource is
-  refused at start), and names where out-of-tree test tools are installed
-  (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change
-  the plan asks for (the Linux host's multishot listener) says which wins; a change to a
-  shared backend (the ring) names a witness that links the backend without the feature. A
-  brief says whether a contract suite it names exists (`ls`), or asks for one. An item
-  that adds state or public API is a feature, briefed as one (its design, its own tests),
-  not listed among follow-ups. A twin or route test names the request's required headers
-  (content type). A gate already runs `ci.sh deps`: ask for it alone only after a change
-  since the gate. A size target is given per architecture, from that architecture's
+  main before writing the plan entry". A brief with a budget says which of scope, checks
+  and speed are fixed and which are open, the owner's words on scope beside the goal. A
+  brief that says "as X does" names the function or lines in X. A brief that runs the
+  interop runner (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once,
+  on linux-gcc. A pay-for-use brief names both programs to measure: one that uses the
+  changed code without the optional feature, and one that links the feature without using
+  the changed code. Where the brief departs from a plan sub-item's text, it says which
+  wins. It quotes a decision's failure-path consequences (what is announced or refused
+  when a resource is refused at start), and names where out-of-tree test tools are
+  installed (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links
+  a change the plan asks for (the Linux host's multishot listener) says which wins; a
+  change to a shared backend (the ring) names a witness that links the backend without the
+  feature. A brief says whether a contract suite it names exists (`ls`), or asks for one.
+  An item that adds state or public API is a feature, briefed as one (its design, its own
+  tests), not listed among follow-ups. A twin or route test names the request's required
+  headers (content type). A gate already runs `ci.sh deps`: ask for it alone only after a
+  change since the gate. A size target is given per architecture, from that architecture's
   measurement. A step conditional on something existing (a benchmark) is settled by a grep
   before the brief is sent. A brief asking for a test to be made deterministic names the
   boot or input that produces the state, after checking that one exists. A brief that
@@ -397,7 +398,14 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`): the
   component's gate does not build them.
 - `tools/ci.sh outer` in the background after the merges of a batch, and `tools/ci.sh
-  status outer` before calling a feature done.
+  status outer` before calling a feature done. Outer is the changed components' own tests
+  on one compiler (linux-gcc, with format, deps, compliance and the tidy of what changed;
+  every component after a change to `cmake/`, `tools/ci/` or the root CMake files);
+  linux-gcc's whole tree (the dependents), the other compilers, the sanitizers and the
+  images (kvm-x86_64 included) are the last line's, and a batch's own gates cover them
+  for the components it changed. A run the budget stopped is a failed run, not one to resume:
+  its last line and `status outer` say over budget, and the next run redoes its work, so
+  the fix is to the tier (what it builds or runs), never a second run.
 - **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a
   merge that changes `examples/hello-web/hello.cpp`, its CMake line, its options or
   anything the image links, update `showcases/hello-web.md` in the same turn: its code

@@ -30,7 +30,7 @@ class TidyResults(unittest.TestCase):
             (root / source).write_text('int example;')
         self.addCleanup(patch.stopall)
         for name, value in [('ROOT', str(root)), ('STATE', str(root / 'state')),
-                            ('LOGS', str(root / 'logs')), ('JOBS', 1)]:
+                            ('LOGS', str(root / 'logs')), ('JOBS', 1), ('RUN', 'fixture-run')]:
             patch.object(run, name, value).start()
         patch.object(run, 'sources', return_value=self.files).start()
         patch.object(run, 'run_cmd', return_value=(0, False)).start()
