@@ -66,6 +66,51 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
+      together, a callback awaited in one line, and frames in memory the program names.
+      Target example: examples/coro_target.cpp (new): the product page with
+      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
+      through `vtr::callback`, and every frame, the start's too, in a
+      `vtr::fixed_frames` the program declares.
+      - `int cents = 0, stock = 0;` breaks 1: wanted
+        `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.
+      - `bool await_ready() { return false; }` breaks 1: wanted
+        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
+      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
+        breaks 2: wanted one way in which a start says that it found no memory.
+      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
+        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
+        same for `when_all`.
+      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+      - `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: wanted a
+        compile error (the defect in phase 13j, "Coroutine frames").
+      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
+        wanted
+        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+      - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
+        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all` it
+        panics.
+      - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
+        what a hosted program needs, or the linker's message to name the target.
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number, and
+      a heap over one's own memory in one line. Target example: examples/gheap_target.cpp
+      (new): the photo cache on a heap declared in one line over the program's own pages,
+      its memory in use read from one number, and most of it back without `give_back()`
+      once most pictures are gone (the defects in phase 13i, "Memory return").
+      - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
+        breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
+        `allocators`' choice for every heap, so its item decides it.
+      - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: wanted
+        `heap::stats().in_use`.
+      - `static provider& memory() noexcept {` breaks 3: wanted
+        `using heap = vtr::gheap::heap_over<my_pages, my_entropy>;`.
+      - "A ready-made heap anywhere but on Linux" breaks 4: wanted
+        `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
+        there.
+      - Holds 1: allocating, freeing and giving back are one call each, with no object to
+        make or pass, and Linux's heap needs no setting up.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 2, I/O and the runtime's corners
 
 ### Batch 3, the web stack

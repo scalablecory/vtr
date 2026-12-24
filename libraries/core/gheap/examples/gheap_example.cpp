@@ -1,28 +1,26 @@
-// One page of the general heap: its owner allocates, another heap frees, and the owner gets
-// the blocks back when its own run out. One thread here, to show the order of events.
+// A notebook with a bug: a note is deleted, and the autosave still writes to it.
 #include <cstdio>
-#include <vtr/gheap/page.hpp>
+#include <cstdlib>
+#include <cstring>
+#include <vtr/gheap/linux.hpp>
 
-using namespace vtr;
+using heap = vtr::gheap::general_heap; // one for the whole program: there is no object to pass
+
+char* new_note(const char* text) {
+  void* const room = heap::allocate(std::strlen(text) + 1);
+  if (room == nullptr)
+    std::exit(1);
+  return std::strcpy(static_cast<char*>(room), text);
+}
 
 int main() {
-  using page = gheap::block_page<alloc::concurrent, gheap::hardened>;
-  alignas(16) static std::byte blocks[4 * 64];
-  // A fixed key, for the example alone: a heap draws it from entropy.
-  page descriptor(64, 4, gheap::hardened::page_key(0x5eed));
+  char* const shopping = new_note("bread, milk, coffee");
+  char* const autosaved = shopping; // the autosave remembers which note it works on
 
-  void* taken[4];
-  for (void*& block : taken)
-    block = descriptor.allocate(blocks);
-  const bool full = descriptor.allocate(blocks) == nullptr;
+  heap::deallocate(shopping);      // the user deletes the note
+  std::strcpy(autosaved, "bread"); // the bug: the autosave has not heard of it
+  char* const call = new_note("call the plumber");
 
-  descriptor.deallocate(taken[0]);
-  descriptor.deallocate_remote(taken[1]); // another heap's free: waits on the page's remote list
-  const bool own_first = descriptor.allocate(blocks) == taken[0];
-  const bool then_remote = descriptor.allocate(blocks) == taken[1];
-  std::printf("%zu-byte descriptor: full after four: %s; its own free first: %s; then the "
-              "other heap's: %s\n",
-              sizeof descriptor, full ? "yes" : "no", own_first ? "yes" : "no",
-              then_remote ? "yes" : "no");
-  return full && own_first && then_remote ? 0 : 1;
+  std::printf("the next note: %s\n", call);
+  heap::deallocate(call);
 }

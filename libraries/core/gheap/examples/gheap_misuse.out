@@ -1,0 +1,6 @@
+                            this heap                      glibc's malloc
+freed twice                 double free                    free(): double free detected in tcache 2
+freed in the middle         not the start of a block       free(): invalid pointer
+written to after its free   a freed block was written to   nothing noticed
+the same, 50 bytes in       nothing noticed                nothing noticed
+written past its end        nothing noticed                nothing noticed

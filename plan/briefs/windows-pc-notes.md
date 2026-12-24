@@ -39,8 +39,14 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
     `examples/web-app/rpi.cpp` changed in one type.
 - `usage`: **phase 12l's batch 0 is closed, and its first three pilots are done:** `color`,
   `wav` and `hal/ti`, all "informed demo", each with a 12m item; `usage.py status` counts
-  136 components, 3 done. Read `libraries/media/color/USAGE.md` for the shape.
-  - Reviewed twice: the intent review found nothing against them; the other found eleven
+  136 components, 5 done. Read `libraries/media/color/USAGE.md` for the shape.
+  - **`coro` and `gheap` are done too,** as pilots of their kinds, both "informed demo" and
+    twice reviewed. `gheap`'s guide shows where glibc's `malloc` does better (memory kept
+    after a big clear-out) beside where it does not. The defects found are listed under
+    "What the PC has taken", with open items in 13i and 13j.
+  - `check_release.py` counts `linux-clang` among the presets whose tests a guide may name,
+    for an output that differs with the compiler.
+  - The first three, reviewed twice: the intent review found nothing; the other found eleven
     wrong statements, corrected and rechecked. The template, the skill and the rubric were
     revised once from that. Added to the rubric, as Claude's reading: a bad cost counts
     against the grade, and so does a known gap that no example shows.

@@ -20,7 +20,22 @@ vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap)
 if(TARGET gheap_model_test)
   target_compile_options(gheap_model_test PRIVATE -O2)
 endif()
-vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap RUN FOOTPRINT gheap)
+# The guide's examples run on Linux's ready-made heap where a reader would.
+vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap gheap-linux
+  DRIVER examples/gheap_example.py OUTPUT examples/gheap_example.out FOOTPRINT gheap)
+vtr_example(NAME gheap_cache SOURCES examples/gheap_cache.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_cache.out)
+vtr_example(NAME gheap_threads SOURCES examples/gheap_threads.cpp DEPS gheap gheap-linux
+  OUTPUT examples/gheap_threads.out)
+vtr_example(NAME gheap_system SOURCES examples/gheap_system.cpp DEPS gheap random-linux
+  OUTPUT examples/gheap_system.out)
+# It shows glibc's own answers too, which a sanitizer's malloc replaces.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+  vtr_example(NAME gheap_misuse SOURCES examples/gheap_misuse.cpp DEPS gheap gheap-linux
+    DRIVER examples/gheap_misuse.py OUTPUT examples/gheap_misuse.out)
+endif()
+vtr_example(NAME gheap_note_test SOURCES examples/gheap_note_test.cpp
+  DEPS gheap gheap-linux simulation OUTPUT examples/gheap_note_test.out)
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 
 # Decision 0205 item 8: a single-core page or heap has no atomic instruction, no remote list
