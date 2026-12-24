@@ -76,21 +76,22 @@ shows (M5) have landed.
         Ryzen 9 5950X, machine load 2 to 8): one clock reading taken milliseconds late
         kept the source's jitter at milliseconds for eight samples, and half of it was
         counted against each good sample between, so the frequency stayed at its first
-        estimate. Neither the samples nor their selection are biased. Ten runs of 35 s
-        beside four busy loops, all on two hardware threads (one core, or two), ended
-        0.01 to 1.5 ppm off, which the comparison allows (2). With the tool at nice 19,
-        on one core, two of three missed: 27.39 and 26.81 ppm.
+        estimate. A late sample is off by half its lateness, all one way, which its delay
+        shows; the selection is not at fault. Ten runs of 35 s beside four busy loops, all
+        on two hardware threads (one core, or two), ended 0.01 to 1.5 ppm off, which the
+        comparison allows (2). With the tool at nice 19, on one core, two of three missed:
+        27.39 and 26.81 ppm.
   - [x] The repair: a sample's variance is its own lateness's and its source's noise
         without the late samples (decision 0056's second amendment of the day). Both
         failing runs, replayed, end at 30.01 ppm; three new ones at nice 19 ended at
         29.63, 29.84 and 29.71 (the third replayed with the old variance: 28.35, and 13
         ppm off on the way). `ntp_late_test`, seven mutants.
   - [ ] What remains is noise: with half the readings late the frequency is still 4 ppm
-        off (RMS; a mean lateness of 1 ms) or 12 ppm (4 ms) at 35 s, from 5.4 and 18.3
-        (a model of such a host, 2,000 seeds). Only stamps that are not late remove it: the item on
-        kernel receive timestamps above. The runs 15 to 40 ppm off of 2026-12-13 have no
-        log of samples, and no run here was that far off at its end; in the model the old
-        variance gives such errors with half the readings 4 ms late.
+        off (RMS; a mean lateness of 1 ms) or 12 ppm (4 ms) at 35 s, from 5.4 and 18.3 (a
+        model of such a host, 2,000 seeds). Only stamps that are not late remove it: the
+        item on kernel receive timestamps above. The runs 15 to 40 ppm off of 2026-12-13
+        have no log of samples, and no run here was that far off at its end; in the model
+        the old variance gives such errors with half the readings 4 ms late.
 - [ ] The full client's clock after an early loss (the tools worker's QEMU labs,
       2026-12-23): any one request of the first burst lost left the clock unset until the
       next poll, at 70 s.
