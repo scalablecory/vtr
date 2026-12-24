@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <string>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/mdns/responder.hpp>
@@ -106,11 +107,36 @@ bool in_a_house(const char* what, vtr::time::duration address_poll) {
   return house.run(machine_life<Services>(house, address_poll));
 }
 
+// How long may the titles of four services be, all of one length, for messages of 2048 bytes?
+void longest_titles(const char* hostname) {
+  small_house house;
+  vtr::net::legacy::udp_socket socket(house.machine.udp_bind(mdns::port));
+  vtr::fixed_buffer_pool<2048, 1> buffers;
+  mdns::responder<vtr::net::legacy::udp_socket, vtr::exec::executor, mdns::no_observer,
+                  vtr::alloc::default_pool, 4>
+      names(socket, house.loop, buffers, &vtr::net::interface_address, &house.machine,
+            {.seed = vtr::random::key{1, 2}, .hostname = hostname});
+  std::size_t longest = 0;
+  for (std::string title = "x"; title.size() < 64; title += 'x') {
+    const mdns::service four[] = {
+        {.instance = title.c_str(), .type = "_http._tcp", .port = 80},
+        {.instance = title.c_str(), .type = "_https._tcp", .port = 443},
+        {.instance = title.c_str(), .type = "_ipp._tcp", .port = 631},
+        {.instance = title.c_str(), .type = "_ssh._tcp", .port = 22},
+    };
+    if (names.set_services(four))
+      longest = title.size();
+  }
+  std::printf("four services of %s: titles of up to %zu letters each\n", hostname, longest);
+}
+
 } // namespace
 
 int main() {
   bool ran = in_a_house<0>("a name", vtr::time::seconds(1));
   ran &= in_a_house<1>("a name and a service", vtr::time::seconds(1));
   ran &= in_a_house<1>("the same, with .address_poll = zero", vtr::time::duration::zero());
+  longest_titles("box");
+  longest_titles("coffee-machine");
   return ran ? 0 : 1;
 }

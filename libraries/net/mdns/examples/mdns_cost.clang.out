@@ -16,3 +16,5 @@ frames:        at most 2688 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
+four services of box: titles of up to 31 letters each
+four services of coffee-machine: titles of up to 28 letters each

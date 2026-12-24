@@ -240,10 +240,9 @@ A display shows what `name()` says, and draws again after `wait_for_change`; the
 - **A name** has up to 50 letters, digits and hyphens. "Coffee machine" throws, for it has
   a space; the title of a service may have any letters.
 - **Four services fit if their texts are short.** All that there is to say has to go into
-  one message. Four titles of 30 letters each fit, with a name like `box` and no remarks;
-  with `coffee-machine` as the name, it is 20 or fewer. When it is too much, the exception
-  has the code `message_too_long`. `state().message_size(offers)` is what these texts need,
-  and 2048 is what there is.
+  one message. For a machine called `coffee-machine`, and without remarks, four titles of
+  28 letters each fit. When it is too much, the exception has the code `message_too_long`.
+  `state().message_size(offers)` is what the texts need, and 2048 is what there is.
 - **It is for IPv4.** On a network with IPv6 alone it says "this machine has no address".
 
 The name can stand for the machine's IPv6 addresses too. That takes a stack that was built
@@ -655,6 +654,8 @@ frames:        at most 3776 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
+four services of box: titles of up to 31 letters each
+four services of coffee-machine: titles of up to 28 letters each
 ```
 
 Clang 20 in its optimized one:
@@ -679,12 +680,14 @@ frames:        at most 2688 bytes at once
 buffers:       at most 2 of 2048 bytes at once
 messages sent: 29, for 23 questions
 wakeups:       37
+four services of box: titles of up to 31 letters each
+four services of coffee-machine: titles of up to 28 letters each
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
   allocator of your own as here. It holds one buffer all the time, and a second one while
-  it sends. Keep them at 2048 bytes: larger ones would let it send messages that the
-  network has to cut into pieces.
+  it sends. Buffers of 2048 bytes are enough. A message over 1472 goes out in pieces, which
+  not everybody puts together again, so short titles are found more surely.
 - **It wakes the machine once a second** to look at the address. If your program calls
   `address_changed()` at each change, set `.address_poll = vtr::time::duration::zero()`.
   Then it wakes only when a message comes. Forget one such call, and the next one who asks
