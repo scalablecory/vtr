@@ -105,7 +105,9 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           DHCP server until /now has answered 503 at the link-local address;
                           with --display, the screendump then the grid the console draws,
                           the 503's line on it and the status line with no address or time;
-                          then the lease and NTP's time: nothing else)
+                          then dnsmasq, pinging the address it offers (the OFFER 3 s late,
+                          often after the image's 169.254/16 address is bound), the lease
+                          within LEASE_AFTER_DHCP_S and NTP's time: nothing else)
                           [--keep-console FILE]   (the console goes to FILE as it comes, and
                           stays; without, it is a file in the lab's directory, whose path is
                           printed at the start and which stays unless the test passes)
@@ -658,6 +660,11 @@ def check_announced_late(out):
 IMPLAUSIBLE_LINE = r' W ntp  the RTC\'s %sT[0-9:]+Z is implausible: no time until NTP\'s$'
 LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since power-on')
 LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
+# How soon after dnsmasq starts the lease comes: the DISCOVER after it (the client's third,
+# 7 to 9 s after its second, RFC 2131 4.1), dnsmasq's 3 s ping, the probe of the address
+# (RFC 5227, about 2 s) and a margin. The REQUEST may leave once the image holds its
+# 169.254/16 address: it leaves from 0.0.0.0 all the same, or dnsmasq's host would drop it.
+LEASE_AFTER_DHCP_S = 15
 
 
 # The status line before any address or time (format_status: no IPv4 or global IPv6
@@ -719,9 +726,7 @@ def check_before_lease(out, date, start_dhcp, tmp=None):
             return 'before the lease: ' + problem
         print('hello_qemu: the display shows /now\'s 503 before the lease')
     start_dhcp()
-    # The client's DISCOVERs back off while no server answers (RFC 2131 4.1): the next may
-    # be half a minute away.
-    lease = wait_console(out, LEASE_LINE, 35)
+    lease = wait_console(out, LEASE_LINE, LEASE_AFTER_DHCP_S)
     if not lease:
         return 'no lease once the DHCP server started'
     synced = time.monotonic()
@@ -1151,7 +1156,8 @@ class Run:
 def scenario_before_lease(run):
     """--rtc DATE."""
     run.wait_ready()
-    return check_before_lease(run.out, run.args.rtc[1], run.lab.start_dnsmasq,
+    return check_before_lease(run.out, run.args.rtc[1],
+                              lambda: run.lab.start_dnsmasq(ping=True),
                               run.lab.tmp if run.args.display else None)
 
 
