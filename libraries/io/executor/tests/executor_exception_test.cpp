@@ -171,10 +171,8 @@ task<void> spawns_thrower(exec::executor& ex) {
   co_return;
 }
 
-// The loop and its entries are `noexcept` (decision 0096 item 6), so they carry no
-// landing pad: one ending in _Unwind_Resume linked the whole unwinder into every image.
-static_assert(noexcept(exec::run(std::declval<exec::executor&>(), std::declval<task<void>>(),
-                                 std::declval<sim::world&>())));
+// The loop is `noexcept` (decision 0096 item 6), so it carries no landing pad: one ending in
+// _Unwind_Resume linked the whole unwinder into every image. run may throw, before its loop.
 static_assert(noexcept(exec::drain(std::declval<exec::executor&>(), std::declval<sim::world&>())));
 static_assert(noexcept(exec::event_loop(
     std::declval<exec::executor&>(), [] { return true; }, std::declval<sim::world&>())));

@@ -26,3 +26,8 @@ each killed.
   `exchange_config::valid`.
 - `simulation_stop_sweep_test.cpp` (`simulation_stop_sweep_test`, 8 cases): the sweeps
   find each fault of a toy run, at its moment.
+- `simulation_stall_test.cpp` (`simulation_stall_test`, 6 cases): `exec::run` over a world
+  in which nothing can happen panics with the seed, the time and what waits; also when no
+  device is involved, and beside a stack without a deadline, but not beside a source that
+  tells none. `who_waits` has a line for each kind of device's operation, until it ends or
+  its backend goes. `world::run` and `sim_network::run` throw without memory to start.

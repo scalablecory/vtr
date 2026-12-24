@@ -65,3 +65,83 @@ check: UBSan skips volatile accesses).
   and serve again.
 - `storage_demo_uefi` (`examples/storage-demo`): the block driver against QEMU's
   virtio-blk-pci.
+- `guides_virtio_qemu` (`platforms/x86_64-uefi`): the usage guide's image code: two starts
+  counted on a marked disk, with the unmarked boot disk left alone, and an address from
+  the DHCP server of QEMU's user network.
+
+## Measurements
+
+The latest are in `../README.md` ("Benchmarks"). Those below are from an Intel Core
+i7-4810MQ (2.8 GHz, 8 hardware threads).
+
+### Segmentation offload
+
+2026-12-11 (`ab.py run`, best of 3 x 10 s, the uefi test image under KVM with QEMU's TAP
+backend, load 2.4 to 2.7; the "off" run removed `use_segmentation` for the run only):
+
+| Measure | without segmentation | with (`use_segmentation`) |
+|---|---|---|
+| chargen (guest to host), MB/s | 379.5 | 441.1 (+16%) |
+| discard (host to guest), MB/s | 344.8 | 345.5 |
+| wrk 1 / 8 / 24 connections, req/s | 24937 / 124467 / 170274 | 25492 / 118008 / 165036 |
+
+Requests are small responses, never a burst: their differences are run-to-run noise at
+this load. With the stack's 16 KiB send buffer a frame holds at most 11 segments;
+`interop_uefi` checks the frames are used and the data arrives intact through netem's
+loss, reordering and corruption.
+
+### Ring capacity
+
+2026-12-11 (`tools/perf/ab.py run NAME --only uefi --repeat 3`, best of 3 x 10 s, the uefi
+composition under KVM with QEMU's TAP backend, 1-minute load 2.9 to 3.7 from other
+sessions; the off runs set both `net_config` flags false in the composition's virtio
+bring-up for the run only):
+
+| Measure | both off (128 + 128 frames) | MRG_RXBUF only | INDIRECT_DESC only | both on (256 + 256) |
+|---|---|---|---|---|
+| wrk 1 connection, req/s | 26067 | 24215 | 24954 | 24912 |
+| wrk 8 connections, req/s | 128701 | 124212 | 115516 | 128189 |
+| wrk 24 connections, req/s | 173255 | 171816 | 161366 | 174058 |
+| chargen 64 MiB, MB/s | 372.6 | 370.1 | 364.7 | 373.3 |
+| discard 64 MiB, MB/s | 339.9 | 338.7 | 336.7 | 337.6 |
+
+Every difference is within run-to-run noise. The bulk transfers are not limited by ring
+capacity on this host: QEMU's TAP backend and the stack's windows are. Both features stay
+on by default because they cost nothing measurable here, double what a burst can queue
+before frames are dropped (256 receive buffers instead of 128) or `try_transmit` refuses
+(256 frames in flight), and are what segmentation offload builds on (a GSO frame needs more
+than one 2048-byte buffer, and its header-plus-frame chain one ring slot).
+
+### Micro-benchmarks
+
+`virtio_bench`, 2026-12-07, not pinned, clang 20 optimized (linux-clang), fastest of 5 runs
+at a 1-minute load average of 4.2 to 6.6 (the machine is shared). Reproduce with
+`tools/bench/collect.py virtio_bench`.
+
+| Benchmark | ns/op |
+|---|---|
+| receive a 64-byte frame | 137 |
+| receive a 1514-byte frame | 192 |
+| transmit a 64-byte frame and reclaim, event index | 85.6 |
+| transmit a 64-byte frame and reclaim, no event index | 84.6 |
+
+2026-12-11, the same compiler, fastest of 5 runs under the machine lock
+(`tools/bench/collect.py --max-load 1.5`, 1-minute load 1.0 to 1.4). The machine ran the
+same code about 2.5 times slower than on 2026-12-07, so the columns compare only with each
+other: two-descriptor chains, then MRG_RXBUF and INDIRECT_DESC (the defaults), then both
+off.
+
+| Benchmark | before them, ns/op | both on, ns/op | both off, ns/op |
+|---|---|---|---|
+| receive a 64-byte frame | 313.0 | 387.2 | |
+| receive a 1514-byte frame | 378.4 | 448.1 | 397.5 |
+| transmit a 64-byte frame and reclaim, event index | 223.2 | 246.2 | 226.8 |
+| transmit a 64-byte frame and reclaim, no event index | 223.2 | 246.0 | |
+
+The benchmark includes the device model's work, which grew (it checks and follows indirect
+tables, and walks each receive chain three times). A probe holding the buffer count equal
+(`queue_size` 128 with MRG_RXBUF against 256 without, 128 buffers each) put the receive
+difference at 7 ns of 47 for 1514-byte frames and 14 of 34 for 64-byte ones (410.0 against
+403.3, 365.2 against 351.4 ns): the rest is the larger working set of 256 buffers cycling
+through the cache, which a real device's DMA does not pay the same way. Transmit through an
+indirect table costs about 20 ns here (a 32-byte table copy and the model's table walk).

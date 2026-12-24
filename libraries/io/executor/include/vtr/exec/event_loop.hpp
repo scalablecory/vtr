@@ -10,6 +10,7 @@
 #include <concepts>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/concepts.hpp>
 
@@ -26,10 +27,12 @@ struct loop_config {
 // Polled sources with their own timers (protocol stacks) expose next_deadline(); the loop
 // never sleeps past it.
 template <class S>
+concept tells_deadline = requires(S& s) {
+  { s.next_deadline() } -> std::convertible_to<time::instant>;
+};
+template <class S>
 void min_deadline(time::instant& d, S& s) noexcept {
-  if constexpr (requires {
-                  { s.next_deadline() } -> std::convertible_to<time::instant>;
-                }) {
+  if constexpr (tells_deadline<S>) {
     const time::instant t = s.next_deadline();
     if (t < d)
       d = t;
@@ -43,6 +46,11 @@ void min_deadline(time::instant& d, S& s) noexcept {
 // reaches them (an exception that leaves a spawned or run task panics, naming it), and a
 // source's poll or wait, a timer callback or `done` that throws ends in std::terminate,
 // the platform's panic. So the loop needs no landing pad.
+//
+// A blocking source that knows its whole future (sim::world) may have stalled(spawned): the
+// loop calls it before a wait with no deadline, and it panics if nothing can happen any more,
+// where a real source would sleep for good. Not called beside a polled source without
+// next_deadline(), whose work the loop cannot foresee.
 template <class Done, io::blocking_event_source Blocking, io::event_source... Polled>
 void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blocking,
                 Polled&... polled) noexcept {
@@ -62,6 +70,10 @@ void event_loop(executor& ex, const loop_config& cfg, Done&& done, Blocking& blo
     ++ex.mutable_stats().idle_waits;
     time::instant deadline = ex.next_timer();
     (min_deadline(deadline, polled), ...);
+    if constexpr (requires { blocking.stalled(ex.stats().live_tasks); } &&
+                  (tells_deadline<Polled> && ...))
+      if (deadline == time::instant::max())
+        blocking.stalled(ex.stats().live_tasks);
     blocking.wait(deadline);
   }
 }
@@ -73,20 +85,23 @@ void event_loop(executor& ex, Done&& done, Blocking& blocking, Polled&... polled
 }
 
 // Starts `t` and runs the loop until it finishes. An exception that leaves `t` panics
-// ("exception escaped the detached task exec::run (TYPE)"): run has no caller to give
-// it to, as the loop is `noexcept`.
+// ("exception escaped the detached task exec::run (TYPE)"): it cannot pass the loop, which
+// is `noexcept`.
+// Throws: out_of_space (no_space) when there is no memory to start `t` (its starter's frame,
+// from the default frame allocator): `t` is destroyed unstarted and the loop never runs.
 template <io::blocking_event_source Blocking, io::event_source... Polled>
 void run(executor& ex, const loop_config& cfg, task<void> t, Blocking& blocking,
-         Polled&... polled) noexcept {
+         Polled&... polled) {
   struct hook_t : detached_hook {
     bool done = false;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(std::move(t), &hook, "exec::run");
+  if (!start_detached(std::move(t), &hook, "exec::run")) [[unlikely]]
+    raise<out_of_space>(errc::no_space);
   event_loop(ex, cfg, [&] { return hook.done; }, blocking, polled...);
 }
 template <io::blocking_event_source Blocking, io::event_source... Polled>
-void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) noexcept {
+void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) {
   run(ex, loop_config{}, std::move(t), blocking, polled...);
 }
 

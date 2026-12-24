@@ -52,15 +52,14 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12l batch 13c** (2026-12-24): guides, examples and READMEs of `hal/uefi`,
+- **PC lead, `probe-again`** (2026-12-24): source and tests of `hal/virtio`'s PCI transport
+  and of `hal/hyperv`'s simulated host; later corrections to the guides of `hal/uefi`,
   `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`.
-- **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
-  and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
-  waits for ever without memory for its first task, a world that spins when nothing can
-  happen, timers held up by a task that yields.
+  `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
+  `xhci-exchange` (a USB 3 device exchanged between two polls keeps the old one's slot) and
+  the design of `usb::root_watcher`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-refusals`, where
   a coroutine frame refused inside a `rename` leaves two names for one file, and
@@ -68,4 +67,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
   Also `libraries/core/gheap/USAGE.md`.
+- **PC lead, `guide-tools`** (2026-12-24): `tools/usage/` and `run_example.py` with their
+  tests, `parse::feeder` in `tests/freestanding/probe.cpp`, and callers in
+  `examples/storage-demo` and the examples of `hal/` that ignore what `start_detached`
+  returns.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

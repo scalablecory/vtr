@@ -678,13 +678,72 @@ parts of the same area, each closed as a batch.
   - [x] The findings of a sceptical reader on the seven guides that had none: worked in,
         with a server in `rio`'s guide that forged addresses cannot fill, and blocking calls
         in its comparison.
-- [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
-      `hal/hyperv`.
+- [x] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
+      `hal/hyperv`. An intent review said that they serve the request, and its second
+      reading agreed with the three grades. It missed what the Hyper-V guide's program
+      allocates, which the guide now says.
+  - [x] The pilot, `virtio`, in the full form, since a program calls the driver itself: an
+        informed demo. `today:` under Linux the kernel's drivers, `pread` and a socket;
+        without an operating system the firmware's disk service until it is sent away. A
+        fresh agent wrote a copier from one disk to another from the guide. It guessed three
+        names wrong (`max_blocks`, `capacity`), so it did not compile; the guide has them
+        now, and an example of bare frames, which it could not sketch. A sceptical reader
+        ran the examples on other input and found that the guard switched off a healthy
+        disk after 30 s, that a buffer read into twice shows the old block, and that the
+        image left its card running. All three are put right, and tried.
+    - [ ] Found: `pci_transport::probe` on an object that has probed another device is true
+          and keeps the first one's registers (`if (!common_)`). It is a hazard in the
+          README; wanted: `probe` starts from nothing, with a test of two functions.
+  - [x] `uefi`, in the short form, since the two UEFI platforms call it and a program does
+        not: an informed demo. `today:` EDK II or gnu-efi and the firmware's own table of
+        calls, or a boot loader such as Limine. A fresh agent wrote a greeter that paints
+        the largest free piece of memory as a bar. It guessed the fields of a piece and of
+        the framebuffer (two wrong: `base` and `size` of a piece), did not know that
+        `reserve_framebuffer` returns nothing, and found no clock to wait by; the guide
+        has these now, and why sending the firmware away goes wrong by hand. A sceptical
+        reader found that nobody runs the constructors of global objects, that a PC goes
+        dark before one can read the text, and that `console_init` differs on Arm; the
+        guide says so.
+  - [x] `hyperv`, in the full form, since a program calls the drivers: an informed demo.
+        `today:` the kernel's drivers under Linux or Windows, and a file, a socket and
+        `time()`; without an operating system nothing that we know of but one's own driver.
+        A fresh agent wrote a recorder that survives its disk controller taken away and
+        given back. It guessed `block_count()` and `block_size()`, so it did not compile,
+        and each write was refused, since a borrowed lease is empty; the guide has both now.
+        A sceptical reader found that the adapter's loop lent the same memory again although
+        the host had kept it, that the diary did not leave the bus when `stop` threw, and
+        four sentences that were wrong or half true. All are put right. The loop was tried
+        with an adapter that hangs, one taken away while it is asked, a host that keeps the
+        memory, and a stop meanwhile.
+    - [ ] The guide's image has not written its diary on a real Hyper-V, nor has a VHDX file
+          that `qemu-img` made been tried there: `guides_hyperv_demo`, with a disk that
+          starts with `switched` at location 1. Without one it got past the host's time and
+          said "no disk at this address" (2026-12-24, 17 of 18 runs; one console was empty,
+          `tools/hyperv/README.md`).
+    - [ ] Found: the simulated host does not notice when a guest lends it memory that it
+          still holds from an earlier device. Wanted: a line in `host.violations`, with a
+          test.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
+  - [x] The pilot, `xhci`: an informed demo, read and corrected. `today:` Linux, whose
+        `lsusb` lists what is plugged in; the firmware in a UEFI program; U-Boot's driver;
+        not measured: nobody takes this driver for speed. A fresh agent wrote a program
+        that waits for sticks, with one that hangs. It did not compile: the guide did not
+        name the header of `breaking`. With that line it ran, and said what it should.
+        The guide now also says what each error of `meet` means, that `disk` and the
+        memory can be used again after a failure, and how a program ends the watch.
+        Corrected: that a failed device is always turned off (only one without an
+        address), that one device at a time is the driver's rule for longer than until
+        it has its address, and that a board whose memory is not coherent is always
+        refused (only when its `dma` type says so). Run beside the examples: `usb`'s
+        `typing` over `root_port(5)`, which works, with its fixed address 1 now named.
+        The reader found three faults in `xhci_watch`: a contact that broke for 5 ms cost
+        the device, `stop` waited for devices that hang, and an exchange meanwhile went
+        unseen. The first two are fixed, the third is the driver's (12m) and the guide
+        says for how long. The first page now says where the driver works today.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

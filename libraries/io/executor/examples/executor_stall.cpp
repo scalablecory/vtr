@@ -27,7 +27,7 @@ task<void> selfish_course(exec::executor&, bool& done) {
 task<void> polite_course(exec::executor& ex, bool& done) {
   for (int step = 0; step < 20; ++step) {
     compute(time::milliseconds(10));
-    co_await ex.yield(); // whoever is ready goes first
+    co_await ex.yield(); // first the others, the clock and the sockets
   }
   done = true;
 }
@@ -60,7 +60,7 @@ int main() {
   // guide: main
   exec::executor ex{time::clock_ref(machine)};
   ex.set_stall_threshold(time::milliseconds(150)); // count each step that takes longer
-  exec::run(ex, exec::loop_config{.ready_budget = 1}, two_flights(ex), machine);
+  exec::run(ex, two_flights(ex), machine);
   std::printf("steps over 150 ms: %s\n", ex.stats().stalls > 0 ? "yes" : "no");
   // guide: end
 }

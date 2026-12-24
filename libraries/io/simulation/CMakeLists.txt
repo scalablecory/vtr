@@ -10,6 +10,13 @@ vtr_test(NAME simulation_contracts_test SOURCES tests/contracts_test.cpp DEPS si
 vtr_test(NAME simulation_exchange_test SOURCES tests/simulation_exchange_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_lifetime_test SOURCES tests/lifetime_test.cpp DEPS simulation pools)
 vtr_test(NAME simulation_stop_sweep_test SOURCES tests/simulation_stop_sweep_test.cpp DEPS simulation executor netstack)
+vtr_test(NAME simulation_stall_test SOURCES tests/simulation_stall_test.cpp
+  DEPS simulation executor netstack pools allocators)
+if(TARGET simulation_stall_test)
+  # It brings a page source of its own (vtr/allocators/testing/refused_frames.hpp).
+  set_target_properties(simulation_stall_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(simulation_stall_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
 vtr_benchmark(NAME simulation_bench SOURCES benchmarks/simulation_bench.cpp DEPS simulation pools)
 vtr_example(NAME simulation_pizza
   SOURCES examples/simulation_pizza.cpp examples/evening.hpp examples/pizza.hpp

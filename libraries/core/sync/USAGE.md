@@ -322,10 +322,10 @@ itself. Where someone else can, write `if (!sent)` after
   by itself.
 - **It is destroyed while someone waits.** The program ends with
   `vtr panic: assertion failed: list_.empty()`, and for a mutex that somebody holds with
-  `a sync::mutex was destroyed while it was locked`. Once the waiting tasks were let go, by
-  `set()`, `release()` or `close()`, you may destroy it, even if they have not run yet. But
-  a task that has its place in a semaphore will want to `release()` it, so there let the
-  scope that holds the tasks end first, as in all the programs here.
+  `a sync::mutex was destroyed while it was locked`. Once the waiting tasks were let go,
+  by `set()`, `release()` or `close()`, you may destroy it, even if they have not run yet.
+  But a task that has its place in a semaphore will want to `release()` it, so there let
+  the scope that holds the tasks end first, as in all the programs here.
 - **It is used from another thread or an interrupt handler.** Nothing notices, and the
   queues break. Use a ring for the one, and for the other `exec::interrupt_source`, the
   executor's way from a handler to a task.
@@ -374,8 +374,9 @@ with the lock 1000 of 1000, without it 39
 ```
 
 A few come out right without the lock too, which is why one try is no test. A test in
-which tasks wait for each other never ends: `exec::run` looks for work for ever, so
-give it a time limit.
+which tasks wait for each other ends with `nothing can happen any more in the simulated
+world`. The world cannot say which tasks those are: look for the unlock or release that
+is missing.
 
 ## Where it stands
 
