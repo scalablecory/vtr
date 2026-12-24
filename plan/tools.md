@@ -1534,9 +1534,10 @@ Done:
 - [x] **J3.** hello-web's QEMU scripts take one `--rtc none:WHY|DATE` option in place of
   `--no-rtc` and `--now-before-lease`. (From the mDNS and IPv6 self-review, 2026-12-23.)
   Done 2026-12-23 (`examples/hello-web/tests/hello_lab.py`).
-  - [ ] The two older names stay as hidden aliases until the CMake files stop passing
-    them: `plan/briefs/windows-pc-patches/hello-lab-options.patch` changes both files,
-    drops the aliases and describes the lab in `examples/hello-web/README.md`.
+  - [x] The CMake files pass `--rtc` and the two older names are gone, with the lab
+    described in `examples/hello-web/README.md` (the PC's hello-lab-options patch, applied
+    by the Linux lead; `hello_web_qemu_no_rtc` and `hello_web_hyperv_dns4_qemu` pass on
+    kvm-x86_64).
 - [x] **J4.** `hello_linux_test.py --keep` leaves the host running in its namespace and
   prints the commands that repeat one fetch against it. (From the web::h3 batch
   self-review, 2026-12-22.) Done 2026-12-23 (`tools/tests/test_hello_linux_keep.py`; run

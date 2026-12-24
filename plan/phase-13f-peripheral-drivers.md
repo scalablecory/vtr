@@ -325,7 +325,11 @@ QEMU models the blocks of the first six items; the last has register models.
                     never answers stalls the executor up to about 3 s where Linux sleeps.
                     Poll a deadline from the executor instead, as the bus drivers do (the
                     README's "Bounded waits"), keeping the 1 s bound. (The lead, from the
-                    merge's intent review, 2026-12-23.)
+                    merge's intent review, 2026-12-23.) Still open after `pi` at dd39a23ba:
+                    a43fa5d1d made the new drain before a send share the full flag's
+                    count, so the worst case stayed about 3 s (reclaim, drain and full
+                    flag, answer) rather than rising to 4 s; every wait is still a
+                    synchronous poll count. The next `pi` batch's first item.
             - [x] `parse_framebuffer` refuses a framebuffer that reaches the peripherals
                   (`overlaps_registers`): the caller passes where they begin (`fb_window`),
                   which `soc_demo.cpp` takes from `/soc`'s `ranges`.
