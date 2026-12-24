@@ -89,5 +89,69 @@
   "to": "if (false)",
   "test": "gpio_test",
   "why": "a pin without edge detection refuses arm"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "    if (bank_->level_waits().remove(*this))\n      bank_->end_level_wait(pin_);",
+  "to": "    (void)bank_->level_waits().remove(*this);",
+  "test": "gpio_test",
+  "filter": "a level waiter destroyed",
+  "why": "a waiter destroyed while suspended leaves its interrupt on"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "    if (bank_->level_waits().find(pin_) != nullptr)",
+  "to": "    if (false)",
+  "test": "gpio_test",
+  "filter": "the contract with static pins",
+  "why": "a second level waiter on a pin is refused with busy"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "    if (*now == level_)",
+  "to": "    if (false)",
+  "test": "gpio_test",
+  "filter": "giving a pin back ends its level wait",
+  "why": "a pin already at the level completes the wait at once, without a poll"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "      if (w->cancel_requested_)",
+  "to": "      if (false)",
+  "test": "gpio_test",
+  "filter": "giving a pin back ends its level wait",
+  "why": "a cancel wins over the give-back that settled the wait"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "      w->bank_->end_level_wait(w->pin_);",
+  "to": "",
+  "test": "gpio_test",
+  "filter": "the contract with run-time pins",
+  "why": "the interrupt of a completed level wait stays on"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "    if (token_.requested())",
+  "to": "    if (false)",
+  "test": "gpio_test",
+  "filter": "the contract with static pins",
+  "why": "a token canceled before the wait refuses it"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "        w = w->next_;\n        continue;",
+  "to": "        break;",
+  "test": "gpio_test",
+  "filter": "each pin's level wait completes on its own",
+  "why": "a waiter with nothing to report hides those behind it"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "        *at = w.next_;",
+  "to": "        *at = nullptr;",
+  "test": "gpio_test",
+  "filter": "a level waiter destroyed",
+  "why": "removing a waiter drops those behind it"
  }
 ]

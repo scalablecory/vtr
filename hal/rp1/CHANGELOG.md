@@ -6,6 +6,8 @@
   lost. The driver reads STATUS once more and delivers it. The read costs one PCIe round
   trip an edge, on such pins only. Hazard: a pulse between STATUS's read and IRQRESET is
   lost.
+- A bank-0 pin with edges is a `gpio::level_input`: `level_awaiter` is the gpio library's,
+  and the bank keeps one list of level waiters instead of a pointer a pin.
 - `spi_block::start` refuses a `native_selects` above the instance's count
   (`invalid_argument`), which it capped before.
 

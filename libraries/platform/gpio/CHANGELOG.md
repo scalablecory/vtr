@@ -2,6 +2,13 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- `level.hpp`: the `level_input` concept (`wait_level(level, token)`, a one-shot wait whose
+  interrupt is on only while a task waits), with `level_awaiter` and `level_waiters` for
+  drivers. The simulated bank's pins have it, and the contract suite has four cases for
+  it, which a fixture whose pin has no `wait_level` passes without checking.
+
 ## 0.1.0
 
 - First version (phase 13f, decision 0088): static and run-time pin indexes, `bank_bit`,

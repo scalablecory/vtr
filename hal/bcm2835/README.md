@@ -62,9 +62,9 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
 - `sdhost.hpp`: the SDHOST controller (decision 0080's SD host controller), its registers
   and its counters. Not in the umbrella header, which would bring in `vtr/sd`.
-- `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp`,
-  `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of those headers'
-  functions.
+- `detail/gpio_impl.hpp`, `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`,
+  `detail/pwm_impl.hpp`, `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of
+  those headers' functions.
 - `include/vtr/bcm2835/testing/sdhost_model.hpp`: the SDHOST register model with a simulated
   card, for this library's tests and for a board's twin.
 - `error.hpp`: the codes the drivers throw, with their descriptions.
@@ -170,10 +170,17 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - **SDHOST is known from two programs only.** Broadcom's manual has no chapter on it: see
   "SDHOST's registers" below for which of the two says what, and what only a board can
   settle.
-- QEMU's GPIO has no pulls, pads, edge detection or GPIO interrupts (GPLEV mirrors
-  GPSET and GPCLR), and moving pins 48 to 53 reparents its SD card: edges, pulls and
-  pads are checked against the register model only (`gpio_model.hpp`), the silicon in
-  phase 15.
+- QEMU's GPIO has no pulls, pads, edge or level detection or GPIO interrupts (GPLEV
+  mirrors GPSET and GPCLR), and moving pins 48 to 53 reparents its SD card: edges, levels,
+  pulls and pads are checked against the register model only (`gpio_model.hpp`), the
+  silicon in phase 15.
+- To verify on hardware: that GPEDS stays set through a write of 1 while an enabled
+  detector's level holds, and clears once GPHEN and GPLEN are off (the manual's 6.1); and
+  how much later than GPLEV the edge detector sees an edge. An edge that GPLEV shows
+  before GPEDS does is reported twice.
+- **An edge while a pin is being armed for both kinds.** `arm` reads the level, then turns
+  the detectors on: an edge just before they are on goes unseen, and the next one is
+  reported as `both`.
 - The OTP block's registers have no public description (QEMU stubs them): the customer
   rows are read through the firmware's tag, the raw registers not at all.
 - The ARM clock and power state on QEMU: SET_CLOCK_RATE echoes the request without
@@ -240,12 +247,14 @@ To verify on hardware:
 ## Allocation
 None. Each driver is the size of its bus (one pointer) plus its counters. A `gpio_bank`
 without edges is its bus and 8 bytes of claims; with them it adds 54 latches and the
-enable copies. A static pin is two pointers, a run-time pin three.
+enable copies, and level waits (`Levels`) a pointer and 16 bytes more. A static pin is two
+pointers, a run-time pin three.
 
 ## Not supported
 - GPIO: a toggle (no register for it), per-pin drive, slew or hysteresis (per group:
-  `pads<B>`), level-triggered and asynchronous edge detection (GPHEN, GPLEN, GPAREN,
-  GPAFEN), the BCM2711's pull registers (GPIO_PUP_PDN_CNTRL).
+  `pads<B>`), edges and a level wait on one pin at once (GPEDS has one bit for both),
+  asynchronous edge detection (GPAREN, GPAFEN), the BCM2711's pull registers
+  (GPIO_PUP_PDN_CNTRL).
 - CPRMAN: programming the PLLs and their channels (the firmware owns them), the VPU,
   H264, ISP, V3D, DSI and HDMI generators.
 - The raw OTP registers; the private-key rows.

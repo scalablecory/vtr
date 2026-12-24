@@ -606,10 +606,17 @@ RP1's peripheral specification is public, so its blocks get models.
       - [ ] Filtered and debounced interrupts (F_M counts IO_BANK0 ticks: needs the TICKS
             block, 3.8).
       - [ ] The adversarial review.
-      - [ ] A `level_input` concept in decision 0088 (a one-shot wait for a level, its
-            interrupt on only while waiting), taken from `rp1::gpio_bank::pin::wait_level`
-            (decision 0097 item 8) and implemented by BCM2835's GPHEN/GPLEN, with a case
-            in the GPIO contract suite.
+      - [x] The `level_input` concept (a one-shot wait for a level, its interrupt on only
+            while waiting; `vtr/gpio/level.hpp`): RP1's `wait_level`, the simulated bank
+            and the BCM2835's GPHEN and GPLEN (`gpio_bank`'s `Levels`), with four cases in
+            the GPIO contract suite. Decision 0088's amendment for it is proposed. The
+            BCM2835 refuses edges and a level wait on one pin at once (one GPEDS bit for
+            both).
+      - [x] BCM2835: an edge between the write that clears GPEDS and GPLEV's read is
+            reported once. The poll reported it, and so did the next (found while adding
+            level waits).
+            - [ ] An edge just before `arm`'s detectors are on goes unseen and makes the
+                  next one read as `both` (README, "Known hazards").
       - [x] An edge between STATUS's read and IRQRESET is delivered: STATUS is read again
             after IRQRESET, only when it lacked a kind the pin is armed for (one more PCIe
             read an edge on a pin armed for both, none on a pin armed for one). RIO_IN,
@@ -648,11 +655,13 @@ RP1's peripheral specification is public, so its blocks get models.
             frames; about the size of the SSI DMA part.
       - [ ] Host memory: `platform::pci_dma`'s translating, non-coherent domain (13k item
             15), then `dma_block` over it as well as the SRAM.
-      - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac` (the
-            queues are mirrored in shape), with a contract suite: a `dma_engine` concept in
-            `libraries/platform` beside `machine::dma_domain`, and a `dma_queue<Engine,
-            Clock, Depth>` holding the lease queue, time bound, completion and quarantine;
-            `bcm2835::dma` gains the quarantine it lacks.
+      - [ ] One DMA engine concept shared by `bcm2835::dma` and `designware::axi_dmac`
+            (the queues are mirrored in shape), with a contract suite: a `dma_engine`
+            concept in `libraries/platform` beside `machine::dma_domain`, and a
+            `dma_queue<Engine, Clock, Depth>` holding the lease queue, time bound,
+            completion and quarantine. Both have the quarantine already (`wedged()`;
+            `bcm2835_dma_test`'s "wedged" cases), so what is left is the shared concept,
+            queue and suite.
       - [ ] The adversarial review.
 
 ## RP2350

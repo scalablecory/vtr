@@ -76,9 +76,8 @@ Research: `research/drivers-13f.md`, "RP1 (Pi 5) against register models".
   task waits, completes at once (without enabling anything) when RIO_IN already shows the
   level, and is disabled in `poll` before the acknowledge that would re-send. One waiter
   per pin (`busy` for a second); destroying or giving back the pin ends it with `disarmed`.
-  Whether 0088 grows a shared `level_input` concept is left to the next GPIO driver with
-  level detection (BCM2835's GPHEN/GPLEN, unused today; the RP2350's IO_BANK0, the same
-  design as RP1's): phase 13f's open sub-item under "RP1 GPIO, pin mux and pads".
+  0088's proposed amendment makes it the shared `level_input` concept, which the BCM2835's
+  bank has too.
 
 ## Consequences
 - An RP1 block driver takes a `peripheral<W>` (or its `registers()` window and clock) and

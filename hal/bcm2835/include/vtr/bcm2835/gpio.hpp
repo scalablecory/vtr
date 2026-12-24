@@ -8,17 +8,20 @@
 //   GPEDSn   0x40, 0x44  event detect status (write 1 to clear)
 //   GPRENn   0x4c, 0x50  synchronous rising-edge detect enable
 //   GPFENn   0x58, 0x5c  synchronous falling-edge detect enable
-//   GPHENn, GPLENn, GPARENn, GPAFENn: level and asynchronous edge detect (not used)
+//   GPHENn   0x64, 0x68  high-level detect enable; GPLENn 0x70, 0x74: low-level
+//   GPARENn, GPAFENn: asynchronous edge detect (not used)
 //   GPPUD    0x94        pull-up/down control; GPPUDCLKn 0x98, 0x9c: its clocks
 //
 // What it gives:
-//   gpio_bank<B, Edges>  the bank: take_gpio<N>() / take_gpio(n) (claim a pin as it is),
+//   gpio_bank<B, Edges, Levels>
+//                        the bank: take_gpio<N>() / take_gpio(n) (claim a pin as it is),
 //                        take_output<N>(level) / take_input<N>(pull) and their run-time
 //                        forms, select() (pin_mux), configure_pad() (pad_control: the pull
 //                        only; drive, slew and hysteresis are per group, in pads<B>),
 //                        poll() (an io::event_source delivering edges when Edges)
-//   gpio_bank::pin<I>    digital_input and digital_output; edge_input when Edges. Not a
-//                        toggle_output: the BCM2835 has no toggle register (decision 0088)
+//   gpio_bank::pin<I>    digital_input and digital_output; edge_input when Edges, and
+//                        level_input when Levels. Not a toggle_output: the BCM2835 has no
+//                        toggle register (decision 0088)
 //   pads<B>              the three pad groups' drive, slew and hysteresis (the PM block's
 //                        PADS registers, every write with the PM password)
 //
@@ -35,9 +38,17 @@
 // reports the kind its level shows (rising if it is high now and was low at the last
 // delivery, falling the other way) and both when the level is where it was (an even number
 // of edges, at least two). Three edges between two polls report as one: the hardware does
-// not count (decision 0088's `count` is observations). A status bit set on a pin nobody
-// armed (left armed by firmware, say) is cleared and counted (stray()), so the level
-// interrupt cannot stay raised.
+// not count (decision 0088's `count` is observations). An edge just after the acknowledge
+// sets the status again and is the next poll's: for a pin armed for both, poll reads the level
+// before the acknowledge and after it, and if they differ the status says which side of it
+// the edge was on. A status bit set on a pin nobody armed (left armed by firmware, say) is
+// cleared and counted (stray()), so the level interrupt cannot stay raised.
+//
+// Levels (Levels = true, with Edges): a pin is a level_input (gpio/level.hpp). wait_level()
+// enables the pin's level detector (GPHEN or GPLEN) while a task waits; the status it sets
+// cannot be cleared while the level holds, so poll disables it first. A level and an edge
+// share the pin's one status bit, so a pin waits for one or the other: the second is refused
+// (unsupported).
 #pragma once
 
 #include <array>
@@ -46,6 +57,7 @@
 #include <utility>
 #include <vtr/gpio/edge.hpp>
 #include <vtr/gpio/gpio.hpp>
+#include <vtr/gpio/level.hpp>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::bcm2835 {
@@ -83,12 +95,23 @@ struct gpio_layout {
                                  clear = gpio_regs::clear, stride = 4;
 };
 
-template <regs::bus B, bool Edges = false>
+template <regs::bus B, bool Edges = false, bool Levels = false>
 class gpio_bank {
+  static_assert(Edges || !Levels, "level waits are polled with the edges");
+  friend class gpio::level_awaiter<gpio_bank>;
+  friend class gpio::level_waiters<gpio_bank>;
+  struct level_fields {
+    gpio::level_waiters<gpio_bank> waits; // the suspended level waits
+    std::uint32_t high[2]{}, low[2]{};    // the driver's GPHEN and GPLEN copies
+  };
+  struct no_levels {};
   struct edge_fields {
     std::array<gpio::edge_latch, gpio_pin_count> latches{};
-    std::uint32_t rising[2]{}, falling[2]{}, last_level[2]{}; // the driver's GPREN, GPFEN copies
+    std::uint32_t rising[2]{}, falling[2]{}; // the driver's GPREN and GPFEN copies
+    // The level each pin armed for both edges had at its last delivery (or when armed).
+    std::uint32_t last_level[2]{};
     std::uint64_t stray = 0;
+    [[no_unique_address]] std::conditional_t<Levels, level_fields, no_levels> levels{};
   };
   struct no_edges {};
   using edge_state = std::conditional_t<Edges, edge_fields, no_edges>;
@@ -97,7 +120,7 @@ class gpio_bank {
 public:
   using function_type = gpio_function;
   static constexpr std::uint32_t count = gpio_pin_count;
-  static constexpr bool edges = Edges;
+  static constexpr bool edges = Edges, levels = Levels;
 
   explicit gpio_bank(B bus) noexcept : bus_(bus) {}
   gpio_bank(const gpio_bank&) = delete;
@@ -148,6 +171,14 @@ public:
       requires Edges
     {
       return gpio::edge_awaiter(b_->e_.latches[io_.index().value()], t);
+    }
+    // level_input (gpio/level.hpp), through GPHEN or GPLEN. unsupported while the pin's
+    // edges are armed, as arm() is while a task waits here.
+    gpio::level_awaiter<gpio_bank> wait_level(bool level, io::cancel_token token = {}) noexcept
+      requires Levels
+    {
+      const std::uint32_t n = io_.index().value(); // NOLINT(value-call)
+      return gpio::level_awaiter<gpio_bank>(*b_, n, level, token);
     }
 
   private:
@@ -246,33 +277,11 @@ public:
   }
 
   // --- io::event_source -----------------------------------------------------------------
-  // Reads and acknowledges the armed pins' edge status, delivers it, and resumes waiters
-  // with something to report. True if it resumed one.
+  // Reads and acknowledges the armed pins' edge status, delivers it, completes the level
+  // waits whose pin is there, and resumes waiters with something to report. True if it
+  // resumed one.
   bool poll() noexcept
-    requires Edges
-  {
-    for (std::uint32_t w = 0; w < 2; ++w) {
-      const std::uint32_t off = w * 4;
-      const std::uint32_t status = bus_.template read<std::uint32_t>(gpio_regs::event + off);
-      if (status == 0)
-        continue;
-      bus_.template write<std::uint32_t>(gpio_regs::event + off, status); // write 1 to clear
-      const std::uint32_t level = bus_.template read<std::uint32_t>(gpio_regs::level + off);
-      const std::uint32_t unowned = status & ~(e_.rising[w] | e_.falling[w]);
-      for (std::uint32_t m = unowned; m != 0; m &= m - 1)
-        ++e_.stray;
-      for (std::uint32_t m = status & (e_.rising[w] | e_.falling[w]); m != 0; m &= m - 1) {
-        const std::uint32_t bit = m & (~m + 1);
-        const std::uint32_t n = w * 32 + static_cast<std::uint32_t>(__builtin_ctz(bit));
-        e_.latches[n].deliver(kind(w, bit, level));
-      }
-      e_.last_level[w] = (e_.last_level[w] & ~status) | (level & status);
-    }
-    bool any = false;
-    for (auto& l : e_.latches)
-      any = l.service() || any;
-    return any;
-  }
+    requires Edges;
   // Status bits found on pins nobody armed, cleared.
   [[nodiscard]] std::uint64_t stray() const noexcept
     requires Edges
@@ -295,6 +304,11 @@ private:
   void give_back(std::uint32_t n) noexcept {
     if constexpr (Edges)
       (void)arm(n, gpio::edge::none);
+    if constexpr (Levels)
+      if (auto* w = e_.levels.waits.find(n); w != nullptr) {
+        end_level_wait(n);
+        w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll
+      }
     if (const auto f = function(n); f && *f == gpio_function::output)
       (void)select(gpio::dynamic_index{n}, gpio_function::input);
     claims_.release(n);
@@ -319,26 +333,40 @@ private:
   }
   // Enables detection of `e` on pin n (after clearing its status) or disables it.
   gpio::result<void> arm(std::uint32_t n, gpio::edge e) noexcept
-    requires Edges
+    requires Edges;
+  std::uint32_t clear_status(std::uint32_t off, std::uint32_t status, std::uint32_t both) noexcept
+    requires Edges;
+  // What gpio/level.hpp's awaiter calls.
+  gpio::level_waiters<gpio_bank>& level_waits() noexcept
+    requires Levels
   {
-    const std::uint32_t w = n / 32, bit = 1u << (n % 32), off = w * 4;
-    const bool r = (e & gpio::edge::rising) != gpio::edge::none;
-    const bool f = (e & gpio::edge::falling) != gpio::edge::none;
-    e_.rising[w] &= ~bit;
-    e_.falling[w] &= ~bit;
-    write_enables(w);
-    bus_.template write<std::uint32_t>(gpio_regs::event + off, bit);
-    if (e == gpio::edge::none) {
-      e_.latches[n].disarm();
-      return {};
-    }
-    const std::uint32_t level = bus_.template read<std::uint32_t>(gpio_regs::level + off);
-    e_.last_level[w] = (e_.last_level[w] & ~bit) | (level & bit);
-    e_.rising[w] |= r ? bit : 0;
-    e_.falling[w] |= f ? bit : 0;
-    write_enables(w);
-    e_.latches[n].arm(e);
-    return {};
+    return e_.levels.waits;
+  }
+  gpio::result<bool> level_now(std::uint32_t n) noexcept
+    requires Levels;
+  void begin_level_wait(std::uint32_t n, bool level) noexcept
+    requires Levels;
+  void end_level_wait(std::uint32_t n) noexcept
+    requires Levels
+  {
+    stop_levels(n / 32, 1u << (n % 32));
+  }
+  void stop_levels(std::uint32_t w, std::uint32_t bits) noexcept
+    requires Levels;
+  void settle_levels(std::uint32_t w, std::uint32_t bits) noexcept
+    requires Levels;
+  // The pins of word w whose level detector is on.
+  [[nodiscard]] std::uint32_t watched(std::uint32_t w) const noexcept
+    requires Levels
+  {
+    return e_.levels.high[w] | e_.levels.low[w];
+  }
+  // GPHEN and GPLEN, as write_enables.
+  void write_level_enables(std::uint32_t w) noexcept
+    requires Levels
+  {
+    bus_.template write<std::uint32_t>(gpio_regs::high + w * 4, e_.levels.high[w]);
+    bus_.template write<std::uint32_t>(gpio_regs::low + w * 4, e_.levels.low[w]);
   }
   // GPREN and GPFEN are written whole from the driver's copy: the bank's only writer.
   void write_enables(std::uint32_t w) noexcept {
@@ -424,3 +452,5 @@ private:
 };
 
 } // namespace vtr::bcm2835
+
+#include <vtr/bcm2835/detail/gpio_impl.hpp> // IWYU pragma: export

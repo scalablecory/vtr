@@ -44,6 +44,7 @@ struct static_fixture {
   input_type& input() { return *in_; }
   bool output_line() { return bank.level(5); }
   void drive_input(bool v) { bank.drive(40, v); }
+  bool level_interrupt() { return bank.state(40).level_watched; }
   bool run(task<void> t) { return drive(bank, std::move(t)); }
   bank64& mux() { return bank; }
   bank64& pads() { return bank; }
@@ -62,12 +63,14 @@ struct dynamic_fixture {
   input_type& input() { return *in_; }
   bool output_line() { return bank.level(63); }
   void drive_input(bool v) { bank.drive(0, v); }
+  bool level_interrupt() { return bank.state(0).level_watched; }
   bool run(task<void> t) { return drive(bank, std::move(t)); }
 };
 
 static_assert(gpio::digital_input<bank64::pin<gpio::static_index<1>>>);
 static_assert(gpio::toggle_output<bank64::pin<gpio::static_index<1>>>);
 static_assert(gpio::edge_input<bank64::pin<gpio::dynamic_index>>);
+static_assert(gpio::level_input<bank64::pin<gpio::dynamic_index>>);
 static_assert(gpio::pin_mux<bank64>);
 static_assert(gpio::pad_control<bank64>);
 static_assert(io::event_source<bank64>);
@@ -86,6 +89,17 @@ void contract(F& f, const char* name) {
 
 task<void> wait_into(bank64::pin<gpio::dynamic_index>& p, gpio::result<edge_event>& out) {
   out = co_await p.wait_edge();
+}
+task<void> level_into(bank64::pin<gpio::dynamic_index>& p, bool level, gpio::result<void>& out,
+                      io::cancel_token t = {}) {
+  out = co_await p.wait_level(level, t);
+}
+// As level_into, then waits for the other level of the same pin.
+task<void> level_twice(bank64::pin<gpio::dynamic_index>& p, int& reached) {
+  if (co_await p.wait_level(true))
+    ++reached;
+  if (co_await p.wait_level(false))
+    ++reached;
 }
 task<void> wait_latch(gpio::edge_latch& l, gpio::result<edge_event>& out) {
   out = co_await gpio::edge_awaiter(l, {});
@@ -206,6 +220,96 @@ TEST_CASE("gpio: an edge latched before the wait completes it without suspending
   CHECK_EQ(ev->seen, edge::rising);
   CHECK_EQ(ev->count, 2u);
   CHECK(!l.pending());
+}
+
+TEST_CASE("gpio: each pin's level wait completes on its own, several in one poll") {
+  bank64 b;
+  auto p0 = b.take_input(0, gpio::pull::down), p1 = b.take_input(1, gpio::pull::down),
+       p2 = b.take_input(63, gpio::pull::down);
+  REQUIRE((p0 && p1 && p2));
+  const gpio::result<void> waiting{std::unexpected(error::fault)};
+  gpio::result<void> r0 = waiting, r1 = waiting;
+  int reached = 0;
+  start_detached(level_into(*p0, true, r0));
+  start_detached(level_into(*p1, true, r1));
+  start_detached(level_twice(*p2, reached));
+  CHECK(!b.poll());
+  b.drive(1, true); // the middle of the three
+  CHECK(b.poll());
+  CHECK(r1.has_value());
+  CHECK(!r0.has_value());
+  CHECK_EQ(reached, 0);
+  b.drive(0, true);
+  b.drive(63, true);
+  CHECK(b.poll()); // both, and the second wait of pin 63 begins inside its resumption
+  CHECK(r0.has_value());
+  CHECK_EQ(reached, 1);
+  CHECK(!b.state(0).level_watched);
+  CHECK(b.state(63).level_watched);
+  b.drive(63, false);
+  CHECK(b.poll());
+  CHECK_EQ(reached, 2);
+  CHECK(!b.poll());
+}
+
+TEST_CASE("gpio: a pulse gone before the poll does not complete a level wait") {
+  bank64 b;
+  auto in = b.take_input(5, gpio::pull::down);
+  REQUIRE(in.has_value());
+  gpio::result<void> got{std::unexpected(error::fault)};
+  start_detached(level_into(*in, true, got));
+  b.drive(5, true);
+  b.drive(5, false);
+  CHECK(!b.poll());
+  CHECK(!got.has_value());
+  b.drive(5, true);
+  CHECK(b.poll());
+  CHECK(got.has_value());
+}
+
+TEST_CASE("gpio: giving a pin back ends its level wait with disarmed; a cancel wins") {
+  bank64 b;
+  gpio::result<void> got{}, canceled{};
+  io::cancel_source src;
+  {
+    auto in = b.take_input(6, gpio::pull::down), other = b.take_input(7, gpio::pull::down);
+    REQUIRE((in && other));
+    start_detached(level_into(*in, true, got));
+    start_detached(level_into(*other, true, canceled, src.token()));
+  }
+  CHECK(!b.state(6).level_watched);
+  src.request_cancel();
+  CHECK(got.has_value()); // reported by the poll, not from the pin's destructor
+  CHECK(b.poll());
+  CHECK_EQ(got.error_or(error::fault), error::disarmed);
+  CHECK_EQ(canceled.error_or(error::fault), error::canceled);
+  // The pin can be waited on again by its next owner: it is at the level, so no poll is
+  // needed.
+  auto again = b.take_input(6, gpio::pull::up);
+  REQUIRE(again.has_value());
+  start_detached(level_into(*again, true, got));
+  CHECK(got.has_value());
+}
+
+TEST_CASE("gpio: a level waiter destroyed while suspended leaves the pin free, interrupt off") {
+  bank64 b;
+  auto in = b.take_input(4, gpio::pull::down), other = b.take_input(3, gpio::pull::down);
+  REQUIRE((in && other));
+  gpio::result<void> got{std::unexpected(error::fault)}, first = got;
+  start_detached(level_into(*other, true, first)); // stays in the list behind the abandoned one
+  {
+    auto t = level_into(*in, true, got);
+    t.handle().resume();
+    CHECK(b.state(4).level_watched);
+  }
+  CHECK(!b.state(4).level_watched);
+  b.drive(4, true);
+  CHECK(!b.poll());
+  CHECK(drive(b, level_into(*in, true, got)));
+  CHECK(got.has_value());
+  b.drive(3, true);
+  CHECK(b.poll());
+  CHECK(first.has_value());
 }
 
 TEST_CASE("gpio: a stuck line does not follow writes, and read-back shows it") {

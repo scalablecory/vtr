@@ -50,8 +50,8 @@ template <window W, bool Edges>
 void gpio_bank<W, Edges>::give_back(std::uint32_t n) noexcept {
   if constexpr (Edges) {
     (void)arm(n, gpio::edge::none);
-    if (e_.levels[n] != nullptr)
-      e_.disarmed |= 1u << n; // the waiter completes with disarmed at the next poll
+    if (level_awaiter* w = e_.levels.find(n); w != nullptr)
+      w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll
   }
   rio_.template write<std::uint32_t>(gpio_regs::clr_alias + gpio_regs::rio_oe, 1u << n);
   claims_.release(n);
@@ -178,7 +178,7 @@ void gpio_bank<W, Edges>::update_enable(std::uint32_t n) noexcept
   requires Edges
 {
   const std::uint32_t bit = 1u << n;
-  const bool wanted = (e_.armed & bit) != 0 || e_.levels[n] != nullptr;
+  const bool wanted = (e_.armed & bit) != 0 || e_.levels.find(n) != nullptr;
   io_.template write<std::uint32_t>(
       (wanted ? gpio_regs::set_alias : gpio_regs::clr_alias) + gpio_regs::pcie_inte, bit);
   if (!wanted)
@@ -211,12 +211,21 @@ gpio::result<void> gpio_bank<W, Edges>::arm(std::uint32_t n, gpio::edge e) noexc
 }
 
 template <window W, bool Edges>
-void gpio_bank<W, Edges>::begin_level_wait(std::uint32_t n, level_awaiter* w) noexcept
+gpio::result<bool> gpio_bank<W, Edges>::level_now(std::uint32_t n) noexcept
   requires Edges
 {
-  e_.levels[n] = w;
-  e_.disarmed &= ~(1u << n);
-  io_.template write<std::uint32_t>(gpio_regs::set_alias + gpio_regs::ctrl(n), level_bit(w->high_));
+  const std::uint32_t in = rio_.template read<std::uint32_t>(gpio_regs::rio_in);
+  if ((in & gpio_regs::ints_reserved) != 0)
+    return std::unexpected(gpio::error::fault); // all ones: the link is down
+  return ((in >> n) & 1u) != 0;
+}
+
+// Levels are not latched (3.1.2): a pin already at the level asserts at once.
+template <window W, bool Edges>
+void gpio_bank<W, Edges>::begin_level_wait(std::uint32_t n, bool level) noexcept
+  requires Edges
+{
+  io_.template write<std::uint32_t>(gpio_regs::set_alias + gpio_regs::ctrl(n), level_bit(level));
   update_enable(n);
 }
 
@@ -226,8 +235,6 @@ void gpio_bank<W, Edges>::end_level_wait(std::uint32_t n) noexcept
 {
   io_.template write<std::uint32_t>(gpio_regs::clr_alias + gpio_regs::ctrl(n),
                                     gpio_regs::ctrl_irq_level_low | gpio_regs::ctrl_irq_level_high);
-  e_.levels[n] = nullptr;
-  e_.disarmed &= ~(1u << n);
   update_enable(n);
 }
 
@@ -285,45 +292,22 @@ void gpio_bank<W, Edges>::handle_pin(std::uint32_t n) noexcept
       e_.latches[n].deliver(seen);
     }
   }
-  if (level_awaiter* w = e_.levels[n];
-      w != nullptr && !w->done_ && (st & (w->high_ ? st_level_high : st_level_low)) != 0) {
+  if (level_awaiter* w = e_.levels.find(n);
+      w != nullptr && (st & (w->level() ? st_level_high : st_level_low)) != 0) {
     // Off before poll's acknowledge, so the level that stays sends no new MSI.
-    io_.template write<std::uint32_t>(clr_alias + ctrl(n), level_bit(w->high_));
-    w->result_ = {};
-    w->done_ = true;
+    io_.template write<std::uint32_t>(clr_alias + ctrl(n), level_bit(w->level()));
+    w->settle({});
     used = true;
   }
   if (!used)
     ++e_.stray;
 }
 
-// Resumes pin n's level waiter if it has an outcome: its level, a cancel, a give-back.
-template <window W, bool Edges>
-bool gpio_bank<W, Edges>::service_level(std::uint32_t n) noexcept
-  requires Edges
-{
-  level_awaiter* w = e_.levels[n];
-  if (w == nullptr)
-    return false;
-  if (w->cancel_requested_)
-    w->result_ = std::unexpected(gpio::error::canceled);
-  else if ((e_.disarmed & (1u << n)) != 0)
-    w->result_ = std::unexpected(gpio::error::disarmed);
-  else if (!w->done_)
-    return false;
-  end_level_wait(n);
-  w->waiter_.resume();
-  return true;
-}
-
 template <window W, bool Edges>
 bool gpio_bank<W, Edges>::poll() noexcept
   requires Edges
 {
-  bool waits = e_.armed != 0;
-  for (const level_awaiter* w : e_.levels)
-    waits = waits || w != nullptr;
-  if (waits || e_.ack_owed) {
+  if (e_.armed != 0 || !e_.levels.empty() || e_.ack_owed) {
     const std::uint32_t ints = io_.template read<std::uint32_t>(gpio_regs::pcie_ints);
     if ((ints & gpio_regs::ints_reserved) != 0)
       ++e_.gone; // all ones: the link is down; nothing is delivered
@@ -334,34 +318,9 @@ bool gpio_bank<W, Edges>::poll() noexcept
     blocks_.io_.acknowledge(0); // after the causes are cleared: one still high sends anew
   }
   bool any = false;
-  for (std::uint32_t n = 0; n < count; ++n) {
-    any = e_.latches[n].service() || any;
-    any = service_level(n) || any;
-  }
-  return any;
-}
-
-template <window W, bool Edges>
-bool gpio_bank<W, Edges>::level_awaiter::await_ready() noexcept {
-  if (token_.requested())
-    return result_ = std::unexpected(gpio::error::canceled), true;
-  if (bank_->e_.levels[pin_] != nullptr)
-    return result_ = std::unexpected(gpio::error::busy), true;
-  const std::uint32_t in = bank_->rio_.template read<std::uint32_t>(gpio_regs::rio_in);
-  if ((in & gpio_regs::ints_reserved) != 0)
-    return result_ = std::unexpected(gpio::error::fault), true; // all ones: the link is down
-  if ((((in >> pin_) & 1u) != 0) == high_)
-    return result_ = {}, true;
-  return false;
-}
-
-// Registered first, then the level interrupt enabled: a pin already at the level asserts
-// at once (levels are not latched, 3.1.2) and the next poll completes the wait.
-template <window W, bool Edges>
-void gpio_bank<W, Edges>::level_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
-  waiter_ = h;
-  bank_->begin_level_wait(pin_, this);
-  token_.register_callback(*this, &on_cancel);
+  for (auto& latch : e_.latches)
+    any = latch.service() || any;
+  return e_.levels.service() || any;
 }
 
 } // namespace vtr::rp1

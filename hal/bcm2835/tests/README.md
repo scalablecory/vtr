@@ -20,7 +20,10 @@ check the device's rules (the PM password, write-1-to-clear, the mailbox's FIFO 
 driver and pull state, write-1-to-clear event status, GPPUD's timing checked; the pads
 with their password): the GPIO contract suite with static and run-time pins, the level
 before the function, claims and give-back, the GPFSEL field, the pull's sequence and the
-refused pad options, the pad groups, edge kinds, stray status, give-back disarms.
+refused pad options, the pad groups, edge kinds, stray status, give-back disarms; an edge
+at each step of a poll reported once (the model moves a pin right after a chosen register
+access); level waits: the detector off before the status is cleared, a pulse, edges
+refused beside one, a pin given back and a task destroyed.
 
 `bcm2835_gpio_asm_check`: AArch64 code (clang-20, -O2) for `take_gpio<17>()`'s write
 over the run-time base (`ldr` of the base, `mov #0x20000`, `str [x, #28]`), with a fixed

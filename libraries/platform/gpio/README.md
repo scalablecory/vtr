@@ -19,6 +19,7 @@ this library's register arithmetic and contract suite.
 - `mmio_pin<Bus, Layout, Index>`: the pin of a set/clear/level register layout (the
   BCM2835's, the RP2350's SIO); a static one's write is one store of a constant.
 - `edge_input`, `edge_latch`, `edge_awaiter`: armed edges latched, awaited, coalesced.
+- `level_input`, `level_awaiter`, `level_waiters`: a one-shot wait for a level.
 - `sim::bank<Count>`: a simulated bank with test-driven inputs and faults.
 - `testing::run_case`: the contract suite every implementation passes.
 
@@ -30,6 +31,8 @@ Footprint gate: `gpio_footprint`
   mux and pad concepts, `pad_config`, `mmio_pin`.
 - `include/vtr/gpio/edge.hpp`: `edge`, `edge_event`, `edge_latch`, `edge_awaiter`, the
   `edge_input` concept.
+- `include/vtr/gpio/level.hpp`: the `level_input` concept, and the awaiter and waiter list
+  a driver implements it with.
 - `include/vtr/gpio/sim.hpp`: the simulated bank, its pins and faults.
 - `include/vtr/gpio/testing/contract.hpp`: the contract suite.
 
@@ -55,18 +58,30 @@ interrupt handler and `poll()` deliver edges are in the comment at the top of
 kept, so none is lost between two waits; completions come from the driver's poll, never
 from the interrupt handler.
 
+### Levels
+`co_await pin.wait_level(true)` completes once the pin is seen at the level, at once when
+it is there already. The level's interrupt is on only while a task waits, and the driver
+turns it off before the task runs: a level that holds interrupts once, not forever. A
+pulse that ended before the driver's poll leaves the wait waiting. A driver whose pins
+have one status bit for both (the BCM2835) refuses edges and a level wait on one pin at
+once with `unsupported`. The contract and a driver's part are in the comment at the top of
+`vtr/gpio/level.hpp`.
+
 ## Ownership, cancellation, allocation
 Nothing is allocated. A pin handle holds its bank (and its index when dynamic) and must
-not outlive the bank. The edge awaiter is an intrusive registration in its pin's latch and
-in the cancel token; its destructor removes both, so a task destroyed while waiting
-leaves nothing behind and its pin's edges stay latched for the next wait. A latch
-destroyed under a waiter detaches it (the waiter is never resumed and does not touch the
-latch). A cancel callback only marks the waiter; the next `service()` resumes it.
+not outlive the bank. A level awaiter is in its bank's list, and must be destroyed before
+the bank; destroyed while waiting, it turns its interrupt off. The edge awaiter is an
+intrusive registration in its pin's latch and in the cancel token; its destructor removes
+both, so a task destroyed while waiting leaves nothing behind and its pin's edges stay
+latched for the next wait. A latch destroyed under a waiter detaches it (the waiter is
+never resumed and does not touch the latch). A cancel callback only marks the waiter; the
+next `service()` resumes it.
 
 ## Limits and frames
 `claims<Count>`: `(Count + 31) / 32` words. `edge_latch`: 16 bytes and a pointer; its
-count saturates at `UINT32_MAX`. `sim::bank<Count>`: fixed arrays of pins and latches.
-No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
+count saturates at `UINT32_MAX`. `level_waiters`: a pointer; finding a pin's waiter walks
+the tasks that wait. `sim::bank<Count>`: fixed arrays of pins and latches. No coroutine
+frames of its own: `wait_edge` and `wait_level` are awaiters in the caller's frame.
 
 ## Known hazards
 - **Edges are latched, not counted.** Two edges between polls are one observation; a
@@ -74,9 +89,9 @@ No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
   capture, PIO), not GPIO edges.
 
 ## Not supported
-- Level-triggered interrupts (edges only).
+- A level interrupt that stays on between waits.
 - Open-drain emulation, debouncing, glitch filters (a driver or caller's job).
-- More than one task waiting on one pin's edges.
+- More than one task waiting on one pin's edges, or on its level.
 - A Linux GPIO character device implementation. The no-OS ones are `hal/bcm2835`'s and
   `hal/rp1`'s banks (decision 0088), which pass `testing/contract.hpp` on their models.
 
@@ -84,10 +99,11 @@ No coroutine frames of its own: `wait_edge` is an awaiter in the caller's frame.
 - `gpio_test`: the simulated bank passes the contract suite with static and run-time
   pins (levels, toggle, input, rising and falling edges, edges latched before the wait,
   arm discarding older edges, not armed, one waiter, cancel while waiting and before,
-  disarm while waiting, mux and pads); claims; release on handle destruction; abandoned
-  waiter; latch destroyed under a waiter; a stuck line; a lost interrupt; a pin without
-  edge detection; a refused pad option changing nothing; contention; `mmio_pin` over a
-  register model; `bank_bit`.
+  disarm while waiting, a level reached, already there, canceled and with one waiter, mux
+  and pads); claims; release on handle destruction, a level wait's too; abandoned and
+  destroyed waiters; latch destroyed under a waiter; a stuck line; a lost interrupt; a
+  pulse before the poll; a pin without edge detection; a refused pad option changing
+  nothing; contention; `mmio_pin` over a register model; `bank_bit`.
 - `gpio_refused_1` to `_3`: a repeated or out-of-range static claim and a toggle on a
   layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
 - `gpio_asm_check`: the code generated for static and run-time pins.

@@ -58,19 +58,108 @@
   "why": "an output's level is written before its function"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
-  "from": "      for (std::uint32_t m = unowned; m != 0; m &= m - 1)\n        ++e_.stray;",
-  "to": "",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "    for (std::uint32_t m = status & ~owned; m != 0; m &= m - 1)\n      ++e_.stray;",
+  "to": "    (void)owned;",
   "test": "bcm2835_gpio_test",
   "filter": "a status bit nobody armed",
   "why": "status bits on pins nobody armed are counted"
  },
  {
-  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
-  "from": "      bus_.template write<std::uint32_t>(gpio_regs::event + off, status); // write 1 to clear",
-  "to": "      // status not cleared",
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  if (both == 0) {\n    bus_.template write<std::uint32_t>(gpio_regs::event + off, status);",
+  "to": "  if (both == 0) {",
   "test": "bcm2835_gpio_test",
+  "filter": "a status bit nobody armed",
   "why": "poll clears the event status it reads"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  const std::uint32_t before = bus_.template read<std::uint32_t>(gpio_regs::level + off);\n  bus_.template write<std::uint32_t>(gpio_regs::event + off, status);",
+  "to": "  const std::uint32_t before = bus_.template read<std::uint32_t>(gpio_regs::level + off);",
+  "test": "bcm2835_gpio_test",
+  "filter": "a pin armed for both edges",
+  "why": "poll clears the event status of a pin armed for both edges"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  if (moved == 0)\n    return after;",
+  "to": "  if (moved + 1 != 0)\n    return after;",
+  "test": "bcm2835_gpio_test",
+  "filter": "an edge in the middle of a poll",
+  "why": "an edge just after the acknowledge is reported by this poll and by the next"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  const std::uint32_t late = bus_.template read<std::uint32_t>(gpio_regs::event + off) & moved;",
+  "to": "  const std::uint32_t late = moved;",
+  "test": "bcm2835_gpio_test",
+  "filter": "an edge in the middle of a poll",
+  "why": "an edge just before the acknowledge is left to a next poll that never hears of it"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  if (both == 0) {",
+  "to": "  if (both + 1 == 0) {",
+  "test": "bcm2835_gpio_test",
+  "filter": "needs no level read",
+  "why": "pins armed for one kind cost the level reads only both kinds need"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "    if (e != gpio::edge::none && (watched(w) & bit) != 0)",
+  "to": "    if (false)",
+  "test": "bcm2835_gpio_test",
+  "filter": "for edges or for a level",
+  "why": "edges armed on a pin whose level is waited for take the level's status bit for an edge"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  if (((e_.rising[w] | e_.falling[w]) & bit) != 0)",
+  "to": "  if ((e_.rising[w] & bit) != 0)",
+  "test": "bcm2835_gpio_test",
+  "filter": "for edges or for a level",
+  "why": "a level wait on a pin armed for falling edges takes an edge's status bit for the level"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "      owned |= watched(w);",
+  "to": "      owned |= 0u;",
+  "test": "bcm2835_gpio_test",
+  "filter": "a pulse gone before the poll",
+  "why": "a waited level counted as a stray status bit"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "  write_level_enables(w);\n  bus_.template write<std::uint32_t>(gpio_regs::event + w * 4, bits);",
+  "to": "  bus_.template write<std::uint32_t>(gpio_regs::event + w * 4, bits);\n  write_level_enables(w);",
+  "test": "bcm2835_gpio_test",
+  "filter": "turns its detector off before",
+  "why": "the status cleared while the detector is on stays set, and the interrupt with it"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/detail/gpio_impl.hpp",
+  "from": "bits & ((e_.levels.high[w] & level) | (e_.levels.low[w] & ~level));",
+  "to": "bits & (level | ~level);",
+  "test": "bcm2835_gpio_test",
+  "filter": "a pulse gone before the poll",
+  "why": "a pulse that ended completes the wait for a level the pin is not at"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "        end_level_wait(n);\n        w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll",
+  "to": "        w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll",
+  "test": "bcm2835_gpio_test",
+  "filter": "ends with its pin or its task",
+  "why": "a pin given back keeps interrupting until the next poll"
+ },
+ {
+  "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
+  "from": "        w->settle(std::unexpected(gpio::error::disarmed)); // resumed by the next poll",
+  "to": "        (void)w;",
+  "test": "bcm2835_gpio_test",
+  "filter": "ends with its pin or its task",
+  "why": "a level wait on a pin given back never ends"
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
@@ -82,8 +171,8 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/gpio.hpp",
-  "from": "    if constexpr (Edges)\n      (void)arm(n, gpio::edge::none);\n    if (const auto f",
-  "to": "    if (const auto f",
+  "from": "    if constexpr (Edges)\n      (void)arm(n, gpio::edge::none);\n    if constexpr (Levels)",
+  "to": "    if constexpr (Levels)",
   "test": "bcm2835_gpio_test",
   "filter": "giving back an armed pin disarms it",
   "why": "giving a pin back disarms its edges"

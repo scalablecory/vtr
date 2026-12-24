@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `gpio_bank` takes `bool Levels` as its last template argument, off by default: its pins
+  are then `gpio::level_input` (`wait_level`), by GPHEN and GPLEN. A pin armed for edges
+  refuses a level wait, and the reverse (`unsupported`): GPEDS has one bit for both.
+- Fixed: on a pin armed for both kinds, an edge between the write that clears GPEDS and
+  the read of GPLEV was reported by that poll and again by the next. GPLEV is now read
+  before and after the write, and GPEDS once more when it changed: one more read a poll
+  that finds such a pin's edge, none otherwise. Known hazard: "An edge while a pin is being
+  armed for both kinds."
 - `sdhost.hpp`: the SDHOST controller as an `sd::host_controller` (decision 0080), by
   programmed I/O, with its register model; `pin_groups::card_sdhost` and `card_sdhci` for
   the card's pins. Known hazards: "SDHOST's clock follows the core clock" and "SDHOST is

@@ -294,10 +294,10 @@ not the DMA controller, before any access.
   10 us. Both are steppers (no blocking) with blocking forms for boot.
 - GPIO: 28 pins (bank 0); one edge waiter and one level waiter per pin. A bank without
   edges is its blocks, three windows and 4 bytes of claims; with them, 28 edge latches and
-  28 waiter pointers more. A poll while anything is armed reads PCIE_INTS, one STATUS per
-  flagged pin (two when the pin is armed for both kinds and showed one), and posts the
-  acknowledge (each read a PCIe round trip, 3.3.1.1); an idle bank's poll touches no
-  register.
+  the pointer to the level waiters' list more. A poll while anything is armed reads
+  PCIE_INTS, one STATUS per flagged pin (two when the pin is armed for both kinds and
+  showed one), and posts the acknowledge (each read a PCIe round trip, 3.3.1.1); an idle
+  bank's poll touches no register.
 - PWM: 4 channels a block; periods of 2 to 2^32 - 1 counts of clk_pwm (at its 50 MHz default,
   40 ns to 85.9 s, held to 0088's 4.29 s); SET_UPDATE waited for 1 ms, polled every 10 us;
   an overflow waited for twice the old period plus 2 ms. A poll reads INTR only while a
