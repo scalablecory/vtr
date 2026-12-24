@@ -61,6 +61,9 @@ def check(name, src, version):
     os.makedirs(work)
     log = os.path.join(work, 'log.txt')
     build = os.path.join(work, 'build')
+    if not headers(src):
+        # The consumer would include nothing and prove only that the package is found.
+        return 'no public header under include/'
     if not (run(['cmake', '-S', src, '-B', build, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=' + CXX,
                  '-DCMAKE_INSTALL_PREFIX=' + PREFIX, '-DVTR_BUILD_TESTS=OFF',
                  '-DVTR_BUILD_EXAMPLES=OFF', '-DVTR_BUILD_BENCHMARKS=OFF'], log) and
@@ -92,8 +95,19 @@ def check(name, src, version):
 
 
 def main():
+    if {'-h', '--help'} & set(sys.argv[1:]):
+        print(__doc__, end='')
+        return 0
     libs = released()
+    if not libs:
+        print('packages: no released library (Status: preview or stable) under libraries/ '
+              'or hal/')
+        return 1
     if len(sys.argv) > 1:
+        unknown = sorted(set(sys.argv[1:]) - {l[0] for l in libs})
+        if unknown:
+            print('packages: not a released library: ' + ', '.join(unknown))
+            return 2
         libs = [l for l in libs if l[0] in sys.argv[1:]]
     shutil.rmtree(PREFIX, ignore_errors=True)
     failed = 0
