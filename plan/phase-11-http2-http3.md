@@ -363,10 +363,18 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           send size (1200). `config::max_udp_payload_size` now advertises what the
           receive buffers hold (RFC 9000 18.2), and `quic_hq` sets it to its buffers'
           2048 octets.
-      - [ ] Only `quic_hq` sets it: hello-web's HTTP/3 host still advertises 1200.
-            `quic::driver` should set it from (or check it against) its pool's buffer
-            size, so every host advertises what it can receive. (From the batch's intent
-            review and self-review, 2026-12-24.)
+      - [x] Every server `quic::driver` runs advertises what it receives:
+            `driver::serve` calls `endpoint::limit_receive` with its datagram pool's
+            buffer size, which connections accepted after advertise as
+            max_udp_payload_size (under a configured value, within `max_datagram_size`
+            and 65527); hello-web's HTTP/3 host advertises 2048, where it advertised
+            1200. `quic_endpoint_test` (each bound at its last value inside and first
+            outside), `quic_adapter_test` (through the driver) and `hello_web_h3_twin`
+            (the host's 2048) check it; 7 mutations killed (quic and hello-web specs).
+            kvm-x86_64 `hello_web` +71 symbol bytes (`limit_receive` 39, the driver's
+            `serve` +32), qemu-aarch64 +68; `hello_minimal` +0. A client sets its own
+            (it advertises at `connect`, before a driver runs it). (From the batch's
+            intent review and self-review, 2026-12-24.)
     - [ ] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
           tshark: quic-go's client uses zero-length connection IDs, so the server's first
           packet on the new path matches no connection by its addresses

@@ -2001,6 +2001,10 @@ Done:
   the event log's colours or prefixes) before it is committed; and refuse for a missing
   aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard
   self-review, 2026-12-24.)
+  - [x] The aioquic refusal: `screenshots.py`'s `http3_interpreter` looks for aioquic's
+    Python only when the traffic has an HTTP/3 step and refuses then without one
+    (`test_screenshots.py`'s `AioquicTest`, 3 mutations killed).
+  - [ ] `--audit DIR` is not written.
 
 - [ ] **K1.** `readme_image.py resolve`: settle a merge conflict in its generated blocks
   only (take either side, then `measure --build`, and stage), as `plan.py resolve` does
