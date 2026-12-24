@@ -68,6 +68,7 @@ Claude's reading, the protocol both leads follow:
   `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch
-  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). The rest of
-  both batches is left to you or to later.
+  3), and of `libraries/security/crypto`, `x509` and `x509-crypto` (batch 6). Also `json`'s
+  source and tests, for a number that a cut-off text ends early. The rest of both batches
+  is left to you or to later.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
