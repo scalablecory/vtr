@@ -33,11 +33,14 @@ Claude's reading, the protocol both leads follow:
 
 ## Open claims
 
-- **Linux lead, QUIC and HTTP/3 batch** (worker branch, 2026-12-23): `libraries/net/quic`,
-  `libraries/net/http3`, `libraries/net/qpack`, the datagram socket path ECN needs
-  (`libraries/io/async-io`'s datagram socket, `hal/linux` uring UDP, the netstack's IP
-  layer, the simulator's datagram), `tools/interop/`, `examples/hello-web/qns`, decision
-  0125; phase 11's QUIC, HTTP/3 and external-evidence items, WR-T7.
+- **Linux lead, QUIC and HTTP/3 after the batch** (2026-12-24; the batch merged in
+  4412a2da7): `libraries/net/quic`, `libraries/net/http3`, `libraries/net/qpack`, the
+  datagram socket path ECN needs (`libraries/io/async-io`'s datagram socket, `hal/linux`
+  uring UDP, the netstack's IP layer, the simulator's datagram), `tools/interop/`,
+  `examples/hello-web/qns`, decision 0125; phase 11's ECN and handshake-loss items and its
+  other open QUIC and HTTP/3 items.
+- **Linux lead, hello-web's dashboard batch** (2026-12-24, under M5's path): 12g's server
+  metrics panels, the UEFI display sink, the live log's line time, the event-log GIF.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
