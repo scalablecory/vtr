@@ -1100,21 +1100,6 @@ line), each part's absence still proven by a footprint gate.
               same traffic). Eight new entries killed in
               `tools/tests/screenshots_mutations.json`; the showcase's caption and the
               README teaser's alt text name the three protocols and the time source.
-          - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
-                a chronyd on the host), not `--live-ntp`: time.local did not resolve on
-                this machine (getaddrinfo: no such name; avahi had no record). Retake with
-                `--live-ntp` once time.local resolves.
-            - [x] The fixture set retaken without warnings: the lab answers time.local at
-                  a second tap address (192.168.100.3, the same chronyd;
-                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
-                  "W dns time.local: server failure" lines; the GIF's leading
-                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
-                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
-                  frame first; then taken under the measurement lock in the lead's quiet
-                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
-                  capture's own load). 7 entries killed in
-                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
-                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1456,13 +1441,6 @@ line), each part's absence still proven by a footprint gate.
           Ordinary HTTP now precedes refinement by about 64 s; background convergence
           retains 4x playback and driven HTTP 2x. First-HTTP and final frames and
           the filled dashboard were inspected; browser playback remains unmeasured.
-      - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
-        10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
-        So the host's load was not what made them long. Find where a request's time goes
-        inside the guest before the next retake: the display sink's paint passes and the
-        console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
-        reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
-        timestamps and a run without the display and without screendumps.
   - [x] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
@@ -2025,9 +2003,6 @@ line), each part's absence still proven by a footprint gate.
     This fixes a test gap, not an observed server continuity defect (native UEFI
     events self-review, 2026-12-19).
   - From its "strict pay-for-use" sub-item:
-    - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
-      toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
-      untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
     - [x] `throw_trace_bench` remeasured on a quiet machine with the capture at
       `__cxa_throw` (2026-12-16, load 0.97 to 0.98), beside the same objects linked
       without the wraps: a caught raise 4,177 ns against 1,731 (31,799 instructions

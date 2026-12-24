@@ -43,34 +43,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `read_timeout`, holds that buffered response's buffers (README "Known
           hazards"). `write_timeout` bounds each write and a streaming handler's piece,
           not a response waiting for window; a whole-exchange deadline would close it.
-  - [ ] The client on the HTTP/1.1 client's request API and send path, once the pipelining
-        section below lands (today `http2::client::exchange` has its own). The pipelining
-        section has landed (decision 0052); the move is not small (a request handle over
-        streams instead of byte positions, timing per stream), so it stays a separate
-        item: `pipelined_client::request`'s API and `request_timing` are the shape to
-        follow.
-    - [ ] Not started in the batch that added `request_timeout`, for its size and its
-          evidence: `pipelined_client` is 1,516 lines (`pipeline.hpp` and
-          `detail/pipeline_read.hpp`) over one byte stream; the HTTP/2 handle needs the
-          same waits (a `Waits` wait queue, which changes `http2::client`'s template
-          parameters and its seven callers' types: the http2, web and web-json tests,
-          `examples/https/https_h2.hpp`, hello-web's `twin_https.cpp`), a reader that
-          hands each stream's events to its handle (headers, DATA pieces under the
-          stream's window, trailers, resets, GOAWAY), bodies sent under the stream window
-          from `write`, `write_borrowed` and leases, and `request_timing` per stream.
-          `exchange` is then a loop over handles, its API kept. The real-peer test needs
-          an HTTP/2 server this machine lacks (no nghttpd, nginx or Python `h2`; curl is a
-          client and h2spec tests servers): installing one under `~/.local/opt` is a
-          third-party dev tool, so a decision record first. What would let it be done:
-          that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
-          handle API as a batch of its own.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
-- [ ] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
+- [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
-      time into HPACK and QPACK field-section images, ready to frame.
+      time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
+      QPACK images moved to phase 12h's "HTTP and routing" (the lead, 2026-12-24).
   - [x] HPACK images (`vtr/http2/prepared.hpp`)... (done: plan/done/phase-11-http2-http3.md)
-  - [ ] QPACK images, with HTTP/3.
 - [x] Write options on QUIC streams... (done: plan/done/phase-11-http2-http3.md)
 - [ ] `quic`: transport, streams, recovery, congestion control, migration. Decision 0063:
       a sans-I/O `quic` library over caller storage; TLS behind a narrow interface.
@@ -87,10 +66,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         shareable, decision 0063). partial: a time-threshold loss, the PTO reset rules
         and the client's anti-deadlock probe are untested in the connection
         (`rfc9002.md` rows 6, 8, 10).
-  - [ ] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
-        (`quic_adapter_test`); fuzz target `quic_packet_fuzz`; benchmark; matrix
-        `rfc9000.md`; a handshake deadline and Retry under slot pressure (P11Q-2, P11Q-32,
-        P11Q-33 fixed). partial: the benchmark has no recorded numbers yet.
   - [ ] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
@@ -218,10 +193,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
               writes 16 KiB 1,758,116 and 1,741,543; receives 256 B 40,327 and 40,293;
               writes 256 B 40,220 and 40,099. Every pair within 1%, the option never the
               slower: 0217 is accepted.
-      - [ ] No 32-bit preset instantiates `tls::server` (any provider) or quic's
-            `tls_server_session`: `vtr_freestanding_probe` has no tls file. Claude's
-            reading: a `tests/freestanding/` probe of the client and server over
-            `default_provider`, the server over `with_quic_option`, and the session.
       - [ ] quic_hq (QUIC only, `with_quic<P>`) grows .text by 16 bytes on linux-clang:
             the QUIC ClientHello checks moved into `server::check_quic_hello`, which that
             build does not inline (+101 there, `on_client_hello` -91).
@@ -240,13 +211,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           .data +32 (largest: `body_reader::read`'s resume +1,126, `pull` +415,
           `run_streamed` +377, `read_body` +325); qemu-aarch64 .text +4,096, .rodata
           +4,592, .data +24.
-      - [ ] hello_web's .rodata grows about 4.6 KB with the pulled bodies on both
-            presets, which the symbol diff does not attribute (likely the image's name
-            table). Suggested: `llvm-readelf-20 -S` on the base and head ELFs, the
-            input `.rodata.*` sections in an lld `-Map`, and `llvm-strings-20` diffed
-            for new panic or assert texts.
-      - [ ] `http3::server`'s `Frames` supplies only the handler tasks' frames; the
-            quic driver's and `serve`'s still come from the default pool.
     - [x] `/metrics` counts HTTP/3's answers in a `requests.http3` row, its refusals as
           that row's `bad_requests` (`http3::server_stats::protocol_answers`), and the
           service's counters in an `h3` object (connections, refused connections and
@@ -258,8 +222,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           merge base: kvm-x86_64 .text +1,904, .rodata +80, .data +48; qemu-aarch64 .text
           +0, .rodata +112, .data +168; hello_minimal and hello_web_events +0 (kvm-x86_64;
           hello_web_events on linux-gcc too).
-      - [ ] HTTP/3's datagram buffers and request streams are not in the boot report's
-            worst case: no limit of the report bounds them.
     - [x] A handler task's frame refused (`no_frame`) is tested: `http3::server` takes its
           tasks' frames from a fourth template argument, `Frames` (the default pool unless
           named), and `http3_server_test` refuses one through `testing::counting_frames`
@@ -329,7 +291,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             8.3]": vtr accepts no 0-RTT, so h3spec cannot send it.
       - [ ] A refused QUIC connection (every slot live) gets no CONNECTION_CLOSE with
             CONNECTION_REFUSED (RFC 9000 5.2.2, a SHOULD): the endpoint stays silent.
-  - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
@@ -375,21 +336,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           under a minute. Thirteen cases succeed against both peers. Fixed on the way:
           a nine-certificate chain, IPv6, `quic_hq`'s slots, and the server's early
           resend of its flight on a repeated client Initial (RFC 9002 6.2.3).
-    - [ ] Dropped by name, over a minute here against both peers: handshakeloss (quic-go
-          33.4 to 73.4 s, ngtcp2 59.5 to 69.1 s) and handshakecorruption (quic-go 46.9 to
-          86.1 s, ngtcp2 121.4 s and more). Claude's reading: they come back when a run
-          of each stays under the minute.
-    - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
-          codepoints and validates none (RFC 9000 13.4).
-      - [ ] Not started (2026-12-23): no I/O layer carries a codepoint. The work is an
-            interface change first: `io::datagram_socket`'s send and receive take and give
-            the IP ECN field (uring through IP_TOS / IPV6_TCLASS and the IP_RECVTOS /
-            IPV6_RECVTCLASS control messages, the native stack's IPv4 and IPv6 headers,
-            the simulator), every implementation and caller converted together, with one
-            contract case for the three; then quic's side (ECT(0) on sends, the counts in
-            ACK_ECN, validation and its fallback, RFC 9000 13.4.2; CE as a congestion
-            event, RFC 9002 7.1), chosen at compile time so a program without it pays
-            nothing. quic's frame codec already reads ACK_ECN's counts.
     - [x] Fixed: rebind-port and rebind-addr succeed against ngtcp2
           (`quic_runner_ngtcp2_rebind_port` 32.7 s, `quic_runner_ngtcp2_rebind_addr`
           33.9 s). The paths were validated all along (each PATH_CHALLENGE answered); the
@@ -438,11 +384,6 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           a feature quic's README lists as not supported, not a defect: zerortt (0-RTT,
           RFC 9001 4.6), v2 (QUIC version 2, RFC 9369), connectionmigration (use of
           preferred_address, RFC 9000 9.6).
-    - [ ] The vtr client role: quic's client does not do the runner's client cases (a
-          request list, downloads), so only the server is tested.
-      - [ ] The NSS key log the client role needs: an opt-in tls feature, +0 for programs
-            that do not select it, writing SSLKEYLOGFILE lines to a sink the caller
-            passes in, tested against RFC 8448's secrets.
 
 ## HTTP/1.1 pipelining and the shared send path
 

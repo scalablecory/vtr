@@ -254,13 +254,6 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         (`vtr/io/testing/listener_contract.hpp`) over uring's plain and multishot
         listeners and the native stack's. Mutations in `hal/linux/uring/tests/mutations.json`
         and `libraries/io/async-io/tests/mutations.json`.
-    - [ ] No benchmark numbers for `multishot_listener` itself (the 20% per connection in
-          the uring README is the earlier probe's). Suggested: a `uring_bench` case of N
-          connect/accept/close rounds, plain `tcp_listener` against `multishot_listener`,
-          in a measurement window.
-    - [ ] Every uring program pays for the deferred-close wake: on linux-gcc
-          hello_minimal `ring::ring` +50 bytes (the `freed_` source), `ring::reap` +86
-          (the F_MORE check), `ring::close_now` +40.
     - [ ] The queue holds up to the connection limit besides the connections served, so
           the host's descriptor reservation (`reserve_descriptors`) no longer keeps EMFILE
           from accept; the request then ends and is rearmed after a descriptor's close.
@@ -290,14 +283,6 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
           http_accept_integration_test (EMFILE). Footprint against 898629775 (.text):
           kvm-x86_64 hello_minimal -80, hello_web_events -48, hello_web -64; qemu-aarch64
           hello_minimal +0 (.rodata +8).
-      - [ ] linux-gcc grows: hello_minimal .text +992, hello_web_events +1280 (both with
-            the multishot listener the host now uses); the loop alone was +384 and +448,
-            GCC at -Og keeping the admission lease's move and reset out of line on the
-            admitted path (`accept_loop`'s resume 2635 bytes against `serve_with`'s 2327).
-            Suggested fix: split the replying policy into `bool admit(...)` and `lease
-            reply()`, called only after a refusal, so the admitted path touches no lease
-            (about 30 lines: the concept, the loop, http's `serve_policy`, web-host's
-            `plain_policy`); diff linux-gcc and kvm-x86_64, which is -80 today.
     - [x] A connection whose descriptor close is deferred (operations still in the
           kernel) no longer wakes the loop early: `ring::descriptor_freed()` fires at each
           close the ring makes, the deferred one included, and `accept_loop` waits on the

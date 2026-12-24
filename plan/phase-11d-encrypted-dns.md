@@ -57,3 +57,9 @@ every host it builds for, its dashboard shows it, and each protocol library meet
         delegation). Each test class a ctest test under a minute at the lowest strength
         that runs every template once, in the last-line tier within its budget; each
         failure a finding; no scheduled job outside the tiers.
+- From phase 11, The QUIC interop runner (decision 0221):
+  - [ ] The vtr client role: quic's client does not do the runner's client cases (a
+        request list, downloads), so only the server is tested.
+    - [ ] The NSS key log the client role needs: an opt-in tls feature, +0 for programs
+          that do not select it, writing SSLKEYLOGFILE lines to a sink the caller
+          passes in, tested against RFC 8448's secrets.
