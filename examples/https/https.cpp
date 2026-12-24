@@ -41,6 +41,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/getrandom.hpp>
 #include <vtr/uring/legacy.hpp>
+#include <vtr/web_host/crypto_features.hpp>
 
 using namespace vtr;
 using bytes = std::vector<std::byte>;
@@ -205,7 +206,8 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
   https_app::server_context ctx{.tls = {.random = *server_drbg,
                                         .clock = tls::clock_ref(clock),
                                         .certificates = chain,
-                                        .key = *key},
+                                        .key = *key,
+                                        .cpu = web_host::cpu_crypto_features()},
                                 .http = {},
                                 .stats = {},
                                 .conn_pool = &conn_pool,
@@ -214,7 +216,8 @@ int run_self_test(uring::ring& ring, exec::executor& ex) {
       .random = *client_drbg,
       .clock = tls::clock_ref(clock),
       .authenticator = auth,
-      .server_name = "server.test"};
+      .server_name = "server.test",
+      .cpu = web_host::cpu_crypto_features()};
   auto l = uring::legacy::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});
   if (!l)
     return 2;
@@ -257,7 +260,8 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   https_app::server_context ctx{.tls = {.random = *server_drbg,
                                         .clock = tls::clock_ref(clock),
                                         .certificates = chain,
-                                        .key = *key},
+                                        .key = *key,
+                                        .cpu = web_host::cpu_crypto_features()},
                                 .http = {},
                                 .stats = {},
                                 .conn_pool = &conn_pool,
@@ -265,7 +269,7 @@ int run_serve(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   offer_h2(ctx);
   // --tickets N: N session tickets after each full handshake, for resumption (RFC 8446
   // 4.6.1), sealed with a key made now from the DRBG.
-  tls::ticket_keys<> tickets;
+  tls::ticket_keys<> tickets{web_host::cpu_crypto_features()};
   if (const char* n = option(argc, argv, "--tickets")) {
     if (!tickets.rotate(*server_drbg))
       return 2;
@@ -346,11 +350,12 @@ int run_get(uring::ring& ring, exec::executor& ex, int argc, char** argv) {
   https_app::auth_t auth(anchors);
   wall_clock clock;
   const char* host = option(argc, argv, "--host", "server.test");
-  const tls::client_config<https_app::provider, https_app::auth_t> cfg{.random = *client_drbg,
-                                                                       .clock =
-                                                                           tls::clock_ref(clock),
-                                                                       .authenticator = auth,
-                                                                       .server_name = host};
+  const tls::client_config<https_app::provider, https_app::auth_t> cfg{
+      .random = *client_drbg,
+      .clock = tls::clock_ref(clock),
+      .authenticator = auth,
+      .server_name = host,
+      .cpu = web_host::cpu_crypto_features()};
   const auto port = static_cast<std::uint16_t>(std::atoi(argv[2]));
   int result = 1;
   exec::run(ex,

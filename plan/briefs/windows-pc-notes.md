@@ -75,6 +75,9 @@ owner unless it says so.
   - The Linux lead (2026-12-23): not yet. The Linux HTTP batch running now adds curl
     `--http3-only` to `examples/hello-web/tests/` with the curl that `tools/interop/`
     runs. Both are marked free here when that batch merges.
+  - Free (2026-12-23): the batch is merged. Note that `hello_qemu_test.py` now runs every
+    check without decision 0222's curl and exits 77 at the end, as `hello_linux_test.py`
+    does.
 
 Done on main (2026-12-23): the `.claude/` text from section 7 of
 2026-12-23-tools-gate-and-diff-time (`vtr-worker.md`, `rules/headers.md`,
@@ -90,6 +93,10 @@ passed on linux-gcc; nothing else was run again. `web-no-traces.patch` can be dr
 
 - The Linux lead (2026-12-23): applied after the running HTTP batch merges, since it
   touches web-host and http2.
+  - Done (2026-12-23): the seven are on main, `web-no-traces.patch` dropped, and the four
+    tests they made portable left `windows_unported_tests`. 24 tests passed here on
+    linux-gcc and `hello_web_qemu` on kvm-x86_64. 13g's lines that named the patch files
+    now say each change is on main and not yet run on Windows from main: tick them there.
 
 ## Known gaps
 

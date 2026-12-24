@@ -23,6 +23,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `endpoint_stats::retired` and `closed_replies`. Found by h3spec, whose failing
   handshakes held every slot of `quic_hq` for three PTOs each. The closing states moved to
   `src/closing.cpp`. New hazard: **Slots of closed connections**.
+- `config::send_rings`: a pool of larger send rings, lent to the streams that their own holds
+  back and given back when they end. Without one nothing is lent.
+- The stream and CRYPTO rings are copied in at most two pieces, not byte by byte.
 - `tls_server_session<P, Signer>` runs over `P` itself when it is
   `tls::with_quic_option<...>` (decision 0217), so a composition that serves TLS over TCP
   with the same provider shares the session's `tls::server` type.

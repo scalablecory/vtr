@@ -27,14 +27,8 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
     for (auto& p : spaces_[l].ring)
       p = detail::sent_packet{};
   }
-  for (auto& s : mem_.streams) {
-    std::byte* t = s.tx.mem;
-    std::byte* r = s.rx.mem;
-    const std::uint32_t tc = s.tx.cap, rc = s.rx.cap;
-    s = detail::stream_slot{};
-    s.tx.reset(t, tc);
-    s.rx.reset(r, rc);
-  }
+  for (auto& s : mem_.streams)
+    s.clear();
 }
 
 void connection::reset() noexcept {
@@ -1135,16 +1129,10 @@ detail::stream_slot* connection::new_slot(stream_id id) noexcept {
   for (auto& s : mem_.streams) {
     if (s.used)
       continue;
-    std::byte* t = s.tx.mem;
-    std::byte* r = s.rx.mem;
-    const std::uint32_t tc = s.tx.cap, rc = s.rx.cap;
-    s = detail::stream_slot{};
-    s.tx.reset(t, tc);
-    s.rx.reset(r, rc);
+    s.clear();
     s.used = true;
     s.id = id;
-    s.tx.base = s.tx.end = s.tx.next = 0;
-    s.rx_limit = rc;
+    s.rx_limit = s.rx.cap;
     return &s;
   }
   return nullptr;
@@ -1422,6 +1410,8 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::reset);
   if (s->fin)
     return std::unexpected(stream_error::finished);
+  if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
+    s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
   const std::size_t n = s->tx.write(data);
   if (n < data.size())
     s->was_blocked = true;
@@ -1532,6 +1522,7 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
       max_streams_bidi_pending_ = true;
     }
   }
+  s.shrink();
   s.used = false;
 }
 

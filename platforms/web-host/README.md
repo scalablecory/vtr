@@ -311,22 +311,23 @@ each, `h3_service::slot_bytes`, which counts `h3_closed_per_connection` records 
 connections per slot: a closing connection's slot then serves a new client while its
 record answers the old one) are one block taken from the request arenas' memory while it
 serves (the Linux host's `--h3-connections N` replaces the count): a refused block leaves
-HTTP/3 unserved and unannounced and counts `slot_refusals`. Its datagrams come from a
-`paged_buffer_pool` of its own (listed for `/metrics` as `h3 datagrams`), its responses
-from the host's response pool, a dry one answered 503 at once. `Alt-Svc` (decision 0108
-item 17; `alt_svc.hpp`, `announced_handler`, through `http::fielded_handler`'s
-`always_fields`): TCP at the HTTPS port announces `h3=":PORT"; ma=86400`, the plain port
-every TLS alternative (`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`),
-HTTP/3 itself nothing; an HTTP/2 connection at the HTTPS port also gets
-`h3=":PORT"; ma=86400` in one ALTSVC frame on stream 0 (RFC 7838 4), for the first
-request's origin (`h3_announced_handler`, `http2::alt_svc_handler`), never on the plain
-port. A host with `web::h2` and no `web::h3` announces `h2=":PORT"; ma=86400` on the plain
-port alone (`h2_alt_svc`, `serve_announcing_h2`); one with neither announces nothing, so a
-client is never sent to a version it does not serve. Each host specializes `h3_side_of` in
-its `host_h3.hpp`: the simulated host's binds the stack's UDP and seeds from the
-environment, Linux's binds an io_uring socket (`--https-port`) and prints
-`serving on h3://...`, UEFI's is a static over the image's entropy that panics when the
-port cannot be bound.
+HTTP/3 unserved and unannounced and counts `slot_refusals`. An answer longer than its
+stream's 8 KiB send ring goes on in one of 32 KiB (`h3_send_ring`) from a pool that holds
+none until then. Its datagrams come from a `paged_buffer_pool` of its own (listed for
+`/metrics` as `h3 datagrams`), its responses from the host's response pool, a dry one
+answered 503 at once. `Alt-Svc` (decision 0108 item 17; `alt_svc.hpp`,
+`announced_handler`, through `http::fielded_handler`'s `always_fields`): TCP at the HTTPS
+port announces `h3=":PORT"; ma=86400`, the plain port every TLS alternative
+(`h3=":PORT"; ma=86400, h2=":PORT"; ma=86400` with `web::h2`), HTTP/3 itself nothing; an
+HTTP/2 connection at the HTTPS port also gets `h3=":PORT"; ma=86400` in one ALTSVC frame
+on stream 0 (RFC 7838 4), for the first request's origin (`h3_announced_handler`,
+`http2::alt_svc_handler`), never on the plain port. A host with `web::h2` and no `web::h3`
+announces `h2=":PORT"; ma=86400` on the plain port alone (`h2_alt_svc`,
+`serve_announcing_h2`); one with neither announces nothing, so a client is never sent to a
+version it does not serve. Each host specializes `h3_side_of` in its `host_h3.hpp`: the
+simulated host's binds the stack's UDP and seeds from the environment, Linux's binds an
+io_uring socket (`--https-port`) and prints `serving on h3://...`, UEFI's is a static over
+the image's entropy that panics when the port cannot be bound.
 
 ### The event log
 
@@ -426,6 +427,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web/https.hpp`, `h2.hpp`, `h3.hpp`, `mdns.hpp`, `test_services.hpp`,
   `ntp.hpp`, `ipv6.hpp`, `link_local.hpp`: what an application includes to ask for an
   option (the host's `run` and its part for the option).
+- `common/include/vtr/web_host/crypto_features.hpp`: `cpu_crypto_features`, the AES
+  instructions this CPU has, which `https_server` and `h3_service` give TLS and QUIC.
 - `common/include/vtr/web_host/https_h2.hpp`: `web::h2`, `h1_h2` (the HTTP/2 side of
   `https_server`), `h2_alpn`, `h2_streams`.
 - `common/include/vtr/web_host/https_h3.hpp`: `web::h3`, `h3_service` (the QUIC endpoint's

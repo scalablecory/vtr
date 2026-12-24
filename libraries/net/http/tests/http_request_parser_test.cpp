@@ -5,7 +5,7 @@
 // rebase, the copies' and entries' growth, and feeding a growing buffer.
 #include "../fuzz/request_oracle.hpp"
 #include <cstdio>
-#include <dirent.h>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -261,13 +261,9 @@ TEST_CASE("request parser: the entries' budget counts a block's room not yet fil
 }
 
 TEST_CASE("request parser: the parser fuzz corpus parses as head_parser parses it") {
-  DIR* dir = opendir(VTR_HTTP_CORPUS);
-  REQUIRE(dir != nullptr);
   std::size_t files = 0, differ = 0;
-  while (const dirent* entry = readdir(dir)) {
-    if (entry->d_name[0] == '.')
-      continue;
-    std::ifstream in(std::string(VTR_HTTP_CORPUS) + "/" + entry->d_name, std::ios::binary);
+  for (const auto& entry : std::filesystem::directory_iterator(VTR_HTTP_CORPUS)) {
+    std::ifstream in(entry.path(), std::ios::binary);
     const std::string input{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
     if (input.empty())
       continue;
@@ -275,11 +271,10 @@ TEST_CASE("request parser: the parser fuzz corpus parses as head_parser parses i
     // As the fuzz targets size them: a 4 KiB head, the entries from the last byte.
     const std::size_t room = static_cast<unsigned char>(input.back()) % 129 * sizeof(http::field);
     if (!agrees(input, 4096, room)) {
-      std::fprintf(stderr, "  in %s\n", entry->d_name);
+      std::fprintf(stderr, "  in %s\n", entry.path().string().c_str());
       ++differ;
     }
   }
-  closedir(dir);
   CHECK(files > 100);
   CHECK_EQ(differ, std::size_t{0});
 }

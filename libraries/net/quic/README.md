@@ -115,6 +115,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `max_pending_retires` (16) of the peer's connection IDs retired and not yet
   acknowledged (RFC 9000 5.1.2 asks for twice `active_connection_id_limit`); a peer
   that makes us retire more is CONNECTION_ID_LIMIT_ERROR, a lost retirement never is.
+- A stream has at most its send ring on its way in a round trip, the peer's delay of its
+  ACKs included. The ring is `StreamBuffer`; with `config::send_rings` a stream that has had
+  one ring acknowledged and is held back by it borrows a larger one until it ends.
 - When every sent-packet record of a space is live, new data waits as for the congestion
   window; a PTO probe then evicts the oldest record, whose frames are sent again.
 - The TLS flight of each level must fit `CryptoBuffer` (a certificate chain at the
@@ -157,12 +160,12 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
   9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (35 cases): handshakes, transfers, twelve lossy and corrupting
-  link seeds, flow control, key updates, migration, Retry, Version Negotiation, closing;
-  the test link's `link_config::valid`.
-  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
-  error, and resource exhaustion leaves the connection working. `quic_endpoint_test`
-  (16): routing, slots, stateless reset, Retry tokens, records of closed connections.
+- `quic_connection_test` (40 cases): handshakes, transfers, lent send rings, twelve lossy
+  and corrupting link seeds, flow control, key updates, migration, Retry, Version
+  Negotiation, closing; the test link's `link_config::valid`. `quic_misbehaviour_test`
+  (39): each nameable peer misbehaviour closes with RFC 9000's error, and resource
+  exhaustion leaves the connection working. `quic_endpoint_test` (16): routing, slots,
+  stateless reset, Retry tokens, records of closed connections.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
   (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and

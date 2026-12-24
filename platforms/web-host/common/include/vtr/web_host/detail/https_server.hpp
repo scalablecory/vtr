@@ -31,7 +31,11 @@ https_server<Listener, Frames, Reports, Versions, Provider>::https_server(
     const web::tls_credentials& credentials, random::entropy_ref entropy, tls::clock_ref clock,
     time::duration handshake_timeout) noexcept
     : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
-      tls_cfg_{.random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
+      tls_cfg_{.random = drbg_,
+               .clock = clock,
+               .certificates = credentials.chain,
+               .key = signer_,
+               .cpu = cpu_crypto_features()},
       timeout_(handshake_timeout) {
   if constexpr (!std::is_same_v<Versions, h1_only>)
     tls_cfg_.alpn = Versions::alpn;

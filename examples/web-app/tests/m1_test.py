@@ -42,6 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
+import listener_options  # noqa: E402
 import netns  # noqa: E402
 import qemu_run  # noqa: E402
 import tcp_control  # noqa: E402
@@ -153,7 +154,15 @@ def check_https_clients(addr, ca):
                 p.communicate()
 
 
-def check_https(addr, ca, shipped=False):
+def cpu_has_aes():
+    """Whether this machine's CPU has the instructions AES-GCM uses (crypto::cpu_features)."""
+    with open('/proc/cpuinfo') as f:
+        flags = set(re.search(r'^(?:flags|Features)\s*:(.*)$', f.read(), re.M).group(1).split())
+    return 'aes' in flags and ('pclmulqdq' in flags or 'pmull' in flags)
+
+
+def check_https(addr, ca, shipped=False, aes=None):
+    """`aes`: whether the server's CPU has AES instructions, where the test can tell."""
     # Two GETs over TLS 1.3, the chain verified for vtr.local; the uptime advances.
     up1, _ = get_https(addr, ca)
     time.sleep(1.0)
@@ -193,6 +202,9 @@ def check_https(addr, ca, shipped=False):
                 or int(stats.get('https.plain_refused', 0)) == 0
                 or int(stats.get('https.handshakes', 0)) < 11):
             raise RuntimeError('https counters after the floods: %r' % stats)
+        if aes is not None and stats.get('https.aes_instructions') != str(int(aes)):
+            raise RuntimeError('TLS uses the CPU\'s AES instructions: %r, and the CPU has them: %r'
+                               % (stats.get('https.aes_instructions'), aes))
         print('https: uptime %d -> %d ms; %s' % (up1, up2, ', '.join(
             '%s %s' % kv for kv in sorted(stats.items()))))
     check_https_advertised(addr)
@@ -491,6 +503,11 @@ def main():
             return
         if kind == 'linux-sockets' and addr != HOST_ADDR:
             raise RuntimeError('resolved to %s, expected %s' % (addr, HOST_ADDR))
+        if kind == 'linux-sockets':
+            # Nagle's algorithm would hold an answer's end until the client's delayed ACK.
+            at_once = listener_options.nodelay(app.pid)
+            if not all(at_once.get(port) for port in ((80, 443) if https else (80,))):
+                raise RuntimeError('TCP_NODELAY by listening port: %r' % at_once)
         up1, body1 = get('http://%s/' % addr)
         time.sleep(1.0)
         up2, body2 = get('http://%s/' % addr)
@@ -546,7 +563,7 @@ def main():
                 raise RuntimeError('shipped build accepts TCP port %d' % port)
         c.close()
         if https:
-            check_https(addr, ca, shipped)
+            check_https(addr, ca, shipped, cpu_has_aes() if kind.startswith('linux-') else None)
         if not shipped:
             check_frames(native, addr)
         # ICMP echo and a 404 through the same path.

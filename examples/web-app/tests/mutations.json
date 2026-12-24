@@ -1,4 +1,9 @@
 [
+ {"file": "platforms/web-host/common/include/vtr/web_host/detail/https_server.hpp",
+  "from": "               .cpu = cpu_crypto_features()},",
+  "to": "               .cpu = {}},",
+  "test": "m1_linux_sockets_https",
+  "why": "the web host does not tell TLS what the CPU can do: AES-GCM runs portable, some thirty times slower"},
  {"file": "examples/web-app/app.hpp",
   "from": "    requires requires(const Router& r) { r.unix_time(); }",
   "to": "    requires(false && requires(const Router& r) { r.unix_time(); })",
