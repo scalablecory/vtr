@@ -226,9 +226,10 @@ correctness objective are not in dispute. No held check is a pass or waiver.
               own chunks' headers, a bounded number each, and a chunk leaves with its
               blocks. At most 1.07 blocks looked at a free for small blocks and 2 for
               large ones, 1024 in one free (`allocators_burst_test`); `allocators_bench`
-              has two rows for a burst.
-          - [ ] The burst rows' numbers are not in the README yet: they wait for a quiet
-                machine.
+              has two rows for a burst, their numbers in the README.
+          - [ ] What still costs more than before it (quiet machine, ns a block): a burst
+                freed in order 12.1 (11.4), a block merged from another thread and reused
+                3.1 to 3.2 (2.8 to 3.0) in batches of up to 4096.
         - [ ] `default_pool::prepare_cpu` counts its probe block (a block left counted
               would pin the CPU's first chunk); only the no-OS SMP platforms call it and no
               test checks the count it leaves.

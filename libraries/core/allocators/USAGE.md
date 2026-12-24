@@ -247,12 +247,12 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 The pool wins on what comes and goes, and is close to `malloc` on what is freed at once.
 [`allocators_speed`](examples/allocators_speed.cpp) runs a queue, a million times one out
 and one in, and a map, 100,000 random numbers put in and all freed at the end (Ryzen 9
-5950X, Clang 20 with optimization, load 8):
+5950X, Clang 20 with optimization, load 1.2):
 
 | | pool | glibc's malloc |
 |---|---|---|
-| the queue | 5.7 ms | 13.3 ms |
-| the map | 16 ms | 18 ms |
+| the queue | 5.3 ms | 12.5 ms |
+| the map | 14 ms | 16 ms |
 
 For a coroutine's frame the three heaps are close: 10.4 ns with the pool, 10.1 with
 `malloc` and 9.3 with `gheap` on the same machine

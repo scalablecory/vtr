@@ -281,14 +281,29 @@ The compile-time bucket costs the same as the run-time one here: the size is a c
 either way once inlined. The cross-thread figure includes a thread's start and exit
 amortized over 4096 blocks, so it bounds the inbox's cost from above.
 
-Beside other heaps, 2026-12-23, AMD Ryzen 9 5950X, not pinned, at a 1-minute load average
-of about 3. The first two rows are `allocators_speed` with clang 20 (linux-clang), the
-quickest of five; a dash is not measured:
+The default pool, 2026-12-24, AMD Ryzen 9 5950X under WSL2, not pinned, clang 20, fastest
+of 3 runs at a load of 1.4 to 1.2, before decision 0235 and with it:
+
+| Benchmark | before, ns/op | now, ns/op |
+|---|---|---|
+| default_pool allocate+free 256 B (own thread) | 1.93 | 1.93 |
+| default_pool allocate<256>+free (bucket at compile time) | 1.93 | 1.92 |
+| default_pool free on another thread, merged and reused, per block | 17.7 | 17.8 |
+| default_pool burst of 100,000 x 64 B freed in order, per block | 11.4 | 12.1 |
+| default_pool burst of 100,000 x 64 B freed shuffled, per block | 158 | 16.2 |
+
+Decision 0235 has the merge by batch size, beside glibc's `malloc`: 3.1 to 3.5 ns a block
+for 256 to 8192 blocks, `malloc` 5.7 to 6.1.
+
+Beside other heaps, 2026-12-24, the same machine, not pinned. The first two rows are
+`allocators_speed` with clang 20 (linux-clang), the quickest of five, at a load of 1.2;
+the others are from a shared machine (load 3 to 5), `gheap`'s column from 2026-12-23. A
+dash is not measured:
 
 | Work | default_pool | glibc 2.39 `malloc` | `gheap` |
 |---|---|---|---|
-| a list of 100, a million times one out and one in | 5.5 ms | 13.2 ms | - |
-| a map of 100,000 random numbers built and destroyed | 26.4 ms | 16.8 ms | - |
-| the same map destroyed (GCC 14, `-O2`, as the rows below) | 13 ms | 1.6 ms | 1.4 ms |
-| a map of 400,000 destroyed | 652 ms | 18 ms | 10 ms |
-| a map of 1,600,000 destroyed | 20.1 s | 0.14 s | 0.10 s |
+| a list of 100, a million times one out and one in | 5.3 ms | 12.5 ms | - |
+| a map of 100,000 random numbers built and destroyed | 14.0 ms | 15.9 ms | - |
+| the same map destroyed (GCC 14, `-O2`, as the rows below) | 1.5 ms | 1.7 ms | 1.4 ms |
+| a map of 400,000 destroyed | 16 ms | 24 ms | 10 ms |
+| a map of 1,600,000 destroyed | 0.10 s | 0.14 s | 0.10 s |

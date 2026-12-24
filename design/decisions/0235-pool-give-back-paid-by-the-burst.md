@@ -79,7 +79,9 @@ memory still goes back after a burst (0113 item 3).
   1024 its free parks (Evidence).
 - A load that goes up and down by more than 4608 blocks pays for the sorting each time.
   One that fills a chunk past the spare gives that chunk back each time, as before; its
-  frees cost 0.1 to 1.3 ns more than before, its allocations 0 to 0.4 (Evidence).
+  frees cost 0 to 1.3 ns more than before, its allocations 0 to 0.4 (Evidence).
+- A block another thread freed costs 0.2 to 0.4 ns more to merge and reuse in batches of
+  up to 4096, and one of a large burst freed in order 0.7 ns more.
 - A chunk is still held by one block in it (0113).
 - Merging an inbox still takes all that waits there in one call. When more than 4608 wait,
   they are sorted and taken one by one, and the blocks cost more (Evidence).
@@ -90,9 +92,10 @@ memory still goes back after a burst (0113 item 3).
 
 ## Evidence
 
-2026-12-24, Ryzen 9 5950X under WSL2, the machine shared (load 3 to 12), g++ 14 -O2 unless
-said.
-Counts do not depend on the load; the times are to be compared with each other only.
+2026-12-24, Ryzen 9 5950X under WSL2, g++ 14 -O2 unless said. The times of level loads,
+merges and waves are from a quiet machine (load 1.4 to 1.2), the fastest of 3 to 5 runs;
+the maps' and the bursts of 16 to 24 MB are from a shared one (load 3 to 12), to be
+compared with each other only. Counts do not depend on the load.
 
 Blocks looked at a free, 64-byte blocks (before: links followed), and the most in one:
 
@@ -120,15 +123,29 @@ The orders that were fast stay so. Freed in order, ns a free, before and now, fo
 of 16 to 24 MB: 64-byte blocks 20.2 to 21.7 and 20.1 to 22.7 (clang 19.6 to 22.0 and 19.6
 to 21.6); 640-byte blocks 180 to 199 and 167 to 188. Most of that is the system calls: a
 burst whose larger headers take it over one more 2 MiB page chunk costs one more, 0.6 ms.
+The sorting itself shows in a burst with as many chunks before and now: 100,000 x 64
+bytes, allocated and freed in order, 11.4 before and 12.1 now a block (clang).
+`allocators_bench` has it, and the same burst freed shuffled: 158 to 162 and 16.2 to 16.5.
 
-A level load, ns an allocate and free with 3000 other blocks held: 100 up and down 9.4
-before and 9.0 now, 200 9.3 and 9.0; at load 4 to 12, 1000 9.5 and 9.5, 4000 15.0 and
-14.1, 8000 18.9 and 17.3. Merging blocks that another thread freed and allocating them
-again, now: 3.2 to 3.6 a block in batches of 256 to 4096, with none looked at, and 4.1 to
-4.4 in batches of 8192 (2.8 to 3.1 and 4.4 before; malloc 6.3 to 7.0). Waves of 1000
-blocks of 640 bytes, one chunk past the spare, ns to allocate and to free, before and now:
-in order 4.6 + 4.8 and 4.6 + 4.8, reversed 4.6 + 4.2 and 4.7 + 5.1 (clang 5.1 + 4.7 and
-5.4 + 5.3, reversed 5.1 + 4.2 and 5.4 + 5.5).
+A level load, ns an allocate and free with 3000 other blocks held, before and now: 100 up
+and down 9.0 and 8.5, 1000 8.9 and 8.6, 2000 11.3 and 10.6, 4000 13.9 and 13.3, 8000 17.6
+and 15.7.
+
+Blocks that another thread freed, merged and allocated again, ns a block:
+
+| Batch | Before | Now | glibc's malloc |
+|---|---|---|---|
+| 256 | 3.0 | 3.2 | 6.1 |
+| 512 | 2.8 | 3.2 | 6.1 |
+| 1024 | 2.9 | 3.2 | 5.7 |
+| 2048 | 2.8 | 3.1 | 5.8 |
+| 4096 | 2.8 | 3.2 | 5.8 |
+| 8192 | 4.3 | 3.5 | 5.8 |
+
+None is looked at up to 4096. Waves of 1000 blocks of 640 bytes, one chunk past the spare,
+ns to allocate and to free, before and now: in order 4.5 + 4.7 and 4.5 + 4.7, reversed
+4.5 + 4.1 and 4.6 + 5.0. With clang, on the shared machine, 5.1 + 4.7 and 5.4 + 5.3, and
+reversed 5.1 + 4.2 and 5.4 + 5.5.
 
 `insn.py` (linux-clang, `allocators_bench`): allocate and free of 256 bytes 34.0
 instructions before and now, at either bucket path; a block freed on another thread,
