@@ -62,6 +62,7 @@ Claude's reading, the protocol both leads follow:
   a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
   headers, source and tests: what a torn directory sector does to synced data.
+- **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
