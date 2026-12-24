@@ -52,6 +52,24 @@ stack) go together.
       `describe(error)` beside each `enum class error`, the function that a decision 0096
       domain has already (`.claude/rules/errors.md`, "Throwing"), linked only when it is
       called.
+      - The form, the same everywhere:
+        `[[nodiscard]] constexpr const char* describe(error why) noexcept`, directly below
+        its enumeration, in the same header and namespace, so that `describe(x.error())` is
+        found by its argument. It returns a static text that ends in 0, never a null
+        pointer: `printf` and an `error_domain` take it as it is, so when 13j's E9 makes the
+        errors throw, the domain calls the same function. A `switch` with a case for each
+        value and no `default`, so that a new value without a text is a compiler warning
+        (an error here), and "unknown error" after it.
+      - The words: for the person who runs the program. What happened, then, if it is
+        known, what to look at: "nobody answers at this address: check the wiring and the
+        address pins". A cause that is not certain is asked or offered, not stated. One line
+        without a full stop, no component's name in front (the caller knows whom it asked),
+        no name of a register or of a value of the enumeration.
+      - The cost: nothing until it is called. In an object file that includes the header and
+        handles the error without the call there is neither the function nor a text
+        (clang 20 and GCC 14, `-O0`, `-Og` and `-O2`).
+      - The test, in the component's own: each value has a text of its own, and a value
+        outside the enumeration gives "unknown error".
       - `return "a damaged WAV file";` breaks 2: wanted `describe(used.error())`.
       - `return "too loud for this format";` breaks 2: wanted `describe(result.error())`.
       - `return "nothing at this address: check the wiring and the address pin";` breaks
@@ -68,6 +86,10 @@ stack) go together.
       GPSDO HAT's twin is that second user for some
       (`platforms/rp2350-gpsdo-hat/CMakeLists.txt`, held in
       `tools/check-deps/foreign-includes.json`).
+      - The form: include/vtr/NAME/testing/PART_model.hpp (a simulated device keeps its
+        name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
+        comment, a line under the README's "Files". No header of the driver includes one.
+        First the pure move in a commit of its own, then the rest.
       - `#include "../tests/tmp117_model.hpp"` breaks 5: wanted
         `#include <vtr/ti/testing/tmp117_model.hpp>`.
 
