@@ -894,7 +894,9 @@ Done:
 - [ ] **E11.** A build-test FAIL line shows the failing test's time against its timeout
   and the machine load. (From the 13j Block devices self-review, 2026-12-14.)
 - [ ] **E12.** `ci.sh compliance` skips itself when no matrix and no cited file changed
-  since its last pass. (From the workers' self-reviews, 2026-12-13.)
+  since its last pass. (From the workers' self-reviews, 2026-12-13.) Not worth building
+  now: the whole stage takes 1.7 s (the PC, 2026-12-23, load 4, `build/linux-gcc`
+  configured).
 - [ ] **E13.** A `ci.sh finish` runner for the report-time checks, one summary line each.
   (From the RP1 PWM, I²S and ADC self-review, 2026-12-14.)
 - [ ] **E14.** `ci.sh build-test --fresh P...`. (From the 13j E6 self-review,
@@ -908,6 +910,11 @@ Done:
 
 Done:
 
+- [x] **E22.** `run.py ctest` does not run a test whose program is older than its build,
+  lists it as `[INCOMPLETE]` and fails: after `cmake --build ... -- -k 0` failed for two
+  programs of windows-clang, the tests of both passed with the programs of an earlier
+  build. One `ninja -n` answers for a tree that is up to date (`tools/ci/stale.py`);
+  `check.py test` and `build -k` asked already. (The Windows worker, 2026-12-23.)
 - [x] **E21.** `tools/commit_checks.py`: the six checks before a commit at the same time,
   with one exit status, only those that read a changed file. Typed one after the other,
   with their output cut by `tail`, a failure was missed twice. E13, which also runs a

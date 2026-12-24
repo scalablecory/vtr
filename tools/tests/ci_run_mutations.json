@@ -103,5 +103,17 @@
   "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"},
  {"file": "tools/release/package_test.py", "why": "a library with no public header passes on an empty consumer",
   "from": "    if not headers(src):", "to": "    if False:",
-  "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"}
+  "cmd": "python3 -m unittest -q -f tools/tests/test_package_test.py"},
+ {"file": "tools/ci/run.py", "why": "a test of an earlier build's program passes", "from": "    old = stale.stale_tests(tests, bdir)", "to": "    old = {}", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "a run that left out stale tests passes", "from": "    return rc or (1 if old else 0)", "to": "    return rc", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "a failed test beside a stale one loses ctest's status", "from": "    return rc or (1 if old else 0)", "to": "    return 1 if old else rc", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "stale tests are listed, and run all the same", "from": "        select = select + ['--tests-from-file', lst]", "to": "        pass", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "the stale tests run, and the others do not", "from": "for t in tests if t['name'] not in old)", "to": "for t in tests if t['name'] in old)", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "ctest starts with no test left", "from": "    if len(old) == len(tests):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/run.py", "why": "the last line does not say that tests did not run", "from": "    rc = run_selected(preset, tests, select)\n    if old:", "to": "    rc = run_selected(preset, tests, select)\n    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/stale.py", "why": "a CMake file newer than the build tree is not seen", "from": "    if manifest_is_old(bdir):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/stale.py", "why": "every test is stale when one program is", "from": "    return {name: why[n][0] for name, n in needs.items() if why[n]}", "to": "    return {name: 'x: ninja would still run: Building C object bad' for name, n in needs.items()}", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/stale.py", "why": "an up-to-date tree costs a dry run for each target", "from": "    if not steps(None if whole else", "to": "    if steps(None if whole else", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/stale.py", "why": "a test that needs no build is stale", "from": "             if n is None or n}", "to": "             if True}", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"},
+ {"file": "tools/ci/stale.py", "why": "a test that names no target is never stale", "from": "             if n is None or n}", "to": "             if n}", "cmd": "python3 -m unittest -q -f tools/tests/test_ci_stale.py"}
 ]

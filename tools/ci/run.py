@@ -38,7 +38,9 @@ usage: run.py inner COMPONENT[,...] [--budget S]       (300 s)
        run.py status [outer|last-line] [--only STAGE,...]    what is left at this tree
        run.py ctest PRESET     the preset's tests by its selection (PRESETS), all of them
                                and not only what changed: `ci.sh build-test`'s test run.
-                               Fails when the selection matches no test. When every
+                               Fails when the selection matches no test. A test whose
+                               program is older than its build (a build that failed) does
+                               not run, is listed as [INCOMPLETE], and fails the run. When every
                                failure is a QEMU test's timeout, each runs again alone:
                                one that passes is reported as "load timeout (passed alone
                                in N s)" and does not fail the run; one that fails alone
@@ -60,7 +62,7 @@ import time
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ci import scope  # noqa: E402
+from ci import scope, stale  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STATE = os.path.join(ROOT, 'build', 'ci-state')
@@ -439,7 +441,29 @@ def run_ctest(preset):
         return 1
     scope.evidence(STATE, preset, (t['name'] for t in tests))
     print('run.py ctest: %s: %d tests (%s)' % (preset, len(tests), ' '.join(select)))
+    old = stale.stale_tests(tests, bdir)
+    for test, why in sorted(old.items()):
+        print('run.py ctest: [INCOMPLETE] %s: not run, its program is older than its build: %s'
+              % (test, why))
     sys.stdout.flush()
+    if len(old) == len(tests):
+        print('run.py ctest: %s: no test ran: build the preset first' % preset)
+        return 1
+    if old:
+        lst = os.path.join(scope.state_dir(STATE), preset + '.current')
+        os.makedirs(os.path.dirname(lst), exist_ok=True)
+        with open(lst, 'w') as f:
+            f.writelines(t['name'] + '\n' for t in tests if t['name'] not in old)
+        select = select + ['--tests-from-file', lst]
+    rc = run_selected(preset, tests, select)
+    if old:
+        print('run.py ctest: %s: [INCOMPLETE] %d of %d tests not run (listed above): their '
+              'build failed or is out of date' % (preset, len(old), len(tests)))
+    return rc or (1 if old else 0)
+
+
+def run_selected(preset, tests, select):
+    """The exit status of one ctest run of `select`, whose `tests` ctest listed."""
     rc, out = ctest_streamed(['ctest', '--preset', preset, '--no-tests=error'] + select)
     if rc == 0:
         return 0
