@@ -284,6 +284,14 @@ lands after the wave-1 item that clears its backlog, or as a ratchet over it.
 - [ ] F12 (S): build-cost tools: `check.py build` prints its edge count before it builds;
       a `check.py ccache TARGET` mode (one compile with ccache's log, its verdict); edge,
       header fan-out and test cost scans from the research's scratch scripts.
+- [ ] F14 (S, a build-slot batch): `fmath_test` takes 552 s on linux-aarch64 (qemu-user;
+      `CTestCostData.txt`, 8 runs, mean 552.5 s), a test over a minute: 15.5 s on
+      linux-gcc, 4.9 s on linux-clang, 47.9 s on linux-asan, under its `TIMEOUT 600`
+      (`libraries/core/fmath/CMakeLists.txt`). It alone bounds the last line's
+      linux-aarch64 stage (its scope's next longest, `gpsdo_test`, 372 s, then
+      `sync_rings_test_3`, 261 s; `plan/tools.md` E28). Shrink or split its 19 cases
+      under qemu-user (a sweep's step from `VTR_TEST_TIME_SCALE`, or a case per range)
+      to under a minute there, keeping the full sweep on the native presets.
 - [x] F6 (M): optimization levels for the debug presets. (done: plan/done/phase-13h-workability.md)
   - [ ] The six tests with a per-target `-O2` (`gpsdo_test`, `gpsdo_capture_test`,
         `gpsdo_ensemble_test`, `clocksim_hat_loop_test`, `sync_rings_test`,

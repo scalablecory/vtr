@@ -3,6 +3,7 @@ every name that contains NAME (`sd` matched gpsdo and mdns_sd)."""
 import argparse
 import contextlib
 import io
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -77,6 +78,12 @@ PLACES = {'async-io': 'libraries/io/async-io', 'x86_64-uefi': 'platforms/x86_64-
 class Tests(unittest.TestCase):
     """`list --tests`, `--exact` of a hyphenated component, and what a list that shows
     nothing, or not everything, says."""
+
+    def setUp(self):
+        # A directory is named from where `check.py` runs: the checkout's root, as a
+        # developer runs it (unit_tests.py starts each file elsewhere).
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(check.ROOT)
 
     def run_list(self, **kw):
         args = argparse.Namespace(substr=None, preset='linux-gcc', limit=100, exact=False,

@@ -183,18 +183,25 @@ hardware is brought up one target per milestone (M10 to M17).
   make it take even longer than 20 minutes. ensure you are optimizing with that in mind."
   And (2026-12-23): "the different libraries should be independently testable to a high
   degree that e2e integration tests across a half dozen compilers isn't needed to have
-  high confidence in a change. running every compiler feels like something that belongs
-  in the longest possible test runtime". Claude's reading: one run of a tier finishes
-  within its budget, cold builds after a header-wide change included; resuming a run that
-  stopped at the budget is not a pass but a defect in the tier (what it builds, checks and
-  runs) to fix. The runner enforces it: a run's ledger entries count only once that run
+  high confidence in a change. running every compiler feels like something that belongs in
+  the longest possible test runtime". Claude's reading: one run of a tier finishes within
+  its budget, cold builds after a header-wide change included; resuming a run that stopped
+  at the budget is not a pass but a defect in the tier (what it builds, checks and runs)
+  to fix. The runner enforces it: a run's ledger entries count only once that run
   completed inside the budget (`tools/ci/run.py`). The outer tier runs the changed
   components' own tests on one compiler (linux-gcc, only the targets those tests need),
-  with format, deps, compliance and clang-tidy of the changed files, and not their
-  dependents; a change to a tree-wide file (`cmake/`, `tools/ci/`, the root
-  `CMakeLists.txt` and `CMakePresets.json`) tests every component. linux-gcc's whole tree
-  and tests, every other compiler and preset (kvm-x86_64 among them: an image is another
-  compiler), and the full tidy are the last line's.
+  with format, deps, compliance and clang-tidy of the changed files, then fills what its
+  budget leaves with their dependents, nearest first, as many as are predicted to fit; the
+  verdict names those it did not reach, which are the last line's, never a backlog for the
+  next outer run (the lead, 2026-12-23 and 2026-12-24). After a change to a tree-wide file
+  (`cmake/`, `tools/ci/`, the root `CMakeLists.txt` and `CMakePresets.json`) every
+  component is a dependent. The last line is one cold run inside its budget (the lead,
+  2026-12-24): linux-gcc's whole tree and tests; every other compiler and preset
+  (kvm-x86_64 among them: an image is another compiler) on what differs there, the
+  libraries' and hal's own tests, an architecture's, an image's QEMU tests; and the full
+  tidy. Each stage after linux-gcc has a share of what it leaves, and a preset takes its
+  tests nearest the dependency root first while they fit; the verdict names per preset
+  what it did not reach, never ending the run over budget (the lead, 2026-12-24).
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.
