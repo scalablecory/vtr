@@ -120,7 +120,8 @@ task<void> claim_after_discover(exec::executor& ex, const slow_server& server,
 }
 
 // The slow server and a client on `Host`: the link-local one, or the stack's plain adapter.
-template <class Host> struct dhcp_world {
+template <class Host>
+struct dhcp_world {
   using client_type = dhcp::client<net::legacy::udp_socket, exec::executor, Host>;
   dhcp_world() = default;
   dhcp_world(const dhcp_world&) = delete;

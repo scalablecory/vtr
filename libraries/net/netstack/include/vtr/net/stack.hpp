@@ -346,8 +346,7 @@ private:
   // send_to's and send_from's one body (src/stack_udp.cpp), from the IP source `source`,
   // which the caller has chosen: send_to the interface's address, send_from the one it
   // was given and checked.
-  send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to,
-                       io::ipv4_address source) noexcept;
+  send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to, io::ipv4_address source) noexcept;
   stack* s_ = nullptr;
   detail::handle_id id_{};
 };

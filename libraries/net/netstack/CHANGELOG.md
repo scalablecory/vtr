@@ -10,8 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   4.1); any other source is `invalid_argument`. `send_to` and `send_from` share one
   out-of-line body that takes the source, so a program that links both pays for it once.
   `udp_error`, `udp6_error`, `router_flags6` and `echo_reply` moved to
-  `stack_reports.hpp`, which `stack.hpp` includes. Usage guide unchanged: no call it shows
-  changes.
+  `stack_reports.hpp`, which `stack.hpp` includes.
+  Usage guide unchanged: no call it shows changes.
 
 - Known hazard named: "A peer that stops acknowledging holds its lent writes until
   retransmission gives up" (the README's Known hazards), with its bounds.
