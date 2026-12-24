@@ -114,5 +114,14 @@ and it is not a defect of the guide.
       `hal/skyworks`, `hal/ti`.
 - [ ] A component added after this list gets its guide and grade in the batch of its area
       (`tools/check.py list` is the list to compare against at each batch).
-- [ ] An index, libraries/USAGE.md (new): one line per component with its grade and a link to
-      its guide, and in the root README a pointer to it.
+- [ ] An index, libraries/USAGE.md (new): one line per component with its grade and a link
+      to its guide, and in the root README a pointer to it.
+- [ ] Kept current (the owner, 2026-12-23: "the usage examples would be kept up-to-date
+      as code changes, too, always representing the best showcase of the individual
+      library"; `plan/rules.md`, "Usage stays the best showcase"). Checked, not only
+      asked: once a component has a `USAGE.md`, `check_release.py` (and so `check.py gate`
+      and `ci.sh release`) refuses a guide whose code blocks are not examples its tests
+      run, an example no test runs, and a change to the component's public headers in a
+      branch that leaves its guide and examples untouched without a line saying why in the
+      CHANGELOG; the guide's examples run in the outer tier as its own tests. The
+      merge-worker brief template and `vtr-worker.md` say a change updates the guide.
