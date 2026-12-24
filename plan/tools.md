@@ -445,6 +445,8 @@ Done:
 
 ## B. check.py test, build and list
 
+- [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
+  workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
   self-review, 2026-12-16; also 12g (i1) stack tables and (i3) lists and bitmaps,
   2026-12-16; 13j E8 sweep, 2026-12-14: the census built the whole linux-gcc tree.)
@@ -618,8 +620,9 @@ Done:
   survivor and one that hung, and no selection showed that they had not run since they
   were moved. (From the bus-defects self-review, 2026-12-24.)
 - [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
-  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line. (From
-  the 12m coro-gheap and core-defects self-review, 2026-12-24.)
+  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line, and
+  its field lines (`Untrusted input:`, `Footprint gate:`) apart. (From the 12m coro-gheap
+  and core-defects self-review and the 12m storage series', 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
 - [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
@@ -1711,6 +1714,12 @@ Done:
   reference outside history, one line each, grouped by kind (code, CMake, docs, plan),
   run before the first gate. (From the L1/L3 batch self-review, 2026-12-22; also 0114
   steps 5–6, 2026-12-17.)
+- [ ] **G69.** `report_numbers.py REPORT LOG...`: the numbers of a report that none of the
+  named logs holds, as `usage.py numbers` has it for guides. A gate was reported "at 88%
+  shared load", which nothing had measured. (From the 12m storage series self-review,
+  2026-12-24.)
+- [ ] **G70.** `usage.py status --draft` checks a guide's shape (a whole `.cpp` first, a code
+  block in each task) before its prose is written. (The same self-review.)
 - [ ] **G68.** `usage.py examples NAME`: formats a component's examples, builds them on both
   compilers and the board preset, writes their outputs, and prints a line for each and what
   changed. (From the 12m setup-again self-review, 2026-12-24.)

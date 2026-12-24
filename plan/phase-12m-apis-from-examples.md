@@ -1349,6 +1349,15 @@ Each batch of 12l appends its components' items under its own heading below.
       (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
       false, so a locked card is written until the card itself refuses. Wanted: the host
       controller says how the switch stands, and the geometry with it.
+- [ ] Whose disk is it? A cross-library test in `tests/`: for each writer (blank, MBR, GPT,
+      FAT with one and two copies, exFAT), over the finished disk of each other writer,
+      every reader says "mine" or "not mine", and exactly one says "mine"; run whole, and
+      with a power cut at each write. `fat_exfat_format_test` is one cell of it, and found a
+      disk with two volumes. Nobody asks yet what `read_table` says after a format over a
+      GPT, whose second copy stays at the disk's end; and `sd` has no test with `exfat` or
+      with a table. (From the 12m storage series self-review, 2026-12-24.)
+- [ ] `take_free_blocks`, copied in five cost examples, is one helper of `block`'s testing
+      headers. (The same self-review.)
 
 ### Batch 8, time
 
