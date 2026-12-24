@@ -79,6 +79,10 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A43.** After a CMakeLists edit, `mutate.py --since main` puts nearly every entry in
+  build scope (482 of hello-web's, 100 minutes to 8.8 hours): limit the scope to the CMake
+  targets whose lines changed. (From the 12g dashboard self-review, 2026-12-24.)
+
 - [ ] **A42.** `mutate.py --since` selects every entry whose oracle includes a changed
   header, even when the change only adds a member nothing in that oracle calls: 96 of
   quic's 102 entries (1133 s) ran for a new harness method and a moved helper. Skip an
@@ -725,6 +729,10 @@ Done:
   2026-12-15).
 
 ## D. footprint.py and image sizes
+
+- [ ] **D30.** `tools/footprint/variant.py PATCH`: build a program with a patch applied (a
+  feature disabled, a function moved) and diff it against the unpatched build, without a
+  worktree's edit-build-revert by hand. (From the 12g dashboard self-review, 2026-12-24.)
 
 - [x] **D1.** `footprint.py diff` builds a base once and reuses it: its files are kept in
   `build/bases/` per revision, compilers, preset and target, for the three revisions used
@@ -1988,6 +1996,11 @@ Done:
   (`tools/tests/test_kernel_vm.py`; 2026-12-21).
 
 ## K. README image and screenshots
+
+- [ ] **K13.** `screenshots.py --audit DIR`: list a capture's warning and error lines (by
+  the event log's colours or prefixes) before it is committed; and refuse for a missing
+  aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard
+  self-review, 2026-12-24.)
 
 - [ ] **K1.** `readme_image.py resolve`: settle a merge conflict in its generated blocks
   only (take either side, then `measure --build`, and stage), as `plan.py resolve` does
