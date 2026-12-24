@@ -1888,6 +1888,28 @@ line), each part's absence still proven by a footprint gate.
           ("timer, 180 ms left"). Later, not M5: fault toggles in lab builds only, h2 and
           h3 streams drawn inside their connection's bar, pause and rewind on the page,
           a memory gauge.
+    - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
+          12g should be making use of the media color library to create a color theme
+          with fantastic color theory."). Claude's reading:
+          - The palette is computed in OKLCH at compile time and gamut-mapped to sRGB
+            (`gamut_map`). It is then encoded to the framebuffer's pixel format
+            (`encode`), so the image holds only the resulting constants.
+          - A neutral ramp in even lightness steps, with a slight cool hue and little
+            chroma: ground, surfaces, borders, three text levels.
+          - The lane hues share one lightness and one chroma, at hues spaced to maximize
+            their least Oklab difference, apart from the status hues.
+          - The status colors (done, warning, failed) also differ in lightness and come
+            with a shape (check, cross), never hue alone.
+          - The live tints are mixes into the surface in Oklab (`mix`), and finished bars
+            are lower in chroma, so no alpha is needed.
+          - `static_assert`s prove the theory: text contrast at least 4.5:1 on its
+            surface, bars at least 3:1 on their track, the lanes' least difference above
+            a threshold. That difference holds also under protan, deutan and tritan
+            simulation, which the color library gains (a matrix in linear RGB, with
+            tests).
+          - The dashboard's CSS takes the same values, so the screen and the browser
+            match.
+          - The theme is an example in color's USAGE.md, as its best showcase.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
