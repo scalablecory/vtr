@@ -31,20 +31,65 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
+  the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
+  this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on
+  2026-12-24 and 73,201 at noon (2,406 functions). `net-low-defects` adds 62 at most. The
+  budget and the image are yours: win it back, or set the budget anew with its reason.
+- **For hello-web's theme (j6): `vtr::theme`'s public headers are final in name and shape,**
+  and reach main with its tests and guide. `DEPS theme`; `<vtr/theme/checked.hpp>` for the
+  theme at compile time, `<vtr/theme/css.hpp>` for `css_sheet<day, night>`,
+  `<vtr/theme/terminal.hpp>` for the console. In short:
+  `theme::from(0x6d28d9).with(danger, 0xb00020).add(track, theme::mix(surface, text, 0.08))
+  .add(lane, theme::categories())`, then `theme::checked<look, theme::dark> night;` and
+  `night[accent].css()`, with roles of the program's own (`theme::role track{"track"}`).
+- **GCC 14 ignores `alignas` on a coroutine's local variable** (it honours it on a type;
+  Clang does both). One use in the tree, `examples/https/https_h2.hpp:69`, harmless today. For
+  `.claude/rules/code.md`: put the alignment on a type. A draft report goes to
+  `bug-reports/gcc/`.
+- **For `.claude/rules/drivers.md`, "Register models"** (the PC does not edit `.claude/`): "A
+  device model used by tests is `<dev>_model` in the component's `tests/`, or in
+  include/vtr/NAME/testing/ (as `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`) once a
+  second component or a user's program uses it (`tests.md`)." `hal/rp2350/tests/dma_model.hpp`,
+  which it names today, moves with `errors-and-models` and stays as one include until then:
+  delete it in the same commit.
+- **`crypto-safer`: Ed25519 refuses public keys of small order** (decision 0045, amended), a
+  key of 32 zero bytes among them, under which a forged certificate chain passed. And a
+  dropped answer warns: `fill` of every random source, `crypto::equal`, `gcm_open`,
+  `verify` of `x509-crypto`, `verify_chain`, `match_host`. Nothing in your components
+  warned at 469a70136. Two `fill`s of yours have no `[[nodiscard]]` yet:
+  `quic/connection.hpp` and `platforms/aarch64-kernel`'s `platform.hpp`; and
+  `quic/src/endpoint.cpp` drops one on purpose, where a failure leaves the version
+  negotiation byte 0.
 - **`json`'s reader refuses a number that the end of the text may have cut,** inside an array
   or object (`unexpected_end`). `hello_web` +54 bytes.
 - **The PC builds the theming library (12g (j6a)) and the theme studio (12o):** the owner
   gave both to the PC's lead on 2026-12-24 (`plan/claims.md`). (j6), hello-web's own theme,
   stays yours and is the library's first user: write under the claim what it needs that
   (j6a) does not list.
-- **`netstack`, two defects in the IP layer that you hold** (found by the readers of `ip`'s
-  and `udp`'s guides, noted in 12l batch 4 under its open line): on a /31 it takes its peer
-  for the broadcast address, in four comparisons; and its IPv4 reassembly frees the slot
-  when pieces overlap, so a later piece starts a new one, which the IPv6 half no longer
-  does (RFC 5722). `subnet_broadcast()` itself is `ip`'s, and is mended here.
-- **`tcp`, two defects that every host has until `net-low-defects` lands:** keep-alive in
-  FIN-WAIT-2 counts probes that it never sends and ends a live connection, and `abort`
-  leaves the RACK and tail-probe timers set, so a second reset can go out minutes later.
+- **`net-low-defects`: `tcp`, `ethernet`, `ip` and `phy` mended** (12m batch 4). For
+  `netstack`, which is yours:
+  - `subnet_broadcast()` is 255.255.255.255 on a /31 and /32, so your four comparisons no
+    longer take the peer for it. No `netstack` test is on a /31 yet.
+  - `neighbor_cache` gives an expired MAC while it is asked again (4 s), never evicts an
+    entry that is being resolved, and starts at most half of its entries: a frame to an
+    address that it refuses is dropped at once. Your comments at `drop_orphaned_pending`
+    still speak of evicted resolutions.
+  - `tcp`'s keep-alive and window probes are counted only when they go out, `abort` sends
+    one reset and leaves no timer, and `ts_offset` has no default (you pass it already).
+  - Still yours to mend: the IPv4 reassembly frees the slot when pieces overlap, so a later
+    piece starts a new one, which the IPv6 half no longer does (RFC 5722).
+  - `examples/web-app/gem_link.hpp`: a PHY that lost its power keeps its last link while it
+    is `absent`, and is not started again when it is back (read, not run).
+- **Four suggestions for the rules, from three self-reviews of today.** `errors.md`: a
+  `describe` says what happened, then what to look at if that is known, in one line without
+  a full stop, a component's name or a register's (12m's shared items have the whole form).
+  `protocols.md` and
+  `drivers.md`: a statement about a specification or a chip is written with the document
+  open and names its section; what it does not say is marked as our reading. `protocols.md`: for
+  a bounded table that peers can fill, write down who is evicted when strangers fill it,
+  before the code, and test that. `tests.md`: to show that nothing survives an event, make
+  the event happen after every step of a scenario, not in chosen states.
 - **`http` and `web`: statuses without words of their own.** Found while writing
   `web-json`'s guide: 409, 415 and 422 go out with the reason phrase "Status" (the default
   of the table in `http/parser.hpp`), and the bodies of 413 and 507 say "Client Error" and

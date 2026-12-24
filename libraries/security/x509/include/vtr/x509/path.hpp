@@ -78,12 +78,12 @@ struct search_input {
 };
 
 // check_name_constraints, spending `budget` (search_budget when it runs out).
-result<void> check_name_constraints(const certificate& ca, const certificate& subject,
-                                    std::size_t& budget);
+[[nodiscard]] result<void> check_name_constraints(const certificate& ca, const certificate& subject,
+                                                  std::size_t& budget);
 
 // Checks the leaf and searches for a path; writes it to `path` (size >= peer.size()).
-result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::size_t& length,
-                    std::size_t& anchor);
+[[nodiscard]] result<void> verify(const search_input& in, std::span<std::uint8_t> path,
+                                  std::size_t& length, std::size_t& anchor);
 
 } // namespace detail
 
@@ -97,7 +97,8 @@ result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::s
 // type is unsupported_name_constraint
 // when the certificate has a subjectAltName of that type, and otherwise has nothing to
 // constrain. The subject's common name is not a DNS name here.
-result<void> check_name_constraints(const certificate& ca, const certificate& subject);
+[[nodiscard]] result<void> check_name_constraints(const certificate& ca,
+                                                  const certificate& subject);
 
 // Validates `peer_chain` (DER certificates, the leaf first, as TLS sends them) against
 // `anchors` (parsed with parse_trust_anchor) at `now` (seconds since the Unix epoch, UTC)
@@ -106,7 +107,7 @@ result<void> check_name_constraints(const certificate& ca, const certificate& su
 // path). The result names the path found, or the error of the deepest attempt
 // (unknown_issuer when no issuer was found at all).
 template <std::size_t MaxPeerCerts = 8, signature_verifier V>
-result<verified_path<MaxPeerCerts>>
+[[nodiscard]] result<verified_path<MaxPeerCerts>>
 verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
              der::seconds now, const reference_identity& identity, V& verifier,
              const verify_options& options = {}) {

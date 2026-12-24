@@ -165,8 +165,7 @@ Settled while implementing the public-key half; the owner has not reviewed them.
   `verify_digest` takes a digest of any hash for certificates.
 - **Ed25519 verifies with the cofactorless equation**, by comparing the encoding of
   [S]B - [k]A with R (RFC 8032 5.1.7 permits it; ref10, libsodium and Go do the same).
-  Small- and mixed-order public keys are not refused; Wycheproof's 29 "acceptable" cases
-  are accepted.
+  Which public keys are refused: the amendment of 2026-12-24 below.
 - **RSA keys:** odd moduli of 2048 to 4096 bits, odd public exponents from 3 to 2^64 - 1;
   a PKCS#1 v1.5 DigestInfo without the NULL parameters is refused (Wycheproof
   "acceptable").
@@ -192,6 +191,31 @@ core with complete formulas, slower than code for one curve, stays.
   1/z (P-256, P-384, X25519, Ed25519): z of k G tells bits of k (Naccache, Smart and
   Stern, "Projective coordinates leak", 2004), and a few bits of many nonces give the key.
   What the last addition leaves in its working space is covered by one of public points.
+
+## Amendment (auto-accepted, 2026-12-24): Ed25519 public keys of small order are refused
+
+Decided by Claude under the delegation; the owner has not reviewed it. `ed25519::verify`
+refuses a public key A that is one of the eight points whose order divides the cofactor,
+which RFC 8032 5.1.7 allows.
+- **Why:** [k]A then takes at most eight values, so R of small order with S = 0, which
+  needs no key, verifies whenever R = -[k]A. A key of 32 zero bytes, one that was never
+  filled in, is such a point: 83 of 400 messages verified under it, and a certificate
+  chain to an anchor with that key did.
+- **How:** x of [4]A is zero, two doublings after decoding: only the identity and the
+  point of order 2 have x = 0, so this holds exactly when [8]A is the identity. No list of
+  encodings that could miss one; decoding already refuses the non-canonical ones.
+- **A small-order R is still accepted.** Under any other key the equation then needs
+  S from the private key; only its holder can make one, and S tells that key.
+- **A mixed-order A is still accepted.** Signing under it needs the discrete logarithm of
+  its large part. Its holder can make signatures that a cofactored verifier judges
+  differently, which only a protocol of many verifiers has to exclude.
+- **Others** (their sources, read 2026-12-24): libsodium's `crypto_sign_verify_detached`
+  refuses a small-order A and a small-order R; Go's `crypto/ed25519`, OpenSSL's
+  `ossl_ed25519_verify` and BoringSSL's `ED25519_verify` check neither.
+- **The alternative** was to accept such keys, as RFC 8032, Go and OpenSSL do, and to name
+  the hazard in the README only. No honest signer has such a key, so refusing costs no
+  valid signature; Wycheproof's 8 cases under one are "acceptable", none is "valid" (its
+  21 cases under a mixed-order key stay accepted).
 
 ## Evidence
 - RFC 8446 section 9.1 (mandatory-to-implement), read 2026-12-11.

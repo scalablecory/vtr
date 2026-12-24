@@ -6,8 +6,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide, `USAGE.md`, with four tested examples (`phy_link`, `phy_bus`,
   `phy_follow`, `phy_ten_gig`) in place of `phy_example`.
+- Fixed: a PHY that is gone (all ones on the bus) read as a link of the highest mode, and
+  `start_autoneg`, `force`, `set_loopback` and `reset` succeeded or waited there. Every
+  operation but the raw `read` and `write` now answers `absent`.
 - Known hazards (README):
-  - A vanished PHY reads as a link.
   - A PHY that lost its power has lost its settings.
   - A failed read can swallow a drop.
   - A clause 45 PHY needs `identify` first.

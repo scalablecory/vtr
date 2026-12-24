@@ -76,7 +76,7 @@ struct scripted {
   }
   // Established by our active open: SND.NXT 1001, RCV.NXT 5001.
   void active() {
-    c.open_active({1000}, now);
+    c.open_active({1000}, now, 0);
     (void)out();
     in(tcp::flag::syn | tcp::flag::ack, 5000, 1001);
     (void)out();
@@ -88,7 +88,7 @@ struct scripted {
     syn.sequence = tcp::seq{5000};
     syn.window = 8192;
     syn.mss = 1000;
-    c.open_passive(syn, {1000}, now);
+    c.open_passive(syn, {1000}, now, 0);
     (void)out();
   }
   // 100 bytes sent at 1001, not acknowledged.
@@ -125,7 +125,7 @@ constexpr std::uint8_t SYN = tcp::flag::syn, ACK = tcp::flag::ack, RST = tcp::fl
 // Active open.
 TEST_CASE("tcp: peer: active open the peer accepts is acknowledged and established") {
   scripted p;
-  p.c.open_active({1000}, p.now);
+  p.c.open_active({1000}, p.now, 0);
   auto syn = p.out();
   REQUIRE(syn.size() == 1u);
   CHECK(is(syn[0], SYN));
@@ -138,7 +138,7 @@ TEST_CASE("tcp: peer: active open the peer accepts is acknowledged and establish
 }
 TEST_CASE("tcp: peer: active open the peer refuses fails with connection refused") {
   scripted p;
-  p.c.open_active({1000}, p.now);
+  p.c.open_active({1000}, p.now, 0);
   (void)p.out();
   p.in(RST | ACK, 0, 1001);
   CHECK(p.c.finished());
@@ -147,7 +147,7 @@ TEST_CASE("tcp: peer: active open the peer refuses fails with connection refused
 }
 TEST_CASE("tcp: peer: a SYN-ACK after our SYN retransmission still establishes") {
   scripted p;
-  p.c.open_active({1000}, p.now);
+  p.c.open_active({1000}, p.now, 0);
   (void)p.out();
   auto resent = p.wait(milliseconds(1500)); // the 1 s RTO fired once
   REQUIRE(count(resent, SYN) == 1u);
@@ -508,7 +508,7 @@ struct zero_window_sender {
     syn.sequence = {100};
     syn.window = 65535;
     syn.mss = 1000;
-    c.open_passive(syn, {5000}, now);
+    c.open_passive(syn, {5000}, now, 0);
     (void)c.next_output(now);
     peer_ack(3000);
     std::vector<std::byte> data(n, std::byte{'x'});
@@ -698,7 +698,7 @@ struct full_receiver {
     syn.sequence = {100};
     syn.window = 65535;
     syn.mss = 1000;
-    c.open_passive(syn, {5000}, now);
+    c.open_passive(syn, {5000}, now, 0);
     (void)c.next_output(now);
     c.on_segment(peer(101), now);
     for (std::uint32_t i = 0; i < 2; ++i) {

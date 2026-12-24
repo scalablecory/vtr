@@ -193,16 +193,12 @@ public:
 
   // Call this once, then again after the seconds that it returns.
   std::uint32_t poll(auto&& on_change) {
-    if (const auto id = port_.identify(); !id)
-      return id.error() == phy::error::absent ? gone(on_change) : later();
     if (!started_ && !port_.start_autoneg(offer_))
       return later();
     started_ = true;
     const auto change = port_.link_changed();
     if (!change)
-      return later();
-    if (const auto id = port_.identify(); !id && id.error() == phy::error::absent)
-      return gone(on_change); // while we asked: what it said means nothing
+      return change.error() == phy::error::absent ? gone(on_change) : later();
     pause_.answered();
     if (change->has_value())
       tell(**change, on_change);
@@ -246,7 +242,7 @@ the cable was out for a moment
    3 s  down, 0 Mb/s
    4 s  up, 1000 Mb/s
 the bus hangs
-  12 reads in two minutes
+   6 reads in two minutes
 it works again
 the PHY loses its power
  200 s  down, 0 Mb/s
@@ -263,12 +259,12 @@ and has it again
   which counts as unchanged until the bus answers. If that is too long, set
   `pause_.cap = 8`. If a wrong "up" is worse for you than a wrong "down", report `down`
   in `later()`.
-- **A PHY without power** answers with all ones. Read as a link state, that is a perfect
-  link. So the program asks for its name, `identify`, before and after. When the PHY is
-  back it has its defaults again, so the program starts it anew, with your `offer`. It
-  asks an absent PHY less and less often as well.
+- **A PHY without power** answers with all ones. Read as a link state, that would be a
+  perfect link, so each function says `absent` instead. When the PHY is back it has its
+  defaults again, so the program starts it anew, with your `offer`. It asks an absent PHY
+  less and less often as well. If the power is back before the next poll, nobody notices.
 
-One poll takes about twelve reads of 26 us each on a bus at the usual speed. The functions
+One poll takes about eight reads of 26 us each on a bus at the usual speed. The functions
 stand still meanwhile, and allocate nothing. For several PHYs, take one `follower` each.
 
 ## A 10 gigabit PHY
@@ -310,9 +306,8 @@ ones: `mmd_over_c22` makes one bus out of the other.
 Every function returns a `std::expected` and none throws. The errors are
 
 - `bus`: the bus's function returned an error. Which one is not passed on.
-- `absent`: nothing at this address, or a PHY without power. Only `identify` and
-  `find_c22` say this. All other functions take an empty address for a PHY that agrees to
-  everything, with a gigabit link.
+- `absent`: nothing at this address, or a PHY without power, now or since the last call.
+  Every function says this but the plain `read` and `write`.
 - `reset_timeout`: `reset()` was still not done after 100,000 reads, which is seconds.
 - `unsupported`: the PHY does not have this. `force(1000, true)` is always that, since a
   gigabit over copper has to be negotiated. `start_autoneg` says it when you leave no
@@ -352,8 +347,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `for (int tries = 0; tries < 50; ++tries) {` breaks 4: every program writes the wait for
   the first link. Wanted: `port.wait_for_link(clock, 5s)`, and one that a task can await.
-- `if (const auto id = port_.identify(); !id)` breaks 5: a PHY that is gone looks like the
-  best of links, and the caller has to know. Wanted: every function returns `absent`.
 - `port_ = phy::c22_phy(bus_, port_.address());` breaks 4: when to ask next, what to make
   of a failure, and starting a PHY again are written by each program. Wanted: the class
   above, in the library.

@@ -10,8 +10,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   - The caller makes the secrets.
   - Segments leave `next_output` without ports.
   - `orphan` can lose the end of an answer.
-  - Keep-alive aborts a half-closed connection unasked.
-  - An ended connection can keep timers.
+- Fixed: after `shutdown_write` and its acknowledgment (FIN-WAIT-2), keep-alive counted
+  probes that never went out and gave up a live peer. It now asks in every state with a
+  peer, and counts only a probe that the caller did not hand back with `not_sent`.
+- Fixed: a connection that ended kept its RACK, tail loss and pacing timers, so minutes
+  after an `abort` a second reset went out. `next_deadline()` of a connection that ended
+  is now `max()` once its reset is taken.
+- Fixed: a second `abort`, or one after a timeout, took back a reset not yet taken.
+- Fixed: with the peer's window closed and everything acknowledged, window probes were
+  counted that never went out, and the connection timed out.
+- Changed: `ts_offset`, which must be a secret, has no default in `open_active`,
+  `open_passive`, `open_from_cookie` and `cookie_syn_ack`.
 - README: a silent peer with a closed window is reset after 7 to 13 minutes, not "about
   six".
 - Added: `connection::owned_room`, `copies_owned` and `lend_room`, the admission for a

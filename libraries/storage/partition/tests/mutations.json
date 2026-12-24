@@ -19,5 +19,21 @@
   "to": "if (!next.extended() || at >= end ||",
   "test": "partition_test",
   "why": "the EBR chain only moves forward (a loop through an EBR holding no partition)"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "    return \"the partition table is damaged: its list of partitions does not end\";",
+  "to": "    return \"the partition table is damaged: its checksum does not match\";",
+  "test": "partition_test",
+  "filter": "each error has a text of its own",
+  "why": "each error is told apart by its text"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "  return \"unknown error\";",
+  "to": "  return \"the disk could not be read: check it and its connection\";",
+  "test": "partition_test",
+  "filter": "each error has a text of its own",
+  "why": "a value that is no error has no error's text"
  }
 ]

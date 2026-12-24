@@ -141,8 +141,10 @@ struct redirect_message {
 };
 
 // The checks common to every ND message (RFC 4861 6.1, 7.1, 8.1): hop limit 255 (it came
-// from the link), code 0, a valid checksum and at least `min` bytes.
-inline bool valid_nd(const v6::header& h, std::span<const std::byte> msg, std::size_t min) noexcept;
+// from the link), code 0, a valid checksum and at least `min` bytes; and the type `wanted`,
+// so that each parser below refuses every message but its own.
+inline bool valid_nd(const v6::header& h, std::span<const std::byte> msg, std::uint8_t wanted,
+                     std::size_t min) noexcept;
 
 // Router advertisement (6.1.2): from a link-local source, at least 16 bytes.
 inline std::optional<router_advertisement> parse_ra(const v6::header& h,

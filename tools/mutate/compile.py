@@ -1,6 +1,7 @@
 """The compile pre-pass: each mutant's file built alone (a `.py` file compiled; a C or C++
 file's translation unit, or for a header one that includes it, from a preset's compile
 database) before any oracle runs."""
+import concurrent.futures
 import json
 import os
 import re
@@ -14,6 +15,8 @@ from . import verdicts
 
 CXX_SUFFIXES = ('.cpp', '.cc', '.cxx', '.c', '.S')
 HEADER_SUFFIXES = ('.hpp', '.h', '.hh', '.inc', '.ipp')
+# How many of a header mutant's units compile at once.
+PARALLEL_UNITS = 4
 
 
 def parse_ninja_deps(text):
@@ -67,8 +70,23 @@ class CompileDb:
                                 re.M)
                 mine = [u for u in self.units if self.includes(u['file'], rx)]
         if test:
-            mine.sort(key=lambda u: '/%s.dir/' % test not in self.output(u))
+            mine.sort(key=lambda u: not self.of_test(u, test))
         return mine[0] if mine else None
+
+    def units_for(self, path, test=None):
+        """The compile entries a mutant of `path` is checked through: unit_for's, and for a
+        header every other unit of `test`'s that includes it, since a template body may be
+        instantiated in only one of them. Empty when there is none."""
+        first = self.unit_for(path, test)
+        if first is None or not test:
+            return [first] if first else []
+        path = os.path.normpath(path)
+        deps = self.deps()
+        return [first] + [u for u in self.units if u is not first and self.of_test(u, test)
+                          and path in deps.get(self.output(u), ())]
+
+    def of_test(self, u, test):
+        return '/%s.dir/' % test in self.output(u)
 
     def output(self, u):
         return os.path.normpath(os.path.join(u['directory'], u.get('output', '')))
@@ -109,18 +127,25 @@ def compile_check(path, db, test=None, root=None):
         return 'built', ''
     if not path.endswith(CXX_SUFFIXES + HEADER_SUFFIXES) or db is None:
         return 'unchecked', 'no compiler for this file'
-    unit = db.unit_for(path, test)
-    if unit is None:
+    units = db.units_for(path, test)
+    if not units:
         return 'unchecked', 'no translation unit in the compile database builds it'
-    try:
-        p = contain.run(syntax_command(unit), 600, cwd=unit['directory'])
-    except subprocess.TimeoutExpired:
-        return 'unchecked', 'its compile timed out'
-    if p.returncode != 0:
-        errs = [l.replace(root + '/', '') if root else l
-                for l in (p.stderr + p.stdout).splitlines() if 'error:' in l][:2]
-        return 'invalid', 'the mutant does not build (%s): %s' % (
-            os.path.basename(unit['file']), ' | '.join(e.strip()[:160] for e in errs))
+    def one(unit):
+        try:
+            return contain.run(syntax_command(unit), 600, cwd=unit['directory'])
+        except subprocess.TimeoutExpired:
+            return None
+    # A header's units side by side, a few at a time (the machine is shared).
+    with concurrent.futures.ThreadPoolExecutor(min(len(units), PARALLEL_UNITS)) as pool:
+        done = list(pool.map(one, units))
+    for unit, p in zip(units, done):
+        if p is None:
+            return 'unchecked', 'its compile timed out'
+        if p.returncode != 0:
+            errs = [l.replace(root + '/', '') if root else l
+                    for l in (p.stderr + p.stdout).splitlines() if 'error:' in l][:2]
+            return 'invalid', 'the mutant does not build (%s): %s' % (
+                os.path.basename(unit['file']), ' | '.join(e.strip()[:160] for e in errs))
     return 'built', ''
 
 

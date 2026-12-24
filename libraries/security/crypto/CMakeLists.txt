@@ -32,6 +32,21 @@ foreach(t hash aead aes_gcm drbg mp x25519 ecdsa crypto_signing ed25519 rsa)
       VTR_CRYPTO_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
   endif()
 endforeach()
+# A dropped answer to "is it genuine?" draws a warning: tests/crypto_dropped.cpp.
+if(TARGET crypto_ed25519_test)
+  set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
+  file(GENERATE OUTPUT ${dropped_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:crypto_ed25519_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2 3)
+    add_test(NAME crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp)
+    set_tests_properties(crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(crypto_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION "nodiscard")
+    endif()
+  endforeach()
+endif()
 # The constant-time check (tests/ct_test.cpp): memcheck with the secrets marked undefined.
 # Valgrind cannot run sanitizer builds, nor a cross build under its emulator (the host's
 # valgrind has no tool for another architecture, and none runs under qemu-user), so there

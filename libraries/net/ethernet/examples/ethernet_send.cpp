@@ -37,7 +37,7 @@ void transmit(std::span<const std::byte> frame, instant now) {
 enum class outcome {
   sent,
   wait,  // the machine is being asked for: try again after the next on_arp
-  never, // too long for a frame, or for another network and there is no router
+  never, // too long, no router to the other network, or eight machines are asked for already
 };
 
 class port {
@@ -53,7 +53,7 @@ public:
       return outcome::never;
     const auto mac = find(hop, now);
     if (!mac)
-      return outcome::wait;
+      return neighbors_.known(hop) ? outcome::wait : outcome::never;
     ethernet::write(frame, {*mac, my_mac, ethernet::type_ipv4});
     std::ranges::copy(packet, frame.begin() + ethernet::header_size);
     transmit(std::span(frame).first(std::max(size, shortest)), now);
@@ -83,10 +83,10 @@ private:
   std::optional<mac_address> find(ipv4_address hop, instant now) {
     if (hop.is_multicast())
       return mac_address::for_ipv4_multicast(hop);
-    if (hop.is_broadcast() || (net_.prefix_length < 31 && hop == net_.subnet_broadcast()))
-      return mac_address::broadcast(); // a wire of two machines, /31, has none
+    if (hop.is_broadcast() || hop == net_.subnet_broadcast())
+      return mac_address::broadcast();
     const auto known = neighbors_.lookup(hop, now);
-    if (!known && neighbors_.want_request(hop, now)) // true once a second, four times
+    if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute
       ask(hop, now);
     return known;
   }
@@ -126,6 +126,5 @@ int main() {
 
   now += vtr::time::seconds(60); // the router was last heard more than a minute ago
   for (int i = 0; i < 2; ++i)
-    if (eth.send(packet, far_away, now) == outcome::wait)
-      std::puts("the second packet has to wait");
+    eth.send(packet, far_away, now += vtr::time::milliseconds(1));
 }

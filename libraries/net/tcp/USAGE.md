@@ -112,7 +112,7 @@ public:
   };
   explicit line(const settings& s)
       : client(s.buffer, s.options), server(s.buffer, s.options), settings_(s), chance_(s.seed) {
-    client.tcp.open_active(tcp::seq{1000}, now); // a fixed number: only for a simulation
+    client.tcp.open_active(tcp::seq{1000}, now, 0); // fixed numbers: only for a simulation
   }
 
   // Goes on to the next thing that happens. False: nothing ever will.
@@ -170,7 +170,7 @@ private:
       client.tcp.on_segment(no, now);
     } else if (mail.to == &server && !opened_) {
       opened_ = true;
-      server.tcp.open_passive(arrived, tcp::seq{5000}, now);
+      server.tcp.open_passive(arrived, tcp::seq{5000}, now, 0);
     } else {
       mail.to->tcp.on_segment(arrived, now);
     }
@@ -293,7 +293,7 @@ private:
   bool is_a_machine(ipv4_address from) const {
     const auto first = from.octet(0);
     return first != 0 && first != 127 && first < 224 && from != net_.address &&
-           (net_.prefix_length >= 31 || from != net_.subnet_broadcast());
+           from != net_.subnet_broadcast();
   }
 
   // The first segment of a connection. The two other marks say that it knows about `ecn`.
@@ -408,16 +408,15 @@ The two that stay open are not mistakes:
 - **A cut cable, with nothing to say.** TCP then sends nothing, so nobody notices. Set
   `keepalive` in `tcp::config`, and it asks after `keepalive_idle`, two hours by default,
   and then `keepalive_probes` times, 9, with `keepalive_interval`, 75 seconds, between
-  them. The example sets the first to a minute and the last to ten seconds. Turn it off
-  with `set_keepalive(false, now)` before you call `shutdown_write()`: after that it ends
-  the connection without asking, though the other end may be alive (a mistake in the
-  library, in the list below).
+  them. The example sets the first to a minute and the last to ten seconds. It goes on
+  asking after `shutdown_write()`, until the other end has said its last as well.
 - **An end that does not read, but answers.** It is alive, so you need a limit of your
   own, as `give_up_` above.
 
 `max_syn_retransmissions` and `max_retransmissions` set how long the second and the fourth
-line take. `abort()` ends a connection at once and tells the other end. Keep taking
-segments from it: that message is one, and it may be sent twice.
+line take. `abort()` ends a connection at once and tells the other end. That message is a
+segment like the others, so call `next_output` once more. After it there is nothing left
+to do, and `next_deadline()` is `instant::max()`.
 
 A normal end takes both sides:
 
@@ -471,9 +470,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `#include "tcp_line.hpp"` breaks 1: a first program needs a network, and has to bring a
   hundred lines for it. Wanted: `tcp::testing::line`, in the library.
-- `client.tcp.open_active(tcp::seq{1000}, now); // a fixed number: only for a simulation`
-  breaks 5: a number that must be a secret can be anything, and the offset of the
-  timestamps, which should be one too, is zero if you forget it. Wanted:
+- `client.tcp.open_active(tcp::seq{1000}, now, 0); // fixed numbers: only for a simulation`
+  breaks 5: two numbers that must be secrets can be anything, and nothing tells. Wanted:
   `open_active(secret, me, peer, now)`, which makes both.
 - `segment.source_port = from.port;` breaks 4: a segment comes out without its ports, and
   one that is sent so goes nowhere. Wanted: `tcp::write_packet(room, connection, out,
@@ -483,11 +481,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (visitor_.write_shut()) // answered: read what else comes, and forget it` breaks 4:
   a safe end is a loop that each program writes, and `orphan`, which looks like the short
   way, can lose the answer. Wanted: `close(now, limit)`, which does what the loop does.
-- `s.options.keepalive = true;` breaks 5: after `shutdown_write()` it counts questions that
-  it never sends, and ends a connection whose other end is alive. Wanted: it asks.
-- `visitor_.abort(); // too slow, or gone: the next one, please` breaks 5: some of the
-  ended connection's timers run on, and minutes later it may send a second reset. Wanted:
-  one reset, and then nothing.
 - `if (!served && now >= give_up_)` breaks 4: a limit for a visitor who is slow or silent
   is written by each program. Wanted: `config::give_up_after`.
 - Held by the release check: `vtr/tcp/tcp.hpp config`.

@@ -1,0 +1,4 @@
+card 02d0:a9a6, 4 lines at 25000 kHz
+function 1: kind 0, blocks of up to 64 bytes
+function 2: kind 7, blocks of up to 512 bytes
+no use of a card here: timed out

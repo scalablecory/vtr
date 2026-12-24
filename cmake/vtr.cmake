@@ -180,13 +180,16 @@ endfunction()
 # A component whose vtr_library call is still requiring its own dependencies is not
 # added again: a dependency's tests may need it (x509's tests use x509-crypto, which
 # depends on x509), and its target exists by the time the build is generated.
+# One that defines no target for this processor (hal/x86_64 on an Arm host) is added once.
 # On Windows a component the registry does not list (components.windows) comes as a library
 # alone, without its tests, benchmarks and examples: nothing is claimed of it there. The
 # helpers in tools/ are in no list and keep theirs.
 function(vtr_require name)
   vtr_target_name(${name} t)
   get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
-  if(NOT TARGET ${t} AND NOT defining)
+  get_property(added GLOBAL PROPERTY VTR_ADDED_${t})
+  if(NOT TARGET ${t} AND NOT defining AND NOT added)
+    set_property(GLOBAL PROPERTY VTR_ADDED_${t} TRUE)
     _vtr_find_dir(${name} dir)
     if(WIN32)
       foreach(kind TESTS BENCHMARKS EXAMPLES)
@@ -502,12 +505,18 @@ function(vtr_example)
     if(VTR_FREESTANDING AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL A_BOARD)
       return()
     endif()
-    add_library(${A_NAME} OBJECT ${A_SOURCES})
+    set(deps "")
     foreach(d IN LISTS A_DEPS)
       vtr_require(${d})
       vtr_target_name(${d} dt)
-      target_link_libraries(${A_NAME} PRIVATE ${dt})
+      get_property(defining GLOBAL PROPERTY VTR_DEFINING_${dt})
+      if(NOT TARGET ${dt} AND NOT defining)
+        return() # the processor of this host has no such component
+      endif()
+      list(APPEND deps ${dt})
     endforeach()
+    add_library(${A_NAME} OBJECT ${A_SOURCES})
+    target_link_libraries(${A_NAME} PRIVATE ${deps})
     target_link_libraries(${A_NAME} PRIVATE vtr_warnings vtr_profile)
     # tools/usage/usage_guide.py counts these files as held by a build.
     foreach(s IN LISTS A_SOURCES)

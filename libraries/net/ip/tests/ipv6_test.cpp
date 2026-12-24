@@ -451,6 +451,35 @@ TEST_CASE("ipv6: redirects need a link-local source and a sensible target (RFC 4
   CHECK(!icmp6::nd::parse_redirect(p.h, p.msg));
 }
 
+TEST_CASE("ipv6: each neighbor discovery parser takes its own message type and no other") {
+  // 40 bytes that every parser would accept, under each type. The parsers read options from
+  // byte 16, 24 and 40 on: at both of the first two stands an option of a type that nobody
+  // knows, which ends with the message.
+  auto m = bytes({0, 0, 0, 0, 0, 0, 0, 0});
+  std::vector<std::byte> a(32);
+  v6::write_address(a.data(), addr("fe80::9"));
+  m = cat(m, a);
+  m[16] = m[24] = std::byte{200};
+  m[17] = std::byte{3};
+  m[25] = std::byte{2};
+  int taken = 0;
+  for (unsigned t = 0; t < 256; ++t) {
+    m[0] = static_cast<std::byte>(t);
+    m[2] = m[3] = std::byte{};
+    const auto p = nd(m, "fe80::1", "fe80::2");
+    const bool ra = icmp6::nd::parse_ra(p.h, p.msg).has_value();
+    const bool ns = icmp6::nd::parse_ns(p.h, p.msg).has_value();
+    const bool na = icmp6::nd::parse_na(p.h, p.msg).has_value();
+    const bool rd = icmp6::nd::parse_redirect(p.h, p.msg).has_value();
+    CHECK_EQ(ra, t == icmp6::type::router_advertisement);
+    CHECK_EQ(ns, t == icmp6::type::neighbor_solicitation);
+    CHECK_EQ(na, t == icmp6::type::neighbor_advertisement);
+    CHECK_EQ(rd, t == icmp6::type::redirect);
+    taken += (ra ? 1 : 0) + (ns ? 1 : 0) + (na ? 1 : 0) + (rd ? 1 : 0);
+  }
+  CHECK_EQ(taken, 4);
+}
+
 TEST_CASE("ipv6: MLD queries of both versions parse; reports are built (RFC 3810)") {
   auto v1 = bytes({130, 0, 0, 0, 0x27, 0x10, 0, 0});
   v1.resize(24);

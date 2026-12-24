@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0
 
+- A usage guide, `USAGE.md`: a thermostat's settings and a lift's log that survive a power
+  cut, and the test of it. Its examples replace `flash_example`.
 - New: the `flash::device` concept for raw flash with its geometry and request checks,
   the contract suite its implementations run, and `memory_device`, a device in memory
   with power cuts, a part that fails or stays busy, and its users' mistakes counted

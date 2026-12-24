@@ -199,11 +199,11 @@ TEST_CASE("tcp: a connection from a SYN cookie takes the ACK's data and options,
   harness h(cfg, cfg);
   h.w.latency = milliseconds(50);
   // Side 0 is the client: its SYN, answered by a cookie SYN-ACK built for side 1.
-  h.c[0].open_active(tcp::seq{1000}, h.now);
+  h.c[0].open_active(tcp::seq{1000}, h.now, 0);
   auto syn = h.c[0].next_output(h.now);
   REQUIRE(syn.has_value());
   h.now = h.now + milliseconds(50);
-  const auto sa = tcp::cookie_syn_ack(syn->seg, tcp::seq{5000}, cfg, 8192, h.now);
+  const auto sa = tcp::cookie_syn_ack(syn->seg, tcp::seq{5000}, cfg, 8192, h.now, 0);
   h.now = h.now + milliseconds(50);
   h.c[0].on_segment(sa, h.now);
   REQUIRE(h.c[0].current() == tcp::state::established);
@@ -217,7 +217,7 @@ TEST_CASE("tcp: a connection from a SYN cookie takes the ACK's data and options,
   ack->seg.payload = payload;
   h.now = h.now + milliseconds(50);
   h.c[1].open_from_cookie(tcp::cookie_syn(ack->seg, tcp::cookie_mss_index(syn->seg)), ack->seg,
-                          h.now);
+                          h.now, 0);
   CHECK(h.c[1].current() == tcp::state::established);
   CHECK(h.c[1].timestamps_on());
   CHECK_EQ(h.c[1].readable_bytes(), 300u);

@@ -55,15 +55,17 @@ another, each the baselines of the oracles no earlier spec ran, its entries, and
 finished; the last line, `mutate: N of M killed`, is the whole run's, and says how many
 entries were not run and why (`; 14 not run, proven at this code; 3 left out`).
 Before that, every run compiles each mutant's file, in all its specs (a `.py` file
-compiled; a C or C++ file's translation unit, or for a header one that includes it,
-compiled from build/PRESET's compile database), and stops, exit 1, when one does not build
-(`[INVALID]`) or its OLD is not found once: no oracle has built or run by then.
+compiled; a C or C++ file's translation unit, or for a header one that includes it and
+every other unit of the entry's test that does, since a template body may be instantiated
+in one test source only, from build/PRESET's compile database), and stops, exit 1, when one
+does not build (`[INVALID]`) or its OLD is not found once: no oracle has built or run by then.
 `--keep-going` runs the others. A mutant it cannot place is `unchecked` and runs as usual,
 and so is one whose unit does not build unmutated either (a generated header not yet
 made). `--no-compile` skips the pass. `--check --compile` does only that pass.
 
 A run first prints what it will cost, as `--estimate` does, and a selection that takes over
-10 minutes at the low end of its range is refused (exit 2) without `--yes`. A run that is
+10 minutes at the low end of its range is refused (exit 2) without `--yes`; the refusal
+prints the command line that runs it with `--yes`. A run that is
 still going after 10 minutes stops without it too (exit 3), before its next oracle and
 never within one: it keeps the verdicts it has, says how many entries are left and prints
 the command that goes on there (`--skip-proven`).

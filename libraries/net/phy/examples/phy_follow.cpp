@@ -17,16 +17,12 @@ public:
 
   // Call this once, then again after the seconds that it returns.
   std::uint32_t poll(auto&& on_change) {
-    if (const auto id = port_.identify(); !id)
-      return id.error() == phy::error::absent ? gone(on_change) : later();
     if (!started_ && !port_.start_autoneg(offer_))
       return later();
     started_ = true;
     const auto change = port_.link_changed();
     if (!change)
-      return later();
-    if (const auto id = port_.identify(); !id && id.error() == phy::error::absent)
-      return gone(on_change); // while we asked: what it said means nothing
+      return change.error() == phy::error::absent ? gone(on_change) : later();
     pause_.answered();
     if (change->has_value())
       tell(**change, on_change);

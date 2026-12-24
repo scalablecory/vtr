@@ -110,7 +110,7 @@ your device:
 enum class outcome {
   sent,
   wait,  // the machine is being asked for: try again after the next on_arp
-  never, // too long for a frame, or for another network and there is no router
+  never, // too long, no router to the other network, or eight machines are asked for already
 };
 
 class port {
@@ -126,7 +126,7 @@ public:
       return outcome::never;
     const auto mac = find(hop, now);
     if (!mac)
-      return outcome::wait;
+      return neighbors_.known(hop) ? outcome::wait : outcome::never;
     ethernet::write(frame, {*mac, my_mac, ethernet::type_ipv4});
     std::ranges::copy(packet, frame.begin() + ethernet::header_size);
     transmit(std::span(frame).first(std::max(size, shortest)), now);
@@ -156,10 +156,10 @@ private:
   std::optional<mac_address> find(ipv4_address hop, instant now) {
     if (hop.is_multicast())
       return mac_address::for_ipv4_multicast(hop);
-    if (hop.is_broadcast() || (net_.prefix_length < 31 && hop == net_.subnet_broadcast()))
-      return mac_address::broadcast(); // a wire of two machines, /31, has none
+    if (hop.is_broadcast() || hop == net_.subnet_broadcast())
+      return mac_address::broadcast();
     const auto known = neighbors_.lookup(hop, now);
-    if (!known && neighbors_.want_request(hop, now)) // true once a second, four times
+    if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute
       ask(hop, now);
     return known;
   }
@@ -191,9 +191,9 @@ everyone on the wire, and then to an address that no machine has:
  2002 ms  asks for 192.168.1.99
  3002 ms  asks for 192.168.1.99
 192.168.1.99 does not answer
-64002 ms  sends 64 bytes to ..:01
-64002 ms  asks for 192.168.1.1
-the second packet has to wait
+64003 ms  asks for 192.168.1.1
+64003 ms  sends 64 bytes to ..:01
+64004 ms  sends 64 bytes to ..:01
 ```
 
 - **A packet that has to wait is still yours.** Keep it and send it again after the next
@@ -204,9 +204,12 @@ the second packet has to wait
   says who did not answer. Without it, only your next `send` asks again, and after the
   fourth time nothing ever does. `next_deadline()` is `instant::max()` while there is
   nothing to wait for.
-- **What was heard is good for a minute.** The first packet after that still goes to the
-  card known last. The next ones wait until the machine has answered again, as the last
-  two lines show. A device that sends all the time meets that once a minute.
+- **What was heard is good for a minute.** With the first packet after that the question
+  goes out again, and the packets still go to the card known last, as the last lines show.
+  If nobody answers within four seconds, that card is forgotten too.
+- **At most eight machines are asked for at once,** half of the places. An address more is
+  not taken, `known` says so, and nothing reports it later, so its packet is dropped.
+  Otherwise a program that tries many empty addresses would lose the machines it talks to.
 
 Time is a `vtr::time::instant`, nanoseconds on a clock that never goes back, and the
 distance between two is a duration: `now + vtr::time::milliseconds(2)`.
@@ -217,7 +220,7 @@ What each call of the cache does to an entry:
 |---|---|
 | `learn(ip, mac, now, create)` | known, for a minute from now. `create` adds an address that is not there yet: say `true` only if the machine spoke to you |
 | `lookup(ip, now)` | the MAC address. Only this makes an old entry one that has to be asked for |
-| `want_request(ip, now)` | adds the address if it is missing. `true`: send a question now |
+| `want_request(ip, now)` | adds the address if it is missing and few others are asked for. `true`: send a question now |
 | `service(now, ask, silent)` | asks again for all that wait, and forgets those that were silent |
 
 To watch whether a machine is still there, call `lookup` from time to time, more seldom
@@ -227,10 +230,10 @@ again about one that is known.
 The numbers are settings, `neighbor_cache<16>::config` with `reachable`, `retry` and
 `max_retries`, for the constructor: `neighbor_cache<16> cache({.reachable =
 vtr::time::seconds(30)})`. When a seventeenth address comes, the one that was not used for
-the longest time is forgotten, **without a word**, even if it is being asked for and a
-packet waits for it. `known(ip)` tells. A stranger who asks for you in many names can
-push out your router so. It is all inside the object, less than a kilobyte for 16, and
-nothing is allocated.
+the longest time is forgotten, but never one that is being asked for. A stranger who asks
+for you in many names can push out your router so, if you have not used it lately; the
+next packet then has to wait for it once more. It is all inside the object, less than a
+kilobyte for 16, and nothing is allocated.
 
 ## Notice a stranger
 
@@ -333,16 +336,10 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});` breaks 1:
   each answer and each question is two writes and a subspan. Wanted:
   `ethernet::write_arp_reply(frame, *asked, my_mac)`, for the whole frame.
-- `if (!known && neighbors_.want_request(hop, now)) // true once a second, four times`
-  breaks 4: the way from an address to a frame, with its broadcasts and its question, is
-  written by each user, and `netstack` has it too. Wanted: a resolver that says "send to
-  this machine", "ask this" or "wait".
-- `if (eth.send(packet, far_away, now) == outcome::wait)` breaks 4: once a minute a
-  machine that is there and talks to us is treated like one that is not known. Wanted:
-  `lookup` goes on giving its address while it is asked again.
-- `ethernet::neighbor_cache<16> neighbors_; // 16 machines; the one unused longest gives way`
-  breaks 4: one that gives way while it is asked for is not reported, so its packets wait
-  for good. Wanted: `service` reports it as silent.
+- `if (neighbors_.want_request(hop, now)) // not known, or not heard for a minute` breaks
+  4: the way from an address to a frame, with its broadcasts and its question, is written
+  by each user, and `netstack` has it too. Wanted: a resolver that says "send to this
+  machine", "ask this" or "wait".
 - `std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);`
   breaks 1: an IP address has `io::format`, and a MAC address has not. Wanted:
   `io::format(mac, chars)`.

@@ -67,10 +67,12 @@ constexpr std::uint32_t c45_speed(std::uint16_t ctrl1) noexcept {
 
 template <mdio_bus B>
 std::expected<phy_id, error> c22_phy<B>::identify() noexcept {
-  const auto r2 = read(c22::id1);
-  const auto r3 = read(c22::id2);
-  if (!r2 || !r3)
-    return detail::bus_failed<phy_id>();
+  const auto r2 = answered(c22::id1);
+  if (!r2)
+    return std::unexpected(r2.error());
+  const auto r3 = answered(c22::id2);
+  if (!r3)
+    return std::unexpected(r3.error());
   if (id_absent(*r2, *r3))
     return std::unexpected(error::absent);
   return decode_id(*r2, *r3);
@@ -78,25 +80,29 @@ std::expected<phy_id, error> c22_phy<B>::identify() noexcept {
 
 template <mdio_bus B>
 std::expected<void, error> c22_phy<B>::reset() noexcept {
+  if (const auto before = answered(c22::bmcr); !before)
+    return std::unexpected(before.error());
   if (!write(c22::bmcr, c22::bmcr_reset))
     return detail::bus_failed<void>();
+  std::uint16_t last = 0;
   for (std::uint32_t i = 0; i < reset_polls; ++i) {
-    const auto v = read(c22::bmcr);
+    const auto v = read(c22::bmcr); // all ones for a while is a PHY busy with its reset
     if (!v)
       return detail::bus_failed<void>();
-    if (!(*v & c22::bmcr_reset)) {
+    last = *v;
+    if (!(last & c22::bmcr_reset)) {
       last_ = {};
       return {};
     }
   }
-  return std::unexpected(error::reset_timeout);
+  return std::unexpected(last == detail::nobody ? error::absent : error::reset_timeout);
 }
 
 template <mdio_bus B>
 std::expected<void, error> c22_phy<B>::start_autoneg(const advertisement& a) noexcept {
-  const auto bmsr = read(c22::bmsr);
+  const auto bmsr = answered(c22::bmsr);
   if (!bmsr)
-    return detail::bus_failed<void>();
+    return std::unexpected(bmsr.error());
   if (!(*bmsr & c22::bmsr_an_ability))
     return std::unexpected(error::unsupported);
   std::uint16_t anar = c22::an_selector_8023;
@@ -117,9 +123,9 @@ std::expected<void, error> c22_phy<B>::start_autoneg(const advertisement& a) noe
   std::uint16_t gig = 0;
   bool has_gig = false;
   if (*bmsr & c22::bmsr_estatus) {
-    const auto es = read(c22::estatus);
+    const auto es = answered(c22::estatus);
     if (!es)
-      return detail::bus_failed<void>();
+      return std::unexpected(es.error());
     if (*es & (c22::estatus_1000t_fd | c22::estatus_1000t_hd)) {
       has_gig = true;
       if (a.mbps1000 && (*es & c22::estatus_1000t_fd))
@@ -134,14 +140,16 @@ std::expected<void, error> c22_phy<B>::start_autoneg(const advertisement& a) noe
     return detail::bus_failed<void>();
   if (has_gig) {
     // The other bits of 1000BASE-T control (master/slave, test modes) are kept.
-    const auto c = read(c22::ctrl1000);
-    if (!c || !write(c22::ctrl1000, static_cast<std::uint16_t>(
-                                        (*c & ~(c22::ctrl1000_fd | c22::ctrl1000_hd)) | gig)))
+    const auto c = answered(c22::ctrl1000);
+    if (!c)
+      return std::unexpected(c.error());
+    if (!write(c22::ctrl1000,
+               static_cast<std::uint16_t>((*c & ~(c22::ctrl1000_fd | c22::ctrl1000_hd)) | gig)))
       return detail::bus_failed<void>();
   }
-  const auto bmcr = read(c22::bmcr);
+  const auto bmcr = answered(c22::bmcr);
   if (!bmcr)
-    return detail::bus_failed<void>();
+    return std::unexpected(bmcr.error());
   const auto v = static_cast<std::uint16_t>(
       (*bmcr & ~(c22::bmcr_power_down | c22::bmcr_isolate | c22::bmcr_reset)) |
       c22::bmcr_an_enable | c22::bmcr_an_restart);
@@ -152,9 +160,9 @@ std::expected<void, error> c22_phy<B>::start_autoneg(const advertisement& a) noe
 
 template <mdio_bus B>
 std::expected<void, error> c22_phy<B>::force(std::uint32_t mbps, bool full_duplex) noexcept {
-  const auto bmsr = read(c22::bmsr);
+  const auto bmsr = answered(c22::bmsr);
   if (!bmsr)
-    return detail::bus_failed<void>();
+    return std::unexpected(bmsr.error());
   std::uint16_t need = 0;
   if (mbps == 10)
     need = full_duplex ? c22::bmsr_10_fd : c22::bmsr_10_hd;
@@ -162,9 +170,9 @@ std::expected<void, error> c22_phy<B>::force(std::uint32_t mbps, bool full_duple
     need = full_duplex ? c22::bmsr_100x_fd : c22::bmsr_100x_hd;
   if (need == 0 || !(*bmsr & need))
     return std::unexpected(error::unsupported);
-  const auto bmcr = read(c22::bmcr);
+  const auto bmcr = answered(c22::bmcr);
   if (!bmcr)
-    return detail::bus_failed<void>();
+    return std::unexpected(bmcr.error());
   std::uint16_t v = *bmcr & (c22::bmcr_loopback);
   if (mbps == 100)
     v |= c22::bmcr_speed_lsb;
@@ -177,9 +185,9 @@ std::expected<void, error> c22_phy<B>::force(std::uint32_t mbps, bool full_duple
 
 template <mdio_bus B>
 std::expected<void, error> c22_phy<B>::set_loopback(bool on) noexcept {
-  const auto bmcr = read(c22::bmcr);
+  const auto bmcr = answered(c22::bmcr);
   if (!bmcr)
-    return detail::bus_failed<void>();
+    return std::unexpected(bmcr.error());
   const auto v =
       static_cast<std::uint16_t>(on ? (*bmcr | c22::bmcr_loopback) : (*bmcr & ~c22::bmcr_loopback));
   if (!write(c22::bmcr, static_cast<std::uint16_t>(v & ~(c22::bmcr_reset | c22::bmcr_an_restart))))
@@ -191,26 +199,32 @@ template <mdio_bus B>
 std::expected<link_status, error> c22_phy<B>::status() noexcept {
   if (!read(c22::bmsr))
     return detail::bus_failed<link_status>();
-  const auto bmsr = read(c22::bmsr);
-  const auto bmcr = read(c22::bmcr);
-  if (!bmsr || !bmcr)
-    return detail::bus_failed<link_status>();
+  const auto bmsr = answered(c22::bmsr);
+  if (!bmsr)
+    return std::unexpected(bmsr.error());
+  const auto bmcr = answered(c22::bmcr);
+  if (!bmcr)
+    return std::unexpected(bmcr.error());
   link_status s;
   if (!(*bmsr & c22::bmsr_link))
     return s;
   if (*bmcr & c22::bmcr_an_enable) {
     if (!(*bmsr & c22::bmsr_an_complete))
       return s;
-    const auto anar = read(c22::anar);
-    const auto anlpar = read(c22::anlpar);
-    if (!anar || !anlpar)
-      return detail::bus_failed<link_status>();
+    const auto anar = answered(c22::anar);
+    if (!anar)
+      return std::unexpected(anar.error());
+    const auto anlpar = answered(c22::anlpar);
+    if (!anlpar)
+      return std::unexpected(anlpar.error());
     std::uint16_t ctrl1000 = 0, stat1000 = 0;
     if (*bmsr & c22::bmsr_estatus) {
-      const auto c = read(c22::ctrl1000);
-      const auto st = read(c22::stat1000);
-      if (!c || !st)
-        return detail::bus_failed<link_status>();
+      const auto c = answered(c22::ctrl1000);
+      if (!c)
+        return std::unexpected(c.error());
+      const auto st = answered(c22::stat1000);
+      if (!st)
+        return std::unexpected(st.error());
       ctrl1000 = *c;
       stat1000 = *st;
     }
@@ -233,7 +247,7 @@ std::expected<link_status, error> c22_phy<B>::status() noexcept {
 template <mdio_bus B>
 std::expected<std::optional<link_status>, error> c22_phy<B>::link_changed() noexcept {
   if (last_.up) {
-    const auto b = read(c22::bmsr);
+    const auto b = read(c22::bmsr); // all ones has the link bit: status() sees who is gone
     if (!b)
       return std::unexpected(b.error());
     if (!(*b & c22::bmsr_link)) {
@@ -259,6 +273,19 @@ std::expected<std::uint16_t, error> c22_phy<B>::read(std::uint8_t reg) noexcept 
 }
 
 template <mdio_bus B>
+std::expected<std::uint16_t, error> c22_phy<B>::answered(std::uint8_t reg) noexcept {
+  const auto v = read(reg);
+  if (!v || *v != detail::nobody)
+    return v;
+  const auto control = read(c22::bmcr);
+  if (!control)
+    return control;
+  if (*control == detail::nobody)
+    return std::unexpected(error::absent);
+  return v;
+}
+
+template <mdio_bus B>
 std::expected<void, error> c22_phy<B>::write(std::uint8_t reg, std::uint16_t v) noexcept {
   if (!bus_->write(addr_, reg, v))
     return std::unexpected(error::bus);
@@ -280,12 +307,18 @@ std::expected<std::uint8_t, error> find_c22(B& bus, std::uint8_t from) noexcept 
 
 template <mdio45_bus B>
 std::expected<c45_identity, error> c45_phy<B>::identify() noexcept {
-  const auto d1 = read(mmd::pma_pmd, c45::devs1);
-  const auto d2 = read(mmd::pma_pmd, c45::devs2);
-  const auto i1 = read(mmd::pma_pmd, c45::id1);
-  const auto i2 = read(mmd::pma_pmd, c45::id2);
-  if (!d1 || !d2 || !i1 || !i2)
-    return detail::bus_failed<c45_identity>();
+  const auto d1 = answered(mmd::pma_pmd, c45::devs1);
+  if (!d1)
+    return std::unexpected(d1.error());
+  const auto d2 = answered(mmd::pma_pmd, c45::devs2);
+  if (!d2)
+    return std::unexpected(d2.error());
+  const auto i1 = answered(mmd::pma_pmd, c45::id1);
+  if (!i1)
+    return std::unexpected(i1.error());
+  const auto i2 = answered(mmd::pma_pmd, c45::id2);
+  if (!i2)
+    return std::unexpected(i2.error());
   if (id_absent(*i1, *i2) || id_absent(*d1, *d2) || !(*d1 & (1u << mmd::pma_pmd)))
     return std::unexpected(error::absent);
   devices_ = std::uint32_t{*d1} | (std::uint32_t{*d2} << 16);
@@ -294,27 +327,31 @@ std::expected<c45_identity, error> c45_phy<B>::identify() noexcept {
 
 template <mdio45_bus B>
 std::expected<void, error> c45_phy<B>::reset() noexcept {
+  if (const auto before = answered(mmd::pma_pmd, c45::ctrl1); !before)
+    return std::unexpected(before.error());
   if (!write(mmd::pma_pmd, c45::ctrl1, c45::ctrl1_reset))
     return detail::bus_failed<void>();
+  std::uint16_t last = 0;
   for (std::uint32_t i = 0; i < reset_polls; ++i) {
-    const auto v = read(mmd::pma_pmd, c45::ctrl1);
+    const auto v = read(mmd::pma_pmd, c45::ctrl1); // all ones: as in c22_phy::reset
     if (!v)
       return detail::bus_failed<void>();
-    if (!(*v & c45::ctrl1_reset)) {
+    last = *v;
+    if (!(last & c45::ctrl1_reset)) {
       last_ = {};
       return {};
     }
   }
-  return std::unexpected(error::reset_timeout);
+  return std::unexpected(last == detail::nobody ? error::absent : error::reset_timeout);
 }
 
 template <mdio45_bus B>
 std::expected<void, error> c45_phy<B>::restart_autoneg() noexcept {
   if (!has(mmd::an))
     return std::unexpected(error::unsupported);
-  const auto c = read(mmd::an, c45::ctrl1);
+  const auto c = answered(mmd::an, c45::ctrl1);
   if (!c)
-    return detail::bus_failed<void>();
+    return std::unexpected(c.error());
   if (!write(mmd::an, c45::ctrl1,
              static_cast<std::uint16_t>(*c | c45::an_ctrl_enable | c45::an_ctrl_restart)))
     return detail::bus_failed<void>();
@@ -323,9 +360,9 @@ std::expected<void, error> c45_phy<B>::restart_autoneg() noexcept {
 
 template <mdio45_bus B>
 std::expected<void, error> c45_phy<B>::set_loopback(bool on) noexcept {
-  const auto c = read(mmd::pma_pmd, c45::ctrl1);
+  const auto c = answered(mmd::pma_pmd, c45::ctrl1);
   if (!c)
-    return detail::bus_failed<void>();
+    return std::unexpected(c.error());
   const auto v = static_cast<std::uint16_t>(on ? (*c | c45::ctrl1_pma_loopback)
                                                : (*c & ~c45::ctrl1_pma_loopback));
   if (!write(mmd::pma_pmd, c45::ctrl1, static_cast<std::uint16_t>(v & ~c45::ctrl1_reset)))
@@ -347,10 +384,12 @@ std::expected<link_status, error> c45_phy<B>::status() noexcept {
     up = up && *pcs;
   }
   if (has(mmd::an)) {
-    const auto c = read(mmd::an, c45::ctrl1);
-    const auto st = read(mmd::an, c45::stat1);
-    if (!c || !st)
-      return detail::bus_failed<link_status>();
+    const auto c = answered(mmd::an, c45::ctrl1);
+    if (!c)
+      return std::unexpected(c.error());
+    const auto st = answered(mmd::an, c45::stat1);
+    if (!st)
+      return std::unexpected(st.error());
     if (*c & c45::an_ctrl_enable) {
       s.autoneg = true;
       up = up && (*st & c45::an_stat_complete);
@@ -358,9 +397,9 @@ std::expected<link_status, error> c45_phy<B>::status() noexcept {
   }
   if (!up)
     return link_status{};
-  const auto ctrl = read(mmd::pma_pmd, c45::ctrl1);
+  const auto ctrl = answered(mmd::pma_pmd, c45::ctrl1);
   if (!ctrl)
-    return detail::bus_failed<link_status>();
+    return std::unexpected(ctrl.error());
   s.mbps = c45_speed(*ctrl);
   if (s.mbps == 0)
     return link_status{};
@@ -372,7 +411,7 @@ std::expected<link_status, error> c45_phy<B>::status() noexcept {
 template <mdio45_bus B>
 std::expected<std::optional<link_status>, error> c45_phy<B>::link_changed() noexcept {
   if (last_.up) {
-    const auto b = read(mmd::pma_pmd, c45::stat1);
+    const auto b = read(mmd::pma_pmd, c45::stat1); // all ones: as in c22_phy::link_changed
     if (!b)
       return std::unexpected(b.error());
     if (!(*b & c45::stat1_link)) {
@@ -399,6 +438,20 @@ std::expected<std::uint16_t, error> c45_phy<B>::read(std::uint8_t devad,
 }
 
 template <mdio45_bus B>
+std::expected<std::uint16_t, error> c45_phy<B>::answered(std::uint8_t devad,
+                                                         std::uint16_t reg) noexcept {
+  const auto v = read(devad, reg);
+  if (!v || *v != detail::nobody)
+    return v;
+  const auto control = read(devad, c45::ctrl1);
+  if (!control)
+    return control;
+  if (*control == detail::nobody)
+    return std::unexpected(error::absent);
+  return v;
+}
+
+template <mdio45_bus B>
 std::expected<void, error> c45_phy<B>::write(std::uint8_t devad, std::uint16_t reg,
                                              std::uint16_t v) noexcept {
   if (!bus_->write45(port_, devad, reg, v))
@@ -410,9 +463,9 @@ template <mdio45_bus B>
 std::expected<bool, error> c45_phy<B>::latched(std::uint8_t devad) noexcept {
   if (!read(devad, c45::stat1))
     return std::unexpected(error::bus);
-  const auto v = read(devad, c45::stat1);
+  const auto v = answered(devad, c45::stat1);
   if (!v)
-    return std::unexpected(error::bus);
+    return std::unexpected(v.error());
   return (*v & c45::stat1_link) != 0;
 }
 
