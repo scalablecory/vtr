@@ -19,9 +19,13 @@ int main(int argc, char** argv) {
     return 2;
   }
   std::ifstream file(argv[1]);
+  if (!file) {
+    std::println(stderr, "cannot read {}", argv[1]);
+    return 2;
+  }
   const std::string text(std::istreambuf_iterator<char>(file), {});
   const auto found = x509::read_pem(text); // has its own copy: `text` may go
-  if (!found) {                            // no such file, no certificate in it, or a damaged one
+  if (!found) {                            // no certificate in it, or a damaged one
     std::println(stderr, "{}:{}: {}", argv[1], found.error().line, x509::describe(found.error()));
     return 2;
   }

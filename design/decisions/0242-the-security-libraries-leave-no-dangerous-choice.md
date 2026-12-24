@@ -25,9 +25,11 @@ library: `crypto_target.cpp`, `crypto_update_target.cpp`, `x509_target.cpp`,
 `x509_crypto_target.cpp`, `x509_crypto_server_target.cpp` and
 `x509_crypto_device_target.cpp`, in the components' `examples/`.
 
-Bounds: the calls of `tls`, `quic` and `web` stay as they are, and `hello_web` does not
-grow. It links the ciphers, the DRBG, the P-256 signer, `x509::parse` and `issue`, and no
-path validation, so what changes in `verify_chain` is measured on a TLS client as well.
+Bounds: the calls of `tls`, `quic` and `web` stay as they are. `hello_web` grows only by
+what items 3 and 12 cost, whose defects lose content or make a useless certificate. The
+lead chose that over an image that stays the same. It links the ciphers, the DRBG, the
+P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes in
+`verify_chain` is measured on a TLS client as well.
 
 ## Alternatives
 
@@ -63,9 +65,9 @@ path validation, so what changes in `verify_chain` is measured on a TLS client a
   `ecdsa_p384_sha384::key` are types of their own, so one is not taken for another. There
   is no default constructor. `generate(chance)` makes one, `from_bytes(kept)` takes one
   that was kept and refuses a wrong size, all zeros, and for ECDSA a number outside the
-  group, and `view()` gives the bytes to keep. It is erased when it goes.
-  `ed25519::signer(key)` and `ecdsa...::signer(key)` cannot fail. `secret<N>` stays, for
-  protocols.
+  group, and `view()` gives the bytes to keep. It is erased when it goes. A move copies,
+  so no key is left empty by one. `ed25519::signer(key)` and `ecdsa...::signer(key)`
+  cannot fail. `secret<N>` stays, for protocols.
 - **2. `crypto::box`** is ChaCha20-Poly1305 with a fresh nonce from the source in front:
   nonce, content, tag, 28 bytes more than the content, which other libraries can open.
   `box(key, chance).lock(name, content)` and `open(name, box)`. The name is authenticated
@@ -75,9 +77,8 @@ path validation, so what changes in `verify_chain` is measured on a TLS client a
   it moves it first. A name inside the room is refused. The ciphers' own `seal` and `open`
   get a check in the header that answers `false`, with nothing written, for content that
   overlaps the result and does not begin with it. Where both pointers are visibly the
-  same, as in `tls`'s records, a compiler can leave it out. If `hello_web` still grows by
-  a byte, `seal` stays as it is, its comment and the guide say what it does, and the Linux
-  lead gets the number and decides.
+  same, as in `tls`'s records, a compiler can leave it out. What is left of it is paid by
+  every image that seals.
 - **4. `hmac<H>::verify(secret, message, tag)`** compares in constant time. An empty
   secret and a shortened tag are `false`.
 - **5. Text is taken as it is.** `crypto::input` is made from text or from bytes, and the
@@ -90,46 +91,58 @@ path validation, so what changes in `verify_chain` is measured on a TLS client a
   `own_certificate`. There is then no key, no box, no signature and no certificate, and no
   weaker source steps in. ECDSA could sign without fresh bytes (RFC 6979). It does not,
   because a machine whose source is broken should stop before it makes its next key.
-- **7. One name for the system's source:** `random::system_source`, in
+- **7. A predictable source is refused** when a program compiles, by `generate`, `box`,
+  `own_certificate` and `sign` with a source, with a sentence that says why. After a
+  restart `random::seeded_source` gives the same bytes again, and so the same nonces. A
+  source says so about itself (`static constexpr bool predictable = true`). A test that
+  means it writes `random::predictable_on_purpose(source)`. Two ways past it stay:
+  `random::entropy_ref` hides what is behind it, and `hmac_drbg` takes one, so a generator
+  seeded from a predictable source is not noticed.
+- **8. One name for the system's source:** `random::system_source`, in
   `<vtr/random/system.hpp>`. `random-linux` and `random-windows` each have that header,
   and a program names `random-system` in CMake, which is the one for the system it is
   built for. A board has no such header, and its program names the board's own source.
 
 ### `x509` and `x509-crypto`
 
-- **8. `verify_server(host, sent, trusted, now)`** in `x509-crypto`: is this chain good,
-  for this name, now. `now` is `std::chrono::sys_seconds`, so milliseconds do not compile.
-  The refusal says why and at which certificate. The algorithms are a template argument,
-  all by default. It does not ask whether a certificate was withdrawn, and its comment says
-  so.
-- **9. `signed_by(certificate, text, signature)`** has one algorithm for each kind of key:
-  ECDSA with SHA-256 for P-256 and with SHA-384 for P-384, Ed25519, and RSA PKCS #1 v1.5
-  with SHA-256, which `openssl dgst -sha256 -sign` writes. TLS 1.3 does not sign with the
-  last one, so a server's RSA signature cannot be shown as one under a text. A certificate
-  with a keyUsage must allow digitalSignature or nonRepudiation. One with an extKeyUsage
-  must allow any purpose, because otherwise it is for something else (RFC 5280 4.2.1.12).
-  The refusal tells "not signed" from "this certificate is not for that". It says nothing
-  about who the holder is, or whether the certificate is still good.
-- **10. `own_certificate(name, key, chance)`** is a device's certificate in one call, with
+- **9. `verify_chain_for(host, sent, trusted, now)`** in `x509-crypto`: is this chain
+  good, for this name, now. It has "chain" in its name because it judges certificates,
+  which anybody can copy, and not the server that shows them. `now` is
+  `std::chrono::sys_seconds`, so milliseconds do not compile. The refusal says why and at
+  which certificate. The algorithms are a template argument, all by default. Its comment,
+  and the guide beside the call, say what it does not do: whoever shows the chain need not
+  hold its key, which is TLS's to check, and whether a certificate was withdrawn is not
+  asked.
+- **10. `signed_by(certificate, text, signature)`** has one algorithm for each kind of
+  key: ECDSA with SHA-256 for P-256 and with SHA-384 for P-384, Ed25519, and RSA PKCS #1
+  v1.5 with SHA-256, which `openssl dgst -sha256 -sign` writes. TLS 1.3 does not sign with
+  the last one, so a server's RSA signature cannot be shown as one under a text. A
+  certificate with a keyUsage must allow digitalSignature or nonRepudiation. One with an
+  extKeyUsage must name document signing (id-kp-documentSigning, RFC 9336, for what people
+  read) or any purpose, because otherwise it is for something else. With both extensions
+  both must allow it, each looked at by itself (RFC 5280 4.2.1.12). With neither it is
+  allowed. This call looks the purpose up in the certificate, so `x509::parse` does not
+  grow. The refusal tells "not signed" from "this certificate is not for that". It says
+  nothing about who the holder is, or whether the certificate is still good.
+- **11. `own_certificate(name, key, chance)`** is a device's certificate in one call, with
   the profile of `x509::issue`. `fingerprint(der)` gives the text that browsers show.
-- **11. A signer can say no.** `issue` takes a `sign` that returns an `optional` or an
+- **12. A signer can say no.** `issue` takes a `sign` that returns an `optional` or an
   `expected`, and throws `invalid_argument` when it is empty. What `sign` throws passes,
   as today, so item 6 needs nothing more. A plain signature of no bytes, which is written
-  into the certificate today, is refused the same way, under item 3's condition: not at
-  the price of a byte in `hello_web`.
-- **12. `verify_chain` takes a `const` verifier.**
-- **13. `x509::read_pem(text)`** gives a `certificate_list`, which has its own copy. It
+  into the certificate today, is refused the same way.
+- **13. `verify_chain` takes a `const` verifier.**
+- **14. `x509::read_pem(text)`** gives a `certificate_list`, which has its own copy. It
   reads the blocks marked CERTIFICATE (RFC 7468), ignores text around them, and passes
   over others, a private key among them, without decoding them. Limits: 4 MiB of text and
   1,024 certificates. A damaged certificate refuses the whole file, with its line. It is
   fuzzed from its first commit.
-- **14. `x509::system_anchors()`** in `<vtr/x509/system_anchors.hpp>`, by two components,
-  `x509-linux` and `x509-windows`, and `x509-system` in CMake as in item 7. It reads once,
+- **15. `x509::system_anchors()`** in `<vtr/x509/system_anchors.hpp>`, by two components,
+  `x509-linux` and `x509-windows`, and `x509-system` in CMake as in item 8. It reads once,
   and a new call reads again. It leaves out what `x509` cannot parse, and says how many.
   With nothing left it throws `state_conflict` (`not_found`): a list of nobody would look
   like a server that is not believed. It reads no environment variable, because whoever
   sets `SSL_CERT_FILE` would choose whom a program trusts. A path is an argument.
-- **15. `certificate::dns_names()`** is a range of `std::string_view`.
+- **16. `certificate::dns_names()`** is a range of `std::string_view`.
 
 ### Who owns the memory
 
@@ -139,7 +152,7 @@ path validation, so what changes in `verify_chain` is measured on a TLS client a
 | `box::lock(name, content)`, `open(name, box)` | a `std::vector` that the caller gets | `lock(room, name, content)` and `open(room, name, box)`, which return the filled part of `room` |
 | `own_certificate` | inside the object, for a name of 64 characters | the same |
 | `read_pem`, `system_anchors` | a `certificate_list` on the heap: the certificates and the views into them. It can be moved, and the views stay good | `parse` on DER, as today |
-| `verify_server`, `signed_by` | none; they look at the caller's bytes during the call | the same |
+| `verify_chain_for`, `signed_by` | none; they look at the caller's bytes during the call | the same |
 
 The heap is used where a size is the file's or the message's own, once at a time (decision
 0205 item 6). These functions are in headers of their own, so a program that includes none
@@ -157,9 +170,30 @@ links nothing new.
 | a name of 65 characters | `own_certificate(name, key, chance)` | throws `invalid_argument` |
 | a file that is no PEM, or damaged | `read_pem(text)` | `no_certificate`, or `damaged` with the line |
 | a machine without a list | `system_anchors()` | throws `state_conflict`, `not_found` |
-| a forged, expired or foreign certificate | `verify_server(...)` | `x509::error`, and at which one |
+| a forged, expired or foreign certificate | `verify_chain_for(...)` | `x509::error`, and at which one |
 | a text that was not signed | `signed_by(...)` | `not_signed` |
 | a certificate for a web server | `signed_by(...)` | `not_for_signing` |
+| a source that repeats itself | `box(key, seeded)` | does not compile |
+
+The same three mistakes at each new call:
+
+| | after a move | overlapping bytes | a wrong size |
+|---|---|---|---|
+| a key | a move copies: both are the key | none are written | `from_bytes` throws `invalid_argument` |
+| `box::lock` | a move copies | content anywhere is fine; a name inside the room throws `invalid_argument` | throws `out_of_space`; over 256 GiB `invalid_argument` |
+| `box::open` | a move copies | a box anywhere is fine; a name inside the room throws `invalid_argument` | a box under 28 bytes is an empty `optional`; too little room throws `out_of_space` |
+| `seal`, `open` of a cipher | a move copies, as today | `false`, nothing written, unless both begin together | `false`, nothing written, as today |
+| `hmac::verify` | no object | only reads | `false` |
+| `from_hex<N>` | no object | returns a copy | an empty `optional` |
+| `sign(chance, text)` | a signer's move copies | returns a copy | a text of any size |
+| `read_pem` | an empty list | returns a copy | over a limit: `too_large` |
+| `system_anchors` | an empty list, so `unknown_issuer` | returns a copy | over a limit it throws `out_of_space` |
+| `verify_chain_for` | no object | only reads | none sent: `truncated`; over 8: `too_many_certificates` |
+| `signed_by` | no object | only reads | `not_signed` |
+| `own_certificate` | a move copies | the object's own | a name over 64 characters throws `invalid_argument` |
+
+A file that cannot be read is the program's to notice, and never a judgment about somebody
+else. The target programs have an answer of its own for it.
 
 What comes from somebody else is a value. What says that this machine or this program is
 broken throws (decision 0096 item 4). The older functions keep their `expected` until
@@ -189,12 +223,12 @@ and a check there would cost every image. Two components are new, and `random` a
 get a header that depends on the system. `web_host`'s `self_signed` stays: it reissues
 when addresses change, and is the Linux lead's.
 
-We revisit item 2 when a program locks more than 2^32 boxes with one key, and item 14 when
+We revisit item 2 when a program locks more than 2^32 boxes with one key, and item 15 when
 Windows' missing authorities turn a real user away.
 
 ## Evidence
 
 Nothing is built and nothing measured yet. The numbers go here: `hello_web` on kvm-x86_64
-and qemu-aarch64 for items 3, 5 and 11, a TLS client for items 8 and 12, and the
+and qemu-aarch64 for items 3, 5 and 12, a TLS client for items 9 and 13, and the
 constant-time check for the box, `hmac::verify`, the keys and hexadecimal. That
 `hello_web` links no path validation is from `nm` on an image of kvm-x86_64 (2026-12-24).
