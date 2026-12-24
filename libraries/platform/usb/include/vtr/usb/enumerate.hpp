@@ -15,9 +15,16 @@
 // device, not per packet. enumerate() and read_configuration(), as hub.hpp's, hub_path.hpp's
 // and cdc_ecm.hpp's bring-up steps, are `noinline`: a caller that makes one into a variable
 // before it awaits it keeps its frame out of its own under Clang, which may put the frame of a
-// call that it inlines there. A frame that is refused throws vtr::out_of_space: the device may
-// then be left at address 0 or at its new one: its port has to be reset or disabled before
-// another device is enumerated (hub_device::enumerate_port does it for a hub's port).
+// call that it inlines there. A frame that is refused throws vtr::out_of_space.
+//
+// One device answers at address 0 at a time, and a request to it names no port. So one device
+// is enumerated at a time on a controller, from its port's reset to enumerate()'s end; and when
+// that ends early in any way (an error, a cancel, a refused frame), the device may be left at
+// address 0, or at its new one. enumerate() does not know the port, and after a cancel or a
+// refused frame could not turn it off, so whoever resets the next port sees to it: a
+// controller's next root port reset does (one root port resets every device below it;
+// xhci::host disables the port that was left), and hub_device::enumerate_port for its hub's
+// ports. After hub_device::reset_port the caller does it, with disable_port.
 #pragma once
 
 #include <cstddef>

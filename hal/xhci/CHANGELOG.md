@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a device whose enumeration failed before it had an address answered for the next
+  port's. Its slot stayed the one of address 0, so the enumeration of another root port,
+  or of a hub's port, read and addressed that device and reported it as the other's. A
+  port's reset now ends the older device's turn: its slot is disabled, and its root port,
+  if a USB 2 one, until that is reset again. A hub's port reset that fails, or is out of
+  reach, leaves nothing at address 0 (`not_connected`).
 - A failed OUT says whether the device may have taken a packet of it
   (`usb::transfer::untouched`), from the residue of its last event.
 - Fixed: an IN into a lease that holds bytes already is mapped both ways. A domain with

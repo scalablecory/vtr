@@ -11,7 +11,11 @@
 //  - a root port's reset (set_port_reset) or a hub port's (a SET_FEATURE(PORT_RESET) the
 //    driver sees go to a hub) names where the next device at address 0 is: its root port,
 //    route string and transaction translator. The first transfer to address 0 enables a
-//    slot for it (Enable Slot, Address Device with BSR=1: the Default state);
+//    slot for it (Enable Slot, Address Device with BSR=1: the Default state). There is one
+//    device at address 0 at a time: a reset of another port, asked for, takes the place of
+//    one that got no address, whose slot is disabled and whose USB 2 root port is too. A
+//    hub's port reset that fails leaves none, and a transfer to address 0 then fails with
+//    not_connected;
 //  - SET_ADDRESS(a) to address 0 is not sent: it becomes Address Device with BSR=0 (the
 //    controller sends its own SET_ADDRESS), and USB address a then names that slot;
 //  - a pipe's endpoint is configured (Configure Endpoint) the first time it is used, and
@@ -291,7 +295,8 @@ public:
   usb::port_status port(unsigned n) noexcept;
   // A reset starts with `on` (PR; on a USB 3 port a hot reset); the controller ends it
   // itself (PRC), so `off` does nothing. Every slot below the port is doomed, and the next
-  // device at address 0 is the one on this port.
+  // device at address 0 is the one on this port: one on another port that took no address is
+  // doomed as well, and its port, if a USB 2 one, disabled until it is reset again.
   void set_port_reset(unsigned n, bool on) noexcept;
   port_view<host> root_port(unsigned n) noexcept { return {*this, n}; }
 
@@ -532,6 +537,13 @@ private:
   // The slot of the device at address 0: one enabled for the last reset and not addressed.
   int default_slot() noexcept;
   int new_slot(const path& where, usb::speed spd) noexcept;
+  // A port is about to be reset, whose device answers at address 0 next: root port `next`, or
+  // a hub's (0). The device that was there and took no address loses its slot and, on a USB 2
+  // root port, the port (a USB 3 one is on a link of its own, and stays).
+  void free_address_zero(std::uint8_t next) noexcept;
+  // Writes PED (RW1C) to an enabled USB 2 port. (One in reset is not enabled: on_port() does it
+  // when the reset has ended.)
+  void disable_port(unsigned n) noexcept;
 
   // --- dooming and releasing slots -------------------------------------------------------------
   template <class F>
@@ -591,6 +603,15 @@ private:
 
   // What a completed control request changes in the controller's view (header).
   void snoop(slot& s, endpoint& e, const usb::transfer& t, std::size_t moved) noexcept;
+  // Whether request `r` to `s` is about a port, `s` being a hub; and is the port's reset.
+  static bool to_hub_port(const slot& s, const usb::setup_packet& r) noexcept {
+    return r.request_type == (usb::request_type::class_ | usb::request_type::to_other) &&
+           s.dev_class == usb::class_hub && r.index >= 1 && r.index <= usb::hub_max_ports;
+  }
+  static bool resets_hub_port(const slot& s, const usb::setup_packet& r) noexcept {
+    return to_hub_port(s, r) && r.request == usb::request::set_feature &&
+           r.value == usb::hub_feature::port_reset;
+  }
   // The next device at address 0 is behind port `port` of hub `s`.
   void expect_behind(const slot& s, int me, std::uint8_t port) noexcept;
   void mark_stale(slot& s, std::uint32_t endpoints) noexcept;
@@ -641,7 +662,10 @@ private:
   command cmd_{};
   // When every endpoint that waits to send Stop Endpoint again may: max() while none does.
   time::instant stop_due_ = time::instant::max();
+  // Where the device is that answers at address 0 next: set by a port's reset, taken by the
+  // slot that the first transfer to address 0 makes. While it is valid, no slot is unaddressed.
   attach pending_{};
+  std::uint8_t zero_port_ = 0; // the root port reset last, until its device has an address; or 0
   // The first slots_en_ in use; null: none. Who holds an index of it, and what ends that:
   // addr_ and pending_.where.parent, when the device is doomed; another record's
   // where.parent, when it is released (that record is doomed with it); cmd_.slot, when the

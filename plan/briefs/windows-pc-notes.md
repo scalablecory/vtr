@@ -162,6 +162,11 @@ Since a596484f9:
     to 960. A refused frame ended its `run` with a request still counted, so that `detach()`
     timed out for good. All five `run` loops of the drivers were read for this; the network
     libraries' were not. **`idle()` of `lan95xx` now counts `run()`'s own requests too.**
+  - **After a USB device that failed, the next port's requests could reach it**
+    (`xhci-defects`), so a write to one stick could have gone to another. Both `xhci` and
+    `hub_device` had it, the latter also behind the Pi's `dwc2`. A port is disabled now
+    however its enumeration ends, so a canceled `enumerate_port` waits for the hub's answer,
+    5 s at most. One hazard is left, in 13f with a design.
   - **`vtr/allocators/testing/refused_frames.hpp`** is the one header that refuses coroutine
     frames in a test. The copies in `usb` and `sd` are gone.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
