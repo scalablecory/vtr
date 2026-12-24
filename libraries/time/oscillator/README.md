@@ -2,10 +2,14 @@
 
 Status: experimental (0.1.0). Decision 0058.
 
+Names: target `vtr::oscillator`, include `<vtr/oscillator/...>`, namespace
+`vtr::oscillator`.
+
 Oscillator support against a PPS reference, independent of the hardware: how stable each
 oscillator is now, which one to use for a given averaging time, and a model of its
-frequency (offset, aging, temperature). The disciplining loop itself is `gpsdo::discipline`
-(decision 0032); decision 0058 records its measured lock time and jitter.
+frequency (offset, aging, temperature). The disciplining loop itself is
+`gpsdo::discipline` (decision 0032); decision 0058 records its measured lock time and
+jitter.
 
 - windowed ADEV, MDEV, TDEV and TIE rms of an oscillator against a PPS, exact, restarted
   after a missing pulse rather than bridging it;
@@ -17,16 +21,13 @@ API: `vtr/oscillator/statistics.hpp` (`pps_statistics<K, Window>`, `selector`,
 `reports`), `vtr/oscillator/model.hpp` (`model`, `no_temperature`); each header opens
 with its contract.
 
-Example: `examples/oscillator_example.cpp` (two oscillators against one PPS: their
-windowed ADEV at 1 s and 64 s and the one chosen for each).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/oscillator_first.cpp` (a rate
+against temperature, learned), `oscillator_alone.cpp` (a week without the reference,
+drawn), `oscillator_choose.cpp` (the better of two against a PPS) and
+`oscillator_known.cpp` (a test on made-up crystals).
 
 Untrusted input: none (phase samples from the composition's capture driver).
-Footprint gate: `oscillator_footprint`
-
-## Not supported
-PPS capture itself (phase 13's `pps` item), flicker-floor detection, a loop other than
-`gpsdo::discipline`, MTIE over the window (`stability::mtie` is exact and can run beside
-it).
+Footprint gate: `oscillator_footprint`.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation. `pps_statistics` owns its history ring (it points into the
@@ -40,21 +41,31 @@ object, so it is not copyable).
   off by 1e-3 reaches it after 290 years).
 
 ## Known hazards
-- **A wrong PPS phase noise** in `model_config` over- or under-weights each interval;
-  the frequency estimate is unbiased either way, its reported uncertainty is not.
-- **Hysteresis delays a needed switch** by up to the time the windows take to show a
-  1.2 ratio; a composition that must react to a failing oscillator at once should also
-  watch the oscillator's own alarms.
-- **Dropouts bound the averaging time** (review P13T-8): a dropout restarts the windows,
-  and ADEV at factor 2^i needs 2^(i+1) + 1 consecutive pulses. With one pulse in 200
-  missing nothing past 64 s is reported and `selector::choose` returns -1 there.
-- **The model never forgets** (`model_config::lambda` = 1, review P13T-11): an
+- **A wrong PPS phase noise** in `model_config` over- or under-weights each interval
+  against the priors; the frequency estimate converges either way, sooner or later.
+- **Hysteresis delays a needed switch** by up to the time the windows take to show a 1.2
+  ratio; a composition that must react to a failing oscillator at once should also watch
+  the oscillator's own alarms.
+- **Dropouts bound the averaging time**: a dropout restarts the windows, and ADEV at
+  factor 2^i needs 2^(i+1) + 1 consecutive pulses. With one pulse in 200 missing nothing
+  past 64 s is reported and `selector::choose` returns -1 there.
+- **The model never forgets** (`model_config::lambda` = 1): an
   oscillator whose aging rate changes over months is fitted with one line through its
   history. A forgetting factor is not the default because, measured, it breaks the
   constant-temperature case: with a memory of 30 days the unexcited y0-tempco direction
   winds up to its prior and the 6-day test's drift and prediction fail (drift off by
   more than 5%, prediction by more than 2e-12). A composition that runs for months
   sets `lambda` with a temperature that moves, or restarts the model on a schedule.
+- **A temperature never seen gets an answer all the same.** `model::frequency` gives no
+  uncertainty: after a week at one temperature its answer elsewhere is made up, and looks
+  no different. Keep the range that was learned beside the model.
+- **`model` does not check its input.** A NaN phase or temperature stays in the estimate
+  for good; filter readings before `pulse`.
+
+## Not supported
+PPS capture itself, flicker-floor detection, a loop other than `gpsdo::discipline`, MTIE
+over the window (`stability::mtie` is exact and can run beside it), the uncertainty of a
+predicted frequency.
 
 ## Verification
 `tests/oscillator_test.cpp` (`oscillator_test`): the windowed ADEV of two simulated

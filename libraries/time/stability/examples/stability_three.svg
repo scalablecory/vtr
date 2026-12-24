@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 420" width="620" font-family="sans-serif" font-size="13" fill="#666666">
+<rect width="620" height="420" rx="8" fill="#ffffff"/>
+<g stroke="#e7e7e7">
+<path d="M70 40V360"/>
+<path d="M216 40V360"/>
+<path d="M362 40V360"/>
+<path d="M508 40V360"/>
+<path d="M70 40H508"/>
+<path d="M70 120H508"/>
+<path d="M70 200H508"/>
+<path d="M70 280H508"/>
+<path d="M70 360H508"/>
+</g>
+<g text-anchor="middle">
+<text x="70" y="380">1 s</text>
+<text x="216" y="380">10 s</text>
+<text x="362" y="380">2 minutes</text>
+<text x="508" y="380">17 minutes</text>
+<text x="290" y="404">watched over</text>
+</g>
+<g text-anchor="end">
+<text x="62" y="44">1e-7</text>
+<text x="62" y="124">1e-8</text>
+<text x="62" y="204">1e-9</text>
+<text x="62" y="284">1e-10</text>
+<text x="62" y="364">1e-11</text>
+</g>
+<text x="14" y="24" fill="#191919">The rate changes by</text>
+<polyline points="70.0,62.6 139.7,100.8 216.0,142.8 285.7,180.9 362.0,222.8 431.7,260.8 508.0,297.6 " fill="none" stroke="#257de0" stroke-width="2.5"/>
+<text x="518" y="302" fill="#191919">GPS receiver</text>
+<polyline points="70.0,216.0 285.7,277.9 362.0,297.3 431.7,295.1 508.0,282.9 " fill="none" stroke="#f47230" stroke-width="2.5"/>
+<text x="518" y="287" fill="#191919">crystal 1</text>
+<polyline points="70.0,143.9 139.7,162.6 216.0,183.5 285.7,203.2 362.0,225.0 431.7,242.6 508.0,260.4 " fill="none" stroke="#00b894" stroke-width="2.5"/>
+<text x="518" y="264" fill="#191919">crystal 2</text>
+</svg>

@@ -16,5 +16,10 @@ if(TARGET clocksim_hat_loop_test)
   target_compile_options(clocksim_hat_loop_test PRIVATE -O2)
 endif()
 vtr_benchmark(NAME clocksim_bench SOURCES benchmarks/clocksim_bench.cpp DEPS clocksim)
-vtr_example(NAME clocksim_example SOURCES examples/free_run.cpp DEPS clocksim
-            RUN FOOTPRINT clocksim)
+vtr_example(NAME clocksim_first SOURCES examples/clocksim_first.cpp DEPS clocksim
+  OUTPUT examples/clocksim_first.out FOOTPRINT clocksim)
+# Two of the examples test a loop, and take servo's.
+vtr_example(NAME clocksim_outage SOURCES examples/clocksim_outage.cpp DEPS clocksim servo
+  OUTPUT examples/clocksim_outage.svg)
+vtr_example(NAME clocksim_hundred SOURCES examples/clocksim_hundred.cpp DEPS clocksim servo
+  OUTPUT examples/clocksim_hundred.out)

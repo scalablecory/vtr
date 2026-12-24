@@ -322,8 +322,28 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
-- [ ] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
+- [x] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
+  - [x] Grades: all ten are informed demos, each with a 12m item. Claude's choices: the
+        general libraries open with everyday things (an oil tank, a freezer, a watch) and
+        not with this project's clocks; `hatproto`'s guide says first that it is of use
+        only with the HAT.
+  - [x] Newcomer check: a fresh agent wrote a program from each guide. Six compiled at
+        once: `nmea`, `stability`, `servo`, `oscillator`, `clocksim`, `gpsdo`. Four did
+        not, each at a name that the guide had not given: `timebase`, `robust` and
+        `estimation` (a header), `hatproto` (an enumerator). The guides name them now.
+  - [x] Second readers for seven guides (all but `timebase`, `clocksim`, `nmea`). The
+        claims that would have hurt a reader: two receivers are "often enough"; a clock
+        that is set may be measured as set; a timer's steps need no `bias_allowance`;
+        `efc_model::learn` may run for ever; a steered clock's record tells its holdover;
+        `exact_moments` for readings with a fraction. Then every number in the guides was
+        reproduced by their author, and about ten that came out different were corrected.
+  - [x] Intent review: "letter only" at first, because `gpsdo`'s guide stopped before the
+        oscillator and wished for a call that exists; "serves" after both were added.
+  - [ ] The READMEs of `gpsdo` and `stability` still have more than a hundred lines of
+        detail before their first section. The headings check does not see it.
+  - [ ] No fresh reader has tried the guides of `timebase`, `robust`, `estimation` and
+        `hatproto` again since the names that stopped the first ones were added.
 - [x] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
       `topology`.
   - [x] Grades: all six are informed demos, each with a 12m item; none was near

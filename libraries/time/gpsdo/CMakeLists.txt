@@ -26,5 +26,24 @@ foreach(t gpsdo_capture_test gpsdo_ensemble_test)
   endif()
 endforeach()
 vtr_benchmark(NAME gpsdo_bench SOURCES benchmarks/gpsdo_bench.cpp DEPS gpsdo)
-vtr_example(NAME gpsdo_example SOURCES examples/disciplined_ocxo.cpp DEPS gpsdo clocksim
-            RUN FOOTPRINT gpsdo)
+vtr_example(NAME gpsdo_first SOURCES examples/gpsdo_first.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_first.out FOOTPRINT gpsdo)
+vtr_example(NAME gpsdo_liar SOURCES examples/gpsdo_liar.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_liar.svg)
+vtr_example(NAME gpsdo_learn SOURCES examples/gpsdo_learn.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_learn.out)
+vtr_example(NAME gpsdo_dac SOURCES examples/gpsdo_dac.cpp DEPS gpsdo clocksim servo
+  OUTPUT examples/gpsdo_dac.out)
+vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_timer.out)
+vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_trouble.out)
+vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_days.out)
+# They simulate days, and are optimized in every preset as the tests above: at -O0
+# gpsdo_trouble alone takes 30 s (linux-gcc, AMD Ryzen 9 5950X).
+foreach(t gpsdo_trouble gpsdo_days)
+  if(TARGET ${t})
+    target_compile_options(${t} PRIVATE -O2)
+  endif()
+endforeach()
