@@ -22,5 +22,25 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND dhcp6_frames_key AND TARGET dhcp6
     TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 vtr_fuzz(NAME dhcp6_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp6 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_example(NAME dhcp6_example SOURCES examples/dhcp6_example.cpp DEPS dhcp6 RUN FOOTPRINT dhcp6)
+vtr_example(NAME dhcp6_example SOURCES examples/dhcp6_example.cpp DEPS dhcp6
+  OUTPUT examples/dhcp6_example.out FOOTPRINT dhcp6)
+vtr_example(NAME dhcp6_first SOURCES examples/dhcp6_first.cpp examples/small_office6.hpp
+  DEPS dhcp6 netstack executor simulation OUTPUT examples/dhcp6_first.out)
+foreach(example dhcp6_names dhcp6_app_test dhcp6_watch dhcp6_losses dhcp6_moved)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch6.hpp
+    examples/small_office6.hpp
+    DEPS dhcp6 netstack executor simulation OUTPUT examples/${example}.out)
+endforeach()
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(dhcp6_cost_output "")
+if(CMAKE_CXX_FLAGS)
+  # no output: a sanitizer's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(dhcp6_cost_output OUTPUT examples/dhcp6_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(dhcp6_cost_output OUTPUT examples/dhcp6_cost.clang.out)
+endif()
+vtr_example(NAME dhcp6_cost SOURCES examples/dhcp6_cost.cpp examples/small_office6.hpp
+  DEPS dhcp6 netstack executor simulation ${dhcp6_cost_output})
 vtr_benchmark(NAME dhcp6_bench SOURCES benchmarks/dhcp6_bench.cpp DEPS dhcp6)

@@ -1,0 +1,32 @@
+the server
+     6 s: 2001:db8::50
+    60 s: (the server dies)
+ 10060 s: (it is back, in time)
+ 20060 s: (it dies again)
+ 32234 s: no address
+ 48860 s: (it is back, eight hours later)
+ 50945 s: 2001:db8::50
+ 58860 s: (the machine is switched off)
+the server takes the address back
+     6 s: 2001:db8::50
+    60 s: (the server wants the address back)
+  3604 s: no address
+  3608 s: 2001:db8::51
+  5060 s: (the machine is switched off)
+the router
+     6 s: 2001:db8::50
+    60 s: (the router does not speak of DHCPv6 any more)
+ 10060 s: (the machine is switched off)
+the cable
+     6 s: 2001:db8::50
+    60 s: (the cable is out)
+   120 s: (it is in again, on the same network)
+   180 s: (it is in another network's socket)
+   181 s: no address
+   184 s: 2001:db8::51
+   240 s: (the machine is switched off)
+the machine is carried away
+     6 s: 2001:db8::50
+    60 s: (it is in the socket of a network whose server says nothing to its address)
+   660 s: (it still has the old address, which is of no use here)
+   660 s: (the machine is switched off)

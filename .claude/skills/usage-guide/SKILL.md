@@ -60,7 +60,16 @@ the one that a real caller has over the one that shows a feature.
   elsewhere, another order, empty, 0, a negative, a fraction, swapped ends; a count or
   length that a stranger chose, which needs a limit of its own; a resource that runs out,
   and each lender destroyed first; one object used for two things; a parameter left at its
-  default. List what you ran.
+  default; a callback that comes again with the same content; a run of days, a start that
+  comes late, a stop at every wait. List what you ran.
+- What ends the demo (a time limit, a cancel) stays in `main`, never in a function that
+  people will copy.
+- Code or a table that names a cause ("no server answers") is checked the other way too:
+  for each reading, list every path in the source that gives it. An answer that two causes
+  share names both.
+- Write one program that uses the component beside another one, as a real program does. An
+  example's peer greets, stays silent, hangs up and resets, each once.
+- A cost section measures the call that the guide recommends, not the cheapest one.
 
 ## 3. Grade it
 

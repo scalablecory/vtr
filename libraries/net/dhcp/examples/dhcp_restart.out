@@ -1,0 +1,5 @@
+the first start:                  10.0.0.50  after   6 s
+again, after others came:         10.0.0.50  after   7 s
+the server is dead for 2 minutes: 10.0.0.57  after 128 s
+the server has lost its records:  10.0.0.64  after  67 s
+the same, and nothing was kept:   10.0.0.64  after   6 s

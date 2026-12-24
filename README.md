@@ -12,7 +12,7 @@ directly on a virtual machine, with no operating system underneath it.
 
 ## A web API that boots without an OS
 
-![The event log on the QEMU display, from boot through a mix of HTTP/1.1 and HTTP/2 requests](examples/hello-web/docs/event-log.gif)
+![The event log on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](examples/hello-web/docs/event-log.gif)
 
 hello-web is one C++ file that a virtual machine boots directly: there is no operating
 system under it. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP,
