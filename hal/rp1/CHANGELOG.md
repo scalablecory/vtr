@@ -4,6 +4,12 @@
 
 - [USAGE.md](USAGE.md), a guide, with the examples `rp1_quiz`, `rp1_quiz_pi5` and `rp1_lost`
   in place of `rp1_example`.
+- Fixed: a task in `wait_edge` or `wait_level` slept on when the chip was lost. The poll
+  that finds no chip now ends every such wait with `gpio::error::fault`; an armed pin
+  stays armed. `wait_edge` returns `gpio_bank::edge_awaiter`, a pointer larger than
+  `gpio::edge_awaiter`.
+- `gpio_bank::present()` asks whether the chip answers, and a pin's `level()` is `read()`
+  with `fault` for a lost link, both with nothing armed too.
 - Fixed: a PWM apply canceled after its registers were written completed with its waveform,
   and then the old one came back; one canceled on its way through the inactive level
   completed `canceled` after the output had gone there. From the first write an apply now

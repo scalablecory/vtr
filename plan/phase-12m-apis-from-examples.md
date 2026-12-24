@@ -1947,6 +1947,29 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
         off (`platforms/aarch64-kernel/src/board.cpp`), so nothing unattended comes back.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
+        Design (Claude's, 2026-12-24; nothing is built):
+        - One name, `vtr::platform::after_crash()`, `[[noreturn]]` and `noexcept`. It is
+          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in place
+          of `finish(1)`. The platform's own is a weak symbol that calls `finish(1)`, so a
+          program that says nothing keeps today's end, at the cost of one jump.
+        - A program chooses by defining it: `reset()`, then `finish(1)` in case the reset
+          does not come. That is a choice at link time, so no flag is read in a crash.
+        - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a fault
+          restarts. An image under test keeps the default, or QEMU would boot for ever.
+        - A crash at every start restarts for ever. A pause before the reset (5 s, the
+          clock read with interrupts off) keeps the report readable and the power supply
+          calm. A count of restarts needs memory that survives a reset, which no platform
+          here promises: left out, and said in the guide.
+        - The report must be out before the reset. `finish` waits for nothing after its last
+          line, and a reset would cut what is still in the serial port's FIFO: the pause
+          covers it.
+        - Platforms without `reset()` get it first, or refuse the definition at link time.
+        - Tests: on `virt`, an image that panics once and is seen to boot twice (QEMU
+          without `-no-reboot`, ended by the test after the second banner); on `raspi3b`
+          the same through the PM block; and the size of an image that does not choose.
+        - Set aside: a watchdog left running through `finish` (it needs a watchdog, and
+          hides a crash as a hang); a run-time setting (state that a crash may have
+          overwritten).
       - `bool bind_scanner() { return a64::bind_spi(interrupt, line, /*edge=*/false); }`
         (`arm`'s guide) breaks 2: a binding cannot be undone, and a second one of the same
         interrupt gives false, so a function that opens a device works once. Wanted: a
@@ -2039,17 +2062,20 @@ Each batch of 12l appends its components' items under its own heading below.
       - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
         breaks 1: wanted a `pi3` that reads the addresses, the DMA offset and the clock
         from the device tree, for `firmware`, `pm` and `thermal` as for the buses.
-      - `power.watchdog_start(10'000);` breaks 2: wanted a duration, and `invalid_argument`
-        for one above `watchdog_max_ticks`. A probe asked for 60 s and read 15,999 ms from
-        `watchdog_left_ms()` (2026-12-24).
+      - [x] `watchdog_start` refuses a time above `watchdog_max_ms` and starts nothing; it
+        shortened it without a word.
+      - [x] After a lost answer one question waits for it, and the next ones are refused at
+        once; a second `firmware` object with a buffer of its own can ask meanwhile.
+      - `while (power.watchdog_start(10'000)) // milliseconds; each call begins again`
+        breaks 2: wanted a duration.
       - `mast::work_guarded(power, work);` breaks 4: after a crash `finish(1)` calls
         `pm::power_off()`, which replaces the running watchdog's count and boots the halt
-        partition. Wanted: as for `aarch64`, a restart that a program can choose.
+        partition. Wanted: the restart designed under `aarch64`, above; here `reset()`
+        goes through `pm::reset()`.
       - `#include "../tests/firmware_model.hpp" // the models: only this file needs them`
         breaks 3: wanted the models in `testing/`, as `sdhost_model.hpp` is.
       - "Firmware calls beside live work" breaks 4: wanted an awaitable question, ended by
-        the mailbox's interrupt. After an answer that never comes, each later question
-        waits a second and gives `abandoned`, for good: wanted a way to begin again.
+        the mailbox's interrupt.
       - No guide shows `framebuffer`, `rng`, `aux_uart`, `sdhost`, `dma` or `gpclk` at work.
         Wanted first: a picture on the HDMI screen, which `kernel_soc_raspi3b_qemu` boots
         already (from the batch's intent review).
@@ -2068,12 +2094,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `rp1_tests::gpio_model wires(bench.rp1);` breaks 3: wanted `gpio_model.hpp`, and
         `fixture.hpp`'s bus with one chip on it, in `testing/`.
       - "QEMU has no Pi 5" breaks 4: wanted a start-up for the board (phase 15g).
-      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: a pin's `read()`
-        is true when the link is lost (a probe over the model, 2026-12-24), as an open
-        button is, a task in `wait_edge` sleeps on, and `poll()` reads no register while
-        nothing is armed, so `gone()` stays 0 for a program with outputs alone. Wanted:
-        `digital_input` can say `fault`, the poll that finds no chip ends the waits with
-        it, and an idle bank can be asked.
+      - [x] A lost chip is told: the poll that finds it ends the waits with `fault`, a pin's
+        `level()` gives `fault`, and `gpio_bank::present()` asks an idle bank.
+      - `lamp->write(false); // goes nowhere, and says nothing` breaks 2: `read()` is true
+        when the link is lost, as an open button is, and generic code over `digital_input`
+        and `digital_output` cannot ask. Wanted: the concepts of `gpio` have a form that can
+        say `fault`, on every bank that sits behind a bus.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `rp2350` ([guide](../hal/rp2350/USAGE.md)): a signal of one's own in one step.
       Target example: examples/rp2350_target.cpp (new): the lights of the tank, whose
