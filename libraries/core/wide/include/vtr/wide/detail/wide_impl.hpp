@@ -55,10 +55,10 @@ constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept {
 }
 
 template <std::size_t Bits>
-template <std::integral T>
+template <detail::builtin_integer T>
 constexpr Int<Bits>::Int(T v) noexcept { // NOLINT: implicit from built-in integers, like widening
-  if constexpr (std::is_signed_v<T>) {
-    const auto mag = static_cast<std::make_unsigned_t<T>>(v < 0 ? -(v + 1) : v);
+  if constexpr (detail::builtin_signed<T>) {
+    const auto mag = static_cast<typename detail::unsigned_of<T>::type>(v < 0 ? -(v + 1) : v);
     u = UInt<Bits>(mag);
     if (v < 0)
       u = ~u; // -(mag + 1) == ~mag

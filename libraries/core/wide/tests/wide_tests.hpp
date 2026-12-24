@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wide/wide.hpp>
 
@@ -232,8 +233,8 @@ TEST_CASE(WIDE_SUITE ": Int has the built-in types' bit operators and compound a
   CHECK(u == ~UInt<256>(5u));
 }
 
-#ifndef __STRICT_ANSI__
-// Only with the compiler's extensions on (-std=gnu++23) is __int128 an integral type.
+// The standard library's traits count __int128 among the integers or not, by -std=gnu++23 and
+// by the library: the answer here must not depend on them.
 TEST_CASE(WIDE_SUITE ": the compiler's 128-bit integers convert whole") {
   rng r{9};
   for (int i = 0; i < 2000; ++i) {
@@ -245,9 +246,18 @@ TEST_CASE(WIDE_SUITE ": the compiler's 128-bit integers convert whole") {
     REQUIRE(Int<256>(s) == Int<256>(wide_of(s)));
     REQUIRE(Int<128>(minus) == wide_of(minus));
     REQUIRE(Int<256>(minus) == Int<256>(wide_of(minus)));
+    REQUIRE(Int<256>(v) == Int<256>(UInt<256>(from_u128(v))));
   }
+  const i128 least = static_cast<i128>(u128{1} << 127);
+  CHECK(Int<128>(least) == Int<128>::min());
+  CHECK(Int<256>(least) == -Int<256>(u128{1} << 127));
+  // As the built-in types: implicit, and a signed one is no UInt.
+  CHECK((std::is_convertible_v<i128, Int<128>>));
+  CHECK((std::is_convertible_v<u128, UInt<128>>));
+  CHECK((!std::is_constructible_v<UInt<128>, i128>));
+  CHECK((!std::is_constructible_v<UInt<128>, int>));
+  CHECK((!std::is_constructible_v<Int<128>, double>));
 }
-#endif
 
 TEST_CASE(WIDE_SUITE ": limb size is what was asked for") {
 #if defined(VTR_WIDE_LIMB_BITS) && VTR_WIDE_LIMB_BITS == 32

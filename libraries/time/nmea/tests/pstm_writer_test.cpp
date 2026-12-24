@@ -6,7 +6,9 @@
 #include <string>
 #include <string_view>
 
+#define NMEA_SUITE "nmea"
 #include "helpers.hpp"
+#include "nmea_other_types.hpp"
 #include <vtr/nmea/nmea.hpp>
 #include <vtr/testing/testing.hpp>
 

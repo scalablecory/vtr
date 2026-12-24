@@ -3,6 +3,7 @@
 // included first, it includes cdc_ecm.hpp, which then finishes this file's definitions.
 #pragma once
 
+#include <vtr/core/failure.hpp>
 #include <vtr/usb/cdc_ecm.hpp> // IWYU pragma: keep
 
 namespace vtr::usb::cdc {
@@ -146,11 +147,15 @@ task<void> ecm_device<H, T, Slots>::run(io::cancel_token stop) {
         ++stats_.notify_errors;
         notify_.toggle = false;
         ++notify_ops_;
-        auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(f_.notify->address),
-                                  vtr::lease{}, cancel.token());
+        try {
+          auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(f_.notify->address),
+                                    vtr::lease{}, cancel.token());
+          if (r.status)
+            ++stats_.halts;
+        } catch (const vtr::out_of_space&) { // still halted: the next read says so again
+          ++stats_.no_memory;
+        }
         --notify_ops_;
-        if (r.status)
-          ++stats_.halts;
       } else if (c.status.error() != io::error::timed_out) {
         if (c.status.error() == io::error::not_connected)
           gone_ = true;

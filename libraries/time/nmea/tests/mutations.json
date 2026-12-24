@@ -1,5 +1,6 @@
 [
- {"file": "libraries/time/nmea/include/vtr/nmea/writer.hpp", "from": "  template <std::integral T>\n    requires(sizeof(T) > 8)\n  writer& field(T) = delete;", "to": "", "test": "nmea_gnu_test", "why": "a 128-bit integer is refused, not written through field(char)"},
+ {"file": "libraries/time/nmea/include/vtr/nmea/writer.hpp", "from": "  template <detail::misleads_char T>\n  writer& field(T) = delete;", "to": "", "test": "nmea_gnu_test", "why": "a 128-bit integer is refused, not written through field(char)"},
+ {"file": "libraries/time/nmea/include/vtr/nmea/writer.hpp", "from": "std::convertible_to<T, char>;", "to": "std::integral<T>;", "test": "nmea_test","why": "a 128-bit integer is refused with -std=c++23 too, and a double, which is no integer"},
  {
   "file": "libraries/time/nmea/include/vtr/nmea/framer.hpp",
   "from": "if (given_ != sum_)",

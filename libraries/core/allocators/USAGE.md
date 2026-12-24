@@ -226,7 +226,9 @@ evening    850 jobs taken in,  50 blocks of new memory
 `stats()` counts for the thread that asks. Blocks of more than 32 KiB come from the pages
 and are counted apart, in `large`. `carved` counts the blocks that had to be cut from new
 memory: a test that compares it before and after shows that a program at work needs no
-more. One that compares `allocations` finds the line that began to allocate.
+more. One that compares `allocations` finds the line that began to allocate. Compare, and
+do not expect a number: with Microsoft's library each count here is one more, since its
+`std::list` takes a block even when it is empty.
 
 A block may be freed on another thread.
 

@@ -89,7 +89,8 @@ Each header opens with its contract; these lines say only what lives where.
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
-
+- `include/vtr/allocators/testing/refused_frames.hpp`: a default pool that a test can
+  empty (`emptied_pool`), to see what a refused coroutine frame does.
 - `examples/playlist.hpp`: the class that two of the examples share.
 
 ## Ownership, cancellation, allocation

@@ -204,8 +204,7 @@ void basic_writer<Sink, Options>::write_string(std::string_view text) noexcept {
 
 template <sink Sink, writer_options Options>
   requires(Options.valid())
-template <std::integral T>
-  requires(!std::same_as<T, bool> && !detail::character<T> && sizeof(T) <= 8)
+template <detail::number T>
 void basic_writer<Sink, Options>::value(T n) noexcept {
   char reversed[20];
   int count = 0;

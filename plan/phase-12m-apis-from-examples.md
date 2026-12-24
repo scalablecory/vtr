@@ -666,8 +666,33 @@ Each batch of 12l appends its components' items under its own heading below.
             mix the number. Not seen in a sweep: found by reading `check_settle.hpp`.
       - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
             at all: the synced bytes past it are hidden and no report counts them.
+      - [ ] `format` cut short over an exFAT volume leaves that one's backup boot region
+            (sector 12) in force for a while: `exfat` then mounts it over a part of the new
+            FAT volume. `exfat`'s own `format` clears both signatures first
+            (`detail::retire`). Found by reading.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
+- [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
+      `libraries/storage/exfat/tests/README.md`.
+      - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
+            byte and an end that is not sure; `repair_report::recovered` and a `repair_note`
+            say so. A lookup before the repair fails with `corrupt`.
+      - [x] The same for a directory whose set was updated in place.
+      - [x] Sets behind a directory's end mark do not come back when new files move the end.
+      - [x] A cut during `format` leaves nothing that mounts and is not clean.
+      - [x] A file marked read-only is not written; `set_time()` holds over a mount and
+            refuses a time that exFAT cannot write.
+      - [ ] A length damaged otherwise than by a torn write can be too short, and a file
+            without a chain then loses what lies past it in `repair()`; before, the whole
+            file went. Nothing on the volume tells the two apart.
+      - [ ] `repair()` frees the clusters of a chain past its file's length without a note
+            (`chains_cut` counts them); `fat` names them and can keep them.
+      - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+- [ ] A type for volumes that are only read, `fat` and `exfat` alike (an image that reads
+      its assets): today one mounted read-only pays for the write code's state (104 bytes
+      more in `fat` since a file's first cluster is written in two steps), and a program
+      learns only at run time that a write is refused. Wanted: a `volume` whose `write`,
+      `mkdir` and `sync` do not exist.
 - [ ] `sd`'s card never reports the lock switch: `geometry()`
       (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
       false, so a locked card is written until the card itself refuses. Wanted: the host
