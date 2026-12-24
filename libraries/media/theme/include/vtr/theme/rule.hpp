@@ -181,13 +181,20 @@ struct rule {
   return out;
 }
 
-// For a role_set: colors of equal rank, as different as they can be for everyone, the first in
-// the hue of `brand`. readable_on moves the set as one.
+// For a role_set: colors of equal rank and one lightness, as different as they can be for
+// everyone, the first in the hue of `brand`. readable_on moves the set as one. Give each of
+// more than four a label, a place or a shape too.
 [[nodiscard]] constexpr rule categories(category_options options = {}) noexcept {
   rule out;
   out.how = rule::kind::categories;
   out.options = options;
   return out;
+}
+// The same with three lightnesses a little apart: for up to eight where color is the only cue.
+[[nodiscard]] constexpr rule distinct(category_options options = {}) noexcept {
+  if (options.stagger == 0)
+    options.stagger = detail::usual_stagger;
+  return categories(options);
 }
 
 } // namespace vtr::theme

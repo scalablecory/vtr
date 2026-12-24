@@ -30,13 +30,16 @@ namespace vtr::theme {
 
 // The color opposite: the strongest contrast of hue.
 [[nodiscard]] constexpr hex complement(hex value) noexcept { return turned(value, 180); }
+// How far a neighbour on the wheel is, here and in a theme's partner.
+inline constexpr double neighbour_degrees = 30;
 // The neighbours on both sides: calm, and of one family.
-[[nodiscard]] constexpr std::array<hex, 2> analogous(hex value, double degrees = 30) noexcept {
+[[nodiscard]] constexpr std::array<hex, 2>
+analogous(hex value, double degrees = neighbour_degrees) noexcept {
   return {turned(value, degrees), turned(value, -degrees)};
 }
 // The neighbours of the complement: contrast with less tension.
-[[nodiscard]] constexpr std::array<hex, 2> split_complement(hex value,
-                                                            double degrees = 30) noexcept {
+[[nodiscard]] constexpr std::array<hex, 2>
+split_complement(hex value, double degrees = neighbour_degrees) noexcept {
   return {turned(value, 180 - degrees), turned(value, 180 + degrees)};
 }
 // The other two corners of a triangle.
@@ -98,6 +101,13 @@ template <std::size_t N>
 }
 
 namespace detail {
+// Whether white or black is readable on a fill.
+constexpr bool carries_text(hex fill, double ratio) noexcept {
+  const double light = luminance(fill);
+  return color::contrast_of_luminance(light, 1) >= ratio ||
+         color::contrast_of_luminance(light, 0) >= ratio;
+}
+
 // The shade of `like` nearest to it that satisfies `enough`, darker or lighter; `likely` is
 // the end (lightness 0 or 1) to prefer when both are as near, and to fall back on when
 // neither end satisfies it. `enough` should hold from some lightness on towards an end; where

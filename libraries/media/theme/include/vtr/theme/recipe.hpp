@@ -20,14 +20,32 @@
 
 #include <cstdint>
 
+#include <vtr/theme/harmony.hpp>
 #include <vtr/theme/requirement.hpp>
 #include <vtr/theme/role.hpp>
 #include <vtr/theme/rule.hpp>
 
 namespace vtr::theme {
 
-// Where the partner of the brand color lies on the wheel.
+// Where the partner of the brand color lies on the wheel. A theme has one partner: of the two
+// that the first three have, the first, as in triad(brand)[0]. It is moved aside when it
+// would be a red like that of `danger`.
 enum class harmony { analogous, triad, split_complement, complement };
+
+// How far round the wheel that is.
+[[nodiscard]] constexpr double degrees_of(harmony where) noexcept {
+  switch (where) {
+  case harmony::analogous:
+    return neighbour_degrees;
+  case harmony::triad:
+    return 120;
+  case harmony::split_complement:
+    return 180 - neighbour_degrees;
+  case harmony::complement:
+    break;
+  }
+  return 180;
+}
 
 // A color as someone gave it. One that sRGB cannot show is kept as its nearest, and reported.
 struct given_color {
@@ -99,7 +117,35 @@ struct recipe {
   bounded_list<replacement, 96> replacements{};
   bounded_list<requirement, 32> requirements{};
   bounded_list<exemption, 32> exemptions{};
-  by_mode<std::uint32_t> expected{0u}; // fingerprints; 0 for none
+  std::uint32_t expected = 0; // the fingerprint of the seeds when it was saved; 0 for none
+
+  // The color put in the place of a role's rule, or null.
+  [[nodiscard]] constexpr const replacement* replacement_of(role who, mode shown) const noexcept {
+    const int now = static_cast<int>(shown);
+    const replacement* best = nullptr;
+    for (const replacement& each : replacements)
+      if (each.in[now] && each.who == who && (best == nullptr || !each.in[1 - now]))
+        best = &each;
+    return best;
+  }
+  // Whether exactly this pair of roles is left unchecked.
+  [[nodiscard]] constexpr bool exempts(role first, role second) const noexcept {
+    for (const exemption& each : exemptions)
+      if ((each.first == first && each.second == second) ||
+          (each.first == second && each.second == first))
+        return true;
+    return false;
+  }
+  // What the library's own colors come from: the seeds, the partner and the contrast level.
+  [[nodiscard]] constexpr recipe seeds_only() const noexcept {
+    recipe out;
+    out.seed = seed;
+    out.second_seed = second_seed;
+    out.has_second = has_second;
+    out.turn = turn;
+    out.wanted = wanted;
+    return out;
+  }
 
   // A second color of the brand.
   [[nodiscard]] constexpr recipe partner(given_color second) const noexcept {
@@ -158,11 +204,12 @@ struct recipe {
     out.exemptions.add({first, second});
     return out;
   }
-  // The fingerprint the theme had when it was saved. Derivation may improve with a version of
-  // the library; with this, a theme whose colors have changed does not pass unnoticed.
-  [[nodiscard]] constexpr recipe expect(mode which, std::uint32_t fingerprint) const noexcept {
+  // What fingerprint (derive.hpp) gave when the recipe was saved. Derivation may improve with
+  // a version of the library; with this, seeds that give other colors do not pass unnoticed.
+  // Overrides, additions and requirements may change freely.
+  [[nodiscard]] constexpr recipe expect(std::uint32_t fingerprint) const noexcept {
     recipe out = *this;
-    (which == mode::light ? out.expected.in_light : out.expected.in_dark) = fingerprint;
+    out.expected = fingerprint;
     return out;
   }
 };
