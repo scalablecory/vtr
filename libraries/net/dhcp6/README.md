@@ -80,21 +80,27 @@ limited (RFC 8415 14.1): a token bucket of `config::rate_limit` (20) per
   address; no answer keeps it, RFC 8415 18.2.3); an unbound one starts over.
 - `start_over()`, for a machine that was carried to another network: the address goes, and
   the client solicits. Nothing is released, for the old server may be out of reach.
-- When `run` stops bound, it sends a Release (unless `release_on_stop` is false), waits
-  `release_linger` (100 ms), and removes the address. A stop between a Request and its
-  Reply first waits for the Reply, 1 s at most from when the Request was sent, and
-  releases what it gives. With `release_on_stop` false `run` ends at once. A `run` after
-  that starts as the first did.
+- When `run` stops bound, it removes the address and then sends a Release, up to four times,
+  until the server's Reply, whatever its status (RFC 8415 18.2.7, 18.2.10.2). A server that
+  answers ends `run` one round trip after the stop. With none it takes 12 to 18.5 s, which
+  `config::release_limit` shortens; a second stop does not.
+- A stop between a Request and its Reply first waits for the Reply, 1 s at most from when
+  the Request was sent, and releases what it gives. A stop during a Decline (or the Release
+  of an address that the host did not take) begins that anew, within the same limit.
+- With `release_on_stop` false `run` ends at once. A `run` after a stop starts as the first
+  did.
+- A link that returns, or `start_over()`, ends a Decline or a Release that is under way
+  while the client runs: its server may be on the link that was left.
 
 ### Errors
-No failure of the network or of a server ends `run`: it goes on trying, and
-`client_stats` counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`),
-a pool of buffers that are too short (`send_short_buffer`), a send that the socket refused
+No failure of the network or of a server ends `run`: it goes on trying, and `client_stats`
+counts what it met. An empty pool (`send_no_buffer`, `receive_no_buffer`), a pool of
+buffers that are too short (`send_short_buffer`), a send that the socket refused
 (`send_errors`) and a failed receive (`receive_errors`) each wait out the attempt's time,
 so none becomes a loop. `no_addresses` counts the servers' answers without an address that
 the client can use, and `ignored` every message that it passed over. `releases` counts
-those that were sent. `parse` returns nullopt for what is no server message: a value,
-because a peer chooses how often it comes.
+each Release that was sent, the repeated ones too. `parse` returns nullopt for what is no
+server message: a value, because a peer chooses how often it comes.
 
 An address that the host does not take (the stack's table is full, or IPv6 is off) is
 released and not declined, for no neighbor uses it: `address_refused`. The client then
@@ -104,7 +110,8 @@ A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the
 `unbind` if an address was bound. No Release is sent then. `run` can be called again.
 
 ## Limits and frames
-- One address; three DNS servers; Request tried 10 times, Decline 4, Confirm for 10 s.
+- One address; three DNS servers; Request tried 10 times, Decline and Release 4,
+  Confirm for 10 s.
 - The stack needs room for the address: size `stack_limits::ipv6_addresses` for the
   link-local, SLAAC's addresses and one more.
 - One buffer lease per send or receive in flight; a send needs a buffer of at least
@@ -113,15 +120,18 @@ A refused coroutine frame leaves `run` as `out_of_space` (`no_space`), after the
   default), every frame of the client. `dhcp6_test` "the client's coroutine frames all
   come from its Frames allocator" checks that none is left and none fell back.
 - `run` has a small frame, and the states share one block of the largest state's size
-  (decision 0040), with both compilers: 3.3 KB in all with Clang 20 -O2, 2.5 KB in GCC
+  (decision 0040), with both compilers: 2.9 KB in all with Clang 20 -O2, 2.3 KB in GCC
   14's debug build, counted by `examples/dhcp6_cost.cpp`. The test `dhcp6_frames` holds
   each to `tests/frames.json`. Clang puts a frame that is awaited at once into its
   caller's (coro's `VTR_CORO_AWAIT_ELIDABLE`), so `run` awaits each state by name.
 
 ## Known hazards
-- **Release is sent once.** The client is stopping; a lost Release leaves the binding on
-  the server until its valid lifetime ends. So does a Reply that is lost, or that comes
-  later than a stopped `run` waits for it.
+- **A stop can take 20 seconds.** A server that is gone answers no Release, and `run` sends
+  it for up to 18.5 s, after up to 1 s for an open Request. A program that must end sooner
+  sets `config::release_limit`, before the client is made.
+- **A server that hears no Release keeps the address** until its valid lifetime ends: when
+  all four are lost, when `release_limit` ends them early, or when the Reply to the last
+  Request was lost or came later than a stopped `run` waits for it.
 - **A bound address is not yet a usable one.** The host's `bind` comes before DAD has
   ended. The address may be used when `current()` has left `checking`.
 - **The router-flags hook outlives the client.** `net::report_router_flags` leaves the
@@ -148,10 +158,11 @@ Request, Renew to Rebind, expiry, NoBinding, withdrawal, a Reply without our IA,
 no host may be given, the information mode, flags arriving late, Confirm on link return,
 `start_over`, Release, stops and reruns, an empty pool, short buffers, a full address
 table, a socket whose every operation fails, and the frames, whose sizes `dhcp6_frames`
-checks. `tests/dhcp6_sweep_test.cpp` (12 cases): a stop, a link's return, `start_over` or
+checks. `tests/dhcp6_sweep_test.cpp` (20 cases): a stop, a link's return, `start_over` or
 an empty pool at each step of the client's time, a stop at each 10 ms of a slow link, how
 long a stop waits for a Reply, each frame refused, a server that insists on a used
-address, a year. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses.
+address, a year; and the Release and the Decline, lost, answered late or not at all,
+interrupted, and limited. `tests/dhcp6_codec_test.cpp` (4 cases): what `parse` refuses.
 `dhcp6_message_fuzz` fuzzes the parser and a build check. The examples run on the
 simulated network, each against its expected output. `netstack_ipv6_test` covers the
 stack's side (`set_ipv6_address`, the flags). The mutation spec is `tests/mutations.json`.

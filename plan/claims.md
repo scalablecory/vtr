@@ -52,8 +52,6 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `dhcp6-release`** (2026-12-24): source and tests of `libraries/net/dhcp6`: a
-  Release is sent again until it is answered (RFC 8415 18.2.7).
 - **PC lead, 12l batch 13c** (2026-12-24): guides, examples and READMEs of `hal/uefi`,
   `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,

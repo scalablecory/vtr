@@ -44,6 +44,11 @@ Since a596484f9:
     out of range. Two of hello-web's twins said 4; the PC changed those two lines to 3.
   - `dhcp` and `dhcp6`, stopped between a request and its answer, wait for it (4 s and 1 s at
     most) and give the lease back. `dhcp`'s source is free for you now.
+  - **`dhcp6` sends its Release up to four times, until the Reply** (`dhcp6-release`, RFC 8415
+    18.2.7), and takes the address off the interface first. `config::release_limit` (20 s)
+    replaces `release_linger`. **For your hosts:** they await `client_.run()`
+    (`native_ipv6.hpp`), so a host whose DHCPv6 server is gone takes 12 to 18.5 s to stop. If
+    Ctrl-C should be quicker, set `release_limit` there: under 0.9 s sends one, 2 s two.
   - hello_web's `.text` grows by 3.3 KB on x86-64 and 4 KB on arm64, hello_minimal's by 1.4 KB,
     all of that `dhcp`'s wait. So the sizes in the README and the showcase are behind again.
 - **`gheap` keeps less after a peak** (0205 items 10, 11 and 19, auto-accepted): free pages in
@@ -322,6 +327,10 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:
   - `agents/vtr-worker.md`: a 60 s fuzz run that checks a change uses `campaign.py --no-merge`.
+  - `rules/tests.md`: a sweep's bound is that of its longest moment, so a defect that costs
+    less needs a case at its own moment, with a tight bound. (From `dns-failures`.)
+  - `rules/tools.md`: read the `symbols` line of `footprint.py diff`; on qemu-aarch64 a
+    section's padding hides growth in `.text`, or doubles it. (From `dns-failures`.)
   - The `adversarial-review` skill: a protocol library gets a reader who only reads before its
     gate, with that list in hand.
   - `rules/tests.md`: a resource is exhausted at each step that takes it, not only from the

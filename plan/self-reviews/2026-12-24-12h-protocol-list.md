@@ -112,3 +112,46 @@
   base has already.
 - **Code:** the sweep compares `executor::armed_timers()` after a stop with the count before
   the run, for every world, so that a timer left behind is seen.
+
+## 9. The next batch, `dns-failures`
+
+2026-12-24, merged as 21701ca66 with a conflict in `PLAN.md` alone. `dns` remembers a
+failure (RFC 9520, decision 0236); `dhcp` and `dhcp6` wait for an open question's answer
+after a stop, and give the lease back.
+
+**Three mutants survived their first run.** In each case the test passed for a reason other
+than the line that the mutant changed, and I had chosen the oracle by its name.
+
+- `dns`, failures push each other out before answers: the test's failures lived 1 s and its
+  answers 300 s. The cache evicts what ends first, so a failure went anyway. With failures
+  of 30 s and answers of 20 s the rule itself decides.
+- `dhcp`, a stop does not begin the address check anew: the sweep allowed 7.1 s, which is
+  enough for a whole second check. A bound that holds for every moment is too loose for one
+  moment. The case that kills it stops 100 ms before the check's known end and expects the
+  end within 250 ms.
+- `dhcp`, a release is owed while the address is checked: a second condition, that an answer
+  is open within 4 s of the REQUEST, was true as well at every moment that the test tried. My
+  first new filter missed it too. It died once the link came back later than those 4 s.
+
+The common cure is the one in `tests.md`, "Choosing the oracle", done before the run and
+not after: for the mutant's line, write down the input for which it alone decides.
+
+**What I would do otherwise.**
+
+- Run `footprint.py diff` on `hello_minimal` after the first build of the changed `dhcp`. I
+  ran it at the end, saw that a state of its own for the wait cost 464 bytes, and folded it
+  into the check. That redid the frame budgets, the example's output and two mutations.
+- Settle how long a stop may take as one derived time, before the tests that quote it.
+- Run `check.py gate NAME --only release` as soon as a matrix is added. A second component's
+  name in its `Scope:` line made `mdns`'s release step fail in the last gate.
+- Search with a path. A `find /` went on in the background until I stopped it.
+
+**Recommendations.**
+
+- **Script:** `mutate.py --append-to` takes a list of entries from a scratch file and refuses
+  those that do not apply. I computed about 25 entries in a scratch spec and then copied each
+  by hand, since files change only through Edit.
+- **Rule** (`tests.md`): a sweep's bound is the longest of all moments, so a defect that costs
+  less than that needs a case at its own moment.
+- **Rule** (`tools.md` or the brief): read the `symbols` line of `footprint.py`; the change of
+  `.text` can hide growth behind a section's padding on qemu-aarch64.
