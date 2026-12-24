@@ -49,7 +49,7 @@ bool responder<Socket, Timers, Observer, Frames, MaxServices>::set_services(
     if (!build_instance(e))
       return false;
   }
-  if (!services_fit(list.size()))
+  if (message_size(list) > pool_->buffer_size()) // what does not fit is not sent at all
     return false;
   svc_.n = list.size();
   return true;
@@ -71,19 +71,22 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     co_return;
   }
   const std::uint32_t rx_headroom = rx.headroom();
-  // One block for every received message's handle() frame (decision 0040).
-  handle_frames frames(frames_.get());
+  // One block for the frame of every step below, one at a time (decision 0040).
+  step_frames frames(frames_.get());
+  const run_end at_end{this};
   if constexpr (with_services)
     svc_.running = true;
+  // Nothing of an earlier run counts: the name may be another host's by now, so an address
+  // that has not changed is probed for and announced as a new one is. (An answer planned in
+  // it goes with the first address, and without one none is sent.)
+  address_ = {};
+  set_state(state::waiting_address);
   while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
     const address_set a = read_addresses();
     if (relink_ && a == address_ && !a.empty()) {
       relink_ = false;
       ++stats_.reprobes;
-      set_state(state::probing);
-      step_ = 0;
-      next = timers_->now() +
-             time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+      next = probe_after(first_probe_delay());
     }
     relink_ = false;
     if (a != address_) {
@@ -95,26 +98,24 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
       if (announced_) {
         const mask gone = lost_types(a);
         if (gone != 0)
-          co_await goodbye(gone, a.empty() ? all_services() : 0);
+          co_await own_frame(
+              goodbye(std::allocator_arg, frames, gone, a.empty() ? all_services() : 0));
       }
       deferred_.active = false;
       address_ = a;
       set_state(a.empty() ? state::waiting_address : state::probing);
       step_ = 0;
-      // RFC 6762 8.1: wait a random 0-250 ms before the first probe, so hosts that start
-      // together do not probe in lockstep.
-      next = timers_->now() +
-             time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
+      next = timers_->now() + first_probe_delay();
     }
     const time::instant now = timers_->now();
     if (deferred_.active && now >= deferred_.at) {
-      co_await send_deferred(now);
+      co_await own_frame(send_deferred(std::allocator_arg, frames, now));
       continue;
     }
     if (now >= next) {
       next = act(now);
       if (state_ == state::probing || state_ == state::announcing)
-        co_await send_pending();
+        co_await own_frame(send_pending(std::allocator_arg, frames));
       continue;
     }
     // Wait for a packet, the next action, address_changed(), or a periodic address check.
@@ -155,18 +156,17 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     ++stats_.received;
     if (from_self(c.status->source))
       continue; // our own multicast looped back (a local querier uses another port)
-    switch (co_await handle(std::allocator_arg, frames, rx.bytes(), c.status->source,
-                            c.status->destination)) {
+    switch (co_await own_frame(
+        handle(std::allocator_arg, frames, rx.bytes(), c.status->source, c.status->destination))) {
     case verdict::none:
       break;
     case verdict::rename: // a response defends the name while we probe it
       ++stats_.conflicts;
       if (announced_)
-        co_await goodbye(records_of(announced_set_), announced_services_);
+        co_await own_frame(
+            goodbye(std::allocator_arg, frames, records_of(announced_set_), announced_services_));
       set_label(++rename_);
-      set_state(state::probing);
-      step_ = 0;
-      next = timers_->now() + cfg_.conflict_wait;
+      next = probe_after(cfg_.conflict_wait);
       break;
     case verdict::rename_service: // a response defends an instance name while we probe it
       ++stats_.conflicts;
@@ -174,35 +174,28 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
         const std::size_t s = conflict_service_;
         const svc_mask its = service_bits(s) & announced_services_;
         if (announced_ && its != 0)
-          co_await goodbye(0, its);
+          co_await own_frame(goodbye(std::allocator_arg, frames, 0, its));
         announced_services_ &= ~its;
         ++stats_.service_renames;
         rename_service(svc_.s[s]);
       }
-      set_state(state::probing);
-      step_ = 0;
-      next = timers_->now() + cfg_.conflict_wait;
+      next = probe_after(cfg_.conflict_wait);
       break;
     case verdict::reprobe: // conflict after probing: probe the same names again (9)
       ++stats_.conflicts;
       ++stats_.reprobes;
-      set_state(state::probing);
-      step_ = 0;
-      next = timers_->now();
+      next = probe_after({});
       break;
     case verdict::defer: // lost a simultaneous-probe tie-break (8.2)
       ++stats_.tiebreaks_lost;
-      set_state(state::probing);
-      step_ = 0;
-      next = timers_->now() + cfg_.tiebreak_wait;
+      next = probe_after(cfg_.tiebreak_wait);
       break;
     }
   }
   rx.reset(); // back to the pool before the goodbyes take theirs
   if (announced_)
-    co_await goodbye(records_of(announced_set_), announced_services_);
-  if constexpr (with_services)
-    svc_.running = false;
+    co_await own_frame(
+        goodbye(std::allocator_arg, frames, records_of(announced_set_), announced_services_));
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -382,28 +375,30 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::set_label(unsigne
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-bool responder<Socket, Timers, Observer, Frames, MaxServices>::services_fit(
-    std::size_t n) const noexcept {
-  const std::size_t host = name_.size + 8;    // a rename adds "-N"
-  std::size_t need = 12 + (host + 4) +        // header, the host question
-                     (host + 14) +            // A
+std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::message_size(
+    std::span<const service> list) const noexcept
+  requires(with_services)
+{
+  const std::size_t host = name_.size + 8; // a rename adds "-N"
+  constexpr std::size_t enum_name = 30;    // _services._dns-sd._udp.local
+  std::size_t question = std::max(host, enum_name);
+  std::size_t need = 12 + (host + 14) +       // header, A
                      (host + 10 + host + 10); // NSEC
   if constexpr (dual_stack)
     need += max_ipv6_addresses * (host + 26);
-  constexpr std::size_t enum_name = 30; // _services._dns-sd._udp.local
-  for (std::size_t s = 0; s < n; ++s) {
-    const detail::service_entry& e = svc_.s[s];
+  for (const service& s : list) {
+    const std::size_t type = s.type ? std::strlen(s.type) + 8 : 0; // with .local, as sent
     // The label at its longest: a rename appends " (N)" (rename_service, up to 63 bytes).
-    const std::size_t inst =
-        1 + std::min<std::size_t>(63, std::strlen(e.label) + 13) + e.type_name.size;
-    need += (inst + 4) +                                                // probe question
-            (e.type_name.size + 10 + inst) +                            // PTR
-            (inst + 16 + host) +                                        // SRV
-            (inst + 10 + std::max<std::size_t>(1, e.def->txt.size())) + // TXT
-            (enum_name + 10 + e.type_name.size) +                       // enumeration PTR
-            (inst + 10 + inst + 9);                                     // NSEC
+    const std::size_t label = s.instance ? std::strlen(s.instance) : 0;
+    const std::size_t inst = 1 + std::min<std::size_t>(63, label + 13) + type;
+    question = std::max(question, inst);
+    need += (type + 10 + inst) +                                   // PTR
+            (inst + 16 + host) +                                   // SRV
+            (inst + 10 + std::max<std::size_t>(1, s.txt.size())) + // TXT
+            (enum_name + 10 + type) +                              // enumeration PTR
+            (inst + 10 + inst + 9);                                // NSEC
   }
-  return need <= pool_->buffer_size();
+  return need + question + 4; // an answer to another port repeats one question (6.7)
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
@@ -565,10 +560,14 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::service_nsec_rdata(
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-vtr::task<void>
-responder<Socket, Timers, Observer, Frames, MaxServices>::goodbye(mask gone, svc_mask services) {
+vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::goodbye(
+    std::allocator_arg_t, step_frames&, mask gone, svc_mask services) {
   if (gone == records_of(announced_set_) && gone != 0)
     announced_ = false;
+  // Only from an address we still have: 0.0.0.0 is no source for it (RFC 1122 3.2.1.3).
+  const unsigned fams = announced_fams_ & families_of(read_addresses());
+  if (fams == 0)
+    co_return;
   ++stats_.goodbyes;
   const address_set old = announced_set_;
   const dns::name old_name = announced_name_;
@@ -578,14 +577,16 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::goodbye(mask gone, svc
     write_records(w, old_name, old, gone, dns::class_in, 0);
     write_services(w, services, false, 0, true);
   };
-  co_await emit_groups(announced_fams_, fill);
+  co_await emit_groups(fams, fill);
   if (!announced_)
     announced_services_ = 0;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending() {
+vtr::task<void>
+responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allocator_arg_t,
+                                                                       step_frames&) {
   const mask all = records_of(address_);
   const svc_mask svcs = all_services();
   const std::size_t nsvc = std::popcount(svcs & ~(svc_shared)) / 2; // services: SRV + TXT

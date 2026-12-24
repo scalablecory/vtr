@@ -411,6 +411,23 @@ TEST_CASE("mdns-sd: a hostname of max_hostname bytes is probed and announced; on
   CHECK_EQ(t.q.got.size(), 0u); // not even a probe
 }
 
+TEST_CASE("mdns-sd: a hostname holds letters, digits and hyphens, no hyphen first or last "
+          "(RFC 1123 2.1); an instance name may hold a space and a dot") {
+  for (const char* good : {"box", "Box", "3com", "42", "a", "coffee-2", "a--b", "zZ09"})
+    CHECK(mdns::valid_hostname(good));
+  for (const char* bad : {"-box", "box-", "-", "a b", "a.b", "a_b", "box\n", "k\xc3\xbc", "@", "[",
+                          "`", "{", "/", ":"})
+    CHECK(!mdns::valid_hostname(bad));
+  lab refused({}, true, "my box");
+  refused.advance(seconds(5));
+  CHECK_EQ(std::string(refused.r->hostname()), std::string());
+  CHECK_EQ(refused.q.got.size(), 0u);
+  lab t({{"Living room v1.2", "_http._tcp", 80, {}}});
+  CHECK(t.ok);
+  REQUIRE(t.serving());
+  CHECK_EQ(std::string(t.r->instance_name(0)), std::string("Living room v1.2"));
+}
+
 // --- browsing and resolving
 // -----------------------------------------------------------------------
 

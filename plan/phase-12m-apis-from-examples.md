@@ -683,6 +683,45 @@ Each batch of 12l appends its components' items under its own heading below.
         Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
         `vtr/dhcp6/dhcp6.hpp config`.
+- [ ] `mdns` ([guide](../libraries/net/mdns/USAGE.md)): a name in one line, and a way to
+      find others. Target example: examples/mdns_target.cpp (new): a coffee machine that
+      gives itself a name, finds the grinder and lists the printers, with its test, in
+      forty lines, no class for the name or the search written.
+      - `class finder {` breaks 4: wanted `mdns::browser`, which also tells when a service
+        comes and goes. First, because half of what people want from such names is to find
+        others, and the example's class asks once and forgets.
+      - `class name_tag {` breaks 1: wanted
+        `mdns::responder names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);`,
+        which binds the one possible port and joins the one possible group.
+      - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
+        breaks 4: wanted `mdns::describe(names.last_trouble())`.
+      - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
+        text; false stands for five mistakes, and a long name shows only in a `run` that
+        returns.
+      - "The configured name again after a rename" breaks 3: wanted
+        `config::reclaim_after`.
+      - Holds 5: no example reaches inside the library.
+      - Held by the release check: `vtr/mdns/responder.hpp config`.
+- [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server
+      or one's own, in one object. Target example: examples/linklocal_target.cpp (new):
+      today's hour with a router that comes and goes, in twenty lines, no class written.
+      - `class any_address {` breaks 4: wanted
+        `net::any_address address(machine, card, loop, secret);`, with `address.wait()`.
+        First: `platforms/web-host` has the same thing for its own use
+        (`native_link_local.hpp`, `link_local_dhcp_host`), and the guide wrote it again.
+      - `[[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }`
+        breaks 2: wanted that the client finds out itself that the stack has a link-local
+        address; without the function a server may answer to an address the machine does
+        not have.
+      - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);`
+        breaks 2: wanted that `net::link_local_host_adapter` does it, or that the agent
+        tells of its absence.
+      - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: wanted
+        `vtr::net::address_loss_report lost(machine, own_address);`, the type that `dhcp`
+        wants.
+      - Holds 1: the agent alone is an object, a hook and one `run`.
+      - Holds 3: the host, clock, secret and waiting times are the program's to choose.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
 
 ### Batch 6, security
 

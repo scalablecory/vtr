@@ -1,0 +1,15 @@
+alone:
+   0.5 s: http://10.0.0.2
+  10.0 s: http://coffee.local
+  30.0 s: http://coffee.local
+   at the end: off
+another machine is coffee already:
+   0.5 s: http://10.0.0.2
+  10.0 s: http://coffee-2.local
+  30.0 s: http://coffee-2.local
+   at the end: off
+the address comes after 10 s:
+   0.5 s: coffee only
+  10.0 s: coffee only
+  30.0 s: http://coffee.local
+   at the end: off
