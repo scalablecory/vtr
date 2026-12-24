@@ -21,7 +21,7 @@
   "from": "    return drawn;", "to": "    return hardened::seed(0, 0);",
   "test": "gheap_linux_test", "filter": "draws other keys"},
  {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a sweep gives back pages of segments in use whatever is held",
-  "from": "  if (return_pages || store_->over_target())\n    return_free_pages(one);", "to": "  if (return_pages || true)\n    return_free_pages(one);",
+  "from": "    if (return_pages || store_->over_target())\n      return_free_pages(one);", "to": "    if (return_pages || true)\n      return_free_pages(one);",
   "test": "gheap_linux_test", "filter": "its segments ask for huge pages"},
  {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "no fork handlers are registered",
   "from": "    if (::pthread_atfork(&Heap::before_fork, &Heap::after_fork, &Heap::after_fork) != 0)", "to": "    if (false)",

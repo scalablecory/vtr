@@ -27,6 +27,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `memory_provider` and the existing providers are unchanged.
 - `may_take_pages<P>`: false for a paging provider whose `takes_pages` is, as
   `mapped_provider`'s, so that a heap over it leaves out what only decommitted pages need.
+  Usage guide unchanged: only who writes a provider for a heap meets it.
 - Known hazards (README): A huge run goes back whole; `mapped_provider` believes its `Map`.
 - `default_pool`'s allocate is a leaf that saves no registers when the CPU's state exists
   and the bucket's free list holds a block (attaching a thread or borrowing a state is out
