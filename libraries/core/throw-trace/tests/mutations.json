@@ -113,22 +113,30 @@
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "  record captured{object};",
   "to": "  record captured{};",
+  "test": "throw_trace_image_test",
+  "filter": "a later throw on another core",
+  "why": "in an image, a record does not hold the thrown object, so no catch finds it"
+ },
+ {
+  "file": "libraries/core/throw-trace/src/capture.cpp",
+  "from": "    if (s.object.load(std::memory_order_acquire) == object)",
+  "to": "    if (s.object.load(std::memory_order_acquire) != nullptr && object != nullptr)",
   "test": "throw_trace_test",
-  "filter": "application's own throw",
-  "why": "a record does not hold the thrown object, so no catch finds it"
+  "filter": "after a newer throw",
+  "why": "find answers another live record, not the caught exception's"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (copy.object == object)",
   "to": "    if (copy.object == object || copy.object != nullptr)",
-  "test": "throw_trace_test",
-  "filter": "four retained exceptions",
-  "why": "find answers another live record, not the caught exception's"
+  "test": "throw_lifetime_qemu",
+  "preset": "kvm-x86_64",
+  "why": "in an image, find answers another live record, not the caught exception's"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "  const void* object = dynamic_cast<const void*>(&thrown_object);",
-  "to": "  const void* object = static_cast<const void*>(&thrown_object);",
+  "from": "  return copy_of(dynamic_cast<const void*>(&thrown_object));",
+  "to": "  return copy_of(static_cast<const void*>(&thrown_object));",
   "test": "throw_trace_test",
   "filter": "a base at another address",
   "why": "a catch of a base not at the object's start looks up the base's address and finds nothing"
@@ -161,10 +169,10 @@
   "file": "libraries/core/throw-trace/src/capture.cpp",
   "from": "    if (s.sequence.load(std::memory_order_relaxed) != before) {",
   "to": "    if (s.sequence.load(std::memory_order_relaxed) != before && false) {",
-  "test": "throw_trace_test",
-  "filter": "throw-trace",
+  "test": "throw_trace_image_test",
+  "filter": "image capture",
   "expect": "survives",
-  "why": "defensive: image interruption during a record copy is not modeled; hosted accesses are synchronized by the shared lock"
+  "why": "defensive: an interrupt during the copy of an image's record is not modeled"
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
@@ -280,8 +288,13 @@
   "why": "a type is found by an offset inside its name string, not at its start"
  },
  {"file": "libraries/core/throw-trace/src/awaited.cpp", "from": "  if (object != nullptr)\n    vtr::throw_trace::detail::attach_awaited(", "to": "  if (object != nullptr && false)\n    vtr::throw_trace::detail::attach_awaited(", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "a coroutine boundary attaches no awaited frames"},
- {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      if (s.held.awaited != 0)\n        return;", "to": "      if (s.held.awaited != 0 && false)\n        return;", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "each outer boundary the rethrow crosses replaces the chain with a shorter one"},
- {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      s.held.awaited_truncated = more;", "to": "      s.held.awaited_truncated = false;", "test": "throw_trace_awaited_test", "filter": "longer than max_frames", "why": "a chain cut at max_frames does not say so"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "  auto none = awaited_part::none;", "to": "  auto none = s == nullptr ? awaited_part::none : s->awaited.load(std::memory_order_acquire);", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "each outer boundary the rethrow crosses replaces the chain with a shorter one"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "  s->held.awaited_truncated = from.awaited_truncated;", "to": "  s->held.awaited_truncated = false;", "test": "throw_trace_awaited_test", "filter": "longer than max_frames", "why": "a chain cut at max_frames does not say so"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "    copy.awaited_truncated = s->held.awaited_truncated;", "to": "    (void)s->held.awaited_truncated;", "test": "throw_trace_awaited_test", "filter": "longer than max_frames", "why": "find's copy of a cut chain does not say so"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "  copy.truncated = s->held.truncated;", "to": "  (void)s->held.truncated;", "test": "throw_trace_test", "filter": "deeper than max_frames", "why": "find's copy of a cut trace does not say so"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "    s.awaited.store(awaited_part::none, std::memory_order_relaxed);", "to": "    (void)awaited_part::none;", "test": "throw_trace_awaited_test", "why": "a new throw's record has the tasks of the exception that had its place before"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      if (s.held.awaited != 0)\n        return;", "to": "      if (s.held.awaited != 0 && false)\n        return;", "test": "throw_trace_image_test", "filter": "the first chain", "why": "in an image, each outer boundary replaces the chain with a shorter one"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      s.held.awaited_truncated = from.awaited_truncated;", "to": "      s.held.awaited_truncated = false;", "test": "throw_trace_image_test", "filter": "the first chain", "why": "in an image, a chain cut at max_frames does not say so"},
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if (count == limit) {", "to": "    if (count + 1 == limit) {", "test": "throw_trace_awaited_test", "filter": "exactly max_frames", "why": "a chain of exactly the limit loses its last frame"},
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if (next == nullptr || next == end || next == came_from)", "to": "    if (next == nullptr || (next == end && false) || next == came_from)", "test": "throw_trace_awaited_test", "filter": "resumed by its handle", "why": "the walk goes on into the no-op coroutine"},
  {"file": "libraries/core/coro/include/vtr/coro/async_frame.hpp", "from": "    if (next == nullptr || next == end || next == came_from)", "to": "    if (next == nullptr || next == end || (next == came_from && false))", "test": "throw_trace_awaited_test", "filter": "three awaits deep", "why": "the walk goes on past a detached starter, back into the task it runs"},
@@ -300,19 +313,19 @@
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (size < header_bytes || size > file_size - footer_bytes)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a file shorter than a footer wraps the size check around and is accepted"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  if (size < header_bytes || file_size < footer_bytes || size > file_size - footer_bytes)", "to": "  if (size < header_bytes || file_size < footer_bytes || size > file_size)", "test": "throw_trace_names_test", "filter": "a footer without the magic", "why": "a table that would overlap the footer, or start before the file, is accepted"},
  {"file": "libraries/core/throw-trace/src/names.cpp", "from": "  return file_size - footer_bytes - size;", "to": "  return file_size - size;", "test": "throw_trace_names_test", "filter": "an appended table starts its size before the footer", "why": "the table is placed as if no footer followed it"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"        s.held.object = nullptr;\n        s.destroy = nullptr;","to":"        (void)s.held.object;\n        s.destroy = nullptr;","test":"throw_trace_test","filter":"original destructor may throw","why":"entry cleanup must precede the original destructor: its reentrant throw cannot reuse the still-allocated original object"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  s->object.store(nullptr, std::memory_order_release);","to":"  (void)s->object;","test":"throw_trace_test","filter":"original destructor may throw","why":"entry cleanup must precede the original destructor: its reentrant throw cannot reuse the still-allocated original object"},
  {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    destroy(object);","to":"    (void)object;","test":"throw_trace_test","filter":"original destructor may throw","why":"the trampoline discards the original destructor instead of invoking it exactly once"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"      destroy = destroy_traced;","to":"      if (destroy != nullptr)\n        destroy = destroy_traced;","test":"throw_trace_test","filter":"null destructors release","why":"null original destructors do not receive cleanup trampolines and permanently occupy entries"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"      dropped.fetch_add(1, std::memory_order_relaxed);","to":"      (void)dropped;","test":"throw_trace_test","filter":"bounded exhaustion","why":"bounded table exhaustion is no longer counted"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    slot& s = current_slots()[vtr::cxxabi::slot_of_exception<5>(object).index];","to":"    slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_lifetime_qemu","preset":"kvm-x86_64","why":"later image throws overwrite retained primaries instead of indexing their pool slots"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    return destroy_traced;","to":"    return destroy != nullptr ? destroy_traced : nullptr;","test":"throw_trace_test","filter":"null destructors release","why":"null original destructors do not receive cleanup trampolines and permanently occupy entries"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  dropped.fetch_add(1, std::memory_order_relaxed);","to":"  (void)dropped;","test":"throw_trace_test","filter":"bounded exhaustion","why":"bounded table exhaustion is no longer counted"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  slot& s = current_slots()[vtr::cxxabi::slot_of_exception<5>(object).index];","to":"  (void)object;\n  slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_lifetime_qemu","preset":"kvm-x86_64","why":"later image throws overwrite retained primaries instead of indexing their pool slots"},
  {"file":"libraries/core/cxxabi/src/exception_slot.cpp","from":"  entry = primary_of(entry);","to":"  (void)entry;","test":"throw_lifetime_qemu","preset":"kvm-x86_64","why":"dependent exceptions expose their temporary slot instead of their primary slot"},
  {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  return ring[core];","to":"  return ring[0];","test":"throw_trace_image_test","why":"same-index primaries on distinct cores overwrite each other's actual image capture storage"},
  {"file":"tests/freestanding/exception_capacity_refused.cpp","from":"configured_core_state<6>()","to":"configured_core_state<5>()","test":"throw_lifetime_capacity_refused","preset":"kvm-x86_64","why":"the refusal oracle must reject the matching-capacity control rather than accept an unrelated link error"},
  {"file":"cmake/vtr-native.cmake","from":"    if(\"cxxabi\" IN_LIST ARGN)","to":"    if(FALSE)","test":"throw_lifetime_runtime_selection_1","preset":"kvm-x86_64","why":"an image accepts both runtime archives without rejecting the configuration"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    while (table_lock.test_and_set(std::memory_order_acquire)) {","to":"    while (false && table_lock.test_and_set(std::memory_order_acquire)) {","test":"throw_trace_linux_test","filter":"each thread finds","preset":"linux-tsan","why":"without acquisition, concurrent table record reads and writes race; TSan must reject the shared-table implementation"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    if (!s.object.compare_exchange_strong(expected, taken, std::memory_order_acquire,\n                                          std::memory_order_relaxed))\n      continue;","to":"    if (s.object.load(std::memory_order_acquire) != expected)\n      continue;\n    s.object.store(taken, std::memory_order_relaxed);","test":"throw_trace_linux_test","filter":"each thread finds","preset":"linux-tsan","why":"two throws find the same place free and both write it"},
  {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  VTR_ASSERT(core < VTR_ALLOC_MAX_CPUS);","to":"  VTR_ASSERT(true);","test":"throw_trace_image_test","why":"an invalid platform core index reaches storage instead of the specified panic"},
- {"file":"libraries/core/throw-trace/src/capture.cpp","from":"    slot& s = current_slots()[vtr::cxxabi::slot_of_exception(object).index];","to":"    slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_default_lifetime_qemu","preset":"kvm-x86_64","why":"the ordinary four-slot compiled capture path must preserve three retained primaries across eight later throws"},
+ {"file":"libraries/core/throw-trace/src/capture.cpp","from":"  slot& s = current_slots()[vtr::cxxabi::slot_of_exception(object).index];","to":"  (void)object;\n  slot& s = current_slots()[thrown.load(std::memory_order_relaxed) % image_slots];","test":"throw_default_lifetime_qemu","preset":"kvm-x86_64","why":"the ordinary four-slot compiled capture path must preserve three retained primaries across eight later throws"},
  {"file":"CMakeLists.txt","from":"    if(VTR_BUILD_TESTS) # Exception lifetime test compositions.","to":"    if(TRUE) # Exception lifetime test compositions.","test":"throw_lifetime_without_tests","preset":"kvm-x86_64","why":"disabling tests must omit stress runtime references and test-only images while retaining ordinary compositions"},
- {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "      if (s.held.awaited != 0)\n        return;", "to": "      if (s.held.awaited != 0 && false)\n        return;", "test": "throw_trace_awaited_test", "filter": "task_scope", "why": "the child's boundary replaces the grandchild's chain: a task_scope child's record loses its innermost frame"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "  auto none = awaited_part::none;", "to": "  auto none = s == nullptr ? awaited_part::none : s->awaited.load(std::memory_order_acquire);", "test": "throw_trace_awaited_test", "filter": "task_scope", "why": "the child's boundary replaces the grandchild's chain: a task_scope child's record loses its innermost frame"},
  {"file": "libraries/core/throw-trace/src/awaited.cpp", "from": "  if (object != nullptr)\n    vtr::throw_trace::detail::attach_awaited(", "to": "  if (object != nullptr && false)\n    vtr::throw_trace::detail::attach_awaited(", "test": "coro_exceptions_qemu", "preset": "kvm-x86_64", "why": "an image's coroutine boundary writes no awaited part: the chain case finds none to print"}
 ]

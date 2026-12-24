@@ -6,5 +6,27 @@ vtr_library(NAME dhcp KIND portable HEADER_ONLY DEPS core random allocators coro
 vtr_test(NAME dhcp_test SOURCES tests/dhcp_test.cpp tests/dhcp_readdress_test.cpp
          tests/dhcp_lease_times_test.cpp tests/dhcp_refusal_test.cpp DEPS dhcp netstack executor simulation TIMEOUT 300)
 vtr_fuzz(NAME dhcp_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
-vtr_example(NAME dhcp_example SOURCES examples/dhcp_example.cpp DEPS dhcp RUN FOOTPRINT dhcp)
+vtr_example(NAME dhcp_example SOURCES examples/dhcp_example.cpp DEPS dhcp
+  OUTPUT examples/dhcp_example.out FOOTPRINT dhcp)
+foreach(example dhcp_first dhcp_losses)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/small_office.hpp
+    DEPS dhcp netstack executor simulation OUTPUT examples/${example}.out)
+endforeach()
+foreach(example dhcp_watch dhcp_restart dhcp_app_test)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/address_watch.hpp
+    examples/small_office.hpp
+    DEPS dhcp netstack executor sync simulation OUTPUT examples/${example}.out)
+endforeach()
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(dhcp_cost_output "")
+if(CMAKE_CXX_FLAGS OR WIN32)
+  # no output: a sanitizer's frames, or Windows'
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(dhcp_cost_output OUTPUT examples/dhcp_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(dhcp_cost_output OUTPUT examples/dhcp_cost.clang.out)
+endif()
+vtr_example(NAME dhcp_cost SOURCES examples/dhcp_cost.cpp examples/small_office.hpp
+  DEPS dhcp netstack executor simulation ${dhcp_cost_output})
 vtr_benchmark(NAME dhcp_bench SOURCES benchmarks/dhcp_bench.cpp DEPS dhcp)

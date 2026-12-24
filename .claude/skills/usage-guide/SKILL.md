@@ -67,7 +67,9 @@ the one that a real caller has over the one that shows a feature.
 - Code or a table that names a cause ("no server answers") is checked the other way too:
   for each reading, list every path in the source that gives it. An answer that two causes
   share names both.
-- Write one program that uses the component beside another one, as a real program does.
+- Write one program that uses the component beside another one, as a real program does. An
+  example's peer greets, stays silent, hangs up and resets, each once.
+- A cost section measures the call that the guide recommends, not the cheapest one.
 
 ## 3. Grade it
 

@@ -52,6 +52,10 @@ which waits for a quiet machine and refuses rather than measure a busy one.
      ticks the sub-item, and sends `done`. A window has one requester at a time; the lead
      runs its own captures (screenshots) in the same window.
   4. **Resume.** The lead sends each paused worker `RESUME`.
+
+A capture for the README or showcase: before asking for the window, take an unlocked draft
+and read its frames (the event log's last frame above all) for lines the lab causes, such
+as a name the fixture does not answer; fix the lab, not the picture.
   The lead also runs queued requests itself whenever no build worker is running (between
   waves), from the requester's worktree, and sends it the numbers.
 - Record the machine and the load with every number (the tools print both).
@@ -88,6 +92,11 @@ it costs a build.
 A fast path that rose: read its disassembly's prologue first. A slow-path call sharing
 the function makes it save registers on every call; moving that call out of line
 (`noinline`) is the usual fix, before any structural change.
+
+Code that grew: before moving a function out of line to save bytes, check with `nm` on
+the base image that it is not already a single out-of-line copy. To find what a feature
+costs, build the program with the feature disabled and diff the two ELFs
+(`footprint.py diff --symbols A B --disasm FUNCTION`) first: it answers in minutes.
 
 For a ratio or a before/after of a micro-benchmark, count instructions first: they do not
 depend on the machine's load.

@@ -338,6 +338,25 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
+  - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
+        programs, for a throw that is caught, one that nobody catches and one in a
+        coroutine; Windows and images are only linked to. Cut: "only your application's
+        functions", since optimized Clang's `main` counted as the platform's (12m). Also
+        run: 30 calls deep, 20 exceptions held at once, 32 threads that throw at once, a
+        stripped program, and what the capture costs
+        (`research/exception-traces/capture_cost.cpp`). A fresh agent wrote an adder of
+        lines `name=number` from the guide alone. It would use the library for coroutines
+        and without an operating system, and cpptrace for this program, which is what the
+        guide advises. What it doubted is now said plainly. A sceptical reader ran the
+        copied code: the handler hid deaths (`throw 42`, a core dump), a plugin's trace
+        named a function that never ran, and a child of `fork()` hung at its first throw.
+        The handler now ends in the usual one, `print_trace` works from any library and
+        shows what has no name by its file, and the hang is fixed in the library.
+  - [ ] No guide, nor `README.md`, says how a program outside this tree gets vtr: which
+        CMake line brings a library in. The C++ standard and the compilers are in
+        `README.md` only, as this tree's own. `throw-trace`'s fresh reader guessed all of
+        that and calls it the biggest gap. Wanted: one such page, with a small project
+        that a test builds, linked from `libraries/USAGE.md` and each guide.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -353,9 +372,23 @@ parts of the same area, each closed as a batch.
         longer set went into the cache, a TCP retry needed two buffers, an address as the
         host was asked of the name server, and GCC 14 did not deduce the resolver's types.
         Filed: concurrent lookups of one name (phase 11d).
-  - [ ] Where the simulated network of a guide's test lives. `test_network.hpp` is in
-        `dns`'s `examples/`; `dhcp`, `dhcp6`, `mdns` and `linklocal` need the like, and it
-        is not to be pasted into each.
+  - [x] Where the simulated network of a guide's test lives: in the public header
+        `vtr/net/testing/sim_network.hpp`, which each guide uses directly, so nothing is
+        shared between example directories. `dns`'s `test_network.hpp` adds only a
+        resolver's wiring and stays with it, as `dhcp`'s `small_office.hpp` adds a server.
+        Both are wishes in 12m (`dns::testing::network`, `dhcp::testing::server`).
+  - [x] `dhcp`: an informed demo. It leads with a machine on the in-tree stack, and shows
+        how the client's counters tell the causes of a missing address apart. Its first
+        drafts found two defects, fixed before it (a refusing server asked without a
+        pause, an address that no host may have).
+  - [x] `dhcp6`: an informed demo. It says first that most networks do not need it, and
+        serves both of the router's answers, an address or the name servers alone. Its
+        cost example found Clang's frame of 30 KB (phase 12h, "Memory").
+  - [x] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides: two newcomers'
+        programs (a weather station, a door lock) written from the guides alone compile
+        and do what their authors expected. A sceptical reader's ten findings and five
+        smaller ones are answered in the examples and the text; what needs the library is
+        in batch `dhcp-frames`.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

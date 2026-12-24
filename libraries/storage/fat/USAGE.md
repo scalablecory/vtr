@@ -189,8 +189,8 @@ vtr::task<void> erase(card_type& card, std::span<std::byte> sectors) {
 }
 ```
 
-It takes the whole card, partitions included. When the power goes while it runs, no file
-system is left: press the button again.
+It takes the whole card, partitions included. When the power goes while it runs, there is
+usually no file system left: press the button again.
 
 `fat::repair` is in `<vtr/fat/check.hpp>`. `shared_clusters::copy` says what to do with
 two files that a power cut left in the same place: keep both, each with bytes of its own.

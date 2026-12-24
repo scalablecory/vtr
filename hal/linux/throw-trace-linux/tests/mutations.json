@@ -76,8 +76,8 @@
  },
  {
   "file": "libraries/core/throw-trace/src/capture.cpp",
-  "from": "constinit slot ring[hosted_slots];",
-  "to": "constinit thread_local slot ring[hosted_slots];",
+  "from": "constinit slot table[hosted_slots];",
+  "to": "constinit thread_local slot table[hosted_slots];",
   "test": "throw_trace_linux_test",
   "filter": "retained trace crosses thread exit",
   "why": "thread-local records disappear when the producing thread exits and cannot be found on a consuming thread"
@@ -88,8 +88,10 @@
   "to": "constinit std::atomic<std::uint32_t> thrown{0};",
   "test": "throw_trace_linux_test",
   "filter": "each thread finds the records of its own throws",
-  "why": "the throw count, and so the slot a throw writes, is shared by every thread"
+  "why": "the throw count, which is the calling thread's, is shared by every thread"
  },
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "destructor keep(void* object, const record& captured, destructor destroy) noexcept {\n  for (slot& s : table) {", "to": "constinit std::atomic_flag lock{};\nstruct guard {\n  guard() {\n    while (lock.test_and_set()) {\n    }\n  }\n  ~guard() { lock.clear(); }\n};\ndestructor keep(void* object, const record& captured, destructor destroy) noexcept {\n  const guard held;\n  for (slot& s : table) {", "test": "throw_trace_linux_test", "filter": "a child of fork() throws", "why": "throws take turns under a lock: in a child of fork() the thread that held it does not exist, and the child never gets past its throw"},
+ {"file": "libraries/core/throw-trace/src/capture.cpp", "from": "slot* place_of(const void* object) noexcept {", "to": "constinit std::atomic_flag lock{};\nstruct guard {\n  guard() {\n    while (lock.test_and_set()) {\n    }\n  }\n  ~guard() { lock.clear(); }\n};\nslot* place_of(const void* object) noexcept {\n  const guard held;", "test": "throw_trace_linux_test", "filter": "a signal handler finds", "why": "lookups take turns under a lock: a lookup in a signal handler waits for the one that the signal interrupted, on the same thread"},
  {"file": "hal/linux/throw-trace-linux/include/vtr/throw_trace/appended.hpp", "from": "    if (table_ && table_->size_bytes() != table.size())", "to": "    if (table_ && false)", "test": "throw_trace_linux_appended_test", "filter": "disagrees with the table's own", "why": "a table that ends before the footer, not the one the footer describes, is taken"},
  {"file": "hal/linux/throw-trace-linux/include/vtr/throw_trace/appended.hpp", "from": "    const std::uint64_t from = *at / page * page;", "to": "    const std::uint64_t from = *at + 0 * page;", "test": "throw_trace_linux_appended_test", "filter": "a table after the program part is read from the file", "why": "the mapping starts at the table, not a page: mmap refuses the offset"},
  {"file": "hal/linux/throw-trace-linux/include/vtr/throw_trace/appended.hpp", "from": "    const auto table = whole.subspan(static_cast<std::size_t>(*at - from));", "to": "    const auto table = whole.subspan(0);", "test": "throw_trace_linux_appended_test", "filter": "a table after the program part is read from the file", "why": "the table is read from the mapped page's start, inside the program part"},

@@ -34,6 +34,7 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
+#include <vtr/web_host/display_out.hpp>
 #include <vtr/web_host/event_log.hpp>
 #include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/log_feed_sink.hpp>
@@ -42,29 +43,6 @@
 #include <vtr/web_host/uefi_services.hpp>
 
 namespace vtr::web::uefi_host {
-
-// The display's sink in the image's fan-out: the grid's log sink `Sink` (text_grid's
-// log_sink, or with an RTC's time marked_log_sink), or nothing without one.
-template <class Sink>
-struct display_out {
-  Sink* sink = nullptr; // null: no display
-  void write(const log::record& rec) noexcept {
-    if (sink != nullptr)
-      sink->write(rec);
-  }
-  // Lines logged from `since` on show UTC (host_events::ntp_wall_time).
-  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
-    if (sink != nullptr)
-      sink->set_utc_offset(utc_minus_monotonic, since);
-  }
-  // Lines logged from `since` on show the RTC's UTC, marked (host_events::ntp_rtc_time).
-  void set_approximate_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept
-    requires requires(Sink& s) { s.set_approximate_utc_offset(utc_minus_monotonic, since); }
-  {
-    if (sink != nullptr)
-      sink->set_approximate_utc_offset(utc_minus_monotonic, since);
-  }
-};
 
 // The event-log part of the set over `Context` (<vtr/web_host/uefi_services.hpp>). With
 // web::ntp the clock may give the firmware RTC's time first (host_ntp.hpp), so the sinks
@@ -84,7 +62,8 @@ public:
       live, log::paced_console<platform::serial_console, exec::executor, rtc, log::text_target>,
       log::paced_console<platform::serial_console, exec::executor, rtc>>;
   using grid_sink_type = std::conditional_t<rtc, text_grid::marked_log_sink, text_grid::log_sink>;
-  using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_out<grid_sink_type>>;
+  using display_type = web_host::display_out<grid_sink_type>;
+  using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_type>;
   using sinks_type = typename feed_sinks::type;
   using events_type = web_host::host_events<event_log_at<Min>, sinks_type, rtc, time_source>;
 
@@ -95,7 +74,7 @@ public:
                 feed_sinks::make(feed_, time::instant{},
                                  console_type(platform::serial_console{}, context.running.ex,
                                               {.colors = true, .uptime_origin = time::instant{}}),
-                                 display_out<grid_sink_type>{open_display()})) {
+                                 display_type{open_display()})) {
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
   }

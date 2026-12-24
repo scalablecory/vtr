@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Tests that a child of `fork()` can throw and that a signal handler finds a trace,
+  whatever the other threads or its own were doing (the fix is throw-trace's).
+
 - Capture lifecycle coverage includes an exception retained beyond its producing
   thread's exit, found and finally released by a different thread.
 
