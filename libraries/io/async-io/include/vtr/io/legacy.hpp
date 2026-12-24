@@ -237,7 +237,6 @@ public:
     return make_legacy_op([&] { return S::send_from(std::move(buffer), source, to, token); });
   }
   // S's set_ttl, where it has one, in the old form: a failure is its code, not a throw.
-  // mdns's responder calls it from a noexcept constructor, where a throw would terminate.
   // Throws: only what S::set_ttl throws that is not a `vtr::failure`.
   result<void> set_ttl(std::uint8_t ttl)
     requires requires(S& socket, std::uint8_t hops) { socket.set_ttl(hops); }

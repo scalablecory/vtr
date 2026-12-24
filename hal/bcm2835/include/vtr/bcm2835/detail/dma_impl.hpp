@@ -66,10 +66,17 @@ dma_result<void> dma_channel<B, Domain, Clock, Depth, Interrupts>::init() noexce
     return std::unexpected(dma_error::invalid_argument);
   if ((cfg_.channel_mask & (1u << cfg_.channel)) == 0)
     return std::unexpected(dma_error::in_use);
+  if (q_.in_flight() != 0)
+    return std::unexpected(dma_error::in_use);
   const std::span<const std::byte> cb_bytes = std::as_bytes(cbs_);
+  if (std::exchange(ready_, false))
+    domain_->unmap_static(cb_bytes);
   const auto a = domain_->map_static(cb_bytes);
-  if (!fits(a, cb_bytes.size()))
+  if (!fits(a, cb_bytes.size())) {
+    if (a)
+      domain_->unmap_static(cb_bytes);
     return std::unexpected(dma_error::unaddressable);
+  }
   if (!engine_.claim()) {
     domain_->unmap_static(cb_bytes);
     return std::unexpected(dma_error::fault);

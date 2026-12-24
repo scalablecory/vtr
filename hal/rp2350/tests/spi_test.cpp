@@ -65,7 +65,7 @@ TEST_CASE("rp2350 spi: every rate chosen is at or below the request and the fast
 namespace {
 master make(spi_model& m) {
   master s(m.s.bus(), m.resets.bus(), block_reset::spi1, model_cs{&m}, m.clk_hz);
-  s.open();
+  CHECK(s.open());
   return s;
 }
 void check_clean(const spi_model& m) {

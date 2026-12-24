@@ -45,7 +45,8 @@ bool rp2350_probe_dma() {
   cs_t cs(g, {9, 12, 13, 14});
   rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), mmio_bus<>(rp::base::resets),
                                      rp::block_reset::spi1, cs, 150'000'000);
-  m.open();
+  if (!m.open())
+    return false;
   const decltype(m)::dma_channels ch{0, 1,
                                      static_cast<std::uint32_t>(rp::base::spi1) + rp::spi_regs::dr};
   if (!m.start_exchange({1, rp::spi_mode::mode1, 20'000'000}, d, ch, addr(tdc_tx), addr(tdc_rx), 4))
@@ -117,7 +118,8 @@ bool rp2350_probe_spi() {
     return false;
   rp::spi_master<mmio_bus<>, cs_t> m(mmio_bus<>(rp::base::spi1), mmio_bus<>(rp::base::resets),
                                      rp::block_reset::spi1, cs, 150'000'000);
-  m.open();
+  if (!m.open())
+    return false;
   const std::uint8_t w[2] = {0x81, 0x00};
   std::uint8_t r[3] = {};
   if (!m.transfer({1, rp::spi_mode::mode1, 20'000'000}, w, r))

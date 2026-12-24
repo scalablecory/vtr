@@ -88,6 +88,8 @@ typename bus_recovery<Lines>::outcome bus_recovery<Lines>::step(Lines& lines,
 template <regs::bus B, time::clock Clock, i2c_lines Lines, std::size_t Depth, std::size_t Devices>
 i2c::result<void> i2c_controller<B, Clock, Lines, Depth, Devices>::start() noexcept {
   using namespace i2c_regs;
+  if (q_.in_flight() != 0)
+    return std::unexpected(i2c::error::in_use);
   tx_depth_ = rx_depth_ = 0;
   if (!cfg_.valid())
     return std::unexpected(i2c::error::invalid_argument);
@@ -134,6 +136,8 @@ i2c_controller<B, Clock, Lines, Depth, Devices>::submit(slot& s,
                                                         const detail::i2c_params& p) noexcept {
   if (!i2c::check(s.buffer.size(), p.msg))
     return std::unexpected(io::error::invalid_argument);
+  if (!started()) // a start() after the attach was refused
+    return std::unexpected(io::error::io_failure);
   s.payload.params = p;
   s.payload.cancel = false;
   s.payload.transferred = 0;

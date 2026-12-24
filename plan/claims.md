@@ -52,20 +52,23 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `mdns-datagram`** (2026-12-24): source and tests of `libraries/net/mdns`: a set
-  of services that goes out in IP fragments, and a constructor that ends the program. Also
-  later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+- **PC lead, 12l batch 4** (2026-12-24): guides, examples and READMEs of `libraries/net/`
+  `ethernet`, `ip`, `udp`, `tcp` and `phy`; no source. `netstack`'s guide waits for your work
+  there. Also later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
-  `xhci-exchange` (a USB 3 device exchanged between two polls keeps the old one's slot), then
-  `usb::shared_bus` and `usb::root_watcher`.
+  `usb::root_watcher`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`. Also headers and tests of `exfat` and `fat`: `exfat-frames`, whose
   frames are to shrink (a repair takes 58 KB with Clang).
-- **PC lead, `drivers-again`** (2026-12-24): source and tests of `hal/e1000`, `hal/nvme`,
-  `hal/designware`, `hal/rp1`, `hal/bcm2835` and `hal/rp2350`: what 13f lists under "Drivers
-  called a second time". Also later corrections to the guides of 12l batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
+- **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
+  `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
+  lists under "Drivers called a second time". Then a wait that opens its interrupt line
+  (12m, decision 0237): `libraries/io/executor`'s interrupt source, `hal/riscv`,
+  `hal/aarch64`, the demos of `platforms/`, `examples/web-app/kernel.cpp` and `rpi.cpp`;
+  `exec::interrupt_source` keeps its name and its uses. Also later corrections to the guides of 12l
+  batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
   `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of
   `libraries/formats/json`, `libraries/net/uri`, `field-coding` and `web-json` (12l batch

@@ -4,6 +4,7 @@
  "budgets": {
   "GNU-Debug": {
    "vtr::mdns::responder<>::answer_multicast": 256,
+   "vtr::mdns::responder<>::emit_to": 512,
    "vtr::mdns::responder<>::goodbye": 512,
    "vtr::mdns::responder<>::handle": 2432,
    "vtr::mdns::responder<>::run": 960,
@@ -11,12 +12,13 @@
    "vtr::mdns::responder<>::send_pending": 384
   },
   "Clang-RelWithDebInfo": {
-   "vtr::mdns::responder<>::answer_multicast": 320,
+   "vtr::mdns::responder<>::answer_multicast": 256,
+   "vtr::mdns::responder<>::emit_to": 192,
    "vtr::mdns::responder<>::goodbye": 576,
    "vtr::mdns::responder<>::handle": 1152,
    "vtr::mdns::responder<>::run": 1152,
-   "vtr::mdns::responder<>::send_deferred": 512,
-   "vtr::mdns::responder<>::send_pending": 384
+   "vtr::mdns::responder<>::send_deferred": 448,
+   "vtr::mdns::responder<>::send_pending": 320
   }
  }
 }

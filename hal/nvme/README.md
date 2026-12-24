@@ -61,6 +61,11 @@ so it writes back its cache; bounded), disable it (bounded) and then always stop
 (`closed`, `io_failure`) and giving their buffers back: a controller that never disables
 still cannot write a buffer after it is returned.
 
+`pci_registers` may probe function after function. Each probe forgets the last one, and a
+refused one leaves no controller. The driver works through this object, so a probe between
+`start_dma` and `stop_dma` panics: the shutdown would stop the new controller and leave
+the old one writing.
+
 ### Errors
 
 `device` is converted (decision 0096; `io::block_device`'s comment): read, write and
