@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12m (batch 6)
-- Governs: none cited
+- Governs: `libraries/core/random/`, `hal/linux/random-linux/`,
+  `hal/windows/random-windows/`, `cmake/vtr.cmake`
 
 ## Context
 

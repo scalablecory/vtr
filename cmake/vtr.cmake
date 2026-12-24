@@ -151,10 +151,27 @@ if(NOT TARGET vtr_warnings)
   target_compile_options(vtr_profile INTERFACE -ffp-contract=off)
 endif()
 
+# A name in DEPS that stands for the component of the system that is built for: random-system
+# is random-linux or random-windows, which have <vtr/random/system.hpp> each (decision 0242
+# item 8). vtr::random-system is its target. A build without a system has none.
+set(VTR_SYSTEM_COMPONENTS random)
+function(_vtr_component name out)
+  set(${out} "${name}" PARENT_SCOPE)
+  if(name MATCHES "^(.+)-system$" AND CMAKE_MATCH_1 IN_LIST VTR_SYSTEM_COMPONENTS
+     AND NOT VTR_FREESTANDING)
+    if(WIN32)
+      set(${out} "${CMAKE_MATCH_1}-windows" PARENT_SCOPE)
+    else()
+      set(${out} "${CMAKE_MATCH_1}-linux" PARENT_SCOPE)
+    endif()
+  endif()
+endfunction()
+
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
 # (decision 0024); hardware- and OS-specific components in hal/ (decision 0025), as
 # hal/<name> or hal/<backend>/<name>.
 function(_vtr_find_dir name out)
+  _vtr_component(${name} name)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)
     list(APPEND bases libraries/${area})
@@ -172,6 +189,7 @@ function(_vtr_find_dir name out)
 endfunction()
 
 function(vtr_target_name name out)
+  _vtr_component(${name} name)
   string(REPLACE "-" "_" t "${name}")
   set(${out} "vtr_${t}" PARENT_SCOPE)
 endfunction()
@@ -185,6 +203,7 @@ endfunction()
 # alone, without its tests, benchmarks and examples: nothing is claimed of it there. The
 # helpers in tools/ are in no list and keep theirs.
 function(vtr_require name)
+  _vtr_component(${name} name)
   vtr_target_name(${name} t)
   get_property(defining GLOBAL PROPERTY VTR_DEFINING_${t})
   get_property(added GLOBAL PROPERTY VTR_ADDED_${t})
@@ -277,6 +296,12 @@ function(vtr_library)
     _vtr_windows_interface(${t} PUBLIC)
   endif()
   add_library(vtr::${A_NAME} ALIAS ${t})
+  foreach(system_component IN LISTS VTR_SYSTEM_COMPONENTS)
+    _vtr_component(${system_component}-system named)
+    if(named STREQUAL A_NAME)
+      add_library(vtr::${system_component}-system ALIAS ${t})
+    endif()
+  endforeach()
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
   _vtr_manifest(${A_NAME} ${A_KIND} "${CMAKE_CURRENT_SOURCE_DIR}" "${A_DEPS}")
   _vtr_link_system_pages(${A_NAME} ${t})

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `random::system_source` in `vtr/random/system.hpp`: the name that this source shares with
+  `random-windows` (decision 0242).
 - `getrandom_source::fill` is `[[nodiscard]]`: after a dropped `false` the buffer is not
   random.
   Usage guide unchanged: its programs look at the answer.

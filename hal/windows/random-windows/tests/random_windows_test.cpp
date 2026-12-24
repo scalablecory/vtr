@@ -1,5 +1,7 @@
 #include <cstdint>
 #include <vtr/random/bcrypt.hpp>
+#include <vtr/random/predictable.hpp>
+#include <vtr/random/system.hpp>
 #include <vtr/random/testing/entropy_contract.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -10,6 +12,12 @@ TEST_CASE("random-windows: BCryptGenRandom passes the entropy contract") {
   bcrypt_source source;
   const char* const broken = vtr::random::testing::entropy_contract(source);
   CHECK(broken == nullptr);
+}
+
+TEST_CASE("random-windows: system_source passes the entropy contract, and is not predictable") {
+  vtr::random::system_source source;
+  CHECK(vtr::random::testing::entropy_contract(source) == nullptr);
+  CHECK(!vtr::random::predictable_source<vtr::random::system_source>);
 }
 
 TEST_CASE("random-windows: no bytes at no address are filled") {
