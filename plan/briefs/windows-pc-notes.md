@@ -150,7 +150,8 @@ Please leave these to it, or say here that they are yours:
   E9, E10 and E16 are taken to be the Linux outer-tier worker's.
 - `pi`: WR-A9 and WR-A2 (without the shared sector cache), and the open suspicions of the
   two `hal/bcm2835` reviews in 13f.
-- `speed`: nothing at the moment.
+- `speed`: from phase 13, WR-C7 (`sqrt`), the NTP server's slower answer, and the full
+  client that misses the server's rate under load.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
