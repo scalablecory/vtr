@@ -1,0 +1,18 @@
+/login?user=J%C3%BCrgen+M&next=%2Fcart%3Fpay%3Dnow
+  Jürgen M goes to https://shop.example/cart?pay=now
+/login?user=ann
+  ann goes to https://shop.example/
+/login?user=ann&next=https%3A%2F%2Fevil.example%2F
+  ann goes to https://shop.example/
+/login?user=ann&next=//evil.example
+  ann goes to https://shop.example/
+/login?user=ann&next=%2F%5Cevil.example
+  ann goes to https://shop.example/
+/login?user=ann&next=%2F.%2F%2Fevil.example
+  ann goes to https://shop.example//evil.example
+/login?user=ann&next=//ann:pw@shop.example/cart
+  ann goes to https://shop.example/
+/login?next=%2Fcart
+  400
+/login?user=100%
+  400

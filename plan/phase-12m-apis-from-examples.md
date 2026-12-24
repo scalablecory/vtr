@@ -709,6 +709,66 @@ Each batch of 12l appends its components' items under its own heading below.
         fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
         through: 9007199254740993 is written as 9007199254740992, with g++-14 and
         clang++-20. `log` has the same (Batch 1).
+- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): it puts an address together as well
+      as it takes one apart, and says what is wrong with a refused one. Target example:
+      examples/uri_target.cpp (new): the way to the login page and back, `next` written
+      with `encode`, read with `text` and compared with `same_origin`, in thirty lines.
+      - "Encoding (the reverse of decoding)" breaks 4: wanted `uri::encode(words, arena)`,
+        and a way to set the parameters of a query. First, because half of every program
+        with links is writing them, and a page that is to come back through `next` has to
+        escape it twice by hand today.
+      - `const auto server = uri::parse_authority(parts->authority);` breaks 1: wanted
+        `parts->host()`; `parse` has looked at the host already.
+      - `std::println(" not an address");` breaks 2: wanted `std::expected` with the place
+        and a text, "a space at 22". Weigh it against the size of a server's image.
+      - `std::byte room[8192];` breaks 1: wanted `uri::normalize(link)`, a `std::string`,
+        where there is a heap.
+      - `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
+        wanted `uri::same_origin(a, b)`. Two readers each found something that the example
+        had forgotten: a name and password before the host, and an address of no site.
+      - `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1:
+        wanted `form.text("user", arena)`, which cannot forget `plus::space`.
+      - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
+        the results is the program's choice.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): writing that
+      cannot leave the buffer, as reading cannot today. Target example:
+      examples/field_coding_target.cpp (new): `write_named` for HTTP/2 and for HTTP/3 with
+      one writer and no pointer. Its users are `hpack` and `qpack`, so `insn.py` and
+      `footprint.py diff` of an image that links them come first; `qpack` is another
+      worker's while phase 11b is open.
+      - `n += fc::encode_string(out.data() + n, value);` breaks 1: wanted a writer over a
+        `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does
+        not fit. First: a forgotten size check writes past the end.
+      - `n += fc::encode_string(out.data() + n, name, true); // true: in small letters`
+        breaks 2: wanted `fc::lowercase`.
+      - `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3:
+        wanted the bits before a text as an argument, as for a number.
+      - `if (!size || *size > sizeof text)` breaks 2: wanted a function that gives the
+        `std::string_view`, or an error.
+      - Holds 4: the three pieces that both RFCs share are here, in both directions.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-json` ([guide](../libraries/net/web-json/USAGE.md)): the API and one line that
+      serves it, an error of your own as readable as the library's, and a test in one line
+      per request. Target example: examples/web_json_target.cpp (new): today's
+      `house.hpp`, a `main` of three lines, and "between 5 and 30" in the answer to 95
+      degrees. Most of it is `web`'s and `platforms/web-host`'s, so it waits for phase 12g
+      or is agreed with the Linux lead.
+      - `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: wanted `web::run`
+        as a library that a program outside this repository can link, and which listens to
+        this machine only unless told otherwise. First, because half of the first program
+        is this.
+      - `return web::unprocessable();` breaks 2: wanted
+        `web::problem(422, "between 5 and 30", "/wanted")`.
+      - `reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {`
+        breaks 1: wanted `web::testing::ask(app, "GET", "/rooms")`.
+      - `json::bounded<room, 8> rooms;` breaks 4: wanted `std::vector` and `std::string`,
+        with `json`'s item above.
+      - `inline std::span<const room> all_rooms(const house& h) { return h.rooms.span(); }`
+        breaks 5: wanted a `json::bounded<room, 8>` as a result, as a span of a local one
+        compiles and dangles. One more `body_writer`, and web-json's alone.
+      - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
+        is noticed, or a `std::string`.
 
 ### Batch 4, the network stack, lower layers
 
