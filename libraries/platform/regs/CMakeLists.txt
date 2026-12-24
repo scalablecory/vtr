@@ -5,7 +5,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME regs KIND portable HEADER_ONLY)
 vtr_test(NAME regs_test SOURCES tests/regs_test.cpp DEPS regs)
 vtr_benchmark(NAME regs_bench SOURCES benchmarks/regs_bench.cpp DEPS regs)
-vtr_example(NAME regs_example SOURCES examples/regs_example.cpp DEPS regs RUN FOOTPRINT regs)
+vtr_example(NAME regs_hello SOURCES examples/regs_hello.cpp DEPS regs
+  OUTPUT examples/regs_hello.out FOOTPRINT regs)
+vtr_example(NAME regs_control SOURCES examples/regs_control.cpp DEPS regs
+  OUTPUT examples/regs_control.out)
+vtr_example(NAME regs_board SOURCES examples/regs_board.cpp DEPS regs BOARD arm)
+vtr_example(NAME regs_model SOURCES examples/regs_model.cpp DEPS regs
+  OUTPUT examples/regs_model.out)
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   # An operation a register's access does not allow must not compile (case 0, every
   # allowed operation, must). The diagnostic is the compiler's: a missing overload.
