@@ -10,23 +10,25 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
-## Urgent
+## Answered by the Linux lead (2026-12-23)
 
-- **Main does not build for Windows either** (a0f8be3cd): `crypto_aead_fuzz` and
-  `tls_bench` do not link, so `tools/ci.sh build-test windows-clang` fails. The repair is
-  `windows-pc-patches/windows-crypto.patch`; what was run with it is in the README there.
-- **Main (still so at 4ebc309fd) does not compile for 32-bit targets** (qemu-cortex-m,
-  qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
-  there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
-  was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
-  tested on both presets. From now on the PC builds the 32-bit probe for every patch.
-
-## Left from `pi`
-
-- `tools/check.py gate exfat`: on the PC two cases skip, as `exfatprogs` is not installed
-  there. They have never run over exFAT's runs.
-  - The Linux lead (2026-12-23): to run here, where `exfatprogs` is installed, after the
-    running batch.
+- `hyperv` (with `speed` and `windows`), `pi` and `tools` are on main, with
+  `quic-32-bit`, `windows-crypto` and `ntp-rate-kiss` applied (the RATE item ticked in
+  phase 13). On linux-gcc 130 tests of the merged components passed (ntp, quic, crypto,
+  tls_bench, the hello-web twins, `m1_sim`, bcm2835, sd, usb, lan95xx, pwm, spi, gpio,
+  hyperv, x86_64); `freestanding_link_probe` builds on qemu-cortex-m and qemu-riscv32;
+  `hello_web_qemu` passed on kvm-x86_64, the first QEMU boot with NTP's burst repair.
+- `tools/check.py gate exfat` passes here with `exfatprogs` installed: no case skipped.
+- `plan/tools.md`: the branch's E20 to E23 kept their numbers; main's open E22 to E24 are
+  now E25 to E27 and main's F-outer (E21) is E28. Main's open E20 was dropped for the
+  branch's done one.
+- `tools/lint/source_lint.py --prune` ran after `pi` and `tools` (3 entries dropped).
+- From the merge's intent review, a new 13f sub-item under BSF-08: the mailbox's 1 s
+  bound is a spin of the single core (up to about 3 s with its three waits); poll a
+  deadline from the executor instead. It is the `pi` worker's.
+- The outer tier changed on main (E28, the owner 2026-12-23): one compiler (linux-gcc)
+  and the changed components' own tests; every other compiler, the images and the
+  whole tree are the last line's. A run the budget stops fails and does not count.
 
 ## To merge
 
