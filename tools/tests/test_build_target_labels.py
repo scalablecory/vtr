@@ -90,12 +90,13 @@ class Check(unittest.TestCase):
 NINJA = '''
 build vtr/x/CMakeFiles/app.dir/app.o: CXX_COMPILER__x /s/app.cpp
 build vtr/x/app.elf: LINK vtr/x/CMakeFiles/app.dir/app.o | vtr/y/liby.a || vtr/z/later.bin
-  POST_BUILD = cd @B/vtr/x && python3 elf2img.py @B/vtr/x/app.elf --out=@B/vtr/x/app.img
+  POST_BUILD = cd @B/vtr/x && @B/vtr/w/tool @B/vtr/x/app.elf --out=@B/vtr/x/app.img
 build vtr/y/liby.a: LINK y.o
 build vtr/x/board.dtb | ${cmake_ninja_workdir}vtr/x/board.dtb: CUSTOM_COMMAND /s/board.dts
 build vtr/x/board_dtb: phony vtr/x/board.dtb
 build vtr/z/later.bin: CUSTOM_COMMAND
 build app_run: phony vtr/x/app.elf vtr/x/board_dtb
+build vtr/w/tool: LINK tool.o
 '''
 
 
@@ -136,6 +137,18 @@ class Covers(unittest.TestCase):
     def test_what_a_labelled_target_is_made_of_is_covered(self):
         self.assertIsNone(self.check_one(['app_run'], 'vtr/x/app.img', 'vtr/x/board.dtb',
                                          'vtr/y/liby.a', 'vtr/z/later.bin'))
+
+    def test_a_program_that_a_post_build_runs_is_not_made_by_it(self):
+        self.assertIn('names vtr/w/tool,', self.check_one(['app.elf'], 'vtr/w/tool'))
+
+    def test_the_command_of_a_binary_not_built_yet_is_read_from_its_file(self):
+        (self.build / 'CTestTestfile.cmake').write_text(
+            'add_test([=[t]=] "%s/vtr/x/app.elf" "%s/vtr/x/board.dtb")\n' % (
+                self.build, self.build))
+        lines = []
+        btl.cmd_check('kvm-x86_64', str(self.ratchet), False, root=str(self.root),
+                      tests=[test('t', labels=['build-target:app.elf'])], out=lines.append)
+        self.assertIn('names vtr/x/board.dtb,', lines[0])
 
     def test_a_file_inside_an_option_or_a_list_counts(self):
         for form in ('--image=%s', 'a,%s,b', 'run %s twice'):

@@ -325,9 +325,11 @@ without labels needs the whole tree, which `check.py test` builds only when it i
 `tools/tests/build_target_labels.py PRESET TEST=TARGET ...`, which with `--unlabelled`
 lists the tests that have no label). A test that needs nothing built (a compile-only
 refusal) carries `build-nothing` and runs with no build. `build_target_labels.py PRESET
---check [--prune]` (in `ci.sh deps`, on linux-gcc) fails on a test for which `check.py
-test` would build the whole tree, unless `tools/check-deps/unlabelled-tests.json` holds
-it, and on a held one that names its targets now (`--prune` drops those); tests:
+--check [--prune]` fails on a test for which `check.py test` would build the whole tree,
+unless `tools/check-deps/unlabelled-tests.json` holds it, on a held one that names its
+targets now (`--prune` drops those), and on a test whose command names a file of the build
+tree that none of its targets makes; `--configured --check` (in `ci.sh deps`) does so for
+linux-gcc and each configured no-OS preset; tests:
 `tools/tests/test_build_target_labels.py`; mutations:
 `tools/tests/build_target_labels_mutations.json`.
 

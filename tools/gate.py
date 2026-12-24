@@ -171,6 +171,10 @@ def gate_script(label, cmd, timeout=3600):
     st, out, secs = check.run(cmd, log, timeout=timeout)
     lines = [l for l in out.splitlines()[1:] if l.strip()]
     check.report(st == 0, label, secs, log, [check.rel(l)[:300] for l in lines[-12:]])
+    if st == 0:  # what `ci.sh deps` left out is said here too
+        for line in lines:
+            if line.startswith('    [skip] deps: '):
+                print(line)
     return st == 0
 
 

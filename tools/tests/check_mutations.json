@@ -185,5 +185,6 @@
  {"file": "tools/build_at.py", "from": "cwd=tree, contained=True)", "to": "cwd=tree)", "cmd": "python3 -m unittest -q -f tools/tests/test_build_at.py", "why": "a stopped build goes on in the removed worktree"},
  {"file": "tools/build_at.py", "from": "        raise Failed('--out %s is in", "to": "        print('--out %s is in", "cmd": "python3 -m unittest -q -f tools/tests/test_build_at.py", "why": "--out may name the caller's build/"},
  {"file": "tools/build_at.py", "from": "    if preset not in have:", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_build_at.py", "why": "a preset the revision lacks is not said"},
- {"file": "tools/check.py", "from": "    if os.path.basename(exe).startswith('qemu-'):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py", "why": "a program that an emulator runs builds the whole tree (linux-aarch64)"}
+ {"file": "tools/check.py", "from": "    if os.path.basename(exe).startswith('qemu-'):", "to": "    if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_check_targets.py", "why": "a program that an emulator runs builds the whole tree (linux-aarch64)"},
+ {"file": "tools/gate.py", "why": "a gate hides what a passing ci.sh deps left out", "from": "            if line.startswith('    [skip] deps: '):\n                print(line)", "to": "            pass", "cmd": "python3 -m unittest -q -f tools/tests/test_check_gate.py"}
 ]

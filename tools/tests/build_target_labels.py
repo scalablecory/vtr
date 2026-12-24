@@ -62,14 +62,18 @@ def labels_by_test(preset):
 
 
 def file_commands(build_dir, check):
-    """{test: [executable]} of every add_test in the CTestTestfile.cmake files under
-    build_dir (what check.py reads when ctest's JSON has no command)."""
+    """{test: command} of every add_test in the CTestTestfile.cmake files under build_dir,
+    with its arguments (check.py, which reads them when ctest's JSON has no command, needs
+    the executable alone)."""
     found = {}
     for d, _, files in os.walk(build_dir):
         if 'CTestTestfile.cmake' in files:
             with open(os.path.join(d, 'CTestTestfile.cmake'), errors='replace') as f:
-                for m in check._CTEST_ADD.finditer(f.read()):
-                    found.setdefault(m.group(1) or m.group(2), [m.group(3)])
+                text = f.read()
+                for m in check._CTEST_ADD.finditer(text):
+                    rest = text[m.end(3) + 1:].partition('\n')[0]
+                    found.setdefault(m.group(1) or m.group(2),
+                                     [m.group(3)] + re.findall(r'"([^"]*)"', rest))
     return found
 
 
@@ -110,6 +114,7 @@ class Makes:
                     for o in outputs:
                         self.inputs.setdefault(o, set()).update(inputs)
                 elif line.startswith('  POST_BUILD = '):
+                    line = re.sub(r'\bcd \S+ &&', '', line)  # a directory, not a file made
                     for word in re.findall(r'[^\s"\'=;&|]+', line):
                         if word.startswith(build_dir + os.sep):
                             self.after.setdefault(os.path.normpath(word), set()).update(outputs)
@@ -139,7 +144,8 @@ class Makes:
             if not word.startswith(self.build_dir + os.sep):
                 continue
             file = os.path.normpath(word)
-            makers = self.after.get(file, set()) | ({file} if file in self.inputs else set())
+            # A step's own output that a POST_BUILD names is one it only reads or runs.
+            makers = {file} if file in self.inputs else self.after.get(file, set())
             if makers and not makers & self.of(targets):
                 out.append(os.path.relpath(file, self.build_dir))
         return out
@@ -151,14 +157,14 @@ def uncovered(tests, build_dir, commands, check):
     makes, out = Makes(build_dir), {}
     for t in tests:
         props = {p['name']: p.get('value') for p in t.get('properties', [])}
-        command = t.get('command') or commands.get(t['name'], [])
+        words = t.get('command') or commands.get(t['name'], [])
         try:
-            targets = check.test_build_targets(command, props, build_dir)
+            targets = check.test_build_targets(words, props, build_dir)
         except ValueError:
             continue  # `unlabelled` names it
         if targets is None:
             continue  # so it builds the whole tree
-        files = makes.missing(command, targets)
+        files = makes.missing(words, targets)
         if files:
             out[t['name']] = files
     return out

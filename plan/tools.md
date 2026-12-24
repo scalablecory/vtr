@@ -421,15 +421,16 @@ Done:
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
-- [ ] **B26.** `tools/tests/build_target_labels.py --check` runs in `ci.sh deps` on
-  linux-gcc only, and checks that a test names a target, not that its labels cover each
-  file of the build tree its command names. A new QEMU script test without labels, or with
-  one missing, is found only when someone runs it in a fresh tree. (From the Windows PC's
-  tools self-review of batch 3, 2026-12-23: no test of the thirteen presets configured on
-  the PC lacks a target now.)
 
 Done:
 
+- [x] **B26.** `ci.sh deps` checks the test labels of linux-gcc and of every configured
+  no-OS preset (`build_target_labels.py --configured --check`), and that a test's targets
+  make each file of the build tree its command names, images that a POST_BUILD writes
+  included. None of the 3,485 tests of linux-gcc, linux-clang and the five no-OS presets
+  lacks one. A file that a script finds by itself is not seen, and a preset that is not
+  configured, or predates a CMake change, is a `[skip]` line. (From the Windows PC's
+  tools self-review of batch 3; batch 6, 2026-12-23.)
 - [x] **B1.** `check.py test` and `build` build a whole tree only when asked. Every test of
   the Linux and no-OS presets names its targets (before, 87 of kvm-x86_64's 258 did not);
   `test` announces over 300 steps and refuses a whole tree of over 600 without `--full`,

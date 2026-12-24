@@ -188,6 +188,16 @@ class Gate(unittest.TestCase):
         comp.assert_not_called()
 
 
+class Script(unittest.TestCase):
+    def test_a_passing_deps_says_what_it_left_out(self):
+        skip = '    [skip] deps: a thing: a reason'
+        printed = io.StringIO()
+        with patch.object(check, 'run', return_value=(0, '$ x\n==> deps\n%s\n' % skip, 1.0)), \
+                contextlib.redirect_stdout(printed):
+            self.assertTrue(gate.gate_script('deps', ['x']))
+        self.assertEqual(printed.getvalue().splitlines(), ['[ok] deps (1.0 s)', skip])
+
+
 class HeaderSet(unittest.TestCase):
     """A header set (cmake/registry.json's header_sets) gates through its covering
     component's tests, on the hosted presets, with its own release check."""
