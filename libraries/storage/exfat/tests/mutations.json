@@ -34,6 +34,7 @@
   "from": "  if (!found)\n    co_return co_await update_entry(d);",
   "to": "  if (!found)\n    co_return result<void>{};",
   "test": "exfat_test",
+  "filter": "no room for a copy of its set",
   "why": "a growing directory's set is updated in place when its parent has no free run"
  },
  {

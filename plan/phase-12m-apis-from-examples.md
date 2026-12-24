@@ -877,6 +877,12 @@ Each batch of 12l appends its components' items under its own heading below.
             too.
       - [ ] A repair that copies counts only the clusters that are free before it: on a
             nearly full volume it fails with `no_space` though lost clusters would do.
+      - [x] A `mount()` whose coroutine frame was refused can be called again.
+      - [ ] An operation that a device error or a refused frame breaks off leaves clusters
+            that no file has, or a chain longer than its file, until a `repair()`: of the
+            single failed requests, 13 of 16 of a truncate to a longer size, 2 of 4 of a
+            `remove`; of GCC's refused frames, 12 of 33 of a `mkdir`. No file loses bytes.
+            The table is in `libraries/storage/fat/tests/README.md`, `fat_step_test`.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.
       - [x] A set whose checksum alone is wrong comes back in `repair()`, with every synced
@@ -896,6 +902,17 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] `repair()` frees the clusters of a chain past its file's length without a note
             (`chains_cut` counts them); `fat` names them and can keep them.
       - [ ] Coroutine frames of 45 to 66 KB (linux-clang): `repair` and what it calls.
+      - [x] A `rename`, or a directory's growth, that a device error or a refused frame
+            breaks off leaves no file under two names on a volume that takes writes
+            (`exfat_step_test`); a `mount()` broken off can be called again.
+      - [ ] An operation broken off so leaves clusters that no file has, or a chain longer
+            than its file, until a `repair()`: of the failed requests, 18 of 24 of an
+            append, 9 of 12 of a truncate, 6 of 8 of a `remove`; of GCC's refused frames,
+            72 of 108 of an append. No file loses bytes. One cause of the long chains:
+            `release_tail` frees the clusters before it ends the chain. The table is in
+            `libraries/storage/exfat/tests/README.md`, `exfat_step_test`.
+      - [ ] A device that fails the first sync of a `rename` makes the volume ask for a
+            repair also where the write itself failed and the new name never reached it.
 - [ ] A type for volumes that are only read, `fat` and `exfat` alike (an image that reads
       its assets): today one mounted read-only pays for the write code's state (104 bytes
       more in `fat` since a file's first cluster is written in two steps), and a program

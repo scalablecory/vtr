@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a `mount()` whose coroutine frame was refused could not be called again
+  (`invalid_argument`). It marks the volume dirty as its last step, so one that fails before
+  leaves it clean. Hazard, not new: a failed operation can leave clusters that no file has.
 - A usage guide, `USAGE.md`, with six tested examples in the place of `fat_example`: a
   first log, one that goes on after every start and power cut, a reader for real cards,
   settings that survive a power cut, the errors, and what each operation costs.

@@ -138,6 +138,40 @@ to 0 never names the bytes of the new file that reuses its clusters in the same 
   and of two clusters, full and not, with a file's data right behind it.
 - The read-only mark through `open` and `handle`; the times.
 
+## exfat_step_test
+
+`tests/exfat_step_test.cpp`, with `vtr/allocators/testing/refuse_nth.hpp`: an operation is
+run again and again, broken off at its first step, its second and so on: the n-th
+coroutine frame refused, the n-th request failed, alone or with all later ones.
+
+- A rename, in a directory with room and in one that has to grow: afterwards the file has
+  one name, or the volume asks for a repair, which needs no remount and leaves one. Before
+  the cure, frames 21 to 24 (GCC) and requests 2 and 3 (any compiler) left two names on a
+  volume that took writes, and the survivor of a `remove` read the next file's bytes.
+- The same file grows after the broken-off rename, and the power fails at each write of
+  that, eight draws each: a repair finds one name, with every synced byte.
+- A mount works when it is called again.
+- Every operation: the volume takes a new file (after a repair if it asks for one), no file
+  has another's bytes, and `repair()` leaves nothing. What stays, over both ways of a fault
+  (steps, repairs asked for, lost, long), `/d` with room or, for the four that add an entry
+  set, without:
+
+| Operation | GCC frames | Clang frames | Requests, GCC |
+|---|---|---|---|
+| create, `/d` full | 90, 2, 36, 0 | 10, 0, 0, 0 | 24, 14, 0, 0 |
+| mkdir | 36, 0, 4, 0 | 6, 0, 0, 0 | 2, 0, 0, 0 |
+| mkdir, `/d` full | 104, 2, 40, 0 | 10, 0, 0, 0 | 26, 14, 0, 0 |
+| mkdir, 255 letters, `/d` full | 170, 4, 102, 22 | 16, 0, 2, 0 | 54, 28, 1, 0 |
+| rename | 56, 2, 0, 0 | 6, 0, 0, 0 | 10, 4, 0, 0 |
+| rename, `/d` full | 120, 8, 36, 0 | 10, 0, 0, 0 | 34, 20, 0, 0 |
+| append | 108, 0, 72, 58 | 14, 0, 2, 2 | 24, 0, 18, 18 |
+| truncate, shorter | 70, 0, 32, 34 | 12, 0, 0, 0 | 12, 0, 9, 9 |
+| truncate, longer | 120, 0, 86, 72 | 12, 0, 0, 0 | 6, 0, 0, 0 |
+| open that empties | 60, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+| remove | 54, 0, 28, 0 | 6, 0, 0, 0 | 8, 0, 6, 0 |
+
+`lost`: a cluster that no file has; `long`: a chain longer than its file.
+
 ## exfat_torn_test
 
 `tests/exfat_torn_test.cpp`, with `vtr/block/testing/torn_writes.hpp`: a write lands with
