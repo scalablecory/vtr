@@ -260,6 +260,13 @@ public:
   // (RFC 8415 18.2.12) and an information-only one asks again.
   void link_changed(bool up) noexcept;
 
+  // Removes the address and asks for one, or for the name servers, as a new client would: for
+  // a machine that was carried to another network, whose server may say nothing to its old
+  // address (link_changed then keeps it until its lifetime ends). Nothing is released: the
+  // server that gave the address may be out of reach. The host's unbind comes from run(), so
+  // without a running run() this does nothing.
+  void start_over() noexcept;
+
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
   // removes the address.
   //
@@ -402,8 +409,9 @@ private:
   io::cancel_source* wake_ = nullptr;
   time::duration sol_max_rt_ = time::seconds(3600), inf_max_rt_ = time::seconds(3600);
   bool running_ = false, link_returned_ = false;
-  bool bound_ = false;   // the host has lease_'s address
-  bool checked_ = false; // and DAD's verdict on it was good; read only while bound_
+  bool drop_lease_ = false; // for run(), once the phase has ended (start_over)
+  bool bound_ = false;      // the host has lease_'s address
+  bool checked_ = false;    // and DAD's verdict on it was good; read only while bound_
   bool bucket_started_ = false;
   std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
   time::instant bucket_at_{};

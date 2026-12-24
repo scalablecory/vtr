@@ -217,6 +217,15 @@ void client<Socket, Timers, Host, Frames>::link_changed(bool up) noexcept {
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+void client<Socket, Timers, Host, Frames>::start_over() noexcept {
+  if (!running_)
+    return;
+  drop_lease_ = true; // not here: an answer that has come already could bind it again
+  if (wake_)
+    wake_->request_cancel();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
 vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop) {
   running_ = true;
   const run_end at_end{this};
@@ -229,8 +238,10 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop)
     vtr::task<void> step = next_state(frames, phase.token());
     co_await std::move(step);
     wake_ = nullptr;
-    if (link_returned_ && !stop.requested()) {
-      link_returned_ = false;
+    if ((link_returned_ || drop_lease_) && !stop.requested()) {
+      if (drop_lease_)
+        unbind();
+      link_returned_ = drop_lease_ = false;
       // Unbound, it may be on another link: what was offered there is asked for no more.
       state_ = bound_ ? state::confirming : state::soliciting;
     }
@@ -245,7 +256,7 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop)
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
 void client<Socket, Timers, Host, Frames>::end_run() noexcept {
-  running_ = false;
+  running_ = link_returned_ = drop_lease_ = false;
   wake_ = nullptr;
   unbind();
   state_ = state::idle;

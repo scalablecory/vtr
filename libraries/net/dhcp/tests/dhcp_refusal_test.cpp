@@ -131,11 +131,11 @@ struct refusal_world {
       : server(std::move(script)), slot(stored), initial_delay(initial_delay_max),
         release_on_stop(releases) {
     network.ex.spawn(serve(server_host.net, server, server_stop.token()));
-    network.ex.spawn(run_client());
+    network.ex.spawn(run_client(stop.token()));
   }
-  task<void> run_client() {
+  task<void> run_client(io::cancel_token until) {
     try {
-      co_await client.run(stop.token());
+      co_await client.run(until);
     } catch (const io_failure&) {
       client_threw = true;
     }
@@ -438,6 +438,65 @@ TEST_CASE("dhcp: a stop while it asks for its remembered address keeps it, and r
   }
 }
 
+TEST_CASE("dhcp: a client told to start over forgets its address, whatever it was doing") {
+  using enum dhcp::state;
+  for (const auto at : {rebooting, probing, bound, renewing}) {
+    refusal_world world({.away = at == rebooting, .grants_wishes = true},
+                        at == rebooting ? std::optional(remembered) : std::nullopt);
+    if (at == renewing) {
+      REQUIRE(world.binds(seconds(20)));
+      world.server.away = true;
+    }
+    REQUIRE(world.reaches(at, seconds(100)));
+    const std::size_t before = world.server.discovers.size();
+    world.server.away = false; // another network's, which offers .60
+    world.server.offers = addr(60);
+    world.client.start_over();
+    world.run(milliseconds(10));
+    CHECK(world.address().is_any());
+    CHECK(!world.slot.has_value());
+    CHECK_EQ(world.server.discovers.size(), before + 1);
+    CHECK(world.server.wishes.back().is_any());
+    CHECK(world.binds(seconds(20)));
+    CHECK(world.address() == addr(60));
+    CHECK(world.server.released.empty());
+    CHECK_EQ(world.client.stats().addresses_lost, 0u);
+  }
+}
+
+TEST_CASE("dhcp: an answer that has come already does not bring back a forgotten address") {
+  bool taken = false;
+  for (unsigned step = 0; !taken; ++step) { // each one from the renewal to its answer's end
+    refusal_world world;
+    REQUIRE(world.binds(seconds(20)));
+    const std::size_t before = world.server.requests.size();
+    unsigned steps = 0;
+    REQUIRE(world.network.run_until(
+        [&] { return world.server.requests.size() > before && steps++ == step; }, seconds(100)));
+    taken = world.client.stats().acks > 1;
+    world.client.start_over();
+    world.run(milliseconds(10));
+    CHECK(world.address().is_any());
+    CHECK_EQ(world.server.discovers.size(), 2u);
+  }
+}
+
+TEST_CASE("dhcp: what a client was told before a stop does not disturb its next run") {
+  refusal_world world;
+  world.client.start_over(); // it does not run yet
+  REQUIRE(world.binds(seconds(20)));
+  world.client.start_over();
+  REQUIRE(world.ends(seconds(1)));
+  const std::size_t before = world.server.discovers.size();
+  world.client_ended = false;
+  io::cancel_source again;
+  world.network.ex.spawn(world.run_client(again.token()));
+  CHECK(world.binds(seconds(20)));
+  CHECK_EQ(world.server.discovers.size(), before + 1);
+  again.request_cancel();
+  CHECK(world.ends(seconds(1)));
+}
+
 // --- what it gives back ------------------------------------------------------------------
 
 TEST_CASE("dhcp: a stop while the address is checked ends the check, then releases it") {
@@ -496,7 +555,7 @@ TEST_CASE("dhcp: an exception that ends the client leaves the interface without 
   CHECK(world.slot.has_value());   // to be asked for when a program runs the client again
   world.client.link_changed(true); // no run() to tell
   world.broken = world.client_ended = false;
-  world.network.ex.spawn(world.run_client());
+  world.network.ex.spawn(world.run_client(world.stop.token()));
   CHECK(world.binds(seconds(20)));
   CHECK(world.address() == addr(50));
 }

@@ -1063,21 +1063,68 @@ TEST_CASE("dhcp6: on link return a bound client confirms; NotOnLink removes the 
   }
 }
 
-TEST_CASE("dhcp6: on link return an information-only client asks again at once") {
-  lab t;
-  bool reported = false;
-  REQUIRE(t.scenario(
-      false, true,
-      [&](client_type& c, net::dhcp6_host_adapter&) {
-        if (c.stats().replies >= 1 && !reported) {
-          reported = true;
-          c.link_changed(true);
-        }
-        return t.script.count(dhcp6::message_type::information_request) >= 2;
-      },
-      seconds(60), [](auto&, auto&) {}));
-  const auto irs = t.script.of(dhcp6::message_type::information_request);
-  CHECK(irs[1]->at - irs[0]->at < seconds(2)); // not the 86400 s refresh
+TEST_CASE("dhcp6: a client told to start over drops its address and solicits, whatever it did") {
+  for (const auto at : {dhcp6::state::requesting, dhcp6::state::checking, dhcp6::state::bound}) {
+    lab t;
+    bool told = false;
+    REQUIRE(t.scenario(
+        true, false,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (c.current() == at && !told) {
+            told = true;
+            ++t.script.next_host; // another network's server
+            c.start_over();
+            return false;
+          }
+          return told && c.current() == dhcp6::state::bound;
+        },
+        seconds(30),
+        [&](auto&, auto&) { CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u); }));
+    CHECK(slot(t, leased(0x50)) == nullptr);
+    CHECK(preferred(t, leased(0x51)));
+    CHECK_EQ(t.script.count(dhcp6::message_type::solicit), 2u);
+    CHECK_EQ(t.script.count(dhcp6::message_type::confirm), 0u);
+  }
+}
+
+TEST_CASE("dhcp6: an answer that has come already does not bring back a dropped address") {
+  bool taken = false;
+  for (unsigned step = 0; !taken; ++step) { // each one from the Renew to its Reply's end
+    lab t;
+    unsigned steps = 0;
+    REQUIRE(t.scenario(
+        true, false,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (t.script.count(dhcp6::message_type::renew) > 0 && steps++ == step) {
+            taken = c.stats().replies > 1;
+            c.start_over();
+          }
+          return steps > step && !c.bound();
+        },
+        seconds(100), [](auto&, auto&) {}));
+    CHECK(slot(t, leased(0x50)) == nullptr);
+    CHECK_EQ(t.script.count(dhcp6::message_type::renew), 1u);
+  }
+}
+
+TEST_CASE("dhcp6: on link return, or told to start over, an information-only client asks again "
+          "at once") {
+  for (const bool link : {true, false}) {
+    lab t;
+    bool reported = false;
+    REQUIRE(t.scenario(
+        false, true,
+        [&](client_type& c, net::dhcp6_host_adapter&) {
+          if (c.stats().replies >= 1 && !reported) {
+            reported = true;
+            link ? c.link_changed(true) : c.start_over();
+          }
+          return t.script.count(dhcp6::message_type::information_request) >= 2;
+        },
+        seconds(60), [](auto&, auto&) {}));
+    const auto irs = t.script.of(dhcp6::message_type::information_request);
+    CHECK(irs[1]->at - irs[0]->at < seconds(2)); // not the 86400 s refresh
+  }
 }
 
 TEST_CASE("dhcp6: stopping sends a Release and removes the address") {

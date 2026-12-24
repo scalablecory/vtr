@@ -264,6 +264,13 @@ public:
   // discovery starts again. The stack calls this through its address-lost hook.
   void address_lost() noexcept;
 
+  // Forgets the address, stored copy included, and asks for any, as a new machine would: for
+  // a machine that was carried to another network, whose server may say nothing to its old
+  // address (link_changed then keeps it until the lease ends). Nothing is released: the
+  // server that gave the address may be out of reach. The host's unbind comes from run(), so
+  // without a running run() this does nothing.
+  void start_over() noexcept;
+
   // The interface has another hardware address (an adapter was replaced). That is another
   // client to a server (RFC 2131 2: chaddr, option 61), so the lease, the old identity's, is
   // given up before this returns, stored copy included, and discovery starts at once. Not
@@ -380,9 +387,9 @@ private:
   [[no_unique_address]] Store store_;
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* wake_ = nullptr; // the running phase's source, canceled on link return
-  bool address_lost_ = false;
-  unsigned conflicts_ = 0; // address conflicts so far (RFC 5227 MAX_CONFLICTS)
-  unsigned refusals_ = 0;  // DHCPNAKs since an address was last bound
+  bool drop_lease_ = false; // for run(), once the phase has ended (address_lost, start_over)
+  unsigned conflicts_ = 0;  // address conflicts so far (RFC 5227 MAX_CONFLICTS)
+  unsigned refusals_ = 0;   // DHCPNAKs since an address was last bound
   // do_init's earliest start: the initial delay, or the wait after a conflict or a refusal.
   time::instant restart_at_{};
   bool running_ = false, bound_ = false, link_returned_ = false;

@@ -313,7 +313,17 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
 void client<Socket, Timers, Host, Store, Frames>::address_lost() noexcept {
   if (!running_ || !bound_)
     return;
-  address_lost_ = true;
+  if (!drop_lease_)
+    ++stats_.addresses_lost;
+  start_over();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
+void client<Socket, Timers, Host, Store, Frames>::start_over() noexcept {
+  if (!running_)
+    return;
+  drop_lease_ = true; // not here: an answer that has come already could bind it again
   if (wake_)
     wake_->request_cancel();
 }
@@ -355,10 +365,9 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
     vtr::task<void> step = next_state(frames, phase.token());
     co_await std::move(step);
     wake_ = nullptr;
-    if (address_lost_ && !stop.requested()) {
-      address_lost_ = false;
+    if (drop_lease_ && !stop.requested()) {
+      drop_lease_ = false;
       link_returned_ = false;
-      ++stats_.addresses_lost;
       lose_lease();
       continue;
     }
@@ -384,7 +393,7 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
 void client<Socket, Timers, Host, Store, Frames>::end_run() noexcept {
-  running_ = false;
+  running_ = drop_lease_ = link_returned_ = false;
   wake_ = nullptr;
   if (state_ == state::probing)
     host_->probe_done();
