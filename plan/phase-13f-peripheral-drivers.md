@@ -534,6 +534,21 @@ QEMU models the blocks of the first six items; the last has register models.
     - [x] A read that waits through SET_CONFIGURATION, SET_INTERFACE or a cleared halt
           loses no packet: it is stopped before the request and queued again after it
           (`xhci_configure_test.cpp`).
+    - [x] A request to address 0 reaches the device on the port reset last, or fails. A
+          device whose enumeration ended early had answered for the next port's, so that
+          a write to one stick would have gone to another. The controller disables its
+          root ports, `hub_device::enumerate_port` its hub's; the contract for both
+          (`vtr/usb/testing/next_port.hpp`) runs over `xhci`, `dwc2` and `usb`'s model.
+          The model only: no QEMU device fails its enumeration.
+      - [ ] Behind a hub a device can still be at address 0 while a root port, or
+            another hub's port, is enumerated: when a coroutine frame was refused, or the
+            hub did not disable its port (hazard in `usb`'s README). Only that hub's
+            object knows, and a root port's reset cannot wait for a request. Design: the
+            host has a record {the hub's `device`, port}, which `hub_device` sets before
+            its port reset and clears after SET_ADDRESS or the disable. `enumerate` first
+            sends the disable that is owed, and fails if the hub refuses it. The host
+            drops the record with the hub's address, and a host type without hubs has
+            neither record nor request.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.

@@ -274,6 +274,7 @@ TEST_CASE("xhci: a port reset again as its device gets its address is still left
   f.drv.root_port(first_port).set_port_reset(true);
   f.spin();
   CHECK_EQ(first.address, 0);
+  CHECK(f.dev.port_enabled(first_port)); // it is the port reset last
   f.drv.root_port(second_port).set_port_reset(true);
   f.spin();
   CHECK(!f.dev.port_enabled(first_port));
