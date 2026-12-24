@@ -1,9 +1,10 @@
 // The board code that the usage guides show, booted: the example files themselves are linked
 // into this image (CMakeLists.txt), and here they get what start-up code would give them.
 // On QEMU's virt: libraries/platform/devicetree's devicetree_image.cpp with the tree that
-// QEMU passed, libraries/platform/pci's pci_image.cpp with the tree's ECAM window, and
+// QEMU passed, libraries/platform/pci's pci_image.cpp with the tree's ECAM window,
 // libraries/platform/regs' regs_board.cpp with the machine's PL011, which has its data and
-// flag registers where the RP2350's UART has them.
+// flag registers where the RP2350's UART has them, and last hal/aarch64's
+// aarch64_greenhouse.cpp without a thermometer: its null pointer ends the program.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -16,6 +17,8 @@ std::optional<vtr::devicetree::blob> tree_at(const std::byte* address);
 std::optional<vtr::devicetree::reg_entry> first_memory(const vtr::devicetree::blob& tree);
 std::optional<vtr::pci::address> find_network_card(volatile std::uint32_t* window, unsigned buses);
 bool hello_at(std::uintptr_t address);
+struct thermometer;
+void greenhouse(const thermometer* sensor);
 
 int vtr::platform::app_main() noexcept {
   using ull = unsigned long long;
@@ -57,5 +60,7 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
   print("guides demo ok\n");
+  greenhouse(nullptr);
+  print("guides: a thermometer at no address\n");
   return 0;
 }

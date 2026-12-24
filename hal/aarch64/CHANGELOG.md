@@ -4,7 +4,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
-- A usage guide (`USAGE.md`), whose example is booted on QEMU's raspi3b, in place of the
+- A usage guide (`USAGE.md`), whose example is booted on QEMU's virt, in place of the
   example that printed a page table.
 
 - `print` and `write` wait 100 ms once for a UART that takes nothing, then drop text and

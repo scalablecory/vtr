@@ -64,8 +64,7 @@ Types that would be misaligned if a coroutine held one:
 - `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp:327` (4096)
 - `platforms/rp2350-gpsdo-hat/include/vtr/gpsdo_hat/rp2350_board.hpp:448` (256)
 - `hal/linux/gheap-linux/benchmarks/gheap_compare.cpp:160` (128)
-- `hal/aarch64/examples/page_tables_example.cpp:11` and
-  `hal/aarch64/benchmarks/page_tables_bench.cpp:9` (4096)
+- `hal/aarch64/benchmarks/page_tables_bench.cpp:9` (4096)
 - `hal/hyperv/include/vtr/hyperv/access.hpp`'s `page` (4096); its README names the hazard
 
 What the scan does not see:

@@ -32,7 +32,7 @@ work next week, take Linux; if it is a Raspberry Pi and must be without one, loo
   `noncoherent_dma` for a Pi, `identity_dma` where the hardware does it.
 
 Nothing in it allocates. The program below, with its platform and the drivers which that
-brings, is a file of 120 KiB.
+brings, is a file of about 120 KiB.
 
 **What it leaves to you:** files, a network, a screen. Those are libraries of their own.
 [`rpi-3b`](../../platforms/rpi-3b/README.md) is a web server for a Raspberry Pi 3 made of
@@ -75,9 +75,9 @@ void greenhouse(const thermometer* sensor) {
 }
 ```
 
-QEMU's Raspberry Pi 3 prints this on its serial port:
+QEMU's `virt` board prints this on its serial port, among other lines:
 
-<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_greenhouse_raspi3b_qemu -->
+<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_virt_qemu -->
 ```text
 second 1, timer interrupts: 1
 second 2, timer interrupts: 2
@@ -86,17 +86,23 @@ vtr: null pointer dereference
 vtr panic: unhandled exception
 ```
 
-One interrupt a second: in between, the processor slept. Then the bug, by its name. To run
-it, `tools/check.py test kernel_guides_greenhouse_raspi3b_qemu -p qemu-aarch64-kernel`. A
-program of your own is a target like that test's image, `vtr_kernel_image` in
-[the platform's CMakeLists.txt](../../platforms/aarch64-kernel/CMakeLists.txt).
+One interrupt a second: in between, the processor slept. Then the bug, by its name. To see
+it, `tools/check.py test --show "second|vtr" -p qemu-aarch64-kernel kernel_guides_virt_qemu`
+runs it.
 
-**The report has the place, too,** as a number. It says `at ELR 0x83c1c`, and further down
-`image: build ... at 0x80000`. The difference is the place in the program, and
-`llvm-addr2line-20 -Cfpie greenhouse.elf 0x3c1c` turns it into `watch` and the line with
-`sensor->celsius`.
+**The report has the place, too,** as a number. In one run it said `at ELR 0x400857dc`,
+and further down `image: build ... at 0x40080000`. The difference, 0x57dc, is the place in
+the program, and `llvm-addr2line-20 -Cfpie kernel_guides_demo.elf 0x57dc` turned it into
+`watch` and the line with `sensor->celsius`.
 
-## If your board has no platform yet
+**A program of your own** is one line of CMake in this repository,
+`vtr_kernel_image(NAME greenhouse SOURCES main.cpp DEPS aarch64-kernel aarch64 executor)`,
+and a `main.cpp` with the function `int vtr::platform::app_main() noexcept`. It makes
+`greenhouse.img`, the file that a board starts, and `greenhouse.elf` for the line above.
+QEMU runs it with `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt
+--timeout 60 --image greenhouse.img`.
+
+### If your board has no platform yet
 
 A start-up makes these calls, in this order. [`entry.cpp` of
 `aarch64-kernel`](../../platforms/aarch64-kernel/src/entry.cpp) makes them for a board
@@ -136,3 +142,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   it.
 - "GICv3 and the ITS" breaks 4: Arm servers in the cloud have that interrupt controller,
   and do not start here.
+- Held by the release check: `tests/crypto_features_test.cpp`, `tests/drivers_test.cpp`.

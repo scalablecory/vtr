@@ -175,8 +175,9 @@ trace below it begins in the handler).
 - Booted on `qemu-aarch64-kernel` (raspi3b, raspi4b, virt, xlnx-zcu102): SMP start on
   all four cores, also at EL2, the doorbells and cache coherence (`kernel_smp_*_qemu`,
   `kernel_doorbell_*_qemu`, `kernel_coherence_*_qemu`).
-- Booted on `qemu-aarch64` (UEFI, TCG): boot, timer and lines, the five fault images,
-  several cores with core 1's guard page, and the M1 tests (`a64_*_qemu`, `m1_uefi*`,
+  The guide's example ends in its null pointer's report there (`kernel_guides_virt_qemu`).
+- Booted on `qemu-aarch64` (UEFI, TCG): boot, timer and lines, the fault images, several
+  cores with core 1's guard page, and the M1 tests (`a64_*_qemu`, `m1_uefi*`,
   `interop_uefi`, `mq_echo_uefi`).
 - On both presets, the interrupt hook on the IRQ vector, a backtrace from it ending at
   the vectors, and a throw from it into std::terminate: `interrupt_hook_qemu` and
