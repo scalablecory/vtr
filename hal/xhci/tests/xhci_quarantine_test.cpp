@@ -200,8 +200,7 @@ TEST_CASE("xhci: a transfer waiting when an event halts the controller is not st
   start_detached(transfer_task(f.drv, f.out, f.data(100), {}, out));
   f.drv.poll();
   CHECK(!f.drv.ready());
-  f.drv.poll();
-  REQUIRE(!out.status);
+  REQUIRE(!out.status); // by the same poll: a stopped controller interrupts nobody for another
   CHECK(out.status.error() == io::error::closed); // not looked up on a dead controller
   CHECK_EQ(out.buffer.size(), 100u);
 }

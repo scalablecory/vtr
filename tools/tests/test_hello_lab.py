@@ -20,6 +20,7 @@ TESTS = ROOT / 'examples' / 'hello-web' / 'tests'
 sys.path.insert(0, str(TESTS))
 import hello_lab  # noqa: E402
 import hello_qemu_test as hello  # noqa: E402
+import events_qemu_test as events  # noqa: E402
 import ntp_peer  # noqa: E402
 import qemu_run  # noqa: E402
 
@@ -86,7 +87,8 @@ class OptionsTest(unittest.TestCase):
                          for word in shlex.split(words)]
                 if '--arch' in words:
                     words[words.index('--arch') + 1] = 'x86_64'
-                parser = hello.parse_args if script == 'hello_qemu_test' else None
+                parser = {'hello_qemu_test': hello.parse_args,
+                          'events_qemu_test': events.parse_args}.get(script)
                 with self.subTest(script=script, words=words):
                     if parser:
                         with mock.patch.object(sys, 'argv', [script] + words):
@@ -150,6 +152,11 @@ class ServersTest(unittest.TestCase):
         self.assertIn('--no-ping', self.options(hello_lab.Lab()))
         self.assertIn('--no-ping', self.options(hello_lab.Lab(ipv6=True), ipv6=False))
         self.assertNotIn('--no-ping', self.options(hello_lab.Lab(ipv6=True)))
+
+    def test_an_ipv4_lab_pings_too_when_asked(self):
+        self.assertNotIn('--no-ping', self.options(hello_lab.Lab(), ping=True))
+        self.assertNotIn('--no-ping', self.options(hello_lab.Lab(ipv6=True), ping=True))
+        self.assertIn('--no-ping', self.options(hello_lab.Lab(), ping=False))
 
     def test_the_lease_names_a_dns_server_unless_told_not_to(self):
         self.assertIn('--dhcp-option=option:dns-server,192.168.100.1',

@@ -184,7 +184,10 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
   ngtcp2 (`quic_runner_<peer>_<case>`, decision 0221; the http3 case's server is
   hello-web's `hello_web_qns`, so `examples/hello-web` registers it).
 - Fuzz targets `quic_packet_fuzz`, 22 seeds, and `quic_connection_fuzz`, 6; matrices
-  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`.
+  `rfc9000.md`, `rfc9001.md`, `rfc9002.md`. A harness boundary, not a coverage gap: a
+  packet injected into the client makes it acknowledge packet numbers the server never
+  sent (correct, RFC 9000 13.1), so `quic_connection_fuzz` stops passing each side's own
+  answers to the other; both sides' input paths are still reached.
 - Per-test evidence is in `tests/README.md`; the mutation specs, each killed, in
   `tests/mutations.json`.
 - `partial: adversarial review not run`.

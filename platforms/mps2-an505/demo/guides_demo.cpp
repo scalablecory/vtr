@@ -1,6 +1,5 @@
 // The board code that hal/cortex_m's usage guide shows, booted: its example files themselves
-// are linked into this image (CMakeLists.txt). The interrupt hook of cortex_m_meter.cpp is on
-// the board's dual timer alone (interrupt 5).
+// are linked into this image (CMakeLists.txt).
 #include <vtr/platform/platform.hpp>
 
 // The guide's functions.

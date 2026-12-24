@@ -13,6 +13,7 @@
 #include <vtr/io/testing/block_contract.hpp>
 #include <vtr/nvme/nvme.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -879,4 +880,57 @@ TEST_CASE("nvme: the PCI register window maps BAR0 of an NVMe function and bound
   narrow.add({bus_addr{0x80000000}, phys_addr{0x80000000}, 0x1000});
   nvme::pci_registers<fake_config> unreachable;
   CHECK(!unreachable.probe(d, narrow, map));
+}
+
+namespace {
+// Two NVMe functions for one pci_registers, each with its own register memory.
+struct two_functions {
+  fake_config first_cfg, second_cfg;
+  pci::device<fake_config> first{first_cfg, {}}, second{second_cfg, {}};
+  std::vector<std::uint32_t> first_regs = std::vector<std::uint32_t>(4096),
+                             second_regs = std::vector<std::uint32_t>(4096);
+  nvme::pci_registers<fake_config> regs;
+  two_functions() {
+    for (fake_config* c : {&first_cfg, &second_cfg}) {
+      c->space[2] = 0x01080200;
+      c->space[4] = (c == &first_cfg ? 0xfe000000u : 0xfd000000u) | 0x4;
+    }
+    first_regs[7] = 1;
+    second_regs[7] = 2;
+  }
+  bool probe(pci::device<fake_config>& d) {
+    return regs.probe(
+        d, pci::host_bridge::identity(), [this](phys_addr p, std::uint64_t) -> volatile void* {
+          return p.value == 0xfe000000u ? first_regs.data() : second_regs.data();
+        });
+  }
+  static bool masters(pci::device<fake_config>& d) {
+    return (d.read16(pci::reg::command) & pci::cmd::bus_master) != 0;
+  }
+};
+} // namespace
+
+TEST_CASE("nvme: a refused probe leaves no controller, and a second one means the new one") {
+  two_functions two;
+  REQUIRE(two.probe(two.first));
+  CHECK_EQ(two.regs.read32(0x1c), 1u);
+  REQUIRE(two.probe(two.second));
+  CHECK_EQ(two.regs.read32(0x1c), 2u);
+  two.first_cfg.space[2] = 0x01060100; // a SATA controller
+  CHECK(!two.probe(two.first));
+  CHECK_EQ(two.regs.read32(0x1c), ~0u);
+  CHECK_EQ(two.regs.mapped(), 0u);
+  two.regs.start_dma(); // no device to turn bus mastering on for
+  CHECK(!two_functions::masters(two.first));
+  CHECK(!two_functions::masters(two.second));
+}
+
+TEST_CASE("nvme: a probe under a driver whose DMA is on panics, and is taken after stop_dma") {
+  two_functions two;
+  REQUIRE(two.probe(two.first));
+  two.regs.start_dma(); // as device::init does
+  CHECK(testing::panics([&] { (void)two.probe(two.second); }));
+  two.regs.stop_dma(); // as device::shutdown does
+  CHECK(!two_functions::masters(two.first));
+  CHECK(two.probe(two.second));
 }

@@ -71,6 +71,12 @@ guest. They were read from Linux (`drivers/hv/hv_util.c`, `drivers/hv/channel_mg
 - The real host (Windows build 26300, 2026-12-22): the service is offered and the reading
   taken; `/now` gave the host's UTC as `rtc`, and NTP then moved the clock by 731 ms, of
   which up to a second is the truncation above.
+- The same host, asked more than once in a boot (2026-12-24, five traced boots of up to
+  eight openings). After a reading it is silent until 5.00 to 5.01 s later: a gap of 0 to
+  1 s between the sessions made no difference, nor did leaving the bus and connecting
+  again. Asked 7 s after a reading, or after a reset of the machine, it answers within
+  0.2 ms. A channel closed after the versions and before the reading was withdrawn in 2 of
+  3 boots. So one reading serves a whole boot (item 1).
 - `hyperv_time_sync_test` and `hyperv_time_sync_fuzz`, on a simulated service that speaks
   either version, is silent, gives no reading, or lies; `tests/time_sync_mutations.json`.
 - `hello_web_twin_hyperv` reads it as the image does; the `hello_web_hyperv*_qemu` tests

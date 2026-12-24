@@ -37,7 +37,7 @@ struct serial_interrupts {
 
 vtr::task<void> open_till(auto& scanner, auto& buffers, int wanted,
                           void (*sell)(std::string_view code), int& out_taken) {
-  constexpr std::string_view open = "scan now\r\n"; // `open` empties the port: not before it
+  constexpr std::string_view open = "scan now\r\n"; // what came before `port.open` may be lost
   auto text = buffers.try_acquire();
   std::ranges::copy(std::as_bytes(std::span(open)), text.append(open.size()).begin());
   co_await vtr::io::write_all(scanner, std::move(text));

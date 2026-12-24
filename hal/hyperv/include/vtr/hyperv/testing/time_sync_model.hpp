@@ -3,7 +3,9 @@
 // 0209.
 //
 // Models: the negotiation of versions once the channel is open, a reading right after it, and
-// another every 5 s, as OpenVMM's service does; both formats of a reading.
+// another every 5 s, as OpenVMM's service does; both formats of a reading. As Hyper-V's own:
+// after a reading it says nothing for `period`, not even to a channel opened anew or on a bus
+// connected anew; and a channel closed after the versions and before the reading is withdrawn.
 // Faults: a service that says nothing, or no reading; messages edited before they go.
 // What a guest must not do is recorded in the host's `violations`: an answer that is not one,
 // or that agrees on a version the service did not name.
@@ -28,12 +30,28 @@ public:
     device.on_open = [this](vmbus_host&, host_channel& channel) {
       ++opened;
       ++session_;
-      if (!silent)
+      if (silent)
+        return;
+      if (loop_->now() >= quiet_until_)
         send(channel, negotiation());
+      else
+        loop_->after(quiet_until_ - loop_->now(), [this, session = session_] {
+          if (host_channel* const open = open_channel(session))
+            send(*open, negotiation());
+        });
     };
-    device.on_close = [this](vmbus_host&, host_channel&) { ++session_; };
-    device.on_packet = [this](vmbus_host&, host_channel& channel, const host_packet& packet) {
-      hear(channel, packet.payload);
+    device.on_close = [this](vmbus_host&, host_channel&) {
+      ++session_;
+      if (unread_ && withdraws)
+        loop_->after(vtr::time::microseconds(200), [this] {
+          const host_channel* const channel = host_->channel_of(device);
+          if (channel != nullptr && !channel->revoked)
+            host_->rescind(device);
+        });
+      unread_ = false;
+    };
+    device.on_packet = [this](vmbus_host&, host_channel&, const host_packet& packet) {
+      hear(packet.payload);
     };
   }
   time_service(const time_service&) = delete;
@@ -46,6 +64,8 @@ public:
   std::vector<std::uint16_t> frameworks = {1, 3}, kinds = {1, 3, 4}; // major numbers it names
   std::uint8_t reading_flags = 1;                                    // of the first reading
   vtr::time::duration reading_delay = vtr::time::microseconds(50);
+  vtr::time::duration period = vtr::time::milliseconds(5010); // from a reading to the next word
+  bool withdraws = true; // the channel, when it is closed with a reading still due
 
   // --- faults --------------------------------------------------------------------------
   bool silent = false;   // says nothing at all
@@ -97,7 +117,7 @@ private:
     edit(bytes);
     (void)host_->send(channel, 6, 1, ++transaction_, {}, bytes);
   }
-  void hear(host_channel& channel, const std::vector<std::byte>& answer) {
+  void hear(const std::vector<std::byte>& answer) {
     if (deaf)
       return;
     ++answers;
@@ -106,9 +126,9 @@ private:
       return;
     }
     if (vtr::load_le16(&answer[12]) == 0)
-      hear_version(channel, answer);
+      hear_version(answer);
   }
-  void hear_version(host_channel& channel, const std::vector<std::byte>& answer) {
+  void hear_version(const std::vector<std::byte>& answer) {
     agreed = 0;
     if (answer.size() < 44 || vtr::load_le16(&answer[18]) != 16) {
       host_->violations.emplace_back("time service: a short answer to the versions");
@@ -120,24 +140,33 @@ private:
     if (std::ranges::count(frameworks, vtr::load_le16(&answer[36])) == 0 ||
         std::ranges::count(kinds, agreed) == 0)
       host_->violations.emplace_back("time service: a version that was not named");
+    unread_ = true;
     if (!timeless)
-      send_reading(channel.relid, session_, reading_delay, reading_flags);
+      send_reading(session_, reading_delay, reading_flags);
   }
   // A reading after `delay`, and the next after that, while the channel stays open.
-  void send_reading(std::uint32_t relid, int session, vtr::time::duration delay,
-                    std::uint8_t flags) {
-    loop_->after(delay, [this, relid, session, flags] {
-      host_channel* const channel = host_->channel_of(device);
-      if (session != session_ || channel == nullptr || !channel->open)
+  void send_reading(int session, vtr::time::duration delay, std::uint8_t flags) {
+    loop_->after(delay, [this, session, flags] {
+      host_channel* const channel = open_channel(session);
+      if (channel == nullptr)
         return;
       send(*channel, reading(agreed, unix_ns_at_zero + loop_->now().ns, loop_->now(), flags));
-      send_reading(relid, session, vtr::time::seconds(5), 2);
+      unread_ = false;
+      quiet_until_ = loop_->now() + period;
+      send_reading(session, period, 2);
     });
+  }
+  // The channel, if it is still open since the open that `session` counts.
+  host_channel* open_channel(int session) {
+    host_channel* const channel = host_->channel_of(device);
+    return session == session_ && channel != nullptr && channel->open ? channel : nullptr;
   }
 
   vmbus_host* host_;
   virtual_loop* loop_;
-  int session_ = 0;
+  int session_ = 0;                  // counts opens and closes
+  bool unread_ = false;              // a version is agreed, and no reading has gone since
+  vtr::time::instant quiet_until_{}; // it says nothing before that
   std::uint64_t transaction_ = 0;
 };
 

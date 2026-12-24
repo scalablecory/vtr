@@ -120,7 +120,7 @@
   "why": "a receive pending when the refusal arrives is woken to report it"
  },
  {
-  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "file": "libraries/net/netstack/include/vtr/net/detail/stack_udp_send.hpp",
   "from": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
   "to": "  if (slot->refused && false) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
   "test": "netstack_test",
@@ -128,7 +128,7 @@
   "why": "the next send reports the refusal and sends nothing"
  },
  {
-  "file": "libraries/net/netstack/src/stack_udp.cpp",
+  "file": "libraries/net/netstack/include/vtr/net/detail/stack_udp_send.hpp",
   "from": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = false;",
   "to": "  if (slot->refused) { // the peer's refusal of an earlier datagram, reported once\n    slot->refused = true;",
   "test": "netstack_test",
@@ -370,5 +370,9 @@
  {"file": "libraries/net/netstack/src/stack_readdress6.cpp", "from": "    if (!p.frame.empty())", "to": "    if (!p.frame.empty() && false)", "test": "netstack_ipv6_test", "filter": "another hardware address is advertised", "why": "a frame that waits for a neighbor leaves with the new address"},
  {"file": "libraries/net/netstack/src/stack_readdress6.cpp", "from": "    if (!a.usable())", "to": "    if (!a.usable() && a.address.is_link_local())", "test": "netstack_ipv6_test", "filter": "another hardware address is advertised", "why": "an address that is still tentative is not advertised (RFC 4862 5.4)"},
  {"file": "libraries/net/netstack/src/stack_readdress6.cpp", "from": "nd::write_na(m, a.address, false, true, cfg_.mac)", "to": "nd::write_na(m, a.address, false, false, cfg_.mac)", "test": "netstack_ipv6_test", "filter": "another hardware address is advertised", "why": "without Override a neighbor keeps the old hardware address"},
- {"file": "libraries/net/netstack/src/stack_readdress6.cpp", "from": "      g.reports_left = v6::mld_robustness;", "to": "      g.reports_left = 0;", "test": "netstack_ipv6_test", "filter": "another hardware address is advertised", "why": "a switch that watches membership hears of the IPv6 groups on the new port"}
+ {"file": "libraries/net/netstack/src/stack_readdress6.cpp", "from": "      g.reports_left = v6::mld_robustness;", "to": "      g.reports_left = 0;", "test": "netstack_ipv6_test", "filter": "another hardware address is advertised", "why": "a switch that watches membership hears of the IPv6 groups on the new port"},
+ {"file": "libraries/net/netstack/include/vtr/net/detail/stack_udp_send.hpp", "from": "  if constexpr (!Given)\n    src = s_->cfg_.ip.address;", "to": "  if constexpr (true)\n    src = s_->cfg_.ip.address;", "test": "netstack_ipv4_test", "filter": "send_from sends from 0.0.0.0", "why": "send_from's source is the one given, not the interface's"},
+ {"file": "libraries/net/netstack/src/stack_udp_from.cpp", "from": "  const bool starting = source.is_any() && to.address().is_broadcast();", "to": "  const bool starting = source.is_any();", "test": "netstack_ipv4_test", "filter": "send_from sends from 0.0.0.0", "why": "0.0.0.0 goes only to the limited broadcast (RFC 1122 3.2.1.3), not to a unicast address"},
+ {"file": "libraries/net/netstack/src/stack_udp_from.cpp", "from": "  const bool own = s_ != nullptr && !source.is_any() && source == s_->cfg_.ip.address;", "to": "  const bool own = s_ != nullptr && !source.is_any();", "test": "netstack_ipv4_test", "filter": "send_from sends from 0.0.0.0", "why": "send_from refuses a source the interface does not hold"},
+ {"file": "libraries/net/netstack/src/stack_udp_from.cpp", "from": "  const bool own = s_ != nullptr && !source.is_any() && source == s_->cfg_.ip.address;", "to": "  const bool own = false && s_ != nullptr && source == s_->cfg_.ip.address;", "test": "netstack_ipv4_test", "filter": "send_from sends from 0.0.0.0", "why": "the interface's own address is a source send_from takes"}
 ]

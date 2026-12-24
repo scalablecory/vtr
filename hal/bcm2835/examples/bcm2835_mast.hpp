@@ -50,9 +50,9 @@ constexpr const char* reason(pi::firmware_error error) {
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
-  do
-    power.watchdog_start(10'000); // milliseconds; each call begins again
-  while (work());
+  while (power.watchdog_start(10'000)) // milliseconds; each call begins again
+    if (!work())
+      break;
   power.watchdog_stop();
 }
 

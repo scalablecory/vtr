@@ -34,6 +34,14 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
     EXPECT "door: opened 1" "door: opened 2" "door: opened 3"
     "door: 3 interrupts of the clock, 3 of the switch"
     "meter: 1" "meter: 2" "meter: 3" "guides demo ok")
+  vtr_mcu_image(NAME cm_held_line_demo SOURCES demo/held_line_demo.cpp DEPS mps2-an505)
+  vtr_qemu_test(NAME cm_held_line_qemu IMAGE cm_held_line_demo TIMEOUT 20
+    ARGS --forbid "FAILED"
+    EXPECT "held and not served, others run: ok, 1 taken"
+    "one more, with nothing to serve: ok, 2 taken" "the next one: ok, 3 taken"
+    "two pulses on a shut line wait: ok, 4 taken" "and come as one: ok, 5 taken"
+    "self_interrupt on a shut line: ok, 6 taken" "held line demo ok")
+  set_property(TEST cm_held_line_qemu APPEND PROPERTY LABELS "build-target:cm_held_line_demo")
   # Each failure ends in a diagnosis and an exit, not a hang or memory corruption.
   vtr_mcu_image(NAME cm_overflow_demo SOURCES demo/constrained_demo.cpp DEPS mps2-an505)
   target_compile_definitions(cm_overflow_demo PRIVATE VTR_DEMO_OVERFLOW)

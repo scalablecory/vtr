@@ -41,10 +41,7 @@ const char* quiz_on_pi5(vtr::pci::ecam_access bus, const vtr::pci::host_bridge& 
   quiz::question now;
   vtr::start_detached(quiz::player("red", *red_button, *red_lamp, now));
   vtr::start_detached(quiz::player("blue", *blue_button, *blue_lamp, now));
-  while (now.playing != 0) {
-    pins.poll();
-    if (pins.gone() != 0) // the chip is lost: end the waits, or this goes on for ever
-      now.solved.request_cancel();
-  }
+  while (now.playing != 0)
+    pins.poll(); // a lost chip ends both waits
   return now.winner;
 }

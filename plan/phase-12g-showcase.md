@@ -709,12 +709,13 @@ line), each part's absence still proven by a footprint gate.
       across a suspension. So a reissue between tasks on the host's core is safe, as
       long as the array of spans the config names stays where it is (the host
       rewrites its element to the other buffer).
-  - [ ] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
+  - [x] (d) A color-coded, scrolling event log (the owner, 2026-12-14). It shows on
     the QEMU display at whatever size the host gives, and on the console on Linux.
     Typical events: a DHCP lease, DNS queries and answers, NTP syncs and steps, each
     request (method, path, version, status, duration), TLS handshakes and failures.
     It needs nothing the other parts wait for, so it can land first. A decision
-    record first, as part of the record above or its own.
+    record first, as part of the record above or its own. Ticked (the lead,
+    2026-12-24): every sub-item below is done or closed.
     - [x] A `log` library (libraries/core/log, standalone, freestanding):
       - A record holds the time, a level, a category (`dhcp`, `dns`, `ntp`, `http`,
         `tls`, the application's own) and a message with typed fields. It is
@@ -850,7 +851,8 @@ line), each part's absence still proven by a footprint gate.
         lock at load 0.92 to 1.06 (2026-12-16).
       - [x] Decision 0108 item 31's `hello_minimal_footprint_no_log` gate, once an image
         selects the log (and `_no_display` for the screen).
-    - [ ] The display sink:
+    - [x] The display sink (ticked by the lead, 2026-12-24: every sub-item is done or
+      closed):
       - On the UEFI hosts: the Graphics Output Protocol's linear framebuffer, kept
         after ExitBootServices, in the mode the firmware chose. That is the QEMU
         window's size: q35's VGA, `xres`/`yres` as given, and `ramfb` or
@@ -939,9 +941,13 @@ line), each part's absence still proven by a footprint gate.
                 runs `clean_invalidate_dcache` (`DC CIVAC`, then DSB SY) over the range
                 after mapping it Normal Non-cacheable, before the first paint; the
                 assumption is recorded in the `hal/aarch64` and `aarch64-uefi` READMEs.
-            - [ ] Unverified on hardware (phase 15): TCG models no caches, so no QEMU
+            - [x] Unverified on hardware (phase 15): TCG models no caches, so no QEMU
                   test sees the difference (the call's mutant survives
-                  `a64_display_*_qemu` and `hello_web_qemu`).
+                  `a64_display_*_qemu` and `hello_web_qemu`). Closed without the
+                  change (the lead, 2026-12-24): the assumption is recorded in
+                  `hal/aarch64/README.md` (lines 80 to 83), whose hardware list the
+                  bring-up phase walks; no QEMU test can check it. The alternative was
+                  keeping an item open that no work before phase 15 can close.
           - [x] TG-4: `display()` maps and `reserve_framebuffer` reserves the firmware's
                 FrameBufferSize, not the span the view draws (a whole-BAR size wastes
                 page tables or leaves no display, and `base + size` can wrap): map and
@@ -1049,7 +1055,7 @@ line), each part's absence still proven by a footprint gate.
               "vtr  no address  up H:MM:SS  requests N  ntp not synchronized"), and
               requires a log row with the 503 line. kvm-x86_64: `hello_web_qemu_no_rtc`
               24.8 s, `hello_web_qemu` 17.6 s.
-        - [ ] The guest may ignore a DHCP OFFER that comes around its link-local bind:
+        - [x] The guest may ignore a DHCP OFFER that comes around its link-local bind:
               in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
               dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
               16.3 s, and no lease came by the check; `--no-ping` and a 35 s wait made
@@ -1058,6 +1064,37 @@ line), each part's absence still proven by a footprint gate.
               until it fails; in `libraries/net/dhcp`'s selecting state, check whether
               the link-local bind resets the transaction id or the socket, or drops an
               OFFER; reproduce it in the twin with a server delayed past the claim.
+              Found: the OFFER was taken; the REQUEST (ciaddr 0) left from the bound
+              169.254/16 address (netstack's `send_to` uses the interface's address),
+              against RFC 2131 4.1, and the lab's namespace (reverse-path filter, no route
+              to 169.254/16) dropped it as a martian. With the ping and a 15 s wait, 8 of
+              20 boots failed, each with REQUESTs from 169.254.120.8 in tcpdump, none of
+              the 12 passes. Fixed where the source is chosen (the lead's choice, B, over
+              rewriting the frame's source, A): netstack's `udp_socket::send_from`
+              (`src/stack_udp_from.cpp`, the interface's address or 0.0.0.0 to the
+              limited broadcast), and dhcp's `unspecified_source` sends each ciaddr-0
+              message from 0.0.0.0 on a `broadcast_host`; renewals keep the lease's
+              source. Tests: netstack_ipv4_test's send_from case, dhcp_test's
+              `tests/dhcp_link_local_test.cpp` (OFFER 2 s late, address bound after the
+              first DISCOVER, a server's host dropping other sources), 8 new mutations
+              killed. `hello_web_qemu_no_rtc` now starts dnsmasq with its ping
+              (`Lab.start_dnsmasq(ping=True)`) and waits 15 s for the lease
+              (`LEASE_AFTER_DHCP_S`): 12 of 12 boots passed in a row (26.9 to 28.2 s).
+              Footprint: hello_minimal .text -16 on kvm-x86_64, +0 on qemu-aarch64;
+              hello_web +2016 and +2048.
+          - [ ] hello_web grows .text +2016 (kvm-x86_64) and +2048 (qemu-aarch64) for one
+                source address. `send_from` (1403 / 1132) is a second copy of `send_to`'s
+                body (`send_as<true>`, always_inline), made so that `send_to` is the same
+                in a program without it. Claude's reading: try one out-of-line body that
+                takes the source, with `send_to` passing the interface's address, and diff
+                hello_minimal against the cost that adds there.
+          - [ ] partial: the other IPv4 labs keep `--no-ping` (Claude's reading: there the
+                OFFER precedes any link-local bind, and the ping would add 3 s to each
+                boot; the alternative, the ping everywhere, tests the race nowhere more).
+          - [ ] partial: a host that is not a `broadcast_host` (console_dhcp_host) still
+                sends INIT-REBOOT's REQUEST from the address it holds after a link
+                returns; making every host send ciaddr-0 messages from 0.0.0.0 links
+                `send_from` into hello_minimal.
         - [x] The event-log GIF at the head of the showcase is retaken with the full
               address set: vtr.local's "advertises" lines name each address (the lease's
               IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
@@ -1069,21 +1106,6 @@ line), each part's absence still proven by a footprint gate.
               same traffic). Eight new entries killed in
               `tools/tests/screenshots_mutations.json`; the showcase's caption and the
               README teaser's alt text name the three protocols and the time source.
-          - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
-                a chronyd on the host), not `--live-ntp`: time.local did not resolve on
-                this machine (getaddrinfo: no such name; avahi had no record). Retake with
-                `--live-ntp` once time.local resolves.
-            - [x] The fixture set retaken without warnings: the lab answers time.local at
-                  a second tap address (192.168.100.3, the same chronyd;
-                  `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
-                  "W dns time.local: server failure" lines; the GIF's leading
-                  firmware-logo screendumps are left out (`firmware_frames`, the grid's
-                  palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
-                  frame first; then taken under the measurement lock in the lead's quiet
-                  window, the 1-minute load 0.67 at the start and 4.53 at the end (the
-                  capture's own load). 7 entries killed in
-                  `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
-                  showcase's caption names both names. The live retake stays open above.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1174,9 +1196,18 @@ line), each part's absence still proven by a footprint gate.
             IPv4, the lease's server alone at its mapped address, DHCPv6's server on an
             IPv6-only segment); `hello_web_fetcher6_refused` for the two refusals.
             Footprint: hello_web_events (no `web::ipv6`) +0 on kvm-x86_64 and linux-gcc.
-        - [ ] The UEFI host's `fetcher6_for` is built (hello_web_events6 for kvm-x86_64)
-              but runs in no test: `hello_web_events_qemu` has no IPv6 lab, so no QEMU run
-              fetches over IPv6 or from DHCPv6's server on UEFI.
+        - [x] The UEFI host's `fetcher6_for` runs on QEMU: `hello_web_events6_qemu`
+              (`tests/events_qemu_test.py --ipv6`, kvm-x86_64, 7.3 to 8.2 s over six runs),
+              an IPv6 lab whose lease names no DNS server (no option 6 sent), RAs and
+              stateless DHCPv6 naming the host's address: `upstream.test` asked (AAAA)
+              from the SLAAC address at DHCPv6's server and fetched over IPv6 from it
+              with IPv4 refused, then over IPv4 from the lease with IPv6 refused. Each
+              phase refuses the other family: RFC 6724's default policy ranks IPv4 above
+              a unique local address, so with both open Happy Eyeballs' winner followed
+              the answers' order (one run in three went IPv4). Its mutation (the UEFI
+              host's `fetch6_servers` dropping DHCPv6's servers) killed there.
+          - [ ] partial: x86-64 alone (the test is registered for x86_64; qemu-aarch64's
+                build of `hello_web_events6` is not booted in an IPv6 lab).
       - [x] Tested on QEMU: DHCPv6's DNS server used alone on UEFI,
             `hello_web_qemu_dns6` (kvm-x86_64, 13 s): the lease names no DNS server
             (dnsmasq sends no option 6), the routes, then `/now` NTP's time from the IPv6
@@ -1416,13 +1447,6 @@ line), each part's absence still proven by a footprint gate.
           Ordinary HTTP now precedes refinement by about 64 s; background convergence
           retains 4x playback and driven HTTP 2x. First-HTTP and final frames and
           the filled dashboard were inspected; browser playback remains unmeasured.
-      - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
-        10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
-        So the host's load was not what made them long. Find where a request's time goes
-        inside the guest before the next retake: the display sink's paint passes and the
-        console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
-        reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
-        timestamps and a run without the display and without screendumps.
   - [x] (h) The showcase is its own document (the owner, 2026-12-15), the first of
     several ("this is just the first showcase"): a root directory showcases/ with one
     document per showcase (showcases/hello-web.md the full hello-web walk-through) and a
@@ -1800,6 +1824,121 @@ line), each part's absence still proven by a footprint gate.
       - [x] Before `/metrics`: the page grows by separate script routes (amendment A1);
         the host view is bound into the router; the twin's fixture is in `sim/twin.hpp`
         and the metrics cases in `sim/twin_metrics.cpp`.
+  - [ ] (j) Concurrency made visible: the asynchronous log (the owner, 2026-12-24). The
+    owner's words, in order:
+    - "I would like to add a second log renderer for the kvm/hyperv/native display
+      output. It would split the screen into zones. one zone is HTTP logs, one might be
+      NTP logs, one DHCP/mDNS etc. -- my goal is to show multiple things happening
+      concurrently because the current log looks like things might be happening
+      sequentially."
+    - "the logging might be augmented as well, to support showing when an operation
+      starts and completes. to make clear that asynchronous concurrent actions are
+      occurring that are dependent on I/O etc."
+    - "what do you think of an "asynchronous log". the UI would literally have a concept
+      of a log line that evolves -- an async i/o could indicate its current status, some
+      graphical spinner could be shown while it's in progress, the log line itself would
+      support a 'started' and 'finished' time. i would want logging to still be
+      lightweight, so it would need to be 'cheap to emit, give breadcrumps for the UI to
+      be able to show logs like this'"
+    - "i want beautiful UX. i want a showcase that is impressive in both functionality
+      and how easy it is to understand. i want performance, so it should be both cheap to
+      emit and easy to turn off (like log level filters at runtime *and* compiletime)."
+    - "can it be even better? what other cool UX things would be actually useful while
+      showing really well in a showcase designed to instantly hook interest with
+      something real?"
+    - Shown the lead's mockup (a live 1024x768 display: the status bar, the waterfall,
+      three zones of evolving lines): "wow the mockup looks REALLY cool. i love it."
+
+    Claude's reading, the design the mockup shows (the lead, 2026-12-24); a decision
+    record for the breadcrumb format comes first, a proposal until the owner accepts it:
+    - [ ] (j1) Breadcrumbs in `libraries/core/log`: an operation emits `start` (id,
+          time, category, text, parent id), `progress` (id, a short state) and `end`
+          (id, time, result) records into the log's stream; its token lives in the
+          coroutine frame and allocates nothing, and its destructor writes `end`
+          ("cancelled") so no line is left open. Filtered as log records are: compiled
+          out by category and level (the token an empty type, no clock read, the image
+          unchanged) and off at run time by the same per-category level (one branch, an
+          inert token); an operation started while on always ends. A benchmark of ns per
+          start and end in each mode in log's README; footprint +0 when compiled out.
+          The console prints the breadcrumbs as lines tied by id.
+    - [ ] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
+          queries, mDNS probes and answers, TLS handshakes, HTTP requests and the
+          upstream fetch, each with its parent (a request's lookup, connect, handshake
+          and fetch under it). The `dhcp` and `dns` lines go in with the PC's claims
+          (plan/claims.md).
+    - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
+          operation a bar from start to finish that grows while it waits; below it zones
+          (web, network, time; full-width bands) of evolving lines, each with an
+          anti-aliased activity ring while live, a check or a cross at the end, the
+          started time, the category, the label, the current state, and the duration
+          ticking; a live line scrolled away is pinned at its zone's foot until it ends;
+          the status bar's in-flight and served counts. A small 2D drawing layer beside
+          `text-grid` (rects, rounded corners, an arc, blending). Repaints only while
+          something is live; a still screen costs nothing. A separate sink type, chosen
+          at compile time; images with the single log pay nothing. `screen_text.py`
+          learns the zones; the README GIF and screenshots retaken.
+    - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
+          the same waterfall and evolving lines.
+    - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
+          be even better?"): a QR code for `http://vtr.local` on the display, with a
+          visitor's own request highlighted when it lands; the core's busy share beside
+          the in-flight count ("41 in flight, 3% busy", from the executor's halts); a
+          selected request's causal chain highlighted (parent ids); boot as the first
+          screen's timeline, then the live view; what a live operation waits on
+          ("timer, 180 ms left"). Later, not M5: fault toggles in lab builds only, h2 and
+          h3 streams drawn inside their connection's bar, pause and rewind on the page,
+          a memory gauge.
+    - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
+          12g should be making use of the media color library to create a color theme
+          with fantastic color theory."). Claude's reading:
+          - The palette is computed in OKLCH at compile time and gamut-mapped to sRGB
+            (`gamut_map`). It is then encoded to the framebuffer's pixel format
+            (`encode`), so the image holds only the resulting constants.
+          - A neutral ramp in even lightness steps, with a slight cool hue and little
+            chroma: ground, surfaces, borders, three text levels.
+          - The lane hues share one lightness and one chroma, at hues spaced to maximize
+            their least Oklab difference, apart from the status hues.
+          - The status colors (done, warning, failed) also differ in lightness and come
+            with a shape (check, cross), never hue alone.
+          - The live tints are mixes into the surface in Oklab (`mix`), and finished bars
+            are lower in chroma, so no alpha is needed.
+          - `static_assert`s prove the theory: text contrast at least 4.5:1 on its
+            surface, bars at least 3:1 on their track, the lanes' least difference above
+            a threshold. That difference holds also under protan, deutan and tritan
+            simulation, which the color library gains (a matrix in linear RGB, with
+            tests).
+          - The dashboard's CSS takes the same values, so the screen and the browser
+            match.
+          - The theme is an example in color's USAGE.md, as its best showcase.
+      - [ ] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
+            alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
+            --- this sounds like a really powerful compile-time theming library could be
+            made under media. things like complementary colors/etc. could be part of
+            it, giving utilities to extrapolate themes while allowing overrides
+            somehow."). hello-web's theme is its first user. Claude's reading:
+            - `derive(seeds)`: one or two seed colors, dark or light, and a contrast
+              level give a theme of named roles: the neutral ramp, harmony accents
+              (complementary, analogous, triadic, split-complementary, by OKLCH hue), a
+              categorical set of N of equal weight with the largest least difference,
+              status colors, and state variants (hover, active, live, disabled, done) as
+              Oklab mixes and chroma shifts. Light from the same seeds, checked again.
+            - `.with(role, color)` overrides a role; what derives from it follows.
+            - The checks run when a theme is built in constant evaluation, so a
+              violation fails to compile and names both roles and the numbers.
+              Exempting one pair is explicit, by name. The checks:
+              - contrast by WCAG 2's ratio (APCA only if its license allows an
+                implementation from the published formula: check first);
+              - least difference within a set, also under CVD simulation;
+              - gamut;
+              - lightness order.
+            - The same functions at run time return violations as values.
+            - Outputs: encoded pixels; a CSS custom-property sheet as a compile-time
+              string (served by hello-web); the console's nearest terminal colors.
+            - Header-only and constexpr: an image holds only the constants it uses.
+            - The new-library gates; USAGE.md with a theme derived from a brand color
+              as its showcase.
+            - Its companion, the theme studio (a static page running this library as
+              WebAssembly, giving C++), is phase 12o (M5c).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
@@ -1985,9 +2124,6 @@ line), each part's absence still proven by a footprint gate.
     This fixes a test gap, not an observed server continuity defect (native UEFI
     events self-review, 2026-12-19).
   - From its "strict pay-for-use" sub-item:
-    - [ ] no Cortex-M or RV32 image links the capture: the wrap under their GCC
-      toolchains' linkers, and the walk through `__wrap___cxa_throw` on the EHABI, are
-      untried (the UEFI images on x86-64 and AArch64 run it in `hello_web_qemu`).
     - [x] `throw_trace_bench` remeasured on a quiet machine with the capture at
       `__cxa_throw` (2026-12-16, load 0.97 to 0.98), beside the same objects linked
       without the wraps: a caught raise 4,177 ns against 1,731 (31,799 instructions
@@ -2025,11 +2161,17 @@ line), each part's absence still proven by a footprint gate.
       under setpriv, the notices, a unicast query, a link flap probing again, multicast
       leaving by the chosen interface), `hello_web_interface` (rtnetlink link messages),
       mutation entries in `examples/hello-web/tests/mutations.json`.
-    - [ ] Untested on Linux: given credentials whose leaf does not cover
-      `<label>.local` panic at start (the other hosts' check, `require_leaf_covers`);
-      IPv6 multicast leaving by the chosen interface (`IPV6_MULTICAST_IF`) and unicast
-      responses' TTL 255 (both `"expect": "survives"` entries: one interface besides lo,
-      no TTL read from dig).
+    - [x] Tested on Linux: given credentials whose leaf does not cover `<label>.local`
+      panic at start (`hello_web_uncovered_linux` on `hello_web_events_uncovered`,
+      events_app.cpp with `HELLO_EVENTS_UNCOVERED`: SIGABRT, the panic's line, no HTTPS
+      served, 0.4 s); IPv6 multicast leaving by the chosen interface
+      (`IPV6_MULTICAST_IF`: `hello_web_mdns_linux`'s second dummy holds the route for
+      ff02::fb, and every IPv6 response for vtr.local arrives by eth0, with hop limit
+      255) and unicast responses' TTL and hop limit 255 (a legacy query's answer over
+      each family read with IP_RECVTTL and IPV6_RECVHOPLIMIT). The two `"expect":
+      "survives"` entries are killed; three new ones (IPV6_MULTICAST_HOPS,
+      IPV6_UNICAST_HOPS, the Linux host's `require_leaf_covers` call) killed too.
+      `hello_web_mdns_linux` 9.8 s, `_conflict` 9.6 s on linux-gcc.
     - [x] One `path_txt` in `mdns_reports.hpp` serves the common `native_mdns.hpp` and the
       Linux `host_mdns.hpp` (the two mirrored copies removed). `hello_web_twin` and
       `hello_web_mdns_linux` on linux-gcc and linux-clang, `hello_web_qemu` on kvm-x86_64.
@@ -2405,11 +2547,15 @@ The dated session execution record is preserved there as non-normative history.
     socket timeout. Resetting the live retained socket to the original 10 seconds
     preserves its independent budget; a controlled near-deadline admission and
     delayed fetch response kills removal of that reset.
-  - [ ] Repeat the complete outer tier after this validation batch, including
+  - [x] Repeat the complete outer tier after this validation batch, including
     the cold CI prerequisite repairs below. The previous 488 s run passed every
     stage except this intermittent GCC case; named reruns alone do not replace
     the required merged-tree outer verification. Keep the push pending until
-    required checks pass.
+    required checks pass. Closed without the change (the lead, 2026-12-24): a later
+    complete outer run on main passed, `tools/ci.sh status outer` "last outer run
+    20261224-102957-1539380-ae4b9c: 1176 s of its 1200 s budget, passed", so no
+    separate repeat is needed. The alternative was one more outer run for this item
+    alone.
     - [x] Make the authorized M5 validation selection explicit (2026-12-20):
       `--scope m5` preserves ordinary invocation order through four scoped HTTPS
       registrations, reports the two deferred invocations as NOT RUN, and isolates

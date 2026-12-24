@@ -17,7 +17,9 @@ an include of another component's `detail/`. The rest is advice.
 
 - The public header holds declarations and their contracts. Template bodies go in
   `detail/`, non-template bodies in `src/`. Exemplar: `libraries/net/http` (`server.hpp`
-  plus `detail/server_head.hpp`, `server_body.hpp`, `server_response.hpp`).
+  plus `detail/server_head.hpp`, `server_body.hpp`, `server_response.hpp`). Code that
+  several `src/` files of one library share also goes in `include/vtr/<name>/detail/`:
+  check-deps refuses a quoted include in a library source.
 - `detail/` is the component's own: another component never includes it.
 - A header that is mostly `constexpr` kernels its own `static_assert`s, default arguments
   or other `constexpr` functions use (`fmath.hpp`) is split by topic into public headers

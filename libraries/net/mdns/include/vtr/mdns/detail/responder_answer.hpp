@@ -25,7 +25,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::answer_counts(con
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 void responder<Socket, Timers, Observer, Frames, MaxServices>::write_answer(
-    dns::writer& w, const plan& p, bool flush, std::uint32_t ttl_cap) noexcept {
+    message_writer& w, const plan& p, bool flush, std::uint32_t ttl_cap) noexcept {
   const auto cls = static_cast<std::uint16_t>(dns::class_in | (flush ? cache_flush : 0));
   const std::uint32_t ttl = std::min(cfg_.ttl, ttl_cap);
   if (p.recs != 0)
@@ -447,7 +447,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
   const bool legacy = near && from.port() != port;
   if (legacy) {
     ++stats_.legacy_unicast;
-    co_await emit(from, [&](dns::writer& w) {
+    co_await emit(from, [&](message_writer& w) {
       w.write_header({h->id, dns::flag_qr | dns::flag_aa, 1, n.an, 0, n.ar});
       w.write_question(match.qname, match.type, dns::class_in);
       write_answer(w, p, false, 10);
@@ -474,7 +474,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
   }
   if (qu) {
     ++stats_.answered_unicast;
-    co_await emit(from, [&](dns::writer& w) {
+    co_await emit(from, [&](message_writer& w) {
       w.write_header({0, dns::flag_qr | dns::flag_aa, 0, n.an, 0, n.ar});
       write_answer(w, p, true, ~std::uint32_t{0});
     });
@@ -591,7 +591,7 @@ vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::answer
   mark_multicast(fam, p.recs, p.nsec, p.svc, now);
   ++stats_.answered_multicast;
   const counts n = answer_counts(p);
-  co_await emit(group_of(fam), [&](dns::writer& w) {
+  co_await emit(group_of(fam), [&](message_writer& w) {
     w.write_header({0, dns::flag_qr | dns::flag_aa, 0, n.an, 0, n.ar});
     write_answer(w, p, true, ~std::uint32_t{0});
   });
@@ -660,7 +660,7 @@ vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_d
   }
   ++stats_.answered_unicast;
   const counts n = answer_counts(p);
-  co_await emit(d.to, [&](dns::writer& w) {
+  co_await emit(d.to, [&](message_writer& w) {
     w.write_header({0, dns::flag_qr | dns::flag_aa, 0, n.an, 0, n.ar});
     write_answer(w, p, true, ~std::uint32_t{0});
   });
