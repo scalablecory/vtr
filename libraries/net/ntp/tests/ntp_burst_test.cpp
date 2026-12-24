@@ -2,6 +2,7 @@
 // requests a server that is silent, refuses or loses many can draw. The engine in its twin
 // (twin.hpp), then the driver (full_client.hpp) on the native stack, whose first request
 // cannot leave while Duplicate Address Detection holds the host's address.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -142,13 +143,62 @@ TEST_CASE("ntp burst: a server first heard after its burst starts another") {
     return set_after({{.silent_from = 0, .silent_to = t}}, 1, 3 * hour);
   };
   CHECK(up_at(5) < 12.1); // in the burst: four are made up for
-  // The burst's last two answered only: too few, and no new burst (README, "Known hazards").
-  CHECK(up_at(11) > 78);
-  // The next poll (78 s), then three 2 s apart; 262 s with one sample a poll.
+  // The next poll (78 s), then those lacking 2 s apart; 262 s with one sample a poll.
   CHECK(up_at(20) < 84.1);
   CHECK(up_at(60) < 84.1);
   // And one that answered, but as unsynchronized.
   CHECK(set_after({{.synchronized_from = 20}}) < 80.1);
+}
+
+TEST_CASE("ntp burst: a burst with one to three answers is completed at the next poll") {
+  // The burst's eight requests are at 0 to 14 s, all of a poll interval's; the poll at 78 s.
+  const struct {
+    double up;
+    double set;
+  } cases[] = {{7, 14}, {9, 78}, {11, 80}, {13, 82}, {15, 84}};
+  for (const auto& c : cases) {
+    auto w = world_of({{.silent_from = 0, .silent_to = c.up}});
+    w.run(600);
+    std::printf("network up at %.0f s: set at %.2f s\n", c.up, w.first_step_at());
+    CHECK(w.first_step_at() > c.set && w.first_step_at() < c.set + 0.1);
+  }
+  // Only what is lacking is asked for: 8, the poll and two more.
+  auto w = world_of({{.silent_from = 0, .silent_to = 11}});
+  w.run(140);
+  CHECK_EQ(requests(w), 10u);
+  // With three answers the poll's is enough: no burst, and the next poll 64 s later (142 s).
+  auto three = world_of({{.silent_from = 0, .silent_to = 9}});
+  three.run(143);
+  CHECK_EQ(requests(three), 10u);
+}
+
+TEST_CASE("ntp burst: no server draws more than eight requests in a poll interval") {
+  const twin::server_model servers[] = {
+      {.silent_from = 0, .silent_to = 1e9},
+      {.silent_from = 0, .silent_to = 10},
+      {.silent_from = 0, .silent_to = 13},
+      {.silent_from = 0, .silent_to = 60},
+      {.p = {.loss = 0.293}},
+      {.p = {.loss = 0.6}},
+      {.answer_every = 8},
+      {.answer_every = 5},
+      {.answer_every = 3},
+  };
+  for (const auto& server : servers) {
+    // Two needed, so there is never a system peer: the bursts' worst case.
+    auto w = world_of({server}, 1, {.seed = random::key{1, 2}, .min_sources = 2});
+    std::vector<std::uint64_t> at{0}; // the requests sent by each second
+    for (int t = 1; t <= 3600; ++t) {
+      w.run(t - 0.5);
+      at.push_back(requests(w));
+    }
+    std::uint64_t most = 0;
+    for (std::size_t t = 64; t < at.size(); ++t)
+      most = std::max(most, at[t] - at[t - 64]);
+    std::printf("%llu requests in an hour, %llu in 64 s at most\n",
+                static_cast<unsigned long long>(at.back()), static_cast<unsigned long long>(most));
+    CHECK(most <= 8u);
+  }
 }
 
 TEST_CASE("ntp burst: another source's reply, not only a system peer's, waits for no burst") {
