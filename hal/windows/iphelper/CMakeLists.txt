@@ -5,7 +5,6 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME iphelper KIND hosted DEPS core async-io SOURCES src/network.cpp)
 target_link_libraries(vtr_iphelper PUBLIC iphlpapi)
 vtr_test(NAME iphelper_test SOURCES tests/iphelper_test.cpp DEPS iphelper iocp)
-target_link_libraries(iphelper_test PRIVATE ws2_32)
 vtr_example(NAME iphelper_first SOURCES examples/iphelper_first.cpp DEPS iphelper
   OUTPUT examples/iphelper_first.out)
 vtr_example(NAME iphelper_event SOURCES examples/iphelper_event.cpp DEPS iphelper

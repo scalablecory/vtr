@@ -1578,11 +1578,9 @@ Done:
 
 ## G. Docs, release and source checks
 
-- [ ] **G60.** `ci.sh release` checks the Windows components too. It names them as
-  unchecked, since six of the eight fail today: names of test files, CHANGELOG entries, a
-  benchmark and a footprint gate. Once 12l's batch 13b has fixed those, `chosen` in
-  `tools/check-release/check_release.py` takes every preset's components in a whole run
-  as it does for `--only`. (C62, 2026-12-24.)
+- [x] **G60.** `ci.sh release` checks the Windows components too: 12l's batch 13b fixed what
+  six of the eight failed, and `chosen` in `tools/check-release/check_release.py` takes
+  every preset's components in a whole run. (C62, 2026-12-24.)
 - [ ] **G61.** `compliance.py check` takes ctest names from a configured linux-gcc alone
   (`tree_names`): a row that names a test of another preset whose name no source spells out
   is reported as missing, and without that build no target name is checked, which a note

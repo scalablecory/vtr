@@ -366,8 +366,11 @@ parts of the same area, each closed as a batch.
         program also got vtr's fuzz targets and its test harness, found in the first real
         use from outside. Now a test requires every library that a hosted build has
         (`consumer_every_library`) and refuses any target that is no library.
-    - [ ] No test builds such a project for Windows. `iocp`'s first program did as one, by
-          hand (RelWithDebInfo and Debug).
+    - [x] `consumer_every_library` runs for Windows too (windows-clang). It found that such
+          a project could not require `log-windows` or `iphelper`, whose CMake files named
+          a test that it does not have.
+    - [ ] That test only configures. No test builds and runs a project for Windows; `iocp`'s
+          first program did as one, by hand (RelWithDebInfo and Debug).
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -560,7 +563,13 @@ parts of the same area, each closed as a batch.
         opening; both are put right. The guide now shows several writes with one flush, and
         says which writes a flush answers for.
   - [x] `allocators-windows`, `log-windows`, `random-windows` and `throw-trace-windows`, in
-        the short form: informed demos. No fresh reader has tried these.
+        the short form: informed demos. A fresh agent wrote one program with all four, a
+        ticket booth, as a project of its own. It did not configure (`log-windows`, above),
+        and it had to guess the header of `find`. With both put right it ran, with every
+        function and line of the traces correct. It would call Windows itself for the memory
+        and for a few random bytes, as those guides say. The guides now name the header, say
+        where the `.pdb` comes from and that the first trace takes some 50 ms to name, and
+        that `printf` beside the log mixes the order.
   - [x] `iphelper_bench`, measured in a quiet window on 2026-12-24, for the README.
   - [x] `rio`'s UDP rows, measured again in the same window, for the README and the guide:
         `rio_bench --repeat 5` with the filters `iocp: UDP`, `rio:  UDP` and

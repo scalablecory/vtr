@@ -43,8 +43,8 @@ foreach(example mdns_watch mdns_twins mdns_life mdns_strangers mdns_crowd mdns_a
 endforeach()
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
 set(mdns_cost_output "")
-if(CMAKE_CXX_FLAGS)
-  # no output: a sanitizer's frames
+if(CMAKE_CXX_FLAGS OR WIN32)
+  # no output: a sanitizer's frames, or Windows'
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
   set(mdns_cost_output OUTPUT examples/mdns_cost.gcc.out)
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND

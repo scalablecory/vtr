@@ -436,10 +436,11 @@ class Chosen(unittest.TestCase):
         self.assertEqual((status, checked), (0, []))
         self.assertIn('[skip] release harness: a component of kind tool has no', out)
 
-    def test_a_whole_run_checks_the_builds_own_and_names_the_others(self):
+    def test_a_whole_run_checks_every_presets_components(self):
         status, out, checked = self.run_main()
-        self.assertEqual((status, checked), (0, ['lib']))
-        self.assertIn('[unchecked] in other presets alone (--only NAME checks one): win\n', out)
+        self.assertEqual((status, checked), (0, ['lib', 'win']))
+        self.assertIn('check_release: 2 checked, 0 failed', out)
+        self.assertEqual(self.scopes, ['lib', 'win'])
 
     def test_the_case_counts_of_windows_tests_are_read_too(self):
         def sources(preset):

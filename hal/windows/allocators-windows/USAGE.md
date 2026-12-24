@@ -3,15 +3,16 @@
 Every vtr program on Windows has this already.
 [`allocators`](../../../libraries/core/allocators/USAGE.md) and what builds on it, such as
 the pools for buffers and coroutines, take their memory from here without being told. Link
-it yourself only for a large region of your own, with an alignment that you choose. For
-that, `VirtualAlloc2` is a fair alternative: this is a small wrapper around it.
+it yourself only for a large region of your own, with an alignment that you choose. If a
+multiple of 64 KiB will do, call `VirtualAlloc`, which gives that and zeroes the memory.
+For more there is `VirtualAlloc2`, and this is a small wrapper around it.
 
 ## What you get
 
 **Without a line of yours,** `vtr::allocators` links `vtr::system-pages`, which is made
 here. It takes memory from Windows in chunks, and gives a chunk back when the pools no
-longer need it. The addresses stay with the program, and so does one page of 4 KiB for each
-such chunk.
+longer need it. The addresses stay with the program, and so does one page of 4 KiB for
+each such chunk.
 
 **With `vtr::allocators-windows`,** you get `alloc::virtual_provider`: zeroed memory at a
 multiple of any power of two. A refusal is a value and no exception. Take it for a pool or
@@ -54,8 +55,9 @@ int main() {
 0 bytes of ours
 ```
 
-`deallocate` takes the alignment again. You may also give a region back in parts that start
-at a page. Giving back what you no longer have ends the program.
+`*got` is a `std::span<std::byte>`. `deallocate` takes the alignment again. You may also
+give a region back in parts that start at a page. Giving back what you no longer have ends
+the program.
 
 ## Where it stands
 

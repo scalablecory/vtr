@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Builds and runs a program that uses vtr from outside the repository, as its reader would.
 
-  run.py WAY --cxx COMPILER
+  run.py WAY --cxx COMPILER [--toolchain FILE]
 
 WAY is a directory here with the program's CMakeLists.txt: `include` (vtr's CMake file and
 vtr_require), `subdirectories` (add_subdirectory of two libraries), `package` (each library
-installed, then find_package), `own_pages` (programs that bring their own page source, and
-one that takes no memory) or `every_library` (all that a hosted build has: configured only,
-where the project's own CMakeLists.txt refuses a target that is no library of vtr's). The
-project is copied to a directory of its own under the system's temporary one, where `vtr` is
-a link to this repository. But for `package`, vtr is a guest in that build, and it must
-leave the project as it was: its C++ standard and extensions, its tests and what it
-installs.
+installed, then find_package), `own_pages` (programs that bring their own page source, and one that
+takes no memory) or `every_library` (all that a hosted build has: configured only, where the
+project's own CMakeLists.txt refuses a target that is no library of vtr's; the one WAY that takes a
+toolchain file, Windows', since it runs no program). The project is copied to a directory of its own
+under the system's temporary one, where `vtr` is a link to this repository. But for `package`, vtr
+is a guest in that build, and it must leave the project as it was: its C++ standard and extensions,
+its tests and what it installs.
 """
 import argparse
 import os
@@ -82,10 +82,10 @@ def left_alone(project, build):
         raise Failed("installing the project installs vtr's files: " + ' '.join(files[:5]))
 
 
-def check(way, cxx, work):
+def check(way, cxx, toolchain, work):
     project = work / 'project'
     shutil.copytree(HERE / way, project)
-    options = []
+    options = ['-DCMAKE_TOOLCHAIN_FILE=%s' % toolchain.resolve()] if toolchain else []
     if 'hello' in PRINTS[way]:
         shutil.copy(HERE / 'hello.cpp', project)
     if way == 'package':
@@ -111,14 +111,17 @@ def check(way, cxx, work):
 
 
 def main():
-    a = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument('way', choices=sorted(PRINTS))
-    a.add_argument('--cxx', required=True)
-    a = a.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('way', choices=sorted(PRINTS))
+    parser.add_argument('--cxx', required=True)
+    parser.add_argument('--toolchain', type=pathlib.Path, help='for every_library, a file')
+    a = parser.parse_args()
+    if a.toolchain and PRINTS[a.way]:
+        parser.error('--toolchain goes with every_library alone: the others run programs')
     with tempfile.TemporaryDirectory(prefix='vtr-consumer-') as work:
         try:
-            check(a.way, a.cxx, pathlib.Path(work))
+            check(a.way, a.cxx, a.toolchain, pathlib.Path(work))
         except Failed as e:
             print('consumer: %s: %s' % (a.way, e))
             return 1

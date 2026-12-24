@@ -1,30 +1,40 @@
 # throw-trace-windows: where an exception was thrown, on Windows
 
 A log says `invalid stod argument`, and nothing else. Which of the hundred places was it?
-With [`throw-trace`](../../../libraries/core/throw-trace/USAGE.md) each exception remembers
-the functions that led to it, those from Microsoft's own library too. On Windows, this
-component does the remembering. You do not link it yourself, for `throw-trace` brings it.
+With [`throw-trace`](../../../libraries/core/throw-trace/USAGE.md) each exception
+remembers the functions that led to it, those from Microsoft's own library too. On
+Windows, this component does the remembering. You do not link it yourself, for
+`throw-trace` brings it.
 
-**Look at the debugger first.** If you can run the failing case, Visual Studio stops at the
-throw and shows every variable. For a program that ends, a crash dump holds the whole stack.
-Take this for a program that catches the exception and goes on, where nobody watches.
+**Look at the debugger first.** If you can run the failing case, Visual Studio stops at
+the throw and shows every variable. For a program that ends, a crash dump holds the whole
+stack. Take this for a program that catches the exception and goes on, where nobody
+watches.
 
 ## What you get
 
-Link `vtr::throw-trace-capture` and `dbghelp` to the program. You change no `throw` and no
-`catch`. In a handler, `vtr::throw_trace::find(e)` gives the addresses of up to 16
-functions, the innermost first. `dbghelp` is Windows' library that turns them into names,
-files and lines. It reads them from the program's `.pdb` file, so keep that beside the
-program, or keep it at home and write down the addresses.
+Write `vtr_require(throw-trace)`, and link `vtr::throw-trace-capture` and `dbghelp` to the
+program. You change no `throw` and no `catch`. In a handler, `vtr::throw_trace::find(e)`,
+from `<vtr/throw_trace/trace.hpp>`, gives the addresses of up to 16 functions, the
+innermost first.
 
-A throw that is caught took 2.5 µs with it and 1.7 without. Nothing is allocated. The whole
-program has room for the traces of 32 exceptions at a time; one more has none.
+`dbghelp` is Windows' library that turns addresses into names, files and lines. It reads
+them from the program's `.pdb` file, which CMake's `RelWithDebInfo` build makes and its
+`Release` build does not. Keep that file beside the program. Without it the function below
+prints bare addresses, which are of no use later, since Windows loads the program
+somewhere else each time. [Another example](examples/throw_trace_windows_example.cpp)
+prints addresses that `llvm-symbolizer` can name afterwards, for a `.pdb` that stays at
+home.
+
+A throw that is caught took 2.5 µs with it and 1.7 without. Naming comes on top: the first
+trace that `dbghelp` named took some 50 ms. Recording allocates nothing. The whole program
+has room for the traces of 32 exceptions at a time; one more has none.
 
 **It needs LLVM's linker and the runtime linked in** (`/MT`, not `/MD`), since it replaces
 functions of Microsoft's runtime while the program is linked. Any other setting is refused
 when you build. **A new version of Microsoft's compiler can break it:** the program then
-does not link, or an exception that is held and thrown again has no trace. We tried toolset
-14.37 alone.
+does not link, or an exception that is held and thrown again has no trace. We tried
+toolset 14.37 alone.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -65,11 +75,23 @@ invalid stod argument
 ...
 ```
 
-`...` stands for lines of Microsoft's and Windows' own, which differ between versions. This
-is the function that prints them:
+`...` stands for lines of Microsoft's and Windows' own, which differ between versions.
+This is the function that prints them:
 
 <!-- example: examples/throw_trace_windows_first.cpp#print -->
 ```cpp
+#include <windows.h>
+
+#include <cstdio>
+#include <dbghelp.h>
+#include <exception>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <vtr/throw_trace/trace.hpp>
+
+namespace {
+
 // Prints the function at `address`, with its file and line, from the program's .pdb file.
 // DbgHelp is for one thread at a time.
 void print_function(std::uintptr_t address) {
@@ -100,13 +122,16 @@ void print_trace(const std::exception& e) {
     for (int i = 0; i < trace->count; ++i)
       print_function(trace->frames[i] - 1); // a frame says where its call returns to
 }
+
+} // namespace
 ```
 
 An exception that is kept in a `std::exception_ptr` and thrown again later still shows its
-first place. [`throw_trace_windows_example.cpp`](examples/throw_trace_windows_example.cpp)
-does that, and prints addresses for `llvm-symbolizer`, for a program without its `.pdb`.
-What `find` cannot trace is in [throw-trace's guide](../../../libraries/core/throw-trace/USAGE.md),
-and here also a throw inside a DLL that has a runtime of its own.
+first place. In a program that logs with [`log-windows`](../log-windows/USAGE.md), log the
+trace instead of printing it, or its lines come before those that the log still holds.
+What `find` cannot trace is in [throw-trace's
+guide](../../../libraries/core/throw-trace/USAGE.md), and here also a throw inside a DLL
+that has a runtime of its own.
 
 ## Where it stands
 

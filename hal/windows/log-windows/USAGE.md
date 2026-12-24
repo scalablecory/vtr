@@ -1,16 +1,17 @@
 # log-windows: a log that never waits for the console
 
-Click into a Windows console, and its text is selected. From then on, a program that prints
-there stands still until you press a key. A server on one thread then answers nobody. If
-your program writes [`vtr::log`](../../../libraries/core/log/USAGE.md) to a console, use this
-for its output. If it writes to a file, or has nobody waiting for it, `std::fwrite` does.
+Click into a Windows console, and its text is selected. From then on, a program that
+prints there stands still until you press a key. A server on one thread then answers
+nobody. If your program writes [`vtr::log`](../../../libraries/core/log/USAGE.md) to a
+console, use this for its output. If it writes to a file, or has nobody waiting for it,
+`std::fwrite` does.
 
 ## What you get
 
-Link `vtr::log-windows`, and give `log::console_sink` a `console_out` where the log's guide
-has a type of its own. It writes from a thread of its own. Your thread copies the line into
-a buffer of 64 KiB and goes on, which takes about 0.3 µs, or 8 µs when that thread sleeps
-and has to be woken ([README](README.md#benchmarks)).
+Link `vtr::log-windows`, and give `log::console_sink` a `console_out` where the log's
+guide has a type of its own. It writes from a thread of its own. Your thread copies the
+line into a buffer of 64 KiB and goes on, which takes about 0.3 µs, or 8 µs when that
+thread sleeps and has to be woken ([README](README.md#benchmarks)).
 
 - **When the console stands still, lines are lost,** and not time. The next line that gets
   through comes after `log: 12 lines dropped: the output was not ready`.
@@ -19,10 +20,13 @@ and has to be woken ([README](README.md#benchmarks)).
 - **A panic of vtr's** waits for the lines before it, and ends the program even when the
   console is stuck.
 
-**Let `main` return.** The last lines are written when the `console_out` is destroyed. They
-are lost at `std::exit`, at a crash, and at Ctrl+C if you do not handle it. The
-[guide of `iocp`](../iocp/USAGE.md) shows a server that does. Only one thread may write, the
-one that wrote first.
+**Let `main` return.** The last lines are written when the `console_out` is destroyed.
+They are lost at `std::exit`, at a crash, and at Ctrl+C if you do not handle it. The
+[guide of `iocp`](../iocp/USAGE.md) shows a server that does. Only one thread may write,
+the one that wrote first.
+
+**Print nothing beside the log.** What your program prints itself, with `printf` for one,
+may come before lines that it logged earlier.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -77,15 +81,19 @@ int main() {
 +0.000 E http GET /fail 500
 ```
 
-On a console the lines are coloured. The program does not show a console that stands still,
-but the tests have one, with its text selected.
+`dhcp`, `ntp`, `tls` and `http` are categories of vtr's own. How to make yours, and when a
+server calls `drain_some`, is in the [guide of
+`log`](../../../libraries/core/log/USAGE.md).
+
+On a console the lines are coloured. The program does not show a console that stands
+still, but the tests have one, with its text selected.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It does what it promises, on the one Windows 11 machine that its tests ran on. To set it up
-takes more words than it should.
+It does what it promises, on the one Windows 11 machine that its tests ran on. To set it
+up takes more words than it should.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

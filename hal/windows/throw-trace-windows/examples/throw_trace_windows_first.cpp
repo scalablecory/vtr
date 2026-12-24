@@ -1,5 +1,6 @@
 // A bakery adds up an order. One price is no number, and all that Microsoft's library says is
 // "invalid stod argument". The trace says whose price it was.
+// guide: print
 #include <windows.h>
 
 #include <cstdio>
@@ -12,7 +13,6 @@
 
 namespace {
 
-// guide: print
 // Prints the function at `address`, with its file and line, from the program's .pdb file.
 // DbgHelp is for one thread at a time.
 void print_function(std::uintptr_t address) {
@@ -43,9 +43,9 @@ void print_trace(const std::exception& e) {
     for (int i = 0; i < trace->count; ++i)
       print_function(trace->frames[i] - 1); // a frame says where its call returns to
 }
-// guide: end
 
 } // namespace
+// guide: end
 
 // guide: bakery
 // noinline: or the compiler makes one function of these, and the trace shows only that one.

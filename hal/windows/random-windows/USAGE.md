@@ -1,8 +1,9 @@
 # random-windows: secrets from Windows' own generator
 
-[`random`](../../../libraries/core/random/USAGE.md) makes numbers that nobody can guess, if
-you give it one good secret at the start. On Windows, take that secret from here. If you
-need a few random bytes and no generator, call `BCryptGenRandom` yourself: it is one call.
+[`random`](../../../libraries/core/random/USAGE.md) makes numbers that nobody can guess,
+if you give it one good secret at the start. On Windows, take that secret from here. If
+you need a few random bytes and no generator, call `BCryptGenRandom` yourself: it is one
+call.
 
 ## What you get
 
