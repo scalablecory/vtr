@@ -1702,8 +1702,9 @@ Each batch of 12l appends its components' items under its own heading below.
         (phase 13f has it).
       - "Interrupt nesting and priorities" breaks 4: wanted the PLIC's priorities, which
         the driver sets all alike.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(dry());`, as for `aarch64`.
       - Held by the release check: `tests/drivers_test.cpp`, `vtr/riscv/plic.hpp config`.
-      - Holds 1: the example is the bug and one `print`.
       - Holds 3: a serial port and an interrupt controller of the board's go in by one
         macro and one function.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1723,6 +1724,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `next_due()` that is due at once while frames are on their way. Today a plain idle
         source makes a transfer of up to 8 bytes last to its bound, 2 ms, and a longer one
         `timeout`: read in `spi.hpp` (`next_due`, `step`), and shown by no test.
+      - `auto flash = controller.attach({.chip_select = 0, .max_hz = 50'000'000});` breaks
+        2: wanted `chip_selects` without a default. It is 1, and a newcomer's program for a
+        device on chip select 1 compiled and was refused.
       - "two and four data lines" breaks 4: wanted four, with `spi-nor`'s quad reads.
       - Holds 1: the block is a type, two numbers and a flag.
       - Holds 3: the registers and the clock are types that the caller gives.

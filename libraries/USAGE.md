@@ -165,7 +165,7 @@ No guide yet: block, exfat, flash, partition, sd, sdio, spi-nor.
 - [random-linux](../hal/linux/random-linux/USAGE.md): secrets from Linux's own generator. **informed demo**
 - [random-windows](../hal/windows/random-windows/USAGE.md): secrets from Windows' own generator. **informed demo**
 - [rio](../hal/windows/rio/USAGE.md): many UDP packets, few calls to Windows. **informed demo**
-- [riscv](../hal/riscv/USAGE.md): a stack overflow is reported, not found days later. **informed demo**
+- [riscv](../hal/riscv/USAGE.md): a small chip that sleeps, and reports a stack overflow. **informed demo**
 - [sifive](../hal/sifive/USAGE.md): the flash chip on a SiFive board answers. **informed demo**
 - [throw-trace-linux](../hal/linux/throw-trace-linux/USAGE.md): where an exception was thrown, on Linux. **informed demo**
 - [throw-trace-windows](../hal/windows/throw-trace-windows/USAGE.md): where an exception was thrown, on Windows. **informed demo**

@@ -138,6 +138,9 @@ Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rub
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
+- `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: every program
+  begins with a clock, an executor and an idle source. Wanted:
+  `vtr::platform::run(dry());`.
 - "Naming the place of a fault" breaks 2: the report has an address, and the reader looks
   it up. Wanted: the function in the report, or a tool that reads it.
 - "The RP2350's external interrupt controller, Xh3irq" breaks 4: the chip that this is

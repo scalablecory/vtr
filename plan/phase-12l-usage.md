@@ -646,11 +646,14 @@ parts of the same area, each closed as a batch.
         strobe light on a PC.
   - [x] `barrier` and `sifive`, in the short form: informed demos. `today:` a fence of C++
         or the processor's own instruction; Linux's driver. A fresh agent wrote a driver
-        that receives packets, and a thermometer on chip select 1. Both compiled and ran as
-        written. The guide of `barrier` had no line for giving a buffer back after reading
-        it, and named only one of the two barriers that its test cannot miss; it has both
-        now. That of `sifive` says now what a full queue does, that `flash_interface` does
-        not depend on the device, and why a sleeping processor makes a transfer late.
+        that receives packets, and a thermometer on chip select 1. Both compiled as written.
+        The driver ran. The thermometer did not: `attach` refused it, since the block has
+        one chip select unless the program says `chip_selects`, which the guide did not
+        name. With `.chip_selects = 2` it ran, and the guide says so now, as well as what a
+        full queue does, that `flash_interface` does not depend on the device, and why a
+        sleeping processor makes a transfer late. The guide of `barrier` had no line for
+        giving a buffer back after reading it, and did not say that its test misses either
+        one of two barriers; it has both now.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

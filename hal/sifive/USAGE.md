@@ -97,6 +97,10 @@ the one that was sent. The program ends with the task because `in_flight()` is 0
 task that also waits for the time, a reading each second, runs on
 `vtr::exec::run(executor, ..., idle, controller)`, as in the demo below.
 
+**For a device on another chip select, say how many there are.** `.chip_selects = 2`,
+beside `.input_hz`, allows 0 and 1. Without it the block has one, and `attach` refuses
+`.chip_select = 1` with `invalid_argument`.
+
 For what is in the flash chip, take
 [`spi-nor`](../../libraries/storage/spi-nor/README.md): it reads, erases and writes, over
 any `spi` controller.
@@ -129,5 +133,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "Nothing wakes a sleeping core" breaks 2: with a plain idle source a transfer of up to 8
   bytes takes 2 ms in place of microseconds, and a longer one is `timeout`. Nothing says
   why. Wanted: the block's interrupt.
+- `auto flash = controller.attach({.chip_select = 0, .max_hz = 50'000'000});` breaks 2:
+  with `.chip_select = 1` it compiles and is refused when it runs, until the program says
+  `.chip_selects = 2` elsewhere. Wanted: a count that has to be given.
 - "two and four data lines" breaks 4: a flash chip is read over one line, at a quarter of
   what it can do.
