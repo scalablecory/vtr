@@ -142,7 +142,7 @@ row over ticked items is marked here.
   - 1. The collector's source, in examples/collector/, written first as a... (1 open sub-item)
   - 2. A decision record amending decisions 0104 (host options), 0108 (items 8...
   - 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails... (5 open sub-items)
-- [12l](plan/phase-12l-usage.md): 11 open, 8 open sub-items, 84 ticked (the first 3 of 14 below)
+- [12l](plan/phase-12l-usage.md): 11 open, 7 open sub-items, 85 ticked (the first 3 of 14 below)
   - (ticked) Batch 0, the machinery: (1 open sub-item)
   - Batch 2, I/O and the runtime's corners: (1 open sub-item)
   - Batch 3, the web stack:

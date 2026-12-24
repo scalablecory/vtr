@@ -554,9 +554,9 @@ parts of the same area, each closed as a batch.
     - [x] `topology-linux`: `today:` `sched_setaffinity`, `taskset` and `hwloc`. Its README
           said that the affinity is the program's to apply; `discover` applies it, and what
           it does not see is a limit on CPU time.
-  - [ ] Seen on the way, outside the batch: the table in `gheap`'s guide compares with
-        glibc's defaults (779 ns for 4 KiB). With `glibc.malloc.hugetlb=1` glibc takes some
-        21 ns there, about as long as the heap, and that guide does not say so.
+  - [x] `gheap`'s guide says below its table that glibc's column is without
+        `glibc.malloc.hugetlb=1`, with which 4 KiB takes 19 ns and not 779, and what small
+        blocks that stay cost. Why they do is a question in `gheap`'s 12m item.
 - [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
       each tried by a fresh reader.
   - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing
