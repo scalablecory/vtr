@@ -54,9 +54,7 @@ Claude's reading, the protocol both leads follow:
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, `mdns-datagram`** (2026-12-24): source and tests of `libraries/net/mdns`: a set
   of services that goes out in IP fragments, and a constructor that ends the program. Also
-  `vmbus-again`, source and tests of `hal/hyperv` (a bus that is ended and started again in
-  one boot fails on a real Hyper-V), and later corrections to the guides of `hal/uefi`,
-  `hal/virtio` and `hal/hyperv`.
+  later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:
