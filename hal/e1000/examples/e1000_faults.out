@@ -1,6 +1,6 @@
 300 frames while nobody looks: 45 are lost
  3 s: the cable is out
  7 s: the cable is in
-12 s: the cable is out
+12 s: the card is gone
 the card fails after 255 frames: I/O failure
 does not start: it does not answer in time

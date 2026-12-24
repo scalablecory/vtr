@@ -139,7 +139,7 @@ and checks the model's `violations` and `faults()` at zero.
 
 ## SDHOST (decision 0080)
 
-- `bcm2835_sdhost_test` (38 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
+- `bcm2835_sdhost_test` (39 cases) against `vtr/bcm2835/testing/sdhost_model.hpp`, with
   `sd::testing::sim_card` in the slot:
   - bring-up: the divisor, the refused core clock, the power bit's two pauses, an SDHC card
     at 4 bits and 25 MHz with its registers whole, R3's missing CRC; the block contract for
@@ -153,8 +153,9 @@ and checks the model's `violations` and `faults()` at zero.
   - each bound, and the block after it: NEW that stays, also through a reset, a state
     machine that stays busy, a transfer or its last block that stops, busy without an end;
     no end of busy waited for after CMD7 and after a read's CMD12;
-  - a cancel in every phase, refused requests, shutdown, a stray interrupt, a data flag
-    that stands in an idle block, a stale status; the card's pins on one controller only.
+  - a cancel in every phase, refused requests, shutdown, also with a program that starts
+    the host again when it is told, a stray interrupt, a data flag that stands in an idle
+    block, a stale status; the card's pins on one controller only.
 - `sdhost_status_fuzz`: SDHSTS, SDEDM and the FIFO from the input while requests run; every
   request ends within its bounds, and none writes past its lease. Whether the data is right
   is not looked at: a block that lies about its FIFO cannot be read rightly.

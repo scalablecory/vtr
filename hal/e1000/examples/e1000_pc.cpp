@@ -70,7 +70,7 @@ vtr::task<void> test_socket(pc_card<Chip>& pc, vtr::exec::executor& loop,
 template <class Chip>
 void test_card(pci_device& device, pc_machine& m, vtr::machine::msi_message interrupt,
                vtr::io::ipv4_address router, void (*print)(const char*, ...)) {
-  static pc_card<Chip> pc; // 20 KB: too large for some stacks
+  static pc_card<Chip> pc; // 40 KB: too large for some stacks
   if (!pc.start(device, m, interrupt)) {
     print("the card does not start\n");
     return;

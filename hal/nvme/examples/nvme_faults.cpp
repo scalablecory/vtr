@@ -1,11 +1,12 @@
 // Saves a block on drives that fail, each in its own way, and says what the program learns.
 #include "disk_guard.hpp"
 #include "nvme_bench.hpp"
+#include "save_block.hpp"
 
 #include <array>
 #include <cstdio>
+#include <span>
 #include <vtr/core/failure.hpp>
-#include <vtr/io/error.hpp>
 
 namespace {
 
@@ -32,26 +33,17 @@ const char* why(nvme::init_error e) {
 }
 // guide: end
 
-// guide: save
-// When this returns, the block is on the drive and outlives a power cut. `block` is full blocks of
-// yours, `at` a place on the drive that is yours too: what was there is gone.
-template <class Disk>
-vtr::task<void> save(Disk& disk, std::uint64_t at, vtr::lease block) {
-  const auto done = co_await disk.write_blocks(at, std::move(block), {}, vtr::io::block_write::fua);
-  if (!done.status)
-    vtr::io::raise_failure(done.status.error());
-}
-// guide: end
-
-vtr::task<void> life(bench<>& on, vtr::lease block) {
+// guide: life
+vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
   try {
-    co_await guarded(on.disk, on.loop, save(on.disk, 7, std::move(block)));
+    co_await guarded(on.disk, on.loop, save(on.disk, 7, block));
     std::puts("saved");
   } catch (const vtr::failure& failed) {
     std::printf("%s, after %d s\n", failed.what(),
                 static_cast<int>(on.clock.now().ns / 1'000'000'000));
   }
 }
+// guide: end
 
 void try_on(const char* name, drive& chip, void (*trouble)(drive&) = [](drive&) {}) {
   std::printf("%-12s ", name);
@@ -62,9 +54,7 @@ void try_on(const char* name, drive& chip, void (*trouble)(drive&) = [](drive&) 
   }
   trouble(chip);
   alignas(4) std::array<std::byte, 512> storage{};
-  vtr::lease block = vtr::lease::borrow(storage);
-  block.commit(storage.size());
-  on.run(life(on, std::move(block)));
+  on.run(life(on, storage));
 }
 
 } // namespace

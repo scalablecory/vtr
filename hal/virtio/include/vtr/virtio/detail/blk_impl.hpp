@@ -289,9 +289,13 @@ void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept 
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
 void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
-  if (!t_->reset())
+  if (!stop_device(*t_))
     panic("virtio-blk: the device did not reset; its buffers cannot be released");
   running_ = false;
+  // First everything is given up, then who waits is told: a program that is resumed may call
+  // init, and its new requests take the tags again.
+  io::op_id stopped[QueueDepth]{};
+  std::size_t count = 0;
   for (std::uint16_t t = 0; t < triples_; ++t) {
     if (!in_use_[t])
       continue;
@@ -304,19 +308,21 @@ void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
                                                         : machine::dma_direction::to_device);
       s->payload.mapped = false;
     }
-    if (auto h = table_.complete(owner_[t], err(e)))
-      h.resume();
+    stopped[count++] = owner_[t];
   }
   free_count_ = 0;
   if (!mem_.empty())
     dma_->unmap_static(mem_);
   mem_ = {};
   t_ = nullptr;
+  for (std::size_t i = 0; i < count; ++i)
+    if (auto h = table_.complete(stopped[i], err(e)))
+      h.resume();
 }
 
 template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
 std::unexpected<blk_init_error> blk_device<T, Dma, QueueDepth>::fail(blk_init_error e) noexcept {
-  if (!t_->reset())
+  if (!stop_device(*t_))
     panic("virtio-blk: the device did not reset");
   t_->set_status(status::failed);
   if (!mem_.empty())

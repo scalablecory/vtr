@@ -18,7 +18,8 @@ values, transfers within MDTS and the namespace) and reports any it breaks:
 - forged completions (a tag not in flight, a stale generation, another queue, a repeat);
   a head pointer out of range; the stale phase; a full queue of forged entries; a full
   queue;
-- a DMA mapping refused; an abandoned request; shutdown with a request in flight;
+- a DMA mapping refused; an abandoned request; shutdown with a request in flight, and a
+  program that starts the driver again when the shutdown wakes it;
 - a controller that never disables (DMA stopped, a late answer not written); a fatal
   status; a controller that never becomes ready, never answers an admin command (the wait
   reads a register each turn), fails or goes away in one, answers stray ones, fails one,

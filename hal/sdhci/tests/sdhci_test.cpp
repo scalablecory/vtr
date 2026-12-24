@@ -390,6 +390,59 @@ TEST_CASE("sdhci: shutdown fails queued requests with closed") {
   CHECK_EQ(closed, 2);
 }
 
+namespace {
+// A program that starts the host again as soon as a request of its own ends with closed.
+struct restarter {
+  explicit restarter(fixture& of) : bench(of) {
+    for (sd::request* r : {&first, &second, &again}) {
+      r->cmd = {sd::cmd::send_status, std::uint32_t{bench.card.info().rca} << 16,
+                sd::response_type::r1};
+      r->context = this;
+      r->on_complete = [](sd::request& q) noexcept { ++static_cast<restarter*>(q.context)->ended; };
+    }
+    first.on_complete = [](sd::request& q) noexcept {
+      auto& self = *static_cast<restarter*>(q.context);
+      ++self.ended;
+      self.started = self.bench.bring_up().has_value();
+      self.bench.drv.submit(self.again);
+    };
+  }
+  fixture& bench;
+  sd::request first, second, again;
+  int ended = 0;
+  bool started = false;
+};
+} // namespace
+
+TEST_CASE("sdhci: a program told of a shutdown may start the host again at once") {
+  fixture f;
+  REQUIRE(f.up);
+  restarter p(f);
+  f.drv.submit(p.first);
+  f.drv.submit(p.second);
+  f.drv.poll(); // the first is written
+  f.drv.shutdown();
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 2); // the new start's request is not among them
+  CHECK(!p.second.status && p.second.status.error() == io::error::closed);
+  CHECK(f.drv.set_bus_width(1).has_value()); // the host runs
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 3);
+}
+
+TEST_CASE("sdhci: a program refused by a stopped host may start it, and is served") {
+  fixture f;
+  REQUIRE(f.up);
+  f.drv.shutdown();
+  restarter p(f);
+  f.drv.submit(p.first);
+  CHECK(f.drv.poll());
+  CHECK(p.started);
+  CHECK_EQ(p.ended, 1);
+  f.drv.shutdown();
+  CHECK_EQ(p.ended, 2);
+}
+
 // --- review 2026-12-12-p13b-sd-lan95xx: P13BS-4, 8, 17 -------------------------------------
 
 TEST_CASE("sdhci: a request after shutdown completes with closed, canceled or not") {

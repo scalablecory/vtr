@@ -106,17 +106,8 @@ io::result<void> host<B>::set_high_speed(bool on) noexcept {
 
 template <regs::bus B>
 bool host<B>::poll() noexcept {
-  if (!ready_) { // not running: what was submitted since is refused
-    bool any = false;
-    while (sd::request* r = q_.pop_front()) {
-      r->status = std::unexpected(io::error::closed);
-      r->on_complete(*r);
-      any = true;
-    }
-    if constexpr (takes_sdio)
-      any |= call_card_waiter();
-    return any;
-  }
+  if (!ready_) // not running: what was submitted since is refused
+    return close_all(nullptr);
   bool any = false;
   if constexpr (takes_sdio) {
     if (r_.template read<reg::interrupt_status>().raw() & bits::int_card)
@@ -186,25 +177,40 @@ bool host<B>::call_card_waiter() noexcept
 
 template <regs::bus B>
 void host<B>::shutdown() noexcept {
-  if constexpr (takes_sdio)
-    (void)call_card_waiter();
-  if (!ready_)
+  if (!ready_) {
+    if constexpr (takes_sdio)
+      (void)call_card_waiter();
     return;
+  }
   if (cur_ != nullptr) {
     const bool stopped = reset(bits::reset_cmd | bits::reset_dat);
     if constexpr (takes_dma)
       stop_dma(stopped);
     else
       (void)stopped;
-    finish(std::unexpected(io::error::closed));
-  }
-  while (sd::request* r = q_.pop_front()) {
-    r->status = std::unexpected(io::error::closed);
-    r->on_complete(*r);
   }
   r_.template write<reg::signal_enable>(0);
   r_.template write<reg::clock_control>(0);
   ready_ = false;
+  (void)close_all(std::exchange(cur_, nullptr));
+}
+
+template <regs::bus B>
+bool host<B>::close_all(sd::request* running) noexcept {
+  intrusive_list<sd::request> closed;
+  if (running != nullptr)
+    closed.push_back(*running);
+  while (sd::request* r = q_.pop_front())
+    closed.push_back(*r);
+  bool any = false;
+  if constexpr (takes_sdio)
+    any = call_card_waiter();
+  while (sd::request* r = closed.pop_front()) {
+    r->status = std::unexpected(io::error::closed);
+    r->on_complete(*r);
+    any = true;
+  }
+  return any;
 }
 
 template <regs::bus B>

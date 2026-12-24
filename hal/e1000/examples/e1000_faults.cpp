@@ -32,14 +32,20 @@ const char* why(e1000::init_error e) {
 // guide: end
 
 // guide: cable
-// Once a second: is the cable in, and the card still there? A card that is gone reads as a cable
-// that is out, and `card.ready()` is then false.
+// Once a second: is the cable in, and the card still there?
 template <class Card>
 vtr::task<void> watch_cable(Card& card, vtr::exec::executor& loop, vtr::io::cancel_token stop) {
-  while (co_await loop.sleep_for(vtr::time::seconds(1), stop))
-    if (const auto news = card.link_changed()) // nothing when all is as before
-      std::printf("%2d s: the cable is %s\n", static_cast<int>(loop.now().ns / 1'000'000'000),
-                  *news ? "in" : "out");
+  while (co_await loop.sleep_for(vtr::time::seconds(1), stop)) {
+    const auto news = card.link_changed(); // nothing when all is as before
+    const int now = static_cast<int>(loop.now().ns / 1'000'000'000);
+    if (!card.ready()) {
+      std::printf("%2d s: the card is gone\n", now);
+      (void)co_await loop.sleep_for(vtr::time::seconds(1), stop); // the others notice it too
+      co_return;
+    }
+    if (news)
+      std::printf("%2d s: the cable is %s\n", now, *news ? "in" : "out");
+  }
 }
 // guide: end
 

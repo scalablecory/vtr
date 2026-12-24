@@ -23,11 +23,13 @@ Where it works today:
 | VMware's `e1000e` | not tried; it says that it is an 82574L |
 | a real card with an 82574L or an 82576 | not tried |
 | the network socket on your PC's mainboard | most likely no: there are many other chips |
+| a Raspberry Pi | no: Pis have other chips, and [`cadence`](../cadence/README.md) drives the Pi 5's |
 
 On Linux, `lspci -nn` shows which one you have: `[8086:10d3]` is the 82574L and
-`[8086:10c9]` the 82576. **The driver has not met a real card yet.** It waits for less
-after a reset than Intel's manuals ask for, and that is the first thing to look at when a
-card does not start.
+`[8086:10c9]` the usual 82576. **The driver has not met a real card yet.** Linux does a
+dozen things for these chips that this driver does not, first of all it waits longer after
+a reset. The [README](README.md#known-hazards) lists them: look there first when a card
+does not start, says that it has no address, or loses frames.
 
 ## A first program
 
@@ -84,7 +86,6 @@ int main() {
   on.run(test_socket(on));
 
   chip.set_link(false); // and pulls the cable out
-  (void)on.card.link_changed();
   on.run(test_socket(on));
 
   on.card.shutdown(); // `on` outlives the chip that it uses
@@ -100,7 +101,10 @@ there is a network, but no router answers
 the socket is dead, or the cable is
 ```
 
-The test itself is a file of its own, and works with any network card of this repository:
+`bench`, from [`card_bench.hpp`](examples/card_bench.hpp), is the model's surroundings:
+the router, a clock, the loop that runs the program, memory for the card. The test itself
+is a file of its own. It also takes the cards of [`virtio`](../virtio/USAGE.md), `lan95xx`
+and a USB network adapter:
 
 <!-- example: examples/socket_check.hpp#check -->
 ```cpp
@@ -124,6 +128,7 @@ vtr::task<void> ask(Card& card, vtr::buffer_pool& buffers, vtr::exec::executor& 
     }
     if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
       co_return;
+    (void)card.link_changed(); // looks: has somebody pulled the cable?
   }
 }
 
@@ -135,7 +140,7 @@ vtr::task<void> listen(Card& card, vtr::lease buffer, vtr::io::ipv4_address rout
   while (!answered) {
     auto got = co_await card.receive(std::move(buffer), stop); // gives an empty one for a full one
     if (!got.status)
-      co_return; // stopped
+      co_return; // `ask` is done
     const std::span<const std::byte> frame = got.buffer.bytes();
     if (const auto top = ethernet::parse(frame); top && top->type == ethernet::type_arp)
       if (const auto arp = ethernet::parse_arp(frame.subspan(ethernet::header_size)))
@@ -144,38 +149,59 @@ vtr::task<void> listen(Card& card, vtr::lease buffer, vtr::io::ipv4_address rout
   }
 }
 
-// Throws a vtr::failure when the card itself fails.
+// Nobody else uses the card meanwhile, and `buffers` has two free. Throws a vtr::failure when the
+// card itself fails.
 template <class Card>
 vtr::task<socket_state> check_socket(Card& card, vtr::buffer_pool& buffers,
                                      vtr::exec::executor& loop, vtr::io::ipv4_address router) {
   // The two ends of a cable first agree on a speed, which takes some seconds.
   const auto latest = loop.now() + vtr::time::seconds(10);
-  while (!card.link_up() && loop.now() < latest) {
+  (void)card.link_changed(); // looks, and link_up() has the news
+  while (card.ready() && !card.link_up() && loop.now() < latest) {
     (void)co_await loop.sleep_for(vtr::time::milliseconds(100));
-    (void)card.link_changed(); // looks, and link_up() has the news
+    (void)card.link_changed();
   }
+  if (!card.ready())
+    vtr::io::raise_failure(vtr::io::error::io_failure);
   if (!card.link_up())
     co_return socket_state::dead;
 
+  vtr::lease buffer = buffers.try_acquire();
+  if (buffer.empty())
+    vtr::io::raise_failure(vtr::io::error::no_buffer_space);
   bool answered = false;
   vtr::io::cancel_source stop;
   co_await vtr::exec::when_any(stop, ask(card, buffers, loop, router, stop.token()),
-                               listen(card, buffers.try_acquire(), router, stop.token(), answered));
-  co_return answered ? socket_state::good : socket_state::nobody_answers;
+                               listen(card, std::move(buffer), router, stop.token(), answered));
+  if (answered)
+    co_return socket_state::good;
+  co_return card.link_up() ? socket_state::nobody_answers : socket_state::dead;
 }
 ```
 
-- **The question works in any house.** "Who has 192.168.1.1?" goes to everybody on the
-  cable, and the sender may leave its own address open. A router with that address
-  answers. Another address in the house is just as good.
-- **You give the card an empty buffer and get back a full one.** `receive` keeps your
-  buffer for a later frame, and gives you the one that the frame is in. Nothing is copied.
-  A buffer has 2048 bytes, and goes back to its pool when you drop it.
+- **The question works in any house whose router's address you know.** "Who has
+  192.168.1.1?" goes to everybody on the cable, and the sender may leave its own address
+  open. A big switch in an office may let nothing through for the first 30 seconds: ask
+  for longer there.
+- **You give the card an empty buffer and get back a full one.** The buffer is a
+  `vtr::lease`: whoever holds it owns the memory, and it goes back to its pool when you
+  drop it. `receive` keeps yours for a later frame, and gives you the one that the frame
+  is in. Nothing is copied. `clear()` a buffer that you fill again yourself.
 - **`try_transmit` returns at once.** The frame is then the card's, and leaves in the
   background. When 255 are under way already it says `no_buffer_space`, and the frame is
-  gone. Short frames are filled up to the 60 bytes that a cable wants.
+  gone. Short frames are filled up to the 60 bytes that a cable wants. The largest has
+  1514 bytes, or 1518 with a VLAN tag, and a larger one throws.
+- **`when_any` runs two tasks until one ends,** and cancels the other through `stop`. So
+  the test is over with the answer, or after the third question. It takes more than two as
+  well, and is in `<vtr/exec/when_any.hpp>`.
 - **One `receive` at a time.** A second one, while the first waits, comes back at once
-  with `no_buffer_space`.
+  with `no_buffer_space`. So the test needs the card to itself: not beside a network
+  stack.
+- **`receive` and `try_transmit` throw** a `vtr::failure` when the card fails. The others
+  do not.
+- **Frames wait in the card until somebody takes them,** also those of the last room, and
+  what you sent without a cable leaves when there is one again. For a new room `shutdown`
+  the card and `init` it again.
 
 You link `vtr::e1000`, `vtr::executor`, `vtr::ethernet` and `vtr::pools`.
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
@@ -223,8 +249,10 @@ struct pc_card {
 };
 ```
 
-`probe` finds the card's registers, `set_msix` tells the card how to interrupt, and `init`
-resets it and gives it the first 255 buffers. Then look for the cards and test the socket
+`probe` finds the card's registers. `set_msix` tells the card how to interrupt: number 0
+of its interrupts (`.rx_vector = 0`) is the message that you give it. `init` resets the
+card and gives it the first 255 buffers and the rings, two lists in which the card and the
+driver tell each other which buffer is whose. Then look for the cards and test the socket
 of each:
 
 <!-- example: examples/e1000_pc.cpp#sockets -->
@@ -245,7 +273,7 @@ vtr::task<void> test_socket(pc_card<Chip>& pc, vtr::exec::executor& loop,
 template <class Chip>
 void test_card(pci_device& device, pc_machine& m, vtr::machine::msi_message interrupt,
                vtr::io::ipv4_address router, void (*print)(const char*, ...)) {
-  static pc_card<Chip> pc; // 20 KB: too large for some stacks
+  static pc_card<Chip> pc; // 40 KB: too large for some stacks
   if (!pc.start(device, m, interrupt)) {
     print("the card does not start\n");
     return;
@@ -295,12 +323,17 @@ third card's network does not have:
 - **A `pc_card` is for one chip,** so an image holds the code of the chips that it names.
   A program for one machine names one.
 - **`identity_dma` says that the card reaches memory directly.** The firmware must not
-  have left an IOMMU on in between. For a machine whose devices do not see the
+  have left an IOMMU on in between, the part of a PC that gives devices other addresses
+  than the processor's. For a machine whose devices do not see the
   processor's caches the driver does not compile.
 - **Two cards at once** are two `pc_card`s, each with an interrupt of its own
   (`message_for(0)`, `message_for(1)`) and its place in `run`.
+- **`shutdown` drops what has not left yet.** A program that says something last waits
+  until `card.tx_in_flight()` is 0, but not for ever: without a cable nothing leaves.
 
-For a web server or anything else with addresses, the way is the one that
+For a program on bare frames, `virtio`'s guide has
+[more](../virtio/USAGE.md#without-addresses-and-sockets), and this card takes the same
+code. For a web server or anything else with addresses, the way is the one that
 [`virtio`'s guide](../virtio/USAGE.md#get-on-the-network) shows: `net::attach_device` and
 `net::receive_loop` take this card as they take that one. The web application of this
 repository boots on both chips so.
@@ -331,18 +364,27 @@ const char* why(e1000::init_error e) {
 }
 ```
 
+`phy_timeout` can also mean that the part of the chip that drives the cable refuses, and
+`no_mac` that the driver looked too early.
+
 After that, the thing that happens every day is a cable that somebody pulls out:
 
 <!-- example: examples/e1000_faults.cpp#cable -->
 ```cpp
-// Once a second: is the cable in, and the card still there? A card that is gone reads as a cable
-// that is out, and `card.ready()` is then false.
+// Once a second: is the cable in, and the card still there?
 template <class Card>
 vtr::task<void> watch_cable(Card& card, vtr::exec::executor& loop, vtr::io::cancel_token stop) {
-  while (co_await loop.sleep_for(vtr::time::seconds(1), stop))
-    if (const auto news = card.link_changed()) // nothing when all is as before
-      std::printf("%2d s: the cable is %s\n", static_cast<int>(loop.now().ns / 1'000'000'000),
-                  *news ? "in" : "out");
+  while (co_await loop.sleep_for(vtr::time::seconds(1), stop)) {
+    const auto news = card.link_changed(); // nothing when all is as before
+    const int now = static_cast<int>(loop.now().ns / 1'000'000'000);
+    if (!card.ready()) {
+      std::printf("%2d s: the card is gone\n", now);
+      (void)co_await loop.sleep_for(vtr::time::seconds(1), stop); // the others notice it too
+      co_return;
+    }
+    if (news)
+      std::printf("%2d s: the cable is %s\n", now, *news ? "in" : "out");
+  }
 }
 ```
 
@@ -356,32 +398,39 @@ else, and at last a card that never starts:
 300 frames while nobody looks: 45 are lost
  3 s: the cable is out
  7 s: the cable is in
-12 s: the cable is out
+12 s: the card is gone
 the card fails after 255 frames: I/O failure
 does not start: it does not answer in time
 ```
 
-- **Frames wait for you, up to 255.** What comes after that is lost, as on any network,
-  and nothing tells you: the driver does not read the card's own count of it. Its own
-  counts are in `card.stats()`.
+- **Frames wait for you, up to 255,** and on a real card a few more in its own memory.
+  What comes after that is lost, as on any network, and nothing tells you: the driver does
+  not read the card's own count of it. Its own counts are in `card.stats()`.
 - **A cable that is out stops nothing.** `receive` goes on waiting, and `try_transmit`
   takes frames until its 255 places are full. Ask `link_up()` when it matters. It has the
   news of the last `link_changed()`, so call that now and then.
 - **`shutdown` before the buffers go.** The card writes into them until then. The driver's
-  destructor does it too, so make the driver the last member, as above. A card that does
-  not react to it any more panics: its memory could never be used again safely.
+  destructor does it too, so make the driver the last member, as above. When the card is
+  still there and does not react, the program stops with a panic: the card could write
+  into that memory at any time. A card that is gone cannot, and there `shutdown` just
+  works.
 
 ## Testing your program
 
 `sim_nic<e1000::e1000e_chip>` is the model, and `sim_nic<e1000::igb_chip>` the one of the
-82576. `chip.deliver(frame)` is a frame that arrives. `chip.sent` is what the card has
-sent, oldest first. `chip.set_link(false)` pulls the cable, `chip.opts().removed = true`
-the card. `chip.violations` lists each rule of the chip that the driver broke, and stays
-empty unless you change the driver. The clock of the bench is only a number, so the ten
-seconds that the tester waits for a cable take no time.
+82576; the bench names its chip in two places, `nic` and `bench::driver`.
+`chip.deliver(frame)` is a frame that arrives. `chip.sent` is what the card has sent,
+oldest first, before the filling up to 60 bytes. The bench's router takes the frames from
+there; with `cable.answers = false` they stay. `chip.set_link(false)` pulls the cable,
+`chip.opts().removed = true` the card. `chip.violations` lists each rule of the chip that
+the driver broke, and stays empty unless you change the driver. The clock of the bench is
+only a number, so the ten seconds that the tester waits for a cable take no time.
 
-With QEMU, `-netdev user,id=n1 -device e1000e,netdev=n1` gives a machine the card and a
-small network with a router at 10.0.2.2.
+With QEMU, `-netdev user,id=n1 -device e1000e,netdev=n1,romfile=` gives a machine the card
+and a small network with a router at 10.0.2.2. The empty `romfile` keeps the firmware from
+starting a driver of its own for the card. On a real PC, switch off starting from the
+network in the firmware's settings: such a driver may still have the card when yours
+comes.
 
 ## Where it stands
 
@@ -399,9 +448,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the library, with the memory in its object.
 - `return "it does not answer in time";` breaks 2: the errors of `init` have names and no
   text. Wanted: `describe(started.error())`.
-- `(void)card.link_changed(); // looks, and link_up() has the news` breaks 1: a program
-  asks again and again whether the cable is in. Wanted: `co_await card.link_change(stop)`,
-  which the card's interrupt ends.
+- `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1: a
+  program asks again and again whether the cable is in. Wanted:
+  `co_await card.link_change(stop)`, which the card's interrupt ends.
 - `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
   model is in the library's own tests, where a program outside this repository cannot
   include it. Wanted: `#include <vtr/e1000/testing/sim_nic.hpp>`.

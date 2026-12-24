@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a request submitted from the completion of one that `sdhost::shutdown()` ended was
+  ended by the same shutdown, also when the program had started the host again. The
+  shutdown ends what was submitted before it.
 - Fixed: a second `dma_channel::init` reset the channel under a running transfer, and
   mapped the control blocks again without ending the first mapping. It is `in_use` during a
   transfer, and maps them once. Control blocks the engine cannot reach no longer stay

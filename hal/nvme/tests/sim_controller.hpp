@@ -532,8 +532,8 @@ private:
       const std::size_t bytes = std::size_t{nlb} * o_.block_size;
       if (slba >= o_.blocks || nlb > o_.blocks - slba) {
         violations.push_back("I/O past the namespace");
-        a.status = 0x80; // LBA Out of Range
-      } else if (bytes > (std::size_t{page_size} << o_.mdts)) {
+        a.status = 0x80;                                                        // LBA Out of Range
+      } else if (o_.mdts != 0 && bytes > (std::size_t{page_size} << o_.mdts)) { // 0: no limit
         violations.push_back("I/O over MDTS");
         a.status = 0x02;
       } else if (op == io_op::write && o_.write_protected) {

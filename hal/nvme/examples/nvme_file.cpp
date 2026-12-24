@@ -22,7 +22,8 @@ using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;
 using part_type = vtr::block::slice<driver>;
 
 // Prints a file of at most 4096 bytes. `sectors` has room for eight blocks, on an address that is
-// a multiple of 4. Throws std::bad_expected_access when something fails.
+// a multiple of 4. Whatever fails, a missing file or the drive, throws std::bad_expected_access;
+// the code behind it is in its error().
 vtr::task<void> print_file(driver& disk, std::string_view path, std::span<std::byte> sectors) {
   vtr::lease block = vtr::lease::borrow(sectors);
   const auto table = (co_await vtr::partition::read_table(disk, block)).value();

@@ -573,6 +573,34 @@ BOTH_CHIPS("a full transmit ring refuses with no_buffer_space until it is reclai
            transmit_ring_full)
 
 template <class Chip>
+void short_frame_filled() {
+  fixture<Chip> f;
+  REQUIRE(f.ok);
+  REQUIRE(f.send(14, 0x5a)); // a header alone
+  REQUIRE(f.send(17, 0x5b));
+  REQUIRE(f.dev.sent.size() == 2u);
+  const auto& filled = f.dev.sent[0];
+  REQUIRE(filled.size() == e1000::min_sent_bytes);
+  const auto header = f.frame(14, 0x5a);
+  CHECK(std::memcmp(filled.data(), header.data(), 14) == 0);
+  for (std::size_t i = 14; i < filled.size(); ++i)
+    CHECK(filled[i] == std::byte{0});
+  CHECK_EQ(f.dev.sent[1].size(), 17u);
+  // A buffer without the room is refused, and goes back.
+  f.drv.poll(); // takes the sent ones back
+  const auto free_now = f.pool.available();
+  auto full = f.pool.try_acquire();
+  full.append(full.tailroom());
+  full.trim_front(full.size() - 16);
+  const io::testing::caught refused{io::testing::thrown::invalid_argument,
+                                    io::error::invalid_argument};
+  CHECK(io::testing::caught_from([&] { (void)f.drv.try_transmit(std::move(full)); }) == refused);
+  CHECK_EQ(f.pool.available(), free_now);
+}
+BOTH_CHIPS("a frame too short for the chip's own padding is sent with zeros behind it",
+           short_frame_filled)
+
+template <class Chip>
 void dma_refusals() {
   fixture<Chip> f;
   REQUIRE(f.ok);
@@ -684,6 +712,23 @@ void link_changes() {
 }
 BOTH_CHIPS("link changes interrupt on their own vector, each one acknowledged", link_changes)
 
+template <class Chip>
+void frame_waits_for_link() {
+  fixture<Chip> f;
+  REQUIRE(f.ok);
+  f.dev.set_link(false);
+  REQUIRE(f.send(60, 7)); // taken all the same
+  f.drv.poll();
+  CHECK_EQ(f.dev.sent.size(), 0u);
+  CHECK_EQ(f.drv.tx_in_flight(), 1u);
+  f.dev.set_link(true);
+  f.drv.poll();
+  CHECK_EQ(f.dev.sent.size(), 1u);
+  CHECK_EQ(f.drv.tx_in_flight(), 0u);
+}
+BOTH_CHIPS("a frame sent without a link waits in the ring and leaves when it is back",
+           frame_waits_for_link)
+
 // --- shutdown ------------------------------------------------------------------------------
 
 template <class Chip>
@@ -750,7 +795,8 @@ void removed_device_fails() {
   CHECK(io::testing::caught_from([&] { (void)fx.send(60, 2); }) == failed);
   const auto resets = fx.dev.resets;
   fx.drv.shutdown();
-  CHECK_EQ(fx.dev.resets, resets); // not reset: it is gone
+  CHECK_EQ(fx.dev.resets, resets);       // not reset: it is gone
+  CHECK_EQ(fx.drv.stats().removals, 1u); // the same removal
   CHECK_EQ(fx.dma.live, 0);
   CHECK_EQ(fx.pool.available(), 64u);
   CHECK(io::testing::caught_from([&] { (void)fx.send(60, 3); }) == failed);
@@ -763,6 +809,27 @@ void removed_device_fails() {
 }
 BOTH_CHIPS("a removed device fails receive and transmit with io_failure until init",
            removed_device_fails)
+
+// Nobody called link_changed(): shutdown is the first to read all ones, before its reset or
+// during it. The device is gone, so its DMA is too: the buffers go back, nothing panics.
+template <class Chip>
+void removal_found_by_shutdown() {
+  for (const bool during : {false, true}) {
+    fixture<Chip> fx;
+    REQUIRE(fx.ok);
+    (during ? fx.dev.opts().removed_by_reset : fx.dev.opts().removed) = true;
+    fx.drv.shutdown();
+    CHECK_EQ(fx.drv.stats().removals, 1u);
+    CHECK_EQ(fx.drv.stats().master_disable_timeouts, 0u); // one read said it, not a wait
+    CHECK(!fx.drv.link_up());
+    CHECK_EQ(fx.dma.live, 0);
+    CHECK_EQ(fx.rx_pool.available(), rx_count);
+    const io::testing::caught failed{io::testing::thrown::io_failure, io::error::io_failure};
+    CHECK(io::testing::caught_from([&] { (void)fx.send(60, 1); }) == failed);
+  }
+}
+BOTH_CHIPS("a device that was removed unseen gives its buffers back at shutdown",
+           removal_found_by_shutdown)
 
 // P13B-13: one receive at a time. A second while one waits fails at once with its lease;
 // the first stays the waiter and gets the next frame.

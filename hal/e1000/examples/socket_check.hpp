@@ -1,5 +1,6 @@
 // Checks a network socket in the wall: is there a cable with something at its other end, and does
-// the router answer? For any network card, and without an address of our own.
+// the router answer? For a network card that can say whether its cable is in, and without an
+// address of our own.
 #pragma once
 
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/error.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 // guide: check
@@ -35,6 +37,7 @@ vtr::task<void> ask(Card& card, vtr::buffer_pool& buffers, vtr::exec::executor& 
     }
     if (!co_await loop.sleep_for(vtr::time::seconds(1), stop))
       co_return;
+    (void)card.link_changed(); // looks: has somebody pulled the cable?
   }
 }
 
@@ -46,7 +49,7 @@ vtr::task<void> listen(Card& card, vtr::lease buffer, vtr::io::ipv4_address rout
   while (!answered) {
     auto got = co_await card.receive(std::move(buffer), stop); // gives an empty one for a full one
     if (!got.status)
-      co_return; // stopped
+      co_return; // `ask` is done
     const std::span<const std::byte> frame = got.buffer.bytes();
     if (const auto top = ethernet::parse(frame); top && top->type == ethernet::type_arp)
       if (const auto arp = ethernet::parse_arp(frame.subspan(ethernet::header_size)))
@@ -55,23 +58,32 @@ vtr::task<void> listen(Card& card, vtr::lease buffer, vtr::io::ipv4_address rout
   }
 }
 
-// Throws a vtr::failure when the card itself fails.
+// Nobody else uses the card meanwhile, and `buffers` has two free. Throws a vtr::failure when the
+// card itself fails.
 template <class Card>
 vtr::task<socket_state> check_socket(Card& card, vtr::buffer_pool& buffers,
                                      vtr::exec::executor& loop, vtr::io::ipv4_address router) {
   // The two ends of a cable first agree on a speed, which takes some seconds.
   const auto latest = loop.now() + vtr::time::seconds(10);
-  while (!card.link_up() && loop.now() < latest) {
+  (void)card.link_changed(); // looks, and link_up() has the news
+  while (card.ready() && !card.link_up() && loop.now() < latest) {
     (void)co_await loop.sleep_for(vtr::time::milliseconds(100));
-    (void)card.link_changed(); // looks, and link_up() has the news
+    (void)card.link_changed();
   }
+  if (!card.ready())
+    vtr::io::raise_failure(vtr::io::error::io_failure);
   if (!card.link_up())
     co_return socket_state::dead;
 
+  vtr::lease buffer = buffers.try_acquire();
+  if (buffer.empty())
+    vtr::io::raise_failure(vtr::io::error::no_buffer_space);
   bool answered = false;
   vtr::io::cancel_source stop;
   co_await vtr::exec::when_any(stop, ask(card, buffers, loop, router, stop.token()),
-                               listen(card, buffers.try_acquire(), router, stop.token(), answered));
-  co_return answered ? socket_state::good : socket_state::nobody_answers;
+                               listen(card, std::move(buffer), router, stop.token(), answered));
+  if (answered)
+    co_return socket_state::good;
+  co_return card.link_up() ? socket_state::nobody_answers : socket_state::dead;
 }
 // guide: end

@@ -39,20 +39,23 @@ misplaced structures of types the driver does not use (ignored). One transport o
 functions: the second's registers are the ones used, a refused second leaves none, and a
 probe under a queue panics. `tests/virtio_reinit_test.cpp` (in `virtio_test`) and
 `virtio_blk_test` also call `init` on a running driver, and on one of several pairs that a
-device's failure had stopped.
+device's failure had stopped, and shut down a device that has left the bus. A function
+that is there and does not reset, one that has left and one that is only slow to come back
+are three registers pages of `tests/deaf_page.hpp`, which loses the driver's writes
+(x86-64 only).
 
 ## virtio_blk_test (virtio-blk)
 
-`tests/blk_test.cpp` against a simulated device (`tests/sim_blk_device.hpp`):
-negotiation and geometry, the shared block contract (`io/testing/block_contract.hpp`)
-with a write-back cache and again with 4 KiB blocks, write-through and a small queue,
+`tests/blk_test.cpp` against a simulated device (`tests/sim_blk_device.hpp`): negotiation
+and geometry, the shared block contract (`io/testing/block_contract.hpp`) with a
+write-back cache and again with 4 KiB blocks, write-through and a small queue,
 LBA-to-sector translation, FUA as a write then a flush, the device's error statuses, a
 short used length, used entries naming no request, completions in reverse order, an
 abandoned request keeping its buffer until the device answers, a full queue and a refused
-DMA mapping, shutdown with requests in flight, DEVICE_NEEDS_RESET, a read-only device,
-initialization failures, a `size_max` below the block size and a `seg_max` of 0 refused
-at init (the model reports any segment over `size_max` or past `seg_max`), and 32-bit
-PCI configuration reads.
+DMA mapping, shutdown with requests in flight, a program that starts the driver again when
+the shutdown wakes it, DEVICE_NEEDS_RESET, a read-only device, initialization failures, a
+`size_max` below the block size and a `seg_max` of 0 refused at init (the model reports
+any segment over `size_max` or past `seg_max`), and 32-bit PCI configuration reads.
 
 ## Fuzz targets
 

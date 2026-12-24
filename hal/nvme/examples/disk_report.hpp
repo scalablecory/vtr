@@ -34,6 +34,8 @@ vtr::task<void> report(Disk& disk, vtr::lease block, Print print) {
   }
   for (const auto& part : table->partitions())
     print("  %llu MB: %s\n", megabytes(part.count), kind_of(part));
+  if (table->dropped != 0) // it keeps the first 16
+    print("  and %u more\n", static_cast<unsigned>(table->dropped));
   if (table->count == 0)
     print("  no partitions\n");
 }

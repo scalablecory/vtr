@@ -45,7 +45,6 @@ int main() {
   on.run(test_socket(on));
 
   chip.set_link(false); // and pulls the cable out
-  (void)on.card.link_changed();
   on.run(test_socket(on));
 
   on.card.shutdown(); // `on` outlives the chip that it uses

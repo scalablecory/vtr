@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a program that a `blk_device`'s `shutdown()` woke and that called `init` at once
+  had its new start undone by the rest of the shutdown. The driver's state is final before
+  the first request is told.
+- Fixed: `shutdown()` of a device that had left the PCI bus panicked. Its status reads all
+  ones (`status::absent`) at the end of the wait, it does no DMA any more, and the buffers
+  come back. `pci_transport::reset()` is still false then, and the transport may be probed
+  again.
 - A usage guide, [USAGE.md](USAGE.md), and its examples: a virtual machine that counts its
   starts on its disk, on the simulated disk and booted on QEMU, six disks that fail, a
   network card that gets an address, and a lamp switched by bare frames. They replace

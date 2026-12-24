@@ -942,6 +942,28 @@ parts of the same area, each closed as a batch.
         the device, `stop` waited for devices that hang, and an exchange meanwhile went
         unseen. The first two are fixed, the third is the driver's (12m) and the guide
         says for how long. The first page now says where the driver works today.
+  - [x] `nvme`: an informed demo, read and corrected. `today:` a file under Linux or
+        Windows, the firmware's block protocol in a UEFI program; speed not measured, for
+        want of a real drive. A fresh agent wrote a program that keeps a list on a drive.
+        It compiled, and its first write failed: a borrowed lease is empty until
+        `commit`, which the guide did not say. The guide has a section on it now, "Keep
+        something". Corrected: which failures are values, the kinds of the others, how
+        long `init` and `shutdown` hold up the program, and what the guard does not see.
+        The reader found that `init`'s wait for an admin command took milliseconds, not
+        seconds, and that a program that `shutdown` woke could not start the driver
+        again. Both are fixed.
+  - [x] `e1000`: an informed demo, read and corrected. `today:` a socket or a raw socket
+        under Linux; `virtio` in a virtual machine; not measured. A fresh agent wrote a
+        doorbell on bare frames from the guide. Corrected in the example: a cable pulled
+        while the question waits said "no router answers", and so did a pool without
+        buffers. The reader found that `shutdown` of a card that was pulled panicked, and
+        that a frame of less than 17 bytes went to a chip that refuses it. Both are fixed.
+  - [x] The faults behind these, looked for in every driver of `hal/`: a function that
+        ends several requests and resumes a caller before its own state is final. `nvme`,
+        `virtio`'s disk, `sdhci` and `bcm2835`'s SDHOST had it and are fixed, each with a
+        test that starts the driver again from the program that is told. A reset waited
+        for on a device that has left the bus: `e1000` and `virtio` panicked, and no
+        longer do.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

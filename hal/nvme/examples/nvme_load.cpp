@@ -37,9 +37,12 @@ vtr::task<void> load_pieces(Disk& disk, load_job& job) {
   }
 }
 
-// Fills `into` with the blocks from `first` on.
+// Fills `into`, which is whole blocks, with those from `first` on. Throws a vtr::failure when it
+// did not work. Nobody else uses the drive meanwhile.
 template <class Disk>
 vtr::task<void> load(Disk& disk, std::uint64_t first, std::span<std::byte> into) {
+  if (into.size() % disk.geometry().block_size != 0)
+    vtr::io::raise_failure(vtr::io::error::invalid_argument);
   load_job job{first, into};
   co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),
                          load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),

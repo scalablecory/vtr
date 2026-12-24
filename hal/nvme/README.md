@@ -116,6 +116,10 @@ own (the awaiters are `io::slot_awaiter`s in the caller's frame).
   event loop, which costs a memory read per poll when idle.
 - **The controller's own time limit is not used** (CAP.TO): one that takes longer to get
   ready than `config::ready_polls` register reads is refused with `ready_timeout`.
+- **Old and odd controllers**: an NVMe 1.0 controller has no list of its active namespaces
+  and needs `config::nsid = 1`. From memory, not checked for this driver: Linux waits about
+  2 s before it reads the status of a few models after CC.EN changes. One that reads as
+  all ones meanwhile is `absent` here, and a second `init` may do.
 - **No real controller yet**: only the model and QEMU's emulated one have run it.
 
 ## Not supported

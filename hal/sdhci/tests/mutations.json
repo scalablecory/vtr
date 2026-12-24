@@ -25,16 +25,16 @@
  },
  {
   "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
-  "from": "if (!ready_) { // not running: what was submitted since is refused",
-  "to": "if (!ready_) { return false;",
+  "from": "    return close_all(nullptr);",
+  "to": "    return false;",
   "test": "sdhci_test",
   "filter": "request after shutdown",
   "why": "a request after shutdown completes with closed"
  },
  {
   "file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp",
-  "from": "if (!ready_) { // not running: what was submitted since is refused",
-  "to": "if (!ready_) { return false;",
+  "from": "    return close_all(nullptr);",
+  "to": "    return false;",
   "test": "sdhci_test",
   "filter": "shut-down host fails at once",
   "why": "a request to a shut-down host completes with closed, also through sd::card"
@@ -96,7 +96,7 @@
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  r_.template write<reg::interrupt_enable>(bits::int_used); // the flag", "to": "  // the flag", "test": "sdhci_sdio_test", "filter": "a canceled wait turns", "why": "a disarmed interrupt's flag is off"},
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  r_.template write<reg::signal_enable>(bits::int_used | bits::int_card);", "to": "  r_.template write<reg::signal_enable>(bits::int_used);", "test": "sdhci_sdio_test", "filter": "its flag is off before the waiter runs", "why": "an armed interrupt raises the line that wakes the core"},
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "    (void)call_card_waiter();", "to": "    (void)0;", "test": "sdhci_sdio_test", "filter": "a shutdown, and an init", "why": "a wait does not outlive the host it began on"},
- {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "      any |= call_card_waiter();", "to": "      any |= false;", "test": "sdhci_sdio_test", "filter": "a host that is shut down ends", "why": "a wait that begins on a host that is not running ends"},
+ {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "    any = call_card_waiter();\n  while", "to": "    any = false;\n  while", "test": "sdhci_sdio_test", "filter": "a host that is shut down ends", "why": "a wait that begins on a host that is not running ends"},
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  r_.template write<reg::clock_control>(cc & ~bits::cc_sd_enable);", "to": "  r_.template write<reg::clock_control>(cc);", "test": "sdhci_test", "filter": "raised to high speed", "why": "the SD clock is stopped while the timing changes"},
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  hc = on ? (hc | bits::hc_high_speed) : (hc & ~bits::hc_high_speed);", "to": "  hc = on ? (hc | bits::hc_high_speed) : hc;", "test": "sdhci_test", "filter": "raised to high speed", "why": "the controller goes back to default timing"},
  {"file": "hal/sdhci/include/vtr/sdhci/sdhci.hpp", "from": "    return o_.base_clock_hz != 0 ||", "to": "    return (o_.base_clock_hz & 0) != 0 ||", "test": "sdhci_test", "filter": "whose clock the caller gives", "why": "a controller whose capabilities say nothing is taken to have high speed"},
@@ -122,5 +122,7 @@
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "      if (st & bits::err_adma) {", "to": "      if (st & bits::err_adma & 0) {", "test": "sdhci_adma2_test", "filter": "an ADMA error is", "why": "an ADMA error is counted with its status"},
  {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "      (void)r.buffer.append(static_cast<std::uint32_t>(sd::data_bytes(r)));", "to": "      (void)0;", "test": "sdhci_adma2_test", "filter": "128 blocks takes two", "why": "a read's bytes are in its lease's size"},
  {"file": "hal/sdhci/include/vtr/sdhci/adma2.hpp", "from": "  if (direction != machine::dma_direction::to_device &&\n", "to": "  if (false && direction != machine::dma_direction::to_device &&\n", "test": "sdhci_adma2_test", "filter": "goes through the data port", "why": "a read into a shared cache line loses bytes behind a success"},
- {"file": "hal/sdhci/include/vtr/sdhci/adma2.hpp", "from": "owns_dma_lines<Domain>(asked.buffer, asked.buffer.size(),", "to": "owns_dma_lines<Domain>(asked.buffer, 0,", "test": "sdhci_adma2_test", "filter": "goes through the data port", "why": "the lines looked at are not those the read writes"}
+ {"file": "hal/sdhci/include/vtr/sdhci/adma2.hpp", "from": "owns_dma_lines<Domain>(asked.buffer, asked.buffer.size(),", "to": "owns_dma_lines<Domain>(asked.buffer, 0,", "test": "sdhci_adma2_test", "filter": "goes through the data port", "why": "the lines looked at are not those the read writes"},
+ {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  while (sd::request* r = closed.pop_front()) {", "to": "  while (sd::request* r = closed.empty() ? q_.pop_front() : closed.pop_front()) {", "test": "sdhci_test", "filter": "sdhci: a program", "why": "a request submitted while a stop is told is ended by that stop's loop"},
+ {"file": "hal/sdhci/include/vtr/sdhci/detail/sdhci_impl.hpp", "from": "  ready_ = false;\n  (void)close_all(std::exchange(cur_, nullptr));", "to": "  (void)close_all(std::exchange(cur_, nullptr));\n  ready_ = false;", "test": "sdhci_test", "filter": "told of a shutdown", "why": "a host started by who is told of a stop does not run"}
 ]

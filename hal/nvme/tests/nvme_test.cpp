@@ -543,6 +543,36 @@ TEST_CASE("nvme: shutdown notifies the controller and throws state_conflict (clo
   CHECK(last_thrown == thrown::state_conflict);
 }
 
+namespace {
+// Reads until the driver is stopped, starts it again itself, and reads once more.
+task<void> restart_and_read(fixture<>& f, io::result<std::size_t>& again) {
+  io::result<std::size_t> first = io::result<std::size_t>{1};
+  lease back;
+  co_await do_read(f.drv, f.buffer(), 0, 1, first, back);
+  f.dev.hold = false;
+  if (!first && f.drv.init(f.dev, f.dma, f.dma_memory, fixture<>::fast()))
+    co_await do_read(f.drv, f.buffer(), 0, 2, again, back);
+}
+} // namespace
+
+TEST_CASE("nvme: a program that a shutdown wakes may start the driver again at once") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.hold = true;
+  io::result<std::size_t> again = std::unexpected(io::error::canceled), other = again;
+  lease back;
+  start_detached(restart_and_read(f, again));
+  start_detached(do_read(f.drv, f.buffer(), 7, 1, other, back)); // told after the restart
+  f.drv.shutdown();
+  CHECK(!other && other.error() == io::error::closed);
+  CHECK(f.drv.running());
+  CHECK_EQ(f.drv.in_flight(), 1u);
+  for (int i = 0; i < 100; ++i)
+    f.drv.poll();
+  CHECK(again && *again == 1024);
+  CHECK_EQ(f.pool.available(), buf_count);
+}
+
 TEST_CASE(
     "nvme: a stuck controller that will not disable has its DMA stopped before buffers go back") {
   sim_controller::options o;

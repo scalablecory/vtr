@@ -2433,8 +2433,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
         each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
         library, with the memory in its object.
-      - `(void)card.link_changed(); // looks, and link_up() has the news` breaks 1: wanted
-        `co_await card.link_change(stop)`, for every packet device.
+      - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
+        wanted `co_await card.link_change(stop)`, for every packet device.
       - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
       - A frame that the card drops because no buffer waits is counted by the card and
         read by nobody: wanted it in `nic_stats`.
@@ -2450,6 +2450,9 @@ Each batch of 12l appends its components' items under its own heading below.
         5: the shared items above.
       - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
         `drive.start(device, bridge, map, dma)`, with its memory in the object.
+      - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
+        breaks 1: a reader's first write failed for want of the `commit` after it. Wanted
+        `write_blocks(place, bytes, block_write::fua)` on a span, for every block device.
       - `disk.shutdown();` breaks 4: a request has no time limit. Wanted
         `{.time_limit = seconds(30)}`, for `virtio`'s disk too, whose guide has the same
         guard.

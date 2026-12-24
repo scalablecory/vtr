@@ -6,6 +6,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
   boots on two emulated drives (`guides_nvme_qemu`).
+- Fixed: a program that `shutdown()` or `check_device()` woke and that called `init` at
+  once had its new start undone by the rest of the stop. The driver's state is final before
+  the first request is told.
+- Hazard named: "Old and odd controllers".
 - Fixed: `init` waited for an admin command for milliseconds, not for the seconds that
   `config::admin_polls` stands for, and could refuse a slow drive. Each poll now reads a
   register. A controller that goes away meanwhile is `absent`; it was `controller_fatal`.

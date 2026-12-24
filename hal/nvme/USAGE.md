@@ -126,6 +126,8 @@ vtr::task<void> report(Disk& disk, vtr::lease block, Print print) {
   }
   for (const auto& part : table->partitions())
     print("  %llu MB: %s\n", megabytes(part.count), kind_of(part));
+  if (table->dropped != 0) // it keeps the first 16
+    print("  and %u more\n", static_cast<unsigned>(table->dropped));
   if (table->count == 0)
     print("  no partitions\n");
 }
@@ -147,6 +149,83 @@ that asks the driver for answers. Link `vtr::nvme` and `vtr::executor`, and here
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
 
+## Keep something
+
+A game wants to know its best score after the machine was off. It has a block of the drive
+for that, and reads it before it writes:
+
+<!-- example: examples/nvme_keep.cpp#keep -->
+```cpp
+// The block that belongs to the game, and what is in it. The mark is how the game knows its own.
+constexpr std::uint64_t place = 40;
+struct record {
+  std::array<char, 8> mark{'m', 'y', ' ', 'g', 'a', 'm', 'e', '1'};
+  std::uint32_t best = 0;
+};
+
+// Ends a game: says the best score so far, and keeps this one if it is better. `block` has the size
+// of one block of the disk.
+template <class Disk>
+vtr::task<void> end_game(Disk& disk, std::span<std::byte> block, std::uint32_t points) {
+  const auto got = co_await disk.read_blocks(place, 1, vtr::lease::borrow(block));
+  if (!got.status)
+    vtr::io::raise_failure(got.status.error());
+
+  record kept;
+  std::memcpy(&kept, block.data(), sizeof kept);
+  if (kept.mark != record{}.mark)
+    kept = record{}; // the first game on this drive
+  std::printf("the best was %u, now %u\n", kept.best, points);
+  if (points <= kept.best)
+    co_return;
+
+  kept.best = points;
+  std::memcpy(block.data(), &kept, sizeof kept);
+  co_await save(disk, place, block);
+  std::puts("a new best, and it is safe");
+}
+```
+
+Played twice, with the drive's power off in between:
+
+<!-- output: examples/nvme_keep.out -->
+```text
+the best was 0, now 4200
+a new best, and it is safe
+the best was 4200, now 1700
+```
+
+`save` is a file of its own, for any disk of this repository:
+
+<!-- example: examples/save_block.hpp#save -->
+```cpp
+// Writes whole blocks of yours to the disk, from block `at` on: what was there is gone. When this
+// returns, they outlive a power cut. `bytes` starts at a multiple of 4. Throws a vtr::failure when
+// it did not work.
+template <class Disk>
+vtr::task<void> save(Disk& disk, std::uint64_t at, std::span<std::byte> bytes) {
+  vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet
+  blocks.commit(blocks.tailroom());              // now all of them: this is to be written
+  const auto done =
+      co_await disk.write_blocks(at, std::move(blocks), {}, vtr::io::block_write::fua);
+  if (!done.status)
+    vtr::io::raise_failure(done.status.error());
+}
+```
+
+- **A write needs a lease with something in it.** A borrowed buffer is empty, however much
+  it has room for. `commit` says how many of its bytes count.
+- **A finished write may still be in the drive's own memory, which a power cut empties.**
+  `fua`, "force unit access", waits until the block is on the drive. For many blocks,
+  write them all without it, and when all have finished `co_await disk.flush()` once.
+  When a flush fails, write them again.
+- **What is broken throws, what you can wait out is in `.status`:** a drive with no room
+  for one more request, or a wait that you have canceled. The `{}` is where a program
+  puts its way to cancel. `flush` answers the same way, so look at what it returns.
+- **There is no undo.** Block 0 of somebody's drive is where their partitions are written
+  down, and a program with a wrong number deletes them. Give your program a partition of
+  its own, and never the drive that the machine starts from.
+
 ## Use the real drive
 
 On a PC the firmware has given the drive its address, and the driver finds it on the PCI
@@ -167,6 +246,7 @@ struct pc_drive {
   registers_type registers;
   hw::identity_dma dma; // the drive sees memory as the processor does
   alignas(4096) std::array<std::byte, driver::memory_needed> memory{};
+  alignas(4) std::array<std::byte, 4096> block{}; // the drive writes here
   driver disk; // the last member, so that it stops the drive before the others go
 
   bool start(pci_device& device, const vtr::pci::host_bridge& bridge) {
@@ -177,7 +257,8 @@ struct pc_drive {
 ```
 
 `probe` finds the registers, and `init` waits until the drive is ready. The program takes
-one drive after the other:
+one drive after the other. `guarded`, from [further down](#when-it-goes-wrong), ends the
+wait for a drive that has fallen silent:
 
 <!-- example: examples/nvme_pc.cpp#drives -->
 ```cpp
@@ -186,12 +267,13 @@ struct no_sleep { // the loop asks the drive again and again
   void wait(vtr::time::instant) noexcept {}
 };
 
-vtr::task<void> look(pc_drive& drive, void (*print)(const char*, ...)) {
-  alignas(4) static std::array<std::byte, 4096> storage; // the drive writes here
-  if (drive.disk.geometry().block_size > storage.size())
+vtr::task<void> look(pc_drive& drive, vtr::exec::executor& loop, void (*print)(const char*, ...)) {
+  if (const auto size = drive.disk.geometry().block_size; size > drive.block.size()) {
+    print("a drive with blocks of %u bytes: too large for this program\n", size);
     co_return;
+  }
   try {
-    co_await report(drive.disk, vtr::lease::borrow(storage), print);
+    co_await guarded(drive.disk, loop, report(drive.disk, vtr::lease::borrow(drive.block), print));
   } catch (const vtr::failure& failed) {
     print("the drive fails: %s\n", failed.what());
   }
@@ -201,7 +283,7 @@ vtr::task<void> look(pc_drive& drive, void (*print)(const char*, ...)) {
 // Returns how many drives there are. `bridge` tells where the processor sees their registers.
 int report_drives(hw::pci_config_access config, const vtr::pci::host_bridge& bridge,
                   void (*print)(const char*, ...)) {
-  static pc_drive drive; // 40 KB: too large for most stacks
+  static pc_drive drive; // 45 KB: too large for most stacks
   static hw::tsc_clock clock;
   static vtr::exec::executor loop{vtr::time::clock_ref(clock)};
   int found = 0;
@@ -214,7 +296,7 @@ int report_drives(hw::pci_config_access config, const vtr::pci::host_bridge& bri
       return;
     }
     no_sleep idle;
-    vtr::exec::run(loop, look(drive, print), idle, drive.disk);
+    vtr::exec::run(loop, look(drive, loop, print), idle, drive.disk);
     drive.disk.shutdown(); // before `drive` takes the next one
   });
   return found;
@@ -241,13 +323,17 @@ empty:
   answer comes up to that much later.
 - **`identity_dma` says that the drive reaches memory directly** and sees what the
   processor sees. Take it only for such a machine: the firmware must not have left an
-  IOMMU on in between. For a machine whose devices do not see the processor's caches the
-  driver does not compile.
+  IOMMU on in between. The driver does not compile with a type that says that devices do
+  not see the processor's caches. But it can only believe the type: with
+  `aarch64::identity_dma` it compiles for a Raspberry Pi 5 too, and goes wrong there.
 - **Stop a drive before you give its `registers` to another.** `probe` panics while a
   driver runs on them. To use two drives at once, make two `pc_drive`s and name both at
-  the end of `run`.
+  the end of `run`. `config` has to live as long as they do.
+- `enumerate` goes from the first bus through all that is behind it. A large server can
+  have more than one first bus, and drives there are not found.
 - A drive can be divided into namespaces, which look like several drives. The driver takes
-  the first; `init(registers, dma, memory, {.nsid = 2})` takes the one with number 2.
+  the first; `init(registers, dma, memory, {.nsid = 2})` takes the one with number 2. A
+  very old drive (NVMe 1.0) cannot say which it has: give it `{.nsid = 1}`.
 
 ## Read a file
 
@@ -262,7 +348,8 @@ using driver = nvme::legacy::device<drive, nvme::testing::host_dma>;
 using part_type = vtr::block::slice<driver>;
 
 // Prints a file of at most 4096 bytes. `sectors` has room for eight blocks, on an address that is
-// a multiple of 4. Throws std::bad_expected_access when something fails.
+// a multiple of 4. Whatever fails, a missing file or the drive, throws std::bad_expected_access;
+// the code behind it is in its error().
 vtr::task<void> print_file(driver& disk, std::string_view path, std::span<std::byte> sectors) {
   vtr::lease block = vtr::lease::borrow(sectors);
   const auto table = (co_await vtr::partition::read_table(disk, block)).value();
@@ -328,9 +415,12 @@ vtr::task<void> load_pieces(Disk& disk, load_job& job) {
   }
 }
 
-// Fills `into` with the blocks from `first` on.
+// Fills `into`, which is whole blocks, with those from `first` on. Throws a vtr::failure when it
+// did not work. Nobody else uses the drive meanwhile.
 template <class Disk>
 vtr::task<void> load(Disk& disk, std::uint64_t first, std::span<std::byte> into) {
+  if (into.size() % disk.geometry().block_size != 0)
+    vtr::io::raise_failure(vtr::io::error::invalid_argument);
   load_job job{first, into};
   co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),
                          load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),
@@ -344,14 +434,15 @@ vtr::task<void> load(Disk& disk, std::uint64_t first, std::span<std::byte> into)
 ```
 
 `into` is whole blocks and starts at a multiple of 4, and the drive writes straight into
-it. When `load` throws, some pieces are there and some are not.
+it. When `load` throws, some pieces are there and some are not. It wants eight places in
+the drive's queue: when others fill the queue meanwhile, it throws too.
 
 - One request takes up to `max_transfer_blocks`: 128 KB, or less if the drive wants less.
   `{.max_transfer_bytes = 256 << 10}` in `init` allows twice that, and no more is
   possible.
-- Up to `queue_depth` requests can be under way, 32 here. One more is refused with
-  `no_buffer_space` in `.status`. `nvme::device<registers, dma, 128>` makes room for more,
-  and wants more memory.
+- 32 requests can be under way, or fewer if the drive wants fewer. One more is refused
+  with `no_buffer_space` in `.status`. `nvme::device<registers, dma, 128>` makes room for
+  more, and wants more memory.
 - How much faster eight are than one depends on the drive, and we have not measured it on
   a real one.
 
@@ -383,29 +474,22 @@ const char* why(nvme::init_error e) {
 }
 ```
 
-It may take some seconds to say that a drive does not answer. A drive may also be slower
-than that, after a power cut for example: raise `ready_polls` in `init` then.
+A drive has `ready_polls` looks at its registers to get ready, 4 million, which is some
+seconds: a look takes about a microsecond. After a power cut a drive may need longer. It
+says how long at most, in `caps().timeout_500ms` of the driver, and that times 500'000 is
+a good value for `{.ready_polls = ...}` in a second `init`. The whole program stands still
+while `init` waits, and so it does in `shutdown`, up to some seconds, for a drive that
+does not react.
 
-After that, a failed read, write or flush throws a `vtr::failure`: `state_conflict` for a
-drive that is locked or was stopped, `io_failure` for one that reports an error, and the
-drive serves the next request. **A finished write may still be in the drive's own memory,
-which a power cut empties.** Say `fua` for a block that has to stay:
+After that, a failed read, write or flush throws a `vtr::failure`:
 
-<!-- example: examples/nvme_faults.cpp#save -->
-```cpp
-// When this returns, the block is on the drive and outlives a power cut. `block` is full blocks of
-// yours, `at` a place on the drive that is yours too: what was there is gone.
-template <class Disk>
-vtr::task<void> save(Disk& disk, std::uint64_t at, vtr::lease block) {
-  const auto done = co_await disk.write_blocks(at, std::move(block), {}, vtr::io::block_write::fua);
-  if (!done.status)
-    vtr::io::raise_failure(done.status.error());
-}
-```
+| kind | |
+| --- | --- |
+| `io_failure` | the drive reports an error, has given up or is gone |
+| `state_conflict` | the drive is write-protected, or somebody has stopped the driver |
+| `invalid_argument` | not whole blocks, too many at once, past the end of the drive, or memory not at a multiple of 4 |
 
-For many blocks, write them all and then `co_await disk.flush()` once. When that fails,
-write them again. **There is no undo:** block 0 of somebody's drive is where their
-partitions are written down, and a program with a wrong number deletes them.
+A drive that reports an error for one request serves the next one.
 
 The driver keeps no clock. A request that the drive never answers is waited for until
 somebody stops the driver, so let somebody ask:
@@ -413,8 +497,8 @@ somebody stops the driver, so let somebody ask:
 <!-- example: examples/disk_guard.hpp#guard -->
 ```cpp
 // Beside a program that waits for the drive. Once a second it asks whether the drive has given up.
-// One that has work and finishes none of it for `limit` is switched off, so that nobody waits for
-// it any longer.
+// One that has work and finishes nothing at all for `limit` is switched off, so that nobody waits
+// for it any longer.
 template <class Disk>
 vtr::task<void> guard(Disk& disk, vtr::exec::executor& loop, vtr::time::duration limit,
                       vtr::io::cancel_token stop) {
@@ -440,9 +524,26 @@ vtr::task<void> guarded(Disk& disk, vtr::exec::executor& loop, vtr::task<void> w
 }
 ```
 
-`check_device` is true when the drive has given up or is gone, and then its requests have
-failed already. After `shutdown`, whoever waits gets the failure `closed`. Seven drives,
-and what the program that saves a block on each, `guarded`, says:
+`check_device` is true once, when it finds that the drive has given up or is gone, and
+then its requests have failed already; afterwards `disk.running()` says it. After
+`shutdown`, whoever waits gets the failure `closed`. A single lost answer among many good
+ones goes unnoticed here, and whoever waits for it waits on.
+
+This program saves a block so, on seven drives:
+
+<!-- example: examples/nvme_faults.cpp#life -->
+```cpp
+vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
+  try {
+    co_await guarded(on.disk, on.loop, save(on.disk, 7, block));
+    std::puts("saved");
+  } catch (const vtr::failure& failed) {
+    std::printf("%s, after %d s\n", failed.what(),
+                static_cast<int>(on.clock.now().ns / 1'000'000'000));
+  }
+}
+```
+
 
 <!-- output: examples/nvme_faults.out -->
 ```text
@@ -456,7 +557,8 @@ gone:        does not start: nobody answers at its registers
 ```
 
 After `shutdown` the buffers are yours again, also when the drive does not react to it:
-the driver takes away its right to touch memory. A new `init` starts it again. Choose the
+the driver takes away its right to touch memory. A new `init` starts it again, and the
+program that got the failure may call it at once. Choose the
 limit with care: some drives stop for seconds to clean up. A block that `save` was
 writing at that moment may be the old one, the new one, or on a drive without protection
 against it, unreadable.
@@ -494,10 +596,10 @@ try_on("gone:", gone);
 
 `chip.media()` is all of its bytes, for you to prepare and to look at afterwards.
 `violations` lists each rule of the specification that the driver broke, and stays empty
-unless you change the driver. `drive({.block_size = 4096, .blocks = 1000})` is one with
-other blocks. With `hold` you choose the moment of the answers: `release()` gives all that
-wait, and with `reverse` the newest first. The bench's clock is only a number, so 30
-seconds take no time.
+unless you change the driver. A `drive` has 2048 blocks of 512 bytes, all zero, and
+`drive({.block_size = 4096, .blocks = 1000})` is one with other blocks. With `hold` you
+choose the moment of the answers: `release()` gives all that wait, and with `reverse` the
+newest first. The bench's clock is only a number, so 30 seconds take no time.
 
 For a run with QEMU, give it `-drive if=none,id=d0,format=raw,file=disk.img` and `-device
 nvme,drive=d0,serial=1`.
@@ -515,6 +617,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: finding,
   waking and greeting a drive are two calls, with the memory by their side. Wanted:
   `drive.start(device, bridge, map, dma)`, with its memory in the object.
+- `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
+  breaks 1: a program that has bytes and a place for them needs a `save` of its own.
+  Wanted: `co_await disk.write_blocks(place, bytes, block_write::fua)`.
 - `return "it does not answer in time";` breaks 2: the errors of `init` have names and no
   text. Wanted: `describe(started.error())`.
 - `disk.shutdown();` breaks 4: a request has no time limit, and `init` counts reads of a

@@ -11,7 +11,10 @@ namespace vtr::virtio {
 namespace status {
 inline constexpr std::uint8_t acknowledge = 1, driver = 2, driver_ok = 4, features_ok = 8,
                               needs_reset = 64, failed = 128;
-}
+// No device's status: bits 4 and 5 are reserved (2.1). A PCI function that has left the bus
+// reads so.
+inline constexpr std::uint8_t absent = 0xff;
+} // namespace status
 namespace feature {
 inline constexpr std::uint64_t version_1 = std::uint64_t{1} << 32;
 inline constexpr std::uint64_t access_platform = std::uint64_t{1} << 33;
@@ -59,5 +62,15 @@ template <class T>
 concept wide_config_transport = transport<T> && requires(T& t, std::uint16_t off) {
   { t.config32(off) } -> std::same_as<std::uint32_t>;
 };
+
+// Ends the device's access to its rings and buffers, which may be released if this is true:
+// the device is reset, or it is gone. A function that has left the bus does no DMA, and one
+// that comes back was reset on the way, its queues and bus mastering off. It is taken for
+// gone only when the wait of reset() is over: one that is slow to answer after a reset of
+// its link reads all ones for a while too, then 0. False: it is there and may still write.
+template <transport T>
+[[nodiscard]] bool stop_device(T& device) noexcept {
+  return device.reset() || device.status() == status::absent;
+}
 
 } // namespace vtr::virtio

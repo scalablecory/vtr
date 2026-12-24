@@ -420,8 +420,9 @@ public:
 private:
   // A device that does not reset may still DMA into the buffers it holds, so they cannot be
   // released: that is fatal rather than a quiet use-after-free.
-  void reset_or_panic() noexcept {
-    if (!t_->reset())
+  // One copy: init, link_changed and shutdown each come to it, and none of them is hot.
+  [[gnu::noinline]] void reset_or_panic() noexcept {
+    if (!stop_device(*t_))
       panic("virtio: the device did not reset; its buffers cannot be released");
   }
   std::unexpected<init_error> fail(init_error e) noexcept;

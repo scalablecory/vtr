@@ -291,6 +291,11 @@ private:
   bool call_card_waiter() noexcept
     requires takes_sdio;
 
+  // Completes `running` (or null) and every queued request with closed, and calls the card
+  // interrupt's function: true if there was any. The last act of a stop: a program that is
+  // told may call init and submit() at once, and those requests are the new start's.
+  bool close_all(sd::request* running) noexcept;
+
   void finish(io::result<void> s) noexcept {
     sd::request* r = std::exchange(cur_, nullptr);
     r->status = s;

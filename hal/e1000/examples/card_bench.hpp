@@ -23,12 +23,19 @@ using nic = e1000::testing::sim_nic<e1000::e1000e_chip>;
 constexpr auto home_router = vtr::io::ipv4_address::from_octets(192, 168, 1, 1);
 
 // Time on the bench. The loop calls `wait` when there is nothing to do until the next timer, and
-// it is that late at once.
+// it is that late at once. Without a timer, `until` is instant::max(). With something to do, each
+// turn of the loop takes a microsecond.
 struct bench_clock {
   vtr::time::instant time{};
   vtr::time::instant now() const noexcept { return time; }
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant until) noexcept { time = until; }
+  bool poll() noexcept {
+    time += vtr::time::microseconds(1);
+    return false;
+  }
+  void wait(vtr::time::instant until) noexcept {
+    if (until != vtr::time::instant::max() && until > time)
+      time = until;
+  }
 };
 
 // The other end of the cable: a router that answers "who has 192.168.1.1?".
@@ -37,12 +44,11 @@ struct router_on_cable {
   bool answers = true;
 
   bool poll() {
-    if (chip.sent.empty())
+    if (!answers || chip.sent.empty()) // switched off it leaves the frames in `sent`
       return false;
     const auto frame = std::move(chip.sent.front());
     chip.sent.pop_front();
-    if (answers)
-      answer(frame);
+    answer(frame);
     return true;
   }
 

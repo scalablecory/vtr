@@ -16,12 +16,15 @@ namespace nvme = vtr::nvme;
 using drive = nvme::testing::sim_controller;
 
 // Time on the bench. The loop calls `wait` when there is nothing to do until the next timer,
-// and it is that late at once.
+// and it is that late at once. Without a timer, `until` is instant::max().
 struct bench_clock {
   vtr::time::instant time{};
   vtr::time::instant now() const noexcept { return time; }
   bool poll() noexcept { return false; }
-  void wait(vtr::time::instant until) noexcept { time = until; }
+  void wait(vtr::time::instant until) noexcept {
+    if (until != vtr::time::instant::max())
+      time = until;
+  }
 };
 
 // A program's side of the drive. `Driver` is nvme::device, or nvme::legacy::device for FAT.

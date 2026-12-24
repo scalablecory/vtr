@@ -36,16 +36,17 @@ public:
   explicit sim_blk_device(options o) : disk(o.capacity_sectors * 512), o_(o) {}
 
   // --- transport -------------------------------------------------------------------------
+  bool gone = false; // left the bus: every read is all ones, so a reset never completes
   bool reset() noexcept {
     ++resets;
-    if (o_.never_resets)
+    if (o_.never_resets || gone)
       return false;
     status_ = 0;
     q_ = {};
     held.clear();
     return true;
   }
-  std::uint8_t status() noexcept { return status_; }
+  std::uint8_t status() noexcept { return gone ? status::absent : status_; }
   void set_status(std::uint8_t s) noexcept {
     if (status_ & ~s)
       violation("a device status bit was cleared (2.1.2)");

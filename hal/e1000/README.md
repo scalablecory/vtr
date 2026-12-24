@@ -59,7 +59,9 @@ copy, and a frame that does not fit it completes with `message_too_long` (counte
 spare until a later `poll()` maps it, and init fails with `no_memory` if the rings cannot
 be mapped. The reset waits are bounded: a device whose CTRL.RST never clears fails `init`
 with `reset_timeout`, and at shutdown it is fatal (a panic), since its buffers may still
-be written.
+be written. One that left the bus (STATUS all ones) does no DMA, and is no panic. Both
+chips refuse a frame shorter than 17 bytes: the driver fills it with zeros up to there,
+and the chip up to the 60 bytes of Ethernet.
 
 A `pci_function` may probe function after function. Each probe forgets the last one, and a
 refused one leaves no function. A driver holds its own copy of the bus it was given at
@@ -77,12 +79,14 @@ pool during unwinding.
   surprise-removed PCIe function answers every read with all ones; `link_changed()` sees
   STATUS read so (`removals`), stops the driver and reports the link down. `shutdown()`
   then releases the buffers without resetting the device (it is gone from the bus, so its
-  DMA is too), and the failure holds until the next `init()`. The composition calls
+  DMA is too), and the failure holds until the next `init()`. A removal that `shutdown()`
+  is the first to see, before or after its reset, ends the same way. The composition calls
   `link_changed()` on the link interrupt, which a removed device does not raise: a
   composition that must notice removal calls it periodically too.
 - `state_conflict` (`closed`): after `shutdown()`, or before `init()`.
 - `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
-  and header, 4 bytes more with a VLAN tag (`io::frame_fits`).
+  and header, 4 bytes more with a VLAN tag (`io::frame_fits`), or one shorter than 17
+  bytes whose lease has no room to fill it.
 
 Values: a received frame's size; `canceled`; `message_too_long` for a frame longer than
 a caller's lease too small to post (dropped, counted in `rx_too_long`: the peer chose its
@@ -154,10 +158,15 @@ coroutines: receive is an awaiter and takes no frame.
   `hal/barrier`'s outer-shareable barriers (decision 0095: a `dma_wmb` before each tail,
   a `dma_rmb` after DD and before a slot goes back); a non-coherent domain would need
   uncached ring memory.
-- **No settle time after reset.** The driver waits for CTRL.RST to clear, as QEMU models
-  it, and for bus mastering to stop before it; the datasheets' settle delays after a reset
-  (and the 82576's EEPROM auto-read completion, which QEMU does not model) are not waited
-  for. Phase 15 checks them on a real NIC.
+- **Real cards need more than QEMU's.** The driver waits for bus mastering to stop and for
+  CTRL.RST to clear, which is all that QEMU models. Linux's drivers do more for these
+  chips, and this one does none of it (the list is from memory, to be checked against the
+  datasheets when a card does not work): 10 ms before the reset; the EEPROM's auto-read
+  awaited after it (a MAC address read too early shows as `no_mac`); 25 ms after it on the
+  82574L; the semaphore that the PHY shares with a management controller; the errata's
+  bits (82574L: TXDCTL 22, TARC0 26, CTRL_EXT 22, GCR 22, CTRL 29, GCR2 0); and the power
+  states L0s and L1 of the 82574L's link off, with which it can hang. No real NIC has run
+  this driver.
 - **A stray done bit on a frame in flight is believed.** A device that writes DD on a
   transmit descriptor before it has read the buffer gets the buffer reclaimed under it
   (the descriptor ring has no generation); only a device breaking the datasheet's

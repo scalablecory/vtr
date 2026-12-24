@@ -10,8 +10,8 @@
 
 // guide: guard
 // Beside a program that waits for the drive. Once a second it asks whether the drive has given up.
-// One that has work and finishes none of it for `limit` is switched off, so that nobody waits for
-// it any longer.
+// One that has work and finishes nothing at all for `limit` is switched off, so that nobody waits
+// for it any longer.
 template <class Disk>
 vtr::task<void> guard(Disk& disk, vtr::exec::executor& loop, vtr::time::duration limit,
                       vtr::io::cancel_token stop) {
