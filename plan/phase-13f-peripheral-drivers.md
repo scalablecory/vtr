@@ -54,9 +54,12 @@ under the delegation; each item's history is in the 13b file):
             says `tran` (`sd::card`, every host), since an empty slot may answer with
             zeros. OUT_OF_RANGE after the card's last block is no failure, and the data
             flag no longer keeps an idle `poll()` busy.
-      - [ ] Two suspicions of the review that only a board settles (the README's "To
-            verify on hardware"): what an empty slot reports, and whether BUSY_IRPT comes
-            for a card that does not go busy.
+      - [x] SDHOST asks for no end of busy after CMD7 and after a read's CMD12: Linux sends
+            both as R1 to this block, and nothing says that BUSY_IRPT comes for a card that
+            does not go busy.
+      - [ ] What only a board settles (the README's "To verify on hardware"): what an empty
+            slot reports, and whether BUSY_IRPT comes for a CMD12 after a write whose card is
+            no longer busy.
 - [x] exFAT repair keeps a sound file whose clusters a damaged one claims: it decides
       whose each is by valid data length, bitmap and chain before it changes anything, cuts
       the other, and changes nothing when that does not decide it
@@ -68,8 +71,13 @@ under the delegation; each item's history is in the 13b file):
       mark; a directory damaged to start at another's cluster cost the longer one) and
       show a FAT one (the first entry found kept a contested cluster); all three are fixed.
       - [ ] A repair that gives up (`undecided`, exFAT and FAT) counts the collisions and
-            names no file, so its user has to compare every file copied off the volume. The
-            report should name the entries that collide.
+            names no file, so its user has to compare every file copied off the volume. Not
+            a small addition: where a collision is counted only its second entry is at hand,
+            and for a cluster nobody proves neither is. Naming them takes another walk with
+            each entry's path. A shape for it: a function of its own, over a volume that the
+            repair left unchanged, which marks the clusters reached twice and calls back
+            with the path of each entry that reaches one. It parses a damaged volume, so it
+            needs its own bounds, tests and fuzz target, once for each library.
 - [ ] SDMA and ADMA2 in `hal/sdhci`. Not for the Pi 3B: the BCM2835's Arasan block has
       neither (BCM2835 ARM Peripherals, chapter 5: ARG2 at offset 0, the DMA select bits
       reserved), so its card and its SDIO stay on programmed I/O. The Pi 4's second
@@ -262,16 +270,18 @@ QEMU models the blocks of the first six items; the last has register models.
                   checked). In the small blocks BSF-06: the watchdog counts 65536 ticks a
                   second, from Linux's driver; BSF-09: a stopped one has 0 ms left;
                   BSF-10: a refused rate turns the mini UART off.
-            - [ ] A property answer that a boot loader left in the mailbox makes the first
-                  call fail with `bad_answer`. Not seen on QEMU; emptying the mailbox at
-                  the start would take it, but also another owner's message.
+            - [x] A mailbox message that answers no call of this `firmware` object, as one
+                  that a boot loader left, is dropped and counted, within the call's bound.
+                  Linux reads them all and compares none with its buffer.
             - [ ] The watchdog's tick, and whether a stop clears its count, checked on
                   silicon (phase 15).
             - [ ] `rng::read()` right after `init()` may end at its bound while the block
                   discards its first samples; `random::hardware_source` tries again. How
-                  long the warm-up takes has no source: measure it on a board.
-            - [ ] The mini UART's receive overrun (LSR bit 1, cleared by any read of LSR) is
-                  neither reported nor counted.
+                  long the warm-up takes has no source (Linux writes the same count and
+                  waits without a bound): on a board, measure the time from `init()` until
+                  the status register shows a word, and set `rng_max_polls` from it.
+            - [x] The mini UART counts its receive overruns (`aux_uart::overruns()`),
+                  whichever function's look at LSR finds and clears the bit.
 - [ ] Thermal sensor, and the firmware's throttling state.
       - [x] `thermal.hpp`, plus `temperature`, `max_temperature` and... (done: plan/done/phase-13f-peripheral-drivers.md)
             - [x] The adversarial review. BSF-03: a BCM2837 read 5 °C low; the coefficients
@@ -309,9 +319,9 @@ QEMU models the blocks of the first six items; the last has register models.
             - [x] The adversarial review. BSF-08: a framebuffer whose message has another tag
                   unanswered is given back. One not aligned as asked is refused, and the
                   mailbox is waited for as long as Linux waits (1 s).
-            - [ ] `parse_framebuffer` accepts an address in the ARM's peripheral window
-                  (0x3f000000 up on a BCM2837): where the window is depends on the SoC, so
-                  the caller would have to pass it, as it does the end of the ARM's memory.
+            - [x] `parse_framebuffer` refuses a framebuffer that reaches the peripherals
+                  (`overlaps_registers`): the caller passes where they begin (`fb_window`),
+                  which `soc_demo.cpp` takes from `/soc`'s `ranges`.
 - [ ] BCM SPI, AUX SPI, BSC I²C, PCM and I²S, PWM and GPCLK. QEMU 9 and later model SPI0
       (`hw/ssi/bcm2835_spi.c`) and the I²C controller, so `spi0.hpp` gets a raspi3b
       run (research/drivers-13f.md); the rest get a register model from the

@@ -297,12 +297,20 @@
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
-  "from": "  if (i.phys < arm_memory_end)",
-  "to": "  if (i.phys < arm_memory_end && false)",
+  "from": "  if (i.phys < window.arm_memory_end)",
+  "to": "  if (i.phys < window.arm_memory_end && false)",
   "test": "bcm2835_firmware_test",
   "filter": "bcm2835 framebuffer",
   "why": "a framebuffer in the ARM's memory is refused"
  },
+ {"file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp", "from": "  if (i.phys + i.size > window.peripherals)", "to": "  if (i.phys > window.peripherals)", "test": "bcm2835_firmware_test", "filter": "the answer's checks", "why": "a framebuffer whose end reaches the registers is refused"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp", "from": "    for (; i < mailbox_max_polls && !empty(); ++i)\n      drop();", "to": "", "test": "bcm2835_test", "filter": "an earlier stage left", "why": "an old answer that names this program's buffer is not the answer to a request not yet sent"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/mailbox.hpp", "from": "        return {};\n      }\n      ++foreign_;", "to": "        return {};\n      }\n      break;", "test": "bcm2835_test", "filter": "an earlier stage left", "why": "a message to another buffer does not end the call"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "    overruns_ += status.template get<mu_regs::rx_overrun>();", "to": "", "test": "bcm2835_test", "filter": "a receive overrun", "why": "an overrun is counted"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/aux_uart.hpp", "from": "return line_status().template get<mu_regs::tx_empty>();", "to": "return r_.template get<mu_regs::tx_empty>() != 0;", "test": "bcm2835_test", "filter": "a receive overrun", "why": "the writer's look at the status, which clears the bit, counts it too"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "&& c.index != sd::cmd::select_card &&", "to": "&&", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "CMD7 does not wait for an end of busy that may never come"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "(c.index != sd::cmd::stop_transmission || wrote_);", "to": "true;", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "nor does CMD12 after a read"},
+ {"file": "hal/bcm2835/include/vtr/bcm2835/detail/sdhost_impl.hpp", "from": "    wrote_ = !reading;", "to": "    wrote_ = false;", "test": "bcm2835_sdhost_test", "filter": "wait for no end of busy", "why": "CMD12 after a write does wait"},
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
   "from": " || (*offset)[0] != 0 || (*offset)[1] != 0)",

@@ -233,6 +233,14 @@ struct aux_model {
   std::deque<std::uint8_t> received;
   unsigned fifo_room = 8; // bytes the transmit FIFO takes before it reports full
   bool drains = true;     // the FIFO empties as fast as it is written
+  bool overrun = false;   // a character was lost: LSR bit 1, until LSR is read
+  // A character from the line: lost when eight are waiting.
+  void arrives(char byte) {
+    if (received.size() == 8)
+      overrun = true;
+    else
+      received.push_back(static_cast<std::uint8_t>(byte));
+  }
   aux_model() {
     aux.add<aux_regs::irq>();
     aux.add<aux_regs::enables>();
@@ -277,6 +285,8 @@ struct aux_model {
           std::uint64_t v = 0;
           if (!m.received.empty())
             v |= 1;
+          if (std::exchange(m.overrun, false))
+            v |= 1u << 1;
           if (m.fifo_room)
             v |= 1u << 5;
           if (m.fifo_room == 8)

@@ -139,8 +139,11 @@ Every wait on a register has a bound and a counter: CPRMAN's BUSY (`cprman_max_p
 GPPUD's set-up and hold (150 reads each), the mailbox's full and empty flags
 (`mailbox_max_polls`, `mailbox_error::busy` or `no_answer`), the mini UART's transmit FIFO
 (`aux_uart_max_polls`, a dropped byte is counted), the RNG's FIFO (`rng_max_polls`,
-`timeouts()`). An answer on another channel is counted (`foreign()`) and skipped, at most
-`mailbox_max_polls` times; `reclaim`'s wait for a late answer is bounded the same way.
+`timeouts()`). A mailbox message that is no answer to the call (one left by a boot loader,
+or on another channel) is counted (`foreign()`) and dropped, at most `mailbox_max_polls`
+times; `reclaim`'s wait for a late answer is bounded the same way. Characters the mini
+UART lost because its receive FIFO was full are not counted one by one: `overruns()` says
+how often that was seen.
 
 The bus drivers never spin: each transaction has a deadline (twice its time on the bus,
 plus the BSC's stretch bound, plus a slack), checked at every `poll()`, and a transaction
@@ -233,6 +236,10 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   data NACK reads as the byte before it (at the first data byte, as nack_address).
   QEMU's DMA runs a whole chain at the CS write and has no DREQ pacing, no lite channels
   (DEBUG reads 0) and no pause.
+- How long the RNG discards samples after `init()` is not known: Linux waits without a bound
+  and names no time. `rng::read()` gives up after `rng_max_polls`, and
+  `random::hardware_source` tries again. To measure on a board: the time from `init()` until
+  the status register shows a word.
 - What the PWM, PCM, PL011 DMA and interrupt paths assume where the manual is silent or
   its readers disagree is in decisions 0215 and 0216, "To verify on hardware". QEMU has no
   PWM and no PCM, and wires no DMA to its PL011: those three run on register models only.
@@ -271,8 +278,9 @@ To verify on hardware:
 - Whether a reset frees a command that never ends, and whether FORCE_DATA_MODE ends a
   canceled transfer. If not, each request fails at `command_limit`.
 - What a command and a read report with no card in the slot, with and without pull-ups.
-- Whether BUSY_IRPT comes when a card answers a busy command without going busy (CMD7, and
-  CMD12 after a read). If not, each fails at `wait_limit`.
+- Whether BUSY_IRPT comes for a CMD12 after a write whose card is not busy any more. Linux
+  relies on it. If not, such a stop fails at `wait_limit`. (For CMD7, and CMD12 after a
+  read, the driver asks for no end of busy, as Linux does.)
 - Whether SDVDD switches a card's supply on any board. The Pi's slot has its own.
 - Whether REW_TIME_OUT and CRC16 raise an interrupt. If not, a loop that sleeps sees them
   at `sd::card`'s timer (1 s).
@@ -322,7 +330,7 @@ pointers, a run-time pin three.
   `bcm2835_spi_test` and `bcm2835_aux_spi_test` (polled and by interrupt),
   `bcm2835_pwm_test`, `bcm2835_pcm_test`, `bcm2835_pl011_dma_test`; and
   `bcm2835_dma_test`, `bcm2835_gpclk_test`.
-- `bcm2835_sdhost_test` (37 cases): `sd::card` and the block contract over SDHOST's model,
+- `bcm2835_sdhost_test` (38 cases): `sd::card` and the block contract over SDHOST's model,
   each error and bound, late polls and lost words; fuzzed by `sdhost_status_fuzz`; booted
   as `rpi_3b_sdhost_qemu` (`platforms/rpi-3b`).
 - Booted on QEMU raspi3b (`platforms/aarch64-kernel`): `kernel_bus_raspi3b_qemu` (polled),
