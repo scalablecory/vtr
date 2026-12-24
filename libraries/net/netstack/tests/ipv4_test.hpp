@@ -20,13 +20,12 @@
 #include <vtr/net/testing/sim_network.hpp>
 
 #include <cstring>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/detail/stack_internal.hpp>
 #include <vtr/random/siphash.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/udp/udp.hpp>
 

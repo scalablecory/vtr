@@ -782,6 +782,7 @@ void slow_start_to(tcp::cubic& c, std::uint32_t segments, std::uint32_t mss) {
   while (c.window() < segments * mss)
     c.on_ack(mss, mss, 1u << 30, instant{}, milliseconds(100));
 }
+long double in_seconds(duration d) { return static_cast<long double>(d.ns) / 1e9L; }
 // RFC 9438's W_cubic(t) in segments, t seconds after the epoch began.
 long double w_cubic_ref(long double t, long double w_max, long double cwnd_epoch) {
   const long double k = std::cbrt((w_max - cwnd_epoch) / 0.4L);
@@ -806,7 +807,7 @@ TEST_CASE("tcp: CUBIC: after a loss the window follows W_cubic, back at W_max af
   // K = cbrt(30 / 0.4) = 4.217 s: concave up to it, convex after.
   for (const int ms : {1000, 2000, 4217, 6000, 8000, 10000}) {
     ack_clock(c, now, rtt, epoch + milliseconds(ms), mss);
-    const long double ref = w_cubic_ref((now - epoch).ns / 1e9L, 100, 70) * mss;
+    const long double ref = w_cubic_ref(in_seconds(now - epoch), 100, 70) * mss;
     CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.03L);
   }
 }
@@ -852,7 +853,7 @@ TEST_CASE("tcp: CUBIC: a cut with the window above W_max starts a convex epoch f
   instant now{};
   const instant epoch = now;
   ack_clock(c, now, milliseconds(100), now + seconds(8), mss);
-  const long double t = (now - epoch).ns / 1e9L;
+  const long double t = in_seconds(now - epoch);
   const long double ref = (0.4L * t * t * t + 70) * mss; // K = 0: 275 segments
   CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.05L);
 }
@@ -876,7 +877,7 @@ TEST_CASE("tcp: CUBIC: a loss below the last W_max lowers it further (fast conve
   const long double w_max = c.w_max() / 1000.0L, cwnd0 = c.window() / 1000.0L;
   const instant epoch = now;
   ack_clock(c, now, milliseconds(100), now + milliseconds(2000), mss);
-  const long double ref = w_cubic_ref((now - epoch).ns / 1e9L, w_max, cwnd0) * mss;
+  const long double ref = w_cubic_ref(in_seconds(now - epoch), w_max, cwnd0) * mss;
   CHECK(std::fabs(static_cast<long double>(c.window()) - ref) <= ref * 0.03L);
 
   tcp::cubic t;
@@ -963,7 +964,7 @@ TEST_CASE("tcp: CUBIC: a connection's window follows W_cubic in real time after 
   REQUIRE(w_max > 100); // large enough that CUBIC and Reno part
   while (h.now < epoch + seconds(3))
     REQUIRE(step());
-  const long double ref = w_cubic_ref((h.now - epoch).ns / 1e9L, w_max, cwnd0) * 1000;
+  const long double ref = w_cubic_ref(in_seconds(h.now - epoch), w_max, cwnd0) * 1000;
   CHECK(std::fabs(static_cast<long double>(h.c[0].cwnd()) - ref) <= ref * 0.1L);
   CHECK_EQ(h.c[0].stats().timeouts, 0u);
 }

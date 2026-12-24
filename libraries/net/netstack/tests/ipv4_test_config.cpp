@@ -42,23 +42,15 @@ TEST_CASE("netstack-ipv4: TTL and Diffserv are configurable") {
 }
 
 TEST_CASE("netstack-ipv4: a stack configured with TTL 0 is refused (RFC 1122 3.2.1.7)") {
-  // MUST NOT send a datagram with TTL 0: before, such a configuration was taken and
-  // every datagram left with it.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
+  // MUST NOT send a datagram with TTL 0, as every datagram of such a stack would be.
+  CHECK(vtr::testing::panics([] {
     fixed_clock clock;
     fixed_buffer_pool<2048, 8> tx;
     net::stack_config c = direct_stack::make_config();
     c.ttl = 0;
     paged_buffer_pool<> tcp_rx{c.tcp_rx_buffer}, tcp_tx{c.tcp_tx_buffer};
     net::protocol_stack<> st{c, {}, time::clock_ref(clock), tx, {tcp_rx, tcp_tx}};
-    vtr::testing::exit_child(2); // constructed: not refused
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(WIFSIGNALED(status) ||
-        (WIFEXITED(status) && WEXITSTATUS(status) != 2 && WEXITSTATUS(status) != 0));
+  }));
 }
 
 TEST_CASE("netstack-ipv4: no TCP to broadcast or multicast addresses (RFC 1122 4.2.3.10)") {

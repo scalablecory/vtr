@@ -6,14 +6,13 @@
 
 #include <cstddef>
 #include <cstring>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/testing/datagram_contract.hpp>
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/net/device.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
