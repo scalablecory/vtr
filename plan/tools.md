@@ -392,6 +392,14 @@ Done:
 - [x] Obsolete: `--check-spec` covering `plan/reviews/*-mutations.json` (the arena
   review fixes self-review, 2026-12-17): review specs are records of the reviewed code,
   left as they are, so their stale entries are expected.
+- [ ] **A41.** `tools/tests/test_mutate_held.py`'s
+  `test_a_killed_run_blocks_builds_until_its_file_is_restored` failed in `ci.sh deps` on
+  main at edcb4d3d5 under a load of about 10 (another worker building): the build was
+  refused because the killed run's PID was still live ("is changing this checkout's
+  sources") rather than for the left mutant ("put them back with tools/mutate.py
+  --restore"); then one error and four passes alone as the load fell. The test reads the
+  lock before the killed process is reaped: wait on the process's end, not on time. The
+  PC's (its tools batch 9). (The Linux lead, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -1433,6 +1441,10 @@ Done:
   through stood though `collect.py` takes no `--cpu`. Check each cited option of an
   in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
   in deps). (From the PC tools lessons self-review, 2026-12-23.)
+- [ ] **G23.** `rewrap.py --check FILE` reports every overlong paragraph of a file, old
+  ones included, so a worker editing a shared file cannot tell its own lines from others':
+  a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
+  only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
 
 ## H. Perf, bench and the lock
 
