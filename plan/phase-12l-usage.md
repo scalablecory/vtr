@@ -223,10 +223,8 @@ parts of the same area, each closed as a batch.
         the batch's notes entry records it, and the lead checks that when a batch closes.
   - [x] `OUTPUT` runs a Windows program from WSL: `iocp`'s six examples (batch 13b) are
         compared so in the `windows-clang` preset.
-  - [ ] `usage.py refresh` builds and runs on linux-gcc alone (`PRESET` in
-        `tools/usage/usage_refresh.py`), so for a Windows component it formats and then
-        says that no example has an output. Until it takes the preset that registers the
-        examples, `run_example.py --write` and `usage.py sync` do its work.
+  - [x] `usage.py refresh` builds and runs the examples on the preset that registers them,
+        windows-clang for a Windows component (`plan/tools.md`, C62).
 - [x] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
       `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
@@ -522,7 +520,8 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
 - [ ] Batch 13a, the Linux backends: `hal/linux`.
-- [ ] Batch 13b, the Windows backends: `hal/windows`.
+- [x] Batch 13b, the Windows backends: `hal/windows`. Eight guides, all informed demos,
+      each tried by a fresh reader.
   - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing
         game from the guide, with clients that keep their connection; it compiled as
         written and ran three times of three. What it had to guess (what a write sends,
