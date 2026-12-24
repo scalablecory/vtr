@@ -1,14 +1,18 @@
 // The board code that the usage guides show, booted: the example files themselves are linked
 // into this image (CMakeLists.txt), and here they get what start-up code would give them.
 // On QEMU's virt: libraries/platform/devicetree's devicetree_image.cpp with the tree that
-// QEMU passed, libraries/platform/pci's pci_image.cpp with the tree's ECAM window, and
+// QEMU passed, libraries/platform/pci's pci_image.cpp with the tree's ECAM window,
 // libraries/platform/regs' regs_board.cpp with the machine's PL011, which has its data and
-// flag registers where the RP2350's UART has them.
+// flag registers where the RP2350's UART has them, and hal/xhci's xhci_board.cpp with
+// qemu-xhci on the PCIe host.
+#include "xhci_ports.hpp" // hal/xhci/examples: what xhci_board.cpp reports
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vtr/devicetree/devicetree.hpp>
 #include <vtr/pci/pci.hpp>
+#include <vtr/pci/topology.hpp>
 #include <vtr/platform/platform.hpp>
 
 // The guides' functions.
@@ -16,6 +20,9 @@ std::optional<vtr::devicetree::blob> tree_at(const std::byte* address);
 std::optional<vtr::devicetree::reg_entry> first_memory(const vtr::devicetree::blob& tree);
 std::optional<vtr::pci::address> find_network_card(volatile std::uint32_t* window, unsigned buses);
 bool hello_at(std::uintptr_t address);
+std::optional<vtr::pci::resource> find_usb(vtr::pci::ecam_access config,
+                                           const vtr::pci::resources& free);
+bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&));
 
 int vtr::platform::app_main() noexcept {
   using ull = unsigned long long;
@@ -54,6 +61,21 @@ int vtr::platform::app_main() noexcept {
   });
   if (!sent) {
     print("guides: the UART does not take the text\n");
+    return 1;
+  }
+
+  const auto usb = find_usb(pci_config(), pci_resources());
+  const auto at = usb ? pci_bridge().to_phys(bus_addr{usb->base}, usb->size) : std::nullopt;
+  if (!at || !pci_dma() || !map_mmio(*at, usb->size)) {
+    print("guides: no USB controller\n");
+    return 1;
+  }
+  const bool runs = show_usb(at->value, usb->size, [](const plugged_in& device) {
+    print("guides: usb: port %u, USB %u: %04x:%04x, %s\n", device.port, device.usb_version,
+          device.vendor, device.product, device.kind);
+  });
+  if (!runs) {
+    print("guides: the USB controller does not run\n");
     return 1;
   }
   print("guides demo ok\n");

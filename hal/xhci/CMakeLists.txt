@@ -19,9 +19,18 @@ vtr_fuzz(NAME xhci_caps_fuzz SOURCES fuzz/caps_fuzz.cpp DEPS xhci executor pools
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/caps_corpus)
 vtr_benchmark(NAME xhci_bench SOURCES benchmarks/xhci_bench.cpp DEPS xhci executor pools
   simulation)
-vtr_example(NAME xhci_example SOURCES examples/xhci_example.cpp DEPS xhci executor pools
-  simulation RUN FOOTPRINT xhci)
-foreach(t xhci_test xhci_storage_test xhci_event_fuzz xhci_caps_fuzz xhci_bench xhci_example)
+vtr_example(NAME xhci_first SOURCES examples/xhci_first.cpp DEPS xhci executor simulation
+  OUTPUT examples/xhci_first.out FOOTPRINT xhci)
+vtr_example(NAME xhci_watch SOURCES examples/xhci_watch.cpp DEPS xhci executor simulation
+  OUTPUT examples/xhci_watch.out)
+vtr_example(NAME xhci_stick SOURCES examples/xhci_stick.cpp DEPS xhci executor simulation
+  OUTPUT examples/xhci_stick.out)
+vtr_example(NAME xhci_faults SOURCES examples/xhci_faults.cpp DEPS xhci executor simulation
+  OUTPUT examples/xhci_faults.out)
+# Booted by kernel_guides_virt_qemu (platforms/aarch64-kernel).
+vtr_example(NAME xhci_board SOURCES examples/xhci_board.cpp
+  DEPS xhci executor pci aarch64 BOARD aarch64)
+foreach(t xhci_test xhci_storage_test xhci_event_fuzz xhci_caps_fuzz xhci_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
