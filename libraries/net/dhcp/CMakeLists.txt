@@ -36,8 +36,8 @@ foreach(example dhcp_watch dhcp_restart dhcp_app_test)
 endforeach()
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
 set(dhcp_cost_output "")
-if(CMAKE_CXX_FLAGS)
-  # no output: a sanitizer's frames
+if(CMAKE_CXX_FLAGS OR WIN32)
+  # no output: a sanitizer's frames, or Windows'
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
   set(dhcp_cost_output OUTPUT examples/dhcp_cost.gcc.out)
 elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND

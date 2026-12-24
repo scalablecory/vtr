@@ -60,6 +60,8 @@ Claude's reading, the protocol both leads follow:
   `tools/release/package_test.py`, `libraries/core/allocators`' and `hal/linux`'s CMake
   lines for the hosted page source: using vtr from a project outside the tree, where a
   second `add_subdirectory` fails and an installed `pools` does not link.
+- **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
+  a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
   headers, source and tests: what a torn directory sector does to synced data.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,

@@ -1,16 +1,15 @@
 // The stack trace of a thrown exception, captured where it was thrown (decision 0105).
 //
 // The capture replaces the C++ runtime's throw at link time: a program linked with
-// `vtr::throw-trace-capture` (CMakeLists.txt; `--wrap` in an image, interposition on Linux
-// through hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
-// `__wrap___cxa_throw`, which walks the throwing core's machine stack with
-// `_Unwind_Backtrace` (the toolchain's unwinder when hosted, libraries/core/unwind's in an
-// image) into static bounded storage, then throws. Image records are indexed by primary
-// exception pool slot per core; hosted records share a synchronized table across threads.
-// Every throw is observed: a `vtr::raise`, an application's own `throw`, and the standard library's
-// (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one).
-// A program that does not opt in has no wrap and none of this code; `vtr::raise` holds
-// nothing for it.
+// `vtr::throw-trace-capture` (CMakeLists.txt; `--wrap` in an image, interposition on Linux through
+// hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
+// `__wrap___cxa_throw`, which walks the throwing core's machine stack with `_Unwind_Backtrace` (the
+// toolchain's unwinder when hosted, libraries/core/unwind's in an image) into static bounded
+// storage, then throws. Image records are indexed by primary exception pool slot per core; hosted
+// records share a table across threads (no lock on Linux). Every throw is observed: a `vtr::raise`,
+// an application's own `throw`, and the standard library's (libstdc++.so's own calls of
+// `__cxa_throw` bind to the program's interposed one). A program that does not opt in has no wrap
+// and none of this code; `vtr::raise` holds nothing for it.
 //
 // A catch finds the record of the exception it holds with `find`, by the thrown object's
 // address. Records live until final exception release; hosted table exhaustion drops a

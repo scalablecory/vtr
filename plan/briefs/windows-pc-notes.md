@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
+  ever at its first throw, and so could a signal handler that asks for a trace: the hosted
+  table was under a spin lock. It has none now; an image's records are as before. hello_web
+  grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
+  some of the application's own frames as the platform's on hello-web's error page (yours).
 - **The guides of `dhcp` and `dhcp6`** (12l batch 5). Clang gives `dhcp6::client::run` a frame
   of 30 KB: `vtr::task` is `coro_await_elidable`, so it seems that states awaited at once
   land in `run`'s frame, past decision 0040's block (12h has the item; the PC fixes the two
