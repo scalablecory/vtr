@@ -1910,7 +1910,7 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
-      - [ ] (j6a) A theming library, `libraries/media/theme` (`vtr::theme`, on `color`
+      - [ ] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be
             made under media. things like complementary colors/etc. could be part of
