@@ -64,7 +64,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
-  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
+  `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed. With
+  it: the removal of `libraries/core/core-cache` (`plan/upkeep.md`, WR-C6) and of its
+  mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
