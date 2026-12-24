@@ -124,8 +124,11 @@ Things are made actually usable by people, and the hello-web showcase should shi
 - Each library is tested alone well enough that a change needs no end-to-end run across
   half a dozen compilers to be trusted; every compiler belongs in the longest run, the
   last line (2026-12-23). Unconfirmed reading: the outer tier runs the changed
-  components' own tests on one compiler; their dependents, every compiler and the images
-  are the last line's.
+  components' own tests on one compiler, then as many of their dependents as its budget
+  leaves room for, nearest first; the dependents it does not reach, every compiler and the
+  images are the last line's. The last line is one run: one compiler builds and tests the
+  whole tree, and each other compiler and preset runs the libraries' own tests or what
+  differs on it, since the libraries are tested alone.
 
 ## Turned down
 
