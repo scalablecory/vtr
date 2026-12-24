@@ -42,9 +42,11 @@ Where a gate's time went:
 | cadence, lan95xx, e1000, usb | 7 min 43 s | deps 2 min 41 s, asan builds 77.7 s |
 | nvme's gate of three | 9 min 34 s | |
 | sdhci, ti, sd, sdio | 6 min 33 s | deps 87.6 s, asan sd 32.5 s, lint 28.9 s |
+| nvme, sdhci, ti, sd, sdio, all built before | 4 min 43 s | deps 79.6 s, release sdio 16.1 s |
+| ti alone | 2 min 56 s | deps 2 min 00 s, lint 34.7 s |
 | bcm2835 alone | 6 min 17 s | deps 2 min 31 s, standalone 59.6 s, lint 50.6 s |
 
-- One component alone costs 6 minutes and ten cost 16: `deps` and the standalone build
+- One component alone costs 3 to 6 minutes and ten cost 16: `deps` and the standalone build
   are most of a small gate, and `deps` checks the whole tree each time. Gating
   components one by one is the slow way; one gate for the batch is right.
 - `deps` took between 83 s and 161 s for the same work, by what else the machine ran.
@@ -66,6 +68,11 @@ Where a gate's time went:
   next paragraph unless it ends with a full stop.
 - **Stale mutation entries** after rewriting a line. `mutate.py --check-spec` right after
   the edit finds them; it does not see case names that a macro makes.
+- **A mutation entry that still applied and proved nothing.** The shutdown fix in `sdhci`
+  moved the card waiter's call into `close_all`. The same line stayed in the early return,
+  so `--check-spec` was content, and the entry's case no longer reached it. Only a run of
+  the whole spec showed the survivor, a batch later: after a function is split, rerun that
+  function's entries, not only the changed ones.
 - **A guide's program that wrote over a stranger's block.** `nvme_keep` read a mark, did
   not find it, and wrote its own record all the same. Two readers passed it, because the
   model's drive was full of zeros and the output looked right; the lead's intent review
