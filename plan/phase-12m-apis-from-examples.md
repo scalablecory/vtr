@@ -1877,6 +1877,11 @@ Each batch of 12l appends its components' items under its own heading below.
         contact that broke, with a limit, and hands over one device at a time. With the
         moment at which a device has its address it could meet the next port while one
         hangs: tried on the model, port 7 met after 163 ms while port 5 was silent.
+      - "The silent stick took 5 of those seconds" breaks 4: every request of
+        `usb::enumerate` gets 5 s, the specification's outer limit for a request with data
+        (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
+        small requests, and a second with the full time, so that a slow stick within the
+        specification is still met.
       - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
         that asks the driver for `next_due()`.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous

@@ -32,9 +32,12 @@ foreach(example xhci_watch xhci_stick xhci_drawer xhci_faults)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/xhci_ports.hpp
     examples/xhci_bench.hpp DEPS xhci executor simulation OUTPUT examples/${example}.out)
 endforeach()
-# Booted by kernel_guides_virt_qemu (platforms/aarch64-kernel).
-vtr_example(NAME xhci_board SOURCES examples/xhci_board.cpp examples/xhci_ports.hpp
-  DEPS xhci executor pci aarch64 BOARD aarch64)
+# Booted by kernel_guides_virt_qemu (platforms/aarch64-kernel) and guides_qemu
+# (platforms/x86_64-uefi).
+vtr_example(NAME xhci_board SOURCES examples/xhci_board.cpp examples/xhci_board.hpp
+  examples/xhci_ports.hpp DEPS xhci executor pci aarch64 BOARD aarch64)
+vtr_example(NAME xhci_pc SOURCES examples/xhci_pc.cpp examples/xhci_board.hpp
+  examples/xhci_ports.hpp DEPS xhci executor pci x86_64 BOARD x86_64)
 foreach(t xhci_test xhci_storage_test xhci_next_port_test xhci_event_fuzz xhci_caps_fuzz xhci_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)

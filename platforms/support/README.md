@@ -18,7 +18,7 @@ links. The counts below are the hardware functions.
 | [Raspberry Pi 4 Model B](rpi-4b.md) | 0 | 7 | 0 | 0 | 1 | 12 | 0 |
 | [Raspberry Pi 5](rpi-5.md) | 0 | 0 | 9 | 0 | 0 | 18 | 0 |
 | [Raspberry Pi Zero 2 W](rpi-zero-2w.md) | 0 | 20 | 8 | 0 | 0 | 5 | 3 |
-| [x86-64 PC (UEFI)](x86_64-uefi.md) | 0 | 14 | 1 | 0 | 1 | 2 | 0 |
+| [x86-64 PC (UEFI)](x86_64-uefi.md) | 0 | 15 | 0 | 0 | 1 | 2 | 0 |
 | [AMD ZCU102 (Zynq UltraScale+)](zcu102.md) | 0 | 8 | 0 | 0 | 1 | 4 | 2 |
 
 ## The levels

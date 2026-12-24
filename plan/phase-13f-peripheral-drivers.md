@@ -497,11 +497,13 @@ QEMU models the blocks of the first six items; the last has register models.
       `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
       tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
-      `partial: only the kernel-image platform composes it`.
-  - [ ] A PC: `find_usb` of its guide gives the devices their addresses, which a PC's
-        firmware has done already, and no x86-64 image links the driver. Closed by a
-        `kvm-x86_64` image that finds the controller with `pci::enumerate` and `read_bar`,
-        and a boot test with `-device qemu-xhci` that names a stick and a keyboard.
+      `partial: only the kernel-image platform composes it with a class driver (x86-64:
+      the guide's image, below)`.
+  - [x] A PC: `examples/xhci_pc.cpp` finds the controller where the firmware has put it
+        (`pci::enumerate`, `read_bar`), and `guides_qemu` boots it on `q35` behind a root
+        port, where it names a stick, a keyboard and a hub.
+    - [ ] A real PC: several controllers (the example takes the first), an IOMMU that the
+          firmware left on, a legacy handoff. Closed in phase 15.
   - [ ] A DMA domain that is not coherent, which the Pi 4B and 5 have (phases 15f and
         15g): the driver refuses one at compile time (`static_assert(Dma::coherent)`).
         The board's side is RP1's `platform::pci_dma` item below. Closed by the driver's
