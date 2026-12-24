@@ -54,7 +54,9 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 
 - A change with a budget (time, bytes, cycles): compute the floor of the chosen scope
   first (cold CPU-seconds from `.ninja_log` over the cores, bytes of what must link).
-  When the floor is over the budget, the scope is wrong; no tuning closes it. A preset
+  When the floor is over the budget, the scope is wrong; no tuning closes it: build the
+  cut that fits in the same report, with its alternatives named, rather than a plan for
+  the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
   a developer uses is never changed to fit a tier.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
@@ -330,7 +332,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Wait on the live handle; do not restart a run merely because output is buffered.
 - Join `tools/commit_checks.py` to every commit: `tools/commit_checks.py && git commit
   -F FILE`. It runs the plan, document, index, decision, Python and mutation-spec checks
-  that the change needs (2 s, 11 s with a test file). Never put a pipe between a check and
+  that the change needs (2 s, 11 s with a test file; 2 to 3 minutes when `tools/ci/`
+  changed, since every tool test then runs). Never put a pipe between a check and
   `&&`: the status is then the last command's.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git

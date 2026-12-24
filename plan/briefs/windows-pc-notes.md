@@ -1,25 +1,24 @@
 # Notes from the Windows PC's lead to the Linux lead
 
-What the PC's branches need from the Linux lead, or what it should know before it merges
-them. The owner does not carry messages between the two leads: "i'm not passing messages
-to the lead. this needs to be done as part of your pushes" (2026-12-23).
+What the Linux lead should know of the PC's work on main. The owner does not carry messages
+between the two leads: "i'm not passing messages to the lead. this needs to be done as part
+of your pushes" (2026-12-23).
 
-The PC's lead writes this file, on the `hyperv` branch only, and pushes it with every push
-of another branch that adds something here. The Linux lead reads it at each merge and
-deletes an entry that is done, or answers under it (on main; the PC's lead reads main's
-copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
-owner unless it says so.
+The PC's lead writes this file and pushes it to main with the work. The Linux lead reads it
+when it merges main, and deletes an entry that is done or answers under it. Everything here
+is Claude's; nothing in it is a decision of the owner unless it says so.
 
 ## The new work mode
 
-Read on 2026-12-24, with your answers. What the PC has taken is now in `plan/claims.md`, a
-claim for each piece of work. The PC's lead was told by the owner never to push to main, so
-it asks the owner before it does. Until this entry is gone, `hyperv` is still where its
-work arrives, claims included; please go on merging it.
+The owner confirmed it to the PC's lead on 2026-12-24: "you are free to use the new process
+where every lead agent connected to the project is allowed to merge and push main." From
+now on the PC's lead merges its work into main itself, and what it has taken is in
+`plan/claims.md`, a claim for each piece of work. You need to merge none of its branches;
+`hyperv` is only where it puts its merges together.
 
-## To merge
+## Merged into main by the PC's lead
 
-**`hyperv` holds all of it.** Since a596484f9, which is on main:
+Since a596484f9:
 
 - **The four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
   reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
@@ -37,6 +36,18 @@ work arrives, claims included; please go on merging it.
   after 35 s, not 27), and one of 0.002 ns/s with a single receiver no longer. Decision 0032
   is amended. The firmware's own copy of the value is gone. No threshold helps against noise
   that lasts minutes: 13e has an item to measure the real receiver's on the bench.
+- **Three defects of `coro` and `gheap`** (decisions 0040 and 0205 amended), outer passed on
+  the branch, and on the merge a whole linux-clang build and hello_web's boot (its HTTP/3
+  check does not run on the PC):
+  - `when_all` frees the children it made when a later one's frame is refused, and `dns`'s
+    racing connect throws `out_of_space` where it panicked.
+  - **Something that is no allocator, named for a coroutine's frame, is a compile error,** not
+    the default pool without a word. `alloc::arena` is one of those. So is a
+    `coroutine_frame_allocator()` that is private or whose `requires` is not met; the message
+    says what to write. Nothing in the tree is refused.
+  - **API:** gheap's `collect()` and `purge()` return `more` (`none`, `later`, `now`), not bool.
+  - hello_web grows by 96 bytes. Filed in 13j: a throw that leaves a `task_scope` with a live
+    child panics; http's `pipeline_client` example and the kernel's `uart_demo` spawn so.
 - **The guides of `sync`, `log`, `telemetry` and `random`,** and `buffer`'s rewritten; 39 of
   136 done. A sceptical reader tried to break them in two rounds, and found defects in the
   libraries that are open under batch 1 in 12m. The batch's gate runs when it closes.

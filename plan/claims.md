@@ -38,9 +38,6 @@ Claude's reading, the protocol both leads follow:
   (`libraries/io/async-io`'s datagram socket, `hal/linux` uring UDP, the netstack's IP
   layer, the simulator's datagram), `tools/interop/`, `examples/hello-web/qns`, decision
   0125; phase 11's QUIC, HTTP/3 and external-evidence items, WR-T7.
-- **Linux lead, the tiers** (worker branch, 2026-12-23): `tools/ci/`, `tools/ci.sh`,
-  `tools/tests/test_ci_*.py`, `tools/tests/test_deps_reach.py`, their mutation specs;
-  `plan/tools.md` E25 to E28.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -52,11 +49,9 @@ Claude's reading, the protocol both leads follow:
   `dhcp6`, `mdns`, `linklocal`.
 - **PC lead, 12l batch 10, the buses** (2026-12-24): guides, examples and READMEs of
   `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`, `adc`, `usb`.
-- **PC lead, `coro-gheap`** (2026-12-23): `libraries/core/coro`, `libraries/core/gheap`,
-  `hal/linux/gheap-linux`, `libraries/net/dns`'s `connect.hpp`, `detail/connect_impl.hpp`
-  and `detail/race.hpp`; decisions 0040 and 0205. `coro`'s headers are in everything
-  asynchronous: its dependents run in outer before it is merged.
-- **PC lead, `core-defects`** (2026-12-24, after `coro-gheap`): headers, source and tests of
+- **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
+  `hal/linux/gheap-linux`; decision 0205.
+- **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
   `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
   `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
 - **PC lead, `pool-release`** (2026-12-24): `libraries/core/allocators` (`pool.hpp`,

@@ -45,15 +45,15 @@ instead of only at reviews.
 ## 1. The brief
 
 Two leads (Linux and the Windows PC) merge into main. Before a brief, claim its paths and
-items in `plan/claims.md` and push the claim (its protocol); remove the claim in the
-merge commit. Start each worker with the `vtr-worker` agent and worktree isolation; one build-heavy
-worker at a time (documents-only workers don't count). A brief gives its base as a commit
-id. The prompt is the task and what the repository does not hold. A brief is a batch
-(`plan/rules.md`, "Batch the work"): several related items in one area or feature slice,
-ordered by feature value, with one gate, repeat-count, mutation and footprint pass and one
-self-review for the whole batch; never brief a single small item alone. A brief's scope is
-fixed when the worker starts: findings that land under a running worker's plan section go
-to a new worker, under another anchor.
+items in `plan/claims.md` and push the claim (its protocol); remove the claim in the merge
+commit. Start each worker with the `vtr-worker` agent and worktree isolation; one
+build-heavy worker at a time (documents-only workers don't count). A brief gives its base
+as a commit id. The prompt is the task and what the repository does not hold. A brief is a
+batch (`plan/rules.md`, "Batch the work"): several related items in one area or feature
+slice, ordered by feature value, with one gate, repeat-count, mutation and footprint pass
+and one self-review for the whole batch; never brief a single small item alone. A brief's
+scope is fixed when the worker starts: findings that land under a running worker's plan
+section go to a new worker, under another anchor.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a
 worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,
@@ -81,7 +81,9 @@ design choice in it skips this.
   forbids running them): it names the gates and tests, and the lead runs outer on main
   after the merge. A brief that cites a plan id another branch may be filing says "merge
   main before writing the plan entry". A brief with a budget says which of scope, checks
-  and speed are fixed and which are open, the owner's words on scope beside the goal. A
+  and speed are fixed and which are open, the owner's words on scope beside the goal, and
+  gives every tier the owner's budget words cover, not only the one at hand. A brief that
+  bars builds says which claims it expects to stay unproven. A
   brief that says "as X does" names the function or lines in X. A brief that runs the
   interop runner (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once,
   on linux-gcc. A pay-for-use brief names both programs to measure: one that uses the
