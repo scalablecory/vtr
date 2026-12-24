@@ -1343,12 +1343,18 @@ Done:
 
 ## J. QEMU, netns, lab and interop scripts
 
-- [ ] **J1.** `interop_runner.py --sweep`: every case's seconds and the total,
+- [x] **J1.** `interop_runner.py --sweep`: every case's seconds and the total,
   refusing to start while old runner containers or networks exist. (From the QUIC/HTTP/3
-  suites self-review, 2026-12-23.)
-- [ ] **J2.** One runner case list, read by CMake, `interop_runner.py` and the
-  image's `run_endpoint.sh` (today three copies kept in step by hand). (From the
-  QUIC/HTTP/3 suites self-review, 2026-12-23.)
+  suites self-review, 2026-12-23.) Done 2026-12-23 with stand-ins for docker and the
+  runner.
+  - [ ] Not run: no sweep and no docker listing has run against a real Docker (the PC has
+    none). Run `tools/interop/interop_runner.py --sweep` once on the Linux machine.
+- [x] **J2.** One runner case list, `tools/interop/qns/runner_cases.txt`, read by CMake,
+  `interop_runner.py` and the image's `run_endpoint.sh`. (From the QUIC/HTTP/3 suites
+  self-review, 2026-12-23.) Done 2026-12-23; `run_endpoint.sh` ran outside its image,
+  its paths moved and its servers stand-ins.
+  - [ ] Not run: the image has not been built with the list in it, nor a case run on it
+    (the PC has no Docker). `ctest -R quic_runner_quic_go_retry` covers both.
 - [ ] **J3.** hello-web's QEMU script takes one `--rtc` option in place of
   `--no-rtc` and `--now-before-lease`. (From the mDNS and IPv6 self-review, 2026-12-23.)
 - [ ] **J4.** `hello_linux_test.py --keep`, to rerun one fetch against a running

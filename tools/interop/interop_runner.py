@@ -16,7 +16,12 @@ list is kept true). Without the runner, its images or a usable Docker, exit 77 (
 never a pass); an image whose digest is not the pin's, exit 1. $VTR_INTEROP_LOGS names a
 directory to keep the runner's logs and captures in (CASE-PEER/), for a failure's reading.
 
-usage: interop_runner.py CASE PEER QUIC_HQ [HELLO_WEB_QNS]"""
+--sweep runs every case of runner_cases.txt against both peers, one after another, and ends
+with each one's seconds and the total (all of them are over ten minutes: 0221). It refuses
+to start while containers or networks of an old run exist: they would fail its cases.
+
+usage: interop_runner.py CASE PEER QUIC_HQ [HELLO_WEB_QNS]
+       interop_runner.py --sweep QUIC_HQ [HELLO_WEB_QNS]"""
 import hashlib
 import json
 import os
@@ -46,15 +51,31 @@ IMAGES = {
 }
 PEERS = ('quic-go', 'ngtcp2')
 
-# The cases whose server side vtr's endpoint serves (run_endpoint.sh's list, by the names
-# the runner gives the client: change both); the others are refused with 127 there.
-CASES = ('handshake', 'transfer', 'longrtt', 'chacha20', 'multiplexing', 'retry',
-         'resumption', 'blackhole', 'keyupdate', 'ecn', 'amplificationlimit',
-         'handshakeloss', 'transferloss', 'handshakecorruption', 'transfercorruption',
-         'ipv6', 'rebind-port', 'rebind-addr', 'zerortt', 'http3', 'v2',
-         'connectionmigration')
-# The cases run_endpoint.sh serves with hello_web_qns, which must then be given.
-NEEDS_HELLO_WEB_QNS = ('http3',)
+# What the image is built from beside the servers' binaries.
+IMAGE_FILES = ('Dockerfile', 'run_endpoint.sh', 'runner_cases.txt')
+
+
+def read_cases(text):
+    """runner_cases.txt's `case` lines: {case: whose ctest tests run it}, in its order.
+    Raises ValueError on a line of another form, or a case listed twice."""
+    cases = {}
+    for line in text.splitlines():
+        if not line.startswith('case'):
+            continue
+        words = line.split(' ')
+        if len(words) != 3 or words[0] != 'case' or words[2] not in ('quic', 'hello-web',
+                                                                     'none'):
+            raise ValueError('not `case NAME quic|hello-web|none`: %r' % line)
+        if words[1] in cases:
+            raise ValueError('listed twice: %r' % line)
+        cases[words[1]] = words[2]
+    return cases
+
+
+with open(os.path.join(QNS, 'runner_cases.txt'), encoding='utf-8') as case_list:
+    CASES = read_cases(case_list.read())
+# The cases served by hello_web_qns, which must then be given.
+NEEDS_HELLO_WEB_QNS = tuple(c for c, tests in CASES.items() if tests == 'hello-web')
 
 # (case, peer) -> (the runner's verdict, why): each an open finding of phase 11, under the
 # interop runner's sub-item there.
@@ -152,8 +173,7 @@ def build_image(quic_hq, hello_web_qns=None):
     if hello_web_qns:
         servers['hello_web_qns'] = hello_web_qns
     digest = hashlib.sha256()
-    for path in (*servers.values(), os.path.join(QNS, 'Dockerfile'),
-                 os.path.join(QNS, 'run_endpoint.sh')):
+    for path in (*servers.values(), *(os.path.join(QNS, name) for name in IMAGE_FILES)):
         with open(path, 'rb') as f:
             digest.update(f.read())
     tag = 'vtr-qns:' + digest.hexdigest()[:16]
@@ -161,20 +181,84 @@ def build_image(quic_hq, hello_web_qns=None):
         os.mkdir(os.path.join(ctx, 'bin'))
         for name, path in servers.items():
             shutil.copy(path, os.path.join(ctx, 'bin', name))
-        shutil.copy(os.path.join(QNS, 'run_endpoint.sh'), ctx)
-        shutil.copy(os.path.join(QNS, 'Dockerfile'), ctx)
+        for name in IMAGE_FILES:
+            shutil.copy(os.path.join(QNS, name), ctx)
         subprocess.run(['docker', 'build', '-q', '--build-arg', 'BASE=' + IMAGES['base'],
                         '-t', tag, ctx], check=True, capture_output=True)
     return tag
 
 
+# The runner's containers have these names, whatever directory it runs in (its
+# docker-compose.yml), so another copy's stand in the way too.
+CONTAINERS = ('sim', 'server', 'client')
+# Compose names a project, and so its networks, for the runner's directory: this and the
+# commit.
+PROJECT = 'quic-interop-runner'
+
+
+def docker_names(kind):
+    """The (name, compose project) of every container ('ps', stopped ones too) or network
+    ('network'). Raises RuntimeError when docker cannot say."""
+    listing = {'ps': ['ps', '-a', '--format',
+                      '{{.Names}}\t{{.Label "com.docker.compose.project"}}'],
+               'network': ['network', 'ls', '--format',
+                           '{{.Name}}\t{{.Label "com.docker.compose.project"}}']}[kind]
+    r = subprocess.run(['docker'] + listing, capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise RuntimeError('docker %s failed: %s' % (' '.join(listing[:2]), r.stderr.strip()))
+    return [tuple(line.partition('\t')[::2]) for line in r.stdout.splitlines()]
+
+
+def leftovers(names=docker_names):
+    """The runner's containers and networks that exist, as 'container NAME' or 'network
+    NAME': a run beside them would fail on their names or overlap their addresses."""
+    found = ['container ' + name for name, project in names('ps')
+             if name in CONTAINERS or project.startswith(PROJECT)]
+    return found + ['network ' + name for name, project in names('network')
+                    if project.startswith(PROJECT)]
+
+
+def sweep(run_one, with_hello_web_qns, clock=time.monotonic):
+    """--sweep: `run_one(case, peer)` -> (exit status, outcome) for every case and peer,
+    then each one's seconds and the total: 0, or 1 when one failed. A case no ctest runs is
+    listed but fails nothing: it is there for its time. Without hello_web_qns its cases are
+    named as not run."""
+    rows, failed = [], 0
+    began = clock()
+    for case, tests in CASES.items():
+        if case in NEEDS_HELLO_WEB_QNS and not with_hello_web_qns:
+            print('not run: %s (it needs HELLO_WEB_QNS)' % case)
+            continue
+        for peer in PEERS:
+            case_began = clock()
+            status, outcome = run_one(case, peer)
+            rows.append((case, peer, outcome, clock() - case_began,
+                         '' if tests != 'none' else '  (no ctest)'))
+            if status != 0 and tests != 'none':
+                failed += 1
+    print('interop runner sweep:')
+    for row in rows:
+        print('  %-20s %-8s %-12s %6.1f s%s' % row)
+    print('interop runner sweep: %d runs, %d failed, %.1f s in all' % (len(rows), failed,
+                                                                      clock() - began))
+    return 1 if failed else 0
+
+
+def usage():
+    print(__doc__[__doc__.index('usage:'):], file=sys.stderr)
+    return 2
+
+
 def main(argv):
-    if len(argv) not in (4, 5) or argv[1] not in CASES or argv[2] not in PEERS or (
+    if argv[1:2] == ['--sweep']:
+        if len(argv) not in (3, 4):
+            return usage()
+        case, peer, servers = None, None, argv[2:]
+    elif len(argv) not in (4, 5) or argv[1] not in CASES or argv[2] not in PEERS or (
             argv[1] in NEEDS_HELLO_WEB_QNS and len(argv) != 5):
-        print(__doc__.rsplit('\n', 1)[-1], file=sys.stderr)
-        return 2
-    case, peer, quic_hq = argv[1], argv[2], argv[3]
-    hello_web_qns = argv[4] if len(argv) == 5 else None
+        return usage()
+    else:
+        case, peer, servers = argv[1], argv[2], argv[3:]
     if not os.path.exists(os.path.join(RUNNER, 'interop.py')):
         print('SKIP: the interop runner is not installed (tools/interop/fetch-interop-runner.sh)')
         return SKIP
@@ -185,7 +269,24 @@ def main(argv):
     if images is not None:
         print(('SKIP: image ' if images.startswith('absent') else 'FAIL image ') + images)
         return SKIP if images.startswith('absent') else 1
-    image = build_image(quic_hq, hello_web_qns)
+    if case is None:
+        try:
+            old = leftovers()
+        except RuntimeError as e:
+            print('FAIL %s: cannot tell whether an old run is in the way' % e)
+            return 1
+        if old:
+            print('FAIL an old run is in the way, remove it first: ' + ', '.join(old))
+            return 1
+    image = build_image(*servers)
+    if case is None:
+        return sweep(lambda c, p: run_case(c, p, image), len(servers) == 2)
+    return run_case(case, peer, image)[0]
+
+
+def run_case(case, peer, image):
+    """One case against one peer's client, `image` the server: (exit status, the runner's
+    verdict, or 'over time' or 'no verdict')."""
     impls = {'vtr': {'image': image, 'url': 'vtr'},
              peer: {'image': IMAGES[peer].split('@')[0] + ':latest', 'url': peer}}
     env = dict(os.environ,
@@ -207,7 +308,7 @@ def main(argv):
                            env=env, capture_output=True, check=False)
             print('FAIL %s against %s took over %d s (a case over a minute is dropped by '
                   'name: decision 0221)' % (case, peer, CASE_SECONDS))
-            return 1
+            return 1, 'over time'
         took = time.monotonic() - began
         keep = os.environ.get('VTR_INTEROP_LOGS')
         if keep and os.path.isdir(logs):
@@ -219,17 +320,17 @@ def main(argv):
         except (OSError, ValueError) as e:
             print('FAIL the runner gave no verdict (%s); exit %d:\n%s' % (e, run.returncode,
                                                                           run.stderr[-3000:]))
-            return 1
+            return 1, 'no verdict'
         print('interop runner: %s, %s client against vtr: %s in %.1f s' % (case, peer, verdict,
                                                                          took))
         problem = judge(case, peer, verdict)
         if problem:
             print('FAIL ' + problem)
             print(run.stderr[-4000:])
-            return 1
+            return 1, verdict
         if (case, peer) in FINDINGS:
             print('finding: ' + FINDINGS[(case, peer)][1])
-    return 0
+    return 0, verdict
 
 
 if __name__ == '__main__':

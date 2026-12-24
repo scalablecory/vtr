@@ -1,0 +1,42 @@
+# The QUIC interop runner's cases (decision 0221): the one list, read by
+# tools/interop/interop_runner.py, tools/interop/qns/run_endpoint.sh (in the image) and
+# libraries/net/quic/CMakeLists.txt. Words are separated by one space.
+#
+# case NAME TESTS: a case the driver runs, by the runner's name for it, and whose ctest
+# tests run it: `quic` (libraries/net/quic/CMakeLists.txt), `hello-web`
+# (examples/hello-web/CMakeLists.txt, which gives the driver hello_web_qns), or `none`: it
+# takes over a minute here against both peers (decision 0221), so only --sweep runs it.
+case handshake quic
+case transfer quic
+case longrtt quic
+case chacha20 quic
+case multiplexing quic
+case retry quic
+case resumption quic
+case blackhole quic
+case keyupdate quic
+case ecn quic
+case amplificationlimit quic
+case handshakeloss none
+case transferloss quic
+case handshakecorruption none
+case transfercorruption quic
+case ipv6 quic
+case rebind-port quic
+case rebind-addr quic
+case zerortt quic
+case http3 hello-web
+case v2 quic
+case connectionmigration quic
+# endpoint TESTCASE SERVER [OPTION]...: a $TESTCASE the runner gives the server's container
+# (several cases share one: the lossy handshakes are multiconnect), the server that serves
+# it and its options. Any other $TESTCASE is refused with 127, the runner's "unsupported".
+endpoint handshake quic_hq
+endpoint transfer quic_hq
+endpoint chacha20 quic_hq
+endpoint multiconnect quic_hq
+endpoint keyupdate quic_hq
+endpoint ecn quic_hq
+endpoint retry quic_hq --retry
+endpoint resumption quic_hq
+endpoint http3 hello_web_qns
