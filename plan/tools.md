@@ -85,8 +85,6 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 - [ ] **A8.** `--check-spec` warns about an entry whose `why` names a sanitizer but which
   pins no preset. (From the web::h3 batch self-review, 2026-12-22: an ASan-only kill ran
   on linux-gcc and survived.)
-- [ ] **A9.** An oracle ended by SIGTERM or SIGKILL is `[INVALID]`, not a kill. (From the
-  Windows PC's NetVSC, VMBus, heap and shim self-reviews, 2026-12-22.)
 - [ ] **A10.** `--repeat N` for entries whose oracle boots an image or depends on time,
   and `--tally`. (From the Windows PC's NetVSC, VMBus, heap and shim self-reviews,
   2026-12-22.)
@@ -217,15 +215,26 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   149-153,191,197,202,205,213,214,216,218,220-223,227,229,312,313,315-317,380,390,397,398,400-402,406,306,308-311,318,319,321-326,328-333,335-340,342-347,349-354,381-383,385-389,403,405,239-243,246`
   (the numbers are those of 2026-12-23: later entries go to the end). (From the Windows
   PC's tools batch 8, 2026-12-23.)
-- [ ] **A61.** An oracle that skips on this machine (exfatprogs is missing on the PC)
-  makes `mutate.py` refuse the whole selection. It should leave out the entries of that
-  oracle, name them, and not exit as a full pass. (The Pi worker, 2026-12-23; also tools
-  batch 8: the entries of `hello_web_qemu`, `hello_web_hyperv_qemu` and
-  `hello_web_hyperv_on_kvm_qemu` in `examples/hello-web/tests/mutations.json` and
-  `platforms/hyperv-x86_64/tests/mutations.json` do not run without a curl with HTTP/3.)
 
 Done:
 
+- [x] **A9.** An oracle that SIGKILL or SIGTERM ended is `[INVALID]`, and its line names the
+  signal: read from the status of a "cmd" and, for a "test", from a line that `check.py
+  test` prints when ctest says `Subprocess killed` or `terminated` (someone sent it, or
+  memory ran out). A crash of the test's own (SIGSEGV, SIGABRT) is still a kill, and a
+  mutant that hangs until a limit is still `[INVALID]`, as before (`.claude/rules/tests.md`).
+  Which committed kills were such a signal cannot be told: a spec records no output, and
+  `build/mutate/proven.json` only the verdict. The PC keeps 3,846 test logs of six
+  worktrees, and one shows such an end (`sync_model_test` on linux-tsan, 2026-12-22).
+  (2026-12-23; `tools/tests/test_check_ended.py`, `test_mutate_oracle.py`.) (From the
+  Windows PC's NetVSC, VMBus, heap and shim self-reviews, 2026-12-22.)
+- [x] **A61.** An oracle that skips on this machine (exfatprogs is missing on the PC) no
+  longer makes `mutate.py` refuse the selection: its entries are left out, `[SKIPS HERE]`
+  gives the test's own reason, a line names the entries, the summary counts them, and a
+  run whose other entries passed exits 4. No script reads that status: `ci.sh`,
+  `commit_checks.py`, `check.py lint` and `move_entries.py` run only `--check-spec` and
+  `--self-test`. Seen with `hello_web_hyperv_qemu`, which needs a curl with HTTP/3.
+  (2026-12-23; `tools/tests/test_mutate_verdicts.py`.) (The Pi worker, 2026-12-23.)
 - [x] **A0.** `mutate.py --spec PROPOSED.json --append-to SPEC` runs a list of proposed
   entries, each with its own `why`, over one baseline per oracle and appends those it
   kills. This and A6 are one option, `--append-to`: there is no `--append-batch`. The

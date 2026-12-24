@@ -6,6 +6,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -123,6 +124,68 @@ class Classify(unittest.TestCase):
         self.assertEqual(oracle.classify(out, rc)[0], 'killed')
         out, rc = unittest_output('print("[FAIL] build" + " linux-gcc"); self.fail("no")')
         self.assertEqual(oracle.classify(out, rc)[0], 'invalid')
+
+
+class Signals(unittest.TestCase):
+    """An oracle that SIGTERM or SIGKILL ended says nothing of the test."""
+
+    def test_a_signal_from_outside_is_no_kill(self):
+        for number, name in ((signal.SIGKILL, 'SIGKILL'), (signal.SIGTERM, 'SIGTERM')):
+            for cmd in ('kill -%d $$' % number,  # the shell itself, and a program under it
+                        '%s -c "import os; os.kill(os.getpid(), %d)"; exit $?' % (
+                            sys.executable, number)):
+                p = oracle.contain.run(cmd, 60)
+                got, why = oracle.classify(p.stdout + p.stderr, p.returncode)
+                self.assertEqual(got, 'invalid', cmd)
+                self.assertTrue(why.startswith(name + ' ended the test'), why)
+
+    def test_a_crash_of_the_test_s_own_is_a_kill(self):
+        for number in (signal.SIGSEGV, signal.SIGABRT):
+            p = oracle.contain.run('kill -%d $$' % number, 60)
+            self.assertEqual(oracle.classify('', p.returncode)[0], 'killed')
+
+    def test_check_py_s_line_for_a_test_that_it_ran_is_read(self):
+        line = '[FAIL] test p x (1.0 s)\n    check.py: the test was ended by SIGTERM, not by ' \
+               'a failed check\n'
+        for by_check in (True, False):
+            got, why = oracle.classify(line, 1, by_check)
+            self.assertEqual(got, 'invalid')
+            self.assertTrue(why.startswith('SIGTERM ended the test'), why)
+
+    def test_a_run_past_its_limit_says_so_and_not_the_signal(self):
+        out, status = oracle.run_oracle({'cmd': 'sleep 30'}, 'p', None, 0.1, '/')
+        got, why = oracle.classify(out, status)
+        self.assertEqual(got, 'invalid')
+        self.assertIn('timed' + ' out', why)
+
+
+class SkipsHere(unittest.TestCase):
+    """The baseline of an oracle that skips on this machine: no failure, and no pass."""
+
+    def test_its_reason_is_the_test_s_own_words(self):
+        for out, want in (
+                ('[FAIL] test p x: SKIPPED (whole or in part), not passed (1.0 s)\n'
+                 '    16: SKIP: no curl with HTTP/3 \n', 'no curl with HTTP/3'),
+                ('    skipped: exfatprogs is missing\n    SKIPPED: a case\n',
+                 'exfatprogs is missing'),
+                ('    SKIPPED: a case\n', '')):
+            self.assertEqual(oracle.skip_reason(out), want)
+
+    def test_only_an_oracle_that_skips_is_set_apart(self):
+        unit = '%s\n---\nRan 2 tests in 0.0s\n\n%s\n'
+        for out, status, seen, bad in (
+                ('[FAIL] test p x: SKIP' + 'PED\n', 1, 'skips', 0),
+                (unit % ('ss', 'OK (skipped=2)'), 0, 'skips', 0),
+                (unit % ('s.', 'OK (skipped=1)'), 0, 'survived', 0),
+                ('---\nNO TESTS' + ' RAN\n', 5, 'invalid', 1), ('no\n', 1, 'killed', 1)):
+            got = {}
+            with unittest.mock.patch.object(oracle, 'run_oracle', return_value=(out, status)), \
+                    contextlib.redirect_stdout(io.StringIO()) as printed:
+                # No message may quote `out`: a mutation run reads this test's failure.
+                self.assertEqual(oracle.baseline([entry()], 'p', None, '/', got), bad)
+            self.assertEqual(list(got.values()), [seen])
+            self.assertEqual('1 oracle(s), %d fail' % bad in printed.getvalue(), True)
+            self.assertEqual(', 1 skip here' in printed.getvalue(), seen == 'skips')
 
 
 class CheckPy(unittest.TestCase):

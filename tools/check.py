@@ -906,6 +906,27 @@ def outcome(st, out, direct, skip_status=77):
     return 'ok' if st == 0 else 'fail'
 
 
+# ctest's line for a test that one of these signals ended: `1/1 Test #7: x ....Subprocess
+# killed***Exception: 3.0 sec`. The test's own output has `7: ` before it under -V.
+ENDED_RX = re.compile(r'^ *\d+/\d+ Test +#\d+: .*Subprocess (killed|terminated)\*\*\*Exception',
+                      re.M)
+
+
+def ended_by(st, out):
+    """'SIGKILL' or 'SIGTERM' when that signal ended the test (or the ctest over it), None
+    otherwise. Neither says that a check failed: they come from outside the test, or from the
+    kernel when memory runs out. The time limits are told apart: ctest says `***Timeout`, and
+    this tool's own limit gives status 124."""
+    m = ENDED_RX.search(out)
+    if m:
+        return 'SIGKILL' if m.group(1) == 'killed' else 'SIGTERM'
+    return {137: 'SIGKILL', -9: 'SIGKILL', 143: 'SIGTERM', -15: 'SIGTERM'}.get(st)
+
+
+# A script's `SKIP: why`, the harness's `skipped: why` and `SKIPPED: case`, ctest's lines.
+SKIP_RX = re.compile(r'\bskip(?:ped)?\b', re.I)
+
+
 def run_one_test(args, preset, build_dir, name, command, props):
     planned = test_command(args, preset, build_dir, name, command, props)
     if planned is None:
@@ -921,10 +942,13 @@ def run_one_test(args, preset, build_dir, name, command, props):
         report(True, what + (': ' + s if s else ''), secs, log)
         return 0
     if got == 'fail':
-        report(False, what, secs, keep_failed(log), test_excerpt(out))
+        signal = ended_by(st, out)
+        # tools/mutate/oracle.py reads this line.
+        note = ['check.py: the test was ended by %s, not by a failed check' % signal]
+        report(False, what, secs, keep_failed(log), note * bool(signal) + test_excerpt(out))
     elif st == 0:
         report(False, what + ': SKIPPED (whole or in part), not passed', secs, log,
-               [l.strip() for l in out.splitlines() if 'skipped' in l.lower()][:5])
+               [l.strip() for l in out.splitlines() if SKIP_RX.search(l)][:5])
     else:
         report(False, what + ': every matching case was SKIPPED', secs, log, test_excerpt(out))
     return 1

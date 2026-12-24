@@ -93,7 +93,7 @@ def parse_args(doc, argv=None):
     ap.add_argument('--with-patch', metavar='PATCH',
                     help='with --check-spec or --check: a filter may name a TEST_CASE '
                     'that PATCH adds (a review\'s; per entry: "needs_patch": true)')
-    ap.set_defaults(all_specs=False, proved=[])
+    ap.set_defaults(all_specs=False, proved=[], here=0)  # here: entries whose oracle skips
     ap.add_argument('--only', metavar='N[,A-B,new,branch...]',
                     help='with --spec: only these entries; A-B a range, new those not in '
                     'HEAD\'s copy of the spec, branch those not in its copy where the '
@@ -506,14 +506,17 @@ def run_main(doc, argv, root, held):
     except OutOfTime:
         proofs.save()
         append_proved(a, tree.root)
-        oracle.summarize(results, None, left, skipped)
+        oracle.summarize(results, None, left, skipped, a.here)
         print(out_of_time(argv, time.monotonic() - began, len(results),
-                          sum(len(sel) for _, sel in groups), proofs.kept()))
+                          sum(len(sel) for _, sel in groups) - a.here, proofs.kept()))
         return OUT_OF_TIME
 
 
 # The exit status of a run that stopped at its limit, as tools/wait.py's for "not done yet".
 OUT_OF_TIME = 3
+# That of a run whose every verdict passed, but which left out entries whose oracle skips on
+# this machine: not a full pass, and nothing to fix here.
+SKIPPED_HERE = 4
 
 
 def out_of_time(argv, seconds, judged, entries, proved):
@@ -580,6 +583,14 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
                   % (' ' + name if many else ''))
             refused.append(name)
             continue
+        here = [(i, m) for i, m in sel if seen.get(
+            oracle.oracle_key(m, a.preset, a.timeout)) == oracle.SKIPS]
+        if here:
+            print('mutate: %s: not run, the oracle skips on this machine (above)' % (
+                '%s: %d entries (%s)' % (name, len(here), specs.ranges(
+                    index_of(i) for i, _ in here)) if name else 'the mutation'))
+            a.here += len(here)
+            sel = [e for e in sel if e not in here]
         first = len(results)
         results += ['invalid'] * early
         if not a.no_baseline:
@@ -600,7 +611,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     append_proved(a, tree.root, len(results) + skipped)
     if refused:
         print('mutate: the specs %s did not run (their baseline fails)' % ', '.join(refused))
-    return oracle.summarize(results, None, left, skipped) or (1 if whole or refused else 0)
+    return oracle.summarize(results, None, left, skipped, a.here) or (
+        1 if whole or refused else SKIPPED_HERE if a.here else 0)
 
 
 def append_refused(a, spec_list):

@@ -44,6 +44,9 @@ survive]`: drop the field).
 Before any mutant, each distinct oracle runs once on the unmodified tree (the baseline):
 if one fails, its spec does not run (`[BASELINE FAILS]`, `mutate: refused`), since every
 mutant would then count as killed; the other specs run, and the exit status is 1.
+An oracle that skips there (a tool it needs is not on this machine) judges nothing: its
+entries do not run, `[SKIPS HERE]` gives the test's reason, a line names the entries, the
+summary counts them, and a run whose other entries all passed has the exit status 4.
 `--no-baseline` skips it (a test run green a moment ago). Several specs run one after
 another, each the baselines of the oracles no earlier spec ran, its entries, and a
 `mutate: SPEC: N of M killed` line, so a run cut short keeps the verdicts of the specs it
@@ -173,8 +176,10 @@ One line per mutation:
   [SURVIVED] the test passed against the broken code: it does not (fix the test)
   [INVALID]  OLD was not found once, or the mutant did not build (choose another mutation)
 The exit status is 0 only if every mutation was killed (or, marked "expect": "survives",
-survived). A failure that is not the test
-failing (no such test, a filter matching nothing, a skip, a timeout) is [INVALID], not
+survived): 1 for any other verdict or a problem, 2 for a usage error or a refusal, 3 out of
+time, 4 when only entries whose oracle skips here did not pass, 130 stopped by a signal. A
+failure that is not the test failing (no such test, a filter matching nothing, a skip, a
+timeout, SIGKILL or SIGTERM from outside the test, as when memory runs out) is [INVALID], not
 [killed]; these markers are not read inside a unittest run's failure reports, whose
 messages may quote them (a test of this tool). `--quiet` (`-q`) leaves out the
 `[killed]` lines, so a run prints only what needs a look, and the summary. Text that
