@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vtr/adc/sim.hpp>
+#include <vtr/adc/volts.hpp>
 #include <vtr/core/bytes.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -53,6 +55,20 @@ vtr::task<bool> pressed(vtr::exec::executor& time, vtr::gpio::edge_input auto& p
   co_return press.has_value();
 }
 
+// Whether a reading and the mean of a series are more than half of what there is.
+vtr::task<bool> above_half(vtr::adc::channel auto& input, vtr::adc::samples<8>& memory) {
+  const auto once = co_await vtr::adc::read_volts(input);
+  const auto got = co_await vtr::adc::measure(input, memory, 1000);
+  if (!once || !got)
+    co_return false;
+  float sum = 0;
+  for (const float volts : *got)
+    sum += volts;
+  const float half = vtr::adc::most_volts(input) / 2;
+  const bool mean_above = sum / 8 > half;
+  co_return mean_above && *once > half;
+}
+
 } // namespace
 
 extern "C" std::uint32_t vtr_freestanding_i2c(vtr::exec::executor& time) {
@@ -73,6 +89,13 @@ extern "C" bool vtr_freestanding_gpio(vtr::exec::executor& time) {
   static vtr::gpio::sim::bank<8> pins;
   auto pin = pins.take_input<4>(vtr::gpio::pull::up);
   return pin && vtr::exec::run(time, pressed(time, *pin), pins);
+}
+
+extern "C" bool vtr_freestanding_adc() {
+  static vtr::adc::samples<8> memory;
+  static vtr::adc::sim::converter<1> converter;
+  auto input = converter.attach(0);
+  return input && vtr::exec::run(above_half(*input, memory), converter);
 }
 
 // Rate and part as an application has them, at run time.

@@ -1891,19 +1891,15 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
-- [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
-      example: examples/adc_target.cpp (new): the battery and the mean without a code or a
-      byte in sight.
-      - `const auto at_pin = adc::to_microvolts(*code, input.bits(), input.reference_uv());`
-        breaks 1: wanted `co_await input.read_microvolts()`.
-      - `sum += adc::to_microvolts(std::to_integer<std::uint32_t>(bytes[i]) |` breaks 1:
-        wanted `for (const auto uv : got.microvolts(input))`.
-      - `co_return std::unexpected(adc::error::fault);` breaks 2: wanted
-        `adc::error::samples_lost`, for callers who want all or nothing.
-      - `while (converter.next_due() != vtr::time::instant::max()) {` breaks 4: the shared
-        item above.
-      - `struct in_step {` breaks 4: the shared item above; wanted
-        `exec::run(time, task, world, converter)`.
+- [x] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading is in volts,
+      `co_await adc::read_volts(input)`, and so is a series, `adc::measure(input, memory,
+      1000)`, which is whole or `samples_lost` (decision 0243; `vtr/adc/volts.hpp`). The
+      guide's programs are written with them and with `exec::run`, without an adapter for
+      the simulated converter's time.
+      - [ ] `adc::samples<100> memory; // before the converter, which writes to it` breaks
+            5, as in `i2c` above.
+      - [ ] What is in front of the pin is undone at each use. Wanted
+            `adc::read_volts(input, adc::divided_by(2))`.
       - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.

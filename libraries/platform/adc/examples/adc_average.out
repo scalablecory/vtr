@@ -1,4 +1,4 @@
-once 1299 mV, on average 1199 mV
-samples were lost, or the converter's controller failed
+once 1.30 V, on average 1.20 V
+samples were lost: the program did not take them in time
 the converter does not answer
 the converter says that a measurement failed

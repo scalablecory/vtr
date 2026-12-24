@@ -45,6 +45,8 @@ enum class error : std::uint8_t {
   timeout,          // no conversion came within the controller's bound
   fault,            // any other controller failure (a register reading all ones)
   conversion,       // the converter flagged the conversion as failed
+  samples_lost,     // a gap, for who asked for every sample (volts.hpp's measure)
+  timed_out,        // the limit of io::within ended the wait
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -62,9 +64,13 @@ enum class error : std::uint8_t {
   case error::timeout:
     return "the converter does not answer";
   case error::fault:
-    return "samples were lost, or the converter's controller failed";
+    return "the converter's controller failed";
   case error::conversion:
     return "the converter says that a measurement failed";
+  case error::samples_lost:
+    return "samples were lost: the program did not take them in time";
+  case error::timed_out:
+    return "the time that the program gave it was over";
   }
   return "unknown error";
 }
