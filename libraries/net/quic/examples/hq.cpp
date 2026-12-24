@@ -68,7 +68,9 @@ using driver_t = driver<uring::legacy::udp_socket, exec::executor>;
 constexpr std::string_view alpn_list[] = {"hq-interop"};
 constexpr std::size_t slot_count = 4;
 
-fixed_buffer_pool<2048, 64> pool;
+// The datagram buffers: each takes a received datagram whole, up to its size.
+constexpr std::size_t datagram_buffer_bytes = 2048;
+fixed_buffer_pool<datagram_buffer_bytes, 64> pool;
 
 struct wall_clock {
   std::uint64_t unix_ms() const noexcept {
@@ -562,6 +564,9 @@ struct quic_secrets {
     // A peer opens no more request streams at once than the server has slots for, so the
     // refusal in server_app is a guard, not the normal path.
     c.max_streams_bidi = streams_per_connection;
+    // The pool's buffers take any datagram this size: a peer may then probe the path for
+    // larger ones (DPLPMTUD), as ngtcp2's client does.
+    c.max_udp_payload_size = datagram_buffer_bytes;
     return c;
   }
 };

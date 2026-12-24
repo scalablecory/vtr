@@ -341,11 +341,34 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           of each stays under the minute.
     - [ ] Finding: ecn (quic-go unsupported, ngtcp2 failed): quic sends no ECN
           codepoints and validates none (RFC 9000 13.4).
-    - [ ] Finding: rebind-port and rebind-addr fail against both peers: the runner finds
-          no PATH_RESPONSE in the client's capture for each PATH_CHALLENGE (against
-          quic-go, no PATH_CHALLENGE in the first server packet on the new path either),
-          though ngtcp2's log shows each challenge answered; Wireshark fails to decrypt
-          those packets. Not yet explained.
+      - [ ] Not started (2026-12-23): no I/O layer carries a codepoint. The work is an
+            interface change first: `io::datagram_socket`'s send and receive take and give
+            the IP ECN field (uring through IP_TOS / IPV6_TCLASS and the IP_RECVTOS /
+            IPV6_RECVTCLASS control messages, the native stack's IPv4 and IPv6 headers,
+            the simulator), every implementation and caller converted together, with one
+            contract case for the three; then quic's side (ECT(0) on sends, the counts in
+            ACK_ECN, validation and its fallback, RFC 9000 13.4.2; CE as a congestion
+            event, RFC 9002 7.1), chosen at compile time so a program without it pays
+            nothing. quic's frame codec already reads ACK_ECN's counts.
+    - [x] Fixed: rebind-port and rebind-addr succeed against ngtcp2
+          (`quic_runner_ngtcp2_rebind_port` 32.7 s, `quic_runner_ngtcp2_rebind_addr`
+          33.9 s). The paths were validated all along (each PATH_CHALLENGE answered); the
+          runner's tshark (4.2.2) could not read the client's capture: it skips a 1-RTT
+          packet coalesced after Handshake packets, and ngtcp2's client sent its next
+          1-RTT packets, after the server's ACK, with one-octet packet numbers, which
+          tshark then reconstructs wrongly, so no client packet decrypted. Against
+          ngtcp2's own server the client's first separate 1-RTT packet is a path MTU
+          probe with a four-octet number, which sets tshark right; ngtcp2 probes only
+          when the server's max_udp_payload_size is over 1200, and quic advertised its
+          send size (1200). `config::max_udp_payload_size` now advertises what the
+          receive buffers hold (RFC 9000 18.2), and `quic_hq` sets it to its buffers'
+          2048 octets.
+    - [ ] Finding: rebind-port and rebind-addr against quic-go fail in the runner's
+          tshark: quic-go's client uses zero-length connection IDs, so the server's first
+          packet on the new path matches no connection by its addresses
+          (`quic_runner_quic_go_rebind_port` 31.4 s, the finding kept). rebind-port fails
+          the same way between quic-go's client and the quic-go and ngtcp2 servers
+          (2026-12-23): a runner limitation, nothing quic can change.
     - [x] Fixed: http3 succeeds against both peers (`quic_runner_quic_go_http3` 14.8 s,
           `quic_runner_ngtcp2_http3` 13.1 s). The image holds `hello_web_qns`
           (`examples/hello-web/qns/qns.cpp`) beside `quic_hq`, and `run_endpoint.sh` runs

@@ -129,6 +129,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   Handshake level); a larger one fails the handshake with internal_error.
 - Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
   slots; `connect` and `accept` refuse a config that does not.
+- `max_udp_payload_size` (advertised, RFC 9000 18.2) is `max_datagram_size` up to 65527,
+  or 0 for `max_datagram_size`; `connect` and `accept` refuse another. It is the largest
+  datagram the caller's receive buffers hold whole: a peer may send up to it.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -165,12 +168,12 @@ certificates (the TLS library answers a CertificateRequest with an empty Certifi
 - RFC 9001 Appendix A's vectors byte for byte (`quic_protection_test`); every integer,
   packet number, header, frame and transport parameter rule (`quic_codec_test`); RFC
   9002's arithmetic (`quic_recovery_test`).
-- `quic_connection_test` (40 cases): handshakes, transfers, lent send rings, twelve lossy
-  and corrupting link seeds, flow control, key updates, migration, Retry, Version
-  Negotiation, closing; the test link's `link_config::valid`. `quic_misbehaviour_test`
-  (39): each nameable peer misbehaviour closes with RFC 9000's error, and resource
-  exhaustion leaves the connection working. `quic_endpoint_test` (16): routing, slots,
-  stateless reset, Retry tokens, records of closed connections.
+- `quic_connection_test` (42 cases): handshakes, the advertised receive limit, transfers,
+  lent send rings, twelve lossy and corrupting link seeds, flow control, key updates,
+  migration, Retry, Version Negotiation, closing; the test link's `link_config::valid`.
+  `quic_misbehaviour_test` (39): each nameable peer misbehaviour closes with RFC 9000's
+  error, and resource exhaustion leaves the connection working. `quic_endpoint_test` (16):
+  routing, slots, stateless reset, Retry tokens, records of closed connections.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   and interop with aioquic in both directions (`quic_interop`); h3spec's QUIC group
   (`quic_h3spec`, decision 0220); the QUIC interop runner's cases against quic-go and
