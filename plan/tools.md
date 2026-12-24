@@ -2202,6 +2202,8 @@ Done:
   include path. (From the exception-traces research self-review, 2026-12-14; also
   one-arena design, 2026-12-16: a failed compile let `insn.py` measure the previous
   binary.)
+- [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
+  first level only. (From the fat-defects self-review, 2026-12-24.)
 - [ ] **N7.** `frames.py` fixes: `list` diagnoses detected but unclassified coroutine
   DWARF names (GCC's selected simulated observer frames were dropped by name handling,
   while raw DWARF kept four exact names and offsets of byte size 0xa8; an empty filtered

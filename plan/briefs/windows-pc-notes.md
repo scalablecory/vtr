@@ -25,13 +25,30 @@ Since a596484f9:
   frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
   and empties a few times is 19 to 23% slower, still quicker than glibc. A provider that
   never takes pages says `takes_pages = false`, and nothing of it is compiled: hello_web +0.
-  - `tools/tests/test_mutate_held.py` ("a killed run blocks builds") failed once in
-    `ci.sh deps` and passed before and after on the same tree.
 - **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
   ever at its first throw, and so could a signal handler that asks for a trace: the hosted
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
+- **`mdns` and `linklocal`: seven defects, and their guides.** What your paths meet:
+  - `mdns::valid_hostname` takes letters, digits and inner hyphens only (RFC 1123 2.1).
+    `linux_common.hpp` and `mdns_option.hpp` still name only the length when they refuse
+    (12h); the second is yours.
+  - A question from off the subnet is answered to the group, not to its source, which anybody
+    can write (RFC 6762 11). A goodbye goes only from an address the machine still has. A
+    second `run()` probes, announces and says goodbye as the first.
+  - `mdns`'s frames under Clang: 4,568 bytes at once to 2,688 with a service. hello_web's
+    `.text` grows by 3.2 KB, web_app_uefi's by 2.8 KB; `hello_web.efi` was 1,692,160 bytes
+    before `dhcp-frames` was in, so the size in the README and the showcase is due.
+- **`fat` after a power cut that tears a directory sector** (`fat-defects`, and its guide):
+  a new file in a deleted one's slot no longer claims the old cluster, a `format` cut short
+  no longer mounts, and `repair()` takes options for what it cannot decide: `copy` or `empty`
+  for files that share clusters, `keep_tails` for a lost size, and a note for each file.
+  - **Behaviour:** `format` without a cluster size takes the specification's, not the
+    smallest; code that relied on one-sector clusters must ask for them. A file marked
+    read-only refuses writes. `set_time()` holds over a mount.
+  - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
+    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
 - **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
   `check_release.py --only NAME` finds the component in the preset that has it, and fails for
   a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
@@ -53,6 +70,9 @@ Since a596484f9:
     new, and so are counters that `/metrics` and the web app's report do not show yet (12h).
   - hello_web's `.text` grows by 1.9 KB on x86-64 and 2 KB on arm64. The size in the root
     README and the showcase was behind before this: 1,684,480 bytes there, 1,691,136 now.
+- **`tools/tests/test_mutate_held.py` failed now and then in `ci.sh deps`,** about 1 run in 70
+  under load: the test took the compile pass's mutant for the oracle's and killed the run
+  between the two. It waits for the oracle now (0 of 480). `mutate.py` was right.
 - **vtr works in a project outside the tree** (`consumer-build`), by `include` and
   `vtr_require`, by `add_subdirectory`, and installed; `tests/consumer/` builds and runs each.
   - The hosted page source is the archive `vtr::system-pages`, which `vtr::allocators` links

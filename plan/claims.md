@@ -49,12 +49,10 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, guest targets** (2026-12-24): `cmake/vtr.cmake`'s functions that make a target,
-  and `tests/consumer/`: a project outside the tree builds vtr's fuzz programs.
-- **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
-  a second `run()`, which host names are valid, and its coroutine frames.
-- **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
-  headers, source and tests: what a torn directory sector does to synced data.
+- **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
+  `libraries/storage/sd`: their headers, source and tests.
+- **PC lead, `fat-create`** (2026-12-24): headers, source and tests of `libraries/storage/fat`
+  and `exfat`: a new file's first cluster torn into another file's, and the same in exFAT.
 - **PC lead, 12l batch 13b** (2026-12-24): guides, examples and READMEs of `hal/windows/`.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,

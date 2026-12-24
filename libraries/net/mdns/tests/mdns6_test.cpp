@@ -149,6 +149,7 @@ struct lab {
       begin();
   }
   ~lab() {
+    run_stop.request_cancel();
     stop.request_cancel();
     (void)n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(30));
   }
@@ -174,7 +175,7 @@ struct lab {
     r.emplace(
         rsock, n.ex, pool, [](void* ctx) noexcept { return static_cast<lab*>(ctx)->v4; }, o, this,
         c);
-    n.ex.spawn(run(*r, stop.token()));
+    n.ex.spawn(run(*r, run_stop.token()));
   }
   static task<void> run(responder6& r, io::cancel_token t) { co_await r.run(t); }
   bool serving(duration limit = seconds(20)) {
@@ -238,8 +239,8 @@ struct lab {
   net::legacy::udp6_socket rsock;
   fixed_buffer_pool<2048, 16> pool;
   listener q;
-  listener legacy; // a querier socket on another port, for legacy unicast
-  io::cancel_source stop;
+  listener legacy;                  // a querier socket on another port, for legacy unicast
+  io::cancel_source stop, run_stop; // the listeners', the responder's
   io::ipv4_address v4 = addr(1);
   std::optional<std::vector<io::ipv6_address>> fake6;
   std::optional<responder6> r;
@@ -541,8 +542,8 @@ TEST_CASE("mdns6: losing every IPv6 address sends a goodbye for the AAAA records
   REQUIRE(t.changed_and_serving());
   auto rs = t.responses(mark);
   REQUIRE(!rs.empty());
-  // The first response is the goodbye: the AAAA with TTL 0, and no A. It goes to the groups
-  // the records were announced on, so the IPv6 group too.
+  // The first response is the goodbye: the AAAA with TTL 0, and no A. It goes to the IPv4
+  // group alone: we have no IPv6 address to send it from.
   std::size_t goodbyes = 0;
   for (const auto& m : rs) {
     const bool goodbye =
@@ -553,12 +554,39 @@ TEST_CASE("mdns6: losing every IPv6 address sends a goodbye for the AAAA records
     REQUIRE(m.records.size() == 1u);
     CHECK_EQ(m.records[0].type, dns::type_aaaa);
     CHECK(m.records[0].rdata == bytes_of(x));
+    CHECK(m.v4());
   }
-  CHECK_EQ(goodbyes, 2u);
+  CHECK_EQ(goodbyes, 1u);
   CHECK_EQ(t.r->stats().goodbyes, 1u);
   const message& last = rs.back();
   CHECK(has_record(last, dns::type_a, bytes_of(addr(1)), 1));
   CHECK_EQ(last.count(dns::type_aaaa, 1), 0u);
+}
+
+TEST_CASE("mdns6: losing the IPv4 address sends its goodbye over IPv6 only") {
+  lab t(true, {v6(0x2001, 1)});
+  REQUIRE(t.serving());
+  const std::size_t mark = t.q.got.size();
+  t.v4 = {};
+  t.r->address_changed();
+  REQUIRE(t.changed_and_serving());
+  std::size_t goodbyes = 0;
+  for (const auto& m : t.responses(mark))
+    if (has_record(m, dns::type_a, bytes_of(addr(1)), 1)) {
+      ++goodbyes;
+      CHECK_EQ(m.records[0].ttl, 0u);
+      CHECK(!m.v4());
+    }
+  CHECK_EQ(goodbyes, 1u);
+}
+
+TEST_CASE("mdns6: a stop with both families says goodbye to both groups") {
+  lab t(true, {v6(0x2001, 1)});
+  REQUIRE(t.serving());
+  const std::size_t mark = t.q.got.size();
+  t.run_stop.request_cancel();
+  t.advance(milliseconds(100));
+  CHECK_EQ(t.responses(mark).size(), 2u);
 }
 
 TEST_CASE("mdns6: a changed IPv6 address set is probed and announced again, without a goodbye") {

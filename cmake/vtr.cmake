@@ -570,10 +570,11 @@ function(vtr_trace_names)
   set_property(TARGET ${A_TARGET} APPEND PROPERTY LINK_DEPENDS ${tool})
 endfunction()
 
-# libFuzzer target; in non-fuzz builds it becomes a test that replays the corpus directory.
+# libFuzzer target with VTR_FUZZ; otherwise a test that replays the corpus directory, which a
+# build without tests does not have.
 function(vtr_fuzz)
   cmake_parse_arguments(A "" "NAME;CORPUS" "SOURCES;DEPS" ${ARGN})
-  if(VTR_FREESTANDING)
+  if(VTR_FREESTANDING OR NOT (VTR_FUZZ OR VTR_BUILD_TESTS))
     return()
   endif()
   set(deps "")
@@ -593,15 +594,13 @@ function(vtr_fuzz)
   else()
     vtr_require(testing)
     target_link_libraries(${A_NAME} PRIVATE vtr_fuzz_replay)
-    if(VTR_BUILD_TESTS)
-      if(WIN32)
-        # A Windows program does not know this system's absolute paths; a relative one
-        # reaches the same file through the working directory WSL gives it.
-        file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
-      endif()
-      add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
-      _vtr_build_target(${A_NAME}_replay ${A_NAME})
+    if(WIN32)
+      # A Windows program does not know this system's absolute paths; a relative one
+      # reaches the same file through the working directory WSL gives it.
+      file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
     endif()
+    add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+    _vtr_build_target(${A_NAME}_replay ${A_NAME})
   endif()
 endfunction()
 

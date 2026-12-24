@@ -981,11 +981,11 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     elidable `vtr::task` in silence. Proposal: a task type without the mark for a state's
     coroutine, as `web::handler_task` is, or a promise whose `operator new` refuses this
     allocator for an elidable task at compile time. `http`, `mdns` and `ntp` use the helper
-    too, so it waits for their owners. There (linux-clang) the block is unused as well, but
-    each has one call site: `mdns`'s `run` 3,584 bytes (its `goodbye`, 448, three times),
-    `ntp`'s 1,304 and `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of
-    which 37,776 are the test's own handler.
-  - [x] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
+    too, so it waits for their owners. There (linux-clang) the block is unused as well
+    (`mdns` is done, below), but each has one call site: `ntp`'s `run` 1,304 bytes and
+    `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of which 37,776 are
+    the test's own handler.
+  - [ ] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
     they run, with Clang too. The most frame memory at once over the simulated hosts, on
     linux-clang: `msc::disk::start` 49,200 bytes to 2,952, a read 9,856 to 1,976;
     `hub_watcher` waiting 14,680 to 1,200; `cdc::supervisor` watching 7,080 to 1,040
@@ -996,11 +996,6 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     refused frame leaves.
     - [ ] The images' `.text` grew, since each such step has a `destroy` function of its
       own: TEXT_NUMBERS
-    - [ ] A frame refused inside `enumerate` or `hub_device::enumerate_port` leaves the
-      device at address 0 on an enabled port until the port is reset. The sink of a
-      `hub_watcher` is asked again after 250 ms, but a device on a lower port that came
-      meanwhile would be enumerated beside it. With Clang `enumerate_port` takes all its
-      frames at once; with GCC each step can be refused.
     - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`
       13,856, `read_notification` 13,688 (linux-clang).
   - [ ] The same cause is larger in storage, where every call awaited at once lies in the
@@ -1012,6 +1007,40 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`
     (`metrics_fill.hpp`).
+- From phase 12l, `mdns`'s and `linklocal`'s guides (2026-12-24), defects of behaviour
+  and not of memory, here because the services' other findings are:
+  - [x] `mdns::responder::run`, called again on one object, begins anew: it probes for the
+    name, announces it and says goodbye (`mdns_rerun_test.cpp`).
+  - [x] What strangers and a lost address do to `mdns` (a sceptical reader's findings): an
+    asker from off the subnet is answered to the group and not by unicast (RFC 6762 11);
+    a goodbye goes only out of an address that the machine still has. A question from
+    another port on the link stays unlimited: RFC 6762 6.7 wants an answer to each, and a
+    neighbour can write to its victim without us.
+  - [ ] `mdns` sends a message larger than the MTU in IP fragments when a full set of
+    services needs it: `set_services` compares `message_size` with the pool's buffer (2048
+    in the guide) and not with 1472 bytes. RFC 6762 17 forbids that for more than one
+    record. To do: split an answer over several messages, or refuse the set.
+  - [ ] `mdns::responder`'s constructor is `noexcept` and calls the socket's `set_ttl`: a
+    socket whose `set_ttl` throws ends the program there.
+  - [x] `mdns::responder::run` awaits its steps from the shared block of decision 0040
+    under Clang too. Most frame bytes at once in `mdns_cost` (a name; a name and a
+    service), and frames taken in 23 hours: Clang 20 optimized 3,752 and 4,568 to 2,440
+    and 2,688, 24 to 26 taken; GCC 14 debug 4,064 and 4,200 to 3,648 and 3,776, 38 to 33.
+    - [ ] It costs code. The whole batch (`footprint.py diff --symbols` on kvm-x86_64)
+      added 2,816 bytes of text to `web_app_uefi` and 3,200 to `hello_web`. In
+      `web_app_uefi` 593 are the shared block's `replace`, and about 1,300 the functions
+      that begin and end the steps' frames, which Clang had left out.
+    - [ ] With Clang two of the four calls of `goodbye` are still in `run`'s frame (488
+      bytes, `tools/frames/frames.py list`). Making the task in a variable first does not
+      change that; one call for all four would.
+  - [x] `dhcp::client::run`, called again on one object that had an address, asks for one
+    at once, and `dhcp6::client::run` too (batch `dhcp-frames`).
+  - [x] `mdns::valid_hostname` takes letters, digits and hyphens alone, no hyphen first or
+    last (RFC 1123 2.1). Only configuration goes through it, no name from the network.
+  - [ ] The web app's `--hostname` (`examples/web-app/linux_common.hpp`) and
+    `web::mdns` (`mdns_option.hpp`) name only the length when they refuse a name.
+  - [x] `linklocal` counts the conflicts that lead to the rate limit anew after an address
+    that was held for a minute.
 
 ## Code size
 

@@ -5,11 +5,13 @@
 
 WAY is a directory here with the program's CMakeLists.txt: `include` (vtr's CMake file and
 vtr_require), `subdirectories` (add_subdirectory of two libraries), `package` (each library
-installed, then find_package) or `own_pages` (programs that bring their own page source, and
-one that takes no memory). The project is copied to a directory of its own under the
-system's temporary one, where `vtr` is a link to this repository. But for `package`, vtr is
-a guest in that build, and it must leave the project as it was: its C++ standard and
-extensions, its tests and what it installs.
+installed, then find_package), `own_pages` (programs that bring their own page source, and
+one that takes no memory) or `every_library` (all that a hosted build has: configured only,
+where the project's own CMakeLists.txt refuses a target that is no library of vtr's). The
+project is copied to a directory of its own under the system's temporary one, where `vtr` is
+a link to this repository. But for `package`, vtr is a guest in that build, and it must
+leave the project as it was: its C++ standard and extensions, its tests and what it
+installs.
 """
 import argparse
 import os
@@ -26,7 +28,8 @@ OFF = ['-DVTR_BUILD_%s=OFF' % kind for kind in ('TESTS', 'EXAMPLES', 'BENCHMARKS
 HELLO = {'hello': 'hello from vtr\n'}
 PRINTS = {'include': HELLO, 'subdirectories': HELLO, 'package': HELLO,
           'own_pages': {'own_file': 'from its own source\n',
-                        'own_library': 'from its own source\n', 'takes_none': 'no buffer\n'}}
+                        'own_library': 'from its own source\n', 'takes_none': 'no buffer\n'},
+          'every_library': {}}
 # vtr's page source is in a program when its name for the reuse list is.
 PAGE_SOURCE = 'vtr::alloc::(anonymous namespace)::reuse'
 WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none')
@@ -94,7 +97,8 @@ def check(way, cxx, work):
             f.write('add_library(plain OBJECT plain.cpp)\n')
     build = work / 'build'
     configure(project, build, cxx, *options)
-    run(['cmake', '--build', build], project)
+    if PRINTS[way]:
+        run(['cmake', '--build', build], project)
     for name, wanted in PRINTS[way].items():
         said = run([build / name], project)
         if said != wanted:

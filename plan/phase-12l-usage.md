@@ -356,7 +356,10 @@ parts of the same area, each closed as a batch.
         gets vtr, and each guide links it (`usage.py sync` writes the line). Its CMake
         text is a project that a test builds (`tests/consumer/`). `throw-trace`'s fresh
         reader had to guess all of that. Behind it, no program outside the tree that takes
-        memory linked, and two `add_subdirectory` calls failed: both work now.
+        memory linked, and two `add_subdirectory` calls failed: both work now. Such a
+        program also got vtr's fuzz targets and its test harness, found in the first real
+        use from outside. Now a test requires every library that a hosted build has
+        (`consumer_every_library`) and refuses any target that is no library.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -389,6 +392,17 @@ parts of the same area, each closed as a batch.
         and do what their authors expected. A sceptical reader's ten findings and five
         smaller ones are answered in the examples and the text; what needed the library
         landed with batch `dhcp-frames` (phase 12h, "Memory"), and both guides follow it.
+  - [x] `mdns`: an informed demo. It opens with a machine that others find by name, and
+        answers what happens with two of one name and why nobody finds one. The library
+        only answers; the guide's `finder.hpp` asks. Found: a second `run` was silent,
+        and any text was a host name (both fixed, phase 12h). A sceptical reader's eleven
+        findings on this guide and `linklocal`'s are answered in the libraries, the
+        examples and the text.
+    - [ ] The finder has met only this repository's responders and crooked peers, not a
+          real printer.
+  - [x] `linklocal`: an informed demo, the shortest of the batch. Its main example joins
+        the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
+        second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

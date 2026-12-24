@@ -1,10 +1,13 @@
 // Making a FAT file system on a block device (spec sections 3 to 5): the boot sector, for
 // FAT32 FSInfo and the backup boot sector, zeroed FATs with their reserved entries, and an
-// empty root directory (with a volume label entry when one is given). The device is
-// flushed at the end.
+// empty root directory (with a volume label entry when one is given). A power cut at any time
+// leaves the old volume as it was, no volume (mount() fails with not_fat), or the new one: the
+// old boot sector's signature goes first and the new one's comes last, each in a write that
+// changes only it, and the device is flushed around them.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
-// FAT32 above; the cluster size is the smallest power of two that puts the cluster count
+// FAT32 above. The cluster size, unless asked for, is the one that the specification's tables
+// give for the size (detail::usual_cluster_bytes), or the nearest that puts the cluster count
 // in the type's range (spec 3.5: FAT12 < 4085 <= FAT16 < 65525 <= FAT32), at most 32 KiB.
 #pragma once
 
@@ -78,6 +81,26 @@ constexpr plan plan_for(fat_type t, std::uint64_t total, std::uint32_t bps, std:
   return p;
 }
 
+// The cluster size for a volume of `bytes`: the specification's tables DskTableFAT16 and
+// DskTableFAT32, which other systems follow. It has none for FAT12: the smallest that fits.
+constexpr std::uint32_t usual_cluster_bytes(fat_type type, std::uint64_t bytes) noexcept {
+  constexpr std::uint64_t mib = 1u << 20, gib = 1u << 30;
+  if (type == fat_type::fat12)
+    return 512;
+  if (type == fat_type::fat16)
+    return bytes <= 16 * mib    ? 1024
+           : bytes <= 128 * mib ? 2048
+           : bytes <= 256 * mib ? 4096
+           : bytes <= 512 * mib ? 8192
+           : bytes <= 1 * gib   ? 16384
+                                : 32768;
+  return bytes <= 260 * mib  ? 512
+         : bytes <= 8 * gib  ? 4096
+         : bytes <= 16 * gib ? 8192
+         : bytes <= 32 * gib ? 16384
+                             : 32768;
+}
+
 constexpr plan choose(std::uint64_t total, std::uint32_t bps, const format_options& o) noexcept {
   fat_type order[3] = {fat_type::fat12, fat_type::fat16, fat_type::fat32};
   int first = 0, last = 2;
@@ -96,15 +119,22 @@ constexpr plan choose(std::uint64_t total, std::uint32_t bps, const format_optio
     first = bytes < (16u << 20) ? 0 : bytes < (512u << 20) ? 1 : 2;
     break;
   }
-  for (int t = first; t <= last; ++t)
-    for (std::uint32_t spc = o.sectors_per_cluster ? o.sectors_per_cluster : 1; spc <= 128;
-         spc *= 2) {
-      plan p = plan_for(order[t], total, bps, spc, o);
-      if (p.ok)
+  for (int t = first; t <= last; ++t) {
+    if (o.sectors_per_cluster != 0) {
+      if (plan p = plan_for(order[t], total, bps, o.sectors_per_cluster, o); p.ok)
         return p;
-      if (o.sectors_per_cluster)
-        break;
+      continue;
     }
+    const std::uint32_t usual = usual_cluster_bytes(order[t], bytes);
+    const std::uint32_t start = usual > bps ? usual / bps : 1;
+    // The usual size, else the next one that gives a cluster count in the type's range.
+    for (std::uint32_t spc = start; spc <= 128; spc *= 2)
+      if (plan p = plan_for(order[t], total, bps, spc, o); p.ok)
+        return p;
+    for (std::uint32_t spc = start / 2; spc != 0; spc /= 2)
+      if (plan p = plan_for(order[t], total, bps, spc, o); p.ok)
+        return p;
+  }
   return {};
 }
 
@@ -155,6 +185,19 @@ inline void boot_sector(std::byte* s, const layout& l, const format_options& o) 
   s[510] = std::byte{0x55};
   s[511] = std::byte{0xaa};
 }
+
+// Writes one block and flushes the device, so that every write until now is durable.
+template <io::block_device D>
+task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte> block) {
+  vtr::lease w = vtr::lease::borrow(block);
+  w.commit(static_cast<std::uint32_t>(block.size()));
+  auto r = co_await dev.write_blocks(lba, std::move(w));
+  if (!r.status)
+    co_return std::unexpected(error::io);
+  if (auto f = co_await dev.flush(); !f)
+    co_return std::unexpected(error::io);
+  co_return result<void>{};
+}
 } // namespace detail
 
 // Formats `dev` (all of it: pass a block::slice for a partition). `scratch`: memory of at
@@ -162,31 +205,42 @@ inline void boot_sector(std::byte* s, const layout& l, const format_options& o) 
 // zeroed areas in fewer requests.
 template <io::block_device D>
 task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options o = {}) {
-  const io::block_geometry g = dev.geometry();
-  if (g.read_only)
+  const io::block_geometry shape = dev.geometry();
+  if (shape.read_only)
     co_return std::unexpected(error::read_only);
-  const std::uint32_t bps = g.block_size;
+  const std::uint32_t bps = shape.block_size;
   // The options as parse_boot_sector will check them: a cluster size that is a power of two
   // up to 128 sectors (0: chosen), a media byte of 0xF0 or 0xF8 to 0xFF, a label.
   const std::uint32_t spc = o.sectors_per_cluster;
   if (bps > 4096 || scratch.size() < bps ||
-      reinterpret_cast<std::uintptr_t>(scratch.data()) % g.buffer_alignment || o.num_fats == 0 ||
-      o.num_fats > 4 || (o.root_entries * 32) % bps || (spc & (spc - 1)) != 0 || spc > 128 ||
-      (o.media != 0xf0 && o.media < 0xf8) || o.label == nullptr)
+      reinterpret_cast<std::uintptr_t>(scratch.data()) % shape.buffer_alignment ||
+      o.num_fats == 0 || o.num_fats > 4 || (o.root_entries * 32) % bps || (spc & (spc - 1)) != 0 ||
+      spc > 128 || (o.media != 0xf0 && o.media < 0xf8) || o.label == nullptr)
     co_return std::unexpected(error::invalid_argument);
-  const std::uint64_t total = g.block_count > 0xffffffffu ? 0xffffffffu : g.block_count;
+  const std::uint64_t total = shape.block_count > 0xffffffffu ? 0xffffffffu : shape.block_count;
   const detail::plan p = detail::choose(total, bps, o);
   if (!p.ok)
     co_return std::unexpected(error::unsupported); // no cluster size fits the size
   const layout& l = p.l;
   if (l.type != fat_type::fat32 && l.root_entries == 0) // FAT12/16 need a root directory
     co_return std::unexpected(error::invalid_argument);
+  // The old volume stops being one before anything of it is erased: its boot sector loses its
+  // signature, and nothing else, so a torn write leaves the old volume or none.
+  std::byte* const block = scratch.data();
+  vtr::lease old = vtr::lease::borrow(scratch.first(bps));
+  auto found = co_await dev.read_blocks(0, 1, std::move(old));
+  // One that cannot be read is no volume either, and is written below.
+  if (found.status && (block[510] != std::byte{0} || block[511] != std::byte{0})) {
+    block[510] = block[511] = std::byte{0};
+    if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+      co_return std::unexpected(done.error());
+  }
   // Zero the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
   std::uint64_t chunk = scratch.size() / bps;
-  if (chunk > g.max_transfer_blocks)
-    chunk = g.max_transfer_blocks;
+  if (chunk > shape.max_transfer_blocks)
+    chunk = shape.max_transfer_blocks;
   std::memset(scratch.data(), 0, chunk * bps);
   for (std::uint64_t at = 0; at < zero_end;) {
     const std::uint64_t n = zero_end - at < chunk ? zero_end - at : chunk;
@@ -251,20 +305,23 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
         co_return std::unexpected(error::io);
     }
   }
-  // The boot sector last (with its backup at 6 for FAT32): a format cut short leaves no
-  // volume that looks valid.
   detail::boot_sector(s, l, o);
-  for (std::uint64_t lba : {std::uint64_t{6}, std::uint64_t{0}}) {
-    if (lba == 6 && l.type != fat_type::fat32)
-      continue;
+  if (l.type == fat_type::fat32) { // its backup
     vtr::lease w = vtr::lease::borrow(scratch.first(bps));
     w.commit(bps);
-    auto r = co_await dev.write_blocks(lba, std::move(w));
+    auto r = co_await dev.write_blocks(6, std::move(w));
     if (!r.status)
       co_return std::unexpected(error::io);
   }
-  if (auto f = co_await dev.flush(); !f)
-    co_return std::unexpected(error::io);
+  // The boot sector last, and its signature after everything else is durable: a torn write of
+  // it changes only those two bytes, so a format cut short leaves no volume that looks valid.
+  s[510] = s[511] = std::byte{0};
+  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
+  s[510] = std::byte{0x55};
+  s[511] = std::byte{0xaa};
+  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
   co_return l;
 }
 
