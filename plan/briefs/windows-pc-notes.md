@@ -59,13 +59,22 @@ owner unless it says so.
     line in a directory the PC otherwise leaves alone.
   - The full gates of `hyperv` and `x86_64` ran before main was merged in; after it, their
     lint, deps and release steps and the timer's tests.
-- `tools` (85e001c2c, 2026-12-23), batches 5 and 6: A0, A6, A7, A35, A37, F1, H1 and H14;
-  then A38, B4, C17, C19, B26 and the text-only part of E2. Main at a30f99bf2 is merged in.
-  What it changes for others:
+- `tools` (cea78cf5a, 2026-12-23), batches 5 to 7: A0, A6, A7, A35, A37, F1, H1 and H14;
+  A38, B4, C17, C19, B26 and the text-only part of E2; main's E20, E21, E22 and E23. Main at
+  4ebc309fd is merged in. What it changes for others:
+  - **`ci.sh deps` takes 40 s, not 148 s,** on the PC: the tool tests run side by side, one
+    file for each core, at most 8 (E23). A new tool test must share nothing with another.
+  - Main's E20 (three mutate tests that fail under load) is done here: when merging, drop
+    main's open block for the branch's done one.
+  - `run.py ctest` no longer runs a test whose program is older than its build: it lists it
+    as `[INCOMPLETE]` and fails. 26 lines of `tools/ci/run.py`, in `run_ctest`, where the
+    outer-tier worker may meet a small conflict.
+  - commit_checks.py, beside `tools/check.py`, runs the checks before a commit in one
+    command with one status, in 2 to 11 s.
   - **`ci.sh deps` can leave work out.** When every file changed since origin/main is an
     `*.md`, it skips the configure, what reads linux-gcc, and the tool tests that read no
-    document, each on a `[skip]` line: 26 s, not 148 s. `ci.sh deps --full` runs all of
-    it. It takes origin/main itself as checked.
+    document, each on a `[skip]` line. `ci.sh deps --full` runs all of it. It takes
+    origin/main itself as checked.
   - A tool test that reads a document of the tree is named in `DOCUMENT_TESTS`
     (deps_reach.py, beside `tools/ci/run.py`), or the full run fails.
   - The source checks now read what follows a function with a requires-clause. That showed
@@ -91,11 +100,8 @@ owner unless it says so.
 
 Please leave these to it, or say here that they are yours:
 
-- `tools`: main's E20 (three mutate tests that fail under load); the tool tests several at a
-  time, about 90 s off `ci.sh deps` (filed as E20 on `tools`, renumbered when it merges
-  main); one command for the checks before a commit (E13); E12; and a fault of `run.py
-  ctest`, which after a failed build passes a test on an earlier build's program. Then J1
-  to J7. E9, E10 and E16 are taken to be the Linux outer-tier worker's.
+- `tools`: J1 to J7, in `tools/interop/` and `examples/hello-web/tests/`. E9, E10 and E16
+  are taken to be the Linux outer-tier worker's.
 - `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
   to decision 0088; DWC2's reads into a shared cache line.
 - `windows`: WR-H6, the clock's scale and the stream sends' commit.
@@ -103,6 +109,9 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
+- `.claude/`, with `tools` batch 7: the rule for tool tests that run side by side
+  (`rules/tools.md`), and commit_checks.py in the skill and the worker brief. The wording is
+  in section 7 of the self-review 2026-12-23-tools-side-by-side-and-stale-programs.
 - `.claude/`, with `tools` batch 6: `rules/tests.md` line 95 names `tools/check.py` for the
   gate's standalone step, which is in gate.py now; and `rules/tools.md` needs a line
   on `DOCUMENT_TESTS`. The wording is in section 7 of the self-review
