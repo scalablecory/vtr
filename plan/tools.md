@@ -750,17 +750,20 @@ Done:
 
 ## E. ci.sh, tiers and the deps stage
 
-- [ ] **E19.** The last line's `standalone` stage compiles nothing and passes, since
-  9165c5bd0 (2026-12-12): `stage_standalone` in `tools/ci/run.py` looks for a ninja target
-  named `crypto:`, but the library's target is `vtr_crypto:`, so it takes each of the 128
-  components for a header-only one and stops after its configure. The next last-line run
-  stands for M4 and M5. (Read and checked with `ninja -t targets all` for crypto, tls,
-  http and uring in tools batch 4, 2026-12-23; held: `run.py`'s stages are the Linux
-  lead's.)
-  - [ ] **The fix:** `vtr_` and the name with `-` as `_`, in the search and in the build.
-    The ledger must also forget what it holds (a new word in the fingerprint), or the
-    components "passed" so far stay clean unbuilt.
-  - [ ] **What it costs,** measured on the PC (load 4 to 6): 98 of the 128
+- [x] **E19.** The last line's `standalone` stage builds each library's `vtr_<name>`
+  target. Since 9165c5bd0 (2026-12-12) `stage_standalone` in `tools/ci/run.py` had looked
+  for a ninja target named `crypto:`, but the library's target is `vtr_crypto:`, so it took
+  each of the 128 components for a header-only one and stopped after its configure. The
+  next last-line run stands for M4 and M5. (Read and checked with `ninja -t targets all`
+  for crypto, tls, http and uring in tools batch 4, 2026-12-23. Fixed in 11bfe48a1,
+  2026-12-23; `tools/tests/test_ci_run_stages.py`, `tools/tests/test_package_test.py`,
+  `tools/tests/ci_run_mutations.json`.)
+  - [x] **The fix:** `vtr_` and the name with `-` as `_` (`target_name`, as
+    `vtr_target_name` does), in the search and in the build. The fingerprint carries a
+    version tag (`STANDALONE_VERSION`), so the components "passed" so far are built once
+    again.
+  - [ ] **What it costs,** measured on the PC (load 4 to 6), not yet run here (the
+    worker was kept off `run.py` itself; the next last line pays it): 98 of the 128
     components are header-only; the other 30 have 469 steps in all by `ninja -n` (http3
     61, quic 38, web-json 36). The library alone at the stage's `-j 2`, cold and then
     from ccache: http3 9.4 s and 0.4 s, crypto (15 steps) 2.4 s and 0.1 s, charconv (5)
@@ -770,14 +773,29 @@ Done:
   - [ ] **What it still would not see:** a defect that only a component's tests show in
     an unoptimized build (crypto's secret on the stack, 5da495b41): it builds the library
     without its tests, by design. `check.py gate`'s step runs them.
-  - [ ] **A stage that built nothing fails:** `stage_standalone` counts the libraries it
-    compiled and fails when that is none of the pending ones that have sources (the
-    manifest could carry `HEADER_ONLY`, so a missing target fails by name). By reading,
-    others can pass empty: `stage_fuzz` says "clean, unchanged" when its build tree holds
-    no `*_fuzz` program at all; `stage_format` and `stage_tidy` when their lists of
-    sources come back empty (`git ls-files` failing is not checked); the `interop-runner`
-    stage passes with all 40 cases skipped (it says so in its note); `packages` with a
-    name that is no library (G21). `stage_preset` does refuse an empty selection.
+  - [x] **A stage that built nothing fails,** per library and by name rather than by a
+    count: a library whose configured tree compiles an object of its own `src/`, or whose
+    `src/` holds sources its `CMakeLists.txt` never makes header-only, fails when it has
+    no `vtr_<name>` target ("crypto has sources to compile (src/aes.cpp) and its
+    configured tree has no target vtr_crypto"); so does a tree `ninja -t targets` cannot
+    list. The manifest was left as it is: `src/` and the configured tree tell the 30
+    compiled libraries from unwind, aarch64, cortex_m and riscv, which compile only in an
+    image. The other stages: `stage_fuzz` fails with no `*_fuzz` program, with a `.corpus`
+    file (written by `vtr_fuzz` at configure) whose binary the build did not make, and on
+    a seed corpus that is not a directory; `stage_format` and `stage_tidy` fail when `git
+    ls-files` lists nothing; `packages` with no released library, a name that is none
+    (G21) or a library with no public header. `stage_preset` already refused an empty
+    selection.
+    - [ ] The `interop-runner` stage still passes with all 40 cases skipped (it says so
+      in its note). Decision 0221 has a missing image skip; whether a last line whose
+      only interop work skipped may pass is the owner's call, so it was left.
+    - [ ] `HEADER_ONLY` is matched as text in the component's `CMakeLists.txt` (a comment
+      naming it would exempt a library): a `compiled` field in `vtr-manifest.json`,
+      the next time `cmake/vtr.cmake` changes for another reason.
+    - [ ] A dry explanation (`run.py status --explain standalone`, or a probe script):
+      for each pending library, the target it will build or why it counts as
+      header-only, from the configured trees, building nothing. (From the E19
+      self-review, 2026-12-23.)
 - [ ] **E2.** `ci.sh deps` skips its build-manifest stages when the diff has no code or
   CMake, and needs no configure for the dependency check: `cmake_tests.py` reads each
   component's `KIND` and `DEPS` from `vtr_library(...)`, so `check_deps.py` needs no
@@ -1076,12 +1094,14 @@ Done:
 - [ ] **G20.** The unused import `tools/lint/py_lint.py` will refuse when its file next
   changes: `json` in `tools/coverage/coverage.py` (the other one named, `os` in
   `tools/tests/test_check_gate.py`, is gone). (From tools batch 5, 2026-12-15.)
-- [ ] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
-  library: a misspelt one, or `--help`, deletes `build/packages`' installed prefix, checks
-  nothing and prints "packages: all 0 installed and consumed" with exit 0. (Read in its
-  `main` while doing E1, 2026-12-23.)
 
 Done:
+
+- [x] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
+  library with exit 2, and `--help` prints its usage; before, either deleted
+  `build/packages`' installed prefix, checked nothing and printed "packages: all 0
+  installed and consumed" with exit 0. (Read in its `main` while doing E1, 2026-12-23.
+  Fixed with E19, 2026-12-23; `tools/tests/test_package_test.py`.)
 
 - [x] **G1.** The tools under `tools/` that start with `#!` are executable (43 files were
   mode 100644, `tools/perf/insn.py`, `tools/lint/py_lint.py`, `tools/lint/move_entries.py`

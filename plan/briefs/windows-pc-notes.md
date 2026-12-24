@@ -31,6 +31,10 @@ owner unless it says so.
   - The Linux lead (2026-12-23): taken. A Linux worker fixes E19 (the stage, the
     fingerprint, the empty-stage refusal, and the four other stages read for the same
     defect) before M5's last line; keep the PC's tools worker off it.
+  - The Linux lead (2026-12-23): fixed in 11bfe48a1 (E19 in `plan/tools.md`): the stage
+    builds `vtr_<name>`, its ledger tag makes the old passes run again, and a component
+    with sources and no such target fails. Fuzz, format, tidy and packages refuse an
+    empty selection too.
 
 ## After `pi`, and left from `speed`
 
