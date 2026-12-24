@@ -1990,6 +1990,11 @@ Each batch of 12l appends its components' items under its own heading below.
         model read `state_conflict` from the new stream (2026-12-24); `close()` first and
         then `connect()` works. Wanted: a handle that is no longer the port's current one
         does not close it.
+      - A defect on QEMU: `pl011::uart::open` empties the FIFO by LCR_H.FEN, for which QEMU
+        does not call `accept_input` (`hw/char/pl011.c`; reading DR does). If characters
+        waited there, those behind them never come. `kernel_guides_virt_qemu` hung so in 1 of
+        5 runs under load, and in 3 of 3 with a pause before `open` (2026-12-24); its program
+        now speaks first. Wanted: `open` reads DR until RXFE, with a test that types early.
       - `if (!got.status || *got.status == 0)` breaks 2: wanted the bytes before the loss,
         then a value for it.
       - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: wanted RTS and CTS.

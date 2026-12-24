@@ -98,8 +98,8 @@ int vtr::platform::app_main() noexcept {
     return 1;
   }
 
-  // The console is the scanner's port too: nothing is printed until the till is closed.
-  print("guides: arm: scan now\n");
+  // The console is the scanner's port too: nothing is printed until the till is closed. The till
+  // says when to scan.
   const int taken = till_on_virt(2, sold);
   if (taken != 2) {
     print("guides: arm: %d codes\n", taken);

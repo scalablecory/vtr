@@ -315,8 +315,9 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
 
   # The board code of the usage guides of devicetree, pci, regs, xhci, arm and aarch64, booted:
   # their example files themselves, on virt. The test types what arm's barcode scanner sends: a
-  # code with a wrong digit, then two good ones, and all again, since what comes before the
-  # port is open can be lost. The last example ends in the report of a null pointer.
+  # code with a wrong digit, then two good ones, three times: once the till says through its open
+  # port that it may, since QEMU can keep what comes earlier for ever. The last example ends in
+  # the report of a null pointer.
   set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
   set(hal_guides ${CMAKE_CURRENT_LIST_DIR}/../../hal)
   vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
@@ -332,7 +333,7 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     --drive "if=none,id=stick,format=raw,file={tmp}/disk.img"
     --device usb-storage,drive=stick,bus=xhci.0,port=1
     --device usb-kbd,bus=xhci.0,port=2 --device usb-hub,bus=xhci.0,port=4
-    --input "${guides_scanned}" --input-after "guides: arm: scan now"
+    --input "${guides_scanned}" --input-after "scan now"
     --expect-status 35
     EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
     "guides: pci: a network card at 00:05.0" "Hello from wherever I am."
