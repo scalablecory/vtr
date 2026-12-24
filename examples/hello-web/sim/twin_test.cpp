@@ -942,8 +942,10 @@ TEST_CASE("hello-web twin: the event log's ring drops nothing through the boot, 
     CHECK_EQ(t.env.log_dropped(t.env.log_part), 0u);
     CHECK(t.logged_line("W log dropped").empty());
     // Half the ring stays free: a burst twice the largest seen (18 records, the boot with
-    // eight at once) still fits.
+    // eight at once) still fits. The peak is a burst's, not the last write's: the boot's
+    // lines wait (14 records with one request).
     CHECK(*t.env.log_peak <= ring_records / 2);
+    CHECK(*t.env.log_peak >= 8u);
   }
 }
 

@@ -207,7 +207,7 @@ public:
         parts_(context_of<Options>(running, options)...),
         app_(running, *this, std::forward<State>(state)...), cfg_(config_of(app_)),
         counter_(events()),
-        served_(app_.handler(), web_host::served_events(counter_, events()), app_.causes()) {
+        served_(app_.handler(), web_host::served_events(counter_, events()), causes_of(app_)) {
     (void)options;                     // unused when there is no option
     if constexpr (has<web::stability>) // the NTP service's record, to the application's view
       std::get<part_type<web::ntp>>(parts_).service().show_stability(app_.view());
@@ -389,6 +389,14 @@ private:
       return app.server_config();
     else
       return web_host::server_config();
+  }
+  // The cause the router gives a handler's web::cause (application::causes), or null for an
+  // application with none (the web app's own uefi_app).
+  static web::cause_source* causes_of(App& app) noexcept {
+    if constexpr (requires { app.causes(); })
+      return app.causes();
+    else
+      return nullptr;
   }
   template <class Part>
   static void tell_address(Part& part) noexcept {

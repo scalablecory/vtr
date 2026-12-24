@@ -704,6 +704,8 @@ def check_screen_shows(out, tmp, line, status):
     grid = st.Grid(columns, rows, st.load_font())
     st.replay_console(before, grid)
     shown = [''.join(chr(cell[0]) for cell in row) for row in grid.cells()[1:]]
+    # Each row as it is and undecorated (log_lines.py: an operation's end, its time after it).
+    shown += [log_lines.undecorated(text.rstrip()) for text in shown]
     if not any(re.search(line, text) for text in shown):
         return 'no row of the display matching %r' % line
     return None
