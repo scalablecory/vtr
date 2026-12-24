@@ -26,5 +26,11 @@ foreach(t gpsdo_capture_test gpsdo_ensemble_test)
   endif()
 endforeach()
 vtr_benchmark(NAME gpsdo_bench SOURCES benchmarks/gpsdo_bench.cpp DEPS gpsdo)
-vtr_example(NAME gpsdo_example SOURCES examples/disciplined_ocxo.cpp DEPS gpsdo clocksim
-            RUN FOOTPRINT gpsdo)
+vtr_example(NAME gpsdo_first SOURCES examples/gpsdo_first.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_first.out FOOTPRINT gpsdo)
+vtr_example(NAME gpsdo_liar SOURCES examples/gpsdo_liar.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_liar.svg)
+vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_timer.out)
+vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_trouble.out)

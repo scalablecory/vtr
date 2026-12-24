@@ -3,6 +3,8 @@
 Status: experimental (0.1.0). Decision 0032; hardware profile
 `design/hardware/gpsdo.md`.
 
+Names: target `vtr::gpsdo`, include `<vtr/gpsdo/...>`, namespace `vtr::gpsdo`.
+
 The algorithms of a GPS-disciplined oscillator, independent of its hardware: what turns
 PPS captures into a disciplined oscillator, an honest holdover and a judged GNSS source.
 NTP and PTP are not here; they consume the disciplined clock.
@@ -80,8 +82,7 @@ NTP and PTP are not here; they consume the disciplined clock.
   the model's gain moved toward the estimate by at most 5% (`servo::efc_model::set_gain`;
   `discipline::relabel_perturbation()` keeps the held dither's value in step with it).
   The feed-forward's reference temperature is the one at which it became active, held
-  (its running mean used to swing with a six-hour room by +-0.65 K and put a quarter of
-  the swing back into the frequency).
+  (a running mean would swing with the room and put part of the swing back).
 - Temperature in the loop (decision 0055): `discipline::update(sample,
   celsius)` with `discipline_config::tempco_bound` adds the frequency wander a
   temperature change can cause to the filter's process noise, random-walk FM of
@@ -119,14 +120,13 @@ NTP and PTP are not here; they consume the disciplined clock.
 The caller owns the actuator: it turns `discipline_output::request` into an EFC code or
 NCO addend (`servo`) and reports what was realized with `applied()`.
 
-Example: `examples/disciplined_ocxo.cpp` (a cold start against the simulated hardware:
-warm-up, acquire and lock, with the output's true error).
+[USAGE.md](USAGE.md) shows it in use. Examples: `examples/gpsdo_first.cpp` (warm-up, lock,
+eight hours of holdover and recovery), `gpsdo_liar.cpp` (four references of which one
+drifts away, drawn), `gpsdo_timer.cpp` (`pps_phase`) and `gpsdo_trouble.cpp` (a step with
+one reference, and a drifting one among one to four).
 
-Untrusted input: the converter's result registers (`decode_result` and the conversion
-after it, fuzzed by `gpsdo_capture_fuzz` with a seed corpus); otherwise capture counts and
-measurement values, not bytes (a faulty or spoofed source is the source monitor's job,
-tested with glitches, steps and outages)
-Footprint gate: `gpsdo_footprint`
+Untrusted input: the converter's result registers (`decode_result` and the conversion after it, fuzzed by `gpsdo_capture_fuzz`); otherwise capture counts and measurements, not bytes.
+Footprint gate: `gpsdo_footprint`.
 
 ## Files
 - `include/vtr/gpsdo/capture.hpp`: `tdc_converter`, an AS6500 reading (REFID, TSTOP) to
@@ -143,20 +143,6 @@ Footprint gate: `gpsdo_footprint`
 - `include/vtr/gpsdo/characterize.hpp`: `characterizer`, pair AVARs, the N-cornered hat,
   noise fits and weights.
 
-## Not supported
-Feed-forward from features other than the
-oscillator's temperature (supply voltage), receiver time-jump detection from
-receiver messages (only the phase evidence is used), UTC/leap-second handling (in
-`timebase`), the multi-oscillator output selection. In the capture path: the AS6500's
-LVDS output, channel combination and high-resolution modes (only the SPI register
-format), and learning a channel's constant offset from uncorrelated edges (the
-code-density test cannot see one; it is the channel's skew). In `clock_ensemble`: flicker noises
-(only q1 to q3 and white PM are modelled), a reference with a rate of its own (its
-offset may wander as a random walk, `bias_noise`), a clock observed by a reference
-(`same_clock` names an oscillator), the PPS quantization of a receiver whose clock is
-also a member (the sawtooth's link to CLK_OUT's phase is not modelled; use qErr), and
-averaging times beyond the characterizer's ring.
-
 ## Ownership, cancellation, allocation
 Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows). A
 `code_density<1024>` is 8 KiB (a histogram and a table of 4-byte entries per bin).
@@ -167,9 +153,9 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
   frequency offset (default 1e-4).
 - `tdc_converter`: REFCLK_DIVISIONS at most 2^20, REFID 2 to 24 bits, at most 1024 coarse
   ticks per reference period. A coarse window spans less than 2^29 ticks, starts within
-  2^60 ticks of zero (so does `coarse_at_zero`), and must be within 2^(bits-1) periods of the truth (0.84 s at
-  10 MHz with 24 bits) for the extension to be right. Outside that the edge is refused
-  or, a whole number of wraps off, accepted at the window's wrap.
+  2^60 ticks of zero (so does `coarse_at_zero`), and must be within 2^(bits-1) periods of
+  the truth (0.84 s at 10 MHz with 24 bits) for the extension to be right. Outside that
+  the edge is refused or, a whole number of wraps off, accepted at the window's wrap.
 - `code_density<Bins>`: 2 to 65536 bins, at least one code per bin; at most 2^31 edges
   (`memory`), halved when reached. The table replaces the identity once `min_count`
   edges are in (2^24 by default) and `update()` is called; `update()` is O(Bins),
@@ -261,6 +247,27 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 - **REFID's width.** The datasheet gives three bytes over SPI and, in section 8.1.2,
   "the maximum length of the reference index is 20 bits". `refid_bits` takes either; a
   wrong width shows as refusals (`coarse_mismatch`), not as a wrong period.
+- **A healthy source is refused now and then.** With the default `cusum_h` and a correct
+  noise model the monitor quarantines a good PPS two to eight times a day (nine simulated
+  days), for one `monitor_config::recover` window each time; `fault::step` alone therefore
+  does not mean that the receiver moved. The phase after the return tells:
+  `discipline_output::phase` is then the size of the step.
+- **Two references are not always enough.** One of two that drifts away as slowly as the
+  local oscillator wanders (1 ps/s in `examples/gpsdo_trouble.cpp`) is followed. Three or
+  four independent ones held in the same run.
+
+## Not supported
+Feed-forward from features other than the oscillator's temperature (supply voltage),
+receiver time-jump detection from receiver messages (only the phase evidence is used),
+UTC/leap-second handling (in `timebase`), the multi-oscillator output selection. In the
+capture path: the AS6500's LVDS output, channel combination and high-resolution modes
+(only the SPI register format), and learning a channel's constant offset from uncorrelated
+edges (the code-density test cannot see one; it is the channel's skew). In
+`clock_ensemble`: flicker noises (only q1 to q3 and white PM are modelled), a reference
+with a rate of its own (its offset may wander as a random walk, `bias_noise`), a clock
+observed by a reference (`same_clock` names an oscillator), the PPS quantization of a
+receiver whose clock is also a member (the sawtooth's link to CLK_OUT's phase is not
+modelled; use qErr), and averaging times beyond the characterizer's ring.
 
 ## Verification
 - `gpsdo_test`, against the simulated twin (`clocksim`, fixed seeds): PPS captures and
@@ -274,13 +281,10 @@ Values only; no allocation. A `discipline` is about 3 KiB (the monitor's windows
 - `gpsdo_capture_test`, against a simulated AS6500 channel: exact conversions, REFID
   extension and the window, the code-density table, `pps_phase`'s TDC path, the
   frequency unwrap and the skew between two converters.
-- `gpsdo_capture_fuzz`: an accepted time carries REFID's low bits and lies in its
-  window; a table's fractions are monotonic.
-- Evidence: `tests/README.md` (the ensemble's and loop's mutations still prose there);
-  mutation specs (capture path, durations, the monitor's `recover` bounds):
-  `tests/mutations.json`.
+- `gpsdo_capture_fuzz`: an accepted time lies in its window; fractions are monotonic.
+- Evidence: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
-## Performance
+## Benchmarks
 `benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,
 2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned, under the
 measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),

@@ -95,8 +95,8 @@ for (std::uint64_t minute = 0; minute < readings; ++minute) {
 It adds up how far the readings are above the usual value, forgets half a spread each
 time, and calls when the sum reaches 8. `alarm` says when it began and by how much. With a
 sum of 8 it calls without a reason about once in 10,000 readings, and finds a shift of one
-spread in 16 on average; with 5 it takes 10, and calls for nothing once in 500. You need to
-know the usual value and the spread: take them from a time when all was well, with
+spread in 16 on average; with 5 it takes 10, and calls for nothing once in 500. You need
+to know the usual value and the spread: take them from a time when all was well, with
 `exact_moments`. What `hampel` throws out should not get here.
 
 ## Ask for the slowest hundredth, and keep nothing
@@ -158,8 +158,8 @@ std::printf("window of the accepted ones: %3d refused\n", refused_accepted);
 ```
 
 **It refuses a reading that is nearly the same.** After half an hour without any change,
-the usual distance is zero, and so the smallest change is a wild one. Give the step of your
-sensor, times 4, as the third argument:
+the usual distance is zero, and so the smallest change is a wild one. Give the step of
+your sensor, times 4, as the third argument:
 
 <!-- example: examples/robust_trouble.cpp#still -->
 ```cpp
@@ -226,8 +226,8 @@ This project's GPS-disciplined oscillator uses `cusum` to notice when a time sou
 begun to drift away. The methods are the well-known ones, tested against exact answers.
 What makes the window awkward is that its memory is yours and its numbers are integers.
 
-- `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: three arrays that the
-  reader has to declare and never uses. Wanted: `robust::rolling_window<31> last;`.
+- `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: three arrays that
+  the reader has to declare and never uses. Wanted: `robust::rolling_window<31> last;`.
 - `const robust::hampel odd(15, 1);` breaks 2: a fraction in units of a typical distance.
   Wanted: `robust::hampel odd{.sigmas = 10, .step = 10}`.
 - "rolling windows over doubles" breaks 4: most readings are not integers, and the reader

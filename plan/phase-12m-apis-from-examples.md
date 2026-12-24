@@ -173,6 +173,77 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: the window's length, the limits and the quantile are arguments, and the
         parts work alone or one after the other.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
+      that takes times and errors, and leaves out what cannot be, with a way back.
+      Target example: examples/estimation_target.cpp (new): the clock over a network with
+      no matrix and no square, one line for a reading, and a clock that somebody set found
+      within ten readings.
+      - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
+        breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
+      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 1: wanted
+        `{.offset_within = 1.0, .rate_within = 1e-4}`.
+      - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
+        `clock.update_unless_absurd(reading)`.
+      - "Extended and unscented filters" breaks 4: wanted the extended filter.
+      - Holds 3: the number of states, the matrices, the noise and the gate are the
+        caller's.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `clocksim` ([guide](../libraries/time/clocksim/USAGE.md)): oscillators by the name
+      of their kind, a step that says what each number is, and any number of outages.
+      Target example: examples/clocksim_target.cpp (new): the first program with no noise
+      parameter in it, and a year with an outage each month.
+      - `const clocksim::oscillator_params watch{.y0 = 5e-6, .noise = {.q1 = 1e-18, .q2 = 1e-19}};`
+        breaks 1: wanted `clocksim::watch_crystal`, `tcxo` and `ocxo`, each with a source
+        for its numbers.
+      - `clock.step(1, 25, 0, loop.output());` breaks 2: wanted
+        `clock.step(1s, {.steered_by = loop.output()})`.
+      - `gps.add_outage(hour * 3600, hour * 3600 + 60);` breaks 4: the ninth is dropped
+        without a word; wanted `bool`, as `add_jump` has.
+      - Holds 3: every noise, fault and receiver property is a field, and the program under
+        test is the caller's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
+- [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
+      kind, a loop that keeps its own steering, and errors that are not squared.
+      Target example: examples/gpsdo_target.cpp (new): the first program in fifteen lines,
+      with no noise parameter and no sum kept by the caller.
+      - `about.ocxo = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38}; // how the quartz wanders, squared`
+        breaks 1: wanted `gpsdo::quartz::ovenized`, and a call that learns them.
+      - `steering += now.request;` breaks 1: wanted
+        `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
+      - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
+        breaks 2: wanted `gpsdo::receiver{.jitter = 2.1e-9}`.
+      - "receiver time-jump detection from receiver messages" breaks 4: wanted
+        `phase_sample::trusted`.
+      - Holds 3: the oscillator, the actuator, the capture and the number of clocks are the
+        caller's, and each part works alone.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - A healthy pulse is refused two to eight times a simulated day with the default
+        `cusum_h` and a correct noise model (README, "A healthy source is refused now and
+        then"): find out whether the limit is too low or the model's innovations too wide.
+      - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
+        `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,
+        `vtr/gpsdo/clock_ensemble.hpp member_config`,
+        `vtr/gpsdo/clock_ensemble.hpp group_config`,
+        `vtr/gpsdo/clock_ensemble.hpp clock_ensemble_config`,
+        `vtr/gpsdo/compensation.hpp feedforward_config`,
+        `vtr/gpsdo/compensation.hpp calibration_config`,
+        `vtr/gpsdo/compensation.hpp dither_config`,
+        `vtr/gpsdo/discipline.hpp discipline_config`,
+        `vtr/gpsdo/ensemble.hpp ensemble_config`, `vtr/gpsdo/pps.hpp pps_config`,
+        `tests/capture_test.cpp`, `tests/clock_ensemble_test.cpp`.
+- [ ] `hatproto` ([guide](../libraries/time/hatproto/USAGE.md)): records that say what
+      they are, times in units, and a program for the Pi.
+      Target example: examples/hatproto_target.cpp (new): the first program without a type
+      check by hand and without a scale factor.
+      - `if (frame->type != hatproto::frame_type::epoch || !hatproto::decode(frame->payload, second))`
+        breaks 2: wanted `if (const auto second = frame->as<hatproto::epoch>())`.
+      - `const double ns = 1.0 / hatproto::scaled_ns_per_ns;` breaks 1: wanted
+        `second.time_uncertainty.ns()`.
+      - "a terminal user needs a tool to append it" breaks 4: wanted a command-line program
+        for the Pi.
+      - Holds 3: the link, the buffers and the pieces that bytes come in are the caller's.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 9, platform, the machine
 

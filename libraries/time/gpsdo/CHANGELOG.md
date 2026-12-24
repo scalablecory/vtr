@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: a quartz through eight hours without GPS,
+  four receivers of which one lies, times from a timer, and what one receiver's jump does.
+  They replace `disciplined_ocxo.cpp`.
+- Hazards named in the README: "A healthy source is refused now and then", "Two references
+  are not always enough".
 - `monitor_config::recover` outside `min_recover` to `max_recover` (3 to 128) is refused:
   `source_monitor::valid()` says so, `clock_ensemble::valid()` includes it, and the
   monitor's constructor panics on it. It was clamped to that range without a word.
