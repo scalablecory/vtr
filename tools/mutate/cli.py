@@ -105,7 +105,8 @@ def parse_args(doc, argv=None):
     ap.add_argument('--only', metavar='N[,A-B,new,branch...]',
                     help='with --spec: only these entries; A-B a range, new those not in '
                     'HEAD\'s copy of the spec, branch those not in its copy where the '
-                    'branch left main (their merge base)')
+                    'branch left main (their merge base); new and branch without --spec: of '
+                    'every tracked spec')
     ap.add_argument('--match', metavar='REGEX', help='with --spec: only entries it finds')
     ap.add_argument('--test', dest='by_test', metavar='NAME[,NAME...]',
                     help='only the entries whose oracle is one of these tests (a "test", a '
@@ -164,6 +165,13 @@ def branch_base(ap, root, required=True):
     if required:
         ap.error('--only branch: no merge base of main and HEAD')
     return None
+
+
+def names_no_index(only):
+    """Whether --only's text holds `new` and `branch` alone, which mean the same in every
+    spec."""
+    words = {w.strip() for w in (only or '').split(',')} - {''}
+    return bool(words) and words <= {'new', 'branch'}
 
 
 def load_selection(ap, a, root, since_state=None):
@@ -287,8 +295,7 @@ def run_main(doc, argv, root, held):
     # once, a summary line per spec as it finishes and one for the run.
     spec_list = [s for arg in a.spec or [] for s in arg.split(',') if s]
     a.spec = None  # load_selection's: the spec being read
-    if len(spec_list) > 1 and a.only and any(w.strip() not in ('new', 'branch')
-                                             for w in a.only.split(',') if w.strip()):
+    if len(spec_list) > 1 and a.only and not names_no_index(a.only):
         ap.error('--only takes one spec (its indices are that spec\'s); use --match, or '
                  '--only new or branch')
     if a.changed is not None and a.check_spec is None:
@@ -412,10 +419,12 @@ def run_main(doc, argv, root, held):
                            since.text_at(a.since, tree.root), tables,
                            lambda: since.tracked(tree.root), a.ignore_added),
             reasons.RUN + (('elsewhere',) if a.all_inputs else ()))
-    if a.by_test and not spec_list:
+    if (a.by_test or names_no_index(a.only)) and not spec_list:
         if a.file:
-            ap.error('--test selects entries of specs: give --spec, or no mutation')
-        # --test alone: every tracked spec's entries with that oracle.
+            ap.error('%s selects entries of specs: give --spec, or no mutation'
+                     % ('--test' if a.by_test else '--only'))
+        # --test alone: every tracked spec's entries with that oracle; --only new or branch:
+        # those that this tree or the branch added to any.
         home = tree.root if a.at and showing else root
         spec_list = [os.path.join(home, s) for s in specs.tracked_specs(home)]
         a.all_specs = True

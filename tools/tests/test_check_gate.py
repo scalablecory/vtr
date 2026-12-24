@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
 import gate  # noqa: E402
 
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
+
 TREE = {
     'libraries/core/a/CMakeLists.txt':
         'vtr_library(NAME a KIND portable SOURCES src/a.cpp DEPS b vtr::core)\n'
@@ -186,6 +188,75 @@ class Gate(unittest.TestCase):
         self.assertIn('unknown gate step tset', out)
         lint.assert_not_called()
         comp.assert_not_called()
+
+
+class Presets(unittest.TestCase):
+    """The presets a gate tests a component on when none is named."""
+
+    TESTS = {'linux-gcc': {'x': 'platforms/twin/tests', 'y': 'libraries/a/b'},
+             'kvm-x86_64': {'x': 'platforms/pc', 'y': 'examples/demo'},
+             'qemu-aarch64': {'y': 'examples/demo', 'z': 'platforms/twin2'},
+             'qemu-aarch64-kernel': {'z': 'platforms/twin/tests'},
+             'windows-clang': {'w': 'hal/windows/w'}}
+
+    def presets(self, cdir, asked=None, tests=None):
+        gate.testing_presets.cache_clear()
+        self.addCleanup(gate.testing_presets.cache_clear)
+        out = io.StringIO()
+        with patch.object(gate.cmake_tests, 'test_dirs', side_effect=tests or (
+                lambda p, root: self.TESTS.get(p, {}))), contextlib.redirect_stdout(out):
+            for _ in range(2):  # a gate asks twice
+                steps = gate.component_steps(cdir.split('/')[-1], cdir, asked, {'tests'})
+        self.said = out.getvalue()
+        return ','.join(p for _, p in steps)
+
+    def test_the_usual_ones_when_one_of_them_has_a_test(self):
+        self.assertEqual(self.presets('libraries/a/b'), 'linux-gcc,linux-clang,linux-asan')
+        self.assertEqual(self.presets('platforms/pc'), 'kvm-x86_64')
+        self.assertEqual(self.said, '')
+
+    def test_else_those_that_have_one_and_a_line_says_so(self):
+        # On the images' presets alone: a platform's host tests are not its gate's.
+        self.assertEqual(self.presets('platforms/twin'), 'qemu-aarch64-kernel')
+        self.assertEqual(self.said, 'gate: platforms/twin has no test on kvm-x86_64: its '
+                                    'presets are qemu-aarch64-kernel\n')
+        self.assertEqual(self.presets('examples/demo'), 'kvm-x86_64,qemu-aarch64')
+        self.assertEqual(self.presets('hal/windows/w'), 'windows-clang')
+
+    def test_named_presets_are_taken_as_they_are(self):
+        self.assertEqual(self.presets('platforms/twin', 'kvm-x86_64'), 'kvm-x86_64')
+
+    def test_the_usual_ones_when_nothing_says_otherwise(self):
+        self.assertEqual(self.presets('platforms/none'), 'kvm-x86_64')
+        self.assertEqual(self.presets('platforms/twin', tests=ValueError('x')), 'kvm-x86_64')
+
+
+class DepsPassed(unittest.TestCase):
+    """The deps step takes a pass of `ci.sh deps` at this very tree."""
+
+    def run_gate(self, when, only):
+        args = argparse.Namespace(component='tcp', presets=None, base=None, no_fix=True,
+                                  only=only, standalone=False)
+        out = io.StringIO()
+        with patch.object(check, 'component_dir', return_value='libraries/net/tcp'), \
+                patch.object(gate.deps_passed, 'passed', return_value=when), \
+                patch.object(check, 'cmd_lint', return_value=0), \
+                patch.object(gate, 'gate_component', return_value=True), \
+                patch.object(check, 'hosted_components', return_value=['tcp']), \
+                patch.object(gate, 'gate_script', return_value=True) as script, \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(gate.cmd_gate(args), 0, out.getvalue())
+        return [c.args[0] for c in script.call_args_list], out.getvalue()
+
+    def test_it_is_not_run_again_and_a_line_says_when_it_passed(self):
+        ran, out = self.run_gate('12:34', None)
+        self.assertEqual(ran, [])
+        self.assertIn('[skip] deps: `tools/ci.sh deps` passed at 12:34 on these same files', out)
+        self.assertIn('all steps passed', out)
+
+    def test_it_runs_without_one_and_when_it_is_asked_for(self):
+        self.assertEqual(self.run_gate(None, None)[0], ['deps'])
+        self.assertEqual(self.run_gate('12:34', 'deps')[0], ['deps'])
 
 
 class Script(unittest.TestCase):

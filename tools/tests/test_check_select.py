@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check  # noqa: E402
 import gate  # noqa: E402
 
+gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic',
          'x_test']
 DIRS = {'tls_test': 'libraries/security/tls', 'tls_fuzz_replay': 'libraries/security/tls',
