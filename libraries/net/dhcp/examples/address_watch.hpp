@@ -7,7 +7,7 @@
 
 // guide: watch
 // Gives each address to the machine's network stack, and wakes who waits for one. Make it
-// before the client: it goes after the client then, and leaves the stack without either.
+// before the client: it goes after the client then, and the stack no longer tells the client.
 class address_watch : public vtr::net::dhcp_host_adapter {
 public:
   address_watch(vtr::net::stack& machine, vtr::exec::executor& loop)
@@ -18,8 +18,6 @@ public:
   address_watch& operator=(const address_watch&) = delete;
   ~address_watch() {
     machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
-    if (there_.is_set())
-      unbind(); // the client ended by an exception
   }
   void bind(const vtr::dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -69,12 +67,14 @@ const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& 
     return "this machine has no buffer free";
   if (more(&stats::send_short_buffer))
     return "this machine's buffers are too short";
-  if (more(&stats::receive_errors))
-    return "this machine's network stack fails to receive";
+  if (more(&stats::send_errors) || more(&stats::receive_errors))
+    return "this machine's network stack fails to send or to receive";
   if (more(&stats::declines))
     return "another machine uses the address that we were given";
   if (more(&stats::naks))
     return "a server refuses the address that it offered, or that we had";
+  if (more(&stats::unusable_acks))
+    return "a server confirms an address that no machine can use";
   if (more(&stats::expirations))
     return "the loan is over before we have checked the address";
   if (more(&stats::acks))

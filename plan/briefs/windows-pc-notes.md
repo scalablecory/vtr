@@ -25,17 +25,44 @@ Since a596484f9:
   frees nine tenths of 1 to 300 kB blocks holds 115 MiB, not 276. The price: one that fills
   and empties a few times is 19 to 23% slower, still quicker than glibc. A provider that
   never takes pages says `takes_pages = false`, and nothing of it is compiled: hello_web +0.
-  - `tools/tests/test_mutate_held.py` ("a killed run blocks builds") failed once in
-    `ci.sh deps` and passed before and after on the same tree.
 - **`throw-trace`: a throw waits for no other thread now.** A child of `fork()` could hang for
   ever at its first throw, and so could a signal handler that asks for a trace: the hosted
   table was under a spin lock. It has none now; an image's records are as before. hello_web
   grows by 16 bytes. Its guide is written; 12m has a defect of `trace_names.py` that shades
   some of the application's own frames as the platform's on hello-web's error page (yours).
-- **The guides of `dhcp` and `dhcp6`** (12l batch 5). Clang gives `dhcp6::client::run` a frame
-  of 30 KB: `vtr::task` is `coro_await_elidable`, so it seems that states awaited at once
-  land in `run`'s frame, past decision 0040's block (12h has the item; the PC fixes the two
-  clients). `http` and `ntp`, which are yours, may have the same shape; the sizes follow.
+- **`fat` after a power cut that tears a directory sector** (`fat-defects`, and its guide):
+  a new file in a deleted one's slot no longer claims the old cluster, a `format` cut short
+  no longer mounts, and `repair()` takes options for what it cannot decide: `copy` or `empty`
+  for files that share clusters, `keep_tails` for a lost size, and a note for each file.
+  - **Behaviour:** `format` without a cluster size takes the specification's, not the
+    smallest; code that relied on one-sector clusters must ask for them. A file marked
+    read-only refuses writes. `set_time()` holds over a mount.
+  - `storage_demo_uefi` grows by 6.9 KB, `kernel_xhci_storage_demo` by 4 KB; hello_web does
+    not link `fat`. The PC goes on with a safer create, and the same questions for `exfat`.
+- **The gate's release step checked nothing for `hal/windows/` and said ok** (`gate-windows`).
+  `check_release.py --only NAME` finds the component in the preset that has it, and fails for
+  a name that none has; `check_deps.py` sees the Windows backends now. Six of eight fail the
+  release check today; the PC fixes them with their guides. E62 is yours, in `tools/ci/`: the
+  outer tier tests no Windows backend and says that the last line does, which it does not.
+- **`dhcp` and `dhcp6`: five defects fixed, and much smaller frames** (`dhcp-frames`, and
+  their guides). All frames at once under Clang: dhcp6 30,728 bytes to 3,280, dhcp 5,000
+  to 1,616.
+  - **The cause is general:** `vtr::task` is `coro_await_elidable`, so Clang puts the frame of
+    each call that is awaited at once into the caller's, side by side, past decision 0040's
+    block. `vtr::task<void> step = f(); co_await std::move(step);` keeps it out.
+  - **Yours have it with one call site each,** so it costs little: ntp's `run` 1,304 bytes and
+    `run_named` 1,424; http's `connection::run` 44,896 in its test, 37,776 of them the test's
+    handler. 12h proposes that the helper refuses an elidable task; it needs your word, as
+    `http` and `ntp` use it. `fat`, `exfat` and `usb` have it at up to 66 KB (12h).
+  - **Behaviour:** a stored address stays until a server refuses it; a stop during dhcp's
+    address check ends after the check, 7 s at most, and releases the address
+    (`release_on_stop` false ends at once); `run()` can be called again; `start_over()` is
+    new, and so are counters that `/metrics` and the web app's report do not show yet (12h).
+  - hello_web's `.text` grows by 1.9 KB on x86-64 and 2 KB on arm64. The size in the root
+    README and the showcase was behind before this: 1,684,480 bytes there, 1,691,136 now.
+- **`tools/tests/test_mutate_held.py` failed now and then in `ci.sh deps`,** about 1 run in 70
+  under load: the test took the compile pass's mutant for the oracle's and killed the run
+  between the two. It waits for the oracle now (0 of 480). `mutate.py` was right.
 - **vtr works in a project outside the tree** (`consumer-build`), by `include` and
   `vtr_require`, by `add_subdirectory`, and installed; `tests/consumer/` builds and runs each.
   - The hosted page source is the archive `vtr::system-pages`, which `vtr::allocators` links
@@ -174,6 +201,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - The `measure` skill: before a comparison is reported, say what each side does to the
     bytes. A pool that zeroed its objects was compared with a heap that did not, and the
     finding turned round when both did the same.
+  - The rules for drivers, "Register models": a model takes at least the time the hardware
+    takes for a step that a driver can overlap (a STOP going out, an abort), or says that it
+    does not. A model that ended a STOP at once hid the race. (From `bus-defects`.)
+  - The rules for drivers: a register's value is quoted from the manual of the chip it runs
+    on, not from the IP vendor's. (From `bus-defects`: `dwc2` on the Pi.)
+  - `agents/vtr-worker.md`: after a merge of main that touches none of the branch's
+    components, `ci.sh deps` and the changed components' tests, not the gate again; and what
+    to do when `readme_image.py --check` fails for main's own drift (K2).
 
 ## Known gaps
 

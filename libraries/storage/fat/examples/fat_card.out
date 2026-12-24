@@ -1,0 +1,16 @@
+$ fat_card card.img
+         0  2026/
+$ fat_card card.img /2026
+       124  December, kitchen window.csv
+$ fat_card disk.img /2026/december, kitchen window.csv
+day,celsius
+1,7
+2,7
+3,6
+(and so on)
+$ fat_card disk.img /2027
+/2027: error 5
+$ fat_card holiday.jpg
+no FAT file system on it
+$ fat_card nowhere.img
+nowhere.img: I/O failure

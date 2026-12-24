@@ -11,10 +11,36 @@ vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
 # VTR_CRASH_DRAWS=16 multiplies their draws for a soak.
 vtr_test(NAME fat_crash_test SOURCES tests/fat_crash_test.cpp DEPS fat block)
 vtr_test(NAME fat_claims_test SOURCES tests/fat_claims_test.cpp DEPS fat block)
+vtr_test(NAME fat_torn_test SOURCES tests/fat_torn_test.cpp DEPS fat block)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 vtr_fuzz(NAME fat_fuzz SOURCES fuzz/fat_fuzz.cpp DEPS fat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME fat_repair_fuzz SOURCES fuzz/fat_repair_fuzz.cpp DEPS fat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/fat_repair_fuzz_corpus)
-vtr_example(NAME fat_example SOURCES examples/fat_example.cpp DEPS fat block RUN FOOTPRINT fat)
+vtr_example(NAME fat_first SOURCES examples/fat_first.cpp DEPS fat block
+  OUTPUT examples/fat_first.out FOOTPRINT fat)
+# It reads the card.img that fat_first writes, in the directory both tests run in.
+vtr_example(NAME fat_card SOURCES examples/fat_card.cpp DEPS fat block partition uring executor
+  OUTPUT examples/fat_card.out DRIVER examples/fat_card.py)
+if(TEST fat_card_runs)
+  set_tests_properties(fat_first_runs PROPERTIES FIXTURES_SETUP fat_card_image)
+  set_tests_properties(fat_card_runs PROPERTIES FIXTURES_REQUIRED fat_card_image)
+endif()
+vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
+  OUTPUT examples/fat_log.out)
+vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
+  OUTPUT examples/fat_power.out)
+vtr_example(NAME fat_trouble SOURCES examples/fat_trouble.cpp DEPS fat block
+  OUTPUT examples/fat_trouble.out)
+# The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
+set(fat_cost_output "")
+if(CMAKE_CXX_FLAGS OR CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # other frames: a sanitizer's, or another target's
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(fat_cost_output OUTPUT examples/fat_cost.gcc.out)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(fat_cost_output OUTPUT examples/fat_cost.clang.out)
+endif()
+vtr_example(NAME fat_cost SOURCES examples/fat_cost.cpp DEPS fat block ${fat_cost_output})
 vtr_benchmark(NAME fat_bench SOURCES benchmarks/fat_bench.cpp DEPS fat block)

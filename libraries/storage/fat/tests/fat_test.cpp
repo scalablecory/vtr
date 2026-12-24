@@ -246,6 +246,107 @@ TEST_CASE("fat: format refuses a cluster size, media byte or label it cannot wri
   }
 }
 
+TEST_CASE("fat: without a cluster size, format takes the specification's for the volume's size") {
+  using choice = fat::format_options::type_choice;
+  constexpr std::uint64_t mib = 2048, gib = 1024 * mib; // in sectors
+  struct {
+    std::uint64_t sectors;
+    choice type;
+    std::uint32_t cluster_bytes;
+  } const cases[] = {
+      {8 * mib, choice::automatic, 2048}, // FAT12: the smallest that fits
+      {16 * mib, choice::fat16, 1024},      {16 * mib + 1, choice::fat16, 2048},
+      {128 * mib, choice::fat16, 2048},     {128 * mib + 1, choice::fat16, 4096},
+      {256 * mib, choice::fat16, 4096},     {256 * mib + 1, choice::fat16, 8192},
+      {512 * mib, choice::fat16, 8192},     {512 * mib + 1, choice::fat16, 16384},
+      {1 * gib, choice::fat16, 16384},      {1 * gib + 1, choice::fat16, 32768},
+      {3 * mib, choice::fat16, 512}, // too few clusters of the usual size
+      {260 * mib, choice::fat32, 512},      {260 * mib + 1, choice::fat32, 4096},
+      {8 * gib, choice::automatic, 4096},   {8 * gib + 1, choice::automatic, 8192},
+      {16 * gib, choice::automatic, 8192},  {16 * gib + 1, choice::automatic, 16384},
+      {32 * gib, choice::automatic, 16384}, {32 * gib + 1, choice::automatic, 32768},
+  };
+  for (const auto& c : cases) {
+    const auto plan = fat::detail::choose(c.sectors, 512, {.type = c.type});
+    CHECK(plan.ok);
+    CHECK_EQ(plan.l.cluster_bytes, c.cluster_bytes);
+  }
+  // Blocks of 4 KiB: no cluster is smaller than one.
+  CHECK_EQ(fat::detail::choose(100 * mib / 8, 4096, {}).l.cluster_bytes, 4096u);
+  // A card of 32 GB: tables of 8 MB, and 0.5 MB of bitmap for a repair.
+  const auto card = fat::detail::choose(62'500'000, 512, {}).l;
+  CHECK_EQ(card.fat_sectors, 15259u);
+  CHECK_EQ(fat::repair_bitmap_words(card) * 8, 488'048u);
+}
+
+TEST_CASE("fat: the date set before a mount stays, and one that FAT cannot write is refused") {
+  disk d(fat12_blocks);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.vol.set_time(
+      {.year = 2026, .month = 12, .day = 24, .hour = 23, .minute = 59, .second = 58}));
+  REQUIRE(f.mount());
+  const auto stamp = [&](const char* path) {
+    REQUIRE(f.create(path));
+    const auto e = f.stat(path);
+    return std::pair{e->write_date, e->write_time};
+  };
+  const std::pair<std::uint16_t, std::uint16_t> want{46 << 9 | 12 << 5 | 24,
+                                                     23 << 11 | 59 << 5 | 29};
+  CHECK(stamp("/a") == want);
+  for (const fat::calendar_time& bad : std::initializer_list<fat::calendar_time>{{.year = 1979},
+                                                                                 {.year = 2108},
+                                                                                 {.year = 1970},
+                                                                                 {.month = 0},
+                                                                                 {.month = 13},
+                                                                                 {.day = 0},
+                                                                                 {.day = 32},
+                                                                                 {.hour = 24},
+                                                                                 {.minute = 60},
+                                                                                 {.second = 60}})
+    CHECK(!f.vol.set_time(bad));
+  CHECK(stamp("/b") == want);
+  CHECK(f.vol.set_time({.year = 2107, .month = 12, .day = 31}));
+  CHECK(f.vol.set_time({.year = 1980}));
+  REQUIRE(f.unmount());
+  REQUIRE(f.mount({.date = 1 << 9 | 2 << 5 | 3, .time = 4})); // the option still wins
+  CHECK(stamp("/c") == std::pair<std::uint16_t, std::uint16_t>{1 << 9 | 2 << 5 | 3, 4});
+  REQUIRE(f.unmount());
+}
+
+TEST_CASE("fat: a file marked read-only is not written, cut or emptied") {
+  disk d(fat12_blocks, false);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.mount());
+  const auto kept = pattern(3, 700);
+  REQUIRE(f.put("/keep", kept));
+  const auto at = f.stat("/keep")->where();
+  REQUIRE(f.unmount());
+  d.media[at.lba * 512 + at.offset + 11] |= std::byte{fat::attr::read_only};
+  REQUIRE(f.mount());
+  auto h = f.open("/keep");
+  REQUIRE(h);
+  CHECK(f.write(*h, 0, text("x")).error() == fat::error::read_only);
+  CHECK(f.truncate(*h, 5).error() == fat::error::read_only);
+  CHECK(f.open("/keep", {.create = true, .truncate = true}).error() == fat::error::read_only);
+  CHECK(same(f.get("/keep"), kept));
+  REQUIRE(f.remove("/keep")); // the mark is about the contents
+  REQUIRE(f.unmount());
+}
+
+TEST_CASE("fat: a list of a file says that it is no directory") {
+  disk d(fat12_blocks);
+  REQUIRE(format(d));
+  fs f(d);
+  REQUIRE(f.mount());
+  REQUIRE(f.put("/file", pattern(1, 600)));
+  auto place = f.vol.list(*f.open("/file"));
+  CHECK(wait(d.dev, f.vol.next(place)).error() == fat::error::not_dir);
+  auto root = f.vol.list(f.vol.root());
+  CHECK(wait(d.dev, f.vol.next(root)));
+}
+
 // P12S-1: FSInfo's free count is a hint (spec 5). One too low, as another OS or a power cut
 // leaves it, must not refuse allocations while the FAT has free clusters; a dirty volume's
 // count is not trusted at all.

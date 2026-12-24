@@ -11,10 +11,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Hazards that were there before, and that the README now names:
   "A bound address is not yet a usable one",
   "The router-flags hook outlives the client",
-  "Silence keeps an address in the wrong network",
-  "Another address in a renewal is bound unchecked",
-  "Clang's frame is 30 KB" and
+  "Silence keeps an address in the wrong network" and
   "Whoever answers is believed".
+
+- Added: `client::start_over`, for a machine that was carried to another network.
+
+- Fixed: another address in the Reply to a Request after NoBinding was bound without the
+  duplicate check, and the old one stayed on the host.
+
+- Fixed: an address that the host had no room for was declined to the server as if a
+  neighbor used it, and so was each further one. It is released instead, and counted
+  (`address_refused`). The hazard "An address the table cannot hold is declined" is gone.
+
+- Fixed: with Clang, `run`'s frame held every state's frame side by side, 30 KB. The states
+  share one block, as with GCC, and hold one received message each: 3.3 KB in all, and 2.5
+  KB with GCC, which had 7 KB.
+
+- Changed: `client_stats` counts `send_no_buffer`, `send_short_buffer`, `send_errors` and
+  `no_addresses`, and in `releases` only those that were sent. An exception out of `run`
+  comes after the host's `unbind`.
 
 - Fixed: the client configured `::1` or an IPv4-mapped address if a server gave it one.
   `parse` passes over such an address, and over the unspecified, multicast and link-local

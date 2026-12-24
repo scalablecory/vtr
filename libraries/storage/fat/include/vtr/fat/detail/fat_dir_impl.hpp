@@ -403,6 +403,34 @@ task<result<void>> volume<D, CacheSectors>::walk_to_parent(std::string_view path
 }
 
 template <io::block_device D, std::size_t CacheSectors>
+task<result<void>> volume<D, CacheSectors>::clear_claims(std::span<const slot_pos> slots) {
+  for (const slot_pos& at : slots) {
+    std::byte* s = fast(at.lba, kind::dir, access::read);
+    if (s == nullptr) {
+      auto r = co_await sector(at.lba, kind::dir, access::read);
+      if (!r)
+        co_return std::unexpected(r.error());
+      s = *r;
+    }
+    std::byte* p = s + at.offset;
+    const std::uint32_t high = l_.type == fat_type::fat32 ? load_le16(p + 20) : 0u;
+    if ((high | load_le16(p + 26)) == 0)
+      continue;
+    (void)fast(at.lba, kind::dir, access::write); // marks it dirty: it is there
+    store_le16(p + 20, 0);
+    store_le16(p + 26, 0);
+    store_le32(p + 28, 0);
+    claims_cleared_ = true;
+  }
+  // Also after an earlier sync that failed: the cache shows the slots clear, the device may not.
+  if (claims_cleared_)
+    if (auto r = co_await sync(); !r)
+      co_return r;
+  claims_cleared_ = false;
+  co_return result<void>{};
+}
+
+template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>>
 volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
                                       std::uint8_t attributes, std::uint32_t cluster) {
@@ -469,6 +497,8 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
       run = 0;
     }
   }
+  if (auto r = co_await clear_claims({e.slots.data(), total}); !r)
+    co_return std::unexpected(r.error());
   const std::uint8_t sum = short_name_checksum(sn);
   for (std::uint32_t k = 0; k <= lfn_slots; ++k) {
     std::byte* s = fast(e.slots[k].lba, kind::dir, access::write);
