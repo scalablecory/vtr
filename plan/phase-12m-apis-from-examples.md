@@ -463,6 +463,40 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 7, storage
 
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
+      or replace a file safely, in one line each, on a volume that needs nothing but its
+      card.
+      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
+      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+      - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
+        breaks 1: wanted `co_await log.append(line);`.
+      - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
+        breaks 1: wanted `fat::volume volume(card);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (entry.error() != fat::error::not_found) // that is how the end looks` breaks 2:
+        wanted an empty `std::optional` at the end.
+      - `volume_type again; // the old one still belongs to the card that went` breaks 2:
+        wanted `volume.abandon();`.
+      - `if (volume.needs_repair()) {` breaks 1: wanted
+        `co_await volume.mount(card, {.repair = true})`.
+      - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
+      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
+        and a scan's names are copied from frame to frame, and an optimizing Clang adds the
+        frames of all calls in one.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
+      - "Without a cluster size, `format` takes the smallest" breaks 3: wanted `format` to
+        choose as other systems do.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
+      - What a torn sector does to a file and to a whole card is a defect, not a wish: the
+        batch `fat-defects` takes it, from `research/fat-torn-sector/`.
+
 ### Batch 8, time
 
 - [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
