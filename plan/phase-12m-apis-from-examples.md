@@ -2722,6 +2722,9 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batch 15, device drivers
 
+Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
+`lan95xx`, the order of the steps, and which of the wishes below were wrong.
+
 - [ ] `designware` ([guide](../hal/designware/USAGE.md)): a block that the chip's library
       hands out ready, and a bus that serves itself.
       Target example: examples/designware_target.cpp (new): the freezer on a Pico 2, with
