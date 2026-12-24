@@ -1,0 +1,51 @@
+// Fuzzes run_segments and the seam iterator with a kernel that looks four bytes ahead
+// (code_kernel.hpp). The input holds its own cuts: a byte whose value modulo 32 is their
+// number, a byte for the length of each buffer but the last (modulo 16, so short and empty
+// buffers are common), then the text, whose rest is the last buffer. Each buffer is a heap
+// copy of exactly its bytes. The text kept and the bytes left undecided must be those of the
+// rule over the whole text, with all buffers at once and with one more at each call.
+#include "code_kernel.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
+  using namespace vtr::parse;
+  if (size == 0 || size > 4096)
+    return 0;
+  const std::size_t cuts = std::min<std::size_t>(data[0] % 32, size - 1);
+  const std::uint8_t* const lengths = data + 1;
+  const std::string_view text(reinterpret_cast<const char*>(data) + 1 + cuts, size - 1 - cuts);
+
+  std::vector<std::unique_ptr<char[]>> copies;
+  std::vector<std::span<const char>> buffers;
+  std::size_t from = 0;
+  for (std::size_t i = 0; i <= cuts; ++i) {
+    const std::size_t left = text.size() - from;
+    const std::size_t length = i < cuts ? std::min<std::size_t>(lengths[i] % 16, left) : left;
+    copies.push_back(std::make_unique<char[]>(length));
+    std::copy_n(text.data() + from, length, copies.back().get());
+    buffers.emplace_back(copies.back().get(), length);
+    from += length;
+  }
+
+  const testing::kept expected = testing::without_codes(text);
+  if (!(testing::run_codes(buffers) == expected))
+    __builtin_trap();
+
+  std::string kept;
+  auto append = [&](std::span<const char> piece) { kept.append(piece.data(), piece.size()); };
+  testing::code_kernel kernel;
+  position at;
+  for (std::size_t count = 1; count <= buffers.size(); ++count)
+    if (run_segments(kernel, std::span(buffers).first(count), append, at) != status::need_more)
+      __builtin_trap();
+  if (kept != expected.text)
+    __builtin_trap();
+  return 0;
+}

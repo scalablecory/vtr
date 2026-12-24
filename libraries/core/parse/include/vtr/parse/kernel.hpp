@@ -9,10 +9,11 @@
 //
 // It hands each token to the sink as it decides it, in pieces when a token continues past
 // `end`, and returns need_more with `pos` at the first byte it could not decide: what is
-// left before `end` is shorter than the grammar's lookahead. It checks yield_now(pos) at
-// each point where it could resume, and returns yielded when that is true: constant false
-// for a pointer (the check compiles away), true for a seam iterator once it has crossed
-// into the next buffer, so the slow iterator runs for one decision only.
+// left before `end` is shorter than the grammar's lookahead. The bytes that a scan passed
+// are decided: the kernel hands them over before it waits, and `pos` is past them. It checks
+// yield_now(pos) at each point where it could resume, before every decision, and returns
+// yielded when that is true: constant false for a pointer (the check compiles away), true
+// for a seam iterator once it has moved, so the slow iterator runs for one decision only.
 //
 // The helpers below are what a kernel's source uses instead of branching on its iterator:
 // available(), peek() and distance() for any iterator, and find<Class>(), the first byte

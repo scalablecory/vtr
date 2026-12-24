@@ -1487,6 +1487,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         over the 457 offsets of `http_bench`'s 456-byte head), though 4.0% less time
         (672.5 against 700.6 ns); whole it is 5,620.3 against 5,713.3 (-1.6%), 574.8
         against 634.2 ns.
+  - [x] A kernel of any lookahead reads an input the same at every cut (`parse_cuts_test`,
+        `parse_seam_fuzz`). With more than two bytes it panicked at some cuts, found while
+        its guide was written. No kernel in the tree could reach that: `http`'s waits only
+        at a CR or a version, and takes no span from there (5.0 million runs over 32,767
+        short heads, every two cuts near the end and one byte at a time, before and after
+        the fix). Instructions on the pointer path are unchanged (`insn.py`, Clang 20).
 
 ## Benchmarks carried from 13k
 

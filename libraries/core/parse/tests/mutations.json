@@ -16,11 +16,34 @@
  },
  {
   "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
-  "from": "inline bool yield_now(const seam_iterator& it) noexcept { return it.crossed(); }",
+  "from": "inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() != 0; }",
   "to": "inline bool yield_now(const seam_iterator& it) noexcept { return (void)it, false; }",
   "test": "parse_seam_test",
   "filter": "runs the seam iterator for the undecided bytes only",
   "why": "the seam iterator yields once past the seam, so pointers take over"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
+  "from": "inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() != 0; }",
+  "to": "inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() > 1; }",
+  "test": "parse_cuts_test",
+  "filter": "reads a text the same at every cut",
+  "why": "a kernel moved by one byte, in front of the seam still, yields before its next scan: one that crossed the seam would panic in span_of"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
+  "from": "inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() != 0; }",
+  "to": "inline bool yield_now(const seam_iterator& it) noexcept { return it.offset() > 1; }",
+  "test": "parse_seam_fuzz_replay",
+  "why": "the fuzz target's seeds hold a cut that a lookahead of four needs"
+ },
+ {
+  "file": "libraries/core/parse/include/vtr/parse/seam.hpp",
+  "from": "      if (s == status::yielded)",
+  "to": "      if (s == status::yielded && p == buffers[i].data())",
+  "test": "parse_cuts_test",
+  "filter": "costs three runs over the seam iterator",
+  "why": "pointers take over in the middle of a buffer too"
  },
  {
   "file": "libraries/core/parse/include/vtr/parse/kernel.hpp",
