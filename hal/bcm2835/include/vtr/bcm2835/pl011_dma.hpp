@@ -40,9 +40,9 @@
 // channel is wedged: it stays paused and its memory is not touched. While the port is open, poll()
 // looks again every pl011_wedged_recheck, and it goes on once they have landed; closed, nothing is
 // due (next_due() is instant::max()), and the next open() or the destructor looks. Destroying a
-// wedged device waits no longer: it leaks the lease of the channel's memory, never calling its release, so what the lease
-// came from must live as long as the program. A paused channel fetches no control block, and a new
-// device on it is refused (`stuck`) until its writes have landed.
+// wedged device waits no longer: it leaks the lease of the channel's memory, never calling its
+// release, so what the lease came from must live as long as the program. A paused channel fetches
+// no control block, and a new device on it is refused (`stuck`) until its writes have landed.
 //
 // Context: one core, not interrupt-safe.
 #pragma once

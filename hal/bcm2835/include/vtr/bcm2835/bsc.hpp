@@ -85,7 +85,7 @@ inline constexpr std::uint32_t s_clkt = 1u << 9, s_err = 1u << 8, s_rxf = 1u << 
 } // namespace bsc_regs
 
 inline constexpr std::uint32_t bsc_fifo_depth = 16;
-inline constexpr std::uint32_t bsc_max_cdiv = 0xfffe; // CDIV's 16 bits, even
+inline constexpr std::uint32_t bsc_max_cdiv = 0xfffe;    // CDIV's 16 bits, even
 inline constexpr std::uint32_t bsc_max_segment = 0xffff; // DLEN's width
 
 // The divider for a device whose highest rate is max_hz: the smallest even CDIV with

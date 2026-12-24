@@ -167,6 +167,27 @@ TEST_CASE("adc: a cancel stops a running capture at a sample, with the samples b
   CHECK(!out.discontinuity);
 }
 
+TEST_CASE("adc: the cancel of a queued capture makes poll() due") {
+  fixture f;
+  auto ch = f.ctl.attach(1);
+  REQUIRE(ch.has_value());
+  io::cancel_source source;
+  adc::completion running, queued;
+  done_hook hook;
+  start_detached(capture_into(*ch, f.buffer(), 30, 1'000, running), &hook);
+  start_detached(capture_into(*ch, f.buffer(), 30, 1'000, queued, source.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.ctl.now());
+  source.request_cancel();
+  CHECK(f.ctl.next_due() <= f.ctl.now());
+  f.ctl.poll();
+  REQUIRE(!queued.status.has_value());
+  CHECK_EQ(queued.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.ctl.now()); // the running one goes on
+  REQUIRE(drive_until(f.ctl, hook));
+  CHECK(running.status.has_value());
+}
+
 TEST_CASE("adc: a fifth request with four queued is no_buffer_space") {
   fixture f;
   auto ch = f.ctl.attach(0);

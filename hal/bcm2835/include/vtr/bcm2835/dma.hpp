@@ -70,6 +70,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/op_queue.hpp>
 #include <vtr/io/slot_awaiter.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/time/time.hpp>
@@ -221,9 +222,6 @@ private:
 
   // The bus address of a mapping, if the engine (32-bit addresses) reaches it.
   static bool fits(const std::expected<dma_addr, machine::dma_error>& a, std::uint64_t n) noexcept;
-
-  // Whether every cache line the engine would write lies in the lease's own storage.
-  static bool owns_lines(const vtr::lease& written) noexcept;
 
   bool start_next() noexcept;
 

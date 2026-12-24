@@ -450,9 +450,8 @@ TEST_CASE("dma: a chain whose last write never lands ends at the bound, with the
   g_mem.sync();
   m.idle_before_landed = true;
   domain_of<noncoherent_memory> dom;
-  channel_t<noncoherent_memory> ch(
-      m.s.bus(), dom, m.clock, blocks(2),
-      {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 64});
+  channel_t<noncoherent_memory> ch(m.s.bus(), dom, m.clock, blocks(2),
+                                   {.channel = 4, .channel_mask = pi3_mask, .max_block_bytes = 64});
   REQUIRE(ch.init().has_value());
   bcm2835::dma_completion c;
   bcm2835::model::done_hook hook;
@@ -476,10 +475,10 @@ TEST_CASE("dma: a chain whose last write never lands ends at the bound, with the
 namespace {
 // A lease over the arena's `room` bytes at `at`, its data `n` zeros after `headroom`.
 lease placed(std::size_t at, std::uint32_t room, std::uint32_t headroom, std::uint32_t n) {
-  lease l = lease::borrow({g_mem.cpu.data() + at, room});
-  l.clear(headroom);
-  std::memset(l.append(n).data(), 0, n);
-  return l;
+  lease buffer = lease::borrow({g_mem.cpu.data() + at, room});
+  buffer.clear(headroom);
+  std::memset(buffer.append(n).data(), 0, n);
+  return buffer;
 }
 } // namespace
 
@@ -491,7 +490,7 @@ TEST_CASE("dma: a destination that shares a cache line is refused, both ways it 
     bool whole;
   };
   constexpr place places[] = {
-      {line, 64, 0, 64, true},        {line, 128, 0, 100, true},  {line, 64, 32, 32, true},
+      {line, 64, 0, 64, true},        {line, 128, 0, 100, true},     {line, 64, 32, 32, true},
       {line, 64, 4, 56, true},        {line + 32, 32, 0, 32, false}, // its first line's start
       {line + 4, 124, 0, 124, false}, {line, 32, 0, 32, false},      // its last line's end
       {line, 127, 0, 124, false},     {line + 32, 32, 4, 28, false},
@@ -524,8 +523,7 @@ TEST_CASE("dma: a source, and any buffer of a coherent engine, may share a cache
     fixture<noncoherent_memory> f;
     REQUIRE(f.chan.init().has_value());
     bcm2835::dma_completion c;
-    CHECK(
-        f.run(copy_into(f.chan, placed(line + 32, 32, 0, 32), region(buffers_at, 32, 0xff), c)));
+    CHECK(f.run(copy_into(f.chan, placed(line + 32, 32, 0, 32), region(buffers_at, 32, 0xff), c)));
     REQUIRE(c.status.has_value());
     CHECK(c.destination.bytes()[31] == std::byte{0});
     CHECK(f.run(send_to(f.chan, placed(line + 32, 32, 0, 32), {dma_addr{0x7e204004u}, 6}, c)));
@@ -617,14 +615,14 @@ struct counting_domain : machine::linear_dma_domain<noncoherent_memory> {
   using base = machine::linear_dma_domain<noncoherent_memory>;
   explicit counting_domain(std::uint64_t to) : base({phys_addr{0}, dma_addr{to}, arena}) {}
   int live = 0;
-  std::expected<dma_addr, machine::dma_error> map(const lease& l, machine::dma_direction d) {
-    const auto at = base::map(l, d);
+  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, machine::dma_direction d) {
+    const auto at = base::map(buffer, d);
     live += at ? 1 : 0;
     return at;
   }
-  void unmap(const lease& l, machine::dma_direction d) {
+  void unmap(const lease& buffer, machine::dma_direction d) {
     --live;
-    base::unmap(l, d);
+    base::unmap(buffer, d);
   }
 };
 using counting_channel =
@@ -635,8 +633,7 @@ TEST_CASE("dma: a copy whose destination is refused leaves its source unmapped")
   model_t m{g_mem};
   g_mem.sync();
   counting_domain dom{bcm2835::model::pi3_bus_base};
-  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1),
-                      {.channel = 4, .channel_mask = pi3_mask});
+  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1), {.channel = 4, .channel_mask = pi3_mask});
   REQUIRE(ch.init().has_value());
   alignas(64) static std::byte outside[64];
   lease far = lease::borrow(outside);
@@ -653,8 +650,7 @@ TEST_CASE("dma: a buffer past the engine's 32 address bits is refused, the last 
   g_mem.sync();
   // The arena's byte buffers_at + 64 is at 4 GiB.
   counting_domain dom{0x1'0000'0000ull - buffers_at - 64};
-  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1),
-                      {.channel = 4, .channel_mask = pi3_mask});
+  counting_channel ch(m.s.bus(), dom, m.clock, blocks(1), {.channel = 4, .channel_mask = pi3_mask});
   REQUIRE(ch.init().has_value());
   bcm2835::dma_completion c;
   const bcm2835::dma_peripheral fifo{dma_addr{0x7e204004u}, 6};

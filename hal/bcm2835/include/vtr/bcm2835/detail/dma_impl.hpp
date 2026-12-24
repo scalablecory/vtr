@@ -192,9 +192,9 @@ dma_channel<B, Domain, Clock, Depth, Interrupts>::submit(slot& s,
       (copying && (reinterpret_cast<std::uintptr_t>(p.second->bytes().data()) & 3u) != 0) ||
       (!copying && ((p.peripheral.address.value & 3u) != 0 || p.peripheral.dreq > 31)))
     return std::unexpected(io::error::unsupported);
-  if constexpr (!Domain::coherent)
-    if (p.kind != detail::dma_kind::to_peripheral && !owns_lines(copying ? *p.second : s.buffer))
-      return std::unexpected(io::error::unsupported);
+  if (p.kind != detail::dma_kind::to_peripheral &&
+      !machine::owns_dma_lines<Domain>(copying ? *p.second : s.buffer, 0, n))
+    return std::unexpected(io::error::unsupported);
   s.payload.p = p;
   s.payload.p.second = nullptr;
   if (copying)
@@ -218,16 +218,6 @@ template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_
 bool dma_channel<B, Domain, Clock, Depth, Interrupts>::fits(
     const std::expected<dma_addr, machine::dma_error>& a, std::uint64_t n) noexcept {
   return a && a->value + n <= 0x1'0000'0000ull;
-}
-
-template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,
-          bool Interrupts>
-bool dma_channel<B, Domain, Clock, Depth, Interrupts>::owns_lines(
-    const vtr::lease& written) noexcept {
-  const auto first = reinterpret_cast<std::uintptr_t>(written.bytes().data());
-  const std::uintptr_t before = first % dma_line_bytes,
-                       after = (0 - (first + written.size())) % dma_line_bytes;
-  return before <= written.headroom() && after <= written.tailroom();
 }
 
 template <regs::bus B, machine::dma_domain Domain, time::clock Clock, std::size_t Depth,

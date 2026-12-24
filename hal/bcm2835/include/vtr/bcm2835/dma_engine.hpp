@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vtr/barrier/dma.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/regs/regs.hpp>
 
 namespace vtr::bcm2835 {
@@ -57,9 +58,7 @@ inline constexpr std::uint32_t debug_errors =
 inline constexpr unsigned dma_legacy_channels = 15;  // 0..14 in the block; 15 lives elsewhere
 inline constexpr std::uint32_t dma_lite_max = 65532; // TXFR_LEN's 16 bits, whole words
 inline constexpr std::uint32_t dma_full_max = 0x3ffffffc;
-// The CPU's cache line: under a domain that is not coherent, one the engine writes has one
-// owner, since a line somebody else has written goes back to memory over the engine's bytes.
-inline constexpr std::size_t dma_line_bytes = 64;
+using machine::dma_line_bytes; // the CPU's cache line: one the engine writes has one owner
 // How many reads of CS a stop waits for outstanding writes to drain.
 inline constexpr unsigned dma_max_polls = 10000;
 
@@ -78,9 +77,9 @@ public:
   dma_engine(B bus, unsigned channel) noexcept
       : bus_(bus), channel_(channel), base_(channel * dma_regs::channel_stride) {}
 
-  // Takes the channel over: enabled in ENABLE, stopped, reset, old errors cleared, and
-  // whether it is a lite one read. False when an earlier transfer's writes have not drained (a driver destroyed
-  // while wedged leaves the channel so): it is left paused, and may be claimed later.
+  // Takes the channel over: enabled in ENABLE, stopped, reset, old errors cleared, and whether it
+  // is a lite one read. False when an earlier transfer's writes have not drained (a driver
+  // destroyed while wedged leaves the channel so): it is left paused, and may be claimed later.
   [[nodiscard]] bool claim() noexcept {
     const std::uint32_t on = bus_.template read<std::uint32_t>(dma_regs::enable);
     bus_.template write<std::uint32_t>(dma_regs::enable, on | (1u << channel_));

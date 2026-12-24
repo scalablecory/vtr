@@ -91,8 +91,9 @@ lease filled(fixture& f, std::uint32_t n, std::uint8_t first = 1) {
 }
 
 template <class Device>
-task<void> send(Device& device, lease buffer, message m, spi::completion& out) {
-  out = co_await device.transfer(std::move(buffer), m);
+task<void> send(Device& device, lease buffer, message m, spi::completion& out,
+                io::cancel_token token = {}) {
+  out = co_await device.transfer(std::move(buffer), m, token);
 }
 
 spi::device_config at(std::uint32_t cs, std::uint32_t hz = 1'000'000) {
@@ -326,6 +327,50 @@ TEST_CASE("sifive spi: a device's next transaction waits out its chip select's i
   CHECK(f.run(send(*d, filled(f, 1), message::write(1), done)));
   CHECK_EQ((f.block.clock.at - end).ns, 50'000 + 9 * 1'000);
   CHECK_EQ(f.block.transactions, 2u);
+}
+
+TEST_CASE("sifive spi: the cancel of a queued transfer makes poll() due") {
+  fixture f;
+  auto d = f.ctl.attach(at(0));
+  REQUIRE(d.has_value());
+  io::cancel_source source;
+  spi::completion a, b, c;
+  f.block.stall_next = true; // the one in flight ends only at its bound
+  start_detached(send(*d, filled(f, 4), message::write(4), a));
+  start_detached(send(*d, filled(f, 4), message::write(4), b, source.token()));
+  f.ctl.poll();
+  CHECK(f.ctl.next_due() > f.block.clock.at);
+  source.request_cancel();
+  CHECK(f.ctl.next_due() <= f.block.clock.at);
+  f.ctl.poll();
+  REQUIRE(!b.status.has_value());
+  CHECK_EQ(b.status.error(), error::canceled);
+  CHECK(f.ctl.next_due() > f.block.clock.at); // the one in flight goes on
+  CHECK(f.run(send(*d, filled(f, 1), message::write(1), c)));
+  REQUIRE(!a.status.has_value());
+  CHECK_EQ(a.status.error(), error::timeout);
+}
+
+TEST_CASE("sifive spi: a canceled wait for one select's idle time does not delay another's") {
+  fixture f;
+  spi::device_config slow_config = at(0);
+  slow_config.cs_idle_ns = 1'000'000'000;
+  auto slow = f.ctl.attach(slow_config), other = f.ctl.attach(at(1));
+  REQUIRE((slow.has_value() && other.has_value()));
+  spi::completion a, b, c;
+  REQUIRE(f.run(send(*slow, filled(f, 1), message::write(1), a)));
+  io::cancel_source source;
+  start_detached(send(*slow, filled(f, 1), message::write(1), b, source.token()));
+  f.ctl.poll(); // waits out chip select 0's second
+  CHECK(f.ctl.next_due() > f.block.clock.at);
+  source.request_cancel();
+  f.ctl.poll();
+  REQUIRE(!b.status.has_value());
+  CHECK_EQ(b.status.error(), error::canceled);
+  start_detached(send(*other, filled(f, 1), message::write(1), c));
+  CHECK(f.ctl.next_due() <= f.block.clock.at);
+  REQUIRE(f.run(send(*other, filled(f, 1), message::write(1), a)));
+  CHECK(c.status.has_value());
 }
 
 TEST_CASE("sifive spi: a full queue refuses at once; an abandoned transfer keeps its lease") {
