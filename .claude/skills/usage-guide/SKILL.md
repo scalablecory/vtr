@@ -66,11 +66,13 @@ the one that a real caller has over the one that shows a feature.
   which does it as a reader would, under ASan, or TSan for threads. A guide's own
   recommendations are its most dangerous statements: three of `time`'s and `arena`'s
   caused the harm that they warned of.
+- An image test that types to the guest is run five times under load on the day it is
+  written (`check.py test --repeat 5 --load N`): alone, one that hangs in 1 of 5 passes.
 - Run the code that people will copy on other input than yours: the same bytes cut
-  elsewhere, another order, empty, 0, a negative, a fraction, swapped ends; a count or
-  length that a stranger chose, which needs a limit of its own, or an address that they
-  chose, to which you would send; a resource that runs out,
-  and each lender destroyed first; one object used for two things; a parameter left at its
+  elsewhere, all of them in one piece, another order, empty, 0, a negative, a fraction,
+  swapped ends; a count or length that a stranger chose, which needs a limit of its own, or
+  an address that they chose, to which you would send; a resource that runs out, and each
+  lender destroyed first; one object used for two things; a parameter left at its
   default; a callback that comes again with the same content; a run of days, a start that
   comes late, a stop at every wait. List what you ran.
 - What ends the demo (a time limit, a cancel) stays in `main`, never in a function that
@@ -116,7 +118,7 @@ A friction is the example's line and the point it breaks, never an opinion alone
   one "Shared" item of 12m, which links each of their guides and holds the line; the
   component's item points to it.
 - Fix no API here, public header, source or test of the library. A defect found is an open
-  item in the component's phase.
+  item in the component's phase. A mutation entry for an example that you fixed is allowed.
 
 For an informed demo, add one item to `plan/phase-12m-apis-from-examples.md`. So does a
 component of either grade that has a `config-valid` or `test-files` entry in
@@ -152,10 +154,22 @@ does not exist yet.
   joins lines without one into a paragraph, and the check reads one line.
 - Add a line to the CHANGELOG for the guide and the examples.
 
-## 5. The newcomer check
+## 5. The two readers
 
-Start a fresh `general-purpose` agent for each component, with nothing but the guide's
-path and one of its tasks changed a little:
+Two fresh `general-purpose` agents for each guide, started together when its draft is
+ready, and for a batch's pilot before the other guides are written: a wrong sentence there
+is copied. The newcomer sees the page alone and cannot find a sentence that is clear and
+wrong. The second reads it against the code:
+
+> Read `<path>/USAGE.md` against the code: find each sentence that is false, or true of the
+> example and false of a reader's program. "Then X happens": follow it to its end, through
+> the platform, until nothing runs. "It needs A and B": list every refusal and panic on the
+> way. "First A, then B": find what gives the order. "Ask C, it tells you": find each path
+> on which C does not look. For each default it recommends, read the README's hazards; for
+> hardware, the errata. In the examples: a refusal ignored, a wait without an end. Findings
+> in order of harm, each with the sentence, the code against it and the right wording.
+
+The newcomer gets nothing but the guide's path and one of its tasks changed a little:
 
 > Read only `<path>/USAGE.md`; open no other file of the repository. Write a program that
 > <a variation of a task>, to `<scratch path>`. Then list each point where you had to
@@ -179,8 +193,7 @@ tools/usage/usage.py status NAME
 ```
 
 Every step says `ok`. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the
-intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's words, a
-second reader for every shippable grade and a sample of the others,
+intent review (the `anti-monkeys-paw` skill) with the rubric and the owner's words,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.
 
