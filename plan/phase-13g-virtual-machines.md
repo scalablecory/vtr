@@ -557,6 +557,9 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
         their sends and commit once a pass, as datagrams do (WR-H6, S; 2026-12-23).
         `iocp_port_test` has the clock's bounds, `rio_batch_test` each way to leave a send
         behind.
+    - [ ] Numbers before and after from a quiet machine, in both READMEs: a clock reading,
+          an idle pass of the event loop, stream sends (`iocp_bench`, `windows_loop_bench`,
+          `rio_bench`).
 
 ## On the owner's Windows machine (from phase 15)
 
