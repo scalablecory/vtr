@@ -162,6 +162,11 @@ pool.reasm.acquire_failures 0
 vtr.uptime_ms 30183
 
 --- Hyper-V's log
+22:34:13 18609 'vtr-test' properties were successfully initialized. (Virtual machine ID <id>)
 22:34:13 18500 'vtr-test' started successfully. (Virtual machine ID <id>)
 22:34:13 18601 'vtr-test' successfully booted an operating system. (Virtual machine ID <id>)
+22:34:58 18502 'vtr-test' was turned off. (Virtual machine ID <id>)
+22:34:12 18304 The virtual machine 'vtr-test' was realized. (VMID <id>).
+22:34:13 18018 Checkpoints have been disabled for 'vtr-test'. (Virtual machine ID <id>).
+22:34:13 18012 Checkpoint operation for 'vtr-test' failed. (Virtual machine ID <id>)
 --- {"ok": true, "ended": "time was up", "error": "", "seconds": 45, "events": []}

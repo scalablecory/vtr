@@ -60,14 +60,19 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
 - **Phase 12n: a support page for each of the twelve boards,** `platforms/support/README.md`
   (merged here directly; it has no branch of its own).
-  - Hyper-V has the first recorded runs on a board: six, all passed, 13 functions "tested".
-    Their logs, without addresses or names, are in `platforms/support/runs/`. No other
-    board has a recorded run, and its page says so.
+  - Hyper-V has the first recorded runs on a board: the last run of each of its seven tests
+    passed, 13 functions "tested". hello-web failed once before, at `http://vtr.local/`; the
+    page says so, and 13g has the open item (Windows kept a dead image's addresses). The
+    logs, without addresses or names, are in `platforms/support/runs/`. No other board has a
+    recorded run, and its page says so.
+  - `boards.py record` needs `--status`, the exit status of the program that ran the test,
+    and a `board_mark` with an `ok` in it. The Pi 3B's has none yet.
   - `ci.sh deps` now runs `boards.py check` (about 4 s). A renamed test, a phase-file edit or
     a change to an image's `DEPS` can make a page stale: run `tools/boards.py write`. A
     component changed after its run shows as "tested at REVISION, changed since".
-  - A second reader checked every "emulated" row and a sample of the others; nobody but its
-    author and the PC's lead has read the "tested" ones.
+  - A second reader checked every "emulated" and "tested" row and a sample of the others.
+    What did not hold is corrected: `linklocal` is "emulated", and the screen's row rests on
+    the picture that Hyper-V took.
   - Fixed on the way: `tools/cmake_tests.py` ran an included CMake file once for the whole
     tree, so x86-64 images seemed not to link `mdns` or `telemetry`.
   - Found, and in no plan item: Hyper-V's shutdown and heartbeat services (the host can only
@@ -117,9 +122,9 @@ Please leave these to it, or say here that they are yours:
     `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
     `contour`, `text-grid`;
   - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
-- Phase 12n's open items (a second reader of the "tested" rows, who is at work).
-- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l and 12n. E9, E10
-  and E16 are taken to be the Linux outer-tier worker's.
+- Phase 12n's open items.
+- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l. E9, E10 and E16
+  are taken to be the Linux outer-tier worker's.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 

@@ -4,8 +4,10 @@ support has come, computed from evidence.
 
   tools/boards.py write             platforms/support/BOARD.md for every manifest, and the index
   tools/boards.py check             fails when a page is stale or a manifest is wrong (ci.sh deps)
-  tools/boards.py record BOARD TEST LOG [--rev REV] [--date YYYY-MM-DD]
-                                    a run on the board itself, from its log; then `write`
+  tools/boards.py record BOARD TEST LOG --status N [--rev REV] [--date YYYY-MM-DD]
+                         [--picture PNG]
+                                    a run on the board itself, from its log and the exit
+                                    status of the program that ran it; then `write`
 
 A level is never written by hand. A row takes the highest that its evidence shows:
 
@@ -43,15 +45,26 @@ platforms/support/BOARD.json says what the tree cannot tell by itself:
   exercises    {test: [functions and library names]}: what the test really checks. Read the
                test before adding it: that an image links or boots a component is no evidence
   hardware_tests  {image: {"about", "expect": [regular expressions]}}: tests run on the board,
-               each called what the image is; a log that has every one of them is a pass
-  board_mark   {"expect": regular expression, "why"}: the line that only a run on the board
-               itself has, and why an emulator's log cannot. `record` refuses a log without it
+               each called what the image is. A run passed when its log has every one of them,
+               the runner's word that it ended well (`ok` below) and no [FAIL] line, and the
+               program that ran it exited with 0
+  board_mark   {"expect": regular expression, "why", "ok": regular expression}: the line that
+               only a run on the board itself has, and why an emulator's log cannot; and the
+               one by which the program that ran it says that the run ended as it should.
+               `record` refuses a log without the first, and a manifest without both
+  library_notes  {library: what to say beside its level}
 
 platforms/support/hardware-runs.json holds the recorded runs, and platforms/support/runs/
-the log of each test's last one, both written by `record` alone. The kept log has no
-address, no id of a virtual machine, and no name or path of this machine (`cleaned`); the
-page quotes from it the lines that the test expects. The images and tests are read from the
-CMake files (tools/cmake_tests.py): no build tree."""
+the log of each test's last passed run and of every failed one, both written by `record`
+alone. The kept log has no address, no id of a virtual machine, and no name or path of this
+machine (`cleaned`); the page quotes from it the lines that the test expects. A picture is
+kept as it is: look at it first. The images and tests are read from the CMake files
+(tools/cmake_tests.py): no build tree.
+
+What this does not show: `record` believes what it is given. The mark is text found anywhere
+in the log, so a log that was edited or put together passes; and nothing ties the image that
+ran to --rev, or the exit status to the run. It guards against mistakes, not against
+someone who wants a false entry."""
 import argparse
 import datetime
 import hashlib
@@ -75,7 +88,7 @@ HOST = 'linux-gcc'
 LEVELS = ('tested', 'emulated', 'modeled', 'host-tested', 'unfinished', 'unstarted',
           'not needed')
 KEYS = {'name', 'about', 'directory', 'phase', 'preset', 'emulator', 'modeled_in', 'images',
-        'hardware', 'exercises', 'hardware_tests', 'board_mark'}
+        'hardware', 'exercises', 'hardware_tests', 'board_mark', 'library_notes'}
 ROW_KEYS = {'function', 'component', 'here', 'driver', 'note', 'plan', 'not_needed'}
 SHOWN = 3  # tests named in a row; the rest are counted
 
@@ -162,26 +175,39 @@ class Tree:
             raise ValueError('%d items of %s start with %r' % (len(found), rel, words))
         return rel, found[0]
 
-    def last_run(self, board, test):
-        runs = [r for r in self.runs if r['board'] == board and r['test'] == test]
-        return runs[-1] if runs else None
+    def runs_of(self, board, test):
+        """The runs of a test on a board, in the order in which they were recorded."""
+        return [r for r in self.runs if r['board'] == board and r['test'] == test]
 
-    def log(self, board, test):
-        """The kept log of the test's last run; '' without one, which `log_errors` reports."""
-        path = self.root / log_name(board, test)
+    def last_run(self, board, test):
+        return next(iter(self.runs_of(board, test)[::-1]), None)
+
+    def failed_before(self, board, test):
+        """The failed runs of a test before its last run."""
+        return [r for r in self.runs_of(board, test)[:-1] if r['result'] == 'failed']
+
+    def log(self, run):
+        """The kept log of a run; '' without one, which `log_errors` reports."""
+        path = self.root / log_name(run)
         return path.read_text() if path.exists() else ''
 
     def log_errors(self):
-        """What is wrong with the kept logs: each last run has its own, as it was recorded."""
-        last = {log_name(r['board'], r['test']): r for r in self.runs}
+        """What is wrong with what is kept: each test's last passed run has its log, each
+        failed one too, and each picture is its run's, all as they were recorded."""
+        kept = {}
+        for run in self.runs:
+            kept[log_name(run)] = ('log', run['log_sha256'])
+            kept.pop(picture_name(run), None)  # a later run's, or none
+            if 'picture_sha256' in run:
+                kept[picture_name(run)] = ('picture', run['picture_sha256'])
         errors = []
-        for rel, run in last.items():
+        for rel, (what, recorded) in kept.items():
             path = self.root / rel
-            if not path.exists() or digest(path.read_text()) != run['log_sha256']:
-                errors.append('%s is not the log that was recorded' % rel)
-        errors += ['%s is the log of no run' % p.relative_to(self.root)
+            if not path.exists() or digest(path.read_bytes()) != recorded:
+                errors.append('%s is not the %s that was recorded' % (rel, what))
+        errors += ['%s is of no run' % p.relative_to(self.root)
                    for p in sorted((self.root / LOGS).glob('*'))
-                   if p.relative_to(self.root).as_posix() not in last]
+                   if p.relative_to(self.root).as_posix() not in kept]
         return errors
 
     def changed_since(self, rev, directories):
@@ -269,32 +295,33 @@ class Board:
         for test in by.get('tested', ()):
             run = self.tree.last_run(self.id, test)
             if run and run['result'] == 'passed':
-                if None in self.shown(test):
+                if None in self.shown(run) or failures(self.tree.log(run)):
                     failed = 'the run on the board lacks what `%s` now expects; ' % test
-                passed.append((run['date'], run['rev'], test))
+                passed.append(run)
             elif run:
                 failed = 'failed on the board (`%s`, %s, %s); ' % (test, run['date'],
                                                                  run['rev'][:9])
         if passed and not failed:
-            date, rev, _ = max(passed)
+            # Of one day's runs the one recorded last: a revision's name has no order.
+            last = max(passed, key=lambda r: (r['date'], self.tree.runs.index(r)))
             level = 'tested'
             dirs = [self.known[c][1] for c in components if c in self.known]
-            if dirs and self.tree.changed_since(rev, dirs):
-                level = 'tested at %s, changed since' % rev[:9]
-            return level, '%s, %s' % (tests_text(t for _, _, t in passed), date)
+            if dirs and self.tree.changed_since(last['rev'], dirs):
+                level = 'tested at %s, changed since' % last['rev'][:9]
+            return level, '%s, %s' % (tests_text(r['test'] for r in passed), last['date'])
         for level in ('emulated', 'modeled'):
             if by.get(level):
                 return level, failed + tests_text(by[level])
         return None, failed.rstrip('; ')
 
-    def shown(self, test):
-        """The line of the test's kept log for each thing it expects; None for one missing."""
-        log = self.tree.log(self.id, test)
-        return [line_of(log, e) for e in self.expected(test)]
+    def shown(self, run):
+        """The line of the run's kept log for each thing its test expects; None for one
+        missing."""
+        log = self.tree.log(run)
+        return [line_of(log, e) for e in self.expected(run['test'])]
 
     def expected(self, test):
-        """What the test's log has to say: first that it ran on the board, then what it saw."""
-        return [self.mark['expect'], *self.m['hardware_tests'][test]['expect']]
+        return expected_of(self.mark, self.m['hardware_tests'][test])
 
     def _left(self, refs):
         """Links to the open plan items among refs."""
@@ -342,7 +369,7 @@ class Board:
 
     def _software(self):
         named = {c for r in self.m['hardware'] for c in r.get('component', ())}
-        rows = []
+        rows, notes = [], dict(self.m.get('library_notes', {}))
         for c in sorted(self.linked - named):
             kind, directory = self.known[c]
             if kind != 'portable':
@@ -353,7 +380,10 @@ class Board:
                           for d in self.host.dirs.values())
                 level = 'host-tested' if own else 'unfinished'
                 evidence = evidence or ('its own tests' if own else 'linked, no test')
+            if c in notes:
+                evidence += '. ' + notes.pop(c)
             rows.append(Row(c, [c], level, evidence))
+        self.errors += ['a note on %r, which is no library of the page' % c for c in notes]
         return rows
 
     def _unnamed(self):
@@ -432,9 +462,19 @@ def on_the_board(board):
         return ('No run on the board itself is recorded in `hardware-runs.json`, so nothing '
                 'here is "tested".')
     good = sum(r['result'] == 'passed' for r in runs)
-    return ('[Run on the board itself](#runs-on-the-board): %d of its %d tests, last on %s; '
+    text = ('[Run on the board itself](#runs-on-the-board): %d of its %d tests, last on %s; '
             '%d passed.' % (len(runs), len(board.m['hardware_tests']),
                             max(r['date'] for r in runs), good))
+    before = sum(len(board.tree.failed_before(board.id, r['test'])) for r in runs)
+    return text + (' %d earlier run%s failed.' % (before, 's' * (before > 1)) if before else '')
+
+
+def failed_text(run, tree):
+    """The sentence about an earlier run that failed, with its log and what was wrong."""
+    said = ''.join('; `%s`' % line.replace('`', "'")
+                   for line in failures(tree.log(run)) or run['why'])
+    return 'An earlier run failed, %s at %s ([log](%s))%s.' % (
+        run['date'], run['rev'][:9], log_name(run)[len(DIR) + 1:], said)
 
 
 def runs_text(board):
@@ -443,17 +483,32 @@ def runs_text(board):
            'The last run of each test, by an image built from the revision given. Quoted are the '
            'lines of its log that make it a pass; the log is kept without addresses. The first '
            'one shows that it ran on the board: %s.' % board.mark['why']]
+    shown = [r for last in last_runs(board)
+             for r in (last, *board.tree.failed_before(board.id, last['test']))]
+    unknown = [r for r in shown if 'status' not in r]  # recorded before `--status` was asked for
+    if unknown:
+        out[-1] += (' The exit status of the program that ran the test was not noted for %s; the '
+                    'log alone says how it ended.' % (
+                        'any of these runs' if unknown == shown else ', '.join(
+                            '`%s` of %s at %s' % (r['test'], r['date'], r['rev'][:9])
+                            for r in unknown)))
     for run in last_runs(board):
         test = run['test']
         out += ['', '**`%s`: %s**, %s at %s ([log](%s)). %s.' % (
             test, run['result'], run['date'], run['rev'][:9],
-            log_name(board.id, test)[len(DIR) + 1:], board.m['hardware_tests'][test]['about']),
+            log_name(run)[len(DIR) + 1:], board.m['hardware_tests'][test]['about']),
             '', '```text']
-        for expected, line in zip(board.expected(test), board.shown(test)):
+        for expected, line in zip(board.expected(test), board.shown(run)):
             text = line if line is not None else 'NOT IN THE LOG: ' + expected
             if text != out[-1]:  # one line may show two things
                 out.append(text)
-        out.append('```')
+        out += [*failures(board.tree.log(run)), '```']
+        if run.get('status'):
+            out += ['', 'The program that ran it exited with %d.' % run['status']]
+        if 'picture_sha256' in run:
+            out += ['', '![What the board showed](%s)' % picture_name(run)[len(DIR) + 1:]]
+        for old in board.tree.failed_before(board.id, test):
+            out += ['', failed_text(old, board.tree)]
     return out
 
 
@@ -531,7 +586,10 @@ evidence for many of the libraries on the pages of the UEFI and Hyper-V boards.
 
 The pages are written by `tools/boards.py write` from a manifest per board (`BOARD.json`)
 and `hardware-runs.json`, which `tools/boards.py record` fills from the log of a run on the
-board.
+board. `record` believes what it is given: the line that shows a run was on the board is text
+in a log, and nothing ties the image that ran to the revision named. It guards against
+mistakes, not against someone who wants a false entry. The log of every failed run is kept
+beside the passed one.
 '''
 
 
@@ -587,12 +645,30 @@ def cmd_check(root):
 
 # ---- recorded runs ---------------------------------------------------------------------
 
-def log_name(board, test):
-    return '%s/%s-%s.txt' % (LOGS, board, test)
+def log_name(run):
+    """Where a run's log is kept. The next passed run takes the place of the last one; a
+    failed run has a file of its own, named by its content."""
+    failed = '-failed-' + run['log_sha256'][:8] if run['result'] == 'failed' else ''
+    return '%s/%s-%s%s.txt' % (LOGS, run['board'], run['test'], failed)
 
 
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest()
+def picture_name(run):
+    return log_name(run)[:-len('.txt')] + '.png'
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def expected_of(mark, test):
+    """What the log of a passed run has to say: first that it ran on the board, then what the
+    test saw, then that the run ended as it should."""
+    return [mark['expect'], *test['expect'], mark.get('ok', '(?!)')]
+
+
+def failures(log):
+    """The lines by which the program that ran the test says that a step failed."""
+    return re.findall(r'^\s*(\[FAIL\].*)$', log, re.M)
 
 
 def line_of(log, expected):
@@ -603,12 +679,13 @@ def line_of(log, expected):
 
 def cleaned(text, machine):
     """The log as it may be kept: no colours, and no address, id or name of a machine or a
-    network. Of Hyper-V's own log, which hv_run.py prints after the console, only the lines
-    stay that say when the machine started, booted and stopped."""
+    network. Of Hyper-V's own log, which hv_run.py prints after the console, the events stay
+    that are about the machine itself (18xxx: started, booted, reset, stopped, crashed),
+    whatever they say, each its first line."""
     text = re.sub('\x1b\\[[0-9;?]*[A-Za-z]', '', text).replace('\r', '').replace('\0', '')
-    text = re.sub(r"(?<=^--- Hyper-V's log\n)(?:(?!--- ).*\n)*", lambda m: ''.join(re.findall(
-        r"^\S+ (?:18[56]\d\d) '.* (?:started successfully|booted an operating system|"
-        r"by the guest operating system).*\n", m[0], re.M)), text, flags=re.M)
+    text = re.sub(r"(?<=^--- Hyper-V's log\n)(?:(?!--- ).*\n)*", lambda m: ''.join(
+        line.rstrip() + '\n' for line in re.findall(r'^\S+ 18\d{3} .*', m[0], re.M)),
+        text, flags=re.M)
     text = re.sub(r'(?i)\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b', '<id>', text)
     text = re.sub(r'(?i)(?<![\w:-])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![\w:-])', '<mac>', text)
     text = re.sub(r'(?<![\w/.:<])/(?:home|tmp|mnt|root)/(?:[^\s/]+/)*', '', text)  # a file's name
@@ -644,7 +721,7 @@ def revision(root, rev):
     return git(root, 'rev-parse', '--verify', (rev or 'HEAD') + '^{commit}')
 
 
-def cmd_record(root, board, test, log, rev, date):
+def cmd_record(root, board, test, log, status, rev, date, picture=None):
     tree = Tree(root)
     if board not in tree.boards():
         raise ValueError('no board %r; there are %s' % (board, ', '.join(tree.boards())))
@@ -652,9 +729,8 @@ def cmd_record(root, board, test, log, rev, date):
     if test not in tests:
         raise ValueError('%s has no hardware test %r; it has %s'
                          % (board, test, ', '.join(sorted(tests)) or 'none'))
-    expected = tests[test]['expect']
     text = cleaned(pathlib.Path(log).read_bytes().decode(errors='replace'), socket.gethostname())
-    if not text.strip() or not expected:
+    if not text.strip() or not tests[test]['expect']:
         raise ValueError('the log is empty, or the test expects nothing: that shows no run')
     mark = tree.manifest(board).get('board_mark')
     if not mark or line_of(text, mark['expect']) is None:
@@ -662,17 +738,32 @@ def cmd_record(root, board, test, log, rev, date):
                          'emulator: ' + ('no line has %r (%s)' % (mark['expect'], mark['why'])
                                          if mark else 'the manifest knows no such line '
                                          '(`board_mark`)'))
-    missing = [e for e in expected if line_of(text, e) is None]
+    if 'ok' not in mark:
+        raise ValueError('the manifest does not know how the program that ran the test says that '
+                         'the run ended well (`ok` in `board_mark`)')
+    why = ['not in the log: ' + e for e in expected_of(mark, tests[test])
+           if line_of(text, e) is None]
+    why += ['in the log: ' + line for line in failures(text)]
+    why += ['the program that ran it exited with %d' % status] if status else []
     datetime.date.fromisoformat(date)
     run = {'board': board, 'test': test, 'rev': revision(root, rev), 'date': date,
-           'result': 'failed' if missing else 'passed', 'log_sha256': digest(text)}
-    kept = root / log_name(board, test)
+           'result': 'failed' if why else 'passed', 'status': status,
+           'log_sha256': digest(text.encode())}
+    if why:
+        run['why'] = why
+    kept = root / log_name(run)
     kept.parent.mkdir(exist_ok=True)
     kept.write_text(text)
+    if picture:
+        image = pathlib.Path(picture).read_bytes()
+        run['picture_sha256'] = digest(image)
+        (root / picture_name(run)).write_bytes(image)
+    elif run['result'] == 'passed':
+        (root / picture_name(run)).unlink(missing_ok=True)  # the last run's, not this one's
     (root / RUNS).write_text(json.dumps({'runs': tree.runs + [run]}, indent=1) + '\n')
     print('boards: recorded %s on %s: %s' % (test, board, run['result']))
-    for e in missing:
-        print('  not in the log: ' + e)
+    for reason in why:
+        print('  ' + reason)
     return cmd_write(root)
 
 
@@ -686,12 +777,15 @@ def main(argv, root=ROOT):
     rec.add_argument('board')
     rec.add_argument('test')
     rec.add_argument('log')
+    rec.add_argument('--status', type=int, required=True, metavar='N',
+                     help='the exit status of the program that ran the test')
     rec.add_argument('--rev')
     rec.add_argument('--date', default=datetime.date.today().isoformat())
+    rec.add_argument('--picture', metavar='PNG')
     a = ap.parse_args(argv)
     try:
         if a.cmd == 'record':
-            return cmd_record(root, a.board, a.test, a.log, a.rev, a.date)
+            return cmd_record(root, a.board, a.test, a.log, a.status, a.rev, a.date, a.picture)
         return cmd_write(root) if a.cmd == 'write' else cmd_check(root)
     except (ValueError, OSError, cmake_tests.Unsupported) as e:
         print('[FAIL] boards: %s' % e)

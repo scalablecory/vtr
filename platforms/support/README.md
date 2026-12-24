@@ -44,4 +44,7 @@ evidence for many of the libraries on the pages of the UEFI and Hyper-V boards.
 
 The pages are written by `tools/boards.py write` from a manifest per board (`BOARD.json`)
 and `hardware-runs.json`, which `tools/boards.py record` fills from the log of a run on the
-board.
+board. `record` believes what it is given: the line that shows a run was on the board is text
+in a log, and nothing ties the image that ran to the revision named. It guards against
+mistakes, not against someone who wants a false entry. The log of every failed run is kept
+beside the passed one.
