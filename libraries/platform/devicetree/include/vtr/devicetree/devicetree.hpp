@@ -508,38 +508,24 @@ public:
     return at;
   }
 
-  // The interrupt controller `n`'s interrupts go to: its `interrupt-parent`, or the
-  // nearest ancestor's.
-  [[nodiscard]] std::optional<node> interrupt_parent(const node& n) const noexcept {
-    std::array<node, max_depth> l;
-    const std::size_t k = lineage(n, l);
-    for (std::size_t b = k; b-- > 0;)
-      if (const auto p = l[b].find("interrupt-parent"))
-        if (const auto ph = p->cell(0))
-          return by_phandle(*ph);
-    return std::nullopt;
-  }
+  // The node that `n`'s `interrupts` are for, an interrupt controller or a nexus: from `n`
+  // on, to the node an `interrupt-parent` names or else to the parent in the tree, until
+  // one with `#interrupt-cells` (Devicetree Specification 2.4.1). At most max_depth steps
+  // by phandle.
+  [[nodiscard]] std::optional<node> interrupt_parent(const node& n) const noexcept;
   // A specifier: the provider (an interrupt controller, a clock) and its cells.
   struct specifier {
     node provider;
     std::array<std::uint32_t, 4> cells{};
     unsigned count = 0;
   };
-  // The i-th entry of `interrupts`, in its controller's #interrupt-cells (1 to 4).
-  [[nodiscard]] std::optional<specifier> interrupt(const node& n, std::size_t i) const noexcept {
-    const auto p = n.find("interrupts");
-    const auto ctl = interrupt_parent(n);
-    if (!p || !ctl)
-      return std::nullopt;
-    const auto cells = ctl->find("#interrupt-cells");
-    const auto c = cells ? cells->cell(0) : std::nullopt;
-    if (!c || *c == 0 || *c > 4 || (i + 1) * *c > p->cells())
-      return std::nullopt;
-    specifier s{*ctl, {}, *c};
-    for (unsigned k = 0; k < *c; ++k)
-      s.cells[k] = *p->cell(i * *c + k);
-    return s;
-  }
+  // `n`'s i-th interrupt: the controller and its #interrupt-cells (1 to 4) cells. From
+  // `interrupts-extended`, which names a controller for each, or without that property
+  // from `interrupts`, for interrupt_parent(n). Behind a nexus it is what the nexus's
+  // `interrupt-map` gives for the first cells of `n`'s `reg` (zeros without one). Nothing
+  // when there is no such entry, when what it names is not there or gives no cell count,
+  // when the map does not have it, or when the map leads to another nexus.
+  [[nodiscard]] std::optional<specifier> interrupt(const node& n, std::size_t i) const noexcept;
   // An interrupt through a nexus's `interrupt-map` (Devicetree Specification 2.4.3; a PCI
   // host bridge maps each slot's INTx this way): `unit` is the child's unit address in
   // the nexus's #address-cells (PCI: phys.hi, mid, lo) and `irq` its specifier in the
@@ -552,93 +538,21 @@ public:
   // names a parent that is not there (the rest of the map cannot be decoded).
   [[nodiscard]] std::optional<specifier>
   map_interrupt(const node& nexus, std::span<const std::uint32_t> unit,
-                std::span<const std::uint32_t> irq) const noexcept {
-    const auto map = nexus.find("interrupt-map");
-    const auto ic = nexus.find("#interrupt-cells");
-    const auto ac = nexus.find("#address-cells");
-    const std::uint32_t nac = ac ? ac->cell(0).value_or(99) : 0;
-    const std::uint32_t nic = ic ? ic->cell(0).value_or(99) : 99;
-    if (!map || nac > 3 || nic == 0 || nic > 4 || unit.size() != nac || irq.size() != nic)
-      return std::nullopt;
-    const auto mask = nexus.find("interrupt-map-mask");
-    const std::size_t child = std::size_t{nac} + nic;
-    std::uint32_t want[7];
-    for (std::size_t k = 0; k < child; ++k) {
-      const std::uint32_t m = mask ? mask->cell(k).value_or(0xffffffffu) : 0xffffffffu;
-      want[k] = (k < nac ? unit[k] : irq[k - nac]) & m;
-    }
-    for (std::size_t at = 0; at + child < map->cells();) {
-      bool match = true;
-      for (std::size_t k = 0; k < child; ++k) {
-        const std::uint32_t m = mask ? mask->cell(k).value_or(0xffffffffu) : 0xffffffffu;
-        match = match && (*map->cell(at + k) & m) == want[k];
-      }
-      const auto parent = by_phandle(*map->cell(at + child));
-      if (!parent)
-        return std::nullopt;
-      const auto pa = parent->find("#address-cells");
-      const auto pi = parent->find("#interrupt-cells");
-      const std::uint32_t pac = pa ? pa->cell(0).value_or(99) : 0;
-      const std::uint32_t pic = pi ? pi->cell(0).value_or(99) : 99;
-      if (pac > 3 || pic == 0 || pic > 4)
-        return std::nullopt;
-      const std::size_t spec = at + child + 1 + pac;
-      if (spec + pic > map->cells())
-        return std::nullopt;
-      if (match) {
-        specifier s{*parent, {}, pic};
-        for (std::uint32_t k = 0; k < pic; ++k)
-          s.cells[k] = *map->cell(spec + k);
-        return s;
-      }
-      at = spec + pic;
-    }
-    return std::nullopt;
-  }
+                std::span<const std::uint32_t> irq) const noexcept;
   // The i-th entry of `clocks`: the provider (its phandle) and its #clock-cells (0 to 4).
   [[nodiscard]] std::optional<specifier> clock(const node& n, std::size_t i) const noexcept {
     const auto p = n.find("clocks");
-    if (!p)
-      return std::nullopt;
-    std::size_t at = 0;
-    for (std::size_t k = 0;; ++k) {
-      const auto ph = p->cell(at);
-      if (!ph)
-        return std::nullopt;
-      const auto prov = by_phandle(*ph);
-      if (!prov)
-        return std::nullopt;
-      const auto cc = prov->find("#clock-cells");
-      const auto c = cc ? cc->cell(0) : std::optional<std::uint32_t>(0);
-      if (!c || *c > 4 || at + 1 + *c > p->cells())
-        return std::nullopt;
-      if (k == i) {
-        specifier s{*prov, {}, *c};
-        for (unsigned j = 0; j < *c; ++j)
-          s.cells[j] = *p->cell(at + 1 + j);
-        return s;
-      }
-      at += 1 + *c;
-    }
+    return p ? reference(*p, "#clock-cells", 0, i) : std::nullopt;
   }
-  // The rate of `n`'s i-th clock: a provider's `clock-frequency`, or, for a provider
-  // without one (a gate, as the BCM2835 AUX block), its own first clock's, at most
-  // max_depth providers up.
+  // The rate of `n`'s i-th clock in Hz, where the tree alone says it: the
+  // `clock-frequency` of a provider with one output (no #clock-cells), through dividers
+  // and multipliers of a fixed ratio (`fixed-factor-clock`; the result is rounded down)
+  // and through what only switches its first clock on and off (`gpio-gate-clock` and
+  // `brcm,bcm2835-aux`), at most max_depth providers up. Nothing behind any other
+  // provider: the rate is then in the registers of a clock controller (clock(n, i)
+  // names it) or with the firmware.
   [[nodiscard]] std::optional<std::uint64_t> clock_rate(const node& n,
-                                                        std::size_t i) const noexcept {
-    auto s = clock(n, i);
-    for (unsigned hop = 0; s && hop < max_depth; ++hop) {
-      if (const auto f = s->provider.find("clock-frequency")) {
-        if (f->cells() == 2)
-          return f->number(0, 2);
-        if (const auto v = f->cell(0))
-          return *v;
-        return std::nullopt;
-      }
-      s = clock(s->provider, 0);
-    }
-    return std::nullopt;
-  }
+                                                        std::size_t i) const noexcept;
 
   // A path, or an alias (`serial0`), up to an options ':' (as /chosen stdout-path has).
   [[nodiscard]] std::optional<node> resolve(std::string_view path) const noexcept {
@@ -655,6 +569,23 @@ public:
   }
 
 private:
+  static constexpr std::uint32_t no_cells = ~std::uint32_t{0}; // no count, or none readable
+
+  // `count` (at most 4) cells of `p` from cell `at`, all inside it, for `provider`.
+  static specifier cells_of(const node& provider, const property& p, std::size_t at,
+                            std::uint32_t count) noexcept {
+    specifier s{provider, {}, count};
+    for (std::uint32_t k = 0; k < count; ++k)
+      s.cells[k] = *p.cell(at + k);
+    return s;
+  }
+  // The i-th entry of a list of references: a phandle, then as many cells (at most 4) as
+  // the node it names says in `count_name` (`without` if it does not have that property).
+  // Phandle 0 is an entry of one cell that names nothing.
+  [[nodiscard]] std::optional<specifier> reference(const property& list,
+                                                   std::string_view count_name,
+                                                   std::uint32_t without,
+                                                   std::size_t i) const noexcept;
   bool trace(const node& at, const node& want, std::span<node, max_depth> out, std::size_t& depth,
              std::size_t& found) const noexcept {
     if (depth >= max_depth)
@@ -750,3 +681,5 @@ private:
 };
 
 } // namespace vtr::devicetree
+
+#include <vtr/devicetree/detail/references_impl.hpp> // IWYU pragma: export

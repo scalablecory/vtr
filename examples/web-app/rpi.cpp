@@ -237,9 +237,12 @@ bool start_sd(time::clock_ref clock) {
   const auto reg = n ? t.cpu_reg(*n, 0) : std::nullopt;
   const auto spec = n ? t.interrupt(*n, 0) : std::nullopt;
   const auto rate = n ? t.clock_rate(*n, 0) : std::nullopt;
-  if (!reg || !spec || !rate || !platform::map_mmio(phys_addr{reg->address}, 0x1000) ||
-      !route_card_pins()) {
+  if (!reg || !spec || !platform::map_mmio(phys_addr{reg->address}, 0x1000) || !route_card_pins()) {
     platform::print("sd: no SD host controller in the tree\n");
+    return false;
+  }
+  if (!rate) { // behind the clock manager, as in the trees that the Pi's firmware loads
+    platform::print("sd: the tree does not say the controller's clock rate\n");
     return false;
   }
   sdhci::options o;

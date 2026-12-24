@@ -33,10 +33,15 @@ anything but the file reads).
 
 ## Known hazards
 
-None known. What could not be read is reported (`discovery_stats`, `fallback`, the
-ignored counts), never guessed silently: a CPU without a readable `core_id` gets a core
-id no other CPU of its package uses (counted in `cores_unknown`), so it is never taken
-for another CPU's SMT sibling; without `physical_package_id` it is in package 0; a missing online list gives `single_node()` over the caller's count.
+None known. What could not be read is reported (`discovery_stats`, `fallback`, the ignored
+counts), never guessed silently: a CPU without a readable `core_id` gets a core id no
+other CPU of its package uses (counted in `cores_unknown`), so it is taken for an SMT
+sibling only of the CPUs that the kernel lists on its core; without `physical_package_id`
+it is in package 0; a missing online list gives `single_node()` over the caller's count.
+`cpu::core` is the kernel's `core_id`, but for a core whose number another core of the
+package has too (Linux on Arm counts from 0 in each cluster): it gets an unused one, by
+the kernel's `core_cpus_list`, and is counted in `cores_renumbered`. Without that list (or
+`thread_siblings_list`) repeated numbers cannot be told from threads of one core.
 
 ## Not supported
 
@@ -48,8 +53,9 @@ for another CPU's SMT sibling; without `physical_package_id` it is in package 0;
 
 `tests/linux_test.cpp`: a two-node SMT machine (nodes, siblings, cache deduplication), no
 node directory, no or a malformed online list (fallback), CPU ids with gaps, missing and
-malformed per-CPU files, an overlong file, more CPUs than the model, and this machine
-against `sysconf`.
+malformed per-CPU files, an overlong file, more CPUs than the model, core numbers that
+start again in each cluster (with one thread and with two), the 800 caches of 256 cores,
+and this machine against `sysconf`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -6,9 +6,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `USAGE.md`, the usage guide, with four examples; they replace the one on a made-up tree.
   The README has the common sections, names the hazards "reserved memory is only listed",
-  "a sound tree can hold wrong numbers", "`interrupt` reads `interrupts` only",
-  "`clock_rate` is wrong behind a clock controller" and "`dma_address` answers for one
-  byte", and says that `each_compatible` gives disabled devices too.
+  "a sound tree can hold wrong numbers" and "`dma_address` answers for one byte", and says
+  that `each_compatible` gives disabled devices too.
+- Fixed: `interrupt` reads `interrupts-extended`, before `interrupts` when a node has
+  both; it answered nothing for a node with only the first, and the second's number for
+  one with both. It follows the `interrupt-map` of a nexus that is a device's interrupt
+  parent, where it gave the nexus and its own number as if they were a controller's line.
+  `interrupt_parent` is the nearest node upwards with `#interrupt-cells`, as the
+  specification has it, not only what an `interrupt-parent` names.
+- Fixed, breaking: `clock_rate` has no answer behind a clock controller, where it gave the
+  rate of the controller's own first clock. It answers for fixed clocks, through a
+  `fixed-factor-clock` (new) and through the gates it knows (`gpio-gate-clock`, the
+  BCM2835's AUX block). Hazard: "`clock_rate` answers only where the tree says the rate".
 - `blob::map_interrupt(nexus, unit, irq)`: an `interrupt-map` lookup (mask, parent
   unit address and interrupt cells; refuses wrong cell counts, dangling phandles and
   truncated maps), for PCI INTx (phase 13f, decision 0090).

@@ -90,6 +90,58 @@ std::optional<T> read_parsed(const path& p, file_text& f, discovery_stats& st,
 
 std::optional<cpu_set> cpu_list(std::string_view s) noexcept { return parse_cpu_list(s); }
 
+// The lowest CPU of CPU `id`'s core by the kernel's list of them, which names the core; or
+// max_cpus where there is no list, or one without the CPU itself.
+std::uint16_t first_of_core(std::string_view root, unsigned id, file_text& f,
+                            discovery_stats& st) noexcept {
+  for (const std::string_view name :
+       {"/topology/core_cpus_list", "/topology/thread_siblings_list"}) {
+    const path list = path(root).put("/cpu/cpu").put(id).put(name);
+    if (!list.c_str() || ::access(list.c_str(), F_OK) != 0)
+      continue; // an older kernel, or not Linux's own tree: not a missing file
+    const auto cpus = read_parsed(list, f, st, cpu_list);
+    if (cpus && cpus->contains(id))
+      return static_cast<std::uint16_t>(cpus->first());
+  }
+  return max_cpus;
+}
+
+// A core id that no CPU of m.cpus[i]'s package has; `skip`: CPUs whose id does not count.
+std::uint16_t unused_core(const machine& m, std::size_t i, const cpu_set& skip) noexcept {
+  unsigned next = 0;
+  for (std::size_t j = 0; j < m.cpu_count; ++j)
+    if (j != i && m.cpus[j].package == m.cpus[i].package && !skip.contains(m.cpus[j].id))
+      next = m.cpus[j].core + 1u > next ? m.cpus[j].core + 1u : next;
+  return static_cast<std::uint16_t>(next > 0xffff ? 0xffff : next);
+}
+
+// Makes (package, core) name one core, as `machine` has it, where the kernel's lists say
+// that two cores share the pair. `first`: first_of_core of each of m.cpus.
+void separate_cores(machine& m, const std::array<std::uint16_t, max_cpus>& first,
+                    discovery_stats& st) noexcept {
+  for (std::size_t i = 0; i < m.cpu_count; ++i) {
+    if (first[i] == max_cpus)
+      continue;
+    cpu& c = m.cpus[i];
+    const std::uint16_t before = c.core;
+    bool repeated = false;
+    std::size_t sibling = i;
+    for (std::size_t j = 0; j < i; ++j) {
+      if (m.cpus[j].package != c.package || first[j] == max_cpus)
+        continue;
+      if (first[j] == first[i])
+        sibling = j;
+      else if (m.cpus[j].core == c.core)
+        repeated = true;
+    }
+    if (sibling != i)
+      c.core = m.cpus[sibling].core;
+    else if (repeated)
+      c.core = unused_core(m, i, {});
+    st.cores_renumbered += c.core != before;
+  }
+}
+
 } // namespace
 
 discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view root) noexcept {
@@ -108,6 +160,7 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
   m.cpus_ignored = static_cast<std::uint16_t>(ignored > 0xffff ? 0xffff : ignored);
 
   cpu_set core_unknown;
+  std::array<std::uint16_t, max_cpus> first; // first_of_core of each of m.cpus
   for (unsigned id = 0; id < max_cpus; ++id) {
     if (!online->contains(id))
       continue;
@@ -122,6 +175,7 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
         path(root).put("/cpu/cpu").put(id).put("/topology/physical_package_id"), f, st, parse_uint);
     if (pkg && *pkg <= 0xffff)
       c.package = static_cast<std::uint16_t>(*pkg);
+    first[m.cpu_count] = first_of_core(root, id, f, st);
     m.cpus[m.cpu_count++] = c;
 
     for (unsigned i = 0; i < max_cache_indexes; ++i) {
@@ -149,19 +203,18 @@ discovery_stats discover(machine& m, unsigned fallback_cpus, std::string_view ro
   }
 
   // A CPU whose core is unknown gets a core id no CPU of its package uses (ids from
-  // sysfs may be sparse), so smt_siblings never pairs it with another CPU.
+  // sysfs may be sparse), so smt_siblings never pairs it with another CPU by chance.
+  st.cores_unknown = core_unknown.count();
   for (std::size_t i = 0; i < m.cpu_count; ++i) {
-    cpu& c = m.cpus[i];
-    if (!core_unknown.contains(c.id))
+    if (!core_unknown.contains(m.cpus[i].id))
       continue;
-    ++st.cores_unknown;
-    unsigned next = 0;
-    for (std::size_t j = 0; j < m.cpu_count; ++j)
-      if (j != i && m.cpus[j].package == c.package &&
-          (!core_unknown.contains(m.cpus[j].id) || j < i))
-        next = m.cpus[j].core + 1u > next ? m.cpus[j].core + 1u : next;
-    c.core = static_cast<std::uint16_t>(next > 0xffff ? 0xffff : next);
+    cpu_set pending; // those that still have no id
+    for (std::size_t j = i; j < m.cpu_count; ++j)
+      if (core_unknown.contains(m.cpus[j].id))
+        pending.add(m.cpus[j].id);
+    m.cpus[i].core = unused_core(m, i, pending);
   }
+  separate_cores(m, first, st);
 
   // NUMA nodes: every node<N> directory (without node/, one node: every cpu.node is 0).
   unsigned highest = 0;
