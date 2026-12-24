@@ -4,7 +4,7 @@
 //   its bus: an absent address is nack_address, the EEPROM answers a probe, takes a page
 //   (its address byte, then the data) and reads it back through write_read. QEMU's
 //   controller finishes a transfer the moment DLEN reaches 0, so the write's repeated
-//   START becomes STOP and START (the driver counts it: missed_restarts);
+//   START becomes STOP and START (allowed here, and counted: missed_restarts);
 // - the legacy DMA engine: a channel the tree's brcm,dma-channel-mask allows copies
 //   memory to memory through the non-coherent domain of the tree's dma-ranges (the
 //   VideoCore bus view at 0xc0000000), in one control block and in a chain of three.
@@ -139,7 +139,11 @@ void i2c_check() {
   check(f2 && f3 && *f2 == bcm2835::gpio_function::alt0 && *f3 == bcm2835::gpio_function::alt0,
         "SDA1 and SCL1 read back as ALT0");
   platform::clock clock;
-  bsc_t ctl(*b, clock, {.core_hz = static_cast<std::uint32_t>(*core)});
+  // The flag is for QEMU, whose controller always sends STOP and START where a repeated
+  // START is asked for. Take it out for a real board, unless every chip on the bus allows
+  // that (this EEPROM does): others may then answer with the wrong register.
+  bsc_t ctl(*b, clock,
+            {.core_hz = static_cast<std::uint32_t>(*core), .restart_may_become_stop_start = true});
   print("i2c: BSC1, core clock %llu Hz\n", static_cast<ull>(*core));
   check(run(ctl, eeprom(ctl)), "the EEPROM task ends");
 }

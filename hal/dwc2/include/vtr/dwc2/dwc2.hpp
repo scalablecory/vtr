@@ -127,8 +127,12 @@ inline constexpr std::uint32_t ghwcfg2_arch_shift = 3, ghwcfg2_arch_mask = 3,
                                ghwcfg2_arch_internal_dma = 2, ghwcfg2_channels_shift = 14,
                                ghwcfg2_channels_mask = 0xf;
 inline constexpr std::uint32_t ghwcfg3_fifo_depth_shift = 16;
-inline constexpr std::uint32_t gahbcfg_glbl_intr_en = 1u << 0, gahbcfg_hbstlen_incr4 = 3u << 1,
-                               gahbcfg_dma_en = 1u << 5;
+inline constexpr std::uint32_t gahbcfg_glbl_intr_en = 1u << 0, gahbcfg_dma_en = 1u << 5;
+// GAHBCFG bits 4:1, which belong to the chip the core is in: Synopsys's HBstLen (the AHB
+// burst), and on the BCM2835 to BCM2837 something else (BCM2835 ARM Peripherals 15.2,
+// USB_GAHBCFG): bit 4, "Wait for all outstanding AXI writes to complete before signalling
+// (internally) that DMA is done", and in bits 2:1 the largest burst, 0 being 4.
+inline constexpr std::uint32_t gahbcfg_hbstlen_incr4 = 3u << 1, gahbcfg_bcm2835_wait = 1u << 4;
 inline constexpr std::uint32_t gusbcfg_force_host = 1u << 29, gusbcfg_force_device = 1u << 30;
 inline constexpr std::uint32_t grstctl_csftrst = 1u << 0, grstctl_rxfflsh = 1u << 4,
                                grstctl_txfflsh = 1u << 5, grstctl_txfnum_all = 0x10u << 6,
@@ -212,8 +216,12 @@ public:
 
   // Resets the core and brings it up as a host: core soft reset, host mode forced, FIFOs
   // sized and flushed, buffer DMA, channel-halt and port interrupts, the port powered.
-  // `bus`: the core's registers (the tree's reg; 0x1000 bytes are used).
-  std::expected<void, init_error> init(B bus, Dma& dma) noexcept;
+  // `bus`: the core's registers (the tree's reg; 0x1000 bytes are used). `burst`: GAHBCFG
+  // bits 4:1 for the chip. The default is for the BCM2835 to BCM2837, where an IN could
+  // otherwise complete before its last bytes are in memory; another chip has its own
+  // (often gahbcfg_hbstlen_incr4).
+  std::expected<void, init_error> init(B bus, Dma& dma,
+                                       std::uint32_t burst = bits::gahbcfg_bcm2835_wait) noexcept;
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] unsigned channels() const noexcept { return channels_; }

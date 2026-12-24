@@ -2,6 +2,12 @@
 
 Versions follow [decision 0003](../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
+## Unreleased
+
+- Fixed: `i2c_master` checks and frees the lines after an abort that finished, as its
+  contract said, and not only after one that did not. A device that still held SDA then
+  made the next transaction fail with `arbitration`.
+
 ## 0.1.1
 
 - The DW_apb_i2c register map, `i2c_timing_for` and the `i2c_lines` concept come from
