@@ -7,13 +7,14 @@ controller in the chip. Many chips have the same one, because the SD Association
 down what it does: an SD host controller, SDHCI for short. This library drives it, and
 [`sd`](../../libraries/storage/sd/README.md) speaks with the card on top.
 
-**On a computer that runs Linux, use a file.** Linux has both drivers, and has met more
-bad cards than anybody. This is for a program that has the board to itself.
+Your program then waits for its card with `co_await` and does something else meanwhile.
+And the card's bad days are a line each in a test at your PC: it is pulled out, put back,
+exchanged, or its wires are bad for a moment.
 
-Without Linux there is also [Circle](https://github.com/rsta2/circle), which has met real
-Pis and their cards for years, and brings the board and the files with it. This library is
-for a program made of this repository's coroutines, and one whose bad days with a card you
-want to test at your PC.
+That is for a program that has the board to itself. Under Linux a file is the better way:
+it has both drivers, and has met more bad cards than anybody. Without Linux there is also
+[Circle](https://github.com/rsta2/circle), which has met real Pis and their cards for
+years, and brings the board and the files with it.
 
 Where it works today:
 
@@ -121,6 +122,10 @@ vtr::task<bool> report(Card& card, void (*print)(const char*, ...)) {
 - **`init` greets whichever card is there.** The `{}` is where a program puts its way to
   cancel the wait. What `init` cannot do comes back as an error code; only when memory
   runs out does it throw.
+- **The controller's driver allocates nothing, and has no coroutines. The card's has:**
+  each call takes their frames from the heap and gives them back at its end. `init`'s has
+  3,616 bytes with Clang 20; GCC 14 makes several, the largest 376. A read of eight blocks
+  holds 1,944 bytes and 1,336.
 - `4 wires` and `25 MHz` are what card and controller agreed on. That moves up to 12.5 MB
   in a second, if the card is that fast inside.
 
@@ -246,10 +251,12 @@ vtr::task<std::uint32_t> count_start(card_type& card, std::uint64_t at) {
 }
 ```
 
-Two starts, with the card in the slot:
+A start with a card that holds something else in block 100, and two after somebody has
+prepared the card:
 
 <!-- output: examples/sdhci_blocks.out -->
 ```text
+not counted: the block is not ours
 start number 1
 start number 2
 ```

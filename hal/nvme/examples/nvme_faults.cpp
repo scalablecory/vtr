@@ -34,6 +34,7 @@ const char* why(nvme::init_error e) {
 // guide: end
 
 // guide: life
+// It writes without a look at what is there, because these drives are the bench's own.
 vtr::task<void> life(bench<>& on, std::span<std::byte> block) {
   try {
     co_await guarded(on.disk, on.loop, save(on.disk, 7, block));

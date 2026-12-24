@@ -1,5 +1,5 @@
-// Counts a machine's starts in one block of a card, without a file system. The slot and the card
-// are models.
+// Counts a machine's starts in one block of a card, without a file system, and leaves a card alone
+// that is not prepared for it. The slot and the card are models.
 #include "slot_bench.hpp"
 
 #include <cstdint>
@@ -46,7 +46,11 @@ vtr::task<void> start(bench& on) {
   if (!met)
     co_return;
   try {
-    std::printf("start number %u\n", co_await count_start(card, 100));
+    const std::uint32_t number = co_await count_start(card, 100);
+    if (number != 0)
+      std::printf("start number %u\n", number);
+    else
+      std::puts("not counted: the block is not ours");
   } catch (const vtr::failure& failed) {
     std::printf("the card: %s\n", failed.what());
   }
@@ -55,10 +59,12 @@ vtr::task<void> start(bench& on) {
 } // namespace
 
 int main() {
-  slot_model slot;
+  slot_model slot; // its card holds something else
+  std::memset(slot.card.block(100).data(), 0x77, vtr::sd::block_bytes);
   const starts none;
-  std::memcpy(slot.card.block(100).data(), &none, sizeof(none)); // made at a PC
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < 3; ++i) {
+    if (i == 1) // now a person has prepared the card, at a PC
+      std::memcpy(slot.card.block(100).data(), &none, sizeof(none));
     bench on{.slot = slot};
     if (!on.start())
       return 1;

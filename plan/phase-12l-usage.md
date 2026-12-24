@@ -1105,6 +1105,11 @@ parts of the same area, each closed as a batch.
         behind from then on, fixed in the driver; the loop gave up after a number of turns
         and not after a time; a reference of 4.096 V needs a DAC on 5 V; the pin has 6
         kilohms in series.
+  - [x] After the intent review of the batch: `nvme`'s game and `sdhci`'s counter write
+        only to a block with their mark, and their output shows it on a medium that holds
+        something else. `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx` say
+        what allocates and how large the frames are, and what they are good for before
+        they say when something else is better.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.
