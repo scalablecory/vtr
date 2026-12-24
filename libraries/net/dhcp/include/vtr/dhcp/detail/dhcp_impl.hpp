@@ -343,8 +343,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
   running_ = true;
   const run_end at_end{this};
   if constexpr (!std::is_same_v<Store, no_lease_store>) {
+    lease_ = {}; // an earlier run's, which DISCOVER would ask for
     if (auto s = store_.load(); s && !s->address.is_any()) {
-      lease_ = {};
       lease_.address = s->address;
       lease_.server = s->server;
       state_ = state::rebooting;

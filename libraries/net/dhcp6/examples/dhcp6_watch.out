@@ -16,7 +16,7 @@ a server that stops after its offer
     15 s: a server offers an address, but does not give it
    104 s: the address is 2001:db8::50
 an address in use already
-    15 s: a neighbor has the address, or our stack has no room for it
+    15 s: a neighbor has the address that we were given
     20 s: the address is 2001:db8::51
 no buffer free on this machine
     15 s: this machine has no buffer free

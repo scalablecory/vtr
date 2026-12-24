@@ -30,7 +30,6 @@ time.
 #include "small_office6.hpp"
 
 #include <cstdio>
-#include <optional>
 #include <vtr/dhcp6/dhcp6.hpp>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net/host_adapters.hpp>
@@ -47,17 +46,12 @@ class telling_host : public vtr::net::dhcp6_host_adapter {
 public:
   telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
       : dhcp6_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // Leaves the machine without the client, and without an address that nobody renews.
-  ~telling_host() {
-    machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it
-    if (lease_)
-      unbind(dhcp6::lease(*lease_)); // the client ended by an exception
-  }
+  // The client is gone: the network stack must not tell it anything. report_router_flags set this.
+  ~telling_host() { machine_->set_router_flags_hook(nullptr, nullptr); }
 
   // We were given an address, or may keep the one we have for longer.
   void bind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::bind(lease);
-    lease_ = lease;
     char address[48] = {}, dns[48] = "none";
     io::format(lease.address, address);
     if (!this->dns().empty())
@@ -67,7 +61,6 @@ public:
   // The address is no longer ours.
   void unbind(const dhcp6::lease& lease) noexcept {
     dhcp6_host_adapter::unbind(lease);
-    lease_.reset();
     std::printf("%5.0f s: no address\n", seconds());
   }
 
@@ -75,7 +68,6 @@ private:
   [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
   vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
-  std::optional<dhcp6::lease> lease_;
 };
 
 // The program's own work. The client works beside it, until `stop`.
@@ -147,8 +139,8 @@ of this repository's web host does it. Link `vtr::dhcp6` and
 0 by default, to the number of addresses that it may have: one for the neighbors only,
 one for each network of which the router tells, and one for the DHCPv6 server. Four is
 what the office has. Without any, the program above says so and ends. With too few there
-is no room for the server's address: the client refuses it as if a neighbor had it, asks
-for the next, and refuses that too.
+is no room for the server's address: the client gives it back, and asks again after ten
+seconds.
 
 ## Only the name servers
 
@@ -239,18 +231,24 @@ private:
     using stats = vtr::dhcp6::client_stats;
     using vtr::dhcp6::state;
     const auto more = [this](auto count) { return client_->stats().*count != before_.*count; };
-    if (more(&stats::receive_no_buffer))
+    if (more(&stats::send_no_buffer) || more(&stats::receive_no_buffer))
       return "this machine has no buffer free";
-    if (more(&stats::receive_errors))
-      return "this machine's network stack fails to receive";
+    if (more(&stats::send_short_buffer))
+      return "this machine's buffers are too short";
+    if (more(&stats::send_errors) || more(&stats::receive_errors))
+      return "this machine's network stack fails to send or to receive";
+    if (more(&stats::address_refused))
+      return "this machine's network stack has no room for another address";
     if (more(&stats::declines))
-      return "a neighbor has the address, or our stack has no room for it";
+      return "a neighbor has the address that we were given";
     if (client_->current() == state::checking)
       return "we have one, and are checking that nobody else uses it";
+    if (more(&stats::no_addresses))
+      return "a server answers, but has no address for us";
     if (more(&stats::advertises) || client_->current() == state::requesting)
       return "a server offers an address, but does not give it";
     if (more(&stats::ignored))
-      return "a server answers, but has no address for us";
+      return "messages come, but none that we can use";
     return nullptr;
   }
   const Client* client_;
@@ -345,7 +343,7 @@ a server that stops after its offer
     15 s: a server offers an address, but does not give it
    104 s: the address is 2001:db8::50
 an address in use already
-    15 s: a neighbor has the address, or our stack has no room for it
+    15 s: a neighbor has the address that we were given
     20 s: the address is 2001:db8::51
 no buffer free on this machine
     15 s: this machine has no buffer free
@@ -379,13 +377,16 @@ a server without addresses, and after 100 s silent for 5000
 | no router has told us to ask for one | whether the machine has made an address of its own, as under "Testing your program". If so, the router has nothing to say about DHCPv6: the usual case, and no fault. If not, the cable, and whether there is a router at all; or the client does not run yet |
 | the router has told us to ask for the name servers alone | nothing: here too the machine makes its own address |
 | no server has answered yet | nothing in the first seconds. Later the same as in the next line |
-| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then the server, or the router that should pass the question on to it. A question that this machine did not send looks the same: buffers under 310 bytes, or a network card that refuses it |
+| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then the server, or the router that should pass the question on to it |
 | a server answers, but has no address for us | the server: it has given all away, or offers one that no machine may have |
 | a server offers an address, but does not give it | the server: it is overloaded, or its answers get lost |
 | we have one, and are checking that nobody else uses it | nothing: it takes two seconds |
-| a neighbor has the address, or our stack has no room for it | the client cannot tell the two apart. Count `machine.ipv6_addresses()`: if all have an address, raise `stack_limits::ipv6_addresses`. If not, look who has it: often someone typed it in by hand. The client asks for another one |
+| a neighbor has the address that we were given | who has it: often someone typed it in by hand. The client asks for another one after ten seconds |
+| this machine's network stack has no room for another address | your program: raise `stack_limits::ipv6_addresses` |
+| messages come, but none that we can use | the server: it answers something else than what was asked |
 | this machine has no buffer free | your program: who holds the buffers? One is enough for the client |
-| this machine's network stack fails to receive | your program: whether it has closed the client's socket or the stack |
+| this machine's buffers are too short | your program: give the client a pool with buffers of 2048 bytes |
+| this machine's network stack fails to send or to receive | the network card's driver, if it refuses what it should send. Then your program: whether it has closed the client's socket or the stack |
 
 The answer can be old, by a little more than an hour at most. In the last case the server
 was silent from 100 seconds on, and until 4215 it is said to have no address.
@@ -415,8 +416,8 @@ With GCC 14 in this repository's debug build:
 
 <!-- output: examples/dhcp6_cost.gcc.out -->
 ```text
-the client: 712 bytes
-frames:     at most 7064 bytes at once
+the client: 752 bytes
+frames:     at most 2464 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -425,8 +426,8 @@ Clang 20 in its optimized one:
 
 <!-- output: examples/dhcp6_cost.clang.out -->
 ```text
-the client: 712 bytes
-frames:     at most 30728 bytes at once
+the client: 752 bytes
+frames:     at most 3280 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -434,9 +435,6 @@ renewals:   1
 - **Where is it allocating?** Only for coroutine frames, from the default pool, or from an
   allocator of your own as here. The numbers are of these two hours, in which nothing went
   wrong: they are what it took, and no upper limit.
-- **Thirty kilobytes, with Clang?** Yes, for as long as the client runs. Clang puts the
-  frames of all that the client may do into one, side by side, though it does one thing at
-  a time. On a small machine, count with it.
 - **How many buffers?** One, while it sends or waits for an answer. Between two renewals
   it holds none. An answer may fill a packet, so let the pool have buffers of 2048 bytes,
   as here.
@@ -446,14 +444,15 @@ renewals:   1
 ## When it goes wrong
 
 No network makes the client throw, and `run` does not give up. Only memory that runs out
-for its coroutine frames ends it, with `vtr::out_of_space`. The client then does not call
-`unbind`, and nobody renews the address. So the host takes it from the stack when it goes,
-as the first program's does. This one has no more than that, for you to derive from:
+for its coroutine frames ends it, with `vtr::out_of_space`. The client calls `unbind`
+first, so no address stays that nobody renews. What stays is the stack's pointer to the
+client, and the host takes that back when it goes, as the first program's does. This one
+has no more than that, for you to derive from:
 
 <!-- example: examples/address_watch6.hpp#host -->
 ```cpp
 // Gives each address to the machine's network stack. Make it before the client: it goes after
-// the client then, and leaves the stack without either.
+// the client then, and the stack no longer tells the client.
 class tidy_host : public vtr::net::dhcp6_host_adapter {
 public:
   explicit tidy_host(vtr::net::stack& machine) : dhcp6_host_adapter(machine), machine_(&machine) {}
@@ -461,21 +460,10 @@ public:
   tidy_host& operator=(const tidy_host&) = delete;
   ~tidy_host() {
     machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it
-    if (lease_)
-      dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception
-  }
-  void bind(const vtr::dhcp6::lease& lease) noexcept {
-    dhcp6_host_adapter::bind(lease);
-    lease_ = lease;
-  }
-  void unbind(const vtr::dhcp6::lease& lease) noexcept {
-    dhcp6_host_adapter::unbind(lease);
-    lease_.reset();
   }
 
 private:
   vtr::net::stack* machine_;
-  std::optional<vtr::dhcp6::lease> lease_;
 };
 ```
 
@@ -518,7 +506,10 @@ the machine is carried away
      6 s: 2001:db8::50
     60 s: (it is in the socket of a network whose server says nothing to its address)
    660 s: (it still has the old address, which is of no use here)
-   660 s: (the machine is switched off)
+   660 s: (it asks anew)
+   660 s: no address
+   664 s: 2001:db8::51
+   720 s: (the machine is switched off)
 ```
 
 - **A dead server is no hurry.** The address is ours until the loan ends. The client asks
@@ -535,59 +526,16 @@ the machine is carried away
 - **The router's word does not end a loan.** When it stops speaking of DHCPv6, the machine
   keeps the address that it has.
 - **A server that has lost its records** may answer a renewal with another address. The
-  client takes it at once, and `has_address` above is true before the stack has asked the
-  neighbors. The stack's own list, as in the next section, is right here too.
+  old one goes at once, and the machine has none until the new one is checked.
 - **Silence is not a no.** The server of another network may say nothing to an address
   that it does not know, as in the last case. The client cannot tell this from its own
   server being dead, and keeps the old address until the loan ends. A machine that is
-  carried about does better with a new client in each network:
+  carried about makes this call when the link is back, in place of `link_changed`. It
+  costs the open connections each time:
 
-<!-- example: examples/dhcp6_moved.cpp#carried -->
+<!-- example: examples/dhcp6_losses.cpp#anew -->
 ```cpp
-// The client of a machine that is carried about. Call moved() when the link is back: that ends
-// the client with its address, and a new one asks for another.
-class carried_client {
-public:
-  vtr::task<void> run(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
-                      io::cancel_token stop) {
-    auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
-    if (!socket)
-      co_return;
-    vtr::paged_buffer_pool<> buffers{2048};
-    tidy_host host(machine);
-    const forget_at_end end{this};
-    while (!stop.requested()) {
-      io::linked_cancel_source here(stop);
-      here_ = &here.source();
-      dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
-      ++secret.k1; // other numbers for the next one
-      vtr::net::report_router_flags(machine, client);
-      co_await client.run(here.token());
-    }
-  }
-  void moved() noexcept {
-    if (here_ != nullptr)
-      here_->request_cancel();
-  }
-
-private:
-  struct forget_at_end {
-    carried_client* self;
-    ~forget_at_end() { self->here_ = nullptr; }
-  };
-  io::cancel_source* here_ = nullptr; // ends the client that runs now
-};
-```
-
-Call `moved()` when the link is back, in place of `link_changed`. It costs the open
-connections each time:
-
-<!-- output: examples/dhcp6_moved.out -->
-```text
-  60 s: the first network            its address: 2001:db8::50
-  61 s: just moved                   its address: none
-  70 s: ten seconds later            its address: 2001:db8::77
-  70 s: switched off                 its address: none
+client.start_over(); // forget the address, and ask for one as a new machine
 ```
 
 ## Testing your program
@@ -727,7 +675,7 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 The client does what the router says and comes through each of the troubles above without
 help. What is missing is between it and your program, which learns of an address by
-looking for it, and, on a small machine, thirty kilobytes.
+looking for it.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -737,25 +685,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `class trouble_log {` breaks 4: the client knows best what it met last and when it
   asked, and leaves you to compare counters. Wanted:
   `dhcp6::describe(client.last_trouble())`.
-- `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2: it
-  prints 30,728, though the client does one thing at a time. Wanted: the frames share
-  their place, as the client's design has it.
-- `return "a neighbor has the address, or our stack has no room for it";` breaks 2: a full
-  address table looks like a neighbor, and each address of the server is refused in turn.
-  Wanted: a count of its own, and no refusal sent.
-- `class carried_client {` breaks 4: a machine that moves needs a class to be rid of its
-  old address. Wanted: `client.start_over()`.
-- `return "a server answers, but has no address for us";` breaks 2: a server that has none
-  left, one that offers a bad one and a message to someone else count as the same. Wanted:
-  `client.stats().no_addresses`.
-- `news = "no server answers";` breaks 2: a question that could not be sent is not
-  counted, a buffer that is too short included. Wanted: `client.stats().send_errors`.
 - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
   breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
   Wanted: `vtr::net::router_flags_report flags(machine, client);`, which ends by itself.
-- `dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception` breaks 2: the
-  address outlives the client that renews it. Wanted: `run` calls `unbind` before it
-  throws.
 - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1: the
   socket of a client that needs just this one, on just this port, from a namespace called
   `legacy`. Wanted:

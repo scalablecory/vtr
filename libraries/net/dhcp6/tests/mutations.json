@@ -469,5 +469,6 @@
  },
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  link_returned_ = true; // not here", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "start_over is not a link's return: the address goes without a Confirm"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "      if (drop_lease_)\n        unbind();", "to": "      if (drop_lease_)\n        bound_ = false;", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "the host is told that the address is gone"},
- {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  unbind(); // not here", "test": "dhcp6_test", "filter": "does not bring back a dropped address", "why": "the lease goes once the phase has ended, so a Reply that has come binds nothing"}
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  unbind(); // not here", "test": "dhcp6_test", "filter": "does not bring back a dropped address", "why": "the lease goes once the phase has ended, so a Reply that has come binds nothing"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  unbind();\n  state_ = state::idle;\n}", "to": "  unbind();\n}", "test": "dhcp6_test", "filter": "runs again after a stop starts as the first time", "why": "a client whose run() has ended is idle again"}
 ]

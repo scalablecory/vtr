@@ -387,8 +387,8 @@ parts of the same area, each closed as a batch.
   - [x] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides: two newcomers'
         programs (a weather station, a door lock) written from the guides alone compile
         and do what their authors expected. A sceptical reader's ten findings and five
-        smaller ones are answered in the examples and the text; what needs the library is
-        in batch `dhcp-frames`.
+        smaller ones are answered in the examples and the text; what needed the library
+        landed with batch `dhcp-frames` (phase 12h, "Memory"), and both guides follow it.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

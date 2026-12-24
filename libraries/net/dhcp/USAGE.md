@@ -44,17 +44,12 @@ class telling_host : public vtr::net::dhcp_host_adapter {
 public:
   telling_host(vtr::net::stack& machine, vtr::exec::executor& loop)
       : dhcp_host_adapter(machine), machine_(&machine), loop_(&loop) {}
-  // Leaves the machine without the client, and without an address that nobody renews.
-  ~telling_host() {
-    machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
-    if (has_address_)
-      unbind(); // the client ended by an exception
-  }
+  // The client is gone: the network stack must not tell it anything. report_address_loss set this.
+  ~telling_host() { machine_->set_address_lost_hook(nullptr, nullptr); }
 
   // We have an address, or may keep the one we have for longer.
   void bind(const dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
-    has_address_ = true;
     char address[16] = {}, router[16] = {}, dns[16] = {};
     io::format(lease.address, address);
     io::format(lease.router, router);
@@ -66,7 +61,6 @@ public:
   // The address is no longer ours.
   void unbind() noexcept {
     dhcp_host_adapter::unbind();
-    has_address_ = false;
     std::printf("%5.0f s: no address\n", seconds());
   }
 
@@ -74,7 +68,6 @@ private:
   [[nodiscard]] double seconds() const { return static_cast<double>(loop_->now().ns) * 1e-9; }
   vtr::net::stack* machine_;
   vtr::exec::executor* loop_;
-  bool has_address_ = false;
 };
 
 // The program's own work. The client works beside it, until `stop`.
@@ -130,9 +123,9 @@ whether one of them uses the address.
   too. The stack has no place for the name server: `lease.dns` is there for your resolver,
   and is 0.0.0.0 when the network names none.
 - **`run` works until you cancel its token.** Then it gives the address back, which takes
-  a tenth of a second. Let it end before you destroy the client. If you stop it in its
-  first seconds, while it still checks the address, it does not give it back, and the
-  server keeps the address for this machine until the loan ends.
+  a tenth of a second. If you stop it while it still checks the address, it finishes that
+  first, seven seconds at most: only the owner of an address may give it back. Let `run`
+  end before you destroy the client. You may call it again.
 - **`report_address_loss`** lets the stack tell the client when another machine has taken
   the address. For that the stack keeps a pointer to the client. The host's destructor
   takes it back, which matters when the stack lives longer than the client.
@@ -168,12 +161,14 @@ const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& 
     return "this machine has no buffer free";
   if (more(&stats::send_short_buffer))
     return "this machine's buffers are too short";
-  if (more(&stats::receive_errors))
-    return "this machine's network stack fails to receive";
+  if (more(&stats::send_errors) || more(&stats::receive_errors))
+    return "this machine's network stack fails to send or to receive";
   if (more(&stats::declines))
     return "another machine uses the address that we were given";
   if (more(&stats::naks))
     return "a server refuses the address that it offered, or that we had";
+  if (more(&stats::unusable_acks))
+    return "a server confirms an address that no machine can use";
   if (more(&stats::expirations))
     return "the loan is over before we have checked the address";
   if (more(&stats::acks))
@@ -280,17 +275,18 @@ a server that dies after a minute, for an hour
 
 | It says | Then look at |
 |---|---|
-| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then whether there is a server on this network at all. A question that the network card refused to send looks the same |
-| no server confirms the address that we had before | nothing yet. It is in the first minute of a client that kept its address over a restart: the server does not know it, or is not there. After that minute the client asks for any address |
+| no server answers | the cable first: the client cannot tell a dead cable from a dead server, and your card's driver can. Then whether there is a server on this network at all |
+| no server confirms the address that we had before | nothing yet. It is in the first minute of a client that kept its address over a restart: the server does not know it, or is not there. After that minute the client takes any address, though it still asks for the old one |
 | messages come, but no offer that we can use | the server's settings: it offers an address that no machine may have. On a busy network the messages may also be answers to other machines, and then it means the same as the line above |
 | a server refuses the address that it offered, or that we had | once, after a restart or in another network: nothing, the client asks for a new one. Again and again: two servers on one network, or one that knows this machine and wants it elsewhere |
-| a server offers an address, but does not confirm it | the same two servers; or its answers get lost, or give the address for zero seconds |
+| a server offers an address, but does not confirm it | the same two servers; or its answers get lost |
+| a server confirms an address that no machine can use | the server's settings: the address is no machine's, or it lends for zero seconds |
 | we have one, and are checking that nobody else uses it | nothing: it takes about six seconds |
 | the loan is over before we have checked the address | the server's settings: it lends for less than those six seconds, and the client never gets to use it |
 | another machine uses the address that we were given | who has it: often someone typed it in by hand. The client asks for another one after ten seconds |
 | this machine has no buffer free | your program: who holds the buffers? One is enough for the client |
 | this machine's buffers are too short | your program: give the client a pool with buffers of 2048 bytes |
-| this machine's network stack fails to receive | your program: whether it has closed the client's socket or the stack |
+| this machine's network stack fails to send or to receive | the network card's driver, if it refuses what it should send. Then your program: whether it has closed the client's socket or the stack |
 | nothing new: the client waits before it asks again | nothing: it is between two attempts, and the next answer will tell. Only a task that began to look later than the client says it |
 
 `address_watch`, on which the task waits, is a host as in the first program, with two
@@ -300,7 +296,7 @@ an `unbind` between them:
 <!-- example: examples/address_watch.hpp#watch -->
 ```cpp
 // Gives each address to the machine's network stack, and wakes who waits for one. Make it
-// before the client: it goes after the client then, and leaves the stack without either.
+// before the client: it goes after the client then, and the stack no longer tells the client.
 class address_watch : public vtr::net::dhcp_host_adapter {
 public:
   address_watch(vtr::net::stack& machine, vtr::exec::executor& loop)
@@ -311,8 +307,6 @@ public:
   address_watch& operator=(const address_watch&) = delete;
   ~address_watch() {
     machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it
-    if (there_.is_set())
-      unbind(); // the client ended by an exception
   }
   void bind(const vtr::dhcp::lease_info& lease) noexcept {
     dhcp_host_adapter::bind(lease);
@@ -383,8 +377,8 @@ dhcp::client client(*socket, office.loop, address, office.machine.mac(), buffers
 ```text
 the first start:                  10.0.0.50  after   6 s
 again, after others came:         10.0.0.50  after   7 s
-the server is dead for 2 minutes: 10.0.0.57  after 128 s
-the server has lost its records:  10.0.0.64  after  67 s
+the server is dead for 2 minutes: 10.0.0.50  after 128 s
+the server has lost its records:  10.0.0.50  after  67 s
 the same, and nothing was kept:   10.0.0.64  after   6 s
 ```
 
@@ -393,14 +387,13 @@ But it is not faster, and it can be much slower.
 
 - The client does not use the address before the server has confirmed it. Without a server
   there is none, as before.
-- **The server has to be there within a minute.** When none has answered by then, the
-  client erases the note and asks for any address: the third line got another one. A power
-  cut that restarts the router too, and keeps it busy for longer than that, does just
-  this. The router will often give the same address out again even so.
+- **The server may be away for longer**, after a power cut that restarts the router too.
+  The client asks on, and names the address that it had: the third line.
 - **A server that does not know the machine says nothing**, as the standard wants it to.
-  The client asks four times, for a minute, before it begins anew. That is what happens to
-  a machine that is carried to another network, so keep the address only in one that
-  stays where it is.
+  The client asks four times, for a minute, before it begins anew. It still names the old
+  address then, and here the server has it free. That minute is also what a machine loses
+  that was carried to another network, so keep the address only in one that stays where it
+  is.
 - When you stop the client in good order, it gives the address back and clears the note.
   Set `release_on_stop` to `false` if a restart of the program should keep it.
 
@@ -429,18 +422,18 @@ With GCC 14 in this repository's debug build:
 
 <!-- output: examples/dhcp_cost.gcc.out -->
 ```text
-the client: 512 bytes
-frames:     at most 2720 bytes at once
+the client: 528 bytes
+frames:     at most 2224 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
 
-Clang 20 in its optimized one, which makes one large frame of the many small ones:
+Clang 20 in its optimized one:
 
 <!-- output: examples/dhcp_cost.clang.out -->
 ```text
-the client: 512 bytes
-frames:     at most 5000 bytes at once
+the client: 528 bytes
+frames:     at most 1616 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -457,10 +450,9 @@ renewals:   1
 ## When it goes wrong
 
 No network makes the client throw, and `run` does not give up. Only memory that runs out
-for its coroutine frames ends it, with `vtr::out_of_space`. The client then does not call
-`unbind`, and nobody renews the address. So the destructor of the hosts on this page takes
-it from the stack, and `exec::when_all` ends the rest and throws on. Catch it around
-`machine_life`, wait a little, and call that again.
+for its coroutine frames ends it, with `vtr::out_of_space`. The client calls `unbind`
+first, so no address stays that nobody renews, and `exec::when_all` ends the rest and
+throws on. Catch it around `machine_life`, wait a little, and call that again.
 
 All else changes only whether the machine has an address, and `bind` and `unbind` tell
 you. [`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has
@@ -502,8 +494,8 @@ the machine is carried away
      6 s: 10.0.0.50
     60 s: (it is in the socket of a network whose server does not know it)
    660 s: still 10.0.0.50, which is of no use here
-   660 s: no address
    660 s: (it asks anew)
+   660 s: no address
    666 s: 10.0.0.51
    720 s: (the machine is switched off)
    720 s: no address
@@ -531,7 +523,7 @@ the machine is carried away
 
 <!-- example: examples/dhcp_losses.cpp#anew -->
 ```cpp
-client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine
+client.start_over(); // forget the address, and ask for one as a new machine
 ```
 
 ## Testing your program
@@ -666,18 +658,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
   breaks 4: the client knows best what it met last, and leaves you to compare counters.
   Wanted: `dhcp::describe(client.last_trouble())`.
-- `return "a server offers an address, but does not confirm it";` breaks 2: a confirmation
-  that the client cannot use, with a bad address or for zero seconds, is not counted, so
-  it looks like silence. Wanted: `client.stats().unusable_acks`.
-- `return "no server answers";` breaks 2: a question that could not be sent is not counted
-  either. Wanted: `client.stats().send_errors`.
 - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
   breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
   Wanted: `vtr::net::address_loss_report lost(machine, client);`, which ends by itself.
-- `unbind(); // the client ended by an exception` breaks 2: the address outlives the
-  client that renews it. Wanted: `run` calls `unbind` before it throws.
-- `client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine`
-  breaks 3: the call is meant for a new network card. Wanted: `client.start_over()`.
 - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1: the
   socket of a client that needs just this one, on just this port, from a namespace called
   `legacy`. Wanted:

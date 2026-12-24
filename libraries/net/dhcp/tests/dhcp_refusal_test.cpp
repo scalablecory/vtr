@@ -501,6 +501,28 @@ TEST_CASE("dhcp: what a client was told before a run does not disturb it") {
   }
 }
 
+TEST_CASE("dhcp: a client that runs again after a stop starts as the first time, and asks for "
+          "its address only if it kept it") {
+  for (const bool releases : {true, false}) {
+    for (int quarters = 0; quarters < 60; ++quarters) { // stopped at each of these seconds / 4
+      refusal_world world({}, {}, {}, releases);
+      world.run(milliseconds(250) * quarters);
+      REQUIRE(world.ends(seconds(8)));
+      const std::size_t before = world.server.discovers.size();
+      const bool kept = world.slot.has_value();
+      world.client_ended = false;
+      io::cancel_source again;
+      world.network.ex.spawn(world.run_client(again.token()));
+      CHECK(world.binds(seconds(20)));
+      CHECK_EQ(world.server.discovers.size(), before + (kept ? 0 : 1)); // INIT-REBOOT for it
+      CHECK(kept || world.server.wishes.back().is_any());
+      CHECK_EQ(world.client.stats().expirations, 0u); // nor does it take up the old lease
+      again.request_cancel();
+      CHECK(world.ends(seconds(8)));
+    }
+  }
+}
+
 // --- what it gives back ------------------------------------------------------------------
 
 TEST_CASE("dhcp: a stop while the address is checked ends the check, then releases it") {

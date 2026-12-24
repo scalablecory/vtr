@@ -32,8 +32,8 @@ the machine is carried away
      6 s: 10.0.0.50
     60 s: (it is in the socket of a network whose server does not know it)
    660 s: still 10.0.0.50, which is of no use here
-   660 s: no address
    660 s: (it asks anew)
+   660 s: no address
    666 s: 10.0.0.51
    720 s: (the machine is switched off)
    720 s: no address

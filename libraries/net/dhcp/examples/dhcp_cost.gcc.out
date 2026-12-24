@@ -1,4 +1,4 @@
-the client: 512 bytes
-frames:     at most 2720 bytes at once
+the client: 528 bytes
+frames:     at most 2224 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
