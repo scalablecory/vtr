@@ -31,6 +31,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   `vtr/hyperv/testing/`.
 - That host records a violation when the guest lends it memory it still has: until it
   answers the teardown, an unload or a contact, a rescinded channel's memory included.
+  Usage guide unchanged: the calls are the same, and its examples lend nothing twice.
 - Fixed: a `netvsc` or `storvsc` whose channel was being opened took the configuration of
   a second `start` before refusing it.
 - A usage guide, [USAGE.md](USAGE.md), with examples on the simulated host and a set-up
