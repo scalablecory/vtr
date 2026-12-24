@@ -287,6 +287,9 @@ class Restored(Checkout):
         self.assertIn('(PID %d)' % p.pid, held.refusal(self.root))
         p.kill()
         p.wait()
+        # A child that it had just forked holds the lock too, until it runs its program.
+        with open(self.save / 'lock') as f:
+            fcntl.flock(f, fcntl.LOCK_SH)
         self.assertIn('put them back with tools/mutate.py --restore', held.refusal(self.root))
         subprocess.run([sys.executable, str(self.tool), '--restore'], cwd=self.root, check=True,
                        stdout=subprocess.DEVNULL)

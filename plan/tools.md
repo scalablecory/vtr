@@ -392,14 +392,14 @@ Done:
 - [x] Obsolete: `--check-spec` covering `plan/reviews/*-mutations.json` (the arena
   review fixes self-review, 2026-12-17): review specs are records of the reviewed code,
   left as they are, so their stale entries are expected.
-- [ ] **A41.** `tools/tests/test_mutate_held.py`'s
-  `test_a_killed_run_blocks_builds_until_its_file_is_restored` failed in `ci.sh deps` on
-  main at edcb4d3d5 under a load of about 10 (another worker building): the build was
-  refused because the killed run's PID was still live ("is changing this checkout's
-  sources") rather than for the left mutant ("put them back with tools/mutate.py
-  --restore"); then one error and four passes alone as the load fell. The test reads the
-  lock before the killed process is reaped: wait on the process's end, not on time. The
-  PC's (its tools batch 9). (The Linux lead, 2026-12-24.)
+- [x] **A41.** `tools/tests/test_mutate_held.py`'s
+  `test_a_killed_run_blocks_builds_until_its_file_is_restored` no longer fails under load
+  ("is changing this checkout's sources" where "put them back with tools/mutate.py
+  --restore" was expected; `ci.sh deps` on main at edcb4d3d5, load about 10). The killed
+  run had been reaped; a child that it had just forked held the lock with it until it
+  closed its files. The test now waits for the lock. With `setsid` held up for 300 ms in
+  each new child the old test failed 5 of 5 times with that message, and the new one
+  passed 5 of 5. (The Linux lead, 2026-12-24; the Windows PC's tools batch 12.)
 
 ## B. check.py test, build and list
 
