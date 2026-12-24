@@ -4,9 +4,9 @@
 - Date: 2026-12-24
 - Phase: 12m (batch 10)
 - Governs: `hal/bcm2835/`, `hal/rp2350/`, `hal/sciosense/`, `hal/skyworks/`,
-  `libraries/io/async-io/`, `libraries/io/executor/`, `libraries/platform/adc/`,
-  `libraries/platform/gpio/`, `libraries/platform/i2c/`, `libraries/platform/pwm/`,
-  `libraries/platform/spi/`
+  `libraries/core/core/`, `libraries/io/async-io/`, `libraries/io/executor/`,
+  `libraries/platform/adc/`, `libraries/platform/gpio/`, `libraries/platform/i2c/`,
+  `libraries/platform/pwm/`, `libraries/platform/spi/`
 
 ## Context
 

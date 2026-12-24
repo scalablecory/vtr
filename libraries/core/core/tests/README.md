@@ -15,6 +15,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   by the root and as `std::exception`, the code, domain, detail (all 16 bits) and `what()`
   with and without a domain, `is()` telling two libraries' equal values apart, and every
   code's name.
+- `core_bytes_test.cpp`: `from_be`, `from_le`, `to_be` and `to_le` against bytes written
+  out, against `endian.hpp`, for each bit of each size, with signs, and of a part of an
+  array. `core_bytes_refused.cpp` is compiled only: a wrong length, a bool and a length
+  that only the running program knows are each refused with their text.
 - `core_raise_footprint` (`core_raise_probe.cpp`, an object built with each preset's
   flags): each form of `raise` is no larger than a copy of its throw, so a program pays
   nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is

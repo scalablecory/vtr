@@ -5,6 +5,24 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME core KIND portable HEADER_ONLY)
 vtr_test(NAME core_test SOURCES tests/core_test.cpp DEPS core)
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
+vtr_test(NAME core_bytes_test SOURCES tests/core_bytes_test.cpp DEPS core)
+if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
+  # What bytes.hpp refuses does not compile and says why (case 0, what it allows, compiles).
+  set(bytes_refused_expect "compiles" "the bytes are not as many as the number has"
+    "wire_integer" "the bytes are not as many as the number has")
+  foreach(n 0 1 2 3)
+    add_test(NAME core_bytes_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/core_bytes_refused.cpp)
+    set_tests_properties(core_bytes_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/core_bytes_refused.cpp")
+    if(NOT n EQUAL 0)
+      list(GET bytes_refused_expect ${n} expect)
+      set_tests_properties(core_bytes_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+endif()
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core
   OUTPUT examples/core_example.out FOOTPRINT core)
