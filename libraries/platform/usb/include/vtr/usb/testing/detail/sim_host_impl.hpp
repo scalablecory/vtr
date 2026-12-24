@@ -529,7 +529,12 @@ inline bool sim_host::step(chan& c) {
     if (t.stage == 0) { // SETUP and the data stage
       c.in.clear();
       const auto out = t.setup.in() ? std::span<const std::byte>() : t.buffer.bytes();
-      if (f->control(t.setup, out, c.in) != reply::ack) {
+      const reply answer = f->control(t.setup, out, c.in);
+      if (answer == reply::nak) {
+        ++naks;
+        return false;
+      }
+      if (answer != reply::ack) {
         finish(c, std::unexpected(io::error::unsupported));
         return true;
       }

@@ -168,6 +168,7 @@ public:
     p.ped = false;
     port_event(n);
   }
+  [[nodiscard]] bool port_enabled(unsigned n) const { return ports_[n - 1].ped; }
   void disable_port(unsigned n) {
     port& p = ports_[n - 1];
     p.ped = false;
@@ -675,8 +676,9 @@ private:
 
   void write_portsc(unsigned n, std::uint32_t v) {
     port& p = ports_[n - 1];
-    if (v & bits::portsc_ped)
-      violation("PED written 1 (disables the port)");
+    if ((v & bits::portsc_ped) && (p.usb3 || (v & (bits::portsc_changes | bits::portsc_pr))))
+      violation("PED written 1 by a write that is not for disabling a USB 2 port");
+    p.ped = p.ped && !(v & bits::portsc_ped);
     if (o_.ppc)
       p.pp = (v & bits::portsc_pp) != 0;
     else if (!(v & bits::portsc_pp))
@@ -1002,6 +1004,11 @@ private:
     s.ctx = load<std::uint64_t>(dcbaap_ + 8 * id);
     if (s.ctx == 0 || dma_.reach(s.ctx, 32 * stride(), true) == nullptr)
       violation("no device context for the slot");
+    if (bytes none; !bsr) { // the controller sends SET_ADDRESS, to address 0
+      if (f->address != 0 || f->control(usb::set_address(id), {}, none) != reply::ack)
+        return cc::transaction;
+      f->after_status();
+    }
     s.f = f;
     s.root_port = root;
     s.route = route;
@@ -1015,16 +1022,7 @@ private:
     ep0.mps = mps;
     ep0.deq = (std::uint64_t{e0[3]} << 32 | e0[2]) & ~std::uint64_t{0xf};
     ep0.ccs = (e0[2] & 1) != 0;
-    if (bsr) {
-      f->bus_reset();
-      s.state = slot_ctx::default_;
-    } else {
-      f->bus_reset();
-      bytes none;
-      f->control(usb::set_address(id), {}, none);
-      f->after_status();
-      s.state = slot_ctx::addressed;
-    }
+    s.state = bsr ? slot_ctx::default_ : slot_ctx::addressed;
     write_slot(id);
     write_endpoint(id, 1);
     return cc::success;
@@ -1261,6 +1259,8 @@ private:
         out.insert(out.end(), b.begin(), b.end());
       }
     const reply r = f->control(s, out, in);
+    if (r == reply::nak)
+      return false;
     if (r != reply::ack) {
       halt(id, 1, data.empty() ? td.back().at : data.front().at,
            r == reply::stall ? cc::stall : cc::transaction);
