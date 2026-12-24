@@ -140,18 +140,37 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         falls back. It needs `nr_hugepages` set (root), for 2 MiB and for 1 GiB.
   - [ ] No churn test on `raspi4b`: QEMU models no entropy source there, and the heap
         does not start without one.
-  - [ ] `gheap_linux_test`'s two huge-page cases fail under load: in `ci.sh outer` on
-        linux-gcc (load 9 to 16, 2026-12-23), `full.huge >= full.resident / 2`
-        (`tests/gheap_linux_test.cpp:89`) and `full.huge >= 16 * mib` (line 115) failed,
-        and passed alone (1.3 s). With THP on `madvise`, the kernel may have no free huge
-        page to give; the case asserts a machine state, not the heap's behaviour.
-        Suggested: check that the heap asked for huge pages (`MADV_HUGEPAGE` on its
-        segments, smaps' `THPeligible`) and that a segment it got whole stays whole,
-        not how many the kernel gave. This blocks M5's outer tier.
-- [ ] Two gheap tests are over the minute under the outer tier's load (`CLAUDE.md`):
-      `gheap_model_test` takes 39.8 s and `gheap_hardening_test` 28.6 s alone, and both
-      timed out in `ci.sh outer` on linux-gcc (2026-12-23), as did `malloc_shim_programs`
-      (16.8 s alone). Shrink or split them. This blocks M5's outer tier.
+  - [x] `gheap_linux_test`'s two huge-page cases test what the heap does, not what the
+        kernel had free: every mapping holding the blocks carries `hg` in smaps' VmFlags
+        (advised `MADV_HUGEPAGE`), and the huge pages it got stay whole while blocks come
+        and go (`sparse.huge >= full.huge`); no count of huge pages is asserted. Cases
+        renamed "its segments ask for huge pages, ..." and "a large block asks for huge
+        pages, ...". Three new mutations in `hal/linux/gheap-linux/tests/mutations.json`
+        (no madvise, for each case; a large block asked for in base pages), killed.
+- [x] The slow gheap tests are well under the minute (linux-gcc, alone): the causes were
+      in the shared harness, not in the cases, whose coverage is unchanged (the model
+      test's schedule counts are the same: 241,008, 6,378, 37,918, 124,944, 264 and
+      143,018).
+  - [x] `gheap_hardening_test` 29.6 s to 0.2 s: each panic child's abort was handed to
+        systemd-coredump (the core pattern is a pipe, which ignores `RLIMIT_CORE` 0), about
+        270 ms a child and more under load. `run_in_child` now also makes the child not
+        dumpable (`PR_SET_DUMPABLE`), which every panic test in the tree gains.
+  - [x] `gheap_model_test` 36.1 s to 3.2 s: the model scheduler switched fibers with
+        `swapcontext`, which sets the signal mask, a system call at every step (75% of
+        the time in the kernel). `tools/testing/src/model_switch.cpp` switches registers
+        only on x86-64 and AArch64; ucontext stays elsewhere. `sync_model_test` and
+        `sync_rings_test_*` gain too (on linux-aarch64, under qemu-user,
+        `sync_rings_test_3` 261 s to 41 s). Passes on linux-gcc, linux-clang, linux-asan,
+        linux-tsan and linux-aarch64.
+    - [ ] On linux-aarch64 `gheap_model_test` still takes 473 s (qemu-user, every
+          schedule searched as on the host), inside its scaled timeout but far past the
+          minute: the emulated presets could search the sanitizers' first 4,000.
+    - [ ] `gheap_linux_test` fails on linux-aarch64 (three cases, before this change
+          too): under qemu-user `/proc/self/smaps` describes the emulator's mappings, not
+          the guest's. Its smaps cases should skip under an emulator.
+  - [x] `malloc_shim_programs` (16.8 s when filed, 10.2 s alone before this change):
+        each program's runs with and without the shim now run at once: 6.9 s; the
+        compiler's pair (about 3.8 s each) is most of it.
 - [ ] Memory return: bounded purge from the slow path and `collect()` at the executor's
       idle point; no background thread.
   - [x] The bounded purge, `collect()` and `collect_all()`, with a delay and a memory

@@ -12,11 +12,12 @@
 // serve is given, taken when serve starts and given back when it returns (refused: nothing is
 // served over HTTP/3, counted in slot_refusals). Each connection's HTTP/3 state, request records
 // and arenas come from that memory too, the datagrams from the host's datagram pool, the responses'
-// buffers from its response pool (http3::server, "Memory"). A dry pool or heap is answered at once
-// (decision 0124): a refused connection state closes it, a refused request is a 503. A free slot is
-// what admits a QUIC connection; the endpoint refuses one past them (endpoint_stats::refused). A
-// dry datagram pool drops the datagram (quic::driver's reserve buffer) and counts it
-// (`no_datagram_buffer`).
+// buffers from its response pool (http3::server, "Memory"). A long answer's send ring comes from a
+// pool of h3_send_ring buffers, which holds nothing until one is that long. A dry pool or heap is
+// answered at once (decision 0124): a refused connection state closes it, a refused request is a
+// 503. A free slot is what admits a QUIC connection; the endpoint refuses one past them
+// (endpoint_stats::refused). A dry datagram pool drops the datagram (quic::driver's reserve buffer)
+// and counts it (`no_datagram_buffer`).
 #pragma once
 
 #include <array>
@@ -37,6 +38,7 @@
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/web_host/alt_svc.hpp>
+#include <vtr/web_host/crypto_features.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/options.hpp>
 
@@ -63,6 +65,9 @@ inline constexpr std::uint64_t h3_unidirectional_streams = 4;
 // A QUIC connection's buffers: 16 streams (the peer's 8 + 4 and our 3), 8 KiB each way per
 // stream, 4 KiB of crypto data per level each way, 64 packets in flight.
 using h3_storage = quic::connection_storage<16, 8192, 4096, 64>;
+// The send ring of a stream with more to send than its own: what a long answer has on its
+// way in each round of the client's acknowledgements, which clients delay.
+inline constexpr std::uint32_t h3_send_ring = 32768;
 // Over the HTTPS part's provider (tls_provider_for<true>): its tls::server type is this
 // session's, linked once (decision 0217).
 using h3_tls = quic::tls_server_session<tls_quic_provider, tls_signer>;
@@ -89,10 +94,13 @@ class h3_service {
 public:
   // The memory one connection slot holds while serve runs (the slot, the pointer to its
   // connection the endpoint reads, and its share of the endpoint's records of closed
-  // connections): what the boot report counts per connection.
+  // connections).
   static constexpr std::size_t slot_bytes =
       sizeof(h3_slot) + sizeof(quic::connection*) +
       h3_closed_per_connection * sizeof(quic::closed_connection);
+  // The most it can hold, a long answer on each of its request streams: what the boot report
+  // counts per connection.
+  static constexpr std::size_t slot_most = slot_bytes + h3_request_streams * h3_send_ring;
 
   // Instantiates the DRBG from `entropy` and builds the signer from `credentials`, which
   // must outlive the service, as must the source behind `entropy` (the DRBG reseeds from it,
@@ -101,8 +109,11 @@ public:
   h3_service(const web::tls_credentials& credentials, random::entropy_ref entropy,
              tls::clock_ref clock, unsigned connections) noexcept
       : drbg_(drbg_or_panic(entropy)), signer_(signer_or_panic(credentials)),
-        tls_cfg_{
-            .random = drbg_, .clock = clock, .certificates = credentials.chain, .key = signer_},
+        tls_cfg_{.random = drbg_,
+                 .clock = clock,
+                 .certificates = credentials.chain,
+                 .key = signer_,
+                 .cpu = cpu_crypto_features()},
         entropy_(entropy), connections_(connections) {
     tls_cfg_.alpn = h3_alpn;
     if (connections_ == 0)
@@ -209,10 +220,11 @@ private:
   // The slots' block: the slots, then a pointer to each one's connection, then the records
   // of closed connections (trivially destructible: nothing ends them).
   [[nodiscard]] std::size_t slots_bytes() const noexcept { return connections_ * slot_bytes; }
-  quic::config quic_config() const noexcept {
-    quic::config c{.entropy = entropy_, .static_key = static_key_};
+  quic::config quic_config() noexcept {
+    quic::config c{.entropy = entropy_, .static_key = static_key_, .cpu = cpu_crypto_features()};
     c.max_streams_bidi = h3_request_streams;
     c.max_streams_uni = h3_unidirectional_streams;
+    c.send_rings = &send_rings_;
     return c;
   }
   // The endpoint's TLS factory: a fresh handshake in slot `index` for each connection.
@@ -229,12 +241,13 @@ private:
   random::entropy_ref entropy_;
   std::array<std::byte, 32> static_key_{}; // QUIC's stateless reset and Retry token key
   unsigned connections_;
-  h3_slot* slots_ = nullptr;                 // while serve runs
-  const quic::endpoint* endpoint_ = nullptr; // while serve runs
-  quic::endpoint_stats endpoint_stats_{};    // the endpoint's, when serve returned
-  http3::server_stats stats_{};              // the HTTP/3 server's, over every run
-  quic::driver_stats driver_stats_{};        // the datagram driver's
-  std::uint64_t slot_refusals_ = 0;          // serve runs whose slots the heap refused
+  paged_buffer_pool<> send_rings_{h3_send_ring}; // the long answers'
+  h3_slot* slots_ = nullptr;                     // while serve runs
+  const quic::endpoint* endpoint_ = nullptr;     // while serve runs
+  quic::endpoint_stats endpoint_stats_{};        // the endpoint's, when serve returned
+  http3::server_stats stats_{};                  // the HTTP/3 server's, over every run
+  quic::driver_stats driver_stats_{};            // the datagram driver's
+  std::uint64_t slot_refusals_ = 0;              // serve runs whose slots the heap refused
 };
 
 // What a host's HTTPS part holds for web::h3: the Alt-Svc sets for its HTTPS port, the

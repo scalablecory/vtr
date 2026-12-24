@@ -2,6 +2,9 @@
 #include <vtr/testing/panics.hpp>
 
 #include <csignal>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -15,8 +18,14 @@ child_end run_in_child(void (*call)(void* context), void* context, bool capture)
     return end;
   const ::pid_t pid = ::fork();
   if (pid == 0) {
+    // No core dump of the child's abort. A core_pattern that pipes to a collector
+    // (systemd-coredump) ignores a core limit of zero and costs a quarter second a child;
+    // a process that is not dumpable is not collected at all.
     const ::rlimit no_core{0, 0};
     ::setrlimit(RLIMIT_CORE, &no_core);
+#if defined(__linux__)
+    ::prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
     if (capture) {
       ::dup2(fds[1], 2);
       ::close(fds[0]);

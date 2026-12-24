@@ -4,6 +4,7 @@
 // idle timeout, closing, stateless reset, Version Negotiation and Retry.
 #include <limits>
 #include <memory>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -191,6 +192,133 @@ TEST_CASE("quic streams: a 100 KB transfer each way with FIN, over a clean link"
       [&] { return h.client.writable(*id) == 0 && !h.client.write(*id, {}).has_value(); },
       time::seconds(5)));
   CHECK_EQ(h.client.statistics().lost_packets, 0u);
+}
+
+namespace {
+constexpr std::uint32_t own_ring = 8192, large_ring = 32768;
+
+// Streams that send from 8 KiB. The receive rings, which are the peer's credit, are larger:
+// only the send ring limits what is on its way.
+struct small_sender : connection_storage<16, 65536, 4096, 64> {
+  connection_memory memory() noexcept {
+    const connection_memory laid_out = connection_storage::memory();
+    for (auto& s : laid_out.streams)
+      s.tx.reset(s.tx.mem, own_ring);
+    return laid_out;
+  }
+};
+
+// A client whose streams borrow from `rings`.
+struct lender {
+  explicit lender(std::uint32_t ring = large_ring, harness_options options = {})
+      : rings(ring), net(std::move(options)) {
+    net.ccfg->send_rings = &rings;
+  }
+  // Sends `size` bytes on a stream of its own. The most that was on its way at once, or 0 if
+  // they did not arrive as they were sent.
+  std::uint64_t send(std::size_t size) {
+    const auto id = net.client.open_stream(stream_kind::uni);
+    if (!id)
+      return 0;
+    transfer up{net.client, net.server, *id, pattern(size, 7)};
+    std::uint64_t most = 0;
+    const bool arrived = net.run_until([&] {
+      up.pump();
+      most = std::max(most, net.client.congestion().in_flight());
+      return up.fin;
+    });
+    return arrived && up.got == up.data ? most : 0;
+  }
+  [[nodiscard]] std::size_t lent() const { return rings.stats().live_bytes; }
+
+  paged_buffer_pool<> rings; // outlives the harness, whose storage holds what is lent
+  basic_harness<small_sender> net;
+};
+constexpr std::uint64_t with_overhead(std::uint64_t bytes) { return bytes + bytes / 4; }
+} // namespace
+
+TEST_CASE("quic streams: a long one goes on in a larger ring, and gives it back at its end") {
+  lender from;
+  REQUIRE(from.net.handshake());
+  const std::uint64_t whole_ring = from.send(own_ring); // nothing waits for room
+  CHECK(whole_ring != 0);
+  CHECK(whole_ring < with_overhead(own_ring));
+  CHECK_EQ(from.rings.stats().high_water_live, 0u);
+  for (int i = 0; i < 2; ++i) { // the second stream takes the first one's slot
+    const std::uint64_t most = from.send(200'000);
+    CHECK(most > large_ring);
+    CHECK(most < with_overhead(large_ring));
+    CHECK(from.net.run_until([&] { return from.lent() == 0; }, time::seconds(5)));
+  }
+  CHECK_EQ(from.rings.stats().high_water_live, std::size_t{large_ring});
+}
+
+TEST_CASE("quic streams: a larger ring goes only to the stream that its own holds back") {
+  constexpr std::size_t packet = 200;
+  paged_buffer_pool<> rings(large_ring);
+  std::array<std::byte, 1000> ring{};
+  quic::detail::stream_slot stream;
+  stream.tx.reset(ring.data(), ring.size());
+  const auto data = pattern(2 * ring.size(), 3);
+  const auto first = std::span(data).first(ring.size()), second = std::span(data).last(ring.size());
+  CHECK_EQ(stream.tx.write(first), ring.size());
+  stream.tx.sent(0, ring.size(), false);
+  stream.grow(rings, packet);
+  CHECK(stream.lent.empty()); // nothing is acknowledged: a short stream looks like this too
+  REQUIRE(stream.tx.on_ack(0, ring.size()));
+  CHECK_EQ(stream.tx.write(second), ring.size());
+  stream.tx.sent(ring.size(), ring.size() - packet, false);
+  stream.grow(rings, packet);
+  CHECK(stream.lent.empty()); // a packet still waits: something else holds it back
+  stream.tx.sent(2 * ring.size() - packet, packet, false);
+  stream.grow(rings, packet);
+  CHECK(!stream.lent.empty());
+  std::vector<std::byte> kept(second.size());
+  stream.tx.copy_out(ring.size(), kept);
+  CHECK(std::ranges::equal(kept, second));
+}
+
+TEST_CASE("quic streams: the bytes on their way when the ring grows are sent again if lost") {
+  for (const std::uint64_t seed : {1, 2, 3, 4, 5, 6}) {
+    lender from(large_ring, {.seed = seed, .link = {.loss = 0.1, .reorder = 0.2}});
+    REQUIRE(from.net.handshake());
+    CHECK(from.send(200'000) != 0);
+    CHECK_EQ(from.rings.stats().high_water_live, std::size_t{large_ring});
+  }
+}
+
+TEST_CASE("quic streams: a pool without a larger ring leaves a stream its own") {
+  lender same(own_ring);
+  REQUIRE(same.net.handshake());
+  const std::uint64_t most = same.send(100'000);
+  CHECK(most != 0);
+  CHECK(most < with_overhead(own_ring));
+  CHECK_EQ(same.lent(), 0u);
+  // A pool with nothing to lend: the harness's client asks it, and goes on.
+  std::array<std::byte, buffer_pool::memory_required(large_ring, 0)> no_buffers{};
+  buffer_pool dry(no_buffers, large_ring, 0);
+  lender none;
+  none.net.ccfg->send_rings = &dry;
+  REQUIRE(none.net.handshake());
+  CHECK(none.send(100'000) != 0);
+  CHECK(dry.stats().acquire_failures > 0);
+}
+
+TEST_CASE("quic streams: a connection that is reset gives the lent rings back, and goes on in "
+          "its own") {
+  lender from;
+  REQUIRE(from.net.handshake());
+  const auto id = from.net.client.open_stream(stream_kind::uni);
+  REQUIRE(id.has_value());
+  transfer up{from.net.client, from.net.server, *id, pattern(200'000, 7)};
+  REQUIRE(from.net.run_until([&] {
+    up.pump();
+    return from.lent() != 0;
+  }));
+  from.net.client.reset();
+  CHECK_EQ(from.lent(), 0u);
+  const auto& slots = from.net.cs.front().streams;
+  CHECK(std::ranges::all_of(slots, [](const auto& s) { return s.tx.cap == own_ring; }));
 }
 
 TEST_CASE("quic write options: flush_and_shutdown_write puts FIN on the last STREAM frame") {

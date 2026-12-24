@@ -9,8 +9,6 @@
 #include "http_fixture.hpp"
 #include <cstdio>
 #include <string>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <vector>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/exec/executor.hpp>
@@ -19,6 +17,7 @@
 #include <vtr/io/testing/failing.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -1601,11 +1600,8 @@ TEST_CASE("http: with every response buffer in use a request gets 503, buffered 
 }
 
 TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
-  // A spin on one core: in a forked child bounded by an alarm, it fails, not hangs.
-  const ::pid_t pid = ::fork();
-  REQUIRE(pid >= 0);
-  if (pid == 0) {
-    ::alarm(20);
+  // A spin on one core: in a child with 20 s to run, it fails, not hangs.
+  const auto waits = [] {
     bool ok = true;
     {
       fixture f;
@@ -1615,12 +1611,9 @@ TEST_CASE("http: a failing accept backs off, one attempt per 100 ms") {
       (void)f.run_until([&] { return f.w.now() >= instant{seconds(10).ns}; }, seconds(11));
       ok &= l.accepts >= 90 && l.accepts <= 110 && f.stats.accept_errors == l.accepts;
     }
-    vtr::testing::exit_child(ok ? 0 : 1);
-  }
-  int status = 0;
-  REQUIRE(::waitpid(pid, &status, 0) == pid);
-  CHECK(!WIFSIGNALED(status)); // SIGALRM: the accept loop spun
-  CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    return ok;
+  };
+  CHECK(vtr::testing::holds_in_child(waits, 20));
 }
 
 namespace {

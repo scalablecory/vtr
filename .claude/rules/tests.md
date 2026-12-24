@@ -35,9 +35,10 @@ to 4). This file is how tests are written here.
 
 - A case with a hostile input breaks one rule only; run the mutant of the check it aims
   at when the case is written.
-- A case in which a peer's fault costs a resource repeats the fault more often than
-  there are slots, and checks slots, ids and memory after each round; what comes back
-  after a cancellation is checked lease by lease, not only by count.
+- A case in which a peer's fault costs a resource (a reset or refused stream included)
+  repeats the fault more often than there are slots, and checks slots, ids and memory
+  after each round; what comes back after a cancellation is checked lease by lease, not
+  only by count.
 - A predicate over addresses or ranges is tested at the last value inside and the first
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
   also run at the smallest accepted value, not only the usual ones.

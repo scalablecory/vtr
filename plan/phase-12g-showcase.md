@@ -464,8 +464,14 @@ line), each part's absence still proven by a footprint gate.
         once) and in `hello_web_qemu --h3` (kvm-x86_64 and qemu-aarch64) and
         `hello_web_linux --h3`; a client that follows `Alt-Svc` from h2 to h3
         (`tests/h3_fetch.py`: curl's HTTP/2 answer, then aioquic at the announced port).
-        - [ ] curl `--http3-only` (and curl's `--alt-svc` cache) instead of aioquic: the
-          lab's curl 8.5.0 has no HTTP/3.
+        - [x] curl `--http3-only` (and curl's `--alt-svc` cache) on QEMU and Linux:
+          decision 0222's curl 8.24.0 (ngtcp2, `~/.local/opt/curl-8.24.0`) runs in
+          `hello_web_linux` and, after aioquic's checks, in `hello_web_qemu --h3`
+          (`tests/h3_fetch.py`'s `check_curl`: the pages over `--http3-only` on one QUIC
+          connection, each `%{http_version}` 3, from the IPv4 and the SLAAC address, then
+          the follow from HTTPS over TCP to HTTP/3 by `--alt-svc`). Without that curl the
+          QEMU test is skipped, as Linux's is. aioquic stays for what curl cannot do (the
+          ALTSVC frame on h2, `/metrics` and the dashboard on one connection).
     - [x] `http2`'s server gains `http`'s awaited handler kind (decision 0102): each
       stream's handler a child task of the connection, at most
       `SETTINGS_MAX_CONCURRENT_STREAMS` at once, with 13j's per-stream failure table
@@ -479,7 +485,11 @@ line), each part's absence still proven by a footprint gate.
         `h3=":443"; ma=86400`, port 80's every TLS alternative, none when HTTP/3 is not
         served (its slots refused), so a client is never sent to a version the host does
         not serve.
-        - [ ] A host with `web::h2` alone announces nothing on port 80.
+        - [x] A host with `web::h2` and no `web::h3` announces `h2=":443"; ma=86400` on
+          port 80 and nothing on the HTTPS port (e7f56b78e, phase 11's Alt-Svc item:
+          `web_host::h2_alt_svc`, `serve_announcing_h2` on every host);
+          `hello_web_events_h2_twin` checks port 80's line on a page and an error answer,
+          none on HTTPS, and no ALTSVC frame.
       - [x] Pay-for-use: `always_fields` is a run-time check in `http`, so hello_web
         (which sets none) grew 173 bytes on kvm-x86_64 (`connection::format_head` +64,
         `serve_with` +47, `connection::run` +35, `option_services` +27). Make it a
@@ -495,8 +505,10 @@ line), each part's absence still proven by a footprint gate.
         back-pressure, not a failure. Now `h2_connections` (4) times
         `h2_buffers_per_connection` (2 frames + `h2_request_buffers`): 16 frames.
         hello_web_https on kvm-x86_64 is 789,504 bytes smaller. Peaks are checked by
-        `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). http2's
-        connection waits for a pair (`http2_pool_test`).
+        `hello_web_https_twin` (2) and `hello_web_https_linux` under curl (3). Since 11b's
+        L1 (decision 0124) a connection that finds no pair is closed at once, counted in
+        `no_buffer` (`detail/server_impl.hpp`'s `run`; `http2_pool_test`, "a connection
+        that finds the pool dry is closed at once").
       - [x] No fixed cache of frame buffers (the owner, 2026-12-15): HTTP/2 takes its memory
         from the same pools, buffer pools and arenas as the rest of the server, each
         where it fits, so it scales with the load instead of reserving a count of
@@ -510,9 +522,12 @@ line), each part's absence still proven by a footprint gate.
           The output buffer goes back to the pool while a read waits with nothing to
           send; an idle connection holds its input buffer alone, a busy one its output
           and a body's per request (`http2_pool_test`, `server_stats::buffers_peak`).
-        - [x] Running dry is back-pressure: a request waits for its output buffer and its
-          body's (`buffer_waits`) up to `read_timeout`, then the connection closes
-          (`no_buffer`) or the stream is refused, retryable (`refused_no_buffer`).
+        - [x] Running dry is answered at once (decision 0124, 11b's L1, which removed the
+          waits this line first described): a connection or a request that finds no
+          output buffer is closed (`no_buffer`), a body that finds none is refused,
+          retryable (REFUSED_STREAM, `refused_no_buffer`), or a streamed one answered 503
+          (`http2_pool_test`'s three "at once" cases, `http2_streaming_test`'s "a body
+          that finds the pool dry is answered 503 at once").
         - [x] `https_server`'s `h2_buffers`, `h2_connections` and `h2_request_buffers` are
           gone (with `h2_buffer_size`, the body clamp to it, and the h2-only pool): HTTP/2
           serves from the host's connection pool. The twin checks one idle-to-busy
@@ -523,9 +538,20 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The input buffer is held for the connection's life, not returned between
           frames: a lease per read (taken when bytes are ready, returned once the frames
           in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
-        - [ ] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`;
-          a request body still lives in one connection buffer (as HTTP/1.1's), so a body
-          is bounded by the buffer's size as well as `limits.max_body`.
+          - [ ] Not built: a read owns its lease until it completes, and
+            `source_bound_stream` went with decision 0124. What it needs is a
+            readiness wait as an optional refinement of `io::byte_stream` on uring, the
+            netstack's TCP socket and the simulated stream, with a contract suite, then
+            http2 opting in; an idle connection would then hold no pool buffer (it holds
+            one now).
+        - [x] A frame larger than one buffer is taken in pieces, not as a `buffer::chain`,
+          and a body is no longer bounded by a buffer's size: since 11b's L4 a buffered
+          or awaited body that outgrows the stream's buffer is gathered into the stream's
+          arena up to `limits.max_body` (`detail/server_impl.hpp`'s `gather`, doubling;
+          `http2_bodies_test`'s 60 KiB body through 16 KiB buffers, its memory refused
+          answered 503), and a streamed one is read through `body_buffers` (the owner's
+          streaming item below). What is left of the per-request buffer is the item "A
+          request's body in its request arena" below.
         - [x] Request bodies stream (the owner, 2026-12-15: "An HTTP/2 request's body must
           not be limited by a connection buffer. It should be streamed, so we don't need
           to buffer the full request unless we want to"). An h2 stream's DATA goes to
@@ -558,10 +584,25 @@ line), each part's absence still proven by a footprint gate.
           web's trait is renamed `web::body_parameter` (http's `body_reader` kept). A
           60,000-octet JSON item POSTed over HTTP/1.1 and HTTP/2 in the twin, and by curl
           on Linux and QEMU.
-          - [ ] A response trailer from a streaming handler is refused on HTTP/2
-            (`add_trailer` returns false); HTTP/1.1 sends them.
-          - [ ] Buffered and awaited handlers still get the body whole in one connection
-            buffer, bounded by its size as well as `limits.max_body`.
+          - [x] A streaming handler's response trailers are sent on HTTP/2 as on HTTP/1.1:
+            after the body, one HEADERS frame with END_STREAM (RFC 9113 8.1), copied
+            into the response's memory with no count limit; a section over
+            `response_room` resets the stream (`oversized_heads`); dropped for HEAD.
+            `http2_streaming_test`'s four trailer cases, eight mutations killed. Sent for
+            every handler, as HTTP/1.1 sends them (decided without the owner, the lead's
+            choice of sending always over an opt-in trait).
+            - [ ] hello_web (kvm-x86_64, against the merge base b24fee319) grows .text
+              +512 with no handler adding a trailer: the hot paths `take_posts` +53,
+              `fill_output` +32 and `take_head` +9, the cold out-of-line `end_with_more`
+              393 and `keep_trailers` 21. hello_minimal +0.
+            - [ ] A streaming response on HTTP/2 refuses `add_field` past
+              `inline_fields` (its `response_more` has no memory until a trailer is
+              added); seen while testing trailers, not changed.
+          - [x] Buffered and awaited handlers get a body past the connection buffer
+            gathered into the stream's arena, bounded by `limits.max_body` alone (11b's
+            L4: `gather`; `http2_bodies_test`'s 60 KiB body through 16 KiB buffers to a
+            buffered handler and, after a suspension, to an awaited one; a mutation handing
+            the awaited one the emptied buffer instead, killed).
           - [x] `http2_bench` before and after (`connection::consume` now calls its two
             halves): `tools/bench/collect.py --ab` at load 0.98 to 1.06 (2026-12-16),
             every case within 2% (the connection case 3,553 to 3,496 ns), in the README.
@@ -587,9 +628,13 @@ line), each part's absence still proven by a footprint gate.
           HTTP/1.1 went to plain `http://` (curl's h2c upgrade, which the server does not
           do): over HTTPS both versions are logged as such, now asserted on QEMU
           (`HTTPS_LOG_LINES`: `POST /items HTTP/2 201` and `HTTP/1.1 201`).
-          - [ ] hello_web_twin's HTTP/2 client reports no completion order, so the
-            order of interleaved slow and fast streams is pinned at the library level
-            (`http2_streaming_test`), not through hello.cpp's table.
+          - [x] hello_web_twin's HTTP/2 client reports each response's completion order
+            (`http2::client_response::order`), and the twin's 60,000-octet POST beside
+            two GETs pins it through hello.cpp's table: the GETs complete first, the POST
+            third. A client that sends one request at a time, and one reporting no order,
+            are both killed (`examples/hello-web/tests/mutations.json`). No server-side
+            mutant serializes the streams while keeping every response: the host's
+            stream limit at 1 refuses the GETs instead.
         - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
           block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
           connection's coroutine frame from the default pool, not an `object_pool` sized
@@ -597,7 +642,11 @@ line), each part's absence still proven by a footprint gate.
           about 1.4 MB of .bss until the field block and decoded list move to leases or
           the request arena.
         - [ ] A request's body in its request arena rather than a connection buffer (its
-          head and trailers already are).
+          head and trailers already are). Partly done by 11b's L4: a body past the buffer
+          is gathered into the stream's arena (`gather`). Still open: a buffered or
+          awaited body that fits takes a connection buffer of its own for the request
+          (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
+          stream ends ("the lease stays, as the stream's body buffer").
         - [ ] Growth with load: the pools have no ceiling of their own; where the
           composition has a growing allocator (the general heap, phase 13i) they grow
           from it until the system is out of memory and give memory back when idle. What
@@ -609,12 +658,20 @@ line), each part's absence still proven by a footprint gate.
           web-host did, or say in its README why it stays. Moved: `h2_request_buffers`,
           `h2_conn_buffers`, `h2_config` and the HTTP/2-only pools are gone; `h2_server`
           serves from the context's pools with http2's default config, and the HTTP/2
-          build's pool is one buffer per slot plus 8 spare ones (a dry pool is
-          back-pressure). `https_h2_sim`'s uploader holds `max_request_buffers` bodies and
-          the next connection is served with no buffer wait.
-        - [ ] A test for the flush before a body wait (`take_body_buffer`'s
-          `out_.size() > 0` flush, an expected survivor in http2's spec): a response
-          written but unsent when a body starts waiting reaches the peer during the wait.
+          build's pool is one buffer per slot plus 8 spare ones (a dry pool is answered at
+          once since decision 0124). `https_h2_sim`'s uploader holds `max_request_buffers`
+          bodies and the next connection is served with no buffer wait.
+        - [x] A test for the flush before a body wait: a response written but unsent when
+          a body starts waiting reaches the peer during the wait. `take_body_buffer` and
+          its expected survivor are gone (11b's L1: no buffer waits); the wait that is
+          left is DATA parked on its stream's own `body_buffers` window
+          (`detail/server_impl.hpp`'s `run`: `wait_parked` after the `out_.size() > 0`
+          flush; `server_stream.hpp`'s `store_data` parks it). `http2_streaming_test`, "a
+          response written while another stream's DATA is parked reaches the peer during
+          the park": `/read-hold`'s DATA parked while its handler, mid-read, holds; `/late`
+          answers 50 ms in and arrives within a second of virtual time (read_timeout 5 s),
+          the park still holding. The mutation that skips the flush while DATA is parked
+          (`&& parked_.stream == 0`) is killed.
     - [x] A handler naming a version does not compile: `web`'s parameter check refuses a
       type derived from `http::request` or `http::response` (`web_version_refused_*`),
       and `web_h2_test` serves one table's plain and coroutine routes over HTTP/2.

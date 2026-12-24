@@ -43,12 +43,8 @@
   },
   "windows_unported_tests": {
     "fmath_test": "its references are long doubles, which have no more bits than a double there",
-    "pools_test": "forks a child",
     "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
-    "sync_rings_test": "as sync_model_test",
-    "web_arena_test": "calls std::aligned_alloc, which Microsoft's library lacks",
-    "http_test": "forks a child with an alarm for one of its cases",
-    "http_request_parser_test": "lists its corpus with dirent.h"
+    "sync_rings_test": "as sync_model_test"
   },
   "freestanding": {
     "x86_64": {"platform": "x86_64-uefi", "components": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "hyperv-x86_64"]},

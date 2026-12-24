@@ -129,7 +129,8 @@ private:
 // the response carries no content-length; one finished before anything was flushed gets
 // one. A write returning false means the response failed (the stream reset, no response
 // buffer, or no progress for write_timeout): stop writing. finish() is called for the
-// handler if it returns without. Not offered: trailers (add_trailer refuses each).
+// handler if it returns without. Trailers (add_trailer) follow the body in a HEADERS frame
+// that ends the stream.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 class server_connection<Stream, Timers, Handler, Storage>::response_stream
     : public http::response_fields {
@@ -147,11 +148,28 @@ public:
       status = p.status;
     return true;
   }
-  // HTTP/2 trailers are not sent: refused, so a handler written for both versions sees it.
+  // A trailer field, sent after the body in a HEADERS frame of its own that ends the stream
+  // (RFC 9113 8.1); dropped for a response without content (HEAD, 1xx, 204, 304). Refused as
+  // add_field refuses, and when the response's memory refuses. Name and value are copied into
+  // the response's own arena (http::response_more, over the stream's arena memory), so they
+  // need not outlive the call. No count limit: the trailer section is bounded as a head is,
+  // by response_room, and one over it (or holding a field HTTP/2 cannot carry) resets the
+  // stream at its end instead (INTERNAL_ERROR, counted in oversized_heads).
   bool add_trailer(std::string_view name, std::string_view value) noexcept {
-    (void)name;
-    (void)value;
-    return false;
+    if (!valid_field(name, value) ||
+        http::detail::owned_by_connection(name, http::prepared_for::response, 0))
+      return false;
+    http::response_more& held = more();
+    if (held.memory() == nullptr && !held.holds()) // the first: memory to keep them in
+      held = http::response_more(s_->resp_pool_, c_->arena.memory());
+    auto* at = static_cast<char*>(held.scratch(name.size() + value.size(), 1));
+    if (at == nullptr)
+      return false;
+    std::memcpy(at, name.data(), name.size());
+    if (!value.empty())
+      std::memcpy(at + name.size(), value.data(), value.size());
+    return held.add(http::response_more::list::trailers, {},
+                    {{at, name.size()}, {at + name.size(), value.size()}});
   }
   vtr::task<bool> write(std::string_view s) {
     co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
@@ -649,9 +667,19 @@ void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept 
     }
     c.resp = std::move(q.posted);
     q.end_after = q.end;
+    if (q.out->more().holds() && q.end)
+      keep_trailers(c);
     c_->set_pending(c.id, n, q.end);
     took(q, false);
   }
+}
+
+// Its body all posted, what the writer's memory holds (its trailers, the fields past
+// inline_fields the head was written from) goes with the stream, for fill_output to send
+// the trailers last (end_with_more) and release with it.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::keep_trailers(stream_ctx& c) noexcept {
+  c.more = std::move(c.body.out->more());
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -659,7 +687,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
   pulled_state& q = c.body;
   if (out_.tailroom() < response_room + 64)
     return false; // after the flush
-  const bool end = q.out->dropped() || (q.end && q.posted.size() == 0);
+  // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
+  // fill_output (end_with_more), not with its head.
+  const bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
   const std::uint64_t* length =
       q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;
   if (!q.out->valid_status()) {

@@ -28,13 +28,15 @@ using hello_twin::read_all;
 using net::testing::addr;
 
 // What the client saw: the status code (0: no response), the head, the body, and for
-// HTTPS whether the handshake completed and the protocol ALPN chose.
+// HTTPS whether the handshake completed and the protocol ALPN chose; on HTTP/2, when its
+// stream completed among those of its connection (from 1; 0: did not complete).
 struct reply {
   int code = 0;
   std::string head;
   std::string body;
   bool handshake = false;
   std::string alpn;
+  std::uint32_t order = 0;
 };
 
 // The response's status, head and body from its whole text.

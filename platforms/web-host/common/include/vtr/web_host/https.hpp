@@ -54,6 +54,7 @@
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/web_host/crypto_features.hpp>
 #include <vtr/web_host/limits.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -397,16 +398,19 @@ public:
   // The counters, as `https.*` (examples/web-app/report.hpp's emit).
   template <class Emit>
   void report(Emit&& emit) const {
-    const telemetry::counter c[] = {{"handshakes", stats_.handshakes},
-                                    {"handshake_failures", stats_.handshake_failures},
-                                    telemetry::gauge("plain_active", budget_.active[0]),
-                                    telemetry::gauge("tls_active", budget_.active[1]),
-                                    telemetry::peak("plain_peak", budget_.peak[0]),
-                                    telemetry::peak("tls_peak", budget_.peak[1]),
-                                    {"plain_refused", budget_.refused[0]},
-                                    {"tls_refused", budget_.refused[1]},
-                                    {"slot_refusals", stats_.slot_refusals},
-                                    telemetry::gauge("slots_in_use", slots_in_use())};
+    const telemetry::counter c[] = {
+        {"handshakes", stats_.handshakes},
+        {"handshake_failures", stats_.handshake_failures},
+        telemetry::gauge("plain_active", budget_.active[0]),
+        telemetry::gauge("tls_active", budget_.active[1]),
+        telemetry::peak("plain_peak", budget_.peak[0]),
+        telemetry::peak("tls_peak", budget_.peak[1]),
+        {"plain_refused", budget_.refused[0]},
+        {"tls_refused", budget_.refused[1]},
+        {"slot_refusals", stats_.slot_refusals},
+        telemetry::gauge("slots_in_use", slots_in_use()),
+        // Whether AES-GCM runs on the CPU's instructions.
+        telemetry::gauge("aes_instructions", tls_cfg_.cpu.aes && tls_cfg_.cpu.clmul)};
     emit("https", std::span<const telemetry::counter>(c));
     if constexpr (!std::is_same_v<Versions, h1_only>)
       versions_.report(emit);

@@ -345,36 +345,37 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   address after the name is served probed at once, no DHCPv6 server (no lookup, no spin),
   three seeds of link faults, and the stack limits web::ipv6 adds. `sim/twin_https.cpp`
   (16 cases): the same routes over HTTP, HTTPS/1.1 and HTTPS/2 (the client pinning the key
-  the host made), the router's and the server's counters shared by all, `/now` over HTTPS
-  on both versions, the leaf naming the address and vtr.local and `/cert` serving its
-  fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf reissued on the
-  same key for the SLAAC address and both versions answering over IPv6, a renamed identity
-  naming its new label from the next issue, another host holding vtr.local so the leaf is
-  reissued for vtr-2.local, which a client resolves by mDNS and verifies by name, a wrong
-  pin and a client offering only `h3` refused before any request, three seeds of link
-  faults, and `web::https{}` and `web::https{.credentials = ...}` deducing different
-  types. `sim/twin_mdns.cpp` (5 cases): vtr.local by a legacy unicast query once
-  announced, then GET /; DNS-SD naming `_http._tcp` on 80 and `_https._tcp` on 443;
-  another name unanswered; three seeds of loss and duplication. `sim/twin_link_local.cpp`
-  (5 cases): no DHCP, so after the wait a 169.254/16 address with prefix 0, vtr.local and
-  GET / on it from a link-local client; a lease replacing it (vtr.local re-announced with
-  the lease) and its loss bringing one back after the wait; the event log's line for each
-  change (bound, given up for a lease, bound again; a warning for one lost to a conflict);
-  an address another host takes replaced; a lease before the wait ends, no claim.
-  `sim/twin_json.cpp` (7 cases): an item as JSON, one posted (escapes and a surrogate
-  pair) answered 201 and read back; 415 for no, another and a non-UTF-8 media type; 400
-  problems for a missing member, a wrong type, a number out of range, a name too long and
-  a cut-off body; 413 past the body limit; a body several times the connection buffer read
-  whole; 507 once the eight slots are full; nothing kept after a refusal; three seeds of
-  link faults. `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin,
-  three plain connections held at once (a quarter kept for HTTPS), a fourth answered 503
-  with Retry-After and closed, the held ones then served and the next one too, `/metrics`
-  filing the refusal in its `unknown` row; with the connection pool dry, a connection
-  answered 503 at once (decision 0124: nothing waits for a buffer), counted in
-  `no_buffer`, and served again once one ends; the default without a limit;
-  `web::connection_limit` among the options or the default, 0 panicking, each port's
-  reserve; the stack's limits for a limit and the options; the memory the boot line
-  reports, and its flag past the RAM present.
+  the host made), a 60,000-octet POST streaming beside two GETs on one HTTP/2 connection
+  (the GETs completing first), the router's and the server's counters shared by all,
+  `/now` over HTTPS on both versions, the leaf naming the address and vtr.local and
+  `/cert` serving its fingerprint and pin, no dNSName without a label, IPv6 SANs, the leaf
+  reissued on the same key for the SLAAC address and both versions answering over IPv6, a
+  renamed identity naming its new label from the next issue, another host holding
+  vtr.local so the leaf is reissued for vtr-2.local, which a client resolves by mDNS and
+  verifies by name, a wrong pin and a client offering only `h3` refused before any
+  request, three seeds of link faults, and `web::https{}` and
+  `web::https{.credentials = ...}` deducing different types. `sim/twin_mdns.cpp` (5
+  cases): vtr.local by a legacy unicast query once announced, then GET /; DNS-SD naming
+  `_http._tcp` on 80 and `_https._tcp` on 443; another name unanswered; three seeds of
+  loss and duplication. `sim/twin_link_local.cpp` (5 cases): no DHCP, so after the wait a
+  169.254/16 address with prefix 0, vtr.local and GET / on it from a link-local client; a
+  lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
+  back after the wait; the event log's line for each change (bound, given up for a lease,
+  bound again; a warning for one lost to a conflict); an address another host takes
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
+  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
+  a number out of range, a name too long and a cut-off body; 413 past the body limit; a
+  body several times the connection buffer read whole; 507 once the eight slots are full;
+  nothing kept after a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6
+  cases): under a limit of 4 passed by the twin, three plain connections held at once (a
+  quarter kept for HTTPS), a fourth answered 503 with Retry-After and closed, the held
+  ones then served and the next one too, `/metrics` filing the refusal in its `unknown`
+  row; with the connection pool dry, a connection answered 503 at once (decision 0124:
+  nothing waits for a buffer), counted in `no_buffer`, and served again once one ends; the
+  default without a limit; `web::connection_limit` among the options or the default, 0
+  panicking, each port's reserve; the stack's limits for a limit and the options; the
+  memory the boot line reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under
@@ -475,18 +476,20 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `tests/h3_fetch.py`) GETs `/`, `/items/1`, `/items/9`, `/metrics` and the dashboard over
   HTTP/3 on one connection pinning the key, both Alt-Svc values checked, HTTP/2's ALTSVC
   frame read raw at each address (`tests/h2_altsvc.py`) and a client following Alt-Svc
-  from curl's HTTP/2 answer to HTTP/3 (kvm-x86_64 20.3 s, qemu-aarch64 24.8 s for the
-  whole test); each handshake's log line with its ALPN; it prints the ready time since
-  power-on (kvm-x86_64: 7 to 17 s on a loaded machine, most of it OVMF and the link). On a
-  display (q35's VGA at 1280x800, AArch64's ramfb at 800x600) the event log's lines are on
-  the console and the QMP screendump equals, pixel for pixel, the grid those coloured
-  lines draw (`tools/test-runner/screen_text.py --console`), its status line read back
-  from the pixels and matched (naming chronyd's address as its server wherever the
-  display's columns hold it: q35's VGA, not the 100 of AArch64's ramfb);
-  `--save-screen PNG` or `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice. Last,
-  after 3 s idle, `/metrics`' memory gauges: the page heap's pages held, the default
-  pool's chunks, each host and service pool listed in order (none unlisted) with its
-  buffers held and leased, printed, and the request arenas back to their spare.
+  from curl's HTTP/2 answer to HTTP/3, then decision 0222's curl `--http3-only` over the
+  routes on one QUIC connection at each address and its `--alt-svc` follow from TCP to
+  HTTP/3 (kvm-x86_64 20.9 s, qemu-aarch64 24.3 s for the whole test); each handshake's log
+  line with its ALPN; it prints the ready time since power-on (kvm-x86_64: 7 to 17 s on a
+  loaded machine, most of it OVMF and the link). On a display (q35's VGA at 1280x800,
+  AArch64's ramfb at 800x600) the event log's lines are on the console and the QMP
+  screendump equals, pixel for pixel, the grid those coloured lines draw
+  (`tools/test-runner/screen_text.py --console`), its status line read back from the
+  pixels and matched (naming chronyd's address as its server wherever the display's
+  columns hold it: q35's VGA, not the 100 of AArch64's ramfb); `--save-screen PNG` or
+  `$VTR_SAVE_SCREEN_DIR` keeps it, with a copy zoomed twice. Last, after 3 s idle,
+  `/metrics`' memory gauges: the page heap's pages held, the default pool's chunks, each
+  host and service pool listed in order (none unlisted) with its buffers held and leased,
+  printed, and the request arenas back to their spare.
 - `hello_web_qemu_no_rtc` (kvm-x86_64, 25 s): QEMU's RTC at 2000-01-01, which the clock
   refuses as implausible, and no DHCP server until `/now` at the link-local address has
   answered 503 with Retry-After and no Date, and the console has its warning; then the
