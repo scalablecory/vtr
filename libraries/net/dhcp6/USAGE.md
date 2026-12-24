@@ -112,8 +112,8 @@ The client renews it after one, and you do nothing for it.
 - **The host** is told of each address, by `bind` and `unbind`, and tells the client what
   the router says. `vtr::net::dhcp6_host_adapter` does both for the network stack. Derive
   from it, as here, when the program wants to know too.
-- **`bind` comes two seconds too early to use the address.** The stack first asks the
-  neighbors whether one of them has it. See `has_address` below.
+- **`bind` comes too early to use the address,** by two seconds or a little more. The
+  stack first asks the neighbors whether one of them has it. See `has_address` below.
 - **`report_router_flags`** wakes the client when the router changes its mind. The stack
   keeps a pointer to the client, so take it back, as the last line of `machine_life` does,
   when the stack lives longer.
@@ -122,15 +122,18 @@ The client renews it after one, and you do nothing for it.
 - **The seed** makes the client's numbers hard to guess. Take it from the machine's
   entropy, and never a constant outside a test.
 
-The server knows a machine by its hardware address. In an image, the stack comes from your
-network card's driver, and `machine_life` stays as it is. Link `vtr::dhcp6` and
+The server knows a machine by its hardware address. In an image, the stack stands on your
+network card's driver, and `machine_life` stays as it is.
+[`native_ipv6.hpp`](../../../platforms/web-host/common/include/vtr/web_host/native_ipv6.hpp)
+of this repository's web host does it. Link `vtr::dhcp6` and
 `vtr::netstack`; for the office of this page also `vtr::simulation`.
 
 ## Only the name servers
 
 The same client serves a network whose machines make their own addresses: it asks for the
-name servers alone when the router says so. They come to the host's `configure`, with an
-address or without one:
+name servers alone when the router says so. They come to the host's `configure`. With an
+address too, it is called before each `bind`, that of a renewal included. When the router
+says nothing of DHCPv6, the client does not ask, and `configure` is never called:
 
 <!-- example: examples/dhcp6_names.cpp#host -->
 ```cpp
@@ -194,7 +197,9 @@ const char* why_no_address(const vtr::dhcp6::client_stats& before, const Client&
 }
 ```
 
-There is no event for "now you may use it", so waiting is looking, four times a second:
+There is no event for "now you may use it", so waiting is looking, four times a second.
+These functions know only of an address from a DHCPv6 server. Where machines make their
+own, ask the stack, as the program under "Testing your program" does:
 
 <!-- example: examples/address_watch6.hpp#wait -->
 ```cpp
@@ -250,7 +255,8 @@ vtr::task<void> report(const Client& client, small_office6& office, io::cancel_s
 }
 ```
 
-Here it meets one bad network after the other. Most get better after 100 seconds:
+Here it meets one bad network after the other. Unless the line says otherwise, the trouble
+ends after 100 seconds:
 
 <!-- output: examples/dhcp6_watch.out -->
 ```text
@@ -351,9 +357,10 @@ renewals:   1
 
 ## When it goes wrong
 
-Nothing here throws, and `run` does not give up. What changes is whether the machine has
-an address. [`dhcp6_losses.cpp`](examples/dhcp6_losses.cpp) makes trouble for a machine
-that has one:
+No network makes the client throw, and `run` does not give up. Only memory that runs out
+for its coroutine frames ends it, with `vtr::out_of_space`. What changes is whether the
+machine has an address. [`dhcp6_losses.cpp`](examples/dhcp6_losses.cpp) makes trouble for
+a machine that has one:
 
 <!-- output: examples/dhcp6_losses.out -->
 ```text
@@ -508,14 +515,17 @@ a network whose machines make their own:
 
 The display asks the stack for an address, and not the client, and so it is right in the
 last network too, where the machine makes its own and the client has nothing to do. An
-address that is `preferred` has been checked. A link-local one, which every machine has,
+address that is `preferred` has been checked. One that is `deprecated` still works, but
+its time is running out, so do not show it to anybody new; one that is `tentative` or
+`duplicate` must not be used. A link-local one, which every machine has,
 would be of use to the neighbors only.
 
 Copy [`small_office6.hpp`](examples/small_office6.hpp) into your tests.
 `office.server.now` is `honest`, `silent`, `has_none`, `stops_short`, `withdraws` or
-`elsewhere`, and you can change it while the test runs, as well as `valid_seconds`.
-`office.managed`, `office.other` and `office.own_addresses` are what the router says two
-seconds after the start, and `office.router_says(for_address, for_rest)` has it speak
+`elsewhere`, all explained in the file, and you can change it while the test runs, as well
+as `office.server.valid_seconds`. `office.managed` (`true` unless you change it),
+`office.other` and `office.own_addresses` (`false`) are what the router says two seconds
+after the start, and `office.router_says(for_address, for_rest)` has it speak
 again. `office.run` is `false` when your program is not done within a day. With the same
 seed, every run is the same. Do not let that server answer real machines: it keeps no list
 of them.

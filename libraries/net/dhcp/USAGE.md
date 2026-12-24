@@ -127,9 +127,10 @@ whether one of them uses the address.
 - `hostname` is what many routers show in their list. The text must live as long as the
   client.
 
-In an image, the stack comes from your network card's driver, and `machine_life` stays as
-it is. Link `vtr::dhcp` and `vtr::netstack`; for the office of this page also
-`vtr::simulation`.
+In an image, the stack stands on your network card's driver, and `machine_life` stays as
+it is. [`uefi.hpp`](../../../platforms/web-host/uefi/include/vtr/web_host/uefi.hpp) of
+this repository's web host is a whole one, with its loop, its entropy and its card. Link
+`vtr::dhcp` and `vtr::netstack`; for the office of this page also `vtr::simulation`.
 
 ## Know why there is no address
 
@@ -158,10 +159,12 @@ inline const char* why_no_address(const vtr::dhcp::client_stats& before,
 }
 ```
 
-Compare two moments that are not too far apart, for the counters never go back: a server
-that refused last week is not the reason today. This task, which runs beside the client,
-looks after 15 seconds, and then every 90, because the client pauses for up to 65 seconds
-between two attempts:
+Compare with a moment since the trouble began, for the counters never go back: a server
+that refused last week is not the reason today. But leave the client time to meet
+something. It may pause for 65 seconds between two attempts, so after the first look this
+task takes 90 seconds for each. The first can come sooner, because the client begins at
+once; a good server needs about six seconds. The task runs beside the client, in the list
+of `when_all`, as `work` did above:
 
 <!-- example: examples/dhcp_watch.cpp#report -->
 ```cpp
@@ -192,8 +195,9 @@ vtr::task<void> report(const Client& client, address_watch& address, small_offic
 }
 ```
 
-Here it meets one bad network after the other. Each gets better in the end, and the
-machine has its address soon after, without a restart:
+Here it meets one bad network after the other. The bad servers turn honest after 110
+seconds, unless the line says otherwise, and the machine has its address at the client's
+next attempt, without a restart:
 
 <!-- output: examples/dhcp_watch.out -->
 ```text
@@ -245,7 +249,8 @@ a server that dies after a minute, for an hour
 | this machine has no buffer free | your program: who holds the buffers? One is enough for the client |
 
 `address_watch`, on which the task waits, is a host as in the first program, with two
-events. It is yours to copy:
+events. It is yours to copy. The client never changes from one address to another without
+an `unbind` between them:
 
 <!-- example: examples/address_watch.hpp#watch -->
 ```cpp
@@ -384,8 +389,9 @@ renewals:   1
 
 ## When it goes wrong
 
-Nothing here throws, and `run` does not give up. What changes is whether the machine has
-an address, and `bind` and `unbind` tell you.
+No network makes the client throw, and `run` does not give up. Only memory that runs out
+for its coroutine frames ends it, with `vtr::out_of_space`. What changes is whether the
+machine has an address, and `bind` and `unbind` tell you.
 [`dhcp_losses.cpp`](examples/dhcp_losses.cpp) makes trouble for a machine that has one:
 
 <!-- output: examples/dhcp_losses.out -->
@@ -431,8 +437,10 @@ the cable
   when the card's driver says that the link is back. The client then asks at once whether
   its address is still right, and learns that it is in another network. Without the call
   it finds out at a renewal, or when the loan ends.
-- **An address in use** costs ten seconds and another try, and the server is told. After
-  ten in a row, a minute each.
+- **A neighbor's address** can show at two times. If the server offers one that a neighbor
+  has, the client tells the server, waits ten seconds and asks for another; after ten such
+  offers in a row it waits a minute each time. If a neighbor takes ours while we have it,
+  as here, the client asks for another at once.
 
 ## Testing your program
 
@@ -540,10 +548,11 @@ a server that refuses at first:
 
 Copy [`small_office.hpp`](examples/small_office.hpp) into your tests. `office.server.now`
 is `honest`, `silent`, `refuses`, `offers_wrong`, `stops_short` or `forgetful`, and you
-can change it while the test runs, as well as `lease_seconds`. `office.net.add_host(50)`
-puts a neighbor on the address 10.0.0.50, which the server gives first. `office.run` is
-`false` when your program is not done within a day. With the same seed, every run is the
-same. Do not let that server answer real machines: it keeps no list of them.
+can change it while the test runs, as well as `office.server.lease_seconds`; the names are
+explained in the file. `office.net.add_host(50)` puts a neighbor on the address 10.0.0.50,
+which the server gives first. `office.run` is `false` when your program is not done within
+a day of the office's time. With the same seed, every run is the same. Do not let that
+server answer real machines: it keeps no list of them.
 
 ## Where it stands
 
