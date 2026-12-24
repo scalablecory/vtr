@@ -310,7 +310,8 @@ struct checker {
   [[no_unique_address]] std::conditional_t<settles, settling, nothing> extra{};
 
   // The tree from `root`, depth first: survey_dir() or scan() for each directory.
-  task<result<void>> walk(const frame& root, bool surveying);
+  // (`noinline`: see volume::sector().)
+  [[gnu::noinline]] task<result<void>> walk(const frame& root, bool surveying);
 
   std::uint64_t clusters_for(std::uint32_t size) const noexcept {
     return (std::uint64_t{size} + v.l_.cluster_bytes - 1) / v.l_.cluster_bytes;
