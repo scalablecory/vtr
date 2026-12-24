@@ -658,6 +658,8 @@ without help, and it does not flood a network whose server misbehaves. What is m
 between it and your program: it can be asked neither to wait for an address nor why there
 is none.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: the first thing
   that a program wants, to go on when there is an address, takes a class and two events.
   Wanted: `co_await client.wait_for_address(vtr::time::seconds(15))`.

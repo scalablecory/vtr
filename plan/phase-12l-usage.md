@@ -365,11 +365,11 @@ parts of the same area, each closed as a batch.
   - [x] `dhcp6`: an informed demo. It says first that most networks do not need it, and
         serves both of the router's answers, an address or the name servers alone. Its
         cost example found Clang's frame of 30 KB (phase 12h, "Memory").
-  - [x] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides: two newcomers' programs
-        (a weather station, a door lock) written from the guides alone compile and do what
-        their authors expected. A sceptical reader's ten findings and five smaller ones
-        are answered in the examples and the text; what needs the library is in batch
-        `dhcp-frames`.
+  - [x] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides: two newcomers'
+        programs (a weather station, a door lock) written from the guides alone compile
+        and do what their authors expected. A sceptical reader's ten findings and five
+        smaller ones are answered in the examples and the text; what needs the library is
+        in batch `dhcp-frames`.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

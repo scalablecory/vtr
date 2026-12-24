@@ -120,6 +120,7 @@ a pool of buffers that are too short (`send_short_buffer`) and a failed receive
 (`receive_errors`) each wait out the attempt's time, so none becomes a loop. Two things
 are not counted: a send that the socket refused, and an ACK that was ignored. `ignored`
 also counts what a server broadcasts to other clients while this one waits for an answer.
+`releases` counts the attempt: also a release that found no buffer or was not sent.
 `parse` returns nullopt for what is no DHCP message, and `build` 0 for a buffer that is
 too short: values, because a peer chooses how often they come.
 

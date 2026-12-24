@@ -140,6 +140,7 @@ int main() {
   ran &= run("an address in use already", address_is_taken);
   ran &= run("no buffer free on this machine", buffers_are_taken);
   ran &= run("a server that dies after a minute, for 4000 s", server_dies);
-  ran &= run("a server without addresses, and after 100 s silent for 5000", server_is_empty_and_dies);
+  ran &=
+      run("a server without addresses, and after 100 s silent for 5000", server_is_empty_and_dies);
   return ran ? 0 : 1;
 }

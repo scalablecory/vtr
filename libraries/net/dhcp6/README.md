@@ -87,7 +87,8 @@ No failure of the network or of a server ends `run`: it goes on trying, and
 receive (`receive_errors`) wait out the attempt's time, so neither becomes a loop. Not
 counted: a send that found no buffer or that the socket refused, and a Reply to a Request
 that gives no address. `ignored` counts every message that the client could not use, a
-server's that has no address left included. `parse` returns nullopt for what is no server
+server's that has no address left included. `releases` counts the attempt: also a release
+that found no buffer or was not sent. `parse` returns nullopt for what is no server
 message: a value, because a peer chooses how often it comes.
 
 A refused coroutine frame leaves `run` as `out_of_space` (`no_space`). An address that was

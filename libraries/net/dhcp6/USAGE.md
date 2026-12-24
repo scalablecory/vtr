@@ -126,14 +126,14 @@ The client renews it after one, and you do nothing for it.
   from it, as here, when the program wants to know too.
 - **`bind` comes too early to use the address,** by two seconds or a little more. The
   stack first asks the neighbors whether one of them has it. See `has_address` below.
-- **`report_router_flags`** wakes the client when the router changes its mind. For that the
-  stack keeps a pointer to the client. The host's destructor takes it back, which matters
-  when the stack lives longer than the client.
+- **`report_router_flags`** wakes the client when the router changes its mind. For that
+  the stack keeps a pointer to the client. The host's destructor takes it back, which
+  matters when the stack lives longer than the client.
 - **`run` works until you cancel its token.** Then it gives the address back, which takes
   a tenth of a second. Let it end before you destroy the client.
-- **`exec::when_all`** runs the client and your program side by side. When one of them ends
-  by an exception, it stops the other. The plain `vtr::when_all` would let the program go
-  on for its two hours without a client.
+- **`exec::when_all`** runs the client and your program side by side. When one of them
+  ends by an exception, it stops the other. The plain `vtr::when_all` would let the
+  program go on for its two hours without a client.
 - **The seed** makes the client's numbers hard to guess. Take it from the machine's
   entropy, and never a constant outside a test.
 
@@ -355,7 +355,7 @@ a server that dies after a minute, for 4000 s
   3604 s: the address is gone
   3619 s: no server has answered yet
   4098 s: the address is 2001:db8::50
-a server without addresses, and after 100 s silent for 9000
+a server without addresses, and after 100 s silent for 5000
     15 s: a server answers, but has no address for us
    615 s: a server answers, but has no address for us
   1215 s: a server answers, but has no address for us
@@ -371,13 +371,7 @@ a server without addresses, and after 100 s silent for 9000
   7215 s: no server answers
   7815 s: no server answers
   8415 s: no server answers
-  9015 s: no server answers
-  9615 s: no server answers
- 10215 s: no server answers
- 10815 s: no server answers
- 11415 s: no server answers
- 12015 s: no server answers
- 12347 s: the address is 2001:db8::50
+  8744 s: the address is 2001:db8::50
 ```
 
 | It says | Then look at |
@@ -458,6 +452,31 @@ as the first program's does. This one has no more than that, for you to derive f
 
 <!-- example: examples/address_watch6.hpp#host -->
 ```cpp
+// Gives each address to the machine's network stack. Make it before the client: it goes after
+// the client then, and leaves the stack without either.
+class tidy_host : public vtr::net::dhcp6_host_adapter {
+public:
+  explicit tidy_host(vtr::net::stack& machine) : dhcp6_host_adapter(machine), machine_(&machine) {}
+  tidy_host(const tidy_host&) = delete;
+  tidy_host& operator=(const tidy_host&) = delete;
+  ~tidy_host() {
+    machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it
+    if (lease_)
+      dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception
+  }
+  void bind(const vtr::dhcp6::lease& lease) noexcept {
+    dhcp6_host_adapter::bind(lease);
+    lease_ = lease;
+  }
+  void unbind(const vtr::dhcp6::lease& lease) noexcept {
+    dhcp6_host_adapter::unbind(lease);
+    lease_.reset();
+  }
+
+private:
+  vtr::net::stack* machine_;
+  std::optional<vtr::dhcp6::lease> lease_;
+};
 ```
 
 `exec::when_all` ends the rest and throws on. Catch it around `machine_life`, wait a
@@ -525,6 +544,39 @@ the machine is carried away
 
 <!-- example: examples/dhcp6_moved.cpp#carried -->
 ```cpp
+// The client of a machine that is carried about. Call moved() when the link is back: that ends
+// the client with its address, and a new one asks for another.
+class carried_client {
+public:
+  vtr::task<void> run(vtr::net::stack& machine, vtr::exec::executor& loop, vtr::random::key secret,
+                      io::cancel_token stop) {
+    auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);
+    if (!socket)
+      co_return;
+    vtr::paged_buffer_pool<> buffers{2048};
+    tidy_host host(machine);
+    const forget_at_end end{this};
+    while (!stop.requested()) {
+      io::linked_cancel_source here(stop);
+      here_ = &here.source();
+      dhcp6::client client(*socket, loop, host, machine.mac(), buffers, {.seed = secret});
+      ++secret.k1; // other numbers for the next one
+      vtr::net::report_router_flags(machine, client);
+      co_await client.run(here.token());
+    }
+  }
+  void moved() noexcept {
+    if (here_ != nullptr)
+      here_->request_cancel();
+  }
+
+private:
+  struct forget_at_end {
+    carried_client* self;
+    ~forget_at_end() { self->here_ = nullptr; }
+  };
+  io::cancel_source* here_ = nullptr; // ends the client that runs now
+};
 ```
 
 Call `moved()` when the link is back, in place of `link_changed`. It costs the open
@@ -532,6 +584,10 @@ connections each time:
 
 <!-- output: examples/dhcp6_moved.out -->
 ```text
+  60 s: the first network            its address: 2001:db8::50
+  61 s: just moved                   its address: none
+  70 s: ten seconds later            its address: 2001:db8::77
+  70 s: switched off                 its address: none
 ```
 
 ## Testing your program
@@ -658,12 +714,12 @@ would be of use to the neighbors only.
 Copy [`small_office6.hpp`](examples/small_office6.hpp) into your tests.
 `office.server.now` is `honest`, `silent`, `has_none`, `stops_short`, `withdraws`,
 `elsewhere` or `tongue_tied`, all explained in the file, and you can change it while the
-test runs, as well as `office.server.valid_seconds` and `name_servers`. `office.managed` (`true` unless you change it),
-`office.other` and `office.own_addresses` (`false`) are what the router says two seconds
-after the start, and `office.router_says(for_address, for_rest)` has it speak
-again. `office.run` is `false` when your program is not done within a day. With the same
-seed, every run is the same. Do not let that server answer real machines: it keeps no list
-of them.
+test runs, as well as `office.server.valid_seconds` and `name_servers`. `office.managed`
+(`true` unless you change it), `office.other` and `office.own_addresses` (`false`) are
+what the router says two seconds after the start, and
+`office.router_says(for_address, for_rest)` has it speak again. `office.run` is `false`
+when your program is not done within a day. With the same seed, every run is the same. Do
+not let that server answer real machines: it keeps no list of them.
 
 ## Where it stands
 
@@ -673,11 +729,14 @@ The client does what the router says and comes through each of the troubles abov
 help. What is missing is between it and your program, which learns of an address by
 looking for it, and, on a small machine, thirty kilobytes.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
   breaks 4: `bind` comes before the address may be used, and nothing comes when it may.
   Wanted: `co_await client.wait_for_address(vtr::time::seconds(15))`.
-- `class trouble_log {` breaks 4: the client knows best what it met last and when it asked,
-  and leaves you to compare counters. Wanted: `dhcp6::describe(client.last_trouble())`.
+- `class trouble_log {` breaks 4: the client knows best what it met last and when it
+  asked, and leaves you to compare counters. Wanted:
+  `dhcp6::describe(client.last_trouble())`.
 - `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2: it
   prints 30,728, though the client does one thing at a time. Wanted: the frames share
   their place, as the client's design has it.
@@ -689,10 +748,10 @@ looking for it, and, on a small machine, thirty kilobytes.
 - `return "a server answers, but has no address for us";` breaks 2: a server that has none
   left, one that offers a bad one and a message to someone else count as the same. Wanted:
   `client.stats().no_addresses`.
-- `news = "no server answers";` breaks 2: a question that could not be sent is not counted,
-  a buffer that is too short included. Wanted: `client.stats().send_errors`.
-- `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it` breaks
-  2: whoever forgets this line leaves the stack a pointer to a client that is gone.
+- `news = "no server answers";` breaks 2: a question that could not be sent is not
+  counted, a buffer that is too short included. Wanted: `client.stats().send_errors`.
+- `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
+  breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
   Wanted: `vtr::net::router_flags_report flags(machine, client);`, which ends by itself.
 - `dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception` breaks 2: the
   address outlives the client that renews it. Wanted: `run` calls `unbind` before it
