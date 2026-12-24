@@ -321,9 +321,11 @@ QEMU models the blocks of the first six items; the last has register models.
                   mailbox is waited for as long as Linux waits (1 s).
               - [x] A request waits at most 1 s in all, by the caller's clock, for an earlier
                     late answer, room to send and its own answer; each had a bound of its
-                    own. (The lead, from the merge's intent review, 2026-12-23.)
+                    own. (The PC's pi batch, 2026-12-23.)
               - [ ] A firmware call beside live work: `firmware`'s calls spin the core for up
-                    to that 1 s. All five callers run before their executor exists or have
+                    to that 1 s. (The lead asked for a deadline polled from the executor,
+                    from the merge's intent review, 2026-12-23; the lead accepted building
+                    it with its first live caller, for the reason below.) All five callers run before their executor exists or have
                     none (`rpi.cpp` and `usb_demo.cpp` power the USB block, `soc_demo.cpp`,
                     `validate.cpp`, `runtime_bench.cpp`), so the form is not built. Its first
                     caller is likely the temperature and throttling state on a dashboard.
