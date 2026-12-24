@@ -511,7 +511,15 @@ parts of the same area, each closed as a batch.
   - [ ] `iocp`'s `tests/loopback_only.cpp` and `tests/native_helpers.cpp` fail the release
         check's `test-files`, and `ratchet.json` does not hold them, so `usage.py status`
         shows its release step as failed. A rename also touches `rio`'s and
-        `tests/windows`' CMake files.
+        `tests/windows`' CMake files. `allocators-windows`, `ioring` and
+        `random-windows` have one such file each.
+  - [ ] The gate's release step says `ok` for every component of `hal/windows` without
+        looking at one: `release_check` in `tools/gate.py` reads the build tree of
+        linux-gcc, which has none of them. Read from `windows-clang`, the check fails
+        seven of the eight, all but `log-windows`. Beside the files' names: no CHANGELOG
+        entry for 0.1.0 (`rio`, `ioring`, `allocators-windows`), no benchmark
+        (`iphelper`), and a footprint gate that is no registered test
+        (`throw-trace-windows`).
   - [ ] `rio`, `ioring`, `iphelper`, `allocators-windows`, `log-windows`,
         `random-windows`, `throw-trace-windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
