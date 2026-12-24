@@ -1279,8 +1279,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `fat::volume volume(card);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
-        that says `no space` by itself (E9 as well).
+      - `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2:
+        wanted a thrown `vtr::failure` that says `no space` by itself (E9 as well; the text
+        is there, `fat::describe`).
       - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
@@ -1288,8 +1289,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
         wanted an error that says what stands there: nothing, a FAT volume that was damaged or
         whose `format` was cut short, or another file system.
-      - `volume_type again; // the old one still belongs to the card that went` breaks 2:
-        wanted `volume.abandon();`.
+      - `if (saved.error() != fat::error::writes_lost)` breaks 4: wanted
+        `co_await volume.keep(note);`, which holds the bytes until they are safe.
+      - [x] A volume lets go of a card that was pulled out: `volume.abandon()`.
       - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
         wanted `co_await volume.mount(card, {.repair = true})`.
       - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
@@ -1353,8 +1355,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `co_await clip.append(second);`.
       - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
         `vtr::block::memory_device`; it goes with 13j's E9.
-      - `const char* in_words(exfat::error code) {` breaks 2: wanted a thrown `vtr::failure`
-        that says `no space` by itself (E9 as well).
+      - `(co_await volume.mount(card, sectors, letters)).value();` breaks 2: wanted a thrown
+        `vtr::failure` that says `no space` by itself (E9 as well; the text is there,
+        `exfat::describe`).
+      - `if (saved.error() != exfat::error::writes_lost)` breaks 4: wanted
+        `co_await volume.keep(note);`, which holds the bytes until they are safe.
       - `if (!entry && entry.error() == exfat::error::not_found)` breaks 2: wanted an empty
         `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
@@ -1419,12 +1424,17 @@ Each batch of 12l appends its components' items under its own heading below.
       `mkdir` and `sync` do not exist.
 - [x] `sd`'s card reports the lock switch: `geometry().read_only`, for a host that is an
       `sd::obeys_lock`.
-- [ ] `fat` and `exfat`: a `sync()` after a failed one reports success for lost data. The
-      sectors are clean once the device took them, so the next `sync()` asks for a flush
-      alone. On `block`'s device in memory the file was gone after the second, good `sync()`
-      and a power cut in 102 of 640 runs (`fat`) and 72 of 448 (`exfat`), and nothing asked
-      for a repair. Wanted: the failure stays until the volume is mounted again.
-      `exfat_step_test` runs with `failed_flush_loses = false` until then.
+- [x] `fat` and `exfat`: a `sync()` that succeeds after a failed one is true (decision
+      0241): the volume writes again what it still has, and says `writes_lost` when it has
+      not. Before, the file was gone after the second, good `sync()` and a power cut in 102
+      of 640 runs (`fat`) and 72 of 448 (`exfat`). The dirty flag is on the disk while the
+      volume takes writes (`fat_flush_test`, `exfat_flush_test`).
+      - [ ] A volume does not hear of a flush that failed for another volume on the same
+            device, unless the program calls `other_flush_failed()`. `partition::slice`
+            could pass it on (decision 0241, item 9).
+      - [ ] After a failed flush a device may show what it lost. A repair, or a program that
+            keeps two copies in files and starts again meanwhile, believes it: no cure is
+            known (both guides, "When `sync` fails").
 - [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
       copies, exFAT) over the finished disk of each other one and over a blank disk, whole
       and with a power cut at each write, and asks every reader: the new owner alone finds

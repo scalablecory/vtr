@@ -315,11 +315,16 @@ first, or catch `std::exception`.
 After a failed write, the block may be old, new or half of each. After a failed flush, the
 same is true of every write since the last good one.
 
-**After a failed flush, do not call `save` again.** Linux reports a failure once. The next
-flush may succeed though the lost blocks never reached the disk, and reading still shows
-them. `save` would then take such a score for a safe one, and write over the only one that
-is. Stop, and tell somebody. The simulated disk does the same: let one of its flushes fail
-with `fail_next(1)`, flush again, cut the power, and look what is left.
+**After a failed flush, anything that you read may be gone**, until the disk is opened
+anew or loses its power. Linux reports a failure once. The next flush may succeed though
+the lost blocks never reached the disk, and reading still shows them. `save` alone would
+then take such a score for a safe one, and write over the only one that is.
+
+So write again before you go on: `make_sure` puts the score that it finds into the same
+block once more. Call it after a `save` that failed, and at each start of the program,
+since the one before may have ended with such a failure. The simulated disk loses blocks
+in the same way: [`block_scores_test.cpp`](tests/block_scores_test.cpp) lets a flush fail,
+saves again and cuts the power, with `make_sure` and without.
 
 ## Testing your program
 

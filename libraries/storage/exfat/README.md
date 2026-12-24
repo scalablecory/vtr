@@ -33,16 +33,18 @@ KiB). Entry sets this library writes never cross a sector boundary when they fit
 (names up to 210 units with 512-byte sectors), so updating a file's set is one sector
 write.
 
-Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`.
-Footprint gate: `exfat_footprint`.
+Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table,
+directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`. Footprint gate:
+`exfat_footprint`.
 
 ## Files
 
 Header-only.
 
 - `include/vtr/exfat/exfat.hpp`: `volume<D, CacheSectors>` with its sector cache, path
-  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `error`,
-  `timestamp`, `calendar_time`, `mount_options` and `volume_stats`.
+  operations, `file` and `dir_cursor`; `parse_boot_sector` and `layout`; `timestamp`,
+  `calendar_time`, `mount_options` and `volume_stats`.
+- `include/vtr/exfat/error.hpp`: `error`, a text for each (`describe`), and `result`.
 - `include/vtr/exfat/detail/exfat_impl.hpp`: the bodies of `parse_boot_sector`, mount,
   sync, the path and the file operations.
 - `include/vtr/exfat/detail/exfat_table_impl.hpp`: the bodies of the sector cache, the
@@ -59,8 +61,8 @@ Header-only.
   marking, cutting and rewriting of one set.
 - `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
   directory.
-- `include/vtr/exfat/detail/check_claims.hpp`: which of two entry sets keeps a cluster both
-  claim.
+- `include/vtr/exfat/detail/check_claims.hpp`: which of two entry sets keeps a cluster
+  both claim.
 - `include/vtr/exfat/detail/check_torn.hpp`: entry sets whose checksum alone is wrong,
   brought back.
 - `include/vtr/exfat/name.hpp`: UTF-8 and UTF-16 conversion, name validity, the name
@@ -100,11 +102,11 @@ be lost, torn or reordered):
    synced, the old set deleted and synced (two syncs per growth): a cut leaves the old
    length (the entries being added in the new cluster unseen), the new one, or both (a
    cross-link, as for rename). Where the parent has no free entries without growing itself
-   (and is not the root), the set is updated in place.
-   **An operation that fails between the two sets** (a device error, or a coroutine frame
-   that the pool refuses) takes the new one back while it is in the cache alone. From the
-   first request that may have written it until the last sync has succeeded, a failure sets
-   `needs_repair()` instead: point 7 then holds without a power cut and without a remount.
+   (and is not the root), the set is updated in place. **An operation that fails between
+   the two sets** (a device error, or a coroutine frame that the pool refuses) takes the
+   new one back while it is in the cache alone. From the first request that may have
+   written it until the last sync has succeeded, a failure sets `needs_repair()` instead:
+   point 7 then holds without a power cut and without a remount.
 4. **What a completed `sync()` or `unmount()` wrote stays**, unless that file or
    directory entry is changed again and power fails during the change (point 6).
 5. **Files and directories not changed since the last completed sync are never
@@ -187,6 +189,18 @@ be lost, torn or reordered):
     boot regions are written when all they describe is durable. An old FAT volume is left
     whole or without a boot sector.
 
+12. **A `sync()` that succeeds is true, whatever failed before it** (decision 0241). After
+    a flush that failed, every sector that the cache still has is written again, data
+    first. The call fails with `io`, and the next `sync()` is a full try. File data that
+    had left the cache (runs, evicted sectors) cannot be written again: then every change,
+    `sync()` and `unmount()` fail with `writes_lost`, and nothing more is written, until
+    `abandon()` and a new mount, which asks for a repair. Reads go on. A device whose
+    completed writes last without a flush (`volatile_cache` false) loses nothing.
+13. **The disk says dirty while the volume takes writes.** An `unmount()` that fails at
+    its last step, clearing VolumeDirty, leaves everything safe and the volume
+    `read_only`: unmount again, or `abandon()`. A repair writes and flushes VolumeDirty
+    before it changes anything, unless its mount has.
+
 A torn set cannot be made rarer at no cost: the checksum, the modify time and the lengths
 lie in 62 bytes of one sector and must change together. Writing a new copy of the set and
 then deleting the old one, as a growing directory does, would avoid it for two more writes
@@ -202,7 +216,9 @@ are not cancellable, must not run concurrently on one volume (there is no lock),
 must finish before the volume is destroyed. An `exfat::file` is a plain value (first
 cluster, cluster count, lengths, the positions of its entry set): two handles writing one
 file, a handle kept across `remove` or `rename` of its file, or a directory handle kept
-while that directory grows, are not supported (the volume cannot see them). `open` with
+while that directory grows, are not supported (the volume cannot see them). A handle or
+cursor of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one
+volume object it fits again). `open` with
 `write = false`, or of a file marked read-only, gives a handle whose writes and truncates
 fail with `read_only`. Nothing else is allocated, but coroutine frames come from the
 default pool (the deepest chain is a create in a growing directory: `open`,
@@ -254,22 +270,27 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **A dirty volume is read-only until repaired** (point 7): a composition that mounts
   for writing checks `needs_repair()` and runs `exfat::repair()`. After a cut mid-rename
   the file keeps one of its names, either one.
-- **A failed operation can leave the volume read-only until a repair.** A device error, with
-  any compiler, or a refused coroutine frame (`out_of_space`; seen with GCC, which takes a
-  frame for every inner call, where Clang puts them into the caller's) can break a `rename`,
-  or a `create` or `mkdir` that makes its directory grow, between the two entry sets of point
-  3. After an operation that failed, look at `needs_repair()`, and run `exfat::repair()`: no
-  remount is needed, and the file has one name after it, either one. A pool that has nothing
-  left refuses the operation's first frame, and that leaves nothing to repair.
-- **A `sync()` after a failed one can report success for lost data.** The sectors count as
-  written once the device took them, so when the flush behind them fails, the next `sync()`
-  asks for a flush alone. A device that lost them then reports success (Linux's `fsync`
-  does so too), and a power cut takes the file: 72 of 448 tries on `block`'s device in
-  memory. After a failed `sync()`, `unmount()` or operation, mount again and write again.
+- **A failed operation can leave the volume read-only until a repair.** A device error,
+  with any compiler, or a refused coroutine frame (`out_of_space`; seen with GCC, which
+  takes a frame for every inner call, where Clang puts them into the caller's) can break a
+  `rename`, or a `create` or `mkdir` that makes its directory grow, between the two entry
+  sets of point
+  3. After an operation that failed, look at `needs_repair()`, and run `exfat::repair()`:
+     no
+  remount is needed, and the file has one name after it, either one. A pool that has
+  nothing left refuses the operation's first frame, and that leaves nothing to repair.
+- **After a failed flush, anything read may be gone**, file contents included, until the
+  device is reopened or loses its power: it may go on showing writes that it lost, as
+  Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
+  that gives up what the volume could still write, and the repair of the next mount
+  believes the directories that the device shows. After `writes_lost` write again from
+  memory all that came after the last good `sync()`, and do not read to find out what is
+  missing (decision 0241). When another volume on the same device had the failure, only
+  `other_flush_failed()` tells this one.
 - **A failed operation can leave clusters that no file has**: a `write`, `truncate` or
   `remove` that a device error or a refused frame broke off, or a chain longer than its
-  file. They cost room and no data; `exfat::repair()` gives them back, also on a volume that
-  does not ask for one.
+  file. They cost room and no data; `exfat::repair()` gives them back, also on a volume
+  that does not ask for one.
 - **A device whose sector 0 is not exFAT's does not mount from its backup boot region**
   (`not_exfat`). What formats a card with another file system, or writes a partition table
   or zeros to its start, can leave the old exFAT backup in sector 12, and a mount from it
@@ -333,6 +354,9 @@ replacing an existing name, TRIM.
   `fat_exfat_format_test`: a device that `fat` or `exfat` formats over the other's volume.
 - `exfat_step_test` (4 cases): each operation broken off at each step, by a refused frame
   and by a failed request.
+- `exfat_flush_test` (12 cases): points 12 and 13. Each write and flush of eight changes,
+  a mount and an unmount fails in turn; what is then called saved survives a power cut,
+  and a cut in the next try costs no other file.
 - `exfat_fuzz`: random volumes; every call ends, none reaches past the last sector.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).
@@ -349,8 +373,8 @@ through a 16-sector cache, create and remove, `stat` in a directory of 1000 file
 free cluster found in a volume of 40,000. 2026-12-23, AMD Ryzen 9 5950X (32 hardware
 threads, WSL2, not pinned), linux-clang (clang 20, optimized), under the measurement lock
 (1-minute load 0.78 to 0.97), `tools/bench/collect.py --runs 5 --ab`, fastest median of
-five, beside the version that decoded every entry set it passed and tested the bitmap a bit
-at a time:
+five, beside the version that decoded every entry set it passed and tested the bitmap a
+bit at a time:
 
 | Benchmark | µs/op | before |
 |---|---|---|

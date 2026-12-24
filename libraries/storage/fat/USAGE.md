@@ -588,37 +588,15 @@ keeps them, so read the file on the same kind of machine.
 
 ## When it goes wrong
 
-A program that people use should say what the matter is. The library has no texts, so you
-write them:
+A program that people use should say what the matter is. `fat::describe` has a text for
+each error:
 
-<!-- example: examples/fat_trouble.cpp#words -->
+<!-- example: examples/fat_trouble.cpp#say -->
 ```cpp
-const char* in_words(fat::error code) {
-  switch (code) {
-  case fat::error::io:
-    return "the card does not answer: it is out, or worn out";
-  case fat::error::no_space:
-    return "the card is full, or its first directory is";
-  case fat::error::read_only:
-    return "the file or the card is marked read-only, or was opened so";
-  case fat::error::not_fat:
-    return "the card has no FAT file system, or a broken one";
-  case fat::error::needs_repair:
-    return "the card was pulled out too early, and needs a repair";
-  case fat::error::corrupt:
-    return "what is on the card makes no sense";
-  case fat::error::not_found:
-    return "there is no such file, or no such directory";
-  case fat::error::invalid_name:
-    return "a file cannot have that name";
-  default:
-    return "that cannot be done";
-  }
-}
 ```
 
 [`fat_trouble.cpp`](examples/fat_trouble.cpp) saves notes on cards that all have something
-the matter, and prints `in_words`:
+the matter:
 
 <!-- output: examples/fat_trouble.out -->
 ```text
@@ -640,23 +618,60 @@ a small file, elsewhere:   saved
 ```
 
 - **`io` and `corrupt` are about the card.** `io` means that it did not do what it was
-  told: try it in another slot, then throw it away. `corrupt` means that it answered, with
-  nonsense.
-- **After a `sync` that failed, do not trust the next one.** It may succeed although the
-  card has lost what the first one sent. Mount again, repair if it asks for that, and write
-  again what you had not saved. This is a fault of the library, and is on our list.
+  told. Ask a few times more, as below. If it stays, try the card in another slot, then
+  throw it away. `corrupt` means that it answered, with nonsense.
 - **`no_space` is about you.** A write that does not fit changes nothing. But the file was
   opened, so an empty one stays behind, and if `.truncate` emptied an old one, that is
   gone.
 - **A card can be full of names.** The first directory of a small card, up to half a
   gigabyte when this library formats it, has 512 places. A long name takes several of
   them. Other directories grow, so put the files into one.
-- **After a card was pulled out, start with a new `volume`.** The old one still belongs to
-  the card that went, and will not mount another.
+- **After a card was pulled out, call `volume.abandon()`** before you mount again. The
+  volume still belongs to the card that went. A file that was open has to be opened anew:
+  the old `fat::file` gives `invalid_argument`.
 - **`not_found` for a new file** means that its directory is missing. `mkdir` makes one
   level at a time.
 - When memory runs out, the call itself throws `vtr::out_of_space`, as for every
   coroutine.
+
+### When `sync` fails
+
+**Call it again, and look at the answer.** Most programs need no more than that. The
+volume still has what is not safe yet, and writes all of it once more. When `sync` says
+that it worked, that is true, whatever went wrong before.
+
+One error is different: `writes_lost`. Large pieces go straight from your memory to the
+card, and the volume does not keep them. When the card then fails to save, nobody has them
+but you. Calling `sync` again does not help: the volume writes nothing more until it is
+mounted again. So keep what you wrote since the last good `sync` until the next one:
+
+<!-- example: examples/fat_keep.cpp#safe -->
+```cpp
+```
+
+The order matters. `abandon` ends the mount and writes nothing, so after `io` it would
+throw away what the next `sync` can still save.
+
+[`fat_keep.cpp`](examples/fat_keep.cpp) does this on cards that fail once while they save,
+and lose other things each time. Then it cuts the power:
+
+<!-- output: examples/fat_keep.out -->
+```text
+```
+
+Linux does not write again after a failed `fsync`, and the next one may say that all is
+well. That is why the database PostgreSQL stops itself at the first failure and starts
+again from its log.
+
+**After such a failure, do not believe what you read** until the card was taken out or lost
+its power, file contents included. A card may go on showing what it has lost. So write
+again from memory, without looking first what is missing. A program that keeps two copies,
+as the settings above do, and starts again meanwhile, can take the lost one for the newer
+one and write over the only good one. The library cannot see that, and we know no cure in a
+program: tell your user, and let the card lose its power before anything is saved again.
+
+If two volumes are on one card, only the one that asked hears of the failure. Tell the
+other: `other.other_flush_failed()`.
 
 ## Testing your program
 
@@ -777,9 +792,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: the devices in their
   usual form do not work, only those of a namespace called `legacy`. Wanted:
   `vtr::block::memory_device`.
-- `const char* in_words(fat::error code) {` breaks 2: the errors have no texts, so each
-  program begins with a switch like this, or prints numbers. Wanted: a thrown
-  `vtr::failure` that says `no space` by itself.
+- `(co_await fat::format(card, sectors, {.label = "WEATHER"})).value();` breaks 2: what it
+  throws does not say what the matter is, only its number. Wanted: a thrown `vtr::failure`
+  that says `no space` by itself.
 - `vtr::task<bool> find_volume(storage& on) {` breaks 4: finding the file system of an
   ordinary card takes two functions, and three objects that have to outlive each other.
   Wanted: `co_await volume.mount(fat::first_of(card))`.
@@ -789,8 +804,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: the end of a list and
   a card that broke look alike until you ask. Wanted: `next` gives an
   empty `std::optional` at the end, and throws when it cannot read.
-- `volume_type again; // the old one still belongs to the card that went` breaks 2: a
-  volume cannot let go of a card that was pulled out. Wanted: `volume.abandon();`.
+- `if (saved.error() != fat::error::writes_lost)` breaks 4: when the card fails to save, each
+  program needs a loop, a mount and a repair to get its bytes there. Wanted:
+  `co_await volume.keep(note);`, which holds them until they are safe.
 - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
   every program that writes needs this, and one that forgets it works until the first
   power cut. Wanted: `co_await volume.mount(card, {.repair = true})`.
