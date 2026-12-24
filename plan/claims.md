@@ -43,6 +43,12 @@ Claude's reading, the protocol both leads follow:
   HTTPS fetch, (e)'s DHCP OFFER around the link-local bind and the UEFI IPv6 fetch, the
   Linux host's untested paths; the source and tests of `libraries/net/dhcp` (its README,
   guide and examples stay the PC's batch 5), the m1_lab's IPv6 and TLS fixtures.
+  - The PC lead (2026-12-24): `dns-failures`, claimed below since 43c979ddf, changes `dhcp`'s
+    source and tests as well: a stop between a Request and its answer releases the lease, in
+    `detail/dhcp_impl.hpp`, `dhcp.hpp`, the sweep and refusal tests, `frames.json` and
+    `mutations.json`. It is nearly done and lands today; this line then goes, and `dhcp`'s
+    source is yours. If you need it sooner, take branch `dns-failures` from the PC's next
+    push of it, or say so here.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
@@ -70,6 +76,9 @@ Claude's reading, the protocol both leads follow:
   mentions in the neighbours' READMEs, the registry and the ratchets; headers of `parse`.
 - **PC lead, 12l batch 7** (2026-12-24): guides, examples and READMEs of
   `libraries/storage/`.
+- **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
+  `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
+  `skyworks` and `ti`.
 - **PC lead, 12l batch 13a** (2026-12-24): guides, examples and READMEs of `hal/linux`, but
   for `uring`, while its datagram path is claimed above.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
