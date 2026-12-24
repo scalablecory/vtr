@@ -21,6 +21,7 @@
 #include <concepts>
 #include <cstddef>
 #include <new>
+#include <utility>
 #include <vtr/allocators/paging.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/core/panic.hpp>
@@ -101,21 +102,35 @@ public:
   }
 
   // For the thread's or CPU's idle point: heap::collect on its heap, and on one heap that has
-  // no thread. Whether either found something to do. Bounded by its argument.
-  static bool collect(std::size_t segments = 2) noexcept {
+  // no thread. Bounded by its argument. The answer is for both kinds together: not `now` once
+  // the caller has looked through its own heap and through as many as have no thread.
+  static more collect(std::size_t segments = 2) noexcept {
     shared* const all = shared_.load(std::memory_order_acquire);
     if (all == nullptr)
-      return false;
-    bool found = false;
-    if (heap_type* const mine = held())
-      found = mine->collect(segments);
+      return more::none;
+    heap_type* const mine = held();
+    more left = mine != nullptr ? mine->look(segments) : all->store.purge(segments);
 #if __STDC_HOSTED__
-    if (node* const left = all->abandoned.pop()) {
-      found = left->one.collect(segments) || found;
-      all->abandoned.push(*left);
+    // One stays first in the list until it has been looked through.
+    node* const one = round_.heaps < all->abandoned.count() ? all->abandoned.pop() : nullptr;
+    if (one != nullptr) {
+      const more its = one->one.collect(segments);
+      if (its == more::now) {
+        all->abandoned.push_first(*one);
+      } else {
+        all->abandoned.push(*one);
+        ++round_.heaps;
+        round_.later = round_.later || its == more::later;
+      }
     }
+    if (left == more::now || round_.heaps < all->abandoned.count())
+      return more::now;
+    if (std::exchange(round_, {}).later)
+      left = more::later;
 #endif
-    return found;
+    if (mine != nullptr && left != more::now)
+      mine->end_round();
+    return left;
   }
   // heap::give_back on the thread's or CPU's heap and on every one that has no thread. What
   // other threads' heaps could spare, only they can give.
@@ -279,6 +294,13 @@ private:
   // No heap may be attached: attach() is under way, or hook_ is gone.
   static inline constinit thread_local bool barred_ = false;
   static inline thread_local exit_hook hook_;
+  // Of this thread's round of collect(): the heaps without a thread it has looked through, and
+  // whether one of them has something for later.
+  struct round {
+    std::size_t heaps = 0;
+    bool later = false;
+  };
+  static inline constinit thread_local round round_{};
 #else
   static heap_type*& slot() noexcept {
 #if VTR_ALLOC_MAX_CPUS == 1

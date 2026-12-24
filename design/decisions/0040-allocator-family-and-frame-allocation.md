@@ -174,3 +174,23 @@ set per profile, the same in every translation unit of an image.
 - `libraries/core/allocators/tests/family_test.cpp` and `libraries/core/coro/tests/
   coro_test.cpp` (linux-gcc, linux-clang, linux-asan, linux-tsan); benchmarks and the
   freestanding images in the branch log.
+
+## Amendment (auto-accepted, 2026-12-23): no frames from `alloc::arena`
+An object named for a frame that is no `alloc::allocator` was ignored, and the frame came
+from the default pool. It is now a compile error that names what the object lacks. That
+made a question of `alloc::arena` (decision 0114), which has no `deallocate`, while
+`coro`'s header still named "an arena" as usable: this record meant its own
+`arena<Source>`, which 0114 folded into `default_pool`.
+
+- **Decided:** frames do not come from `alloc::arena`, and the header's text was wrong. An
+  arena frees nothing before all of it, so a request that awaits a hundred children keeps
+  a hundred frames to its end, where the pool gives every child the same block. A frame
+  destroyed after the arena's release reads its trailer in memory that is no longer its
+  own. The arena is no faster either: a frame from the default pool costs about as much as
+  one from a bump. `web` makes one frame a request in the request's arena, with a promise
+  of its own (`handler_task`), and is not changed by this.
+- **The alternative:** an arena that meets the concept, with a `deallocate` that does
+  nothing and says so (`deallocate_is_noop`, the trailer's constant 1), and natural
+  alignment, which it refuses today. It is a few lines, and right for a coroutine that
+  makes a known, small number of frames. Revisit when a program shows such a need that
+  `single_instance_pool` does not meet.

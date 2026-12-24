@@ -7,6 +7,7 @@
 // What one thread wrote to its heap the next one sees: push releases the lock pop acquires.
 #pragma once
 
+#include <cstddef>
 #include <vtr/gheap/spin_lock.hpp>
 
 namespace vtr::gheap {
@@ -26,6 +27,21 @@ public:
     one.next_abandoned = nullptr;
     (last_ != nullptr ? last_->next_abandoned : first_) = &one;
     last_ = &one;
+    ++count_;
+  }
+  // The same, for pop to give first.
+  void push_first(Node& one) noexcept {
+    const lock_guard hold(lock_);
+    one.next_abandoned = first_;
+    first_ = &one;
+    if (last_ == nullptr)
+      last_ = &one;
+    ++count_;
+  }
+  // How many are on it at this moment.
+  [[nodiscard]] std::size_t count() noexcept {
+    const lock_guard hold(lock_);
+    return count_;
   }
   // The caller's own from now on; nullptr when there is none.
   [[nodiscard]] Node* pop() noexcept {
@@ -36,6 +52,7 @@ public:
     first_ = one->next_abandoned;
     if (first_ == nullptr)
       last_ = nullptr;
+    --count_;
     return one;
   }
 
@@ -47,6 +64,7 @@ private:
   [[no_unique_address]] spin_lock<Sync> lock_;
   Node* first_ = nullptr;
   Node* last_ = nullptr;
+  std::size_t count_ = 0;
 };
 
 } // namespace vtr::gheap

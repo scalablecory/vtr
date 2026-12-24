@@ -258,16 +258,30 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             standard-library throw item 11 keeps out of library code (E9's security
             sub-item).
 - [ ] Coroutine frames, two defects found with `coro`'s usage guide (12l):
-  - [ ] `when_all` leaks when the frame of a wrapper after the first is refused: the
-        wrappers already made are destroyed by nobody (`detail::when_all_child` has no
-        destructor), so their tasks' frames stay out. Shown by a program whose default pool
-        has room for one wrapper: `out_of_space` is thrown, and a task's frame is left.
-  - [ ] An object passed after `std::allocator_arg` that is not an `alloc::allocator` is
-        ignored without a word, and the frame comes from the default pool. `alloc::arena` is
-        one (it has no `deallocate`), although `frame.hpp`'s comment and the README of
-        `allocators` name an arena as usable; so is a type whose functions are not
-        `noexcept`. Wanted: a compile error, and a test that counts the default pool's
-        allocations for an arena.
+  - [x] `when_all` frees the wrappers already made, and their tasks, when the frame of a
+        later one is refused: a `detail::when_all_child` owns its frame until it is started
+        (`coro_refused_test`). hello_web grows by 80 bytes of code (the unwinding, and the
+        handles set to null), hello_minimal by none.
+  - [x] `dns::connector`'s racing connect ends the race and throws `out_of_space` when a
+        lookup's or an attempt's frame is refused. It panicked, as it left while its other
+        children ran: found by looking for other places that make several frames before one
+        owner has them all. `exec::when_all` and `when_any` pass tasks, which own their
+        frames, on to `when_all`; `http2` and `http3` make one frame a stream and check it.
+  - [ ] `exec::task_scope` has the same shape in its callers' hands: when the second of two
+        `scope.spawn(f())` calls throws because `f`'s frame is refused, the scope is
+        destroyed with a child live and panics. A hazard in the executor's README now; in
+        the tree only `http`'s `pipeline_client` example and the aarch64 kernel's
+        `uart_demo` spawn so. Wanted: a scope that a throw can leave, for example a
+        function that is given the scope, and joins it whatever happens.
+  - [x] An object passed after `std::allocator_arg`, or returned by
+        `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error
+        that names what it lacks (`coro_frames_refused_1` to `_11`), at no cost in an
+        image; a private `coroutine_frame_allocator()` too, but in a final class (README),
+        and one whose constraints are not met, which nothing tells from a private one:
+        `dns`'s IPv4 `connector` had such a one, and now returns the default pool. All
+        were ignored, and the frame came from the default pool. `alloc::arena` stays such an
+        object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment
+        has the reasons and the alternative. Nothing in the tree passed one.
 - [ ] Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw
       that shows the `co_await` chain, through coroutines, with nothing at throw or call
       sites, and an exception model that is the best available). Research:

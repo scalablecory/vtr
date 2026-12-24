@@ -534,13 +534,13 @@
   "test": "dns_connect_dual_test", "filter": "both lookups are asked before",
   "why": "the AAAA query goes first, the A query at once after it (RFC 8305 3)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "    if (r.failure || r.end.token().requested())",
-  "to": "    if (r.end.token().requested())",
+  "from": "    if (r.failure || r.refused || r.end.token().requested())",
+  "to": "    if (r.refused || r.end.token().requested())",
   "test": "dns_connect_dual_test", "filter": "attempt that throws",
   "why": "a child's exception ends the race at once"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
-  "from": "    if (r.failure || r.end.token().requested())",
-  "to": "    if (r.failure)",
+  "from": "    if (r.failure || r.refused || r.end.token().requested())",
+  "to": "    if (r.failure || r.refused)",
   "test": "dns_connect_dual_test", "filter": "stop mid-race",
   "why": "after the caller's stop no attempt starts"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp",
@@ -646,5 +646,9 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (detail::given_address(host, out)) {", "to": "  if (detail::given_address(host, out) && false) {", "test": "dns_test", "why": "an address as the host is its own answer (RFC 1123 2.1)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    type = type_aaaa;\n    std::memcpy(out", "to": "    type = type_a;\n    std::memcpy(out", "test": "dns_test", "why": "an IPv6 address answers type_aaaa, not type_a"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.code = status::no_data;\n    out.addresses[0] = {};", "to": "    out.code = status::no_data;", "test": "dns_test", "why": "an address of the other type is not left in the answer"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);", "to": "    out.expires = timers_->now();", "test": "dns_test", "why": "an address holds for max_ttl"}
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.expires = timers_->now() + time::seconds(cfg_.max_ttl);", "to": "    out.expires = timers_->now();", "test": "dns_test", "why": "an address holds for max_ttl"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "  if (!child.handle) [[unlikely]] {", "to": "  if (false) {", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refused child is noted, not started through a null handle"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/race.hpp", "from": "    group.refused = true;", "to": "    (void)group;", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the connect hears of a refused child"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "r.failure || r.refused || ", "to": "r.failure || ", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "a refusal ends the race: nothing more is tried"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/connect_impl.hpp", "from": "  if (r.refused)", "to": "  if (false)", "test": "dns_connect_dual_test", "filter": "a refused frame", "why": "the refusal of a child's frame throws out_of_space from the connect"}
 ]

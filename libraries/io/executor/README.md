@@ -132,6 +132,10 @@ and interrupts are separate headers.
   `exec::drain(ex, sources...)` before destroying the executor or an I/O backend (whose
   destructor resumes canceled operations). Destroying an executor with a timer still
   armed is an assertion: that timer's task would disarm into freed memory.
+- **A throw between a `task_scope`'s first spawn and its join panics.** The scope is
+  destroyed with children live, which it asserts. The call that makes a second child is
+  enough: `scope.spawn(g())` throws `out_of_space` when `g`'s frame is refused. Make the
+  tasks before the first spawn, or catch, cancel and join.
 
 ## Verification
 `tests/executor_test.cpp` (deterministic under `simulation`, threaded interrupt test

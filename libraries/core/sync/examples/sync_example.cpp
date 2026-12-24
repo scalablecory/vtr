@@ -1,53 +1,30 @@
-// sync: coroutine synchronization on one executor. A producer and a consumer share a
-// bounded channel; an event tells the producer the consumer is ready. Nothing blocks a
-// thread: a task waiting on a full channel or an unset event is suspended.
-#include <chrono>
+// Six pages to download from a site that wants no more than two requests at a time.
 #include <cstdio>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/scope.hpp>
+#include <vtr/sim/world.hpp>
 #include <vtr/sync/sync.hpp>
 
-namespace {
-struct real_clock {
-  vtr::time::instant now() const noexcept {
-    const auto since_start = std::chrono::steady_clock::now().time_since_epoch();
-    return vtr::time::instant{std::chrono::nanoseconds(since_start).count()};
-  }
-};
-struct no_io { // nothing external to wait for: the loop ends when the tasks do
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
+using namespace vtr;
 
-vtr::task<void> producer(vtr::sync::event& ready, vtr::sync::channel<int, 2>& ch) {
-  (void)co_await ready.wait();
-  for (int i = 1; i <= 5; ++i)
-    (void)co_await ch.send(i); // suspends while the channel holds two
-  ch.close();
+task<void> download(exec::executor& ex, sync::semaphore& site, int page) {
+  co_await site.acquire();
+  co_await ex.sleep_for(time::milliseconds(100)); // stands in for the network
+  std::printf("%d ms: page %d\n", static_cast<int>(ex.now().ns / 1'000'000), page);
+  site.release();
 }
 
-vtr::task<void> consumer(vtr::sync::event& ready, vtr::sync::channel<int, 2>& ch, int& sum) {
-  ready.set();
-  while (auto v = co_await ch.receive())
-    sum += *v;
+task<void> download_all(exec::executor& ex) {
+  sync::semaphore site(ex, 2);
+  exec::task_scope pages(ex);
+  for (int page = 1; page <= 6; ++page)
+    pages.spawn(download(ex, site, page));
+  co_await pages.join();
 }
-
-vtr::task<void> app(vtr::exec::executor& ex, int& sum) {
-  vtr::sync::event ready(ex);
-  vtr::sync::channel<int, 2> ch(ex);
-  vtr::exec::task_scope s(ex);
-  s.spawn(producer(ready, ch));
-  s.spawn(consumer(ready, ch, sum));
-  co_await s.join();
-}
-} // namespace
 
 int main() {
-  real_clock c;
-  no_io io;
-  vtr::exec::executor ex{vtr::time::clock_ref(c)};
-  int sum = 0;
-  vtr::exec::run(ex, app(ex, sum), io);
-  std::printf("received sum %d\n", sum);
-  return sum == 15 ? 0 : 1;
+  sim::world world; // a simulated clock, so that this program is done at once
+  sim::virtual_clock clock(world);
+  exec::executor ex{time::clock_ref(clock)};
+  exec::run(ex, download_all(ex), world);
 }

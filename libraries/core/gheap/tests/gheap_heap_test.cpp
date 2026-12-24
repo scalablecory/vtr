@@ -133,7 +133,7 @@ TEST_CASE("gheap: blocks of every size and alignment are apart, keep their bytes
     one.heap.collect_all();
     CHECK_EQ(one.heap.stats().segments, 0u);
     CHECK_EQ(one.store.stats().large_blocks, 0u);
-    while (!one.store.purge(16)) {
+    while (one.store.purge(16) == gheap::more::now) {
     }
     CHECK_EQ(one.store.stats().held, 0u);
     CHECK(one.provider.held() < 256 * 1024); // the map's tables, until the store goes
@@ -256,12 +256,38 @@ TEST_CASE("gheap: a class's last empty page goes back once two sweeps found it e
   CHECK_EQ(one.heap.stats().pages, 1u);
   one.heap.collect();
   CHECK_EQ(one.heap.stats().pages, 1u);
-  one.heap.deallocate(one.heap.allocate(100)); // used between: the count starts again
-  one.heap.collect();
+  one.heap.deallocate(one.heap.allocate(100));     // used between: the count starts again
+  CHECK(one.heap.collect() == gheap::more::later); // the page waits for its next use
   CHECK_EQ(one.heap.stats().pages, 1u);
-  CHECK(one.heap.collect());
+  one.heap.collect();
   CHECK_EQ(one.heap.stats().segments, 0u);
-  CHECK(!one.heap.collect());
+  CHECK(one.heap.collect() == gheap::more::none);
+}
+
+TEST_CASE("gheap: collect says now until every segment was looked at since the last find") {
+  one_heap<timed> one;
+  one_heap<timed>::heap_type other(one.store);
+  // Five segments of 31 pages with one block a page: the sweeps go round in their order.
+  std::vector<void*> blocks;
+  for (int i = 0; i < 5 * 31; ++i)
+    blocks.push_back(one.heap.allocate(mib / 16));
+  REQUIRE(one.heap.stats().segments == 5);
+  for (int i = 0; i < 4; ++i)
+    CHECK(one.heap.collect(1) == gheap::more::now);
+  CHECK(one.heap.collect(1) == gheap::more::none);
+  // The same from the next call on, wherever the block is that another heap gives back.
+  for (int segment = 0; segment < 5; ++segment) {
+    other.deallocate(blocks[static_cast<std::size_t>(segment) * 31]);
+    other.flush();
+    int calls = 1;
+    for (; one.heap.collect(1) == gheap::more::now; ++calls)
+      REQUIRE(calls < 20);
+    CHECK(calls >= 6); // the find, and all five after it
+    CHECK_EQ(one.heap.stats().blocks, static_cast<std::size_t>(5 * 31 - 1 - segment));
+  }
+  for (std::size_t i = 0; i < blocks.size(); ++i)
+    if (i % 31 != 0)
+      one.heap.deallocate(blocks[i]);
 }
 
 TEST_CASE("gheap: the heap is an allocator of the family, with its class chosen at compile time") {

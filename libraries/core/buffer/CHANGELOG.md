@@ -10,6 +10,8 @@ unlicensed (decision 0001).
   `buffer_example` only exercised what `buffer_test` covers.
 - Known hazards, now in the README; the code is as it was:
   "A small slice keeps its whole block." and "A full chain destroys what it refuses."
+  "A moved-from chain keeps its size." and "An empty lease stays in a chain."
+  "ThreadSanitizer reports `shared_slice`." and "A chain limits pieces, not bytes."
 - Passes its tests on Windows (decision 0210); the library is unchanged.
 - Breaking: `device_address` and the `dma_mapper` concept are gone; a device's view of
   a lease is `machine::dma_domain` (decision 0039).

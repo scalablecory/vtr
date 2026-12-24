@@ -421,7 +421,7 @@ private:
     }
     case op::collect: {
       const std::size_t who = thread(), segments = in.byte();
-      return with_heap(who, [&](node& heap) { (void)heap.one.collect(segments); });
+      return with_heap(who, [&](node& heap) { collect(heap, segments); });
     }
     case op::collect_all:
       return with_heap(thread(), [](node& heap) { heap.one.collect_all(); });
@@ -504,6 +504,20 @@ private:
     must(store.returned <= segments * segment_bytes,
          "gheap fuzz: more returned than segments hold");
   }
+  // As an idle owner: every other call goes on while the answer is `now`, which has to end, and
+  // then nothing another heap freed is left untaken.
+  void collect(node& heap, std::size_t segments) {
+    if (segments % 2 == 0)
+      return (void)heap.one.collect(segments);
+    segments = 1; // a call never looks at all of a larger heap
+    flush_all();
+    // Each page and cached run is found at most twice, and a find starts a round again.
+    const std::size_t all = heap.one.stats().segments + 1;
+    for (int round = 0; round < 2; ++round) // one may have begun before the flush
+      for (std::size_t calls = 0; heap.one.collect(segments) == gheap::more::now; ++calls)
+        must(calls < 100 + 70 * all * all, "gheap fuzz: collect says now for ever");
+    must(heap.one.stats().blocks == owned_by(heap), "gheap fuzz: collect stopped too early");
+  }
   void flush_all() {
     for (const std::unique_ptr<node>& heap : nodes_)
       heap->one.flush();
@@ -527,7 +541,7 @@ private:
     must(store.segments == 0 && store.large_blocks == 0 && store.returned == 0,
          "gheap fuzz: memory still in use with every block back");
     gheap_test::test_clock::now += 1u << 20;
-    while (!store_.purge(4)) {
+    while (store_.purge(4) == gheap::more::now) {
     }
     must(store_.stats().held == 0, "gheap fuzz: memory still held after a purge");
   }
