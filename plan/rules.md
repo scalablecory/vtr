@@ -169,6 +169,13 @@ hardware is brought up one target per milestone (M10 to M17).
   12l) updates its `USAGE.md` and examples in the same commit, and a new feature or a
   simpler way of doing a task goes into the guide when it makes the showcase better; the
   examples are tests, so a change that breaks one fails its own tier.
+- **Both leads merge; a pushed claim takes work** (the owner, 2026-12-24): "both PC leads
+  are permitted to merge into main. each is expected to resolve conflicts. to 'take'
+  work, the leads coordinate by modifying markdown documents essentially letting a commit
+  mark dibs. this prevents conflicting work. the leads are expected to think carefully
+  about the area of code they're touching to try to avoid conflicts." Claude's reading:
+  the claims file is `plan/claims.md`, whose protocol both leads follow; a lead starts
+  no work before its claim is pushed to main.
 - **Go autonomously** (the owner, 2026-12-23): "i want to ensure you go autonomously,
   never bringing me options and pausing." Claude's reading: this replaces the approvals
   this file and `CLAUDE.md` asked for on scope (moving items, closing a phase with items
