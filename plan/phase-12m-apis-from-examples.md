@@ -785,8 +785,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `udp::write_header`, and `tcp::parse` and `tcp::write_packet`.
       - [ ] The source checks before an ICMP error: `can_answer`.
       - [ ] The ARP steps of `send_ipv4`: `ethernet::resolver`, by its `find_hop`.
-      - [ ] Both reassembly tables: `ip::fragment_table` with a store of leases, if the
-        images do not grow.
+      - [ ] Both reassembly tables: `ip::fragment_table` with a store of leases, once it costs
+        less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
+        `hello_web` (decision 0240, "Evidence").
       - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
 - [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
       way to an IPv4 neighbour another; IPv6 has none yet. Target example:

@@ -169,13 +169,15 @@ inline void write_header(std::span<std::byte> packet, std::uint8_t protocol,
 
 // Copies `from` to `out`, which may overlap it.
 inline void move_to(std::byte* out, std::span<const std::byte> from) noexcept {
-  if (!from.empty()) // memmove takes no null pointer
+  if (!from.empty() && out != from.data()) // memmove takes no null pointer
     std::memmove(out, from.data(), from.size());
 }
-// The same, and adds the bytes to `sum` as checksum_add does, in one pass where it can.
+// The same, and then checksum_add over the copy. One loop that does both is not clearly faster
+// (decision 0240).
 inline std::uint32_t checksum_copy(std::uint32_t sum, std::byte* out,
                                    std::span<const std::byte> from) noexcept {
-  return detail::checksum_copy_wide(sum, out, from);
+  move_to(out, from);
+  return checksum_add(sum, {out, from.size()});
 }
 
 // --- any protocol -----------------------------------------------------------------------------

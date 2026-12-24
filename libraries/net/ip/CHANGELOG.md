@@ -15,8 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `reassembler<Packets, Bytes>` and `reassembler_in<Store, Packets>`, for IPv6 in `v6`, over
   `fragment_table`, which works in places and memory of the caller. Fuzz target
   `ip_pieces_fuzz`.
-- `interface_config::can_answer` and `v6::can_answer`; `icmp::seal`; `checksum_copy`, which
-  copies and sums in one pass.
+- `interface_config::can_answer` and `v6::can_answer`; `icmp::seal`; `checksum_copy`, a copy
+  and its sum.
 - `ip` depends on `time`, which is header-only.
 - A usage guide, `USAGE.md`, with four tested examples (`ip_ping`, `ip_way`, `ip_pieces`,
   `ip_six`) in place of `ip_example`, written to these calls. The README has the common

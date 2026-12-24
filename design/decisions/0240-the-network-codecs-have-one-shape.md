@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12m (batch 4)
-- Governs: none cited
+- Governs: `libraries/net/ethernet/`, `libraries/net/ip/`, `libraries/net/phy/`,
+  `libraries/net/tcp/`, `libraries/net/udp/`, `tests/freestanding/link_probe.cpp`
 
 ## Context
 
@@ -48,7 +49,8 @@ address has to be found first.
 - **3. Writers**: `write_...(room, what, from, to, how)` writes a whole packet or frame and
   returns `ip::written`, the filled part of `room` or an `ip::error`. `room` is the limit, so
   the MTU is given as `room.first(mtu)`. The data may lie in `room`, anywhere: an answer may
-  be written over its question. What the writer chooses is item 8.
+  be written over its question. What the writer chooses is item 8. `udp::write_headers` writes
+  only what goes before the data, for a device that takes a packet in two pieces.
 - **4. Readers**: a whole packet is parsed to `std::expected<..., ip::error>`. The transports'
   readers take what `ip::parse` or `ip::v6::parse` gave and refuse a fragment, another
   protocol and a source route themselves. They return the two endpoints, so an answer goes
@@ -120,7 +122,7 @@ Linux lead, whose component it is. Until it is done there are two copies.
 | pseudo-header sums in `stack_udp6.cpp` and `stack_tcp6.cpp` | `udp::finish`, `udp::write_header`, `tcp::parse` and `tcp::write` for IPv6 | can go now |
 | the source checks before an ICMP error | `can_answer` | can go now |
 | the ARP steps of `send_ipv4` | `ethernet::resolver`, by its `find_hop` | can go now; its queue of waiting frames stays |
-| both reassembly tables | `ip::fragment_table` with a store of leases | can go now, if the images do not grow |
+| both reassembly tables | `ip::fragment_table` with a store of leases | not yet: the IPv6 one alone adds 1636 bytes to `hello_web` ("Evidence") |
 | the overloads with `bool` and loose ports in `ip`, `udp` and `tcp` | the new ones | removed when `netstack` no longer calls them |
 
 ### Wishes of 12m that are refused
@@ -128,7 +130,7 @@ Linux lead, whose component it is. Until it is done there are two copies.
 - The tag in `ethernet::header`: `write_frame` with a `vlan_tag`, and `parse_tag`, instead.
 - `config::give_up_after`: `give_up_at` instead, because every connection keeps a copy of its
   `config`.
-- A link wait that a task can await: an example that runs, instead.
+- A link wait that a task can await: an example that runs, `phy_task.cpp`, instead.
 - A resolver for IPv6: neighbour discovery has rules of its own (probes, router flags) that
   live in `netstack`. The target program sends to an IPv6 group, which needs no resolver.
   12m keeps it as an open item.
@@ -139,12 +141,39 @@ Linux lead, whose component it is. Until it is done there are two copies.
 A program goes from bytes to an answer without an offset or a sum by hand, in both families.
 `ethernet` depends on `ip`, `tcp` on `random` and `phy` on `time`, all header-only here.
 `netstack`'s path per packet stays the same code, because the old overloads stay. The copies
-above last until its item is done. We revisit if a composition needs a resolver for IPv6, or
-if `netstack` cannot take `fragment_table` without growing.
+above last until its item is done, and those of the reassembly tables until `fragment_table`
+costs an image less. We revisit if a composition needs a resolver for IPv6.
 
 ## Evidence
 
-Not measured yet, because nothing is built: the size of `limited_connection`, the size images,
-and whether a writer that sums while it copies beats a copy followed by a sum. The numbers
-go here when they exist. `tcp::write_packet` copies out of the send ring and then sums, as
-`netstack` does.
+Sizes, on 2026-12-24:
+
+- `tcp::connection` has 1488 bytes on LP64, as before, and `tcp::limited_connection` 1504.
+  Private inheritance costs nothing itself: the 16 are the deadline and the flag.
+- `hello_minimal` has the same bytes on `kvm-x86_64` and `qemu-aarch64`. `hello_web` has 15
+  fewer in its symbols on the first and 48 on the second, from `ip::v6::parse`, which returns
+  its error now. No other symbol of the new code is in them.
+
+A copy and its sum, one loop against two: a UDP packet of 1472 bytes, clang 20, one core of an
+AMD Ryzen 9 5950X that ran other work too (load 10), the fastest of 6 or 8 runs. The timings
+are therefore for orientation only.
+
+| | instructions | ns |
+|---|---|---|
+| one loop that copies and sums | 1575 | 70 |
+| `memmove`, then the sum | 1253 | 81 |
+| no copy, only the headers and the sum (`udp::write_headers`) | 1011 | 52 |
+
+The copy before the sum took 64 ns in one build and 78 in another, for the same loops, so
+the order of the first two rows depends on where the compiler puts the code. The writers have
+the second form, because it needs no loop of its own. This is not the single pass that was
+meant at first.
+
+`ip::fragment_table` in `netstack`, tried and not kept: its IPv6 table was replaced, with a
+store of leases, in a scratch build (`kvm-x86_64`). The 136 cases of `netstack_ipv6_test` pass.
+`hello_web` grows by 1636 bytes, `hello_minimal` by none. New are `add` (1046), the search for
+a place (324) and the assignment of an `optional` lease (347). `v6_on_fragment`, which did all
+this before, gained 392 and did not shrink, but `v6::write` (296) and `v6::parse` (174) are no
+functions of their own any more. How much of the 392 is theirs was not looked at. So `netstack`
+keeps its tables until the shared one costs less. The IPv4 table was not tried; it would be a
+second instance.
