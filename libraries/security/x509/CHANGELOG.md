@@ -6,6 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Fix: `verify_chain` takes a `const` verifier, whose `verify` is `const`. It did not
   compile, and the error came from inside.
+- `issue` takes a `sign` that can say no, by an empty `std::optional` or an error in a
+  `std::expected`, and throws `invalid_argument` for it. Fix: so it does for a signature of
+  no octets, which it wrote into a certificate that nobody could verify.
 - A usage guide (`USAGE.md`) and three examples whose output is tested, in place of
   `validate.cpp`, whose verifier accepted every signature.
 - Known hazards, now in the README; the code is as it was: "A valid chain is no proof of

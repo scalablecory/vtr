@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <expected>
+#include <optional>
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/crypto/ecdsa.hpp>
@@ -287,6 +289,42 @@ TEST_CASE("issue: a profile it cannot write is invalid_argument") {
   const std::span<const std::byte> odd[] = {v4, five};
   p.ip_addresses = odd;
   CHECK_EQ(throws_of(p, 1024), thrown::invalid_argument);
+}
+
+template <class Sig>
+thrown throws_when_signed_with(const Sig& answer) {
+  static const Sig* given;
+  given = &answer;
+  std::vector<std::byte> out(1024);
+  volatile issue_fn call = [](const leaf_profile& q, std::span<std::byte> o) {
+    (void)issue(q, spki(), [](bytes) { return *given; }, o);
+  };
+  try {
+    call(profile(), out);
+  } catch (const vtr::invalid_argument& e) {
+    return e.code() == vtr::errc::invalid_argument ? thrown::invalid_argument : thrown::other;
+  } catch (...) {
+    return thrown::other;
+  }
+  return thrown::none;
+}
+
+TEST_CASE("issue: a signer that says no is invalid_argument, and its yes is written") {
+  using signature = std::vector<std::byte>;
+  using perhaps = std::optional<signature>;
+  using or_why = std::expected<signature, int>;
+  CHECK_EQ(throws_when_signed_with(perhaps()), thrown::invalid_argument);
+  CHECK_EQ(throws_when_signed_with(or_why(std::unexpect, 7)), thrown::invalid_argument);
+  CHECK_EQ(throws_when_signed_with(signature()), thrown::invalid_argument);
+  CHECK_EQ(throws_when_signed_with(perhaps(signature())), thrown::invalid_argument);
+  CHECK_EQ(throws_when_signed_with(perhaps(fake_signature())), thrown::none);
+  CHECK_EQ(throws_when_signed_with(or_why(fake_signature())), thrown::none);
+
+  std::vector<std::byte> out(1024);
+  const auto der = issue(profile(), spki(), [](bytes) { return perhaps(fake_signature()); }, out);
+  const auto cert = parse(der);
+  REQUIRE(cert.has_value());
+  CHECK(std::ranges::equal(cert->signature, fake_signature()));
 }
 
 TEST_CASE("issue: every buffer shorter than the certificate is out_of_space") {

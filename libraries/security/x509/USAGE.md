@@ -221,8 +221,9 @@ namespace crypto = vtr::crypto;
 namespace x509 = vtr::x509;
 using signer = crypto::ecdsa_p256_sha256::signer; // holds the private key
 
-// The certificate for `key`, for the one DNS name. Empty: no random bytes. Throws
-// `vtr::invalid_argument` for what is no host name, and for one of more than 64 characters.
+// The certificate for `key`, for the one DNS name. Empty: no random bytes for its number.
+// Throws `vtr::invalid_argument` for what is no host name, for one of more than 64
+// characters, and when the key could not sign.
 std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,
                                        std::string_view name) {
   std::array<std::byte, 16> serial;
@@ -233,21 +234,14 @@ std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& cha
   const auto id = crypto::sha256::hash(key.public_key());
 
   std::vector<std::byte> out(x509::leaf_bound(name.size(), 0, name.size()));
-  bool is_signed = true;
   const auto written = x509::issue(
       {.serial = serial,
        .common_name = name,
        .dns_name = name,
        .ip_addresses = {},
        .subject_key_id = std::span(id).first<20>()},
-      public_key,
-      [&](std::span<const std::byte> text) {
-        const auto signature = key.sign(chance, text);
-        is_signed = signature.has_value();
-        return signature.value_or(signer::signature{});
-      },
-      out);
-  out.resize(is_signed ? written.size() : 0);
+      public_key, [&](std::span<const std::byte> text) { return key.sign(chance, text); }, out);
+  out.resize(written.size());
   return out;
 }
 ```
@@ -380,7 +374,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
   breaks 1: every device needs these thirty lines. Wanted: one call that makes the key and
   the certificate.
-- `bool is_signed = true;` breaks 5: a signer that fails cannot say so through `issue`,
-  and the caller has to remember it beside the call.
 - Held by the release check: `tests/certificate_test.cpp`, `tests/der_test.cpp`,
   `tests/hostname_test.cpp`, `tests/limbo_test.cpp`, `tests/path_test.cpp`.

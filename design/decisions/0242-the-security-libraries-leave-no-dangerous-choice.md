@@ -239,6 +239,9 @@ not measured. `crypto_overlap_test` tries every offset, and in the tree no calle
 what is refused now: `tls` and `quic` work in place behind their header, and tickets and
 the Retry tag have buffers of their own.
 
-Still to come here: `hello_web` for items 5 and 12, a TLS client for items 9 and 13, and
+Item 12 costs `hello_web` 19 bytes on kvm-x86_64 and 12 on qemu-aarch64, all in
+`wrap_certificate`. Its host panicked already when it could not sign.
+
+Still to come here: `hello_web` for item 5, a TLS client for items 9 and 13, and
 the constant-time check for the box, `hmac::verify`, the keys and hexadecimal. That
 `hello_web` links no path validation is from `nm` on an image of kvm-x86_64 (2026-12-24).
