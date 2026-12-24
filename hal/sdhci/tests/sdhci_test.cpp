@@ -268,6 +268,17 @@ TEST_CASE("sdhci: a removed card fails requests with not_connected") {
   CHECK(!f.drv.card_present());
 }
 
+TEST_CASE("sdhci: the lock switch is read from its wire, and a plain host leaves the card be") {
+  fixture f;
+  REQUIRE(f.up);
+  static_assert(sd::lock_switch_host<decltype(f.drv)>);
+  CHECK(!f.drv.write_protected());
+  f.dev.locked = true;
+  CHECK(f.drv.write_protected());
+  CHECK(f.drv.card_present());
+  CHECK(!f.card.geometry().read_only); // the board did not say that it has the wire
+}
+
 TEST_CASE("sdhci: with card detect broken the card is taken as present") {
   sdhci::options o;
   o.card_detect_broken = true;

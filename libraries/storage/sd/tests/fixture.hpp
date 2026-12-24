@@ -41,7 +41,7 @@ task<void> settle(Op op, io::completion<std::size_t>& out) {
   }
 }
 
-template <class Card>
+template <class Card, class Host = testing::sim_host>
 struct card_fixture {
   explicit card_fixture(testing::card_options o = {}, bool start = true)
       : sc(o), host(sc), card(host, ex) {
@@ -57,7 +57,7 @@ struct card_fixture {
   card_fixture& operator=(const card_fixture&) = delete;
 
   testing::sim_card sc;
-  testing::sim_host host;
+  Host host;
   sim::world world;
   sim::virtual_clock clock{world};
   exec::executor ex{time::clock_ref(clock)};

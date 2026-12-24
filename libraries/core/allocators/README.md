@@ -87,6 +87,8 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/single_instance.hpp`: `single_instance_pool<Source>`.
 - `include/vtr/allocators/std_adapter.hpp`: `std_allocator<T, A>`,
   `memory_resource_adapter<A>`, `from_std<Alloc>`, `from_pmr`.
+- `include/vtr/allocators/testing/free_blocks.hpp`: `take_free_blocks`, which tells how much
+  of the default pool an operation used (the examples `*_cost.cpp` of the storage libraries).
 - `include/vtr/allocators/testing/provider_contract.hpp`: the contract suites for
   providers, `provider_contract` and, for a paging provider, `paging_contract`.
 - `include/vtr/allocators/testing/refused_frames.hpp`: a default pool that a test can

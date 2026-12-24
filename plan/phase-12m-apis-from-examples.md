@@ -1122,12 +1122,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: wanted
         `block::slice::of(file, 100, 2)`, which throws.
       - "multiple queues, latency models" breaks 4: wanted a time for each request.
-      - [ ] The disk in memory is kinder than the contract in three places, so it lets
-            mistakes pass (by `memory_device.hpp`, and tried): a flush also saves writes that
-            are still in flight, where a flush of `io::block_device` covers completed ones; a
-            failed flush loses nothing and can be repeated, where Linux reports a failed
-            `fsync` once; and without a write cache a cut damages not even the write on its
-            way. Wanted: each as a choice of `memory_options` or of the faults.
+      - [x] The disk in memory keeps no more than the contract: a flush covers completed
+            writes, a failed flush loses some of what it covered
+            (`memory_options::failed_flush_loses`), and a cut tears the write on its way also
+            without a write cache (`block_power_test`).
       - Holds 3: the disk under the code can be a file, a card or a drive.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `partition` ([guide](../libraries/storage/partition/USAGE.md)): find a partition by its
@@ -1153,14 +1151,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - "Writing tables to a device" breaks 4: wanted
         `co_await partition::write_gpt(disk, parts)`.
       - "repairing a damaged header" breaks 4: wanted `co_await partition::repair(disk)`.
-      - [ ] The partitions of a GPT's two copies are not compared: with two valid copies that
-            differ both flags are true, and one failed read of block 1 then gives the other
-            copy's partitions (tried). Wanted: the difference reported.
+      - [x] Two sound copies of a GPT with other partitions are reported:
+            `table::copies_differ`.
+      - [x] `build_mbr` over a FAT or exFAT volume clears its boot sector: the table and the
+            volume were both found (`whose_disk_test`).
       - [ ] `primary_ok` and `backup_ok` do not say whether a copy is damaged, unreadable or
             of another disk. A program should not offer a repair for a failed read.
-      - [ ] `build_gpt` returns true for a partition past the end of the disk, for two that
-            overlap and for a type of zeros, which its own reader refuses or does not see;
-            `build_mbr` drops a fifth entry without a word (tried).
+      - [x] `build_gpt` refuses a partition past the end of the disk, two that overlap and a
+            type of zeros, with nothing written.
+      - [ ] `build_mbr` drops a fifth entry without a word, and checks none of the four
+            (tried).
       - [ ] Between dropped partitions no overlap is looked for (the README says so).
       - Holds 3: how many partitions are kept is the program's to say.
       - Holds 5: no example reaches inside the library or works around a defect of it.
@@ -1184,9 +1184,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - `struct never_idle {` breaks 4: wanted one in the library.
       - "SPI mode, card removal events" breaks 4: wanted both.
       - "UHS modes (1.8 V signalling, tuning)" breaks 4: wanted 1.8 V where the board has it.
-      - [ ] Neither `hal/sdhci` nor the SDHOST driver looks at the switch of a card that is
-            locked, so it is written to (by reading). Wanted: `read_only` where the slot has
-            the wire.
+      - [x] A locked card is `read_only` where the slot's owner says that it has the wire:
+            `sd::obeys_lock`, over `sdhci::host::write_protected()`. The SDHOST controller
+            has no register for it.
       - Holds 3: the controller is the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `sdio` ([guide](../libraries/storage/sdio/USAGE.md)): write the driver of a radio chip
@@ -1209,9 +1209,8 @@ Each batch of 12l appends its components' items under its own heading below.
             sends no data then, so its queue keeps the frame. A real card may have sent it.
             `damage_block` shows the worse case: a frame of 1799 bytes that never was, out of
             two real ones (tried).
-      - [ ] A token that has already stopped does not end `write_byte` when the bus is free:
-            it writes, and says so (tried). The header's comment promises "canceled, with
-            nothing sent", which holds only while the operation waits for its turn.
+      - [x] A token that has already stopped ends every operation with nothing sent, also
+            when the bus is free.
       - Holds 2: a failure is thrown, and its text tells a card that is gone, one that did not
         answer in time and one that refused apart.
       - Holds 3: how a chip's frames look is the program's to say.
@@ -1236,7 +1235,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - [ ] `memory_device` draws the value of a half written cell anew at each reading, which
             is the easiest case for a store that reads several times. With cells that keep
             their value until the next start, 126 of 4800 double cuts lost the guide's
-            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`.
+            settings (tried, outside the tree). Wanted: that as a kind of `cut_damage`, about
+            20 lines in the model. A cure of the settings, by reasoning and not tried: a mark
+            in a program unit of its own, written once the settings' program has succeeded.
+            It costs one more program for each save and about 15 lines, and still loses to
+            some orders of three cuts. Three erase units in turn cost no program.
       - Holds 3: the chip, its units and the places on it are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `spi-nor` ([guide](../libraries/storage/spi-nor/USAGE.md)): write an image to a flash
@@ -1253,19 +1256,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - `struct never_idle {` breaks 4: wanted one in the library.
       - "Two and four data lines" breaks 4: wanted a bus and a driver that use them.
       - "changing the protection" breaks 4: wanted `co_await chip.unprotect()`.
-      - [ ] **An `open` during another operation sends the rest of it to a wrong place.**
-            `open` empties `part_` and `open_`, and `read`, `program` and `erase` look at
-            `open_` only once, before their first turn (`detail/device_impl.hpp`). Tried: a
-            second `open` that failed on the bus during a program of 4 KiB; the program
-            returned without an error, with 256 of its 4,096 bytes in place and 256 at 0x200,
-            where a board's start program may be. Wanted: the operation ends with `closed`,
-            and a test with an `open` between any two pieces.
+      - [x] An operation that an `open` cuts in two ends with `state_conflict` (`closed`),
+            also when the new `open` has succeeded by then, and sends nothing to a wrong
+            place (`spi_nor_reopen_test`).
       - [ ] A chip over 16 MiB without commands for four address bytes is left in that mode by
             `open` alone, so the board cannot start from it until it was without power.
             Wanted: a way to leave the mode, and the board's reset wired to it.
-      - [ ] Bit 5 of the status register counts as protection, where some chips use it to say
-            "the other end": alone it protects nothing, and the chip is refused all the same
-            (tried on the model).
+      - [x] Bit 5 of the status register alone is no protection on the W25Q128JV, by its data
+            sheet; `protection()` gives the bits.
+      - [ ] Other parts where bit 5 says "the other end" are still read-only with it, until
+            the program leaves the bit out of `protection_bits`: no other sheet was read.
       - Holds 3: the bus, the board and the place on the chip are the program's to choose.
       - Holds 5: no example reaches inside the library or works around a defect of it.
 - [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
@@ -1417,19 +1417,21 @@ Each batch of 12l appends its components' items under its own heading below.
       more in `fat` since a file's first cluster is written in two steps), and a program
       learns only at run time that a write is refused. Wanted: a `volume` whose `write`,
       `mkdir` and `sync` do not exist.
-- [ ] `sd`'s card never reports the lock switch: `geometry()`
-      (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
-      false, so a locked card is written until the card itself refuses. Wanted: the host
-      controller says how the switch stands, and the geometry with it.
-- [ ] Whose disk is it? A cross-library test in `tests/`: for each writer (blank, MBR, GPT,
-      FAT with one and two copies, exFAT), over the finished disk of each other writer,
-      every reader says "mine" or "not mine", and exactly one says "mine"; run whole, and
-      with a power cut at each write. `fat_exfat_format_test` is one cell of it, and found a
-      disk with two volumes. Nobody asks yet what `read_table` says after a format over a
-      GPT, whose second copy stays at the disk's end; and `sd` has no test with `exfat` or
-      with a table. (From the 12m storage series self-review, 2026-12-24.)
-- [ ] `take_free_blocks`, copied in five cost examples, is one helper of `block`'s testing
-      headers. (The same self-review.)
+- [x] `sd`'s card reports the lock switch: `geometry().read_only`, for a host that is an
+      `sd::obeys_lock`.
+- [ ] `fat` and `exfat`: a `sync()` after a failed one reports success for lost data. The
+      sectors are clean once the device took them, so the next `sync()` asks for a flush
+      alone. On `block`'s device in memory the file was gone after the second, good `sync()`
+      and a power cut in 102 of 640 runs (`fat`) and 72 of 448 (`exfat`), and nothing asked
+      for a repair. Wanted: the failure stays until the volume is mounted again.
+      `exfat_step_test` runs with `failed_flush_loses = false` until then.
+- [x] Whose disk is it? `whose_disk_test` puts each writer (MBR, GPT, FAT with one and two
+      copies, exFAT) over the finished disk of each other one and over a blank disk, whole
+      and with a power cut at each write, and asks every reader: the new owner alone finds
+      the disk, or after a cut at most one. It found an MBR over a FAT or exFAT volume.
+      - [ ] `sd` has no test with `exfat` or with a partition table.
+- [x] `take_free_blocks`, which was copied in five cost examples, is one helper of
+      `allocators`' testing headers (`free_blocks.hpp`): `block` does not depend on the pool.
 
 ### Batch 8, time
 

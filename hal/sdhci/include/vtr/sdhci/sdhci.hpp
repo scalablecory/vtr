@@ -97,7 +97,7 @@ inline constexpr std::uint32_t cmd_resp_none = 0u << 16, cmd_resp_136 = 1u << 16
 // Present State.
 inline constexpr std::uint32_t ps_cmd_inhibit = 1u << 0, ps_dat_inhibit = 1u << 1,
                                ps_buffer_write = 1u << 10, ps_buffer_read = 1u << 11,
-                               ps_card_inserted = 1u << 16;
+                               ps_card_inserted = 1u << 16, ps_write_enabled = 1u << 19;
 // Host Control 1 (byte 0 of 0x28) and Power Control (byte 1).
 inline constexpr std::uint32_t hc_4bit = 1u << 1, hc_high_speed = 1u << 2, hc_dma_mask = 3u << 3,
                                hc_dma_adma2 = 2u << 3, // with 32-bit descriptors
@@ -223,6 +223,11 @@ public:
     if (o_.card_detect_broken)
       return true;
     return (r_.template read<reg::present>().raw() & bits::ps_card_inserted) != 0;
+  }
+  // The level of the slot's lock switch wire (sd::lock_switch_host; 2.2.9, SDWP#). It says
+  // nothing on a board without the wire, so sd::card asks only a host in sd::obeys_lock.
+  bool write_protected() const noexcept {
+    return ready_ && (r_.template read<reg::present>().raw() & bits::ps_write_enabled) == 0;
   }
 
   // The divided clock nearest below `hz` (3.2.1): a 10-bit divider of base / 2N on version

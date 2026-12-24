@@ -25,7 +25,7 @@ driver and does not do UHS signalling. [USAGE.md](USAGE.md) shows it in use.
   descriptors of up to 32 KiB. What it cannot take goes through the data port, counted. A
   `host<Bus>` has none of it, in code or in fields.
 - Only 32-bit register accesses (the BCM2835 drops narrower writes); card detect, or a
-  slot without it.
+  slot without it; the card's lock switch, for `sd::obeys_lock`.
 - For an SDIO card, `host<sdio_slot<Bus>>`: the card's interrupt, blocks of any size, and
   a CMD53 the card refuses ended at its response. A `host<Bus>` has none of it, in code or
   in fields.

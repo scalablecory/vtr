@@ -105,7 +105,9 @@ public:
   device& operator=(const device&) = delete;
 
   // Finds the part and makes the device usable (the header comment). It may be called again
-  // after it failed, or to look at the part anew. Values: canceled; no_buffer_space when
+  // after it failed, or to look at the part anew. It waits for the piece on its way, also one
+  // that an operation gave up on, for up to `open_limit`; an operation that has more pieces
+  // to do then ends, whether this succeeds or not. Values: canceled; no_buffer_space when
   // there was no buffer. Throws: `io_failure` with not_connected for a part that does not
   // answer, timed_out for one that stays busy, or what the bus failed with;
   // `invalid_argument` (unsupported) for a part whose table is missing or not usable:
@@ -113,7 +115,9 @@ public:
   task<io::outcome<void>> open(io::cancel_token token = {});
 
   // flash::device's operations, values and throws. Before open() succeeded each throws
-  // `state_conflict` (closed), and the geometry is empty.
+  // `state_conflict` (closed), and the geometry is empty. So does one that an open() came
+  // between two pieces of, never having written elsewhere than it was asked to: a prefix of a
+  // program's bytes or of an erase's sectors is done, and which is not known.
   [[nodiscard]] flash::geometry geometry() const noexcept {
     return {part_.bytes, config_.program_unit, part_.erases[0].bytes};
   }
@@ -124,9 +128,12 @@ public:
   task<io::outcome<void>> erase(std::uint64_t offset, std::uint64_t bytes,
                                 io::cancel_token token = {});
 
-  // A protection bit was set at open(): programs and erases throw. Protection that does not
-  // show in those bits does not show here.
-  [[nodiscard]] bool read_only() const noexcept { return read_only_; }
+  // The protection bits set at open() protect something (protects() in commands.hpp): programs
+  // and erases throw. Protection that does not show in those bits does not show here.
+  [[nodiscard]] bool read_only() const noexcept { return protects(id_, protection_); }
+  // Those bits, as the status register has them. A caller whose part's data sheet says that
+  // they protect nothing leaves them out of device_config::protection_bits.
+  [[nodiscard]] std::uint8_t protection() const noexcept { return protection_; }
   // What open() found, also when it threw because of it.
   [[nodiscard]] const jedec_id& id() const noexcept { return id_; }
   [[nodiscard]] sfdp_status table() const noexcept { return table_; }
@@ -189,8 +196,10 @@ private:
   jedec_id id_;
   sfdp_status table_ = sfdp_status::reading;
   device_stats stats_;
-  std::uint8_t status_ = 0; // the last one that wait_ready() read
-  bool open_ = false, read_only_ = false;
+  std::uint8_t status_ = 0;     // the last one that wait_ready() read
+  std::uint8_t protection_ = 0; // the protection bits that open() found set
+  bool open_ = false;
+  std::uint32_t opens_ = 0; // how often open() began; an operation from before it ends
   // A program or erase command may have been sent, and the part was not seen ready since or
   // may still have its failure flags set: no other command goes out before settle() has
   // succeeded. settled_by_ bounds its wait.
