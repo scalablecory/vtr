@@ -2,8 +2,11 @@
 
 Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
 
-## Unreleased
+## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, and its examples: an order desk that serves its clients on one
+  thread, clients that say nothing, hang up or break off, work on another thread and
+  Ctrl+C, what a connection takes from memory, and what the common failures say.
 - First version (decision 0211): the completion port as an event source with
   high-resolution deadlines, and TCP streams, TCP listeners and UDP sockets over it, over
   IPv4 and IPv6.

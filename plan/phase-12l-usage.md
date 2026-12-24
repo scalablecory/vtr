@@ -219,8 +219,12 @@ parts of the same area, each closed as a batch.
       - A friction starts with its line of code, which an example must still have.
   - [ ] The newcomer check (step 3) leaves nothing in the tree that `status` could read:
         the batch's notes entry records it, and the lead checks that when a batch closes.
-  - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
-        whether its test starts one from WSL.
+  - [x] `OUTPUT` runs a Windows program from WSL: `iocp`'s six examples (batch 13b) are
+        compared so in the `windows-clang` preset.
+  - [ ] `usage.py refresh` builds and runs on linux-gcc alone (`PRESET` in
+        `tools/usage/usage_refresh.py`), so for a Windows component it formats and then
+        says that no example has an output. Until it takes the preset that registers the
+        examples, `run_example.py --write` and `usage.py sync` do its work.
 - [x] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
       `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
@@ -498,6 +502,18 @@ parts of the same area, each closed as a batch.
         is heard without a compiler and adds binary files.
 - [ ] Batch 13a, the Linux backends: `hal/linux`.
 - [ ] Batch 13b, the Windows backends: `hal/windows`.
+  - [x] The pilot, `iocp`: an informed demo. A fresh agent wrote a server for a guessing
+        game from the guide, with clients that keep their connection; it compiled as
+        written and ran three times of three. What it had to guess (what a write sends,
+        which failures are values, a time limit for each message, `drain` as the only
+        loop) is in the guide now, and so is a trap that its program avoided: a stream
+        closed with bytes unread resets the connection, and the answer is lost.
+  - [ ] `iocp`'s `tests/loopback_only.cpp` and `tests/native_helpers.cpp` fail the release
+        check's `test-files`, and `ratchet.json` does not hold them, so `usage.py status`
+        shows its release step as failed. A rename also touches `rio`'s and
+        `tests/windows`' CMake files.
+  - [ ] `rio`, `ioring`, `iphelper`, `allocators-windows`, `log-windows`,
+        `random-windows`, `throw-trace-windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,

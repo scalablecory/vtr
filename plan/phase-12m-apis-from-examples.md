@@ -1302,6 +1302,31 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
+- [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
+      sent as text, a time limit in one object, and names instead of addresses. Most of it
+      belongs to `async-io` and `executor`, and `uring` gains the same.
+      Target example: examples/iocp_target.cpp (new): the order desk with its time limit
+      and its end at Ctrl+C, and no class or loop that is there for the library.
+      - `std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),`
+        breaks 1: wanted `co_await to.write("coming", stop);`.
+      - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `iocp::loop loop;`.
+      - `else if (till.error() == io::error::closed)` breaks 1: wanted
+        `co_await io::accept_each(door, loop, serve);`.
+      - `io::linked_cancel_source stop(closing.token()); // when the desk closes, or`
+        breaks 1: wanted
+        `io::time_limit stop(loop, vtr::time::milliseconds(200), closing.token());`.
+      - `const std::jthread other([&] {` breaks 4: wanted
+        `co_await iocp::run_elsewhere(port, cook);`.
+      - `std::signal(SIGINT, &on_signal);` breaks 4: wanted `co_await iocp::ctrl_c(port);`.
+      - "It does no name resolution" breaks 4: wanted
+        `co_await iocp::connect(port, "example.com", 443);`.
+      - "A port belongs to one thread" breaks 3: wanted a listener that shares its
+        connections out among the ports of several threads.
+      - Holds 2: a failure throws a kind that says what happened, and a cancel is a value.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/loopback_only.cpp`, `tests/native_helpers.cpp`.
+
 ### Batch 14, CPUs and SoCs
 
 ### Batch 15, device drivers
