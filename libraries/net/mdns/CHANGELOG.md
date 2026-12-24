@@ -9,10 +9,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   small finder over the `dns` codec, strangers, the costs, and a program's test on a
   simulated network. The README has the common shape.
 
-- Hazards that were there before, and that the README now names:
+- Fixed: `run`, called again on one object, checks the name, announces it and says goodbye
+  as the first did. With an unchanged address it was silent.
+- Fixed: `valid_hostname` refuses what no host name may hold (RFC 1123 2.1): it takes
+  letters, digits and hyphens, no hyphen first or last. It checked the length alone.
+- Fixed: a query to the group from off the subnet is answered to the group, at the group's
+  rate, and not by unicast to a source that anybody can write (RFC 6762 11).
+- Fixed: a goodbye goes only to the groups whose family still has an address. It left from
+  0.0.0.0 when the address had gone first.
+- Added: `responder::message_size(list)`, the size of the largest answer for a list of
+  services, which `set_services` compares with the pool's buffer. It no longer counts the
+  repeated questions of a whole probe, so that somewhat larger sets are taken.
+- `address_changed()` and `set_services` are safe and open again after an exception from the
+  socket has ended `run`.
+- `run`'s states are coroutines with frames of their own in one block that they share
+  (decision 0040): Clang had put each into `run`'s frame.
+- Hazards that the README now names:
   "One planned answer",
-  "A second run is silent",
-  "Any text is a hostname",
+  "No goodbye without an address",
+  "A full set of services can pass the MTU",
   "The group is the composition's" and
   "Whoever answers is believed".
 

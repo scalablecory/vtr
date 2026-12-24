@@ -11,13 +11,21 @@ rename, three hosts starting together with one name (five seeds), post-probe con
 and a defended late prober, NSEC answers, goodbyes, re-probe on link return, late address
 assignment, and codec compression and pointer loops.
 
+`tests/mdns_rerun_test.cpp`: `run` called again after a stop and after an exception, and
+the hostnames that are refused. `tests/mdns_reach_test.cpp`: askers from off the subnet
+(another port, a QU question), an address that goes before the stop or comes back, and
+four services at the bound of `message_size`.
+
+`mdns_frames` (ctest) holds the coroutine frames to `tests/frames.json`.
+
 ## mdns6_test
 
 `tests/mdns6_test.cpp`, a dual-stack responder with IPv6 on the native stack: probes and
 announcements on both groups with A and AAAA, IPv6-only and IPv4-only sets, the other
 family's records as additional data, the NSEC bitmap, per-record known answers, per-kind
 rate limits, AAAA and A conflicts in both states, types we do not own, the sorted
-tie-break, goodbyes for a lost family, a changed set without a goodbye, and unicast
+tie-break, goodbyes for a lost family (through the other family only) and at a stop
+(through both), a changed set without a goodbye, and unicast
 sources over both families (link-local answered, off-link ignored).
 
 ## mdns_sd_test

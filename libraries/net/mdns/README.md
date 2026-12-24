@@ -18,8 +18,9 @@ services up. [USAGE.md](USAGE.md) shows it in use.
 
 API:
 
-- `vtr/mdns/responder.hpp`: `mdns::responder<Socket, Timers, Observer, Frames,
-  MaxServices>`: `set_services`, `run`, `hostname`, `instance_name`, `current`, `stats`,
+- `vtr/mdns/responder.hpp`:
+  `mdns::responder<Socket, Timers, Observer, Frames, MaxServices>`: `set_services`,
+  `message_size`, `run`, `hostname`, `instance_name`, `current`, `stats`,
   `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
   `address_change`, `responder_stats`.
 - `vtr/mdns/names.hpp`: `valid_hostname`, `valid_service_type`, `valid_txt`.
@@ -45,7 +46,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
 The responder borrows its socket, timer service, address context and `buffer_pool`, and
 keeps the pointers in `config::hostname` and in each `service`: all must outlive it.
 `run(stop)` returns when `stop` is canceled, after it has sent goodbyes; every wait inside
-it is canceled with it. Nothing but the coroutine frames is allocated.
+it is canceled with it. It may be called again after it has ended, also by an exception,
+and then checks and announces the name as the first time. Nothing but the coroutine frames
+is allocated.
 
 `run()` takes one lease for its receives when it starts and holds it until it ends,
 reusing it after each message, so the receive loop never finds the pool dry (decision
@@ -66,8 +69,9 @@ sent.
   within 8.1's limit. A conflicting response after probing sends the same name back to
   probing (9). Goodbyes (TTL 0) are no claims.
 - Two announcements, a second apart. Goodbyes for what was announced on stop, on a rename
-  and when the addresses go (10.1). A new address is announced with the cache-flush bit
-  instead (8.4).
+  and when the addresses go (10.1), to the group of each family that still has an address:
+  without one nothing is sent, since 0.0.0.0 is no source. A new address is announced with
+  the cache-flush bit instead (8.4).
 - `link_changed(true)` probes and announces again (13).
 - The address is read every `config::address_poll` (1 s). A composition that calls
   `address_changed()` whenever it may have changed sets it to zero, and an idle responder
@@ -83,7 +87,9 @@ sent.
   to a probe, which is a query whose authority section names a name it asks about (6). QU
   questions are answered by unicast, or by multicast when the record was not multicast
   within a quarter of its TTL (5.4). Queries from another port than 5353 are answered by
-  unicast with the question echoed and TTL 10, each of them.
+  unicast with the question echoed and TTL 10, each of them (6.7). A query to the group
+  from off the subnet gets neither: it is answered to the group, at the group's rate (11),
+  so that nobody can aim answers at a host elsewhere.
 - Queries for other types of our names get an NSEC record that lists the types we have,
   and address answers carry it as additional data (6.1).
 - Known answers with at least half our TTL are suppressed. A truncated query's answer
@@ -116,7 +122,8 @@ addresses through `ipv6_options`: `net::interface_ipv6_addresses` and
 many instances, set with `set_services` before `run`. Zero compiles none of it.
 `set_services` returns false for too many, a missing field, control characters in a title,
 a malformed type (RFC 6335 5.1) or TXT data, and for a set whose largest message (every
-record, names at their longest) would not fit one buffer of the pool.
+record, names at their longest) would not fit one buffer of the pool. `message_size` gives
+that message's size, so that a caller can tell this cause from the others.
 
 Each instance gets a shared PTR (TTL 4500), and unique SRV and TXT records (TTL 120 and
 4500), and each type one `_services._dns-sd._udp.local` PTR. The instance names are
@@ -138,30 +145,32 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
 
 ## Limits and frames
 
-- One hostname of 1 to `max_hostname` (50) bytes, so that a rename's `-N` fits the 63-byte
-  label: a longer or empty one is refused, never cut. Names up to 255 bytes
-  (`dns::max_name`).
+- One hostname of 1 to `max_hostname` (50) letters, digits and hyphens (RFC 1123 2.1), no
+  hyphen first or last, so that a rename's `-N` fits the 63-byte label: another is refused,
+  never cut. Names up to 255 bytes (`dns::max_name`).
+- `config::on_link` tells who is on the subnet. Without it, as over kernel sockets, every
+  source counts as near, a forged one from elsewhere too.
 - One A record and up to 4 AAAA records (an IPv4 responder has no storage for them);
   at most 8 services, whose four records each are a 32-bit mask.
 - One planned (delayed) answer at a time, into which later plans merge.
 - Buffers: at most two at once, one of them for the whole of `run`.
 - Frames: from the responder's `Frames` allocator (a template parameter, the default pool
-  by default; the object a constructor argument), every frame of the responder. At most
-  5 are live at once with GCC 14 (the largest 2016 bytes) and 2 with Clang 20 -O2, which
-  merges callee frames (the largest 2424 bytes); `mdns_test` "the responder's coroutine
-  frames all come from its Frames allocator" checks the bound of 5, and
-  `examples/mdns_cost.cpp` counts the bytes.
+  by default; the object a constructor argument), every frame of the responder. What `run`
+  awaits takes turns in one block that lasts as long as `run` (decision 0040). At most 5
+  frames are live at once (`mdns_test` "the responder's coroutine frames all come from its
+  Frames allocator"). The largest in `examples/mdns_cost.cpp`, which counts the bytes, is
+  `handle`'s: 2368 with GCC 14 (debug), 1184 with Clang 20 (optimized).
 
 ## Known hazards
 
 - **One planned answer.** A deferred answer (a truncated query, or a QU question answered
   late) is one slot. A second querier's plan merges into it. When the two would be
   answered at different unicast destinations, the merged answer goes by multicast.
-- **A second run is silent.** `run` on a responder that has run to its end, with the same
-  address, neither probes nor announces, and says no goodbye at its end. Call
-  `link_changed(true)` before it.
-- **Any text is a hostname.** `valid_hostname` checks the length alone: a space, a dot
-  (two labels) or a control character goes out as it is.
+- **No goodbye without an address.** When the address is gone before `run` is stopped,
+  others keep the name for up to its TTL (120 s). Stop the responder first.
+- **A full set of services can pass the MTU.** `message_size` bounds an answer by the
+  pool's buffer, not by the link: with 2048-byte buffers an answer of more than 1472 bytes
+  goes out in IP fragments, which RFC 6762 17 does not allow for several records.
 - **The group is the composition's.** The responder does not join 224.0.0.251 or ff02::fb.
   Without them it announces, and hears no query and no conflict.
 - **Whoever answers is believed.** mDNS has no authentication: a host on the link can
@@ -181,8 +190,9 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
 ## Verification
 
 - `mdns_test`: a simulated three-host segment: probing, announcing, every query kind,
-  rate limits, known answers, conflicts and renames, goodbyes, a dry pool; the codec's
-  limits are its second source, `tests/mdns_codec_test.cpp`.
+  rate limits, known answers, conflicts and renames, goodbyes, a dry pool, a second run,
+  askers from off the subnet; the codec's limits (`tests/mdns_codec_test.cpp`).
+- `mdns_frames`: the coroutine frames against `tests/frames.json`.
 - `mdns6_test`: a dual-stack responder on the native stack, both families' records,
   conflicts, tie-break, goodbyes and unicast sources.
 - `mdns_sd_test`: DNS-SD browse, enumeration, SRV and TXT, refusals, conflicts and
@@ -194,8 +204,8 @@ none becomes a loop. A refused coroutine frame leaves `run` as `out_of_space`
   two services, IPv4 or dual stack, over time, from the seeds in `fuzz/corpus/`; the codec
   is fuzzed in `dns`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
-  `tests/mutations.json`, which holds only the IPv6 logic's and the hostname refusal's
-  (`tests/README.md` says what was lost).
+  `tests/mutations.json`, without the DNS-SD logic's (`tests/README.md` says what was
+  lost).
 
 ## Benchmarks
 

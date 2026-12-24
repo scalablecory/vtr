@@ -197,7 +197,7 @@ bool responder<Socket, Timers, Observer, Frames, MaxServices>::any_service_rival
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
-    std::allocator_arg_t, handle_frames&, std::span<const std::byte> msg, endpoint from,
+    std::allocator_arg_t, step_frames&, std::span<const std::byte> msg, endpoint from,
     address_type to) -> vtr::task<verdict> {
   dns::reader r(msg);
   auto h = r.read_header();
@@ -443,7 +443,8 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
       p.extra |= static_cast<mask>(all & ~p.recs);
   p.extra = static_cast<mask>(p.extra & ~known);
   const counts n = answer_counts(p);
-  const bool legacy = from.port() != port;
+  const bool near = on_link(from.address());
+  const bool legacy = near && from.port() != port;
   if (legacy) {
     ++stats_.legacy_unicast;
     co_await emit(from, [&](dns::writer& w) {
@@ -459,10 +460,9 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
   bool shared = false;
   if constexpr (with_services)
     shared = (p.svc.recs & svc_shared) != 0;
-  // A QU question gets a unicast answer only if the records were multicast within a
-  // quarter of their TTL; otherwise the answer is multicast to refresh every cache (RFC
-  // 6762 5.4).
-  qu = qu && multicast_recently(fam, p, timers_->now());
+  // A QU question gets a unicast answer only if the records were multicast within a quarter
+  // of their TTL; otherwise the answer is multicast to refresh every cache (5.4).
+  qu = qu && near && multicast_recently(fam, p, timers_->now());
   if (!probe && (truncated || h->qdcount > 1 || shared)) {
     const time::duration d = truncated
                                  ? random_between(time::milliseconds(400), time::milliseconds(500))
@@ -634,8 +634,8 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::defer(
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-vtr::task<void>
-responder<Socket, Timers, Observer, Frames, MaxServices>::send_deferred(time::instant now) {
+vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_deferred(
+    std::allocator_arg_t, step_frames&, time::instant now) {
   deferred_answer d = deferred_;
   deferred_.active = false;
   plan p = d.p;
