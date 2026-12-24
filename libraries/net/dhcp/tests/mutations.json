@@ -334,8 +334,8 @@
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "    ++stats_.send_errors;",
-  "to": "    (void)0;",
+  "from": "    auto r = co_await sock_->send_to(std::move(l), to);\n    if (!r.status)\n      ++stats_.send_errors;",
+  "to": "    auto r = co_await sock_->send_to(std::move(l), to);\n    if (!r.status)\n      (void)0;",
   "test": "dhcp_test",
   "filter": "a failing socket paces retries",
   "why": "a send that the socket refused is counted"
@@ -370,5 +370,9 @@
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    ++stats_.addresses_lost;\n  start_over();", "to": "    ++stats_.addresses_lost;\n  link_changed(true);", "test": "dhcp_test", "why": "an address lost to another host is given up, not confirmed"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  if (!running_)\n    return;\n  drop_lease_ = true;", "to": "  drop_lease_ = true;", "test": "dhcp_test", "filter": "told before a run does not disturb it", "why": "start_over without a run() does nothing"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    lease_ = {}; // an earlier run's", "to": "    // an earlier run's", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run asks for no address that an earlier one gave back"},
- {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  unbind();\n  state_ = state::init;\n}", "to": "  unbind();\n}", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run after one that had an address does not take up the old lease"}
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  unbind();\n  state_ = state::init;\n}", "to": "  unbind();\n}", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run after one that had an address does not take up the old lease"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    const bool unspecified = f.ciaddr.is_any(); // not from the address the host holds", "to": "    const bool unspecified = f.ciaddr.is_any() && false; // not from the address the host holds", "test": "dhcp_test", "filter": "the messages with ciaddr 0 leave from 0.0.0.0", "why": "a link-local host's REQUEST leaves from 169.254/16, which the server's host drops, and no lease comes (RFC 2131 4.1)"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    const bool unspecified = f.ciaddr.is_any(); // not from the address the host holds", "to": "    const bool unspecified = true; // not from the address the host holds", "test": "dhcp_test", "filter": "the messages with ciaddr 0 leave from 0.0.0.0", "why": "a renewal (ciaddr the lease) leaves from the leased address, unicast, not from 0.0.0.0"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    broadcast_host<H> && requires(Socket& socket, vtr::lease buffer, io::ipv4_endpoint to) {", "to": "    false && broadcast_host<H> && requires(Socket& socket, vtr::lease buffer, io::ipv4_endpoint to) {", "test": "dhcp_test", "filter": "the messages with ciaddr 0 leave from 0.0.0.0", "why": "a link-local host with a socket that names its source sends from 0.0.0.0"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    broadcast_host<H> && requires(Socket& socket, vtr::lease buffer, io::ipv4_endpoint to) {", "to": "    true && requires(Socket& socket, vtr::lease buffer, io::ipv4_endpoint to) {", "test": "dhcp_test", "filter": "the messages with ciaddr 0 leave from 0.0.0.0", "why": "a host that holds no other address (not a broadcast host) sends as its socket does, so a program without link-local links no send_from"}
 ]

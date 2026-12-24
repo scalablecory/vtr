@@ -311,6 +311,15 @@ public:
     return {s_, id_, std::move(l), t};
   }
   send_awaiter send_to(vtr::lease l, io::ipv4_endpoint to, io::cancel_token t = {}) noexcept;
+  // send_to with the IP source `source` in place of the interface's address: the
+  // interface's own, or the unspecified address (0.0.0.0) to the limited broadcast address,
+  // as a host that has no address of its own sends while it starts (RFC 1122 3.2.1.3; a
+  // DHCP client's messages with ciaddr 0, RFC 2131 4.1, whatever the interface holds, a
+  // link-local address included). Any other source, or 0.0.0.0 to any other destination,
+  // is invalid_argument (`invalid_argument`) and sends nothing. A program that never calls
+  // it links none of it.
+  send_awaiter send_from(vtr::lease buffer, io::ipv4_address source, io::ipv4_endpoint to,
+                         io::cancel_token token = {}) noexcept;
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   // A datagram larger than the path MTU (the interface MTU for broadcast and multicast)
   // goes in fragments with DF clear, up to the IPv4 limit (65507 bytes of data); one that
@@ -334,6 +343,12 @@ private:
   friend class stack;
   friend class udp6_socket;
   udp_socket(stack* s, detail::handle_id id) noexcept : s_(s), id_(id) {}
+  // send_to's and send_from's body, with the IP source `given` when Given, else the
+  // interface's address (src/stack_udp_send.hpp; inlined into each, in a file of its own,
+  // so send_to's code does not change with send_from).
+  template <bool Given>
+  [[gnu::always_inline]] inline send_awaiter send_as(vtr::lease& buffer, io::ipv4_endpoint to,
+                                                     io::ipv4_address given) noexcept;
   stack* s_ = nullptr;
   detail::handle_id id_{};
 };

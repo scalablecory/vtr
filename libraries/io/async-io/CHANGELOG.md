@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `legacy_datagram_socket::send_from`, the wrapped socket's `send_from` (an
+  explicit IP source) in the old form, where it has one.
 - Added: `op_table_base::more(id)`, a multishot operation's completion before its last:
   the slot stays pending and the waiter registered then is resumed (and taken).
 - Changed: `accept_gate::after` takes its wake token as a parameter (a listener's

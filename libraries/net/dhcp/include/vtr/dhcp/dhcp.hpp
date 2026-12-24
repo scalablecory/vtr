@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -151,6 +152,20 @@ template <class H>
 concept broadcast_host = requires(H& h) {
   { h.broadcast_replies() } -> std::same_as<bool>;
 };
+
+// Such a host's address is not the client's to send from: with a socket that can name its
+// source (`send_from`, as the native stack's), each message with ciaddr 0 (DISCOVER,
+// SELECTING's and INIT-REBOOT's REQUEST, DECLINE) leaves from 0.0.0.0 (RFC 2131 4.1),
+// though the interface holds a link-local address; a server's host may drop one from a
+// source it has no route to. Any other pair sends as the socket does. The two sends are one
+// type, so the client awaits either from one place.
+template <class H, class Socket>
+concept unspecified_source =
+    broadcast_host<H> && requires(Socket& socket, vtr::lease buffer, io::ipv4_endpoint to) {
+      {
+        socket.send_from(std::move(buffer), io::ipv4_address{}, to)
+      } -> std::same_as<decltype(socket.send_to(std::move(buffer), to))>;
+    };
 
 // What survives a restart: enough for INIT-REBOOT (RFC 2131 3.2), which asks the server to
 // confirm the address. Lease times are not kept (the clock restarts).
