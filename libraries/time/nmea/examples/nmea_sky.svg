@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 440" width="400" font-family="sans-serif" font-size="12" fill="#444444" text-anchor="middle" stroke-width="2">
+<rect width="400" height="440" rx="8" fill="#ffffff"/>
+<g fill="none" stroke="#d5d5d5" stroke-width="1">
+<circle cx="200" cy="200" r="160"/>
+<circle cx="200" cy="200" r="106.7"/>
+<circle cx="200" cy="200" r="53.3"/>
+<path d="M40 200H360M200 40V360"/>
+</g>
+<g font-weight="bold"><text x="200" y="30">N</text><text x="374" y="204">E</text><text x="200" y="380">S</text><text x="26" y="204">W</text></g>
+<circle cx="231.3" cy="212.7" r="11.5" fill="#257de0"/>
+<text x="231.3" y="236.7">G5</text>
+<circle cx="130.8" cy="228.0" r="10.8" fill="#257de0"/>
+<text x="130.8" y="252.0">G13</text>
+<circle cx="192.9" cy="301.1" r="10.0" fill="#257de0"/>
+<text x="192.9" y="325.1">G15</text>
+<circle cx="111.4" cy="123.0" r="8.8" fill="#257de0"/>
+<text x="111.4" y="147.0">G18</text>
+<circle cx="282.8" cy="173.1" r="10.5" fill="#257de0"/>
+<text x="282.8" y="197.1">G20</text>
+<circle cx="277.5" cy="85.0" r="6.8" fill="#257de0"/>
+<text x="277.5" y="109.0">G29</text>
+<circle cx="129.3" cy="327.5" r="5" fill="none" stroke="#257de0"/>
+<text x="129.3" y="351.5">G30</text>
+<circle cx="240.8" cy="153.0" r="10.2" fill="#f47230"/>
+<text x="240.8" y="177.0">R68</text>
+<circle cx="157.3" cy="174.4" r="11.0" fill="#f47230"/>
+<text x="157.3" y="198.4">R69</text>
+<circle cx="325.9" cy="191.2" r="7.5" fill="#f47230"/>
+<text x="325.9" y="215.2">R78</text>
+<circle cx="154.4" cy="74.7" r="5" fill="none" stroke="#f47230"/>
+<text x="154.4" y="98.7">R84</text>
+<circle cx="255.6" cy="273.8" r="9.8" fill="#00b894"/>
+<text x="255.6" y="297.8">E3</text>
+<circle cx="176.1" cy="235.4" r="11.2" fill="#00b894"/>
+<text x="176.1" y="259.4">E8</text>
+<circle cx="89.1" cy="215.6" r="9.0" fill="#00b894"/>
+<text x="89.1" y="239.6">E13</text>
+<circle cx="227.0" cy="73.1" r="6.2" fill="#00b894"/>
+<text x="227.0" y="97.1">E24</text>
+<g text-anchor="start"><circle cx="90" cy="416" r="6" fill="#257de0"/><text x="101" y="420">GPS</text>
+<circle cx="160" cy="416" r="6" fill="#f47230"/><text x="171" y="420">GLONASS</text>
+<circle cx="260" cy="416" r="6" fill="#00b894"/><text x="271" y="420">Galileo</text></g>
+</svg>

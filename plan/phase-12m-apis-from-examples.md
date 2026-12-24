@@ -80,6 +80,45 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 8, time
 
+- [ ] `nmea` ([guide](../libraries/time/nmea/USAGE.md)): from a sentence to a position in
+      degrees and a point in time, each in one call.
+      Target example: examples/nmea_target.cpp (new): position, speed and time printed
+      from a serial port in ten lines, with no arithmetic and no nested optional.
+      - `double degrees(const nmea::coordinate& c) { return double(c.nanodegrees()) / 1e9; }`
+        breaks 4: wanted `fix->latitude->degrees()`, in a header of its own, since the
+        firmware uses no floating point here.
+      - `if (!fix || fix->quality == 0 || !fix->time || !fix->latitude || !fix->longitude)`
+        breaks 1: wanted `if (const auto at = fix->position())`.
+      - `const auto fix = nmea::parse(s).and_then(nmea::decode_gga);` breaks 1: wanted
+        `nmea::decode<gga>(s)`.
+      - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
+        `fix->utc(released)`, which corrects the week rollover.
+      - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
+      - `if (const auto sent = w.finish())` breaks 2: the shared item on error texts.
+      - Holds 3: the port, the length limit, a decoder of one's own and a machine without
+        an operating system change a type or a line.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
+      - Held by the release check: `tests/fields_test.cpp`, `tests/framer_test.cpp`,
+        `tests/pstm_writer_test.cpp`, `tests/sentences_test.cpp`.
+- [ ] `stability` ([guide](../libraries/time/stability/USAGE.md)): an estimator that owns
+      the past it looks back on, and takes its sample interval as a time.
+      Target example: examples/stability_target.cpp (new): a day's record with one hole
+      and one wild reading in it, printed with an error bar for each span, with no size
+      and no unit worked out by hand.
+      - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: wanted
+        `stability::record<adev<5>>`, sized by the longest span.
+      - `stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);` breaks
+        2: wanted `{.sample_every = 1s}`.
+      - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
+      - "gaps in the data (a missing sample must be filled by the caller or the record
+        split)" breaks 4: wanted `history.skip()`.
+      - Holds 3: another estimator, a window, a drift in the holdover or a fourth clock is
+        another type or argument, and the loop stays.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `tests/confidence_test.cpp`,
+        `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
+
 ### Batch 9, platform, the machine
 
 ### Batch 10, platform, the buses
