@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Breaking: every `start()` is `[[nodiscard]]`. The I²C and SPI controllers' is `in_use`,
+  touching nothing, while a transfer is queued or running.
+- Fixed: a second `start()` of the I²C or SPI controller disabled the block under a running
+  transfer. After one that was refused, a transfer of a device bound before it timed out
+  (I²C) or never completed (SPI); it is `fault` at once.
 - Breaking: over a domain that is not coherent, `axi_dma_queue` refuses a destination that
   shares a cache line with bytes outside its lease (`unsupported`), and `ssi_axi_dma` leaves
   such a read to the FIFO. Both could lose received bytes behind a success. Known hazard:

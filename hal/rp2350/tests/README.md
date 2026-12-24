@@ -89,10 +89,10 @@ unaligned transfers.
 and a multi-channel trigger; read and write errors and their clearing; an abort of a
 stalled channel that had written, with no chain firing and an immediate restart that
 transfers; an abort that never ends; an SPI frame to a TDC by DMA, 64 bytes with a slow
-shifter and no overrun, an exchange past its deadline with nothing going out later, a
-DMA error in an exchange; the edge captures streamed into an eight-word ring through many
-wraps, each 300 cycles after the last, the FIFO kept empty; a lapped consumer told and
-resynced; bad rings.
+shifter and no overrun, an exchange past its deadline with nothing going out later, a DMA
+error in an exchange, an open during one refused; the edge captures streamed into an
+eight-word ring through many wraps, each 300 cycles after the last, the FIFO kept empty; a
+lapped consumer told and resynced; bad rings.
 
 The ring's period being a multiple of its size (positions kept across the count's reload
 every 2^28 words) is a static_assert: the model cannot run that far.

@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`drivers-again`: a driver that is started a second time means the new device, or refuses.**
+  The probes of `e1000` and `nvme`, `bcm2835`'s `dma_channel::init`, `rp2350`'s
+  `spi_master::open` (now a bool) and `start` of every `designware` and `rp1` block are
+  `[[nodiscard]]`, and refuse during a transfer. `hello_web` is +0 bytes from it.
+  `readme_image.py measure --check` on this PC says that `README.md` and
+  `showcases/hello-web.md` have drifted (1,700,352 bytes here), at least in part from the
+  `virtio` change below: yours to remeasure.
 - **`cpu-defects` changes four APIs;** every caller in the tree is converted. A `cortex_m`
   program calls `enable_line` after it has served a device, since the handler now shuts the
   line it takes, and `mps2-an505`'s eight lines are interrupts 5 to 12 instead of 80 to 87.
@@ -31,7 +38,11 @@ Since a596484f9:
 - **For `.claude/agents/vtr-worker.md`:** a new example or test is built on every preset that
   its CMake condition admits, in the commit that adds it; a report that ran part of a gate
   says what the missing steps would have built; the release step after the first commit runs
-  also when a public header changed; and a check run of a fuzz target uses `--no-merge`.
+  also when a public header changed; a check run of a fuzz target uses `--no-merge`; for each
+  call that can be refused after a success, an object bound before it is tested; and a
+  footprint row names the changed symbol that the program holds, or is left out.
+  **For `tools/hooks/no_conflict_markers.py`:** its refusal could say that the `git add` in
+  the same command did not run either.
   **For `.claude/rules/tests.md`:** a mutant that restores an old order moves the line, and
   does not copy it.
 - **Hyper-V tells the time once in 5 s** (decision 0209, measured): after a reading it is

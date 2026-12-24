@@ -478,6 +478,8 @@ TEST_CASE("rp1 pwm: start refuses another block, an unknown clk_pwm and bound ch
     REQUIRE(r.ready());
     r.ch.set_clock_hz(rp1::clock_id::pwm0, 0);
     CHECK_EQ(r.blk.start().error_or(no_pwm_error), pwm::error::unsupported);
+    CHECK(!r.blk.started()); // the refused restart ended the first start
+    CHECK_EQ(r.blk.attach(0).error_or(no_pwm_error), pwm::error::fault);
   }
   {
     rig r;

@@ -187,7 +187,7 @@ public:
 
   // unsupported for a block that is not the DMA controller; then the controller's start
   // (designware::axi_dmac::start).
-  designware::dma_result<void> start() noexcept {
+  [[nodiscard]] designware::dma_result<void> start() noexcept {
     if (p_.id() != block_id::dma)
       return std::unexpected(designware::dma_error::unsupported);
     return c_.start();
