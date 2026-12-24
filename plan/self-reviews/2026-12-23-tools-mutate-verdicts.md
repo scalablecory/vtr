@@ -18,25 +18,25 @@
 ## 3. Inefficiency
 
 - The 10 stale entries took over 3 minutes to rerun, because several have the oracle
-  `test_mutate_*.py`, every file of the suite, where one file would do (A20 asks for this).
-  The same glob made `--test tools/tests/test_mutate_held.py` select 130 entries, 42 to 116
-  minutes; I named my 30 by index instead.
-- `tools/README.md`'s row for `mutate.py` is one line of over 10,000 characters. Reading it
-  to edit it cost more context than any source file of the batch.
+  `test_mutate_*.py`, every file of the suite, where one file would do (A20 asks for
+  this). The same glob made `--test tools/tests/test_mutate_held.py` select 130 entries,
+  42 to 116 minutes; I named my 30 by index instead.
+- `tools/README.md`'s row for `mutate.py` is one line of over 10,000 characters. Reading
+  it to edit it cost more context than any source file of the batch.
 
 ## 4. Rework
 
 - The check for other changed files named the run's own verdict file, where git does not
   ignore the save directory. My first test failed on it, and I took it for a fault of the
   fixture and gave that a `.gitignore`. `ci.sh deps` then failed in three cases of
-  `test_mutate_since.py`, and only then did I repair the tool. I had also not run that file
-  before the merge.
-- An Edit whose `old_string` ended in a space lost it, and the source read `left= sum(`. No
-  test and no lint sees that; a stale mutation entry did.
-- Two mutants were `[INVALID]` because a test let `[REFUSED]` through to its output, and one
-  because a wait of 30 s in the test was longer than the mutant's limit of 21 s.
-- A fake `python3` in `test_ci_sh.py` printed ctest lines for any script; `ci.sh` now calls
-  a second one.
+  `test_mutate_since.py`, and only then did I repair the tool. I had also not run that
+  file before the merge.
+- An Edit whose `old_string` ended in a space lost it, and the source read `left= sum(`.
+  No test and no lint sees that; a stale mutation entry did.
+- Two mutants were `[INVALID]` because a test let `[REFUSED]` through to its output, and
+  one because a wait of 30 s in the test was longer than the mutant's limit of 21 s.
+- A fake `python3` in `test_ci_sh.py` printed ctest lines for any script; `ci.sh` now
+  calls a second one.
 
 ## 5. The work product
 
@@ -52,8 +52,8 @@
 
 - `--rerun-failed` was used on this batch's own two failures, and did what I had done by
   hand with `--only`. It cannot be joined with `--append-to`, which I then wanted.
-- `mutate.py --quotes FILE`, or A16's `--touching`: the entries that quote a file, by line,
-  before an edit. It would have saved the two refused commits.
+- `mutate.py --quotes FILE`, or A16's `--touching`: the entries that quote a file, by
+  line, before an edit. It would have saved the two refused commits.
 
 ## 7. Instructions
 
@@ -67,8 +67,8 @@
 - `.claude/agents/vtr-worker.md`, "while one runs, edit no source and build no preset in
   this tree (`readme_image.py --build` and `footprint.py` build too)": a build is refused
   now; an edit and `lint --fix` are not.
-- The hook `tools/hooks/no_shell_edits.py` refused inline Python that wrote only to `/tmp`,
-  because its text held repository paths as data. The Write tool did it.
+- The hook `tools/hooks/no_shell_edits.py` refused inline Python that wrote only to
+  `/tmp`, because its text held repository paths as data. The Write tool did it.
 
 ## 8. Recommendations
 
