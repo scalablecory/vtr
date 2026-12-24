@@ -14,7 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `fat` and `exfat`; decision 0241). New: `testing/failed_flush.hpp`, sweeps that fail
   each request of a file system's changes, of a mount and of an unmount.
 - A usage guide, `USAGE.md`: a game's score that survives a power cut, on a disk in memory
-  and on a file. Its examples replace `block_example`.
+  and on a file. It writes only over blocks that hold a score, or that a person gave it by
+  name (`--new`). Its examples replace `block_example`.
 - New: `testing/torn_writes.hpp`, sweeps of power cuts that tear the write they interrupt
   (was the `fat` tests' own; used by `fat` and `exfat`).
 - New: `testing/kept_files.hpp`, whether a file system's repair kept the files that the

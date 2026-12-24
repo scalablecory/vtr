@@ -51,7 +51,9 @@ dirty again, and writes are lost when file data had left the cache.
 
 `tests/block_scores_test.cpp`: the guide's score (`examples/scores.hpp`) after a flush that
 failed, saved again on 4000 disks with a power cut at each write. With `make_sure` before
-the next save the last good score is never lost; without it, sometimes.
+the next save the last good score is never lost; without it, sometimes. On a disk full of
+other bytes `save` and `make_sure` write nothing; `prepare` makes two blocks the game's, and
+they are after a power cut too.
 
 ## block_run_test
 

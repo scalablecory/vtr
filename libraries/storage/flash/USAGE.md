@@ -206,9 +206,15 @@ a chip that is in use: no settings are here, and something else is; units erased
 At no step are the settings lost. In the fourth line the new ones are complete, though the
 program never heard of it: it must live with both.
 
-**`save` erases the first two units of the chip.** If your board starts from this chip,
-its program is probably there. Settings and the log below on one chip also erase each
-other. Give each of them a place of its own, and add that to every offset.
+**The first two units of the chip must be free.** If your board starts from this chip, its
+program is probably there. `save` takes units that hold its settings or are blank, as on a
+new chip, and throws when it finds something else (the last line). If that may go, erase
+the two units yourself, once, when a person says so. It is the same when the power goes
+during the very first save: `save` cannot tell what is left from somebody else's data. So
+write the first settings where the device is made.
+
+Settings and the log below cannot share a chip as they are. Give each of them a place of
+its own, and add that to every offset.
 
 The chip in memory has two erase units of 4096 bytes. `cells` is what it holds. `states`
 is its notebook, with one entry for each program unit. Both must outlive it. `world` is a
@@ -351,6 +357,9 @@ private:
 };
 ```
 
+The log takes the whole chip, so `start` refuses one that has no entry and is not blank.
+This chip is in use at first, and then the program erases it.
+
 Four days, on a chip that writes 16 bytes at once. The first two and the last end in a
 power cut. After that one write fails, and the box starts again and goes on:
 
@@ -371,7 +380,7 @@ gap in the numbers shows the restart.
 
 **A device that restarts all the time loses its history.** When the chip is full, each
 start with a ride after it erases the oldest unit, full of entries. The last line shows
-it: three rides, two starts, and the entries went from 649 to 351. It also wears the flash
+it: three rides, two starts, and the entries went from 648 to 351. It also wears the flash
 out.
 
 `program` writes whole program units, and each of them once between two erases. How large
@@ -516,6 +525,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   settings that survives two cuts is a page of code, and easy to get wrong. Wanted:
   `flash::settings<thermostat> kept(flash); co_await kept.save(next);`.
 - `class black_box {` breaks 4: so is a log. Wanted: `flash::log<entry> box(flash);`.
+- `vtr::task<bool> blank(Flash& flash) {` breaks 4: each store has to find out whether its
+  place on the chip is free. Wanted: that the two above do, and say what they found.
 - `std::vector<std::byte> memory(units * size.program_unit);` breaks 1: the caller pads to
   whole program units. Wanted: `co_await flash.program(place, next)`, which does.
 - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: one write takes a vector, a

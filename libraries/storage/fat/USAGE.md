@@ -843,7 +843,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   empty `std::optional` at the end, and throws when it cannot read.
 - `if (saved.error() != fat::error::writes_lost)` breaks 4: when the card fails to save, each
   program needs a loop, a mount and a repair to get its bytes there. Wanted:
-  `co_await volume.keep(note);`, which holds them until they are safe.
+  `co_await volume.keep("/note.txt", note);`, which returns when they are safe.
 - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
   every program that writes needs this, and one that forgets it works until the first
   power cut. Wanted: `co_await volume.mount(card, {.repair = true})`.

@@ -195,7 +195,7 @@ with flush      the score is there 1000 times, an older one   0, none at all   0
 without flush   the score is there  577 times, an older one 372, none at all  51
 ```
 
-Without the flush, one game in two finds less than it had saved, and some find nothing.
+Without the flush, one game in two finds less than it had saved, and some find none of it.
 The disk had said "written" each time, and that is all it had promised.
 
 **Written is not safe; flushed is.** Until a `flush` returns, a disk may keep a write,
@@ -252,9 +252,12 @@ blocks of game.img that changed: 100 101
 and a request that leaves the slice is refused with `invalid_argument`. So a mistake in it
 cannot reach the rest of the disk.
 
-**A slice does not know what was in its blocks.** The program refuses a real disk, because
-on yours the blocks 100 and 101 are probably in use. Where the slice comes from a
-partition table, [partition](../partition/USAGE.md) finds it.
+**A slice does not know what was in its blocks.** Give the program a photo, and blocks 100
+and 101 are in the middle of the picture. So `store` writes only where it finds a score,
+and `prepare` makes the first ones, whatever is there. Call it when a person asks for it,
+as `--new` does here, and never because `load` found nothing. The program also refuses a
+real disk. Where the slice comes from a partition table,
+[partition](../partition/USAGE.md) finds it.
 
 The slice has to fit: `first` plus `count` past the end of the disk is a panic, not an
 error, so compare with `geometry()` first, as above. The disk must outlive the slice.
@@ -421,5 +424,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `if (file.is_device() || file.geometry().block_count < 102) {` breaks 2: a slice that
   does not fit is a panic, so each caller compares. Wanted: `block::slice::of(file, 100,
   2)`, which throws.
+- `throw std::runtime_error("no score of this game is here, and something else may be");`
+  breaks 4: each program has to find out whether a place on a disk is its own. Wanted:
+  `block::kept<score> best(file, 100, "game score");`, which does.
 - "multiple queues, latency models" breaks 4: every request takes one `poll()`, so a
   program that is too slow on a disk is not found here. Wanted: a time for each request.
