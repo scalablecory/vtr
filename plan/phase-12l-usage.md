@@ -623,6 +623,17 @@ parts of the same area, each closed as a batch.
       `hal/hyperv`.
 - [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
+  - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a
+        tier runs the test (`tools/tests/usage_mutations.json`).
+  - [x] The pilot, `aarch64`, in the short form: an informed demo. `today:` Linux on the
+        Pi, and Circle without Linux; the guide advises both, since no image has booted on
+        a real board. A fresh agent wrote a lamp that blinks. It had to invent every
+        `#include`, because the guide showed a region of its example; it shows the whole
+        file now. With those lines put right the program ran on QEMU by the four steps
+        that the guide gained: 6 lines, 6 timer interrupts. The guide also says now that
+        the board turns itself off, where the coroutines' memory comes from, and which
+        page has the files for a Pi's SD card. The example which printed a page table is
+        gone: `aarch64_drivers_test` has the same.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

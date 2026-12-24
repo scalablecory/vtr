@@ -21,8 +21,8 @@ work next week, take Linux; if it is a Raspberry Pi and must be without one, loo
 - **Four mistakes are caught when they happen, and named on the serial port:** a null
   pointer, a write to the program's own code, a jump into data, and a stack that
   overflows. Nothing is mapped at address 0, and below each stack is a page that nobody
-  may touch. The program ends there, and the board stays off until you start it again;
-  a program that has to go on needs a watchdog.
+  may touch. Then the platform turns the board off, and it stays off: a program that has
+  to go on needs a watchdog, and [`bcm2835`](../bcm2835/README.md) has the Pi's.
 - **The processor sleeps when there is nothing to do.** `aarch64::idle_source` stops it
   until the next interrupt or deadline, and `vtr::exec::run` runs your coroutines on it.
 - **A clock, and the serial port:** `aarch64::counter_clock`, `aarch64::print`.
@@ -31,10 +31,12 @@ work next week, take Linux; if it is a Raspberry Pi and must be without one, loo
 - **Memory that devices can read and write,** with the cache kept in step:
   `noncoherent_dma` for a Pi, `identity_dma` where the hardware does it.
 
-Nothing in it allocates. The program below, with its platform and the drivers which that
-brings, is a file of about 120 KiB.
+It allocates nothing itself; the memory for your coroutines comes from the platform. The
+program below, with its platform and the drivers which that brings, is a file of about
+120 KiB.
 
-**What it leaves to you:** files, a network, a screen. Those are libraries of their own.
+**What it leaves to you:** pins, sensors, files, a network, a screen. Those are libraries
+of their own; [the index](../../libraries/USAGE.md#the-guides) has a guide for each.
 [`rpi-3b`](../../platforms/rpi-3b/README.md) is a web server for a Raspberry Pi 3 made of
 them.
 
@@ -47,15 +49,21 @@ library.
 
 ## What then works
 
-The greenhouse, with a bug. The platform calls `platform::app_main()`, and that calls
-`greenhouse(nullptr)`: nobody has plugged in a thermometer.
+The greenhouse, with a bug:
 
-<!-- example: examples/aarch64_greenhouse.cpp#greenhouse -->
+<!-- example: examples/aarch64_greenhouse.cpp -->
 ```cpp
+// A greenhouse on a board without an operating system: after three seconds it reads its
+// thermometer, and has a bug.
+#include <vtr/aarch64/aarch64.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/time/time.hpp>
+
 namespace a64 = vtr::aarch64;
 
 struct thermometer {
-  volatile int celsius;
+  volatile int celsius; // a device's register: it changes by itself
 };
 
 vtr::task<void> watch(vtr::exec::executor& executor, const thermometer* sensor) {
@@ -75,7 +83,10 @@ void greenhouse(const thermometer* sensor) {
 }
 ```
 
-QEMU's `virt` board prints this on its serial port, among other lines:
+A program starts in `int vtr::platform::app_main() noexcept`, which
+`<vtr/platform/platform.hpp>` declares. Here it calls `greenhouse(nullptr)`: nobody has
+plugged in a thermometer. QEMU's `virt` board prints this on its serial port, among other
+lines:
 
 <!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_virt_qemu -->
 ```text
@@ -86,21 +97,32 @@ vtr: null pointer dereference
 vtr panic: unhandled exception
 ```
 
-One interrupt a second: in between, the processor slept. Then the bug, by its name. To see
-it, `tools/check.py test --show "second|vtr" -p qemu-aarch64-kernel kernel_guides_virt_qemu`
-runs it.
+One interrupt a second since the start: in between, the processor slept. Then the bug, by
+its name. This runs it:
+`tools/check.py test --show "second|vtr" -p qemu-aarch64-kernel kernel_guides_virt_qemu`.
 
 **The report has the place, too,** as a number. In one run it said `at ELR 0x400857dc`,
 and further down `image: build ... at 0x40080000`. The difference, 0x57dc, is the place in
 the program, and `llvm-addr2line-20 -Cfpie kernel_guides_demo.elf 0x57dc` turned it into
-`watch` and the line with `sensor->celsius`.
+`watch` and the line with `sensor->celsius`. After a jump into data ELR is that data, and
+x30, among the registers below it, is where the jump came from.
 
-**A program of your own** is one line of CMake in this repository,
-`vtr_kernel_image(NAME greenhouse SOURCES main.cpp DEPS aarch64-kernel aarch64 executor)`,
-and a `main.cpp` with the function `int vtr::platform::app_main() noexcept`. It makes
-`greenhouse.img`, the file that a board starts, and `greenhouse.elf` for the line above.
-QEMU runs it with `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt
---timeout 60 --image greenhouse.img`.
+### A program of your own
+
+1. Write `demo/mine.cpp` in `platforms/aarch64-kernel`, with an `app_main`. The board
+   turns itself off when it returns; 0 means that all went well.
+2. Beside `kernel_guides_demo` in that directory's `CMakeLists.txt`, add
+   `vtr_kernel_image(NAME mine SOURCES demo/mine.cpp DEPS aarch64-kernel aarch64 executor)`.
+3. `tools/check.py build -p qemu-aarch64-kernel mine` makes `mine.img`, which a board
+   starts, and `mine.elf`, which `llvm-addr2line-20` reads. Both are in
+   `build/qemu-aarch64-kernel/vtr/aarch64-kernel`.
+4. `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt --timeout 60
+   --image mine.img` runs it.
+
+The same file is for every board in the table's first row, since it reads from the board's
+device tree what is there. For a Raspberry Pi 3 it is `kernel8.img` on the SD card; [the
+check sheet for the first run on a real one](../../plan/phase-13k-hardware-ready.md) has
+the other files, `config.txt` and the wires of the serial port, all of it untried.
 
 ### If your board has no platform yet
 
@@ -125,9 +147,9 @@ Pi starts at EL2, one above, and the same file has the instructions that come do
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-It boots four kinds of board in QEMU, with one and with four cores. QEMU has no caches and
-is stricter than a real processor about the order of memory accesses, so what we do for
-both is unproven until it has run on a real board.
+It boots four kinds of board in QEMU, with one and with four cores. QEMU has no caches,
+and on a PC it keeps memory accesses in an order that a real Arm processor does not
+promise. A mistake of ours in either would show only on a real board.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

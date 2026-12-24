@@ -1,16 +1,14 @@
-// A greenhouse on a Raspberry Pi without an operating system. The program looks at its
-// thermometer once a second, and has a bug. A start-up calls greenhouse() once the machine is
-// set up; platforms/aarch64-kernel's is booted with it.
+// A greenhouse on a board without an operating system: after three seconds it reads its
+// thermometer, and has a bug.
 #include <vtr/aarch64/aarch64.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/time/time.hpp>
 
-// guide: greenhouse
 namespace a64 = vtr::aarch64;
 
 struct thermometer {
-  volatile int celsius;
+  volatile int celsius; // a device's register: it changes by itself
 };
 
 vtr::task<void> watch(vtr::exec::executor& executor, const thermometer* sensor) {
@@ -28,4 +26,3 @@ void greenhouse(const thermometer* sensor) {
   a64::idle_source idle; // stops the processor until the next interrupt
   vtr::exec::run(executor, watch(executor, sensor), idle);
 }
-// guide: end
