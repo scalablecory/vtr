@@ -21,9 +21,12 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from validation_scope import selected, tls_selection
+
+here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(here, '..', '..', 'tools', 'netns'))
+import run_dir  # noqa: E402
 
 SKIP = 77
 https = sys.argv[1]
@@ -33,7 +36,6 @@ if scoped:
     print('NOT RUN (deferred to M6): test-tls13-minerva')
 if not os.path.exists(peer):
     raise SystemExit('VTR_TLS_INTEROP_PEER does not name tls_interop_peer')
-here = os.path.dirname(os.path.abspath(__file__))
 openssl = shutil.which('openssl')
 roots = [os.environ.get('VTR_TLSFUZZER', '')] + sorted(
     glob.glob(os.path.expanduser('~/.local/opt/tlsfuzzer-*')), reverse=True)
@@ -75,7 +77,8 @@ UNKNOWN_GROUPS = {'EC': 221, 'FFDHE': 246}
 shares_over = over(r'unknown (?:key_share|groups|supported_groups) from (EC|FFDHE) range, '
                    r'key_share of size (\d+)',
                    lambda rng, n: UNKNOWN_GROUPS[rng] * (4 + int(n)))
-schemes_over = over(r'^(?:tolerance |duplicated )?(\d+) (?:invalid schemes|methods|non-rsa schemes)',
+schemes_over = over(r'^(?:tolerance |duplicated )?(\d+) '
+                    r'(?:invalid schemes|methods|non-rsa schemes)',
                     lambda n: 2 * int(n))
 padding_over = over(r'pad_left (\d+), pad_right (\d+)', lambda l, r: int(l) + int(r), 4 + 32)
 # Unassigned extensions by ID range: 4 bytes each when empty; a random payload is 0 to 64
@@ -174,7 +177,7 @@ EXCLUDE = {
         ('second CCS before client finished', CCS)],
 }
 
-work = tempfile.mkdtemp(prefix='vtr-tlsfuzzer-')
+work = run_dir.make('tlsfuzzer')
 
 
 def run(*args):
@@ -280,8 +283,8 @@ for index, (script, kind, args, allowed) in enumerate(SCRIPTS):
     failed = probes(out, 'FAILED')
 
     def error_of(p):
-        m = re.search('"?' + re.escape(p) + r'"?(?: repeat \d+)? ?\.\.\.\n(?:.*\n){0,80}?(\w*Error: .*)',
-                      out)
+        m = re.search('"?' + re.escape(p) +
+                      r'"?(?: repeat \d+)? ?\.\.\.\n(?:.*\n){0,80}?(\w*Error: .*)', out)
         return m.group(1) if m else ''
 
     def matches(rx, p):
@@ -322,7 +325,6 @@ for kind, (p, _, log) in servers.items():
     except subprocess.TimeoutExpired:
         p.kill()
     log.close()
-shutil.rmtree(work, ignore_errors=True)
 if failures:
     print('%d failed: %s' % (len(failures), ', '.join(failures)))
     sys.exit(1)

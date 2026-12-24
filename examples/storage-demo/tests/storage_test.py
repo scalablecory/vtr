@@ -23,12 +23,13 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'test-runner'))
 import qemu_run  # noqa: E402
+import run_dir  # noqa: E402
 
 SKIP = 77
 DISK_MIB = 64
@@ -119,7 +120,7 @@ def main():
     if not all(tools.values()):
         print('storage_test: skipped: sgdisk, mkfs.fat, fsck.fat or mtools missing')
         return SKIP
-    tmp = tempfile.mkdtemp(prefix='vtr-storage-')
+    tmp = run_dir.make('storage')
     try:
         disk = os.path.join(tmp, 'disk.img')
         make_disk(disk, tools)

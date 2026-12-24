@@ -14,8 +14,11 @@ import shutil
 import ssl
 import subprocess
 import sys
-import tempfile
 import threading
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools',
+                                'netns'))
+import run_dir  # noqa: E402
 
 SKIP = 77
 H2SPEC = os.path.expanduser('~/.local/opt/h2spec-2.6.0/h2spec')
@@ -34,7 +37,7 @@ with open(H2SPEC, 'rb') as f:
         print('h2spec at %s is not the pinned 2.6.0 binary' % H2SPEC)
         sys.exit(1)
 
-work = tempfile.mkdtemp(prefix='vtr-https-h2-')
+work = run_dir.make('https-h2')
 failures = []
 
 
@@ -242,7 +245,6 @@ check('the server exits 0 after SIGTERM: no failed handshake, no TLS alert sent 
       counts.get('alerts_sent') == '0' and counts.get('alerts_received') == '0', last)
 check('the server served every relayed connection over HTTP/2 (ALPN h2)',
       int(counts.get('h2', '0')) >= relay_stats['h2'] + 2, last)
-shutil.rmtree(work, ignore_errors=True)
 if failures:
     print('%d failed: %s' % (len(failures), ', '.join(failures)))
     sys.exit(1)
