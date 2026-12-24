@@ -400,18 +400,25 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn('proven at this code', self.tool('--skip-proven'))
 
     def limited(self, entries):
-        """The tool stops after a second; `entries`: (key in y.txt, seconds of its oracle on
-        the unmodified file, on the mutant), and whether the mutant is killed."""
+        """The tool stops after a second of a clock that only the oracles move, so that a
+        loaded machine changes nothing; `entries`: (key in y.txt, seconds that its oracle
+        takes on the unmodified file, on the mutant), and whether the mutant is killed."""
+        clock = Path(self.enterContext(tempfile.TemporaryDirectory()), 'clock')
+        clock.write_text('0\n')  # outside the repository: no proof covers it
         cli = Path(self.root, 'tools/mutate/cli.py')
         text = cli.read_text()
         self.assertEqual(text.count('\nSTOP_AFTER = YES_OVER\n'), 1)
-        cli.write_text(text.replace('\nSTOP_AFTER = YES_OVER\n', '\nSTOP_AFTER = 1\n'))
+        self.assertGreater(text.count('time.monotonic()'), 1)
+        cli.write_text(text.replace('time.monotonic()', 'oracle_time()').replace(
+            '\nSTOP_AFTER = YES_OVER\n', '\nSTOP_AFTER = 1\n\n\ndef oracle_time():\n'
+            '    with open(%r) as f:\n        return sum(map(float, f))\n' % str(clock)))
         write(self.root, {
             'y.txt': ''.join('%s = 1\n' % k for k, *_ in entries),
             'one_mutations.json': json.dumps([
                 {'file': 'y.txt', 'from': k + ' = 1', 'to': k + ' = 2',
-                 'cmd': 'if grep -q "%s = 1" y.txt; then sleep %s; else sleep %s; %s; fi'
-                        % (k, good, bad, 'false' if killed else 'true')}
+                 'cmd': 'take() { echo $1 >> %s; }; '
+                        'if grep -q "%s = 1" y.txt; then take %s; else take %s; %s; fi'
+                        % (clock, k, good, bad, 'false' if killed else 'true')}
                 for k, good, bad, killed in entries])})
 
     def run_limited(self, *args):

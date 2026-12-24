@@ -910,6 +910,12 @@ Done:
 
 Done:
 
+- [x] **E23.** Three tool tests that failed under load no longer time a stand-in oracle by
+  the wall clock (filed on main as a second E20; load 12, a `ci.sh deps` of 1,487 s):
+  `test_mutate_proven`'s cases of the ten-minute limit run on a clock that only the
+  oracles move, and `test_mutate_contain`'s two of an oracle's limit repeat with 5 and
+  25 s when 1 s was too short to start its processes. All 34 tests of the two files pass
+  on 2 cores beside 12 busy loops. (The lead, 2026-12-23.)
 - [x] **E22.** `run.py ctest` does not run a test whose program is older than its build,
   lists it as `[INCOMPLETE]` and fails: after `cmake --build ... -- -k 0` failed for two
   programs of windows-clang, the tests of both passed with the programs of an earlier

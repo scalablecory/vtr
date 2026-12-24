@@ -74,6 +74,16 @@ class Processes(unittest.TestCase):
             self.assertLess(time.monotonic(), end, 'waited 30 s for ' + what)
             time.sleep(0.01)
 
+    def with_limits(self, run):
+        """Calls run(seconds) with a longer time limit until the script had started both its
+        processes at its end: on a loaded machine that takes more than the first."""
+        for seconds in (1, 5, 25):
+            self.pids.unlink(missing_ok=True)
+            run(seconds)
+            if len(self.started()) == 2:
+                return
+            self.end_leftovers()
+
     def assert_ended(self):
         self.assertEqual(len(self.started()), 2)
         self.assertEqual([pid for pid in self.started() if alive(pid)], [])
@@ -89,8 +99,10 @@ class Run(Processes):
         self.assertEqual(contain.run(['sh', '-c', 'kill -KILL $$']).returncode, 137)
 
     def test_a_time_limit_ends_everything_the_command_started(self):
-        with self.assertRaises(subprocess.TimeoutExpired):
-            contain.run(self.script(), timeout=1)
+        def run(seconds):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                contain.run(self.script(), timeout=seconds)
+        self.with_limits(run)
         self.assert_ended()
 
     def test_what_a_finished_command_left_behind_is_ended(self):
@@ -118,15 +130,16 @@ class Run(Processes):
 class StoppedRun(Processes):
     """mutate.py itself, on a file of the test's own."""
 
-    def start(self, *args, before=''):
-        """A run of three entries; the second's oracle is `before` and the script."""
+    def start(self, *args, before='', **second):
+        """A run of three entries; the second's oracle is `before` and the script, and its
+        entry has the keys `second` too."""
         self.file = self.dir / 'target.txt'
         self.file.write_text('keep alpha here\n')
         spec = self.dir / 'spec.json'
         entry = {'file': str(self.file), 'from': 'alpha', 'to': 'omega'}
         spec.write_text(json.dumps([
             dict(entry, cmd='grep -q alpha %s' % self.file, why='first'),
-            dict(entry, cmd=before + self.script(), why='second'),
+            dict(entry, cmd=before + self.script(), why='second', **second),
             dict(entry, cmd='true', why='third')]))
         p = subprocess.Popen(
             [sys.executable, str(TOOLS / 'mutate.py'), '--spec', str(spec), '--no-baseline',
@@ -165,10 +178,11 @@ class StoppedRun(Processes):
         self.assertEqual(self.file.read_text(), 'keep alpha here\n')
 
     def test_a_timed_out_oracle_is_ended_before_the_next_entry(self):
-        p = self.start('--timeout', '1')
-        out = p.communicate(timeout=30)[0]
-        self.assertIn('[INVALID] #1 ', out)
-        self.assertIn('[SURVIVED] #2 ', out)
+        def run(seconds):
+            out = self.start(timeout=seconds).communicate()[0]
+            self.assertIn('[INVALID] #1 ', out)
+            self.assertIn('[SURVIVED] #2 ', out)
+        self.with_limits(run)
         self.assert_ended()
 
 
