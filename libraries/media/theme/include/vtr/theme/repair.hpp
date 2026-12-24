@@ -1,7 +1,7 @@
 // A way out of a finding, for an editor with a "fix" button:
 //
 //   if (const auto better = theme::repair(look, theme::dark, text_soft)) {
-//     ask("use " + better->value.css() + "?");          // how far it moved: better->moved
+//     offer(better->value.css(), better->moved);        // the color, and how far it moved
 //     look = look.instead(theme::dark, text_soft, better->value);
 //   }
 //

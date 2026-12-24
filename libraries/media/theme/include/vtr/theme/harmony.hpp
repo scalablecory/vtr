@@ -33,8 +33,8 @@ namespace vtr::theme {
 // How far a neighbour on the wheel is, here and in a theme's partner.
 inline constexpr double neighbour_degrees = 30;
 // The neighbours on both sides: calm, and of one family.
-[[nodiscard]] constexpr std::array<hex, 2>
-analogous(hex value, double degrees = neighbour_degrees) noexcept {
+[[nodiscard]] constexpr std::array<hex, 2> analogous(hex value,
+                                                     double degrees = neighbour_degrees) noexcept {
   return {turned(value, degrees), turned(value, -degrees)};
 }
 // The neighbours of the complement: contrast with less tension.
@@ -77,11 +77,11 @@ split_complement(hex value, double degrees = neighbour_degrees) noexcept {
   }
   constexpr double amber = 72;                                   // where a dark yellow is headed
   constexpr double first = 74, full = 88, last = 118, end = 134; // the hues that bend
-  constexpr double depth = 0.42; // of lightness, for the whole turn
+  constexpr double depth = 0.42;                                 // of lightness, for the whole turn
   if (hue <= first || hue >= end)
     return out;
-  const double weight = hue < full ? (hue - first) / (full - first)
-                                   : (hue > last ? (end - hue) / (end - last) : 1.0);
+  const double weight =
+      hue < full ? (hue - first) / (full - first) : (hue > last ? (end - hue) / (end - last) : 1.0);
   const double fallen = (from[0] - lightness) / depth;
   out[2] = hue + (amber - hue) * weight * (fallen < 1 ? fallen : 1.0);
   return out;
@@ -187,8 +187,7 @@ private:
     return white;
   const tone from = tone_of(fill);
   constexpr double dark_lightness = 0.2, dark_chroma = 0.035;
-  const hex dark =
-      fitted({dark_lightness, from[1] < dark_chroma ? from[1] : dark_chroma, from[2]});
+  const hex dark = fitted({dark_lightness, from[1] < dark_chroma ? from[1] : dark_chroma, from[2]});
   if (contrast(dark, fill) >= ratio)
     return dark;
   return contrast(white, fill) > contrast(black, fill) ? white : black;

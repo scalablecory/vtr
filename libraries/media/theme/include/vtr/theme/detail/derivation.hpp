@@ -256,12 +256,13 @@ private:
     constexpr by_mode<double> usual_lightness{0.62, 0.74};
     hex found[palette::most]{};
     const named avoid = read_all(set.how.avoid, role::single);
+    const tone brand = tone_of(out_.value[0]);
+    constexpr double blue = 250; // for a brand without a hue
     category_options options =
-        set.how.options.settled(usual_lightness[out_.shown], tone_of(out_.value[0])[2]);
+        set.how.options.settled(usual_lightness[out_.shown], brand[1] == 0 ? blue : brand[2]);
     if (set.how.grounds.count > 0) {
       const named grounds = read_all(set.how.grounds, role::single);
-      options = readable_on(options, lit_grounds(grounds.all()),
-                            set.how.contrast.at(out_.wanted));
+      options = readable_on(options, lit_grounds(grounds.all()), set.how.contrast.at(out_.wanted));
     }
     const int size = set.who.count < palette::most ? set.who.count : palette::most;
     categorize({found, static_cast<std::size_t>(size)}, options, avoid.all());

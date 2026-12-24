@@ -57,6 +57,9 @@ struct ratio {
 // read (1.4.11): an outline, a bar, an icon.
 inline constexpr ratio for_text{4.5, 7.0}, for_marks{3.0, 4.5};
 
+// How far a fill is from what it lies on, in Oklab, for a button to be seen as one.
+inline constexpr by_mode<double> stands_out{0.13, 0.2};
+
 // At most four roles, for the places that name a few.
 struct few_roles {
   static constexpr int most = 4;
@@ -84,20 +87,21 @@ struct few_roles {
 // How to get the color of a role. Made by the functions below; the members are what they
 // store, for code that prints or edits a rule.
 struct rule {
+  // Which of the functions below made it.
   enum class kind { fixed, like, mix, step, ink, categories };
 
   kind how = kind::fixed;
-  by_mode<tone> value{};     // fixed
-  role from{}, to{};         // like and ink: `from`; mix and step: both
-  by_mode<double> amount{};  // mix: the part of `to`; step: of lightness
+  by_mode<tone> value{};      // fixed
+  role from{}, to{};          // like and ink: `from`; mix and step: both
+  by_mode<double> amount{};   // mix: the part of `to`; step: of lightness
   category_options options{}; // categories
-  few_roles avoid{};         // hues to keep clear of
+  few_roles avoid{};          // hues to keep clear of
 
-  few_roles grounds{};     // what the color must then be readable on
-  ratio contrast{1.0};     // with this contrast
+  few_roles grounds{};             // what the color must then be readable on
+  ratio contrast{1.0};             // with this contrast
   by_mode<double> difference{0.0}; // or at least this far from, in Oklab
-  few_roles unlike{};      // and what everyone must tell it from
-  double distance = 0;     // by this much
+  few_roles unlike{};              // and what everyone must tell it from
+  double distance = 0;             // by this much
 
   // Moves the color, as little as it takes, until its contrast on each of these is `least`:
   // darker or lighter, the hue kept.
@@ -110,7 +114,7 @@ struct rule {
   // The same until it stands out from each of these, for a fill that carries its own text. A
   // fill that is nearly grey moves further, or it would look switched off.
   [[nodiscard]] constexpr rule seen_on(few_roles on,
-                                       by_mode<double> least = {0.13, 0.2}) const noexcept {
+                                       by_mode<double> least = stands_out) const noexcept {
     rule out = *this;
     out.grounds = on;
     out.difference = least;

@@ -21,13 +21,13 @@
 namespace vtr::charconv {
 
 // The value of one hexadecimal digit, 0 to 15, or -1 for any other character.
-constexpr int hex_digit(char c) noexcept {
-  if (c >= '0' && c <= '9')
-    return c - '0';
-  if (c >= 'a' && c <= 'f')
-    return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F')
-    return c - 'A' + 10;
+constexpr int hex_digit(char digit) noexcept {
+  if (digit >= '0' && digit <= '9')
+    return digit - '0';
+  if (digit >= 'a' && digit <= 'f')
+    return digit - 'a' + 10;
+  if (digit >= 'A' && digit <= 'F')
+    return digit - 'A' + 10;
   return -1;
 }
 

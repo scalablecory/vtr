@@ -22,6 +22,11 @@ using color::vision;
 // Lightness 0 to 1, chroma from 0 for a grey, hue in degrees: Oklch in double.
 using tone = color::color<color::oklch, double>;
 
+namespace detail {
+// Not constexpr: a constant expression that calls it stops, and its name is the message.
+inline void a_color_has_six_digits() {}
+} // namespace detail
+
 // An sRGB color as 0xrrggbb. A plain number converts to it.
 struct hex {
   std::uint32_t code = 0;
@@ -31,7 +36,7 @@ struct hex {
   // upper bits are dropped.
   constexpr hex(std::uint32_t rrggbb) : code(rrggbb & 0xffffff) {
     if (std::is_constant_evaluated() && rrggbb > 0xffffff)
-      throw "a color has six digits: 0xrrggbb";
+      detail::a_color_has_six_digits();
   }
 
   // The color in any space, for more arithmetic: value.as<color::oklch>().
@@ -79,8 +84,8 @@ struct hex {
 }
 
 // WCAG 2's contrast ratio, 1 to 21, of the two colors as shown.
-[[nodiscard]] constexpr double contrast(hex a, hex b) noexcept {
-  return color::contrast_of_luminance(luminance(a), luminance(b));
+[[nodiscard]] constexpr double contrast(hex one, hex other) noexcept {
+  return color::contrast_of_luminance(luminance(one), luminance(other));
 }
 
 // The color as `who` sees it on the screen.
@@ -126,14 +131,15 @@ constexpr double least_distance(const sights& a, const sights& b) noexcept {
 
 // The distance of two colors in Oklab as `who` sees them. About 0.02 can just be seen side by
 // side; black and white are 1 apart.
-[[nodiscard]] constexpr double difference(hex a, hex b, vision who = vision::normal) noexcept {
-  return color::delta_e_ok(detail::sight(a.as<color::srgb_linear>(), who),
-                           detail::sight(b.as<color::srgb_linear>(), who));
+[[nodiscard]] constexpr double difference(hex one, hex other,
+                                          vision who = vision::normal) noexcept {
+  return color::delta_e_ok(detail::sight(one.as<color::srgb_linear>(), who),
+                           detail::sight(other.as<color::srgb_linear>(), who));
 }
 
 // The same to the vision that tells the two apart worst.
-[[nodiscard]] constexpr double least_difference(hex a, hex b) noexcept {
-  return detail::least_distance(detail::sights(a), detail::sights(b));
+[[nodiscard]] constexpr double least_difference(hex one, hex other) noexcept {
+  return detail::least_distance(detail::sights(one), detail::sights(other));
 }
 
 } // namespace vtr::theme

@@ -25,8 +25,7 @@ enum class vision { normal, protan, deutan, tritan };
 
 namespace detail {
 inline constexpr int vision_steps = 10;
-// Severity 0.1 to 1.0; severity 0 is the identity. Checked against a second copy of the
-// published table by tests/reference_vision.py.
+// Severity 0.1 to 1.0; severity 0 is the identity.
 // clang-format off
 inline constexpr mat3 vision_matrices[3][vision_steps] = {
   { // protan
@@ -96,11 +95,11 @@ inline constexpr mat3 vision_matrices[3][vision_steps] = {
 // less is anomalous trichromacy, the common case.
 template <class S, class T>
   requires convertible<S, srgb_linear> && convertible<srgb_linear, S>
-[[nodiscard]] constexpr color<S, T> simulate(const color<S, T>& c, vision who,
+[[nodiscard]] constexpr color<S, T> simulate(const color<S, T>& shown, vision who,
                                              double severity = 1.0) noexcept {
   if (who == vision::normal)
-    return c;
-  const auto light = convert<srgb_linear>(color_cast<double>(c));
+    return shown;
+  const auto light = convert<srgb_linear>(color_cast<double>(shown));
   const vec3 seen = vision_matrix(who, severity) * vec3{light[0], light[1], light[2]};
   return color_cast<T>(convert<S>(color<srgb_linear, double>{seen[0], seen[1], seen[2]}));
 }

@@ -14,22 +14,22 @@ namespace vtr::color {
 // are the sRGB primaries' own, which moves a ratio by less than 0.001.
 template <class S, class T>
   requires convertible<S, xyz<d65>>
-[[nodiscard]] constexpr double luminance(const color<S, T>& c) noexcept {
-  return convert<xyz<d65>>(color_cast<double>(c))[1];
+[[nodiscard]] constexpr double luminance(const color<S, T>& of) noexcept {
+  return convert<xyz<d65>>(color_cast<double>(of))[1];
 }
 
 // The ratio of two luminances, in either order. Luminances below 0 (a color outside its
 // gamut) are the caller's to avoid.
-[[nodiscard]] constexpr double contrast_of_luminance(double a, double b) noexcept {
+[[nodiscard]] constexpr double contrast_of_luminance(double one, double other) noexcept {
   constexpr double flare = 0.05; // the light a screen reflects, as WCAG assumes it
-  return a > b ? (a + flare) / (b + flare) : (b + flare) / (a + flare);
+  return one > other ? (one + flare) / (other + flare) : (other + flare) / (one + flare);
 }
 
 // WCAG 2's contrast ratio of two colors, in either order; they may be in different spaces.
 template <class A, class B, class T, class U>
   requires convertible<A, xyz<d65>> && convertible<B, xyz<d65>>
-[[nodiscard]] constexpr double contrast(const color<A, T>& a, const color<B, U>& b) noexcept {
-  return contrast_of_luminance(luminance(a), luminance(b));
+[[nodiscard]] constexpr double contrast(const color<A, T>& one, const color<B, U>& other) noexcept {
+  return contrast_of_luminance(luminance(one), luminance(other));
 }
 
 } // namespace vtr::color

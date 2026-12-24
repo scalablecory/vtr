@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -52,8 +53,10 @@ constexpr void write_properties(css_writer& to, const palette& colors,
     to.add("--");
     to.add(colors.who[i].name);
     if (colors.who[i].member >= 0)
-      to.add(bounded_text<16>().add("-").add_number(
-          static_cast<std::uint64_t>(colors.who[i].member)).view());
+      to.add(bounded_text<16>()
+                 .add("-")
+                 .add_number(static_cast<std::uint64_t>(colors.who[i].member))
+                 .view());
     to.add(":");
     to.add(colors.value[i].css());
     to.add(";");
@@ -101,8 +104,7 @@ inline constexpr auto css_bytes = [] {
 // The sheet of two checked themes, written by the compiler. `Only` are the roles and sets to
 // keep, each a constexpr variable: css_sheet<day, night, accent, on_accent, lane>.
 template <const auto& Light, const auto& Dark, const auto&... Only>
-inline constexpr std::string_view css_sheet{
-    detail::css_bytes<Light, Dark, Only...>.data(),
-    detail::css_bytes<Light, Dark, Only...>.size()};
+inline constexpr std::string_view css_sheet{detail::css_bytes<Light, Dark, Only...>.data(),
+                                            detail::css_bytes<Light, Dark, Only...>.size()};
 
 } // namespace vtr::theme

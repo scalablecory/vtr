@@ -1,5 +1,5 @@
 // What a theme must satisfy, as values. Every theme has the library's own requirements
-// (core_requirements in palette.hpp); a recipe adds the program's:
+// (core_requirements in core_rules.hpp); a recipe adds the program's:
 //
 //   contrast(lane, track, for_marks)   // WCAG 2's ratio, each lane against the track
 //   apart(lane, 0.05)                  // the two most alike, in Oklab, for every vision
@@ -15,13 +15,14 @@ namespace vtr::theme {
 
 // One thing that must hold between roles. Made by the functions below.
 struct requirement {
+  // Which of the functions below made it.
   enum class kind { contrast, apart, order };
 
   kind what = kind::contrast;
   role first{};
-  few_roles others{};   // contrast: the grounds; apart: the others, or none for within `first`
-  ratio least{1.0};     // contrast
-  double distance = 0;  // apart
+  few_roles others{};  // contrast: the grounds; apart: the others, or none for within `first`
+  ratio least{1.0};    // contrast
+  double distance = 0; // apart
 };
 
 // `value` has a contrast of at least `least` on each of `grounds`.

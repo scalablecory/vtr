@@ -2,7 +2,7 @@
 // of Oklch. It draws the edge of a color picker (one call for each row or column, not a
 // gamut_map for each pixel), and picks the strongest chroma a set of hues has in common.
 //
-//   const double most = max_chroma<srgb>(0.7, 145);   // L 0.7, a green: 0.217
+//   const double most = max_chroma<srgb>(0.7, 145);   // L 0.7, a green: 0.220
 #pragma once
 
 #include <vtr/color/convert.hpp>

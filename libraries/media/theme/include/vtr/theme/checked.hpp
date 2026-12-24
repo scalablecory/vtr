@@ -72,17 +72,14 @@ inline void the_theme_has_no_such_role() {}
 template <const recipe& Recipe, mode Mode = mode::light>
 struct checked {
   static constexpr const palette& colors = detail::derived<Recipe, Mode>;
-  static constexpr report findings =
-      detail::whole_report<Recipe, detail::derived<Recipe, Mode>>();
+  static constexpr report findings = detail::whole_report<Recipe, detail::derived<Recipe, Mode>>();
   // What is no fault but worth knowing (check.hpp). Worked out only in a program that reads it.
   static constexpr report remarks = theme::remarks(Recipe, colors);
 
   // The message is a C++26 feature that both compilers have in C++23 with a warning.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wc++26-extensions"
-  consteval checked() {
-    static_assert(findings.ok(), detail::explain(findings));
-  }
+  consteval checked() { static_assert(findings.ok(), detail::explain(findings)); }
 #pragma GCC diagnostic pop
 
   // The color of a role. A role the theme does not have does not compile.

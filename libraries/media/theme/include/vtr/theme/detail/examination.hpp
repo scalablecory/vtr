@@ -110,7 +110,7 @@ private:
       out_.add({.what = kind::bad_name, .first = role{first.name}});
     const int at = colors_.index(first);
     if (at < 0)
-      return; // did not fit: reported as too long
+      return;      // did not fit: reported as too long
     int named = 0; // colors with the name; more than its own when the name was in use
     for (int i = 0; i < colors_.count; ++i)
       if (colors_.who[i].name == first.name)

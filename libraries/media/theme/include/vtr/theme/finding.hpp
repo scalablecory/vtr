@@ -33,6 +33,7 @@ struct finding {
     faint,    // `first` is not `second`, the color given, which would not stand out
     wordless, // the same, because no text would be readable on it
     alike,    // `first` and `second`, of a set with one lightness, look alike to `who`
+    blends,   // the fill `first`, as an override gave it, is close to `second` behind it
   };
 
   kind what = kind::contrast;
@@ -41,7 +42,7 @@ struct finding {
   double got = 0, needed = 0;
   vision who = vision::normal;
   bool has_suggestion = false;
-  hex suggestion{}; // for `first`: the nearest shade that satisfies this one check
+  hex suggestion{};              // for `first`: the nearest shade that satisfies this one check
   std::uint32_t fingerprint = 0; // changed: the one the seeds have now
 };
 
@@ -141,6 +142,11 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     out.add("; give each of the set a label or a shape too, or use distinct()");
     return;
   }
+  if (found.what == finding::kind::blends) {
+    name(out, found.first, found.first_color).add(" hardly stands out from ");
+    name(out, found.second, found.second_color).add("; give it an outline");
+    return;
+  }
   name(out, found.first, found.first_color).add(", not ").add(found.second_color.css());
   out.add(found.what == finding::kind::faint ? ", which would not stand out from the surfaces"
                                              : ", on which no text would be readable");
@@ -199,6 +205,7 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   case kind::faint:
   case kind::wordless:
   case kind::alike:
+  case kind::blends:
     detail::describe_remark(out, found);
     break;
   }

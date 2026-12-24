@@ -62,6 +62,26 @@ constexpr void remark_moved(report& out, const recipe& from, const palette& colo
            .second_color = *wanted});
 }
 
+// The surface that a fill given by an override is closest to, when it is too close. A fill
+// that a rule gave was moved until it stood out.
+constexpr void remark_blends(report& out, const recipe& from, const palette& colors,
+                             role fill) noexcept {
+  const auto given = colors.find(fill);
+  if (!given || from.replacement_of(fill, colors.shown) == nullptr)
+    return;
+  finding worst{.what = finding::kind::blends, .first = fill, .first_color = *given};
+  worst.needed = worst.got = needed_difference(stands_out[colors.shown], *given);
+  for (const role& behind : surfaces)
+    if (const hex under = colors.find(behind).value_or(*given); !from.exempts(fill, behind))
+      if (const double now = difference(*given, under); now < worst.got) {
+        worst.second = behind;
+        worst.second_color = under;
+        worst.got = now;
+      }
+  if (worst.got < worst.needed)
+    out.add(worst);
+}
+
 // The two most alike of a set that only normal vision was asked to tell apart.
 constexpr void remark_alike(report& out, const recipe& from, const palette& colors,
                             const addition& each) noexcept {
@@ -104,15 +124,18 @@ constexpr void remark_alike(report& out, const recipe& from, const palette& colo
 }
 
 // What someone who chose these colors would want to know, though nothing is wrong: `accent`
-// moved away from the brand color, or `second` from a second color that was given; two of
-// `accent`, `second` and `danger` that are nearly one color; and a set of more than four with
-// one lightness, which some people cannot tell apart by color alone. An exempted pair, or a
-// set exempted with itself, is left out.
+// moved away from the brand color, or `second` from a second color that was given; an override
+// of either that hardly stands out from a surface; two of `accent`, `second` and `danger` that
+// are nearly one color; and a set of more than four with one lightness, which some people
+// cannot tell apart by color alone. An exempted pair, or a set exempted with itself, is left
+// out.
 [[nodiscard]] constexpr report remarks(const recipe& from, const palette& colors) noexcept {
   report out;
   detail::remark_moved(out, from, colors, roles::accent, roles::brand);
   if (from.has_second)
     detail::remark_moved(out, from, colors, roles::second, roles::partner);
+  detail::remark_blends(out, from, colors, roles::accent);
+  detail::remark_blends(out, from, colors, roles::second);
   constexpr role pairs[][2] = {{roles::accent, roles::danger},
                                {roles::second, roles::danger},
                                {roles::second, roles::accent}};

@@ -38,8 +38,8 @@ struct hex_text {
 // A color rounded to 8 bits a channel, as text. A channel outside 0 to 1 is cut off, as
 // encode does; gamut_map first keeps the hue.
 template <class T>
-[[nodiscard]] constexpr hex_text to_hex(const color<srgb, T>& c) noexcept {
-  return to_hex(encode<b8g8r8x8>(c));
+[[nodiscard]] constexpr hex_text to_hex(const color<srgb, T>& shown) noexcept {
+  return to_hex(encode<b8g8r8x8>(shown));
 }
 
 // 0xrrggbb from "#rrggbb" or "#rgb" (each digit doubled, as in CSS), with or without the
@@ -67,11 +67,16 @@ parse_hex_code(std::string_view text) noexcept {
   return decode<b8g8r8x8, srgb>(*code);
 }
 
+namespace detail {
+// Not constexpr: a constant expression that calls it stops, and its name is the message.
+inline void a_color_has_six_digits() {}
+} // namespace detail
+
 namespace literals {
 // 0x1f78b5_srgb. A number above 0xffffff does not compile.
 consteval color<srgb> operator""_srgb(unsigned long long rrggbb) {
   if (rrggbb > 0xffffff)
-    throw "a color literal has six digits: 0xrrggbb_srgb";
+    detail::a_color_has_six_digits();
   return decode<b8g8r8x8, srgb>(static_cast<std::uint32_t>(rrggbb));
 }
 } // namespace literals
