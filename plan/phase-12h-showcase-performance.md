@@ -1107,9 +1107,12 @@ correctness objective are not in dispute. No held check is a pass or waiver.
       `flush` when the link or an address is back.
   - [x] `dhcp` and `dhcp6`, stopped between a Request and its answer, wait for the answer
     (4 s and 1 s at most) and give the lease back.
-    - [ ] The RELEASE of either is sent once and lost with its packet, or in `dhcp` when
-      the server's hardware address takes longer than `release_linger` to learn; RFC 8415
-      18.2.7 wants up to four Releases (its matrix's row 28).
+    - [x] `dhcp6` sends its Release, and its Decline after a stop too, up to four times,
+      until the Reply, with the address off the interface (RFC 8415 18.2.7, 18.2.8; its
+      matrix's rows 28 and 38 to 40). With a server that is gone a stop takes up to 18.5 s;
+      `config::release_limit` shortens it.
+    - [ ] `dhcp`'s RELEASE is sent once and lost with its packet, or when the server's
+      hardware address takes longer than `release_linger` to learn.
 
 ## Code size
 

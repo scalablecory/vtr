@@ -194,7 +194,12 @@ struct config {
   // soliciting again (as DHCPv4's 10 s, RFC 2131 3.1.5).
   time::duration failure_wait = time::seconds(10);
   bool release_on_stop = true; // RFC 8415 18.2.7
-  time::duration release_linger = time::milliseconds(100);
+  // How long at most a stopped run() sends the Release (or the Decline that it was busy with)
+  // again and waits for the Reply. The default is over the longest that RFC 8415's four
+  // transmissions take (18.5 s). A program that must end sooner sets it lower, and a server
+  // that hears none of what was sent by then keeps the address until its valid lifetime ends;
+  // under 0.9 s, one message goes out and none is repeated. At 0 none is sent.
+  time::duration release_limit = time::seconds(20);
 };
 
 enum class state : std::uint8_t {
@@ -206,9 +211,11 @@ enum class state : std::uint8_t {
   bound,
   renewing,
   rebinding,
-  confirming // the link returned (RFC 8415 18.2.12)
+  confirming, // the link returned (RFC 8415 18.2.12)
+  returning   // giving an address back: the Release or Decline, until its Reply
 };
 
+// Each message type counts its exchanges, but `releases` the Releases sent, repeated ones too.
 struct client_stats {
   std::uint64_t solicits = 0, advertises = 0, requests = 0, replies = 0, renews = 0, rebinds = 0,
                 confirms = 0, releases = 0, declines = 0, information_requests = 0, expirations = 0,
@@ -250,14 +257,16 @@ public:
   [[nodiscard]] const duid& client_duid() const noexcept { return duid_; }
 
   // The router advertisements' flags changed (net::report_router_flags): an idle or
-  // information-only client looks at them again; a bound one keeps its lease.
+  // information-only client looks at them again; a bound one keeps its lease, and one that
+  // gives an address back goes on with that.
   void mode_changed() noexcept {
-    if (running_ && !bound_ && wake_)
+    if (running_ && !bound_ && !owed_ && wake_)
       wake_->request_cancel();
   }
 
   // The composition reports link state. On return a bound client confirms its address
-  // (RFC 8415 18.2.12) and an information-only one asks again.
+  // (RFC 8415 18.2.12) and an information-only one asks again. One that was giving an address
+  // back solicits instead: the server it was talking to may be on the link it left.
   void link_changed(bool up) noexcept;
 
   // Removes the address and asks for one, or for the name servers, as a new client would: for
@@ -267,10 +276,13 @@ public:
   // without a running run() this does nothing.
   void start_over() noexcept;
 
-  // Runs the client until `stop` is canceled; then releases the lease (if configured) and removes
-  // the address. A stop between a Request and its Reply first waits for the Reply, up to 1 s
-  // (REQ_TIMEOUT) from when the Request was sent: else a server could have given an address that
-  // nobody releases. With release_on_stop false, run() ends at once.
+  // Runs the client until `stop` is canceled; then removes the address, and releases it (if
+  // configured): the Release goes out up to four times, until the server's Reply. With a server
+  // that answers, run() ends one round trip after the stop. Without one it ends 12 to 18.5 s
+  // after, which config::release_limit shortens; a second stop does not. A stop between a
+  // Request and its Reply first waits for the Reply, up to 1 s (REQ_TIMEOUT) from when the
+  // Request was sent: else a server could have given an address that nobody releases. A Decline
+  // that the stop interrupts is begun anew. With release_on_stop false, run() ends at once.
   //
   // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
   // the socket throws. The address is removed first; nothing is released.
@@ -314,8 +326,14 @@ private:
   // Whether the socket sent it; each way it was not is counted.
   vtr::task<bool> send(const request_fields& f);
 
-  // Gives the lease's address back: one Release (18.2.7), counted if it was sent.
-  vtr::task<bool> release();
+  // Takes the address off the interface, which RFC 8415 wants before the first Release (18.2.7)
+  // or Decline (18.2.8). lease_ names it, and its server, until give_back() is done.
+  void owe(message_type how) noexcept {
+    if (bound_)
+      host_->unbind(lease_);
+    bound_ = false;
+    owed_ = how;
+  }
 
   // What one exchange waits for, and whether it came. A `message` is some 400 bytes, so an
   // exchange has one, in the frame of the state that reads it.
@@ -352,6 +370,7 @@ private:
     if (bound_)
       host_->unbind(lease_);
     bound_ = false;
+    owed_.reset();
     lease_ = {};
   }
 
@@ -372,8 +391,12 @@ private:
   };
 
   // After a stop: the Reply to the last Request. An address that it gave, and that the host
-  // does not have, is then in lease_ for release(), and given_ set; the host is not given it.
+  // does not have, is then in lease_, and a Release owed; the host is not given it.
   vtr::task<void> late_reply(std::allocator_arg_t, state_frames&, io::cancel_token stop);
+
+  // The Release or Decline that is owed for lease_'s address, until its Reply; then, unless
+  // run() was stopped, the failure wait. After a stop release_limit bounds it.
+  vtr::task<void> give_back(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // Neither flag: until the flags change.
   vtr::task<void> do_idle(std::allocator_arg_t, state_frames&, io::cancel_token stop);
@@ -387,7 +410,7 @@ private:
   // failure is waited out, then the client solicits, or goes on with what is bound.
   vtr::task<void> do_request(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
-  // Waits for DAD's verdict on a new address (18.2.10.1); declines it if it is in use.
+  // Waits for DAD's verdict on a new address (18.2.10.1); a Decline is owed if it is in use.
   vtr::task<void> do_check(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // Renew at T1, Rebind at T2, the address removed at the end of its valid lifetime.
@@ -419,8 +442,9 @@ private:
   bool drop_lease_ = false; // for run(), once the phase has ended (start_over)
   bool bound_ = false;      // the host has lease_'s address
   bool checked_ = false;    // and DAD's verdict on it was good; read only while bound_
-  bool given_ = false;      // after a stop: lease_ is a server's to take back, not the host's
   bool bucket_started_ = false;
+  // A Release or a Decline: lease_ is its server's to take back, and not bound (owe).
+  std::optional<message_type> owed_;
   std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
   time::instant bucket_at_{};
   state state_ = state::idle;

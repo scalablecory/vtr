@@ -242,18 +242,22 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop)
     co_await std::move(step);
     wake_ = nullptr;
     if ((link_returned_ || drop_lease_) && !stop.requested()) {
-      if (drop_lease_)
-        unbind();
+      if (drop_lease_ || !bound_)
+        unbind(); // what was being given back too
       link_returned_ = drop_lease_ = false;
       // Unbound, it may be on another link: what was offered there is asked for no more.
       state_ = bound_ ? state::confirming : state::soliciting;
     }
   }
   running_ = false;
-  if ((bound_ || given_) && cfg_.release_on_stop) {
-    const bool sent = co_await release();
-    if (sent)
-      (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
+  if (!cfg_.release_on_stop)
+    co_return;
+  if (bound_)
+    owe(message_type::release);
+  if (owed_) {
+    // give_back(), through next_state: called here, its frame would be in this one too.
+    vtr::task<void> step = next_state(frames, false, io::cancel_token{});
+    co_await std::move(step);
   }
 }
 
@@ -262,7 +266,6 @@ void client<Socket, Timers, Host, Frames>::end_run() noexcept {
   running_ = link_returned_ = drop_lease_ = false;
   wake_ = nullptr;
   unbind();
-  given_ = false;
   reply_until_ = {};
   state_ = state::idle;
 }
@@ -284,7 +287,7 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::late_reply(std::allocator_
   lease_.address = m.address;
   lease_.server = m.server_id;
   ++stats_.replies;
-  given_ = true;
+  owed_ = message_type::release;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -293,6 +296,8 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::next_state(state_frames& f
                                                                  io::cancel_token stop) {
   if (stopping)
     return late_reply(std::allocator_arg, frames, stop);
+  if (owed_)
+    return give_back(std::allocator_arg, frames, stop);
   if (state_ == state::requesting)
     return do_request(std::allocator_arg, frames, stop);
   if (bound_ && state_ == state::confirming)
@@ -359,15 +364,26 @@ vtr::task<bool> client<Socket, Timers, Host, Frames>::send(const request_fields&
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<bool> client<Socket, Timers, Host, Frames>::release() {
-  request_fields f = fields(message_type::release, next_xid());
+vtr::task<void> client<Socket, Timers, Host, Frames>::give_back(std::allocator_arg_t, state_frames&,
+                                                                io::cancel_token stop) {
+  state_ = state::returning;
+  request_fields f = fields(*owed_, next_xid());
   f.server = &lease_.server;
   f.ia = true;
   f.address = lease_.address;
-  const bool sent = co_await send(f);
-  if (sent)
-    ++stats_.releases;
-  co_return sent;
+  const time::instant end = running_ ? time::instant::max() : timers_->now() + cfg_.release_limit;
+  // REL_ and DEC_TIMEOUT 1 s, REL_ and DEC_MAX_RC 4 (18.2.7, 18.2.8). A Reply ends it
+  // whatever its status (18.2.10.2).
+  const bool answered =
+      co_await transact(f, message_type::reply, {time::seconds(1), {}, 4, end}, nullptr, stop);
+  if (!answered && stop.requested())
+    co_return; // still owed: run() begins it anew after a stop, and drops it otherwise
+  lease_ = {};
+  owed_.reset();
+  if (!running_)
+    co_return;
+  state_ = state::soliciting;
+  co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -446,7 +462,9 @@ vtr::task<bool> client<Socket, Timers, Host, Frames>::transact(request_fields f,
       co_return false;
     const std::int64_t cs = (now - started).ns / 10'000'000;
     f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));
-    co_await send(f);
+    const bool went = co_await send(f);
+    if (went && f.type == message_type::release)
+      ++stats_.releases;
     if (f.type == message_type::request) {
       request_xid_ = f.xid;
       reply_until_ = now + r.irt;
@@ -566,12 +584,11 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_request(std::allocator_
       co_return;
     // The host did not take it (dhcp6_host): no other host uses it, so it is not declined.
     ++stats_.address_refused;
-    (void)co_await release();
-    unbind();
-    state_ = state::soliciting;
-  } else if (answered) {
-    ++stats_.no_addresses;
+    owe(message_type::release);
+    co_return;
   }
+  if (answered)
+    ++stats_.no_addresses;
   co_await wait_out(std::min(end, timers_->now() + cfg_.failure_wait), stop);
 }
 
@@ -591,17 +608,7 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_check(std::allocator_ar
     co_return;
   }
   ++stats_.declines;
-  request_fields f = fields(message_type::decline, next_xid());
-  f.server = &lease_.server;
-  f.ia = true;
-  f.address = lease_.address;
-  // Off the interface before the Decline (18.2.8); lease_ names it until that is over.
-  host_->unbind(lease_);
-  bound_ = false;
-  // DEC_TIMEOUT 1 s, DEC_MAX_RC 4 (18.2.8).
-  (void)co_await transact(f, message_type::reply, {time::seconds(1), {}, 4}, nullptr, stop);
-  lease_ = {};
-  co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
+  owe(message_type::decline);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
