@@ -888,7 +888,11 @@ task<void> relink(net3& t, bool* ok) {
 } // namespace
 
 namespace {
-using failing_socket = io::legacy_datagram_socket<io::testing::failing_datagram_socket>;
+// It takes its TTL: one that does not ends run() (mdns_rerun_test).
+struct mute_socket : io::testing::failing_datagram_socket {
+  void set_ttl(std::uint8_t) noexcept {}
+};
+using failing_socket = io::legacy_datagram_socket<mute_socket>;
 using failing_responder = mdns::responder<failing_socket, exec::executor>;
 task<void> run_failing(failing_responder& r, io::cancel_token t) { co_await r.run(t); }
 } // namespace

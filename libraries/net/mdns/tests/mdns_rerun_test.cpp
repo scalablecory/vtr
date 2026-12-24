@@ -77,8 +77,8 @@ task<void> truncated_query(sim_network& n, net::stack& from, bool* sent) {
   *sent = true;
 }
 
-// A failing socket without the set_ttl of failing_datagram_socket, which throws too: from the
-// responder's constructor.
+// A failing socket without the set_ttl of failing_datagram_socket, which would end the run before
+// the first receive.
 struct broken_socket : private io::testing::failing_datagram_socket {
   using failing_datagram_socket::endpoint_type;
   using failing_datagram_socket::local_endpoint;
@@ -90,7 +90,19 @@ struct broken_socket : private io::testing::failing_datagram_socket {
 using heap_frames = alloc::from_std<std::allocator<std::byte>>;
 using broken_responder =
     mdns::responder<broken_socket, exec::executor, mdns::no_observer, heap_frames, 1>;
-task<void> run_broken(broken_responder& r, io::cancel_token stop, int* thrown) {
+// A socket whose set_ttl fails: by an exception, or in the old form by a value. It counts what
+// is asked of it after that.
+struct no_ttl_socket : io::testing::failing_datagram_socket {
+  void set_ttl(std::uint8_t ttl) {
+    asked = ttl;
+    failing_datagram_socket::set_ttl(ttl);
+  }
+  unsigned asked = 0;
+};
+using old_no_ttl_socket = io::legacy_datagram_socket<no_ttl_socket>;
+
+template <class Responder>
+task<void> run_broken(Responder& r, io::cancel_token stop, int* thrown) {
   try {
     co_await r.run(stop);
   } catch (const io_failure&) {
@@ -191,4 +203,35 @@ TEST_CASE("mdns: after an exception from the socket the responder can be told of
   }
   CHECK_EQ(sock.receives, 2u);
   CHECK_EQ(pool.available(), 4u);
+}
+
+namespace {
+// A responder is made over a socket that refuses its TTL, and run() throws, each time.
+template <class Socket>
+void check_refused_ttl(Socket& sock, const no_ttl_socket& below) {
+  sim_network n(1);
+  net::stack& stack = n.add_host(2).net;
+  fixed_buffer_pool<2048, 4> pool;
+  mdns::responder names(sock, n.ex, pool, &net::interface_address, &stack,
+                        {.seed = random::key{1, 2}, .hostname = "box"});
+  CHECK_EQ(below.asked, 0u);
+  io::cancel_source stop;
+  int thrown = 0;
+  for (int round = 1; round <= 2; ++round) {
+    n.ex.spawn(run_broken(names, stop.token(), &thrown));
+    REQUIRE(n.run_until([&] { return n.ex.stats().live_tasks == 0; }, seconds(5)));
+    CHECK_EQ(thrown, round);
+  }
+  CHECK_EQ(below.asked, 255u);
+  CHECK_EQ(below.receives + below.sends, 0u);
+  CHECK_EQ(pool.available(), 4u);
+}
+} // namespace
+
+TEST_CASE("mdns: a socket that refuses the TTL of 255 ends run() by an exception, not the "
+          "program from the constructor") {
+  no_ttl_socket sock;
+  check_refused_ttl(sock, sock);
+  old_no_ttl_socket old{no_ttl_socket{}};
+  check_refused_ttl(old, old.converted());
 }

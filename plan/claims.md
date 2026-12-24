@@ -52,9 +52,9 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, `mdns-datagram`** (2026-12-24): source and tests of `libraries/net/mdns`: a set
-  of services that goes out in IP fragments, and a constructor that ends the program. Also
-  later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
+- **PC lead, 12l batch 4** (2026-12-24): guides, examples and READMEs of `libraries/net/`
+  `ethernet`, `ip`, `udp`, `tcp` and `phy`; no source. `netstack`'s guide waits for your work
+  there. Also later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/xhci` and `libraries/platform/usb`:

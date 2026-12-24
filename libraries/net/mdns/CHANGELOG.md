@@ -17,9 +17,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   rate, and not by unicast to a source that anybody can write (RFC 6762 11).
 - Fixed: a goodbye goes only to the groups whose family still has an address. It left from
   0.0.0.0 when the address had gone first.
-- Added: `responder::message_size(list)`, the size of the largest answer for a list of
-  services, which `set_services` compares with the pool's buffer. It no longer counts the
-  repeated questions of a whole probe, so that somewhat larger sets are taken.
+- Fixed: services that need more than one packet go out as several messages, and no longer
+  in IP fragments (RFC 6762 17). `config::mtu` (1500) says how large a packet is.
+- Added: `responder::message_size(list)`, the size of the largest message that cannot be
+  divided, the probe for one name. `set_services` compares it with `message_room()`: a
+  packet, or the pool's buffer if that is smaller. Sets of any size are taken now, up to 8
+  services, each of which fits into one packet.
+- Changed: the TTL of 255 is set when `run` starts, not in the `noexcept` constructor,
+  where a socket that throws ended the program. `run` now throws for a socket that refuses
+  it, also for an `io::legacy` one, whose code was dropped.
 - `address_changed()` and `set_services` are safe and open again after an exception from the
   socket has ended `run`.
 - `run`'s states are coroutines with frames of their own in one block that they share
@@ -27,7 +33,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Hazards that the README now names:
   "One planned answer",
   "No goodbye without an address",
-  "A full set of services can pass the MTU",
+  "The MTU is the composition's word",
   "The group is the composition's" and
   "Whoever answers is believed".
 

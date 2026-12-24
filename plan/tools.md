@@ -2099,6 +2099,9 @@ Done:
   exit status that is the worst of them. Workers write one each time, and two reported a
   failed gate as "exit code 0", the status of an `echo`. (From the usage-cpus self-review,
   2026-12-24.)
+- [ ] **J65.** `tools/hyperv/hv_run.py --repeat N`: N boots, a line for each and a count of
+  empty consoles. Ten boots are what shows a cure, and each worker wrote the loop by hand.
+  (From the vmbus-again self-review, 2026-12-24.)
 - [ ] **J64.** The guides' demo images take one file for each guide, with one function, from
   a list in CMake. `guides_demo.cpp` holds the code of six guides in one `app_main`, whose
   order matters; one that hangs hides the others, and every batch conflicts there. (From
