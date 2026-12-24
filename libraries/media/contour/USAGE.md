@@ -205,6 +205,8 @@ The sound is there, and the bass can hold itself back. The
 two knobs are those of a circuit, not of a listener. The circuit's idea is from a patent
 and its parts are assumed: this is no copy of a product.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const auto filters = vtr::contour::prepare(rate, {.bass = 0.3, .treble = 0.02});`
   breaks 2: 0.02 is nearly all the treble there is. Wanted:
   `{.bass_db = 5, .treble_db = 6}`.

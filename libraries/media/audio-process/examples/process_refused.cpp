@@ -45,7 +45,6 @@ int main() {
     }
   }
   // guide: end
-  for (const float sample : block)
-    std::printf("%.2f ", sample);
-  std::puts("");
+  for (const float& sample : block)
+    std::printf("%.2f%c", sample, &sample == &block.back() ? '\n' : ' ');
 }

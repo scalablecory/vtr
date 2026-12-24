@@ -55,6 +55,8 @@ As any function.
 
 Grade: **informed demo**.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `count(o);` breaks 1: an option must be made first. Wanted:
   `count(limit)`.
 - `options o;` breaks 3: and named.
@@ -436,6 +438,35 @@ class Grades(Tree):
         for point in ('0', '6'):
             self.one('points 1 to 5', 'breaks 1', 'breaks ' + point)
         self.assertEqual(self.problems('breaks 1', 'breaks 5'), [])
+
+    def test_the_sentence_above_the_frictions_is_written_once_and_in_its_place(self):
+        note = ug.NOTE + '\n\n'
+        self.assertEqual((GUIDE.count(note), ug.note_problems(GUIDE)), (1, []))
+        without = GUIDE.replace(note, '')
+        glued = without.replace('demo**.\n\n- `', 'demo**.\n- `')
+        for name, text in (('missing', without), ('twice', GUIDE.replace(note, note * 2)),
+                           ('at the end', without + '\n' + ug.NOTE + '\n'),
+                           ('no blank line above the list', glued)):
+            with self.subTest(name):
+                self.assertIn('lacks the sentence above its list', ug.note_problems(text)[0])
+                self.assertEqual(ug.with_note(text).rstrip(), GUIDE.rstrip())
+                self.assertEqual(ug.with_note(ug.with_note(text)), ug.with_note(text))
+        gap = without.split('- `count')[0] + '- "does no lookup tables" breaks 4: slow.\n'
+        self.assertIn(note + '- "does', ug.with_note(gap))
+
+    def test_a_guide_without_frictions_has_no_such_sentence(self):
+        clean = GUIDE.split(ug.NOTE)[0].replace('informed demo', 'shippable')
+        held = clean + '- Held by the release check: `a b`.\n'
+        for text in (clean, held, '# x: no such section\n'):
+            self.assertEqual(ug.with_note(text), text)
+        noted = clean + ug.NOTE + '\n\n- Held by the release check: `a b`.\n'
+        self.assertIn('a list that it has not', ug.note_problems(noted)[0])
+        self.assertEqual(ug.with_note(noted), held)
+
+    def test_the_template_has_the_sentence(self):
+        template = Path(__file__).resolve().parents[2] / \
+            '.claude/skills/new-library/usage-template.md'
+        self.assertIn('\n%s\n\n- `' % ug.NOTE, template.read_text(encoding='utf-8'))
 
     def test_the_title_says_what_it_is_for(self):
         self.assertEqual(ug.tagline(GUIDE), 'counts things')

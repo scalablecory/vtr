@@ -374,6 +374,8 @@ operating system. A place of your own is easy to write. It should often not be n
 the heap in a block, the second choice and the counter are things that a library should
 have ready.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: `free_list_heap` frees
   without a size, so it is no allocator of this family and needs a type around it. Wanted:
   `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.

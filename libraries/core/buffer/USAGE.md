@@ -374,6 +374,8 @@ Leases carry every packet and disk block in vtr, from the drivers up. Slices and
 have tests and no user yet inside vtr. Text is the weak spot: each program here writes its
 own way of putting a string in.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1: the text's
   length is given twice, and a wrong one is not noticed. Wanted:
   `message.append("anna: lunch at 12");`.

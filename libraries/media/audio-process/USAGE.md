@@ -241,7 +241,7 @@ while (!left.empty()) {
 <!-- output: examples/process_refused.out -->
 ```text
 after 3 samples: a sample is infinite, or not a number
-0.05 0.10 0.15 0.00 0.25 0.30 
+0.05 0.10 0.15 0.00 0.25 0.30
 ```
 
 Each turn takes at least one sample off `left`, so the loop ends whatever is in the block.
@@ -263,6 +263,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It does what a box for effects should, for one channel or many, live or from a file. What
 it asks for in return shows on the outside: arrays, counts, and the order of six
 arguments.
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
 - `if (!effect.bind(telephone, 1, {states, scratch}, 1, 2.5)) // all of it, 2.5 times as loud`
   breaks 2: two bare numbers that the reader needs a comment for. Wanted:

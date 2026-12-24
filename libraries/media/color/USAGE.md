@@ -217,6 +217,8 @@ The color science is ready to rely on: the spaces are checked against an indepen
 reference. The ends of a program, where colors come in as hex and leave as hex, are not as
 good as the middle, and it is slow for photographs.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `encode<b8g8r8x8>(flat)` breaks 2: `#rrggbb` is what comes out, yet the line names a
   framebuffer layout that starts with blue. Wanted: `to_hex(flat)`, and `0x1f78b5_srgb`
   on the way in.

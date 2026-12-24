@@ -322,6 +322,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 vtr's web server keeps each request in one of these. For that it is complete; as a
 general tool it lacks containers.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const guest* before; // the one who came before on the list` breaks 4: a list that
   grows has to be linked by hand, and comes out last first. Wanted:
   `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.

@@ -364,6 +364,8 @@ It is ready for finding your way on a board; images in this repository boot by i
 QEMU's Raspberry Pi 3 and 4, ZCU102 and virtual machine. It answers hard questions well
 and makes the easy ones long.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `return property ? property->string().value_or("?") : "?";` breaks 1: each program
   writes this helper, because a property may be missing and may not be text. Wanted:
   `node.text("model")`.

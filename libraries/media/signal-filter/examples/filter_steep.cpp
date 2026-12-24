@@ -41,7 +41,8 @@ int main() {
         power += heard * heard / 4000;
     }
     const double height = std::sqrt(2 * power); // of the tone that comes out; 1 went in
-    std::printf("%4d Hz %4.0f %% %.*s\n", hz, 100 * height, int(30 * height + 0.5),
+    const int bar = int(30 * height + 0.5);
+    std::printf("%4d Hz %4.0f %%%s%.*s\n", hz, 100 * height, bar ? " " : "", bar,
                 "##############################");
   }
 }

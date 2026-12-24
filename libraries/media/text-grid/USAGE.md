@@ -250,6 +250,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It turns bare memory into a screen that one likes to read. It writes a
 log and a status line, and nothing in between: no text at a place, no second font.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - "glyphs beyond the font" breaks 4: no ä, é, ß or €, so most languages are left out.
   Wanted: Latin-1 at least, as an option, and a font of your own.
 - "Cursor movement, escape sequences" breaks 4: a value in the log cannot be changed

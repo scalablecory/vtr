@@ -387,6 +387,8 @@ server, and errors between coroutines behave as in ordinary C++. Where coroutine
 rest of a program, at your callbacks, at the start and at the end, it still takes code
 that a library should have.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `int cents = 0, stock = 0;` breaks 1: `when_all` brings no results back, so each task
   writes to a variable declared before it, and `ask` exists only for that. Wanted:
   `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.

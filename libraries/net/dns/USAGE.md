@@ -484,6 +484,8 @@ within a time you can compute, and nothing is allocated that you cannot place. W
 missing is around them: a short way to set one up, texts for its outcomes, and the names
 that only your machine or your network knows.
 
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
 - `const char* in_words(dns::status code) {` breaks 2: the outcomes have no texts, so
   every program begins with a switch like this one, or prints a number. Wanted:
   `dns::describe(found.code)`.

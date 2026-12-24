@@ -1941,11 +1941,14 @@ Done:
   `libraries/security/tls/tests/interop_test.py` and `tools/test-runner/qemu_run.py`.
   Which of them leave it after a run that ends was not looked at. (From the Windows PC's
   tools batch 11, 2026-12-23.)
-- [ ] **J62.** `usage.py check` lists each number with a unit in a `USAGE.md` that neither a
-  tested example's output nor the component's README holds. Sceptical readers found such
-  numbers in five guides (`telemetry`, `random`, `arena`, `gpsdo`, `dns`). A list to look
-  through first, and a failure only when it proves quiet. (From the 12l batch 1
-  self-review, 2026-12-24.)
+- [x] **J62.** `usage.py numbers [NAME...]` lists each number with a unit in a `USAGE.md`'s
+  text that neither a tested example's output nor the component's README holds, and
+  `usage.py check` says how many there are, which is no failure. Sceptical readers had
+  found such numbers in five guides (`telemetry`, `random`, `arena`, `gpsdo`, `dns`). (From
+  the 12l batch 1 self-review, 2026-12-24; the Windows PC's tools batch 12.)
+  - [ ] It is not quiet enough to fail on: 218 numbers in 51 guides on 2026-12-24, many of
+    them fair (an example's input, a voltage from a data sheet). Nobody has read the list
+    through yet. What would tell an input from a claim is open.
 
 Done:
 
