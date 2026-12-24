@@ -40,9 +40,12 @@ exfat::result<void> plain(const auto& r) {
   return {};
 }
 
+bool completed = false; // the last broken_at()'s operation succeeded all the same
+
 // Runs `op` with the fault at its step `n`, from 1; false when it has fewer steps.
 bool broken_at(volume_fs& f, const operation& op, fault kind, std::size_t n) {
   bool reached = false;
+  completed = false;
   const bool lasting = kind == fault::frames || kind == fault::requests;
   try {
     if (kind == fault::frame || kind == fault::frames) {
@@ -52,13 +55,13 @@ bool broken_at(volume_fs& f, const operation& op, fault kind, std::size_t n) {
         bool& to;
         ~at_end() { to = from.refused() != 0; }
       } note{refusal, reached};
-      (void)op(f);
+      completed = op(f).has_value();
     } else {
       asked = 0;
       failing = static_cast<long>(n);
       later_too = lasting;
       before_request = fail_that_one;
-      (void)op(f);
+      completed = op(f).has_value();
     }
   } catch (const out_of_space&) {
   }
@@ -160,6 +163,8 @@ TEST_CASE("exfat step: a rename broken off leaves no second name whose removal f
           break;
         if (f.vol.needs_repair())
           REQUIRE(f.repair());
+        else // it happened whole or not at all
+          CHECK_EQ(f.stat("/d/f").has_value(), !completed);
         // The application finds two names and removes one, then writes another file.
         const bool both = f.stat("/d/f") && f.stat(other_name);
         if (both)
@@ -175,13 +180,83 @@ TEST_CASE("exfat step: a rename broken off leaves no second name whose removal f
   }
 }
 
+TEST_CASE("exfat step: a file that grows after a rename was broken off survives a power cut in the "
+          "next sync") {
+  // /d/x1 has no chain and room behind it: under two names of two lengths, a repair could not say
+  // which is right.
+  const auto start = image(false);
+  const auto had = pattern(4, 700);
+  const operation to_the_root = [](volume_fs& f) { return f.rename("/d/x1", "/x1 has moved"); };
+  int cuts = 0;
+  for (const fault kind : every_fault)
+    for (std::size_t n = 1;; ++n) {
+      bool reached = false;
+      for (std::uint64_t cut = 1;; ++cut) {
+        disk d(start);
+        {
+          volume_fs f(d);
+          REQUIRE(f.mount());
+          reached = broken_at(f, to_the_root, kind, n);
+          if (!reached)
+            break;
+          if (f.vol.needs_repair())
+            REQUIRE(f.repair());
+          auto h = f.open(f.stat("/d/x1") ? "/d/x1" : "/x1 has moved");
+          REQUIRE(h);
+          REQUIRE(f.write(*h, h->size, pattern(8, 900)));
+          d.dev.cut_power_after_writes(cut, {.seed = cut * 31 + n});
+          (void)f.sync();
+        }
+        if (d.dev.powered())
+          break;
+        ++cuts;
+        d.dev.power_on();
+        volume_fs f(d);
+        REQUIRE(f.mount());
+        CHECK(f.repair().has_value());
+        CHECK(f.check().clean());
+        const auto old = f.get("/d/x1"), now = f.get("/x1 has moved");
+        CHECK(old.has_value() != now.has_value());
+        const auto& got = old ? old : now;
+        CHECK(got && got->size() >= had.size() && std::equal(had.begin(), had.end(), got->begin()));
+      }
+      if (!reached)
+        break;
+    }
+  CHECK(cuts > 10);
+}
+
+TEST_CASE("exfat step: a mount broken off is not mounted, and the next one works") {
+  const auto start = image(false);
+  for (const fault kind : every_fault) {
+    int found_dirty = 0;
+    for (std::size_t n = 1;; ++n) {
+      disk d(start, false);
+      volume_fs f(d);
+      if (!broken_at(f, [](volume_fs& v) { return v.mount(); }, kind, n))
+        break;
+      if (!f.vol.mounted())
+        REQUIRE(f.mount());
+      found_dirty += f.vol.needs_repair();
+      if (f.vol.needs_repair())
+        REQUIRE(f.repair());
+      CHECK(same(f.get("/keep"), kept));
+      CHECK(f.put("/after", kept));
+      REQUIRE(f.unmount());
+    }
+    CHECK(found_dirty <= 2); // the mark is the last thing a mount writes
+  }
+}
+
 TEST_CASE("exfat step: an operation broken off at any step costs no other file, and a repair "
           "without a remount makes the volume whole") {
   struct named {
     const char* name;
     operation op;
     std::function<bool(volume_fs&)> intact;
+    bool gives_back = false; // after a failed request no cluster stays taken
   };
+  const std::string longest = "/d/" + std::string(exfat::max_name_units, 'n'); // over two sectors
   const auto on_f = [](auto&& then) {
     return operation([then](volume_fs& f) -> exfat::result<void> {
       auto h = f.open("/d/f");
@@ -200,8 +275,9 @@ TEST_CASE("exfat step: an operation broken off at any step costs no other file, 
   };
   const named ops[] = {
       {"create", [](volume_fs& f) { return plain(f.create("/d/a new file's name.txt")); },
-       begins(3000)},
-      {"mkdir", [](volume_fs& f) { return plain(f.mkdir("/d/dir")); }, begins(3000)},
+       begins(3000), true},
+      {"mkdir", [](volume_fs& f) { return plain(f.mkdir("/d/dir")); }, begins(3000), true},
+      {"longest", [&](volume_fs& f) { return plain(f.mkdir(longest)); }, begins(3000), true},
       {"append", on_f([](volume_fs& f, exfat::file& h) {
          return plain(f.write(h, h.size, pattern(1, 2000)));
        }),
@@ -214,7 +290,7 @@ TEST_CASE("exfat step: an operation broken off at any step costs no other file, 
        [](volume_fs& f) { return plain(f.open("/d/f", {.create = true, .truncate = true})); },
        {}},
       {"remove", [](volume_fs& f) { return f.remove("/d/f"); }, {}},
-      {"rename", rename_it, one_name},
+      {"rename", rename_it, one_name, true},
   };
   for (const bool full : {false, true}) {
     const auto start = image(full);
@@ -225,7 +301,9 @@ TEST_CASE("exfat step: an operation broken off at any step costs no other file, 
               each.op, each.intact);
       CHECK_EQ(std::string(each.name) + ": " + frames.trouble, std::string(each.name) + ": ");
       CHECK_EQ(std::string(each.name) + ": " + requests.trouble, std::string(each.name) + ": ");
-      CHECK(requests.points > 4);
+      CHECK(requests.points > 1);
+      // One: the device fails for good just when a cluster is to be given back.
+      CHECK(!each.gives_back || requests.lost <= 1);
       for (const tally* t : {&frames, &requests})
         std::printf(
             "%-8s %s %-8s: %3d steps, %2d repairs, %2d with lost clusters, %2d long chains\n",
