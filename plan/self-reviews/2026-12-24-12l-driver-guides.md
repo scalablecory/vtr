@@ -46,8 +46,8 @@ Where a gate's time went:
 | ti alone | 2 min 56 s | deps 2 min 00 s, lint 34.7 s |
 | bcm2835 alone | 6 min 17 s | deps 2 min 31 s, standalone 59.6 s, lint 50.6 s |
 
-- One component alone costs 3 to 6 minutes and ten cost 16: `deps` and the standalone build
-  are most of a small gate, and `deps` checks the whole tree each time. Gating
+- One component alone costs 3 to 6 minutes and ten cost 16: `deps` and the standalone
+  build are most of a small gate, and `deps` checks the whole tree each time. Gating
   components one by one is the slow way; one gate for the batch is right.
 - `deps` took between 83 s and 161 s for the same work, by what else the machine ran.
 - In the ten-component gate the builds were 81 s (gcc), 2 min 05 s (clang) and 3 min 14 s
