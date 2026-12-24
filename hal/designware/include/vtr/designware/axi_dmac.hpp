@@ -322,7 +322,7 @@ public:
   // signals masked; DMAC_CFG's enable (and INT_EN with `interrupts`). invalid_argument for a
   // config valid() refuses or more channels than Channels; busy while a channel is claimed;
   // fault when COMPVER reads all ones or the reset does not finish.
-  dma_result<void> start() noexcept;
+  [[nodiscard]] dma_result<void> start() noexcept;
   [[nodiscard]] bool started() const noexcept { return started_; }
   [[nodiscard]] std::uint32_t version() const noexcept { return compver_; }
 

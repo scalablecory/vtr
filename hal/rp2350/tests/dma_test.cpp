@@ -237,7 +237,7 @@ struct spi_rig {
       return (sm.s.peek(spi_regs::dmacr) & spi_regs::dmacr_rxdmae) && sm.rx_size() > 0;
     };
     dm.on_step = [this] { sm.tick(); };
-    s.open();
+    CHECK(s.open());
   }
   // Polls the exchange to its end, at most `n` times.
   bus_result<bool> run(unsigned n = 10'000) {
@@ -331,6 +331,19 @@ TEST_CASE("rp2350 dma: an SPI exchange past its deadline is aborted and nothing 
   res = r.run();
   REQUIRE(res.has_value() && *res);
   CHECK_EQ(*r.dm.mem(ram + 0x101), 0x02u);
+}
+
+TEST_CASE("rp2350 dma: open during an SPI exchange is refused and the exchange completes") {
+  spi_rig r;
+  r.sm.devices[0].replies = {0x01, 0x02, 0x03, 0x04};
+  REQUIRE(r.s.start_exchange(tdc, r.d, r.ch, ram, ram + 0x100, 4).has_value());
+  CHECK(!r.s.open());
+  CHECK(r.sm.devices[0].selected);
+  auto res = r.run();
+  REQUIRE(res.has_value() && *res);
+  CHECK_EQ(*r.dm.mem(ram + 0x103), 0x04u);
+  CHECK(!r.sm.devices[0].selected);
+  CHECK(r.s.open()); // nothing runs
 }
 
 TEST_CASE("rp2350 dma: a DMA bus error in an exchange is a fault with the select released") {

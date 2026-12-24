@@ -912,4 +912,52 @@ TEST_CASE("e1000 pci: a BAR0 too small, or one the mapper refuses, fails the pro
   CHECK(!f3.set_msix(0, machine::msi_message{dma_addr{0xfee00000}, 0x41}));
 }
 
+// Two functions for one pci_function, the second without a usable MSI-X table, each with its
+// own register and table memory.
+struct two_functions {
+  fake_config first_cfg, second_cfg;
+  pci::device<fake_config> first{first_cfg, {0, 2, 0}}, second{second_cfg, {0, 2, 0}};
+  std::uint32_t first_regs[16]{}, second_regs[16]{}, first_table[5 * 4]{};
+  e1000::pci_function fn;
+  two_functions() {
+    second_cfg.cfg[4] = 0xfeac0000;
+    second_cfg.cfg[0x44 / 4] = 0x8000 | 3; // the table is past the end of its BAR
+  }
+  auto map() {
+    return [this](phys_addr p, std::uint64_t) -> volatile void* {
+      return p.value == 0xfebc0000 ? first_regs : p.value == 0xfeac0000 ? second_regs : first_table;
+    };
+  }
+  bool probe(pci::device<fake_config>& d) {
+    return fn.probe(d, pci::host_bridge::identity(), map());
+  }
+};
+
+TEST_CASE("e1000 pci: a second probe forgets the first function's MSI-X table") {
+  two_functions two;
+  REQUIRE(two.probe(two.first));
+  REQUIRE(two.fn.vectors() == 5u);
+  const regs::mmio_bus<> first_bus(two.fn.registers());
+  REQUIRE(two.probe(two.second));
+  CHECK(two.fn.registers() == static_cast<volatile void*>(two.second_regs));
+  CHECK_EQ(two.fn.vectors(), 0u);
+  CHECK(!two.fn.set_msix(0, machine::msi_message{dma_addr{0xfee00000}, 0x41}));
+  CHECK_EQ(two.first_table[0], 0u); // nothing was written to the first one's table
+  // A driver keeps the bus it was given: one on the first function still reaches it.
+  first_bus.write<std::uint32_t>(4, 0x1234);
+  CHECK_EQ(two.first_regs[1], 0x1234u);
+  CHECK_EQ(two.second_regs[1], 0u);
+}
+
+TEST_CASE("e1000 pci: a refused probe leaves no function") {
+  two_functions two;
+  REQUIRE(two.probe(two.first));
+  two.second_cfg.bar_size[0] = 4096;
+  CHECK(!two.probe(two.second));
+  CHECK(two.fn.registers() == nullptr);
+  CHECK_EQ(two.fn.vectors(), 0u);
+  CHECK(two.probe(two.first));
+  CHECK_EQ(two.fn.vectors(), 5u);
+}
+
 } // namespace

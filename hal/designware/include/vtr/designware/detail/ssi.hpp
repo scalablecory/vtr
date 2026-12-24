@@ -35,6 +35,8 @@ std::uint32_t ssi_controller<B, Clock, Cs, Depth, Dma>::depth_of(std::uint32_t r
 template <regs::bus B, time::clock Clock, ssi_chip_selects Cs, std::size_t Depth, ssi_dma Dma>
 spi::result<void> ssi_controller<B, Clock, Cs, Depth, Dma>::start() noexcept {
   using namespace ssi_regs;
+  if (q_.in_flight() != 0)
+    return std::unexpected(spi::error::in_use);
   tx_depth_ = rx_depth_ = max_bits_ = 0;
   if (!cfg_.valid())
     return std::unexpected(spi::error::invalid_argument);
@@ -108,6 +110,8 @@ io::result<bool>
 ssi_controller<B, Clock, Cs, Depth, Dma>::submit(slot& s, const detail::ssi_params& p) noexcept {
   if (!spi::check(p.config, s.buffer.size(), p.msg))
     return std::unexpected(io::error::invalid_argument);
+  if (!started()) // a start() after the attach was refused
+    return std::unexpected(io::error::io_failure);
   const std::uint32_t words = s.buffer.size() / spi::word_bytes(p.config.word_bits);
   // A native select needs the FIFO's burst, or the DMA path (decided when it starts).
   if (!Dma::enabled && native(p.config.chip_select) && (words > tx_depth_ || words > rx_depth_))
