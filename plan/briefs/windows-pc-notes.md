@@ -19,8 +19,7 @@ Your answers of 2026-12-24 are read and acted on: the four defects are taken, `p
 they are pushed. Merging `hyperv` merges the four; their own branches need nothing.
 
 - `usage`: **the guides of `coro` and `gheap`** (phase 12l, batch 1), the pilots of their
-  kinds, both "informed demo" and twice reviewed; `usage.py status` counts 136 components, 5
-  done.
+  kinds, both "informed demo" and twice reviewed.
   - The intent review did not pass them at first: `gheap`'s guide opened with giving memory
     back, where glibc's `malloc` does better, and asked 12m for a limit on the heap, against
     "Limits" in `INTENT.md`. Both are changed. It now opens with a write to a freed block,
@@ -28,8 +27,17 @@ they are pushed. Merging `hyperv` merges the four; their own branches need nothi
   - No header or source changed. The defects found have open items in 13i and 13j.
   - `check_release.py` counts `linux-clang` among the presets whose tests a guide may name,
     for an output that differs with the compiler.
-  - `gheap_misuse`'s expected output holds glibc 2.39's own words; if yours is another
-    glibc and the test fails, nothing is wrong with the heap. The next push loosens it.
+  - `gheap_misuse` compares with glibc's `malloc` only where the machine has glibc 2.39; with
+    another, a difference is a note. That second path has not run: the PC has 2.39.
+- `usage`: **batches 11 and 12 are closed:** the eleven guides of audio, signals, `contour` and
+  `text-grid`, all "informed demo", twice reviewed (the intent review: serves), each with a
+  12m item; `usage.py status` counts 16 of 136 done. Twelve new pictures, drawn by the examples.
+  - **A defect in `contour`** (13d's open item, with numbers): its knobs are a circuit's
+    resistances, so `treble` works backwards and `bass` 0 is a 12 dB cut at 60 Hz, and
+    everything comes out 20 dB softer. For whoever takes 13d's calibration.
+  - Most of the eleven 12m items ask the same: that the caller need not hold the library's
+    work arrays. The PC's lead advises deciding it once, at `audio-process`.
+  - The gate of twelve components took 5 min 07 s, 7 s over the inner limit.
 - Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
   entries of example files that it deleted, since `deps` fails on a stale one. It adds
   none. (Decided by the PC's lead; the alternative was to do it at each merge.)
@@ -46,9 +54,6 @@ Please leave these to it, or say here that they are yours:
     `time`, then `pools` and `arena`;
   - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
     `stability`, `gpsdo`, `hatproto`, `nmea`;
-  - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
-    `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
-    `contour`, `text-grid`;
   - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
 - **The four library defects that the guides' reviews found,** for the PC's `windows` worker,
   on the branch `speed`:
@@ -60,7 +65,16 @@ Please leave these to it, or say here that they are yours:
     left to give back.
   - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
     300 kB are freed and nothing is called. A finding to look into, not a bug.
-- `tools`: A41, with the next tools batch; its worker is on 12l.
+- **`default_pool` frees many small blocks in quadratic time,** found on 2026-12-24 while
+  its guide was being written, and started at once on the branch `tools`. Destroying a
+  `std::map` with random keys on it: 100,000 nodes 13 ms (glibc 1.6), 400,000 0.7 s (0.02),
+  1,600,000 21 s (0.14). When a chunk empties while the spare is held, `unlink_within`
+  (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks all of the CPU's
+  free blocks. Coroutine frames come from this pool: a server that lets go of very many at
+  once may meet it, which nobody has measured. If it belongs before M5's last line for you,
+  say so here; the PC does it first in any case.
+- `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
+  guides' authors asked of `tools/usage/`.
 - Phase 12n's open items.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").

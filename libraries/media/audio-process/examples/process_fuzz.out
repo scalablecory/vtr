@@ -1,0 +1,8 @@
+fuzz.wav: 3 seconds, three chords
+a pure tone of 110 Hz comes out as
+  110 Hz  100 %
+  220 Hz    0 %
+  330 Hz   17 %
+  440 Hz    0 %
+  550 Hz    4 %
+  770 Hz    1 %

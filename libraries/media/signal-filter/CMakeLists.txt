@@ -5,4 +5,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME signal-filter KIND portable HEADER_ONLY DEPS fmath)
 vtr_test(NAME signal_filter_test SOURCES tests/section_test.cpp DEPS signal-filter)
 vtr_benchmark(NAME signal_filter_bench SOURCES benchmarks/section_bench.cpp DEPS signal-filter)
-vtr_example(NAME signal_filter_example SOURCES examples/section.cpp DEPS signal-filter RUN FOOTPRINT signal-filter)
+vtr_example(NAME filter_first SOURCES examples/filter_first.cpp DEPS signal-filter
+  OUTPUT examples/filter_first.out FOOTPRINT signal-filter)
+vtr_example(NAME filter_picture SOURCES examples/filter_picture.cpp DEPS signal-filter
+  OUTPUT examples/filter_picture.svg)
+vtr_example(NAME filter_steep SOURCES examples/filter_steep.cpp DEPS signal-filter
+  OUTPUT examples/filter_steep.out)
+vtr_example(NAME filter_switch SOURCES examples/filter_switch.cpp DEPS signal-filter
+  OUTPUT examples/filter_switch.out)
+vtr_example(NAME filter_refused SOURCES examples/filter_refused.cpp DEPS signal-filter
+  OUTPUT examples/filter_refused.out)

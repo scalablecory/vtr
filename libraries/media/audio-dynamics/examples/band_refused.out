@@ -1,0 +1,3 @@
+amount 50: a setting is out of its range
+5 kHz at 8000 samples a second: no such band at this sample rate
+channel 1: a sample is infinite, or not a number

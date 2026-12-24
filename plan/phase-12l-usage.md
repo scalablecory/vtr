@@ -243,8 +243,8 @@ parts of the same area, each closed as a batch.
         program from each guide (an eight-color palette for a dark page, a mono 8-bit
         converter, two sensors steering the DAC with one failing): all three compiled and
         ran right the first time, and what each had to guess is now in the guides.
-  - [ ] The phase's other guides of something one looks at have no picture yet:
-        `contour`, `text-grid`, and a waveform in `wav`'s.
+  - [x] The phase's other guides of something one looks at have their pictures: the two
+        boosts in `contour`'s, a screen in `text-grid`'s, a waveform in `wav`'s.
   - [x] Two of the four other kinds' pilots, `coro` and `gheap`: guides, examples, READMEs
         in the common shape, evidence moved to each `tests/README.md`; both are informed
         demos, each with a 12m item. `coro_cost` prints frame bytes and allocations, and its
@@ -305,10 +305,21 @@ parts of the same area, each closed as a batch.
       `topology`.
 - [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
-- [ ] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
+- [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
-- [ ] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
-      `contour`, `text-grid`, `wav`.
+- [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
+      `contour`, `text-grid`, `wav`. With batch 11, eleven new guides, all informed demos:
+      most have the reader set up arrays or keep a state that only the library uses.
+      - A fresh agent wrote a program from each of the eleven guides. Ten compiled as
+        written; `text-grid`'s guessed the name of a cell's member, which the guide shows
+        now. What the others had to guess (array sizes for stereo, what a refusal
+        returns) is in the guides.
+      - The intent review said "serves", no findings. A second reader checked all eleven
+        guides and agreed with the four grades it sampled (`gain-curve`, `audio-meter`,
+        `audio-dynamics`, `text-grid`); its twelve wrong statements are corrected.
+      - Claude's choice: the examples write the sounds (a WAV that the reader plays), and
+        no clip is stored in the tree. The alternative, short clips of before and after,
+        is heard without a compiler and adds binary files.
 - [ ] Batch 13a, the Linux backends: `hal/linux`.
 - [ ] Batch 13b, the Windows backends: `hal/windows`.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
