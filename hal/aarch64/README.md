@@ -2,14 +2,16 @@
 
 Status: experimental (0.1.0). Decision 0036 (platform abstraction, AArch64).
 
+Names: target `vtr::aarch64`, include `<vtr/aarch64/...>`, namespace `vtr::aarch64`.
+
 The AArch64 machine backend: what the no-OS image needs from the CPU once UEFI or a boot
 loader has handed the machine over, on QEMU's `virt` machine (GICv2 with the v2m MSI
 frame, PL011, the generic timer) and the kernel-image boards (raspi3b, raspi4b,
 xlnx-zcu102). `platforms/aarch64-uefi` and `platforms/aarch64-kernel` are the
 composition roots that call it. The GICv2 and PL011 drivers are `hal/arm`'s (decision
-0059). The
-counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core` (`printf.hpp`),
-`time` (`tick_scale`), `pci` (`ecam_access`) and `devicetree`.
+0059). The counterpart of `hal/x86_64`; arch-neutral pieces both use are in `core`
+(`printf.hpp`), `time` (`tick_scale`), `pci` (`ecam_access`) and `devicetree`.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Its own identity page tables, vectors, GIC and timer, set up after the firmware.
 - The generic-timer clock, the interrupt sink, v2m MSI messages and the idle source.
@@ -24,13 +26,13 @@ API: `vtr/aarch64/aarch64.hpp` (`setup`, `counter_clock`, `map_mmio`, `print`),
 `vtr/aarch64/cpu.hpp` (instruction wrappers), `vtr/aarch64/crypto_features.hpp`
 (`crypto_features`), `vtr/aarch64/page_tables.hpp` (`identity_map`).
 
-The freestanding build (`qemu-aarch64` preset) compiles all of it with `src/`
-(vectors, exception dispatch, translation switch, console). A hosted build compiles only
-the headers, for `aarch64_drivers_test`, the benchmark and the example
-(`examples/page_tables_example.cpp`: builds an image's map and prints its translations).
+The freestanding build (`qemu-aarch64` and `qemu-aarch64-kernel` presets) compiles all of
+it with `src/` (vectors, exception dispatch, translation switch, console). A hosted build
+compiles only the headers, for the tests, the benchmark and the example
+(`examples/aarch64_greenhouse.cpp`, which `platforms/aarch64-kernel` boots).
 
-Untrusted input: none (CPU and device registers; the device tree is validated by `devicetree`)
-Footprint gate: `a64_footprint`
+Untrusted input: none (CPU and device registers; `devicetree` checks the tree).
+Footprint gate: `a64_footprint`.
 
 ## Files
 
@@ -98,34 +100,7 @@ synchronous exception prints its kind (null pointer dereference, write to a read
 page, execution of a no-execute page, stack overflow, undefined instruction), the
 syndrome and the registers, then panics.
 
-## Known hazards
-
-- The boot core's exception stack has no guard page: a handler that overflows it
-  corrupts `.bss` before it faults. The first exception taken on SP_EL1 (always fatal)
-  restarts that stack at its top, so a handler that exhausted its stack (a started core's
-  stack has a guard below it) still reaches the report (`a64_handler_stack_qemu`) instead
-  of faulting again forever.
-- `identity_dma` and `noncoherent_dma` translate only addresses below `stack_window`: a
-  buffer on a started core's stack is refused as unaddressable (`a64_dma_qemu`).
-- A console that takes nothing loses text. `print` and `write` wait once for a UART held
-  by flow control or without its clock, 100 ms, and then drop text at one look at it each,
-  until it takes some again; a line then says how many characters were lost. A panic waits
-  once more. The bounds are `libraries/platform/machine`'s. Under QEMU the PL011 and the
-  mini UART hold the CPU themselves while nobody reads: the image cannot help it.
-- An SPI outside the core's share is ended and counted (`interrupt_counts::foreign`).
-- Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
-  to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
-- Several cores (decision 0037): `map_mmio` and the memory provider are not
-  synchronized, so call them from the boot core. A core PSCI turned on that never
-  reports in cannot be stopped: `start_cores` panics after 2 s. Weak memory ordering is
-  untested: TCG on an x86 host is stronger than Arm hardware (phase 14's Arm hosts).
-- Entered with the data cache off (a kernel-image boot), `setup` invalidates the image's
-  lines to the point of coherency (DC IVAC over text to the end of bss, then the
-  instruction cache) before turning the caches on, so no line a previous stage left is
-  hit for what was written around the cache (relocations, bss, the page tables). QEMU
-  has no cache model: only a board shows it (phase 15, P13B-7).
-
-## Several cores
+### Several cores
 
 `start_cores(specs, count, entry, arg)` turns the cores named by MPIDR on at a small
 entry routine (MMU off): with PSCI CPU_ON, or, for a spec with a `release` address (the
@@ -154,10 +129,40 @@ SPI `id` to the calling core and enables it, and the handler raises `line`; a le
 is masked when it fires and `rearm_spi(line)` unmasks it once the driver has serviced
 the device. Up to `max_wired` (32) SPIs.
 
+## Known hazards
+
+- The boot core's exception stack has no guard page: a handler that overflows it
+  corrupts `.bss` before it faults. The first exception taken on SP_EL1 (always fatal)
+  restarts that stack at its top, so a handler that exhausted its stack (a started core's
+  stack has a guard below it) still reaches the report (`a64_handler_stack_qemu`) instead
+  of faulting again forever.
+- `identity_dma` and `noncoherent_dma` translate only addresses below `stack_window`: a
+  buffer on a started core's stack is refused as unaddressable (`a64_dma_qemu`).
+- A console that takes nothing loses text. `print` and `write` wait once for a UART held
+  by flow control or without its clock, 100 ms, and then drop text at one look at it each,
+  until it takes some again; a line then says how many characters were lost. A panic waits
+  once more. The bounds are `libraries/platform/machine`'s. Under QEMU the PL011 and the
+  mini UART hold the CPU themselves while nobody reads: the image cannot help it.
+- An SPI outside the core's share is ended and counted (`interrupt_counts::foreign`).
+- Without FEAT_RNG `cpu_entropy` fails and a composition stops at start-up (no fallback
+  to virtio-rng or EFI_RNG_PROTOCOL yet; decision 0036's open items).
+- Several cores (decision 0037): `map_mmio` and the memory provider are not
+  synchronized, so call them from the boot core. A core PSCI turned on that never
+  reports in cannot be stopped: `start_cores` panics after 2 s. Weak memory ordering is
+  untested: TCG on an x86 host is stronger than Arm hardware (phase 14's Arm hosts).
+- Entered with the data cache off (a kernel-image boot), `setup` invalidates the image's
+  lines to the point of coherency (DC IVAC over text to the end of bss, then the
+  instruction cache) before turning the caches on, so no line a previous stage left is
+  hit for what was written around the cache (relocations, bss, the page tables). QEMU
+  has no cache model: only a board shows it (phase 15, P13B-7).
+
 ## Not supported
 
-More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core entered there drops to EL1), GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings (uncached memory), an IOMMU
-(SMMU), big-endian, a 16 or 64 KiB granule, power management beyond SYSTEM_OFF.
+More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core entered
+there drops to EL1), GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings
+(uncached memory), an IOMMU (SMMU), big-endian, a 16 or 64 KiB granule, power management
+beyond SYSTEM_OFF, naming the place of a fault (the report has its address, ELR, and the
+trace below it begins in the handler).
 
 ## Verification
 

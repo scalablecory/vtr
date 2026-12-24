@@ -16,5 +16,7 @@ elseif(NOT VTR_FREESTANDING)
   vtr_test(NAME aarch64_crypto_features_test SOURCES tests/crypto_features_test.cpp
     DEPS aarch64 crypto)
   vtr_benchmark(NAME aarch64_bench SOURCES benchmarks/page_tables_bench.cpp DEPS aarch64)
-  vtr_example(NAME aarch64_example SOURCES examples/page_tables_example.cpp DEPS aarch64 RUN)
 endif()
+# Booted by kernel_guides_greenhouse_raspi3b_qemu (platforms/aarch64-kernel).
+vtr_example(NAME aarch64_greenhouse SOURCES examples/aarch64_greenhouse.cpp DEPS aarch64
+  BOARD aarch64)

@@ -45,7 +45,6 @@
     "virtio": ["vtr/virtio/blk.hpp blk_config", "vtr/virtio/net.hpp net_config"]
   }},
   "headings": {"held": {
-    "aarch64": ["Several cores"],
     "aarch64-kernel": ["Known hazards after Not supported"],
     "aarch64-uefi": ["Verification after Benchmarks"],
     "arm": ["Ownership and lifetime", "Bounded waits", "Allocation"],
@@ -82,7 +81,6 @@
     "x86_64": ["Several cores"]
   }},
   "names-line": {"held": {
-    "aarch64": ["no Names: line"],
     "aarch64-kernel": ["no Names: line"],
     "aarch64-uefi": ["no Names: line"],
     "arm": ["no Names: line"],

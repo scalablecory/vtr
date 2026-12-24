@@ -1647,6 +1647,24 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 14, CPUs and SoCs
 
+- [ ] `aarch64` ([guide](../hal/aarch64/USAGE.md)): a coroutine run on a bare board by one
+      call, and a crash that names its line.
+      Target example: examples/aarch64_target.cpp (new): the greenhouse in ten lines, whose
+      report says `watch` and the line of the bug.
+      - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `vtr::platform::run(watch(sensor));`, the same on every platform.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
+        a `print` that knows its arguments, as `log` does.
+      - "naming the place of a fault" breaks 2: wanted the function and the line, from the
+        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
+        line with ELR as it reads the trace.
+      - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
+      - Held by the release check: `tests/crypto_features_test.cpp`,
+        `tests/drivers_test.cpp`.
+      - Holds 3: another serial port, another interrupt controller and more cores are
+        fields or one call.
+      - Holds 5: no example reaches inside the library or works around a defect.
+
 ### Batch 15, device drivers
 
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): the register models where a user can include

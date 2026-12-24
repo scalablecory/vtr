@@ -338,6 +338,15 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     EXPECT "guides: i2c: start number 1" "guides: i2c: start number 2"
     "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
     "guides: usb: vtr was typed" "guides pi demo ok")
+  # And of hal/aarch64's guide, which ends in a null pointer.
+  vtr_kernel_image(NAME kernel_guides_greenhouse_demo SOURCES demo/guides_greenhouse_demo.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../hal/aarch64/examples/aarch64_greenhouse.cpp
+    DEPS aarch64-kernel aarch64 executor)
+  vtr_qemu_test(NAME kernel_guides_greenhouse_raspi3b_qemu IMAGE kernel_guides_greenhouse_demo
+    TIMEOUT 60 ARGS ${raspi3b} --expect-status 35
+    EXPECT "second 1, timer interrupts: 1" "second 2, timer interrupts: 2"
+    "second 3, timer interrupts: 3" "vtr: null pointer dereference"
+    "vtr panic: unhandled exception")
 
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
   # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.
