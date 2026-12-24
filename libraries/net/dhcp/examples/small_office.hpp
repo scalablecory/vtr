@@ -1,20 +1,31 @@
-// A DHCP server for the examples and for your tests: it hands out one address after the other
-// and has good or bad manners. It keeps no list of its clients: do not run it in an office.
+// A network that exists only in the program, for the examples and for your tests: a machine
+// without an address, and a DHCP server with good or bad manners. Its time is a number, so an
+// hour takes none. The server keeps no list of its clients: do not run it in a real office.
 #pragma once
 
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/net/legacy.hpp>
 #include <vtr/net/stack.hpp>
+#include <vtr/net/testing/sim_network.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
+
+enum class manner {
+  honest,
+  silent,       // hears everything and answers nothing
+  refuses,      // offers an address, then says no to whoever asks for it
+  offers_wrong, // offers an address that no machine may have: the network's broadcast address
+  stops_short,  // offers an address, then does not answer who asks for it
+  forgetful     // has lost its records: does not answer who had an address before
+};
 
 struct small_server {
   // What it does. A program may change these at any time.
+  manner now = manner::honest;
   std::uint32_t lease_seconds = 3600;
   vtr::io::ipv4_address next = vtr::io::ipv4_address::from_octets(10, 0, 0, 50);
-  bool silent = false;  // hears everything and answers nothing
-  bool refuses = false; // offers an address, then says no to who asks for it
 
   // What it saw.
   unsigned discovers = 0, requests = 0, declines = 0, releases = 0;
@@ -38,10 +49,14 @@ struct small_server {
         ++discovers;
         answer = message_type::offer;
         address = next;
+        if (now == manner::offers_wrong)
+          address.value |= 0xff;
         break;
       case message_type::request:
         ++requests;
-        answer = refuses ? message_type::nak : message_type::ack;
+        if (now == manner::stops_short || (now == manner::forgetful && !asked->server_id))
+          continue; // who answers an offer names the server that made it
+        answer = now == manner::refuses ? message_type::nak : message_type::ack;
         break;
       case message_type::decline: // somebody has it already: offer another
         ++declines;
@@ -53,12 +68,12 @@ struct small_server {
       default:
         continue;
       }
-      if (silent)
+      if (now == manner::silent)
         continue;
       vtr::lease reply = buffers.try_acquire();
       write(reply, *asked, answer, address, host.interface().address);
-      (void)co_await socket.send_to(
-          std::move(reply), {vtr::io::ipv4_address::broadcast(), vtr::dhcp::client_port});
+      (void)co_await socket.send_to(std::move(reply),
+                                    {vtr::io::ipv4_address::broadcast(), vtr::dhcp::client_port});
     }
   }
 
@@ -94,4 +109,26 @@ private:
     }
     *option = std::byte{255};
   }
+};
+
+struct small_office {
+  vtr::net::testing::sim_network net;
+  small_server server; // on 10.0.0.1
+  vtr::net::stack& machine = net.add_host(2, false).net;
+  vtr::exec::executor& loop = net.ex;
+
+  small_office() { loop.spawn(server.run(net.add_host(1).net, close_.token())); }
+  ~small_office() {
+    close_.request_cancel();
+    (void)net.run_until([this] { return loop.stats().live_tasks == 0; });
+  }
+  // Runs `program` to its end; false when it is not over after a day of the network's time.
+  [[nodiscard]] bool run(vtr::task<void> program) {
+    return net.run(std::move(program), vtr::time::seconds(86'400));
+  }
+  // The time since the office began.
+  [[nodiscard]] double seconds() { return static_cast<double>(loop.now().ns) * 1e-9; }
+
+private:
+  vtr::io::cancel_source close_; // ends the server
 };

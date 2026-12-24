@@ -353,9 +353,15 @@ parts of the same area, each closed as a batch.
         longer set went into the cache, a TCP retry needed two buffers, an address as the
         host was asked of the name server, and GCC 14 did not deduce the resolver's types.
         Filed: concurrent lookups of one name (phase 11d).
-  - [ ] Where the simulated network of a guide's test lives. `test_network.hpp` is in
-        `dns`'s `examples/`; `dhcp`, `dhcp6`, `mdns` and `linklocal` need the like, and it
-        is not to be pasted into each.
+  - [x] Where the simulated network of a guide's test lives: in the public header
+        `vtr/net/testing/sim_network.hpp`, which each guide uses directly, so nothing is
+        shared between example directories. `dns`'s `test_network.hpp` adds only a
+        resolver's wiring and stays with it, as `dhcp`'s `small_office.hpp` adds a server.
+        Both are wishes in 12m (`dns::testing::network`, `dhcp::testing::server`).
+  - [x] `dhcp`: an informed demo. It leads with a machine on the in-tree stack, and shows
+        how the client's counters tell the causes of a missing address apart. Its first
+        drafts found two defects, fixed before it (a refusing server asked without a
+        pause, an address that no host may have). The fresh reader's check is open.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

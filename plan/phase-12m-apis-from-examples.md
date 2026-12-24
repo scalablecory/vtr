@@ -472,6 +472,35 @@ Each batch of 12l appends its components' items under its own heading below.
       - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
+- [ ] `dhcp` ([guide](../libraries/net/dhcp/USAGE.md)): a client that a program can ask to
+      wait for an address, and why there is none. Target example:
+      examples/dhcp_target.cpp (new): the coffee machine of today's test, with its test, in
+      forty lines: no class for the address, no counters compared, no server written.
+      - `class address_watch : public vtr::net::dhcp_host_adapter {` breaks 4: wanted
+        `co_await client.wait_for_address(vtr::time::seconds(15))`. First, because every
+        program needs it.
+      - `inline const char* why_no_address(const vtr::dhcp::client_stats& before,` breaks 4:
+        wanted `dhcp::describe(client.last_trouble())`.
+      - `return "a server offers an address, but does not confirm it";` breaks 2: wanted
+        `client.stats().unusable_acks`; an ACK that `take_lease` refuses is not counted.
+      - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
+        client drops what `send` returns.
+      - `machine.set_address_lost_hook(nullptr, nullptr); // the client ends here, the machine goes on`
+        breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
+        destructor clears the hook. The same for dhcp6's `report_router_flags`.
+      - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
+        wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
+        the client converts to decision 0096 (phase 13j, E9).
+      - `{.seed = secret, .hostname = "coffee-machine"});` breaks 2: wanted a copy of the
+        name's 63 bytes.
+      - `start("the server has lost its records:");` breaks 3: wanted
+        `config::reboot_attempts`, apart from `request_attempts`.
+      - `struct small_server {` breaks 4: wanted `dhcp::testing::server`, as
+        `dns::testing::serve` is: its tests, the web app's twin and this guide each have
+        a server of their own.
+      - "Only the first name server of a lease" breaks 4: wanted `lease.dns_servers()`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+      - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 
 ### Batch 6, security
 

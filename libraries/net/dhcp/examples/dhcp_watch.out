@@ -1,0 +1,36 @@
+an honest server
+     6 s: the address is 10.0.0.50
+a silent server
+    15 s: no server answers
+   105 s: no server answers
+   131 s: the address is 10.0.0.50
+a server that refuses
+    15 s: the server offers an address, then refuses it
+   105 s: the server offers an address, then refuses it
+   130 s: the address is 10.0.0.50
+a server that refuses, and after 50 s is silent
+    15 s: the server offers an address, then refuses it
+   105 s: the server offers an address, then refuses it
+   195 s: no server answers
+   285 s: no server answers
+   319 s: the address is 10.0.0.50
+a server that offers the broadcast address
+    15 s: messages come, but no offer that we can use
+   105 s: messages come, but no offer that we can use
+   131 s: the address is 10.0.0.50
+a server that stops after its offer
+    15 s: a server offers an address, but does not confirm it
+   105 s: a server offers an address, but does not confirm it
+   127 s: the address is 10.0.0.50
+two addresses in use already
+    15 s: another machine uses the address that we were given
+    31 s: the address is 10.0.0.52
+no buffer free on this machine
+    15 s: this machine has no buffer free
+   105 s: this machine has no buffer free
+   131 s: the address is 10.0.0.50
+a server that dies after a minute, for an hour
+     6 s: the address is 10.0.0.50
+  3600 s: the address is gone
+  3615 s: no server answers
+  3666 s: the address is 10.0.0.50
