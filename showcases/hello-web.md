@@ -8,16 +8,17 @@ mDNS, NTP, the network driver, the coroutine runtime and the exception unwinder 
 all this project's code, written from scratch; only the C++ standard library's headers
 come from the toolchain.
 
-![The event log on the QEMU display, from boot through a mix of HTTP/1.1 and HTTP/2 requests](../examples/hello-web/docs/event-log.gif)
+![The event log on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](../examples/hello-web/docs/event-log.gif)
 
-*The image's screen under QEMU, from boot: the lease, mDNS, pool.ntp.org and time.local
-resolving, individual servers queried, the initial clock correction and the times turning
-to UTC, then the ensemble acquired and refined by later measurements. HTTP/1.1 requests
-follow, interleaved with HTTP/2
-ones multiplexed on one TLS connection (one handshake line, then its requests), JSON
-posted and read, a 404, a 400 and the two failing routes in red. Each frame is a QMP
-screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
-build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
+*The image's screen under QEMU, from boot: the lease, vtr.local advertising each of its
+addresses on a line of its own, pool.ntp.org resolving to the lab's NTP server (a chronyd
+on the host; time.local has no record there), its queries, and the clock moving from the
+RTC's time to NTP's, the times turning to UTC. HTTP/1.1 requests follow, interleaved with
+HTTP/2 ones multiplexed on one TLS connection (one handshake line, then its requests) and
+HTTP/3 ones over QUIC, JSON posted and read, a 404, a 400 and the two failing routes in
+red. Each frame is a QMP screendump, exact to the pixel
+([still](../examples/hello-web/docs/event-log.png); the build is in
+[docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ## The whole application
 

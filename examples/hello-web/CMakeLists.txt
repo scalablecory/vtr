@@ -153,8 +153,9 @@ vtr_app(NAME hello_web_events SOURCES tests/events_app.cpp DEPS tls tls-stream c
   telemetry HOSTS linux sim uefi EVENT_LOG)
 if(TARGET hello_web_events_sim)
   # The twin: the awaited answers and throws, the fetcher's lookups and the TLS handshakes
-  # in the event log.
-  vtr_test(NAME hello_web_events_twin SOURCES sim/events_twin_test.cpp LABELS "sim"
+  # in the event log; the live log at /log (sim/live_log_twin_test.cpp).
+  vtr_test(NAME hello_web_events_twin SOURCES sim/events_twin_test.cpp sim/live_log_twin_test.cpp
+    LABELS "sim"
     DEPS web dns netstack simulation executor pools tls tls-stream crypto x509 random log)
   if(TARGET hello_web_events_twin)
     target_link_libraries(hello_web_events_twin PRIVATE hello_web_events_sim)
@@ -288,6 +289,15 @@ if(NOT VTR_FREESTANDING)
   vtr_test(NAME hello_web_lease_resolver SOURCES tests/lease_resolver_test.cpp DEPS dns executor)
   if(TARGET hello_web_lease_resolver)
     target_include_directories(hello_web_lease_resolver PRIVATE
+      ${VTR_ROOT}/platforms/web-host/common/include)
+  endif()
+  # The UEFI host's display in its sink fan-out (tests/display_out_test.cpp;
+  # web_host/display_out.hpp is common, so it runs hosted): the clock's changes reach the
+  # display's sink with their instants, through host_events.
+  vtr_test(NAME hello_web_display_out SOURCES tests/display_out_test.cpp
+    DEPS log text-grid http dns ntp timebase)
+  if(TARGET hello_web_display_out)
+    target_include_directories(hello_web_display_out PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)
   endif()
 endif()
@@ -623,11 +633,13 @@ if(VTR_FREESTANDING AND TARGET hello_web AND VTR_BUILD_TESTS)
     set_tests_properties(hello_web_serial_stall_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60)
     # No time at all: an RTC the clock refuses (2000) and no DHCP server until /now has
-    # answered 503 at the link-local address and logged it; then the lease and NTP's time.
+    # answered 503 at the link-local address and logged it, on the console and the display
+    # (the screendump the grid the console draws, the 503's line on it); then the lease and
+    # NTP's time.
     add_test(NAME hello_web_qemu_no_rtc COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/hello_qemu_test.py
       $<TARGET_FILE_DIR:hello_web>/hello_web.img --arch ${VTR_UEFI_ARCH} --mdns vtr
-      --rtc 2000-01-01)
+      --rtc 2000-01-01 --display ${hello_display})
     set_tests_properties(hello_web_qemu_no_rtc PROPERTIES
       LABELS "netns;qemu;build-target:hello_web" TIMEOUT 60 SKIP_RETURN_CODE 77)
     # The lease names no DNS server: the routes, then /now's time from chronyd over IPv6,
