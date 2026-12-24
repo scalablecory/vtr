@@ -15,9 +15,12 @@
 // and advances by the packets the channel moved (HCTSIZ.PKTCNT counts down), so it is
 // right after short and failed stages too. Control data and status stages are DATA1.
 //
-// Buffers: DMA addresses must be 4-byte aligned. A stage whose buffer is not (a frame
-// after an odd headroom) goes through the channel's bounce buffer (copied out after an
-// IN), if it fits; otherwise the transfer fails with invalid_argument. Every buffer the
+// Buffers: DMA addresses must be 4-byte aligned, and what the core writes over a
+// non-coherent domain must own its cache lines (vtr/machine/dma_lines.hpp). A stage whose
+// buffer does not comply (a frame after an odd headroom, a read into the middle of a line)
+// goes through the channel's bounce buffer (copied out after an IN). A bulk or interrupt IN
+// then asks for at most bounce_bytes; an OUT or a control data stage that does not fit fails
+// with invalid_argument. Every buffer the
 // device reads or writes is mapped with the domain for the stage and unmapped when the
 // channel halted, so a non-coherent domain's cache maintenance brackets the DMA. The
 // SETUP packet and the zero-length status stage use the channel's own small buffer the
@@ -70,6 +73,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/address.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/machine/dma_lines.hpp>
 #include <vtr/machine/machine.hpp>
 #include <vtr/regs/regs.hpp>
 #include <vtr/usb/controller.hpp>

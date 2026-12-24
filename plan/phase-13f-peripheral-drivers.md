@@ -295,11 +295,10 @@ QEMU models the blocks of the first six items; the last has register models.
                   path and sdhci's ADMA2 move such a read without DMA. BDG-08: errors
                   left in DEBUG are cleared at the start. The three surviving mutants
                   are killed.
-            - [ ] DWC2 has the same fault as BDG-02 and is not repaired: `begin_data`
-                  (`hal/dwc2`, `detail/dwc2_impl.hpp`) maps an IN stage's lease after a
-                  check of 4 bytes only. Its one user in the tree reads into whole lines,
-                  so none loses bytes. A stage longer than the bounce buffer would have
-                  to be split over it, and the test's DMA domain is a coherent one.
+            - [x] DWC2 reads into shared cache lines through its bounce buffer, a bulk or
+                  interrupt IN in parts of at most 2048 bytes; a longer control data stage
+                  is refused (`dwc2_storage_test`, over a domain that loses shared lines).
+                  `hal/xhci` takes a coherent domain only, which does not have the fault.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
@@ -364,12 +363,10 @@ QEMU models the blocks of the first six items; the last has register models.
             - [x] The adversarial review. BSF-04: the cancel of an apply that waits behind
                   another is due at once (`pwm::update_slot::due()`), in RP1's driver and
                   the simulated one too.
-            - [ ] BSF-05: an apply canceled after its registers are written still takes
-                  effect, here and in `hal/rp1`; `pwm.hpp` and decision 0088 say that the
-                  old waveform is restored. Proposed: the contract says that a driver may
-                  take a written apply as past canceling, and that its result tells. To
-                  write the old values back would be right only where the block takes them
-                  at the period's end, which only a board can show for this one.
+            - [x] BSF-05: from its first register write an apply completes with its
+                  waveform, here and in `hal/rp1`, and nothing is written back after it
+                  (decision 0088's amendment, `pwm::update_slot::commit()`; two contract
+                  cases that the simulated controller passes too).
       - [x] GPCLK (decision 0216): `gpclk.hpp`, a generator and one of its pins owned
             together (`bcm2835_gpclk_test`, 7 cases).
             - [x] The adversarial review: no fault.
