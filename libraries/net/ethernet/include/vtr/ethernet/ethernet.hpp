@@ -146,9 +146,17 @@ public:
   // nothing will say more of it: count the frame as dropped).
   bool want_request(io::ipv4_address ip, time::instant now) noexcept {
     entry* e = find(ip);
-    if (!e)
-      e = start(ip, now);
-    if (!e || !e->asking)
+    if (!e) {
+      std::size_t resolving = 0;
+      for (const auto& other : entries_)
+        resolving += other.valid && !other.complete;
+      e = resolving < (N + 1) / 2 ? room() : nullptr;
+      if (!e)
+        return false;
+      *e = entry{ip, {}, {}, now, now, 0, true, false, true};
+      earliest_ = std::min(earliest_, now);
+    }
+    if (!e->asking)
       return false;
     if (now < e->next_retry || e->retries > cfg_.max_retries)
       return false;
@@ -160,7 +168,16 @@ public:
 
   // Starts to resolve `ip` if it is not known, for next_due() to ask: false if it is refused, as
   // for want_request.
-  bool begin(io::ipv4_address ip, time::instant now) noexcept { return find(ip) || start(ip, now); }
+  bool begin(io::ipv4_address ip, time::instant now) noexcept {
+    if (find(ip))
+      return true;
+    if (!want_request(ip, now))
+      return false;
+    entry* const e = find(ip); // which counts a request that is still to be sent
+    e->retries = 0;
+    e->next_retry = now;
+    return true;
+  }
 
   // Records a mapping learned from an ARP packet. `create` adds a new entry (when the
   // packet was addressed to us); otherwise only existing entries are updated (RFC 826).
@@ -265,18 +282,6 @@ public:
   }
 
 private:
-  // A new entry that is being resolved, unless too many are.
-  entry* start(io::ipv4_address ip, time::instant now) noexcept {
-    std::size_t resolving = 0;
-    for (const auto& other : entries_)
-      resolving += other.valid && !other.complete;
-    entry* const e = resolving < (N + 1) / 2 ? room() : nullptr;
-    if (e) {
-      *e = entry{ip, {}, {}, now, now, 0, true, false, true};
-      earliest_ = std::min(earliest_, now);
-    }
-    return e;
-  }
   entry* find(io::ipv4_address ip) noexcept {
     for (auto& e : entries_)
       if (e.valid && e.ip == ip)

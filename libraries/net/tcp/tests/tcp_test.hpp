@@ -20,6 +20,8 @@
 //                             decision 0022; the phase 7 review
 //   tcp_test_ending.cpp       keep-alive in the half-closed states; no timer and at most one
 //                             reset left once a connection ends
+//   tcp_test_packets.cpp      whole packets of both families; the first numbers; the
+//                             connection that ends by itself
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 

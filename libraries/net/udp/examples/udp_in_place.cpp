@@ -4,14 +4,15 @@
 #include <cstdio>
 #include <span>
 #include <vector>
-#include <vtr/udp/udp.hpp>
+#include <vtr/udp/packet.hpp>
 
 namespace ip = vtr::ip;
 namespace udp = vtr::udp;
 using vtr::io::ipv4_address;
+using vtr::io::ipv4_endpoint;
 
-constexpr auto me = ipv4_address::from_octets(192, 168, 1, 20);
-constexpr auto screen = ipv4_address::from_octets(192, 168, 1, 30);
+constexpr ipv4_endpoint me{ipv4_address::from_octets(192, 168, 1, 20), 40000};
+constexpr ipv4_endpoint screen{ipv4_address::from_octets(192, 168, 1, 30), 5004};
 
 // guide: headers
 using headers = std::array<std::byte, ip::header_size + udp::header_size>;
@@ -20,14 +21,12 @@ using headers = std::array<std::byte, ip::header_size + udp::header_size>;
 // most 1472 bytes of it, so that both fit one Ethernet frame.
 headers headers_for(std::span<const std::byte> data) {
   headers out;
-  const auto [ip_part, udp_part] =
-      std::pair(std::span(out).first<ip::header_size>(), std::span(out).last<udp::header_size>());
-  udp::write_header(udp_part, 40000, 5004, me, screen, data);
-  ip::write(ip_part, {.total_length = static_cast<std::uint16_t>(out.size() + data.size()),
-                      .dont_fragment = true,
-                      .protocol = ip::proto::udp,
-                      .source = me,
-                      .destination = screen});
+  udp::write_header(std::span(out).last<udp::header_size>(), me, screen, data);
+  ip::write(out, {.total_length = static_cast<std::uint16_t>(out.size() + data.size()),
+                  .dont_fragment = true,
+                  .protocol = ip::proto::udp,
+                  .source = me.address(),
+                  .destination = screen.address()});
   return out;
 }
 // guide: end
@@ -37,9 +36,10 @@ void send(std::span<const std::byte> first, std::span<const std::byte> second) {
   std::vector<std::byte> wire(first.begin(), first.end());
   wire.insert(wire.end(), second.begin(), second.end());
 
-  const auto outer = ip::parse(wire, true);
-  const auto inner = outer ? udp::parse(outer->payload, me, screen, true) : std::nullopt;
-  std::printf("%zu bytes on the wire, checksum %s\n", wire.size(), inner ? "right" : "wrong");
+  const auto outer = ip::parse(wire, ip::verify::yes);
+  const auto got = outer ? udp::parse(*outer, ip::verify::yes) : std::unexpected(outer.error());
+  std::printf("%zu bytes on the wire: %s\n", wire.size(),
+              got ? "as sent" : ip::describe(got.error()));
 }
 
 int main() {

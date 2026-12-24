@@ -62,11 +62,11 @@ public:
 
 private:
   // The packet is written where the frame has it, so nothing is copied twice.
-  ip::written frame(const mac_address& to, std::uint16_t type, auto from, auto server,
+  ip::written frame(const mac_address& mac, std::uint16_t type, auto from, auto to,
                     std::string_view line) {
-    return udp::write_packet(ethernet::payload_of(room_), from, server, line)
+    return udp::write_packet(ethernet::payload_of(room_), from, to, line)
         .and_then([&](std::span<std::byte> packet) {
-          return ethernet::write_frame(room_, {to, my_mac, type}, packet);
+          return ethernet::write_frame(room_, {mac, my_mac, type}, packet);
         });
   }
 

@@ -82,14 +82,31 @@ inline std::expected<carried<io::ipv4_address>, error> carried_by(const parsed& 
 // understood (RFC 4443 3.4) calls v6::walk, which says where it is.
 inline std::expected<carried<io::ipv6_address>, error> carried_by(const v6::parsed& outer,
                                                                   std::uint8_t protocol) noexcept {
-  const auto inside = v6::walk(outer, nullptr);
-  if (!inside)
+  std::uint8_t found = outer.h.next_header;
+  std::span<const std::byte> bytes = outer.payload;
+  v6::chain_error stop;
+  if (const auto inside = v6::walk(outer, &stop)) {
+    if (inside->protocol == v6::next::fragment)
+      return std::unexpected(error::fragment);
+    found = inside->protocol;
+    bytes = inside->upper;
+  } else if (stop.code != v6::param::unrecognized_next_header) {
     return std::unexpected(error::bad_options);
-  if (inside->protocol == v6::next::fragment)
-    return std::unexpected(error::fragment);
-  if (inside->protocol != protocol)
+  } else {
+    // A protocol that walk does not know. The error points to its number, the first byte of the
+    // last extension header, if there is one; walk has checked them all up to that one's end.
+    while (stop.pointer >= v6::header_size + (outer.payload.size() - bytes.size())) {
+      const bool piece = found == v6::next::fragment; // whose second byte is no length
+      const std::size_t size = piece ? 8 : 8 + 8 * std::to_integer<std::size_t>(bytes[1]);
+      found = std::to_integer<std::uint8_t>(bytes[0]);
+      bytes = bytes.subspan(size);
+    }
+  }
+  if (found == v6::next::hop_by_hop) // which stands first or nowhere
+    return std::unexpected(error::bad_options);
+  if (found != protocol)
     return std::unexpected(error::other_protocol);
-  return carried<io::ipv6_address>{outer.h.source, outer.h.destination, inside->upper,
+  return carried<io::ipv6_address>{outer.h.source, outer.h.destination, bytes,
                                    outer.h.traffic_class};
 }
 

@@ -1,12 +1,11 @@
 // Makes a device answer over IPv6: who has this address, and are you there?
-#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <span>
 #include <vector>
-#include <vtr/ip/icmp6.hpp>
-#include <vtr/ip/ipv6.hpp>
+#include <vtr/ip/echo.hpp>
 
+namespace ip = vtr::ip;
 namespace v6 = vtr::ip::v6;
 namespace icmp6 = vtr::ip::icmp6;
 using vtr::io::ipv6_address;
@@ -14,95 +13,75 @@ using vtr::io::ipv6_address;
 constexpr auto me = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x20);
 constexpr vtr::io::mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
 
-// guide: finish
-// Finishes the packet in `room`, whose ICMPv6 message of `size` bytes is in place.
-std::span<std::byte> finish(std::span<std::byte> room, std::size_t size, ipv6_address from,
-                            ipv6_address to) {
-  icmp6::seal(from, to, room.subspan(v6::header_size, size)); // the checksum
-  v6::write(room, {.payload_length = static_cast<std::uint16_t>(size),
-                   .next_header = v6::next::icmp6,
-                   .hop_limit = 255, // neighbours believe nothing that a router passed on
-                   .source = from,
-                   .destination = to});
-  return room.first(v6::header_size + size);
-}
-// guide: end
-
 // guide: answer
-// Writes the answer to `packet` into `room` and returns it; empty if there is none, or if
-// `room` is too small. As many bytes as the packet has are enough, but at least 72.
-std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::byte> room) {
-  const auto got = v6::parse(packet);
-  if (!got || got->h.source.is_multicast() || got->h.source.is_loopback() || got->h.source == me)
-    return {};
-  const auto inside = v6::walk(*got, nullptr); // past the extension headers
-  if (!inside || inside->protocol != v6::next::icmp6 || inside->upper.empty() ||
-      room.size() < v6::header_size + 32) // 32: the answer to the first question
-    return {};
-  const ipv6_address from = got->h.source;
-  const auto message = inside->upper;
-  const auto out = room.subspan(v6::header_size);
+// Writes the answer to `packet` into `room`, or says why there is none. It is empty if the
+// question is not for us.
+ip::written answer(std::span<const std::byte> packet, std::span<std::byte> room) {
+  const auto outer = v6::parse(packet);
+  if (!outer)
+    return std::unexpected(outer.error());
+  const ipv6_address from = outer->h.source;
 
-  // "Who has this address?" goes to a group that our address belongs to.
-  if (const auto asked = icmp6::nd::parse_ns(got->h, message)) {
-    if (asked->target != me || inside->fragment) // nobody sends this in pieces
-      return {};
-    const bool nobody = from.is_any(); // asked by one who wants to take the address
-    const auto size = icmp6::nd::write_na(out, me, !nobody, true, my_mac);
-    return finish(room, size, me, nobody ? ipv6_address::all_nodes() : from);
+  // "Who has this address?" goes to a group that our address belongs to. No extension header
+  // stands before it, for neighbours do not send any.
+  if (outer->h.next_header == v6::next::icmp6) {
+    const auto asked = icmp6::nd::parse_ns(outer->h, outer->payload); // checks its sum, too
+    if (asked && asked->target == me)
+      return icmp6::nd::write_reply(room, *asked, from, my_mac);
   }
 
-  if (got->h.destination != me || from.is_any() || message.size() < icmp6::header_size ||
-      message.size() > out.size() || icmp6::verify(from, me, message) != 0 ||
-      message[0] != std::byte{icmp6::type::echo_request})
-    return {};
-  std::ranges::copy(message, out.begin());
-  out[0] = std::byte{icmp6::type::echo_reply};
-  out[2] = out[3] = std::byte{0};
-  return finish(room, message.size(), me, from);
+  const auto ping = ip::parse_echo(*outer, ip::verify::yes);
+  if (!ping)
+    return std::unexpected(ping.error());
+  if (!ping->request || outer->h.destination != me || !v6::can_answer(from, me))
+    return std::span<std::byte>{};
+  return ip::write_echo(room, ip::reply_to(*ping), me, from);
 }
 // guide: end
-
-constexpr auto phone = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 7);
 
 void show(const char* what, std::span<const std::byte> packet) {
   std::array<std::byte, v6::minimum_mtu> room;
-  const auto out = answer(packet, room);
-  const auto sent = v6::parse(out);
-  if (!sent) {
-    std::printf("%s: no answer\n", what);
+  const auto sent = answer(packet, room);
+  const auto got = sent ? v6::parse(*sent) : std::unexpected(sent.error());
+  if (!got) {
+    std::printf("%s: %s\n", what, ip::describe(got.error()));
     return;
   }
   char to[46]{};
-  vtr::io::format(sent->h.destination, to);
-  std::printf("%s: type %d to %s\n", what, std::to_integer<int>(sent->payload[0]), to);
+  vtr::io::format(got->h.destination, to);
+  std::printf("%s: type %d to %s\n", what, std::to_integer<int>(got->payload[0]), to);
 }
 
 int main() {
   // The bench: what a phone sends.
-  std::array<std::byte, v6::minimum_mtu> room{};
-  const auto message = std::span(room).subspan(v6::header_size);
+  constexpr auto phone = ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 7);
   const auto group = ipv6_address::solicited_node(me);
-  auto size = icmp6::nd::write_ns(message, me, nullptr);
-  show("who has it?", finish(room, size, phone, group));
-  message[2] = message[3] = std::byte{0};
-  show("may I have it?", finish(room, size, ipv6_address::any(), group));
+  std::array<std::byte, v6::minimum_mtu> room;
+  const auto ask = [&](const char* what, ipv6_address from) {
+    std::array<std::byte, 32> message{};
+    const auto size = icmp6::nd::write_ns(message, me, nullptr);
+    icmp6::seal(from, group, std::span(message).first(size));
+    if (const auto packet = ip::write_packet(room, v6::next::icmp6, std::span(message).first(size),
+                                             from, group, {.ttl = 255}))
+      show(what, *packet);
+  };
+  ask("who has it?", phone);
+  ask("may I have it?", ipv6_address::any()); // by one who wants to take the address
 
-  std::ranges::fill(room, std::byte{0});
-  icmp6::write_echo(message, icmp6::type::echo_request, 1, 1);
-  size = icmp6::header_size + 56;
-  const auto ping = finish(room, size, phone, me);
-  show("ping", ping);
+  const std::array<std::byte, 56> data{};
+  const auto ping = ip::write_echo(room, {.id = 1, .sequence = 1, .data = data}, phone, me);
+  if (!ping)
+    return 1;
+  show("ping", *ping);
 
   // The same ping behind an extension header: 8 bytes of padding, which mean nothing.
-  std::vector<std::byte> longer(ping.begin(), ping.end());
-  const std::array<std::byte, 8> options{
-      std::byte{v6::next::icmp6}, {}, std::byte{1}, std::byte{4}};
-  longer.insert(longer.begin() + v6::header_size, options.begin(), options.end());
-  vtr::store_be16(longer.data() + 4, static_cast<std::uint16_t>(size + options.size()));
-  longer[6] = std::byte{v6::next::destination};
-  show("ping with options", longer);
+  std::vector<std::byte> longer{
+      std::byte{v6::next::icmp6}, {}, std::byte{1}, std::byte{4}, {}, {}, {}, {}};
+  longer.insert(longer.end(), ping->begin() + v6::header_size, ping->end());
+  std::array<std::byte, v6::minimum_mtu> other;
+  if (const auto packet = ip::write_packet(other, v6::next::destination, longer, phone, me))
+    show("ping with options", *packet);
 
-  ping[60] ^= std::byte{1};
-  show("a bit flipped", ping);
+  (*ping)[60] ^= std::byte{1};
+  show("a bit flipped", *ping);
 }

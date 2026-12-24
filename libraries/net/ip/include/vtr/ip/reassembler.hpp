@@ -168,13 +168,13 @@ public:
   std::optional<parsed> add(const parsed& packet, time::instant now) noexcept {
     all_.expire(now);
     const auto outer = walk(packet, nullptr);
-    if (!outer)
-      return refuse();
-    if (outer->protocol != next::fragment)
-      return packet;
+    if (!outer || outer->protocol != next::fragment)
+      return packet; // what cannot be read is refused by whoever reads it next
     const fragment_info& piece = *outer->fragment;
-    if (piece.offset == 0 && !complete_headers(packet, *outer))
-      return refuse();
+    if (piece.offset == 0 && !complete_headers(packet, *outer)) {
+      ++all_.stats.refused;
+      return std::nullopt;
+    }
     typename shared::fields first{};
     const auto whole = all_.add({packet.h.source, packet.h.destination, piece.id},
                                 std::uint32_t{piece.offset} * 8, outer->upper, piece.more,
@@ -198,18 +198,19 @@ public:
 private:
   using shared = ip::detail::reassembly<io::ipv6_address, Store, Packets, header_size>;
 
-  std::optional<parsed> refuse() noexcept {
-    ++all_.stats.refused;
-    return std::nullopt;
-  }
   // The first piece has to hold all headers, the transport's too (RFC 7112 5), so that what is
   // refused for its headers cannot hide them in the second.
   static bool complete_headers(const parsed& packet, const chain& outer) noexcept {
     parsed inner = packet;
     inner.h.next_header = outer.fragment->next_header;
     inner.payload = outer.upper;
-    const auto inside = walk(inner, nullptr);
-    if (!inside || inside->protocol == next::fragment || inner.h.next_header == next::hop_by_hop)
+    if (inner.h.next_header == next::hop_by_hop)
+      return false;
+    chain_error stop;
+    const auto inside = walk(inner, &stop);
+    if (!inside) // a protocol that walk does not know is no fault
+      return stop.code == param::unrecognized_next_header;
+    if (inside->protocol == next::fragment)
       return false;
     if (inside->protocol == next::icmp6) {
       if (inside->upper.size() < 4)
