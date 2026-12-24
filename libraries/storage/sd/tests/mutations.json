@@ -18,7 +18,7 @@
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
   "from": "if (!write && r)\n    co_return r;",
-  "to": "if (r)\n    co_return r;",
+  "to": "if ((!write || true) && r)\n    co_return r;",
   "test": "sd_test",
   "filter": "programming state",
   "why": "a write waits for the card to leave the programming state"

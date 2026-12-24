@@ -210,7 +210,7 @@
  {
   "file": "libraries/platform/usb/include/vtr/usb/enumerate.hpp",
   "from": "if (timers.now() >= give_up)",
-  "to": "if (true)",
+  "to": "if (timers.now() >= give_up || true)",
   "test": "usb_test",
   "filter": "waits for a late connect",
   "why": "the root port waits for a device that connects after power-on"
@@ -218,7 +218,7 @@
  {
   "file": "libraries/platform/usb/include/vtr/usb/enumerate.hpp",
   "from": "if (timers.now() >= give_up)",
-  "to": "if (true)",
+  "to": "if (timers.now() >= give_up || true)",
   "test": "dwc2_test",
   "filter": "connects after power-on",
   "why": "the root port waits for a device that connects after power-on (over the DWC2 model)"
@@ -354,7 +354,7 @@
  {
   "file": "libraries/platform/usb/include/vtr/usb/recovery.hpp",
   "from": "return io::pause_until(*timers_, timers_->now() + d, stop);",
-  "to": "return io::pause_until(*timers_, timers_->now(), stop);",
+  "to": "return io::pause_until(*timers_, timers_->now() + d * 0, stop);",
   "test": "usb_test",
   "filter": "run on their periods",
   "why": "the supervisor waits its period between checks and after failures"

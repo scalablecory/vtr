@@ -266,7 +266,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/thermal.hpp",
   "from": "    if ((c & thermal_regs::rstb) && !(c & thermal_regs::pwrdn))\n      return false;",
-  "to": "",
+  "to": "    (void)c;",
   "test": "bcm2835_soc_test",
   "filter": "a sensor the firmware started is left alone",
   "why": "a sensor the firmware started is not restarted"
@@ -274,7 +274,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/revision.hpp",
   "from": "  if (r.soc != built_soc)\n    return board_match::other_soc;",
-  "to": "",
+  "to": "  (void)built_soc;",
   "test": "bcm2835_soc_test",
   "filter": "the running board checked",
   "why": "a board with another SoC is other_soc"
@@ -298,7 +298,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
   "from": "  if (i.phys < arm_memory_end)",
-  "to": "  if (false)",
+  "to": "  if (i.phys < arm_memory_end && false)",
   "test": "bcm2835_firmware_test",
   "filter": "bcm2835 framebuffer",
   "why": "a framebuffer in the ARM's memory is refused"
@@ -314,7 +314,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/framebuffer.hpp",
   "from": "  if (i.pitch < line || std::uint64_t{i.pitch}",
-  "to": "  if (std::uint64_t{i.pitch}",
+  "to": "  if ((i.pitch < line && false) || std::uint64_t{i.pitch}",
   "test": "bcm2835_firmware_test",
   "filter": "bcm2835 framebuffer",
   "why": "a pitch shorter than a line is refused"
@@ -330,7 +330,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/firmware.hpp",
   "from": "    if (s->on != on)",
-  "to": "    if (false)",
+  "to": "    if (s->on != on && false)",
   "test": "bcm2835_firmware_test",
   "why": "a domain or clock that did not reach the state asked is not_changed"
  },
@@ -395,7 +395,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
   "from": "    if (!began)\n",
-  "to": "    if (false)\n",
+  "to": "    if (!began && false)\n",
   "test": "bcm2835_bsc_test",
   "why": "a NACK before a queued segment began is placed in the segment before"
  },
@@ -409,14 +409,14 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
   "from": "      if (pos_ == seg_len() && last_segment() && !rest) {",
-  "to": "      if (pos_ == seg_len() && last_segment()) {",
+  "to": "      if (pos_ == seg_len() && last_segment() && (!rest || true)) {",
   "test": "bcm2835_bsc_test",
   "why": "DONE with a byte left in the FIFO is a fault"
  },
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/bsc.hpp",
   "from": "    wr(bsc_regs::del, (fedl << 16) | redl);",
-  "to": "    wr(bsc_regs::del, 0);",
+  "to": "    wr(bsc_regs::del, ((fedl << 16) | redl) & 0);",
   "test": "bcm2835_bsc_test",
   "why": "DEL is programmed for the rate"
  },
@@ -437,7 +437,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/spi0.hpp",
   "from": "return complete(total, extra ? spi::error::fault : spi::error{});",
-  "to": "return complete(total, spi::error{});",
+  "to": "return complete(total, extra ? spi::error{} : spi::error{});",
   "test": "bcm2835_spi_test",
   "why": "a stray byte in the receive FIFO is a fault"
  },
@@ -458,7 +458,7 @@
  {
   "file": "hal/bcm2835/include/vtr/bcm2835/aux_spi.hpp",
   "from": "return complete(words_ * wb_, extra ? spi::error::fault : spi::error{});",
-  "to": "return complete(words_ * wb_, spi::error{});",
+  "to": "return complete(words_ * wb_, extra ? spi::error{} : spi::error{});",
   "test": "bcm2835_aux_spi_test",
   "why": "a stray word in the receive FIFO is a fault"
  },
