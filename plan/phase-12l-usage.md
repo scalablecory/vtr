@@ -683,7 +683,7 @@ parts of the same area, each closed as a batch.
         in its comparison.
 - [ ] Batch 13c, the firmware and hypervisor backends: `hal/uefi`, `hal/virtio`,
       `hal/hyperv`.
-- [ ] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
+- [x] Batch 14, CPUs and SoCs: `hal/x86_64`, `hal/aarch64`, `hal/arm`, `hal/cortex_m`,
       `hal/riscv`, `hal/barrier`, `hal/bcm2835`, `hal/rp1`, `hal/rp2350`, `hal/sifive`.
   - [x] `usage.py status` takes an image's test as the output of a guide's board code, if a
         tier runs the test (`tools/tests/usage_mutations.json`).

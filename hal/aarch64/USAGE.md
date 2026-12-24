@@ -114,11 +114,11 @@ One interrupt a second since the start: in between, the processor slept. Then th
 its name. This runs it:
 `tools/check.py test --show "second|vtr" -p qemu-aarch64-kernel kernel_guides_virt_qemu`.
 
-**The report has the place, too,** as a number. In one run it said `at ELR 0x400857dc`,
-and further down `image: build ... at 0x40080000`. The difference, 0x57dc, is the place in
-the program, and `llvm-addr2line-20 -Cfpie kernel_guides_demo.elf 0x57dc` turned it into
-`watch` and the line with `sensor->celsius`. After a jump into data ELR is that data, and
-x30, among the registers below it, is where the jump came from.
+**The report has the place, too,** as a number. In one run it said `at ELR 0x40085868`,
+and further down `image: build ... at 0x0000000040080000`. The difference, 0x5868, is the
+place in the program, and `llvm-addr2line-20 -Cfpie kernel_guides_demo.elf 0x5868` turned
+it into `watch` and the line with `sensor->celsius`. After a jump into data ELR is that
+data, and x30, among the registers below it, is where the jump came from.
 
 ### A program of your own
 

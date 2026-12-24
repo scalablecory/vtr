@@ -11,7 +11,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <optional>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/gpio/gpio.hpp>
@@ -21,10 +20,8 @@
 #include <vtr/platform/platform.hpp>
 #include <vtr/spi/spi.hpp>
 
-#include "../../../hal/bcm2835/examples/bcm2835_mast.hpp"
-
 // The guides' functions.
-std::expected<mast::health, mast::pi::firmware_error> health_of_pi();
+bool tell_health_of_pi();
 std::optional<int> heat_of_pi();
 vtr::i2c::result<std::uint32_t> count_start_on_pi(std::uint32_t core_hz, vtr::lease buffer);
 vtr::spi::result<std::array<std::uint8_t, 3>> who_is_on_pi(std::uint32_t core_hz,
@@ -57,16 +54,9 @@ int vtr::platform::app_main() noexcept {
     return false;
   });
 
-  const auto health = health_of_pi();
-  if (!health) {
-    print("guides: bcm2835: %s\n", mast::reason(health.error()));
+  if (!tell_health_of_pi())
     return 1;
-  }
-  std::array<char, 40> board{}; // print takes no string_view
-  health->board.copy(board.data(), board.size() - 1);
-  print("guides: bcm2835: %s, %u MB, %d C%s\n", board.data(), health->memory_mb, health->celsius,
-        health->weak_supply ? ", weak power supply" : "");
-  print("guides: bcm2835: the sensor says %d C\n", heat_of_pi().value_or(-1));
+  print("bcm2835: the sensor says %d C\n", heat_of_pi().value_or(-1));
 
   static std::array<std::byte, 8> storage;
   for (int start = 0; start < 2; ++start) {

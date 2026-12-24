@@ -185,6 +185,20 @@ std::expected<mast::health, pi::firmware_error> health_of_pi() {
       clock_1mhz{registers(0x3f00'3000)});
   return mast::ask(firmware);
 }
+
+// Says it on the serial port. False if the firmware could not be asked.
+bool tell_health_of_pi() {
+  const auto health = health_of_pi();
+  if (!health) {
+    vtr::aarch64::print("bcm2835: %s\n", mast::reason(health.error()));
+    return false;
+  }
+  char board[40] = {}; // print takes no string_view
+  health->board.copy(board, sizeof board - 1);
+  vtr::aarch64::print("bcm2835: %s, %u MB, %d C%s\n", board, health->memory_mb, health->celsius,
+                      health->weak_supply ? ", weak power supply" : "");
+  return true;
+}
 ```
 
 This boots it on QEMU's Pi, among the programs of other guides:
@@ -192,8 +206,8 @@ This boots it on QEMU's Pi, among the programs of other guides:
 
 <!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_raspi3b_qemu -->
 ```text
-guides: bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C
-guides: bcm2835: the sensor says 25 C
+bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C
+bcm2835: the sensor says 25 C
 ```
 
 How a program of yours gets into such an image is in

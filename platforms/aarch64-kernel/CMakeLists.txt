@@ -348,8 +348,8 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256
     --device w25q80,bus=spi --device usb-kbd,port=1
     --monitor --input "\\x01c${guides_typed}\\x01c" --input-after "guides: usb: type now"
-    EXPECT "guides: bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C"
-    "guides: bcm2835: the sensor says 25 C"
+    EXPECT "bcm2835: Raspberry Pi 3 Model B, 1024 MB, 25 C"
+    "bcm2835: the sensor says 25 C"
     "guides: i2c: start number 1" "guides: i2c: start number 2"
     "guides: spi: maker ef, kind 50, size 20" "guides: gpio: the lamp follows"
     "guides: usb: vtr was typed" "guides pi demo ok")
