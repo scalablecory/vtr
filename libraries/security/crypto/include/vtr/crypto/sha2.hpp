@@ -12,6 +12,7 @@
 #include <span>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/concepts.hpp>
+#include <vtr/crypto/input.hpp>
 
 namespace vtr::crypto {
 
@@ -40,6 +41,10 @@ public:
     sha256 h;
     h.update(in);
     return h.finish();
+  }
+  template <text T>
+  static digest hash(const T& in) noexcept {
+    return hash(bytes_of(in));
   }
 
 private:
@@ -70,6 +75,10 @@ public:
     sha512_family h;
     h.update(in);
     return h.finish();
+  }
+  template <text T>
+  static digest hash(const T& in) noexcept {
+    return hash(bytes_of(in));
   }
 
 private:

@@ -5,13 +5,18 @@ Status: experimental (0.1.0). Not reviewed for production use. Decision 0045.
 Names: target `vtr::crypto`, include `<vtr/crypto/...>`, namespace `vtr::crypto`.
 
 Established cryptographic primitives, written from the standards, for the project's TLS
-stack and anything else that needs them. Portable (no OS or hardware API), freestanding,
-no allocation, no exceptions. No outsider has examined it, and it has no FIPS validation.
-[USAGE.md](USAGE.md) says for whom it is, and shows it in use.
+stack and anything else that needs them, and calls on top of them that leave a program no
+dangerous choice (decision 0242). Portable (no OS or hardware API) and freestanding. No
+outsider has examined it, and it has no FIPS validation. [USAGE.md](USAGE.md) says for
+whom it is, and shows it in use.
 
 Each public header opens with its contract and standard; `## Files` says which holds
 what. The entry points:
 
+- For programs: `box` (content locked under a key and a name, with its nonce inside),
+  `hmac<H>::verify`, the private keys `box::key`, `ed25519::key`,
+  `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`. They take
+  text or bytes, and their randomness from a `random::entropy_source`.
 - Hashes, MACs and KDFs: `sha256`, `sha384`, `sha512`, `hmac<H>`, `hkdf_extract<H>`,
   `hkdf_expand<H>`.
 - AEADs: `chacha20_poly1305`, `aes128_gcm`, `aes256_gcm` (the accelerated path chosen
@@ -24,7 +29,7 @@ what. The entry points:
 - The contracts the TLS stack is written against: `vtr/crypto/concepts.hpp`.
 
 Examples: `examples/crypto_first.cpp` (a file's SHA-256), `examples/crypto_webhook.cpp`
-(whether GitHub made a call), `examples/crypto_backup.cpp` (a file sealed under a key),
+(whether GitHub made a call), `examples/crypto_backup.cpp` (a file locked and opened),
 `examples/crypto_update.cpp` (a signed program for a device).
 
 The public-key code is one multiprecision core (`detail/mp.hpp`: fixed-size integers,
@@ -34,25 +39,32 @@ with 128-bit products where the compiler has `unsigned __int128`, 32-bit limbs e
 (`detail/rsa.hpp`) are templates over it; each algorithm is its own translation unit, so a
 composition links only what it names (`crypto_footprint_tls_minimal`).
 
-Untrusted input: AEAD records and their associated data (from the wire, through TLS), fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input)
+Untrusted input: AEAD records and their associated data (from the wire, through TLS), a `box` from a disk and hexadecimal digits, fuzzed by `crypto_aead_fuzz` (forgeries refused with nothing written, round trips); signatures, public keys, key shares and RSA moduli and exponents (from certificates and handshakes), fuzzed by `crypto_verify_fuzz` (no forgery under fixed keys, round trips, anything without a crash under keys from the input)
 Footprint gate: `crypto_footprint`
 
 ## Files
 
 Public headers (`include/vtr/crypto/`):
 
+- `include/vtr/crypto/box.hpp`: `box`, content locked under a key and a name.
+- `include/vtr/crypto/key.hpp`: `basic_key`, a private key that is never empty, under each
+  scheme's `key`.
+- `include/vtr/crypto/input.hpp`: `input`, text or bytes as a parameter, and `as_text`.
+- `include/vtr/crypto/hex.hpp`: `hex` and `from_hex<N>`, without a branch or an index that
+  depends on a digit.
 - `include/vtr/crypto/concepts.hpp`: the `hash`, `aead`, `key_exchange`, `verifier` and
   `signer` concepts the TLS stack and the MAC and KDF templates are written against.
 - `include/vtr/crypto/cpu_features.hpp`: `cpu_features`, the instructions the platform
   reports; the default selects the portable code.
-- `include/vtr/crypto/error.hpp`: `error`, why a public-key operation or the DRBG failed.
+- `include/vtr/crypto/error.hpp`: `error`, why a public-key operation, a source of chance
+  or the DRBG failed, and `describe`, its text.
 - `include/vtr/crypto/bytes.hpp`: big- and little-endian loads and stores, `wipe` and
   `assign_secret` (which wipes what it assigned from), constant-time `equal`.
 - `include/vtr/crypto/secret.hpp`: `secret<N>`, a copyable fixed-size secret wiped on
   destruction.
 - `include/vtr/crypto/sha2.hpp`: `sha256`, `sha384`, `sha512` (incremental, state wiped).
-- `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash, `hkdf_extract` and
-  `hkdf_expand`.
+- `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash with its `verify`, `hkdf_extract`
+  and `hkdf_expand`.
 - `include/vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SHA-256, SP 800-90A) and its config,
   seeded from a `random::entropy_source`.
 - `include/vtr/crypto/aes_gcm.hpp`: `aes128_gcm` and `aes256_gcm`, the implementation
@@ -112,21 +124,42 @@ names):
   `detail/ecdsa_impl.hpp`).
 - `src/rsa_pkcs1.cpp`, `src/rsa_pss.cpp`: the two RSA verification schemes over
   `detail/rsa.hpp`.
+- `src/box.cpp`: the forms of `box` that work in the caller's buffer.
 
 ## Ownership, cancellation, allocation
 
-Nothing allocates or blocks. Hash and HMAC objects hold their state inline (SHA-256 112
-bytes, SHA-512 216 bytes, an HMAC twice its hash) and wipe it in their destructors; the
-compression functions wipe their message schedules. Digests are returned by value as
-`std::array`; a caller that treats one as a secret (an HKDF PRK) wipes it. An AES-GCM key
-object is 1,232 bytes on x86-64 (the round keys in both byte and bitsliced form, and H);
-it wipes them in its destructor.
+Nothing blocks, except a source of chance that does. Nothing allocates but the two forms
+of `box` that return a `std::vector`, one allocation each; the others work in the caller's
+buffer. A `box` refers to its source, which must outlive it. Hash and HMAC objects hold
+their state inline (SHA-256 112 bytes, SHA-512 216 bytes, an HMAC twice its hash) and wipe
+it in their destructors; the compression functions wipe their message schedules. Digests
+are returned by value as `std::array`; a caller that treats one as a secret (an HKDF PRK)
+wipes it. An AES-GCM key object is 1,232 bytes on x86-64 (the round keys in both byte and
+bitsliced form, and H); it wipes them in its destructor.
 
 Private keys and shared secrets are `secret<N>` (wiped on destruction); key-share and
 signer objects own theirs. Public-key operations work on the stack: a P-384 scalar
 multiplication keeps a 16-point table (2.3 KB with 64-bit limbs), RSA verification about
 5 KB (the 4096-bit modulus, its Montgomery constants and the encoded message). The DRBG
-holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
+holds 64 bytes of state, wiped in its destructor; it is movable, not copyable. A private
+key type copies when it is moved, so that none is left empty.
+
+### Errors
+
+What throws is new with decision 0242, and only what makes a key or draws from a source:
+
+- `generate(chance)` of a key, `box::lock` and an ECDSA `sign(chance, message)`:
+  `io_failure` with `error::entropy_failure` when the source says no, and with
+  `error::retries_exhausted` when it gives what is no key 8 times.
+- `from_bytes` of a key: `invalid_argument` with `error::invalid_private_key`.
+- `box::lock` and `box::open` in a buffer: `out_of_space` when it is too small,
+  `invalid_argument` when the name lies where the result goes; `lock` also for content
+  over 256 GiB. The forms that return a vector let std::bad_alloc through.
+
+After a throw nothing was made: the buffer is as it was, and the object can be used again.
+Whether something is genuine is a value, `false` or nothing, because a stranger decides
+how often it is asked. The older functions, which draw from `hmac_drbg`, return their
+failures as `std::expected`. All others are `noexcept`.
 
 ## Limits and frames
 
@@ -146,6 +179,8 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   below 128 bytes for both curves).
 - Rejection loops (private keys, RFC 6979 candidates) are bounded at 64 tries; each retry
   has probability below 2^-32, so reaching the bound reports `retries_exhausted`.
+- One `box::key` is good for 2^32 boxes: the chance that two of them had the same nonce is
+  then 2^-33. Nothing counts them.
 - No coroutines.
 
 ## Known hazards
@@ -156,7 +191,13 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   reveals the GHASH key and allows forgeries under that key, under ChaCha20-Poly1305 the
   message's one-time Poly1305 key, and under both the XOR of the two plaintexts. The
   caller derives nonces so they cannot repeat (TLS 1.3 XORs the record sequence number
-  into the per-key IV, RFC 8446 5.3). Review P10C-9.
+  into the per-key IV, RFC 8446 5.3). Review P10C-9. `box` draws its own from the source
+  that it is given.
+- **A box does not say how old it is, and its key does not count.** Whoever can write to
+  the disk can put last year's box in the place of today's. Two boxes with one nonce, from
+  a source that repeats itself after a restart or in a copy of a virtual machine, give
+  both contents away. A source that says so about itself does not compile;
+  `random::entropy_ref` and `hmac_drbg` hide what is behind them.
 - The SHA-2 code is portable scalar code with no secret-dependent branches or indices;
   there is no SHA-NI or ARMv8 SHA path.
 - The portable AES is bitsliced (four blocks at a time, the S-box computed as an inversion
@@ -231,17 +272,17 @@ debug build); the 1,000-iteration one is.
 - Edge cases against OpenSSL, pyca/cryptography and Python's integers; every flipped
   bit, wrong size and non-canonical encoding refused.
 - `crypto_overlap_test`: the result of a cipher at every place around its input.
+- `crypto_box_test` and `crypto_keys_test`: the calls for programs.
 - `crypto_signing_test`: every entry of the generator's table and edge, patterned and
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
 - `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`;
-  `crypto_dropped_*`, a dropped answer draws a warning.
+  `crypto_dropped_*`, a dropped answer draws a warning; `crypto_predictable_*`.
 
-Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths,
-of the keys Ed25519 refuses and of dropped answers are in `tests/mutations.json`, those of
-signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older ones
-are listed in `tests/README.md` as prose, with the equivalent mutants.
+Per-test evidence is in `tests/README.md`. Mutations are in `tests/mutations.json`, those
+of signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older
+ones are listed in `tests/README.md` as prose, with the equivalent mutants.
 
 ## Benchmarks
 

@@ -1,9 +1,10 @@
 # crypto tests
 
 The evidence behind the Verification summary in `../README.md`. The mutations of the
-accelerated AES-GCM paths, of the public keys Ed25519 refuses and of dropped answers
-(`crypto_dropped_*`: `crypto_dropped.cpp`) are in `mutations.json`. The older ones are
-listed in prose under "Mutations not in mutations.json" below: they have not yet been
+accelerated AES-GCM paths, of the public keys Ed25519 refuses, of dropped answers
+(`crypto_dropped_*`: `crypto_dropped.cpp`), of `crypto_overlap_test.cpp`,
+`crypto_box_test.cpp` and `crypto_keys_test.cpp` are in `mutations.json`. The older ones
+are listed in prose under "Mutations not in mutations.json" below: they have not yet been
 written as `tools/mutate.py` specs.
 
 Vectors are in `tests/vectors/`: the CAVP `.rsp` files as published and Wycheproof JSON
@@ -34,8 +35,32 @@ and every flipped bit of ciphertext, tag, aad and nonce refused.
 ## crypto_overlap_test
 
 The result of `seal` and of `open` at every place around the input, for each cipher: right
-when the two begin together or do not touch, false with no byte changed otherwise. The same
-for a result over the nonce or the associated data. Content of no bytes anywhere.
+when the two begin together or do not touch, false with no byte changed otherwise. The
+same for a result over the nonce or the associated data. Content of no bytes anywhere.
+
+## crypto_box_test
+
+RFC 8439 2.8.2's example as a box, both ways, with its nonce from the source; another key,
+another name, every flipped bit and every shorter length refused; content of no bytes; a
+new nonce for each box; a source that says no; content over the cipher's limit. In the
+caller's buffer: the content and the box at every place in it and outside, what lies
+behind the result left alone, and the whole of it when the box is refused; a buffer one
+byte too small; a name inside and just behind the result.
+
+## crypto_keys_test and crypto_predictable_*
+
+Each key type: its bytes are the source's, a move leaves it whole, `from_bytes` refuses
+another size, zeros and, for ECDSA, 0, n and n + 1, and takes 1 and n - 1; a source that
+says no, or gives only zeros; the bytes gone when the key is. An Ed25519 key signs as RFC
+8032 7.1's test 2. ECDSA signs with bytes straight from a source: two signatures of one
+text differ and verify. `hmac::verify` with RFC 4231's second case, every flipped bit,
+every shorter tag and an empty secret. Text, bytes and the array without a zero as input;
+every byte and every character through `hex` and `from_hex`; the errors' texts and kinds.
+On stacks of their own: a new key, a kept one, a signature's fresh bytes, and the right
+tag when a wrong one was sent.
+
+`crypto_predictable_*` (`crypto_predictable.cpp`): a source that says it repeats itself
+does not compile where it would make a key, a nonce or a signature.
 
 ## crypto_aes_gcm_test
 
@@ -58,11 +83,13 @@ under the sanitizers, which move locals).
 
 Decision 0045's constant-time check: the hashes, HMAC, HKDF, `equal`, ChaCha20-Poly1305,
 AES-GCM (portable, and AES-NI where the host has it), the DRBG, X25519, P-256 and P-384
-ECDH, ECDSA and Ed25519 signing and key generation run under valgrind memcheck with keys
-and messages marked undefined; a secret-dependent branch or memory index is an error.
-The only exemption is `detail::declassify` at a public decision (an AEAD's accept or
-reject). It compiles the library's sources again with that hook active, with the same
-flags, and again at -O2, -O3 and -Os, and at -O3 with 32-bit limbs. Registered on the non-sanitizer presets; a skip without valgrind.
+ECDH, ECDSA and Ed25519 signing and key generation, `box`, `hmac::verify`, and keys
+through `hex` and `from_hex` run under valgrind memcheck with keys and messages marked
+undefined; a secret-dependent branch or memory index is an error. The only exemption is
+`detail::declassify` at a public decision (an AEAD's accept or reject). It compiles the
+library's sources again with that hook active, with the same flags, and again at -O2, -O3
+and -Os, and at -O3 with 32-bit limbs. Registered on the non-sanitizer presets; a skip
+without valgrind.
 
 `crypto_ct_planted` is the control: a secret-indexed load and a secret branch with a side
 effect must fail it (an early-exit comparison does not: clang -O2 makes it a branchless
@@ -115,11 +142,12 @@ and 9 on each side, 2^256 - 1, each single bit, runs of ones across the teeth's 
 (`vtr/testing/own_stack.hpp`; not under a sanitizer): RFC 6979 A.2.5's signature leaves
 neither the key, the nonce (as octets, limbs, recoded or in Montgomery form), its inverse
 nor the K and V it came from, nor k G's projective coordinates or 1/z; a multiplication
-not its result (x, y, z), the comb no table entry or its negative, and the conversion neither
-1/z nor the affine point; a P-256 agreement neither key, point, 1/z nor secret; an X25519
-agreement neither scalar, secret, 1/z nor the ladder's four last coordinates; an Ed25519
-signature neither key, prefix, nonce (nor its hash and that hash's reduced halves), k G,
-1/z nor the challenge times the key; the DRBG not its output; SHA-2 no message schedule.
+not its result (x, y, z), the comb no table entry or its negative, and the conversion
+neither 1/z nor the affine point; a P-256 agreement neither key, point, 1/z nor secret; an
+X25519 agreement neither scalar, secret, 1/z nor the ladder's four last coordinates; an
+Ed25519 signature neither key, prefix, nonce (nor its hash and that hash's reduced
+halves), k G, 1/z nor the challenge times the key; the DRBG not its output; SHA-2 no
+message schedule.
 
 ## crypto_ed25519_test
 

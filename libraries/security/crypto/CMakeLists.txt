@@ -7,8 +7,9 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME crypto KIND portable DEPS core random SOURCES src/sha2.cpp
   src/chacha20_poly1305.cpp src/aes_gcm.cpp src/aes_x86.cpp src/aes_arm.cpp src/hmac_drbg.cpp
   src/x25519.cpp src/ecdh_p256.cpp src/ecdh_p384.cpp src/ecdsa_p256.cpp src/ecdsa_p384.cpp
-  src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp)
-foreach(t hash aead overlap aes_gcm drbg mp x25519 ecdsa crypto_signing ed25519 rsa)
+  src/ed25519.cpp src/rsa_pkcs1.cpp src/rsa_pss.cpp src/box.cpp)
+foreach(t hash aead crypto_overlap crypto_box crypto_keys aes_gcm drbg mp x25519 ecdsa
+          crypto_signing ed25519 rsa)
   # The public-key suites run every Wycheproof case at both limb widths: in a debug build
   # 37 s (ecdsa) and 32 s (rsa) alone, at load 15 (2026-12-12), and three times that under
   # ASan. They run as shards (crypto_ecdsa_test_1 to _6, crypto_rsa_test_1 to _4; every
@@ -37,13 +38,25 @@ if(TARGET crypto_ed25519_test)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/crypto_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:crypto_ed25519_test,INCLUDE_DIRECTORIES>,\n-I>\n")
-  foreach(n 0 1 2 3)
+  foreach(n 0 1 2 3 4 5 6)
     add_test(NAME crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_dropped.cpp)
     set_tests_properties(crypto_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
     if(NOT n EQUAL 0)
       set_tests_properties(crypto_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION "nodiscard")
+    endif()
+  endforeach()
+  # A source that repeats itself does not compile where it would make a key, a nonce or a
+  # signature: tests/crypto_predictable.cpp.
+  foreach(n 0 1 2 3)
+    add_test(NAME crypto_predictable_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/crypto_predictable.cpp)
+    set_tests_properties(crypto_predictable_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(crypto_predictable_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "same bytes again after a restart")
     endif()
   endforeach()
 endif()
@@ -139,15 +152,10 @@ vtr_example(NAME crypto_first SOURCES examples/crypto_first.cpp DEPS crypto
   OUTPUT examples/crypto_first.out DRIVER examples/crypto_first.py FOOTPRINT crypto)
 vtr_example(NAME crypto_webhook SOURCES examples/crypto_webhook.cpp DEPS crypto
   OUTPUT examples/crypto_webhook.out DRIVER examples/crypto_webhook.py)
-# The examples that make a key take it from the system (examples/system_entropy.hpp).
-set(crypto_system_random random-linux)
-if(WIN32)
-  set(crypto_system_random random-windows)
-endif()
-vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp examples/system_entropy.hpp
-  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_backup.out)
-vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp examples/system_entropy.hpp
-  DEPS crypto ${crypto_system_random} OUTPUT examples/crypto_update.out)
+vtr_example(NAME crypto_backup SOURCES examples/crypto_backup.cpp DEPS crypto random-system
+  OUTPUT examples/crypto_backup.out DRIVER examples/crypto_backup.py)
+vtr_example(NAME crypto_update SOURCES examples/crypto_update.cpp DEPS crypto random-system
+  OUTPUT examples/crypto_update.out)
 # Pay-for-use (decision 0045): a composition with X25519 and ECDSA P-256 only links no
 # P-384, Ed25519, RSA or AEAD code.
 vtr_test(NAME crypto_tls_minimal_test SOURCES tests/crypto_tls_minimal_test.cpp DEPS crypto random)

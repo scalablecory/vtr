@@ -1,13 +1,23 @@
 # Changelog: crypto
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
-- Fix: a cipher's `seal` and `open` refuse a result that lies over what they still read: the
-  content at another offset, and for `seal` the associated data or the nonce. They lost the
-  content, or made a box that nobody can open, and answered `true`. In place, both beginning
-  together, is as before.
+- New, for programs (decision 0242): `box` locks content under a key and a name, with a
+  nonce that it draws itself. `box::key`, `ed25519::key`, `ecdsa_p256_sha256::key` and
+  `ecdsa_p384_sha384::key` are private keys that are never empty, and signers are made of
+  them. ECDSA also signs with bytes straight from a source. `hmac::verify` compares in
+  constant time and refuses an empty secret. `hash`, `mac`, `sign` and `verify` take text;
+  `hex`, `from_hex` and `as_text`. A source that says it repeats itself does not compile.
+- `error` has `describe` and an error domain, and the new calls throw it (README, Errors).
+- Known hazards (README): "A box does not say how old it is, and its key does not count."
+- Fix: a cipher's `seal` and `open` refuse a result that lies over what they still read:
+  the content at another offset, and for `seal` the associated data or the nonce. They
+  lost the content, or made a box that nobody can open, and answered `true`. In place,
+  both beginning together, is as before.
 - A usage guide (`USAGE.md`) and four examples whose output is tested.
 - The constant-time check also runs at `-O3`, which CMake's `Release` uses.
 - Fix: `ed25519::verify` refuses the public keys of small order. Under one, 32 zero bytes
@@ -22,10 +32,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   faster; SHA-2 wipes its message schedule once a call. Wiped now and not before: the
   temporaries that HMAC results were assigned from (the nonce of a signature and the
   DRBG's output among them), the working space of an inversion (a nonce's inverse), an
-  Ed25519 nonce's reduced halves and the key times the challenge, and the projective result
-  of every secret multiplication with its z and 1/z (P-256, P-384, X25519, Ed25519). New:
-  `assign_secret`. The negative of the table entry a nonce's last digit chose is computed
-  in place: an unoptimized build kept a copy of it on the stack.
+  Ed25519 nonce's reduced halves and the key times the challenge, and the projective
+  result of every secret multiplication with its z and 1/z (P-256, P-384, X25519,
+  Ed25519). New: `assign_secret`. The negative of the table entry a nonce's last digit
+  chose is computed in place: an unoptimized build kept a copy of it on the stack.
 - AES-GCM with the CPU's instructions: from 128 octets on, GHASH adds the products of four
   blocks with H^4 to H and reduces once, in vector registers, on x86-64 and AArch64. The
   accelerated paths no longer copy the round keys to the stack, where the copies were not
