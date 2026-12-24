@@ -218,16 +218,14 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
 - **5. The page source is a link-time hook**: `pages.hpp` declares the two functions the
   system page heap takes chunks from and gives them back to; the platform defines them
   over its provider (as it defines `vtr_cpu_index()`), `allocators-hosted` defines them
-  over `mmap` (2 MiB-aligned by over-mapping and trimming), and `cmake/` links
-  `allocators-hosted` into every hosted executable. `install_system_pages(region)` and
-  `heap_bytes` are removed.
+  over `mmap` (2 MiB-aligned by over-mapping and trimming), and the amendment "a hosted
+  program's page source comes with `allocators`" says how a hosted program links that.
+  `install_system_pages(region)` and `heap_bytes` are removed.
   Built (step (b)): `take_system_chunks(bytes, align)` and `give_system_chunks(p, bytes)`;
   `platforms/uefi-common/src/runtime.cpp` defines them over `platform::memory()` for
   the three UEFI and kernel platforms, whose provider's chunk is now
-  `VTR_ALLOC_PAGE_CHUNK_BYTES`; `cmake/vtr.cmake` links `allocators-hosted`'s object
-  library `vtr_allocators_hosted_pages` into every hosted executable
-  (`_vtr_link_common`). `install_system_pages` stays only where the chunk is 0, for step
-  (c). The small allocations item 2 named (the NICs' DMA rings, the display's cells, the
+  `VTR_ALLOC_PAGE_CHUNK_BYTES`. `install_system_pages` stays only where the chunk is 0,
+  for step (c). The small allocations item 2 named (the NICs' DMA rings, the display's cells, the
   storage demo's rings and buffers) take `alloc::pages_provider` (the tracked pages as a
   memory provider) instead of a whole chunk of `platform::memory()`; the cores' stacks
   (one allocation under a chunk) stay on `platform::memory()`.
@@ -832,6 +830,29 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   question): the system page heap and its growth are part of every UEFI, kernel-board
   and hosted image, beside the specific pools, so item 14's cost in hello_minimal is
   accepted as the platform's property.
+
+## Amendment (auto-accepted, 2026-12-24): a hosted program's page source comes with `allocators`
+
+Item 5 had `cmake/` add the page source to each executable of this repository. A program
+outside it that linked `vtr::pools` or `vtr::coro` did not link, and the installed
+packages held no page source at all.
+
+- The hosted source is a static archive, `vtr::system-pages`, which `vtr::allocators`
+  links in every hosted build and installs in its package. An archive's member is taken
+  only when something needs it, so a program that takes no pages has nothing of it. It has
+  no dynamic initializer that would be lost with the member.
+- An image has none: a no-OS build defines no such target, and its platform defines the
+  functions as before.
+- `allocators` stays portable: its sources name no system. The link is checked data,
+  `system_pages` in `cmake/registry.json`, which `tools/check-deps/check_deps.py` holds to
+  the components that call `vtr_system_pages`.
+- A program's own definition in its own source files wins. In a library the first one on
+  the link line wins, without a message, so the target property `VTR_OWN_SYSTEM_PAGES`
+  leaves `vtr::system-pages` out (`tests/consumer/own_pages/`).
+
+The alternative: a public target that each program links, with a linker message that names
+it. It keeps the system out of `allocators`' link line, and costs every user a line that
+nobody can guess.
 
 ## Consequences
 

@@ -12,9 +12,8 @@ the provider contract of `allocators`. It is the counterpart of `allocators-host
 
 It is also every Windows program's system page source (decision 0113 item 5): the two
 functions `<vtr/allocators/pages.hpp>` declares, `take_system_chunks` and
-`give_system_chunks`, over VirtualAlloc2, in the object library
-`vtr_allocators_windows_pages`, which `cmake/vtr.cmake` links into every Windows
-executable.
+`give_system_chunks`, over VirtualAlloc2, in the archive `vtr::system-pages`, which
+`vtr::allocators` links in a Windows build.
 
 Untrusted input: none
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)

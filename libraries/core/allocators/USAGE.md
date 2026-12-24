@@ -81,9 +81,7 @@ the test below; a container then takes `allocator_ref` of it, a pointer.
 
 `free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
 each block and aligns to 16, and ends the program when the memory you give it is smaller
-than 64 bytes, counted between multiples of 16. Link `vtr::allocators`; a program that is
-not built with this repository's CMake also needs `vtr_allocators_hosted_pages`, which
-gets the pages from Linux.
+than 64 bytes, counted between multiples of 16. Link `vtr::allocators`.
 
 The standard has another way, `std::pmr`: a container there keeps a pointer to a
 `memory_resource`, and each call is a virtual one. Take that if the choice is made while
@@ -386,7 +384,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `std::bad_alloc`. Wanted: the same line, and the exception.
 - `struct counting_memory {` breaks 4: each test writes this again. Wanted:
   `vtr::alloc::testing::counting<> memory;`, with the refusals.
-- "links the page source besides `vtr::allocators`" breaks 1: without that second target
-  the linker asks for `take_system_chunks`, which does not say what is missing. Wanted:
-  `vtr::allocators` brings it.
 - Held by the release check: `tests/family_test.cpp`.

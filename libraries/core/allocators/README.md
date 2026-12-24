@@ -39,12 +39,17 @@ The per-request arena, a bump allocator freed wholesale, is not here: it is
 `alloc::arena`, the `arena` component (decision 0114). It has no `deallocate`, so it is
 not an allocator of this family, and no coroutine frame's or container's.
 
-The system's pages come from the platform: in a hosted program from `allocators-hosted`
-(on Windows `allocators-windows`), in an image from the platform's own provider. A hosted
-program that does not use this repository's CMake helpers links the page source besides
-`vtr::allocators`: `vtr_allocators_hosted_pages`, or on Windows
-`vtr_allocators_windows_pages`. `simulation` has a provider and an allocator that fail on
-request (`faulty_provider`, `faulty_allocator`).
+The system's pages come from the platform: in an image from the platform's own provider, in
+a hosted program from the archive `vtr::system-pages` (`allocators-hosted`'s, on Windows
+`allocators-windows`'s), which `vtr::allocators` links. A program that takes no pages has
+nothing of it. `simulation` has a provider and an allocator that fail on request
+(`faulty_provider`, `faulty_allocator`).
+
+A hosted program replaces the page source by defining `take_system_chunks` and
+`give_system_chunks` in one of its own source files. Where the definitions are in a
+library, set the property `VTR_OWN_SYSTEM_PAGES` on the program, which leaves
+`vtr::system-pages` out: without it the linker takes whichever library comes first, and
+says nothing (`tests/consumer/own_pages/`).
 
 Untrusted input: none.
 Footprint gate: `allocators_footprint`.
@@ -218,6 +223,10 @@ throws from its `allocate` is a refusal, `nullptr`. The other way there is no su
   the next call). Recursion, `when_all` children sharing one pool, or a task kept past
   its iteration overlap their frames. Its free does nothing, by design, so nothing can
   tell.
+- **A shared library can have a page heap of its own.** The heap is a variable that every
+  file which uses it defines, and the dynamic linker makes them one. Where the library
+  hides its symbols (`-fvisibility=hidden`) it cannot, and the program and the library then
+  have two heaps (Linux, GCC 14 and Clang 20). Free memory on the side that took it.
 - **`cpu_bump` never frees**: memory taken from it in a loop grows without bound.
 - **Natural alignment pads**: with no alignment given, 65 to 128 bytes take the 128-byte
   class (and below 256 a request skips the classes not 64-aligned). Pass `alignof(T)`
