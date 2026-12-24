@@ -51,8 +51,9 @@ Claude's reading, the protocol both leads follow:
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, `math-defects`** (2026-12-24): headers and tests of `libraries/core/linalg`,
   `wide` and `fmath`: `nnls`, NaN and rank; a signed `add_overflow` into its own operand;
-  `__int128` cut to 64 bits under gnu++23. Tests of `libraries/time/stability`, which sums
-  that way.
+  `__int128` cut to 64 bits under gnu++23, also in the integer fields of `json`, `log` and
+  `nmea` (one condition and a test each). Tests of `libraries/time/stability`, which sums
+  that way, and of `tests/consumer/`.
 - **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
   `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
   of stops as a testing header.
