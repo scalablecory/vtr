@@ -54,12 +54,15 @@ knob 255: on for 4095 of 4096 ###############################
 
 `make_steps` is a plain function; the word `constexpr` before the table makes the compiler
 run it. For a larger table you may have to raise the compiler's limit, with
-`-fconstexpr-steps=` for Clang and `-fconstexpr-ops-limit=` for GCC. The library is
-headers only; link `vtr::fmath`.
+`-fconstexpr-steps=` for Clang and `-fconstexpr-ops-limit=` for GCC. `sin`, `cos`,
+`atan2`, `exp`, `log`, `sqrt`, `cbrt` and `hypot` work the same way, with the names and
+the radians of `<cmath>`. The library is headers only: include `<vtr/fmath/fmath.hpp>` and
+link `vtr::fmath`.
 
-**Compile with `-ffp-contract=off`.** Without it, some compilers join a multiplication and
-an addition into one step on processors that can. The results then differ from what this
-guide says, and from what the same compiler calculates in advance.
+**Compile with `-ffp-contract=off`.** Linking the library does not set it. Without it,
+some compilers join a multiplication and an addition into one step on processors that can.
+The results then differ from what this guide says, and from what the same compiler
+calculates in advance.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -89,9 +92,14 @@ the blue die: 0.000134
 ```
 
 The first die is nothing special: 61 of 100 fair dice are as uneven, or more so. Of the
-second kind there is one among 7,000. The same test works for anything that you can count
-and have an expectation of: requests on eight servers, or errors by weekday. Each expected
-count should be 5 or more, and with no rolls at all the answer is NaN.
+second kind there is one among 7,000. Many people call it more than luck below 0.05 or
+0.01; choose your limit before you look.
+
+The same test works for whatever happens independently and has an expected count: visitors
+that were sent to one of eight servers at random, but not requests that come in bursts.
+The number of servers takes the place of the 6, and one less that of the 5. Each expected
+count should be 5 or more, and with no rolls at all the answer is NaN. With millions of
+counts even a difference that harms nobody is no luck any more.
 
 ## Say how sure you are
 
@@ -143,16 +151,17 @@ would want for the average of a few measurements.
 ## Testing your program
 
 These are plain functions. A `static_assert` can hold a test, and
-`make_steps()[255] == 4095` is a good one for the first program. Most of them are within 1
-or 2 units in the last digit that a `double` has; [the table](README.md) has the number
-for each and says what it was compared with. Compare your own results with a tolerance all
-the same.
+`make_steps()[255] == 4095` is a good one for the first program. The functions that
+`<cmath>` has too are within 1 or 2 units in the last digit of a `double`, except `lgamma`
+and a `pow` whose result is very large or very small. `chi2_sf` has at least eleven
+correct digits. [The table](README.md) has the number for each and says what it was
+compared with. Compare your own results with a tolerance.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The functions are exact, and their accuracy is measured. The statistics are there as
+The accuracy of each function is known and tested. The statistics are there as
 formulas and not yet as answers.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.

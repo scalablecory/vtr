@@ -5,11 +5,13 @@ a word or between two bytes that belong together. Most programs copy the pieces 
 buffer first, or remember by hand at each byte what they were waiting for.
 
 With this library you write your parser once, as if the text were whole, and it runs over
-the pieces where they lie. It needs little more than the "is there one more byte" that
-every parser has. vtr's web server reads its requests this way. It is a tool for the
-authors of parsers: no format comes with it. When your text is in memory already, or
-copying it costs you nothing that matters, a plain function over a `std::string_view` is
-less work.
+the pieces where they lie. vtr's web server reads its requests this way. It is a tool for
+the authors of parsers: no format comes with it.
+
+It is worth its rules when a parser hands out views of long parts, or when a copy costs
+too much. When your text is in memory already, take a plain function over a
+`std::string_view`; when one byte and a small state always decide, take a loop over the
+bytes.
 
 ## A first program
 
@@ -42,7 +44,8 @@ test 1 passed
 ```
 
 `run_segments` calls `print` with one part of the text after another. Each part is a view
-into one of the pieces; nothing was copied. Link `vtr::parse`.
+into one of the pieces; nothing was copied. Afterwards `at` is the place, as a piece and a
+byte in it, where the parser stopped. Link `vtr::parse`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -103,12 +106,19 @@ same code run with an iterator that steps from one to the next. The rules:
 - **Do not wait for the end of something long.** Hand out the part that you have, and
   remember where you are in a member, as `in_code_` does. The next piece goes on from
   there.
-- **Ask `yield_now(pos)` in each round**, and return `yielded` when it is true. That is
-  the way back from the slow iterator to the pointer.
+- **Ask `yield_now(pos)` at the start of each round** of your loop, and return `yielded`
+  when it is true. It becomes true when the iterator has stepped into the next piece, and
+  returning is the way back to the fast pointer.
+- **Look no further ahead than two bytes.** Remember a longer word as a state, one byte
+  after another. With `available(pos, end, 4)` the slow iterator starts up to three bytes
+  before the end of a piece, a `find` from there runs into the next one, and `span_of`
+  over both ends the program.
 - Return `done` when a message is complete, and `failed` when it is wrong.
 
-`find` looks for the first byte of a kind. Write `using namespace vtr::parse` in the
-function: a pointer does not lead the compiler to `available` and the others.
+`find` looks for the first byte of a kind. `vector = false` has it look at one byte after
+another; for `true` your test must also work on 16 bytes at once
+([the header](include/vtr/parse/kernel.hpp) says how). Write `using namespace vtr::parse`
+in the function: a pointer does not lead the compiler to `available` and the others.
 
 ## Read into the same buffer again and again
 
@@ -152,14 +162,15 @@ is also the answer when the text simply ended. What your function `print` throws
 through to the caller.
 
 One mistake ends the program: `span_of` over bytes from two pieces, because a view cannot
-lie in both. It means that your `run` went on after `yield_now` was true, or held on to a
-position from the round before.
+lie in both. It means that your `run` went on after `yield_now` was true, looked more than
+two bytes ahead, or used a position from an earlier round of its loop.
 
 ## Testing your program
 
 A parser that is wrong only when the cut falls after the third byte passes every ordinary
 test. `check_splits` cuts a text at every place, into two pieces and into three, and
-compares the results. It gives your function the pieces and compares what that returns:
+compares the results. It gives your function the pieces and compares what that returns. It
+is in `<vtr/parse/testing/check_splits.hpp>`:
 
 <!-- example: examples/parse_check.cpp#check -->
 ```cpp
@@ -190,6 +201,9 @@ uncolor: right however it is cut
 forgetful: wrong when cut after 3 bytes
 ```
 
+It finds a result that depends on the cuts, not one that is always wrong: compare the
+whole text's result with the one that you expect too.
+
 Each piece is a heap block of exactly its size, so AddressSanitizer reports a read past
 the end. The three pieces are tried for texts shorter than the last argument, 64 bytes
 here: their number grows with the square of the length. For input from strangers, fuzz
@@ -209,6 +223,9 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   Wanted: `run` returns after each decision, and `run_segments` calls it again.
 - `using namespace vtr::parse;` breaks 2: without it the compiler says that `available`
   was not declared, and nothing says why. Wanted: `pos.available(2)`.
+- "a span across a seam is broken, and panics" breaks 2: a parser that looks further ahead
+  than two bytes compiles, and ends the program on some cuts. Wanted: a `find` that stops
+  at the end of its piece.
 - `std::string left; // what cannot be decided yet: an ESC at the very end` breaks 4:
   every program that reads into one buffer needs these lines. Wanted:
   `vtr::parse::feeder<uncolor>` with `feed(piece, print)`.

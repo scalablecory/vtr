@@ -51,9 +51,10 @@ a day      1055598118            86400000000000
 a year     2065659719            31536000000000000
 ```
 
-Make one operand a `uint128` and the rest follows. `low64()` takes the lowest 64 bits, and
-here that is all there is: 64 bits of nanoseconds last for 584 years. Next to an unsigned
-type a plain number needs its `u`; `int128` takes either. The library is one header; link
+Make one operand a `uint128` and the rest follows. `low64()` takes the lowest 64 bits, as
+a `std::uint64_t`, or a `std::int64_t` from an `int128`. Here that is all there is: 64
+bits of nanoseconds last for 584 years. Next to an unsigned type a plain number needs its
+`u`, or the line does not compile; `int128` takes either. The library is one header; link
 `vtr::wide`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
@@ -94,9 +95,10 @@ private:
 ```
 
 `int128`, `int256` and `uint256` are in `vtr::wide`; other widths are `Int<192>` and
-`UInt<512>`, in steps of 64. `square` returns a number of twice the width, and `isqrt` is
-the whole part of the square root, so nothing in here can overflow, whatever 64-bit values
-come in. Without any value at all there is no average, and the division ends the program.
+`UInt<512>`, in steps of 64, and all of them have the same functions. `square` returns a
+number of twice the width, and `isqrt` is the whole part of the square root, in the width
+that it was given. So nothing in `spread` can overflow, whatever 64-bit values come in.
+Without any value at all there is no average, and the division ends the program.
 
 With `double` you would subtract the first value from each before you sum. That works as
 long as they lie close together. A square and its sum took 5 ns on a 2.8 GHz Haswell, and
@@ -117,8 +119,9 @@ void print(unsigned n, const uint256& value) {
 }
 ```
 
-`+`, `-` and `*` drop what does not fit, as they do for `unsigned`. `mul_overflow` says
-so, and there are `add_overflow` and `sub_overflow`:
+`+`, `-` and `*` drop what does not fit, as they do for `unsigned`. `mul_overflow` returns
+true when that happens, and puts the rest that does fit into its last argument.
+`add_overflow` and `sub_overflow` are called the same way:
 
 <!-- example: examples/wide_limit.cpp#overflow -->
 ```cpp
@@ -149,9 +152,8 @@ Another way to be safe is `mul_full(a, b)`, whose result has the bits of both.
   `low64()` cuts too.
 - **A division by zero** ends the program with `vtr panic: wide: division by zero`; in a
   constant it does not compile.
-- **`to_chars` returns `nullptr`** when the array is too short. A third as many characters
-  as the number has bits is always enough, and one more for the sign. It writes no zero
-  byte at the end.
+- **`to_chars` returns `nullptr`** when the array is too short. `Bits / 3 + 2` characters
+  are always enough, the sign included. It writes no zero byte at the end.
 - **`from_decimal("12,5")` is 125.** It reads constants of your own: it skips whatever is
   no digit, and drops what does not fit. Check a text from a file before you give it one.
 
@@ -159,9 +161,9 @@ Another way to be safe is `mul_full(a, b)`, whose result has the bits of both.
 
 These are plain values, with nothing to replace, and a `static_assert` can hold a test.
 The library's own tests compare it with the compiler's `__int128`, and wider results with
-division by hand, in both of its forms: the one that calculates in pieces of 64 bits and
-the one for processors that cannot multiply those. To test your program on a desktop as it
-will be there, compile all of it with `-DVTR_WIDE_LIMB_BITS=32`.
+division by hand. On a 32-bit processor it calculates in smaller pieces, with the same
+results; to run that code on a desktop, compile all of your program with
+`-DVTR_WIDE_LIMB_BITS=32`.
 
 ## Where it stands
 

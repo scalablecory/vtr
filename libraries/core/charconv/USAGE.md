@@ -1,7 +1,7 @@
 # charconv: a text that is a number, and nothing but a number
 
-`std::stoi("80x")` is 80. So is `atoi`'s answer, and `std::from_chars` reports success and
-leaves it to you to see that something was left over. `std::stod("3,20")` is 3 in one
+`std::stoi("80x")` is 80. `std::from_chars` says so too, reports success, and leaves it to
+you to see that something was left over. `std::stod("3,20")` is 3 in one
 locale and 3.2 in another. These functions take a text as a number only when all of it is
 one, say what was wrong otherwise, and know no locale.
 
@@ -45,17 +45,19 @@ sum: 19.75
 ```
 
 `to_double` returns a `std::expected`: the number, or why there is none. `describe` has a
-text for each of the two reasons. `format_fixed` writes as many digits after the point as
-you say, into an array of yours, and returns how many characters it wrote; it adds no zero
-byte at the end. `max_fixed_chars(2)` is enough for the largest `double` there is, 313
-characters. Link `vtr::charconv`.
+text for each of the two reasons. It takes `-3.5`, `.25`, `5.` and `1.5e-3`, with a point
+and never a comma. `format_fixed` writes as many digits after the point as you say, into
+an array of yours, and returns how many characters it wrote; it adds no zero byte at the
+end. An array of `max_fixed_chars(2)` characters has room for every `double`; when a
+smaller one is too small, the result is 0. Link `vtr::charconv`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Take a port from a settings file
 
 The type that you ask for is the range that you accept: a port is a `std::uint16_t`, so
-70000 and -1 are refused without a comparison of your own.
+70000 and -1 are refused without a comparison of your own. In a type without negative
+numbers a `-` is no part of a number.
 
 <!-- example: examples/charconv_settings.cpp#port -->
 ```cpp
@@ -135,7 +137,8 @@ const std::string_view shortest(text, cc::format_double(value, text));
 ```
 
 It writes the way `std::to_chars` does, with an exponent wherever that is shorter: 100000
-comes out as `1e+05`. That is right for JSON; for people use `format_fixed`. A `float` is
+comes out as `1e+05`. That is right for JSON; for people use `format_fixed`. It is in the
+same header, and `max_double_chars`, 24, is always enough. A `float` is
 made a `double` first, and then 0.1 comes out as `0.10000000149011612`.
 
 ## When it goes wrong
@@ -145,20 +148,22 @@ made a `double` first, and then 0.1 comes out as `0.10000000149011612`.
 | `amount.error()` | What the text was |
 |---|---|
 | `cc::error::invalid` | no number, or more than a number: empty, a space, `3,20`, `+1`, `0x10`, `nan` |
-| `cc::error::out_of_range` | a number, but too large for the type |
+| `cc::error::out_of_range` | a number, but outside the type: 300 or -200 for 8 bits |
 
 A number too close to zero for a `double`, such as `1e-400`, is no error: it becomes 0.
 
-**Text from strangers:** limit its length before you convert. A `double` with hundreds of
-digits can take 30 µs, a thousand times as long as a usual one
-([the numbers](README.md#benchmarks)). All of `to_double` uses up to 1.4 KB of stack, and
+**Text from strangers:** limit its length before you convert; 32 characters are enough for
+every `double` in its shortest form. A text with hundreds of digits can take 34 µs to
+read, a hundred times as long as a usual one and more ([the
+numbers](README.md#limits-and-frames)). All of `to_double` uses up to 1.4 KB of stack, and
 `format_double` 3 KB, which counts on a microcontroller.
 
 `format_double` of a NaN or an infinity ends the program, because its text could not be
 read back. `format_fixed` writes them as `nan` and `inf`.
 
 `format_fixed` rounds the number that the `double` really is. 1.005 is a little less than
-that, so with two digits it is `1.00`, as `printf` has it too. Count money in cents.
+that, so with two digits it is `1.00`, as `printf` has it too. The first program may add
+up a form; books that must agree to the cent count in whole cents.
 
 ## Testing your program
 

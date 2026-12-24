@@ -1,7 +1,7 @@
 # linalg: fit a line on a chip that has no memory to spare
 
 Calibrating a sensor, drawing a trend through measurements, finding out what a mixture is
-made of: all three are a handful of equations, and five lines with this library. The
+made of: all three are a handful of equations, and a dozen lines with this library. The
 numbers of rows and columns are part of the types. So there is no heap, no way to run out
 of memory while calculating, and a matrix of the wrong shape does not compile. All of it
 is one header, and works without an operating system.
@@ -67,7 +67,8 @@ no wire: this cannot be calibrated
 `lstsq` stands for least squares: of all lines, it finds the one with the smallest sum of
 squared misses, and `fit.residual_norm2` is that sum. Each row of the matrix is a
 measurement, each column belongs to an unknown. The column of ones is there for the
-offset. For a curve, add a column with the square of the reading. As many rows as unknowns
+offset. For a curve, use a `matrix<5, 3>` with one more column for the square of the
+reading; `fit.x` has the unknowns in the order of the columns. As many rows as unknowns
 work too: then it solves the equations. Link `vtr::linalg`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
@@ -115,11 +116,16 @@ Nothing here throws. Look at what each answer says of itself, and at your data b
 
 - **`full_rank` is false** when the measurements do not determine the unknowns, as with
   the loose wire above. `x` is zero then, not a guess.
-- **It is also false when the columns differ too much in size**, by 1,000,000,000,000 and
-  more. Next to a column of ones, times in milliseconds since 1970 are too large. Subtract
-  the first time from each: that also makes the result more exact.
-- **A NaN among the values** on the right gives a NaN in `x`, with `full_rank` true.
-  `nnls` even gives zeros. Check what a sensor sends before you calculate with it.
+- **Measurements that barely determine them pass.** Two readings a hair apart give a line,
+  and a small error in one of them turns it far around. Measure over the whole range that
+  you will use.
+- **`full_rank` is also false when one column is 1,000,000,000,000 times as large as
+  another.** Next to a column of ones, times in milliseconds since 1970 are too large, and
+  so are the squares of readings around a million. Subtract the first reading from each:
+  that also makes the result more exact.
+- **A NaN in the second argument** of `lstsq` gives a NaN in `x`, with `full_rank` true;
+  one in the matrix makes `full_rank` false. `nnls` gives zeros for both. Check what a
+  sensor sends before you calculate with it.
 - **`converged` of `nnls` can be false for a right answer**, when the data fit exactly.
   Judge by `residual_norm2`, which is the sum of the squared misses here too.
 
@@ -134,8 +140,9 @@ combinations.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The calculations are exact, and vtr's clocks are steered with them. A fit takes more lines
-than it should, and the two flags do not say all that they seem to.
+The methods are the stable ones, tested on random problems, and vtr's clocks are steered
+with them. A fit takes more lines than it should. `full_rank` lets a NaN pass, and
+`converged` says true for one and sometimes false for a right answer.
 
 There is more in the header: `ldlt` and `cholesky` solve equations with a symmetric
 positive definite matrix, and `ud` is for Kalman filters.

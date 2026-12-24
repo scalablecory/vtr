@@ -57,7 +57,9 @@ there is nothing to cancel.
 
 Nothing throws (every call is `noexcept` but `run_segments`, which passes on what a
 kernel throws, and `check_splits`, which passes on `std::bad_alloc` and what its callable
-throws). A kernel that asks `span_of` for a span across a seam is broken, and panics.
+throws). A kernel that asks `span_of` for a span across a seam is broken, and panics. One
+that asks `available` for more than two bytes gets there through `find`, which crosses the
+seam when it starts before the last byte of a buffer (`check_splits` finds it).
 
 ## Limits and frames
 

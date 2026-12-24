@@ -470,6 +470,129 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
         `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
+- [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
+      handler reaches the code that was interrupted, on every target. Target example:
+      examples/unwind_target.cpp (new): an image whose timer interrupt prints which
+      function the program was in.
+      - "the interrupted code is not reported" breaks 4: wanted the interrupted code on
+        x86-64, 64-bit Arm and RISC-V too, as on Cortex-M.
+      - "may report wrong callers" breaks 4: wanted a walk that knows, in a function's
+        first and last instructions, where the return address is.
+      - Holds 1: an image has it without a line of code.
+      - Holds 2: there is no call that anybody could forget or get wrong.
+      - Holds 3: a program that wants more takes the same walk, or the readers alone.
+      - Holds 5: the example does not reach inside the library.
+- [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
+      image, and an exception that is too large found by the build. Target example:
+      examples/cxxabi_target.cpp (new): the coffee machine without exception classes of
+      its own.
+      - `const char* what() const noexcept override { return "the pump does not turn"; }`
+        breaks 4: wanted `throw std::runtime_error("the pump does not turn");`. libstdc++
+        keeps its text in a counted string from the heap.
+      - "Throwing an object larger than" breaks 4: wanted a build that fails. The size is
+        an argument of `__cxa_allocate_exception`, a constant in the object code.
+      - "`slots_per_core` exceptions in flight" breaks 3: wanted a setting of the image.
+      - Holds 1: it is the language; nothing of vtr's is in the example.
+      - Holds 2: a limit that is passed ends the program with its name.
+      - Holds 5: the example includes only `<exception>`.
+- [ ] `core-cache` ([guide](../libraries/core/core-cache/USAGE.md)): objects and not raw
+      memory, and a way home in one call. Decide first whether to keep it: no program
+      uses it, and `default_pool` was about as fast
+      (`research/core-cache/results-2026-12-24.txt`). Target example:
+      examples/core_cache_target.cpp (new): the million packets with no cast, no
+      placement `new` and no loop that waits by hand.
+      - `packet* next = new (place) packet{number++, {}};` breaks 1: wanted
+        `auto next = heaps.on(0).make<packet>(number++);`.
+      - `std::jthread network([] { take_in(heaps.on(0), box); });` breaks 2: wanted
+        `heaps.here()`, by the processor or the thread that is running.
+      - `for (bool moving = true; moving;) {` breaks 1: wanted `heaps.bring_home();`.
+      - "Spans do not rebalance" breaks 4: wanted a part of the region that goes to
+        whoever needs it.
+      - Holds 3: the number of cores, the batch and the ring's length are parameters.
+      - Holds 5: no example reaches inside the library.
+  - [ ] Defect: `core_cache.hpp`'s comment "Teardown order" says "on every core `flush()`
+        and `collect()`, round after round". Done core by core the loop can end with
+        blocks on their way: core 1 frees two blocks of core 0, then a round of
+        `on(0).flush(), on(0).collect(), on(1).flush(), on(1).collect()` collects nothing
+        and the loop stops with 384 bytes lent. All flush first, then all collect. The
+        README says so now; the header does not.
+- [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
+      call. Target example: examples/charconv_target.cpp (new): the form's sum and the
+      clock with no array, length or cast.
+      - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
+        `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
+      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
+        that the compiler does not let you drop.
+      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
+      - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
+        depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
+        them against an image's size.
+      - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
+        around.
+- [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
+      bookkeeping in it. Target example: examples/parse_target.cpp (new): the colors taken
+      out by a `run` that decides one thing and returns, fed from one buffer. `http`'s
+      request head is its only user and pays for each instruction: measure there first.
+      - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
+        decision, which `run_segments` calls again.
+      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
+        says what is missing.
+      - "a span across a seam is broken, and panics" breaks 2: wanted a `find` that stops
+        at the end of its piece on the seam iterator too. A kernel that asks
+        `available(pos, end, 4)`, drops what does not match, and calls `find` and
+        `span_of` in the next round panics (`x!!!!abcy!!z____`, taking out `!abc`): the
+        iterator has not crossed yet, and `find` crosses.
+      - `std::string left; // what cannot be decided yet: an ESC at the very end` breaks 4:
+        wanted `vtr::parse::feeder<uncolor>` with `feed(piece, print)`.
+      - Holds 3: one `run` serves a whole text, pieces and a stream. Holds 5: nothing is
+        worked around.
+- [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
+      built-in types. Target example: examples/wide_target.cpp (new): the factorial
+      printed with `std::format`, and a number of 60 digits read from the command line.
+      - `const char* end = to_chars(digits, digits + sizeof digits, value);` breaks 1:
+        wanted `std::format("{}", value)`, or a call that returns the text.
+      - "skips non-digit characters" breaks 2: wanted `from_text<uint256>(text)`, which
+        refuses as `charconv`'s `to_integer` does.
+      - `return (uint128(ticks) * 1'000'000'000u / ticks_per_second).low64();` breaks 2:
+        wanted `to<std::uint64_t>(value)`, which gives nothing when it does not fit.
+      - Holds 3: any width, on any processor and in constants.
+      - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
+      - Holds 5: nothing is worked around.
+- [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
+      from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
+      the die and the poll, each in one call.
+      - `return vtr::fmath::chi2_sf(unevenness, 5); // one less than there are numbers`
+        breaks 2: wanted `chi2_test(came_up)`.
+      - `const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);`
+        breaks 1: wanted `share_interval(52, 100)`.
+      - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
+        the option along, as an interface option of its target.
+      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
+        wanted the same functions for `float`.
+      - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
+        nothing is worked around.
+- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
+      that say when they are none. Target example: examples/linalg_target.cpp (new): the
+      scale with `fit_line` and an optional, its readings in raw milliseconds since 1970.
+      - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
+        `fit_polynomial<2>`.
+      - `if (!fit.full_rank)` breaks 2: wanted a `std::optional`.
+      - "Columns of very different size count as dependent." breaks 2: wanted columns that
+        `lstsq` scales itself, as the README claimed until 2026-12-24.
+      - "`converged` says little." breaks 2: wanted false for a NaN, and true whenever
+        nothing better exists.
+      - Holds 3: any small shape, constants included.
+      - Holds 4: amounts that cannot be negative, solvers and a Kalman filter's update are
+        more than a reader expects of one header.
+      - Holds 5: nothing is worked around.
+  - [ ] Defect: `nnls` returns `converged` false for data that it fits exactly. With 6 by 3
+        matrices of `uniform(0, 1)` values (`std::mt19937`, seed 1) and b = A x for an x
+        of the same kind with some zeros, 3,320 of 20,000 did, each with the right x. The
+        gradient is rounding noise then, and `1e-14 * wscale` compares it with itself.
+  - [ ] Defect: `nnls` returns x = 0 and `converged` true when a value of A or b is NaN
+        (no gradient is greater than 0), and `lstsq` returns NaN with `full_rank` true when
+        one of b is. A five-point line with `b[2] = NAN` shows both.
+
 ### Batch 3, the web stack
 
 ### Batch 4, the network stack, lower layers

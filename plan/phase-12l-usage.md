@@ -360,6 +360,45 @@ parts of the same area, each closed as a batch.
         program also got vtr's fuzz targets and its test harness, found in the first real
         use from outside. Now a test requires every library that a hosted build has
         (`consumer_every_library`) and refuses any target that is no library.
+  - [x] `unwind` and `cxxabi`: informed demos, in the short form. One image shows a throw,
+        its destructors and its `what()`, another a panic two calls deep with its
+        functions named; both boot in tests (`guides_qemu`, `guides_panic_qemu`). Cut: a
+        backtrace on microcontroller boards. A fresh agent wrote a greenhouse's sensor
+        errors (compiled, not booted). It had to guess how `symbolize.py` is called, that
+        an uncaught exception does not show its `what()`, and which boards print a trace;
+        the guides say so now.
+  - [x] `core-cache`: an informed demo. Two programs, and a measurement against
+        `default_pool` and `malloc` (`research/core-cache/`): about as fast as
+        `default_pool`, so the guide sends most readers there. The header's "Teardown
+        order" can be read in a way that loses blocks (12m). A fresh agent's program with
+        two workers compiled and ran right at once; it would take `default_pool` itself.
+        It asked what `flush()`'s false means and who may use `on(i)`, now answered.
+  - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
+        clock without floating point, and the shortest text of a `double`. Also run: odd
+        inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
+        agent's reader of `name=temperature` lines was right at once. Changed: what
+        `to_double` accepts, and a limit for text from strangers.
+  - [x] `parse`: an informed demo. One parser over pieces, a reused read buffer and a test
+        of every cut; 60,000 colored lines through it equal the plain text. A fresh
+        agent's remover of C comments was right however it is cut, once it had
+        `check_splits`' header, which the guide did not name. It would write a loop over
+        the bytes instead, and the guide now says when that is better. Its doubts led to
+        a limit that nobody had written down: a parser that looks further ahead than two
+        bytes panics on some cuts (12m).
+  - [x] `wide`: an informed demo. Clock ticks, a standard deviation without rounding and a
+        factorial that stops in time; the results were checked in Python. A fresh agent's
+        largest Fibonacci number in 192 bits was right at once. Changed: what an
+        overflow leaves behind, and the types of `low64` and `isqrt`.
+  - [x] `fmath`: an informed demo. A dimmer's table made by the compiler, a die, a poll.
+        Measured against `<cmath>`: `pow` takes ten times as long, and the guide says to
+        use `<cmath>` where there is one. A fresh agent's sine table and load balancer
+        check compiled and ran. Cut: "works for anything that you can count", and errors
+        by weekday, which are not independent.
+  - [x] `linalg`: an informed demo. A scale's calibration and the ingredients of a granola.
+        The README claimed that columns are scaled; they are not. `nnls` calls some right
+        answers not converged, and both functions let a NaN pass (12m). A fresh agent's
+        thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
+        lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

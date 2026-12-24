@@ -82,10 +82,15 @@ int main() {
 ```
 
 `allocate` gives raw memory, so the packet is made in it with `new (place)`. `on(i)` is
-the cache of core `i`, and only one thread may use it: thread 0 has `on(0)`, and so on.
-That the threads run on different cores is yours to arrange. A core has two duties when it
+the cache of core `i`, and only one thread at a time may use it: here the first thread has
+`on(0)`, the second `on(1)`. If both run on one processor, the program is slower and still
+right. The region is cut into equal parts, one for each core, so in this program the half
+of core 1 is never used. The mailbox is a [ring](../sync/USAGE.md) with one writer and one
+reader. A core has two duties when it
 has nothing else to do: `flush()` sends what it freed for others, and `collect()` takes
-back what others freed for it. Link `vtr::core-cache`.
+back what others freed for it. When `flush()` returns false, the other core has no room
+for more just now: nothing is lost, call it again later. A thread that ends early calls it
+until it returns true. Link `vtr::core-cache`.
 
 A block takes the next power of two from 16 to 4096 bytes, and 16 bytes more: a packet of
 104 bytes takes 144. Here is what one cost from `allocate` on one core to `deallocate` on
@@ -119,8 +124,8 @@ void bring_home(memory& heaps) {
 }
 ```
 
-First every core sends, then every core collects. In the other order, or core by core, the
-loop can end while blocks are on their way.
+First every core sends, then every core collects. Core by core, the loop can end too soon:
+core 0 collects nothing, only then does core 1 send, and nobody looks again.
 
 <!-- example: examples/core_cache_left.cpp#count -->
 ```cpp
@@ -168,14 +173,15 @@ something: with a full mailbox and nobody reading, that loop never ends.
 
 **A core runs out although there is free memory.** There are three ways to get there:
 
-- The other core frees and never calls `flush()`. It then keeps up to 31 blocks of each
-  core, or more while this one does not collect.
+- The other core frees and never calls `flush()`. It then keeps up to 31 blocks for each
+  core, and more when the owner does not call `collect()`.
 - One core lends more than the other: the parts are equal, and none is moved.
 - The sizes changed. A block freed at one size serves only that size again, so a core that
   once had only small blocks may have no room for a large one.
 
-**A block freed twice, or a pointer from elsewhere,** ends the program with `vtr panic:
-assertion failed`. It is found when the block has not been lent again in between.
+**A pointer from outside the region** ends the program with `vtr panic: assertion failed`.
+So does **a block freed twice**, unless it was lent again in between: then somebody else
+loses it, and nothing says so.
 
 Two threads that use one `on(i)` are not noticed at all: the free lists break. Run your
 tests with ThreadSanitizer, which reports it.
@@ -184,7 +190,8 @@ tests with ThreadSanitizer, which reports it.
 
 One thread may play all the cores, one call after another, as the program above does. Then
 the order is the same in each run, and you can test what happens when a core runs out:
-give the heaps a region of a few hundred bytes for each core.
+give the heaps a small region. 288 bytes for each core hold two of these packets, and the
+third `allocate` returns `nullptr`.
 
 ## Where it stands
 

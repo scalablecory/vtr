@@ -18,17 +18,22 @@ has from the start, and that is where the limits are:
 - **Four exceptions at once** on a processor. One counts until its last handler has ended,
   and until the last `std::exception_ptr` to it is gone. The fifth ends the program with
   `vtr panic: exception pool exhausted`.
-- **64 bytes for each.** Throwing something larger ends the program too. Throw a number or
-  a pointer to a constant text, not a buffer.
+- **64 bytes for each.** Throwing something larger ends the program too, with `vtr panic:
+  exception object larger than a pool slot`. As members, give it numbers and pointers to
+  constant texts, not a buffer.
 - **`<stdexcept>` does not compile** in an image, so there is no `std::runtime_error`.
   Derive from `std::exception`, as below, or throw one of
   [core's kinds of failure](../core/USAGE.md#say-which-thing-was-wrong), which have an
   error code.
-- **An exception stays on the processor that threw it,** and an interrupt handler must
-  not let one out.
+- **An exception stays on the processor that threw it.** Releasing its
+  `std::exception_ptr` on another ends the program.
+- **An interrupt handler must not let one out.** Mark it `noexcept`: then one that gets
+  out ends the program where it happened.
 
-What nobody catches ends the program with `vtr panic: std::terminate`, and on the larger
-boards with the [list of functions](../unwind/USAGE.md) that led there.
+What nobody catches ends the program with `vtr panic: std::terminate`. That names neither
+the type nor its `what()`, so catch in `app_main` what you want to read. On the boards
+that start with UEFI and on the Raspberry Pi, the
+[addresses of the functions](../unwind/USAGE.md) that led there follow.
 
 It costs about 4 KB of code in an x86-64 image, 21 KB more for
 [unwind](../unwind/USAGE.md), which finds the handler, and 768 bytes of memory for each
