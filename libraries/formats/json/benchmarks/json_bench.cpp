@@ -65,7 +65,7 @@ BENCHMARK("json: read 1000 items, tokens only (89 KB)", n) {
   for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(text);
     std::size_t tokens = 0;
-    while (r.next() != token::end)
+    while (r.next() != token::end && r.current() != token::error)
       ++tokens;
     vtr::bench::do_not_optimize(tokens);
   }
@@ -77,7 +77,7 @@ BENCHMARK("json: read 1000 items, decoding strings and converting numbers", n) {
   for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(text);
     double sum = 0;
-    for (token t = r.next(); t != token::end; t = r.next()) {
+    for (token t = r.next(); t != token::end && t != token::error; t = r.next()) {
       if (t == token::string)
         vtr::bench::do_not_optimize(r.string_value(scratch));
       else if (t == token::number)
@@ -106,7 +106,7 @@ BENCHMARK("json: read a 64 KiB body of 8e307, converting every number", n) {
   for (std::uint64_t i = 0, rounds = iterations(n); i < rounds; ++i) {
     reader r(body);
     double sum = 0;
-    for (token t = r.next(); t != token::end; t = r.next())
+    for (token t = r.next(); t != token::end && t != token::error; t = r.next())
       if (t == token::number)
         sum += *to_double(r.text());
     vtr::bench::do_not_optimize(sum);

@@ -250,9 +250,7 @@ std::optional<double> temperature_now(std::string_view text) {
   if (!find(in, "now") || !find(in, "temperature") || in.next() != json::token::number)
     return std::nullopt;
   const auto degrees = json::to_double(in.text());
-  if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5
-    return std::nullopt;
-  return *degrees;
+  return degrees ? std::optional(*degrees) : std::nullopt;
 }
 ```
 
@@ -270,8 +268,9 @@ Each `next()` reads one piece and says what it is: `begin_object`, `key`, `strin
   `next()` is `error` too.
 
 After `find`, the value is what comes next, so `find` again goes one deeper: this is
-`now.temperature`. **Read one piece more before you believe a number:** in a text that was
-cut off, `-3` may be the beginning of `-3.5`.
+`now.temperature`. **A `number` or a `string` that you get is a whole one.** Where the
+text was cut off after `-3`, you get `error`, as it may be the beginning of `-3.5`. Only a
+text that is nothing but a number cannot show that its end is missing.
 
 A reader only goes forward, so take a new one to look for something that may come before.
 What comes later is not looked at: an answer that is broken further on is accepted, and of
@@ -539,9 +538,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   line and a column.
 - `bool find(json::reader& in, std::string_view name) {` breaks 4: the way to one value is
   yours to write. Wanted: `in.find("now")`.
-- `if (!degrees || in.next() == json::token::error) // half an answer: -3 of -3.5` breaks
-  5: the obvious program takes half a number for a number. Wanted: a `number` is only
-  handed out when what follows it, a comma or a bracket, is there.
 - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
   breaks 3: from the reader to a struct the way goes through offsets, and over each object
   twice. Wanted: `json::read_next<hour>(in, notes)`.

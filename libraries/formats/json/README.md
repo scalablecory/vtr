@@ -160,10 +160,10 @@ conversion boundary.
   "8e294" about 50 ms of one core (of "8e307", measured: 24 ms). A route that reads
   doubles from a peer bounds it by the body size it accepts (16 KiB is about 12 ms), or
   reads such members as integers.
-- **The end of a cut-off text can end a number early:** of `{"t":-3.5}` cut after `-3`,
-  the reader hands out the number `-3`, and says `unexpected_end` at the next `next()`. A
-  program that stops at the value it wants reads one token more before it believes a
-  number. `read` goes to the end and refuses the text.
+- **A number that is the whole text cannot show that its end is missing:** `-3.5` cut
+  after `-3` is a valid text. Inside an array or object the reader answers a number that
+  the end of the text cuts, or may have cut, with an error. Send a bare number with its
+  length.
 - A writer's output after a failure is a prefix of the text, not JSON: check
   `complete()` before sending it.
 

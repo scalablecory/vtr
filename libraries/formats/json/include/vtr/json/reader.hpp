@@ -12,7 +12,9 @@
 // escapes undecoded, valid by the time it is handed out. `escaped()` says whether any
 // escape is present; `string_value` borrows the input when none is and decodes into the
 // caller's buffer when one is (`string.hpp` for the free functions). Numbers are handed
-// out as their text; `number.hpp` turns them into integers or doubles, exactly.
+// out as their text; `number.hpp` turns them into integers or doubles, exactly. A number
+// that ends with the text inside an array or object is `error::unexpected_end`, as more of
+// it may be missing (the -3 of a -3.5). One that is the whole text cannot be told apart.
 //
 // The options are a template argument, so an unused feature costs nothing:
 // - `max_depth`: the most arrays and objects open at once (RFC 8259 9 lets a parser
