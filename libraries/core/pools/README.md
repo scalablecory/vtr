@@ -102,9 +102,11 @@ No coroutines, no frames.
   that are then not written shows, or sends, what the last borrower wrote. A buffer that
   nobody used yet starts with the free list's addresses.
 - **An object pool is slow in random order.** Where the object just given back is taken
-  again, it is two to five times as quick as `new`. Where many are alive and any of them
-  goes back, it takes up to twice as long as `new` for objects of up to 200 bytes, and up
-  to a third longer for 1500 ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
+  again, it is one and a half to five times as quick as `new`. Where many are alive and
+  any of them goes back, it takes up to twice as long as `new` for objects of up to 200
+  bytes, and up to a quarter longer for 1500. A queue is slow too once it outgrows the
+  cache: with 100,000 objects of 1500 bytes, the oldest going back, 25 ns against 17
+  ([USAGE.md](USAGE.md#lend-out-objects) has the numbers).
 - **A second release after the slab went back.** A paged pool checks a release against
   the slab its lease names. A second release of a buffer whose slab was given back in
   between reads memory the pool no longer holds: it is detected only while the slab is

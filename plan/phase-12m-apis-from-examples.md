@@ -381,15 +381,30 @@ Each batch of 12l appends its components' items under its own heading below.
         slower than the general heap.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `object_pool` is slower than the heap when objects go back in random order
-        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
-        wait for a quiet window). One object given back and another taken, for 20 and
-        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
-        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
-        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
-        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
-        constantly, so random order counts. A slot of 20 bytes takes 64.
-        A guess from the code, not profiled: no slab is searched for (the lease carries
+  - [ ] `object_pool` is slower than the heap when objects go back in random order, and
+        when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
+        `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
+        another taken, in ns:
+
+        | Alive | Goes back | 20 B: pool, `new`, `gheap` | 1500 B: pool, `new`, `gheap` |
+        |---|---|---|---|
+        | 1 | the same | 6.3, 10.1, 11.3 | 5.1, 26.0, 11.8 |
+        | 1000 | the oldest | 9.7, 9.9, 8.8 | 9.4, 16.7, 7.0 |
+        | 1000 | any | 18.9, 10.2, 9.7 | 16.6, 18.6, 18.1 |
+        | 100,000 | the oldest | 9.1, 10.0, 6.6 | 25.1, 16.9, 17.0 |
+        | 100,000 | any | 56.8, 28.6, 20.3 | 115.1, 91.5, 59.2 |
+
+        `INTENT.md` names pools for things of one size that are reused constantly, so both
+        count: a queue of packets is the second. A slot of 20 bytes takes 64.
+        **Oldest first:** measured, the pool turns slower than `new` between 20,000 and
+        30,000 objects of 1500 bytes, which is where they outgrow the 32 MiB of L3 that
+        this machine's cores share; `new` stays at 18 ns, and both make the next object
+        where the last one was. A guess, not measured: a slab has 5 such places, so every
+        fifth pair moves two slabs between the lists and writes to their neighbours'
+        records, and each pair reads the slab's record and the object, which are far apart
+        and by then both out of the cache; glibc's header lies beside its block. Counting
+        cache misses (`perf stat`, not possible under WSL2) settles it.
+        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
         it), but almost every pair moves two of them. The slab of the object that goes
         back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
@@ -398,7 +413,8 @@ Each batch of 12l appends its components' items under its own heading below.
         write to the records of neighbouring slabs too, and with 100,000 alive those are
         not in the cache. Before any fix, count the list moves per pair in the benchmark's
         random order: near four confirms the guess, near none refutes it.
-        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
+        with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
