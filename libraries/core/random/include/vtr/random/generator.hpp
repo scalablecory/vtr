@@ -8,6 +8,7 @@
 // it is not a substitute for a vetted DRBG for long-term keys (phase 10 crypto).
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -46,14 +47,24 @@ public:
     }
     return static_cast<std::uint32_t>(m >> 32);
   }
-  // Uniform in [lo, hi] (inclusive), signed.
+  // Uniform in [lo, hi] (inclusive), for every such range. `lo` when `hi` is below it: an
+  // empty range is a delay without jitter, and not worth a panic.
   std::int64_t between(std::int64_t lo, std::int64_t hi) noexcept {
     if (hi <= lo)
       return lo;
-    const auto span = static_cast<std::uint64_t>(hi - lo) + 1;
-    if (span > 0xffffffffu)
-      return lo + static_cast<std::int64_t>(next() % span); // bias < 2^-31, unused today
-    return lo + static_cast<std::int64_t>(below(static_cast<std::uint32_t>(span)));
+    const std::uint64_t width = static_cast<std::uint64_t>(hi) - static_cast<std::uint64_t>(lo);
+    std::uint64_t offset;
+    if (width < 0xffffffffu) {
+      offset = below(static_cast<std::uint32_t>(width) + 1);
+    } else {
+      // As many bits as the width has, drawn again when they pass it: fewer than two draws
+      // on average, and no 64-bit division or 128-bit product, which a 32-bit target lacks.
+      const std::uint64_t mask = ~std::uint64_t{0} >> std::countl_zero(width);
+      do
+        offset = next() & mask;
+      while (offset > width);
+    }
+    return static_cast<std::int64_t>(static_cast<std::uint64_t>(lo) + offset);
   }
 
   void fill(std::span<std::byte> out) noexcept {

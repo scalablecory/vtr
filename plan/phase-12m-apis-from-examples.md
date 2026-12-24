@@ -303,20 +303,13 @@ Each batch of 12l appends its components' items under its own heading below.
         `std::ranges::shuffle(cards, luck);`.
       - Holds 2: any source of chance, a key of one's own, and one key for each purpose.
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `generator::between` is wrong for wide ranges (found with this guide,
-        2026-12-24). From 2^32 values on it computes `next() % span`, whose comment says
-        "bias < 2^-31": with `lo = -0x6000000000000000` and `hi = -lo - 1`, three quarters
-        of 2^64, the lowest third came 149,750 times in 300,000 draws, and 100,000 would
-        be even. `hi - lo` there also overflows a signed integer (UBSan: "signed integer
-        overflow ... cannot be represented in type 'long int'", twice, at the subtraction
-        and at the sum), and the whole range makes the span 0, which is then a divisor.
-        No caller in the tree has such a range. Fix it with unsigned arithmetic and
-        Lemire's method on 64 bits, and take the limit out of the guide and the README.
-        The program: `volatile std::int64_t a = -wide, b = wide - 1;` with `wide =
-        0x6000000000000000`, 300,000 times `g.between(a, b) < a + 0x4000000000000000` for
-        `random::generator g(random::key{1, 2})`, built with `-fsanitize=undefined`.
-        `between(6, 1)` gives 6 and `below(0)` gives 0, both in silence: decide with the
-        fix whether they are contract violations.
+  - [x] `generator::between` is even and defined for every range of `int64_t` (found with
+        this guide, 2026-12-24: over three quarters of 2^64 the lowest third came 149,750
+        times in 300,000 draws). Ranges of 2^32 values and more draw as many bits as the
+        width has, again when they pass it: fewer than two draws on average. The
+        alternative, Lemire's method on 64 bits, needs a 128-bit product, which 32-bit
+        targets lack. `between(6, 1)` stays 6 and `below(0)` 0, documented: an empty
+        range of jitter is a harmless setting, and a panic would end an image for it.
   - [ ] Decide whether `generator` and `derive` separate themselves from a key's other
         uses (found by a reader, 2026-12-24). `generator(secret)` gives exactly
         `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000 compared, and
