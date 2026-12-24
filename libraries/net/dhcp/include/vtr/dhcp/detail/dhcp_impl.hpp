@@ -331,6 +331,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
           class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_token stop) {
   running_ = true;
+  const run_end at_end{this};
   if constexpr (!std::is_same_v<Store, no_lease_store>) {
     if (auto s = store_.load(); s && !s->address.is_any()) {
       lease_ = {};
@@ -344,46 +345,40 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
   // One block for every state's frame (decision 0040): it grows to the largest state's
   // frame once, then serves each state the client enters for as long as it runs.
   state_frames frames(frames_.get());
-  try {
-    while (!stop.requested() || owes_release()) {
-      // A check that owes a release is not ended by a stop, only by a returning link or
-      // another MAC.
-      io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
-      wake_ = &phase.source();
-      // Named, not awaited at once: Clang would then place the frame of every state in this
-      // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
-      vtr::task<void> step = next_state(frames, phase.token());
-      co_await std::move(step);
-      wake_ = nullptr;
-      if (address_lost_ && !stop.requested()) {
-        address_lost_ = false;
-        link_returned_ = false;
-        ++stats_.addresses_lost;
-        lose_lease();
-        continue;
-      }
-      if (link_returned_ && !stop.requested()) {
-        link_returned_ = false;
-        state_ = bound_ ? state::rebooting : state::init;
-      }
+  while (!stop.requested() || owes_release()) {
+    // A check that owes a release is not ended by a stop, only by a returning link or
+    // another MAC.
+    io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
+    wake_ = &phase.source();
+    // Named, not awaited at once: Clang would then place the frame of every state in this
+    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+    vtr::task<void> step = next_state(frames, phase.token());
+    co_await std::move(step);
+    wake_ = nullptr;
+    if (address_lost_ && !stop.requested()) {
+      address_lost_ = false;
+      link_returned_ = false;
+      ++stats_.addresses_lost;
+      lose_lease();
+      continue;
     }
-    running_ = false;
-    if (bound_ && cfg_.release_on_stop) {
-      request_fields f = make_fields(message_type::release, next_xid());
-      f.ciaddr = lease_.address;
-      f.server_id = lease_.server;
-      const bool sent = co_await send(f, {lease_.server, server_port});
-      if (sent) { // or the server holds the address for this client yet: it stays stored
-        ++stats_.releases;
-        (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
-        store_.clear();
-      }
+    if (link_returned_ && !stop.requested()) {
+      link_returned_ = false;
+      state_ = bound_ ? state::rebooting : state::init;
     }
-  } catch (...) { // a refused frame, or what the socket throws
-    end_run();
-    throw;
   }
-  end_run();
+  running_ = false;
+  if (bound_ && cfg_.release_on_stop) {
+    request_fields f = make_fields(message_type::release, next_xid());
+    f.ciaddr = lease_.address;
+    f.server_id = lease_.server;
+    const bool sent = co_await send(f, {lease_.server, server_port});
+    if (sent) { // or the server holds the address for this client yet: it stays stored
+      ++stats_.releases;
+      (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
+      store_.clear();
+    }
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
@@ -549,14 +544,13 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
   const std::uint32_t xid = next_xid();
   const time::instant started = timers_->now();
   io::ipv4_address offered{}, server{}; // of the offer it requests; any() while selecting
-  std::uint16_t secs = 0; // of the DISCOVER that drew the offer (RFC 2131 3.1)
+  std::uint16_t secs = 0;               // of the DISCOVER that drew the offer (RFC 2131 3.1)
   // One loop for both exchanges, so the frame holds one send and one receive.
   for (unsigned attempt = 0; !stop.requested(); ++attempt) {
     const bool selecting = offered.is_any();
     if (!selecting && attempt >= cfg_.request_attempts)
       break;
-    request_fields f =
-        make_fields(selecting ? message_type::discover : message_type::request, xid);
+    request_fields f = make_fields(selecting ? message_type::discover : message_type::request, xid);
     f.hostname = cfg_.hostname;
     if (selecting) {
       ++stats_.discovers;

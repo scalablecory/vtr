@@ -381,7 +381,7 @@ const dhcp::stored_lease remembered{addr(77), addr(1)};
 TEST_CASE("dhcp: an address that no server confirms is kept, and asked for in each DISCOVER") {
   refusal_world world({.away = true, .grants_wishes = true}, remembered);
   REQUIRE(world.discovers(3, seconds(120))); // after a minute of asking for it (INIT-REBOOT)
-  REQUIRE(world.slot.has_value()); // a power cut now loses nothing
+  REQUIRE(world.slot.has_value());           // a power cut now loses nothing
   CHECK(world.slot->address == addr(77));
   CHECK(world.address().is_any()); // it is not used
   for (const auto& wish : world.server.wishes)
@@ -493,7 +493,7 @@ TEST_CASE("dhcp: an exception that ends the client leaves the interface without 
   CHECK(world.client_threw);
   CHECK(world.address().is_any());
   CHECK(world.server.released.empty());
-  CHECK(world.slot.has_value()); // to be asked for when a program runs the client again
+  CHECK(world.slot.has_value());   // to be asked for when a program runs the client again
   world.client.link_changed(true); // no run() to tell
   world.broken = world.client_ended = false;
   world.network.ex.spawn(world.run_client());

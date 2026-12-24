@@ -254,5 +254,109 @@
   "test": "dhcp_test",
   "filter": "a lease that runs out while its address is probed is not used",
   "why": "an address whose lease has ended is not configured, not even for a moment"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    vtr::task<void> step = next_state(frames, phase.token());\n    co_await std::move(step);",
+  "to": "    if (state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, phase.token());",
+  "test": "dhcp_frames",
+  "preset": "linux-clang",
+  "why": "a state that run awaits at once has its frame in run's, beside the shared block"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    host_->probe_done();\n  unbind();",
+  "to": "    host_->probe_done();",
+  "test": "dhcp_test",
+  "filter": "an exception that ends the client",
+  "why": "the address goes before an exception leaves run"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  if (bound_) {\n    lose_lease();\n    co_return;\n  }\n  // No server",
+  "to": "  lose_lease();\n  // No server",
+  "test": "dhcp_test",
+  "filter": "an address that no server confirms is kept",
+  "why": "a silent network does not make the client forget its address"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "      if (!lease_.address.is_any())\n          f.requested",
+  "to": "      if (!lease_.address.is_any() && false)\n          f.requested",
+  "test": "dhcp_test",
+  "filter": "an address that no server confirms is kept",
+  "why": "DISCOVER asks for the remembered address"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "        lose_lease(); // also the stored address, which may be the one refused",
+  "to": "        state_ = state::init; // also the stored address, which may be the one refused",
+  "test": "dhcp_test",
+  "filter": "a refused address is remembered no longer",
+  "why": "a NAK to the request after an offer forgets the address too"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    lose_lease(); // also the stored address, which may be the one in use",
+  "to": "    lease_ = {}, state_ = state::init; // also the stored address, which may be the one in use",
+  "test": "dhcp_test",
+  "filter": "that another host uses is declined and asked for no more",
+  "why": "a declined address is not kept for the next start"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "    return state_ == state::probing && cfg_.release_on_stop;",
+  "to": "    return state_ == state::probing && cfg_.release_on_stop && false;",
+  "test": "dhcp_test",
+  "filter": "ends the check, then releases it",
+  "why": "an acknowledged address is released though its check had not ended"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
+  "from": "    return state_ == state::probing && cfg_.release_on_stop;",
+  "to": "    return state_ == state::probing;",
+  "test": "dhcp_test",
+  "filter": "that is not to release at a stop",
+  "why": "without a release to send, a stop does not wait for the check"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    if (sent) { // or",
+  "to": "    if (sent || true) { // or",
+  "test": "dhcp_test",
+  "filter": "a release that could not be sent",
+  "why": "`releases` counts only what was sent, and the lease stays stored"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "    ++stats_.send_errors;",
+  "to": "    (void)0;",
+  "test": "dhcp_test",
+  "filter": "a failing socket paces retries",
+  "why": "a send that the socket refused is counted"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  ++(taken ? stats_.acks : stats_.unusable_acks);",
+  "to": "  stats_.acks += taken;",
+  "test": "dhcp_test",
+  "filter": "an ACK that gives no lease is counted",
+  "why": "an ACK that gives no lease does not look like silence"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "  const bool taken = (wanted.is_any() || m.yiaddr == wanted) && take_lease(m);",
+  "to": "  const bool taken = (wanted.is_any() || true) && take_lease(m);",
+  "test": "dhcp_test",
+  "filter": "an ACK that gives no lease is counted",
+  "why": "a renewal does not change the address"
+ },
+ {
+  "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
+  "from": "          attempt = ~0u; //",
+  "to": "          attempt = 0; //",
+  "test": "dhcp_test",
+  "filter": "unanswered SELECTING REQUESTs give up",
+  "why": "the offer gets request_attempts REQUESTs, however many DISCOVERs it took"
  }
 ]

@@ -100,7 +100,7 @@ struct server_script {
   bool stop_after_bind = false;   // silence once a Request was answered
   bool wrong_client_id = false;   // answer with another client's identifier
   bool advertise_without_address = false;
-  unsigned empty_replies = 0; // answer the next N Requests with an IA that has no address
+  unsigned empty_replies = 0;    // answer the next N Requests with an IA that has no address
   bool renew_without_ia = false; // answer a Renew or Rebind with a Reply that has no IA_NA
   std::optional<io::ipv6_address> advertises, replies; // instead of a good address
   std::uint8_t preference = 0;
@@ -354,7 +354,7 @@ struct lab {
   bool client_done = false, client_threw = false, servers_done = false;
   bool broken = false; // the client's socket (breaking_socket)
   bool release_on_stop = true;
-  dhcp6::client_stats last_stats{}; // when the client's run() had returned
+  dhcp6::client_stats last_stats{};          // when the client's run() had returned
   std::vector<net::v6::address_slot> at_end; // the client's addresses when `until` held
   net::stack& client_stack() { return n.hosts[1]->net; }
 
@@ -838,6 +838,7 @@ TEST_CASE("dhcp6: an Advertise of an address no host may have is ignored; anothe
         seconds(30), [](auto&, auto&) {}, true));
     CHECK(slot(t, leased(0x60)) != nullptr);
     CHECK_EQ(t.script2.count(dhcp6::message_type::solicit), 1u);
+    CHECK_EQ(t.last_stats.no_addresses, 1u);
   }
 }
 

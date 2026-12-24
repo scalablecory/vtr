@@ -219,33 +219,28 @@ void client<Socket, Timers, Host, Frames>::link_changed(bool up) noexcept {
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
 vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop) {
   running_ = true;
+  const run_end at_end{this};
   state_frames frames(frames_.get());
-  try {
-    while (!stop.requested()) {
-      io::linked_cancel_source phase(stop);
-      wake_ = &phase.source();
-      // Named, not awaited at once: Clang would then place the frame of every state in this
-      // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
-      vtr::task<void> step = next_state(frames, phase.token());
-      co_await std::move(step);
-      wake_ = nullptr;
-      if (link_returned_ && !stop.requested()) {
-        link_returned_ = false;
-        // Unbound, it may be on another link: what was offered there is asked for no more.
-        state_ = bound_ ? state::confirming : state::soliciting;
-      }
+  while (!stop.requested()) {
+    io::linked_cancel_source phase(stop);
+    wake_ = &phase.source();
+    // Named, not awaited at once: Clang would then place the frame of every state in this
+    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+    vtr::task<void> step = next_state(frames, phase.token());
+    co_await std::move(step);
+    wake_ = nullptr;
+    if (link_returned_ && !stop.requested()) {
+      link_returned_ = false;
+      // Unbound, it may be on another link: what was offered there is asked for no more.
+      state_ = bound_ ? state::confirming : state::soliciting;
     }
-    running_ = false;
-    if (bound_ && cfg_.release_on_stop) {
-      const bool sent = co_await release();
-      if (sent)
-        (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
-    }
-  } catch (...) { // a refused frame, or what the socket throws
-    end_run();
-    throw;
   }
-  end_run();
+  running_ = false;
+  if (bound_ && cfg_.release_on_stop) {
+    const bool sent = co_await release();
+    if (sent)
+      (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
+  }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -480,9 +475,9 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_acquire(std::allocator_
   request_fields f = fields(message_type::solicit, next_xid());
   f.ia = true;
   message offer;
-  const bool offered =
-      co_await transact(f, message_type::advertise,
-                        {time::seconds(1), sol_max_rt_, 0, time::instant::max(), true}, &offer, stop);
+  const bool offered = co_await transact(
+      f, message_type::advertise, {time::seconds(1), sol_max_rt_, 0, time::instant::max(), true},
+      &offer, stop);
   if (!offered || stop.requested())
     co_return;
   lease_ = {};
@@ -504,8 +499,8 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_request(std::allocator_
   f.address = lease_.address;
   const time::instant sent = timers_->now();
   message m;
-  const bool answered = co_await transact(
-      f, message_type::reply, {time::seconds(1), time::seconds(30), 10, end}, &m, stop);
+  const bool answered = co_await transact(f, message_type::reply,
+                                          {time::seconds(1), time::seconds(30), 10, end}, &m, stop);
   // After a refusal or a failure: do_bound for what is bound, else a Solicit.
   state_ = bound_ ? state::bound : state::soliciting;
   if (answered && m.has_address) { // taken even when stopping: run() then releases it
@@ -592,8 +587,8 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_bound(std::allocator_ar
     // REN_ and REB_TIMEOUT 10 s, REN_ and REB_MAX_RT 600 s, MRD the time to T2 or to the
     // expiry (18.2.4, 18.2.5).
     const bool answered = co_await transact(
-        f, message_type::reply,
-        {time::seconds(10), time::seconds(600), 0, renew ? t2 : expiry}, &m, stop);
+        f, message_type::reply, {time::seconds(10), time::seconds(600), 0, renew ? t2 : expiry}, &m,
+        stop);
     if (answered) {
       take_refresh(m, renew, now);
       co_return;

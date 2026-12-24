@@ -332,8 +332,12 @@ private:
 
   // The task of the state the client is in, not started.
   vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
-  // However run() ends: the interface has no address of this client's.
+  // However run() ends, by an exception too: the interface has no address of this client's.
   void end_run() noexcept;
+  struct run_end { // calls it, in run()'s scope
+    client* self;
+    ~run_end() { self->end_run(); }
+  };
 
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop);
