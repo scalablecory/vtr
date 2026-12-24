@@ -8,7 +8,7 @@ TCP streams and UDP sockets on Windows' Registered I/O (decision 0213): sends an
 go through queues shared with Windows, from memory registered before. They are served by
 the loop of an `iocp::port`, beside its other sockets. It is an option, not the default:
 use it for a busy server with many small exchanges, or for UDP at a high rate
-("Benchmarks").
+("Benchmarks"). [USAGE.md](USAGE.md) shows it in use.
 
 - `engine`: the registered memory and the completion queue. Both grow with use.
 - `tcp_stream`, `tcp6_stream` (`io::stream`, `io::abortable`): made from a connected
@@ -236,20 +236,45 @@ at most 0.58, Windows' CPU use before each run at most 4.8%. The runs before had
 | bulk after 20 exchanges, per 64 KiB | 18,224 (17,305-18,614) | 17,681 (17,175-18,180) | 17,787 (17,177-18,463) |
 | bulk after a first transfer, per 64 KiB | 18,252 (17,528-21,455) | 17,306 (16,996-21,020) | 14,477 (14,281-18,925) |
 
-UDP, 2026-12-22, load at most 0.26, before the engine's memory grew with use:
-
-| | `iocp` | `rio` |
-|---|---|---|
-| datagram of 1,200 bytes, bursts of 32 | 9,542 (9,464-9,777) | 5,728 (5,684-5,764) |
-| the same, each burst one segmented send | | 2,916 (2,684-3,160) |
-
-So, with each send by itself, small TCP exchanges save 20% on one connection and 11% on 64,
+So, with each TCP send by itself, small exchanges save 20% on one connection and 11% on 64,
 and **bulk TCP saves next to nothing (3%)**; the two have not been compared since. The slot
 cost nothing in all rows but the last, where it cost 20%.
 There Windows is faster because a receive was posted before the bytes came. A stream that
 waits in its slot posts the buffer after them, and one without a slot is as slow when its
 bytes come first. With the sender on a thread of its own the slot cost 1% (24,985 against
 24,701, by a probe). Whether a real network shows any of this is not known.
+
+**UDP: a datagram sent and received on one thread**, nanoseconds. `rio_bench`, 1,200 bytes
+in bursts of 32, 2026-12-24, five rounds of the rows in turn, each figure the median of
+the five. WSL's load at most 0.98, Windows' CPU use at most 5%, at most 1 connection in
+TIME_WAIT. The blocking calls receive a burst after all of it was sent, so they never
+wait; `iocp` has 32 receives waiting, its dear case (below):
+
+| | blocking calls | `iocp` | `rio` |
+|---|---|---|---|
+| each datagram a send | 5,326 (5,235-6,483) | 9,337 (9,177-10,005) | 5,642 (5,630-6,257) |
+| each burst one segmented send | 2,830 (2,798-3,677) | | 2,465 (2,450-2,731) |
+
+**UDP: what a server's thread costs.** `rio_server_bench`: cycles of the server's thread
+for each datagram (`QueryThreadCycleTime`), while another thread sends bursts of 32 at an
+even rate. The same day, load at most 0.98, median of five runs; no datagram was lost.
+`rio` has 512 receives posted, the others a socket buffer of 4 MiB:
+
+| | receives, 20,000/s | 100,000/s | receives and answers, 20,000/s | 100,000/s |
+|---|---|---|---|---|
+| blocking calls | 2,809 (2,756-3,858) | 2,717 (2,693-2,754) | 22,786 (22,450-25,234) | 21,070 (20,935-22,424) |
+| `iocp`, 1 coroutine | 3,176 (3,013-3,522) | 2,936 (2,915-2,977) | 23,386 (23,146-25,945) | 21,807 (21,411-21,998) |
+| `iocp`, 32 coroutines | 7,930 (7,827-8,338) | 6,812 (6,719-7,525) | 27,687 (27,309-30,639) | 25,679 (25,559-25,835) |
+| `rio`, 1 coroutine | 762 (748-926) | 694 (651-742) | 21,253 (21,062-23,957) | 19,739 (19,670-19,993) |
+| `rio`, 32 coroutines | 818 (759-993) | 723 (692-794) | 20,226 (20,162-22,434) | 19,559 (19,450-19,631) |
+
+So `rio` takes a quarter of the cycles to receive, and 7% fewer than blocking calls to
+receive and answer. Sending from 32 coroutines, whose sends go to Windows together, saves
+1% to 5% against one that waits for each. Waiting receives cost `iocp` more than twice as
+much, and the sender too (12,501 cycles for a datagram at 100,000 a second against 8,284);
+`rio`'s 512 do not (7,809). Loopback delivers a datagram inside the send, so a send looks
+dear here. A real network card, with its driver, its interrupts and perhaps segmentation
+of its own, was not measured.
 
 **Memory.** 1,000 idle connections with buffers of 16 KiB, a read waiting on each, register
 1 MiB with the slot and 16 MiB without. For 10,000 the pool alone registers 16 and 192 MiB.

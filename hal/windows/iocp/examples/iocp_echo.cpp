@@ -31,14 +31,14 @@ vtr::task<void> echo(vtr::iocp::tcp_stream stream) {
   }
 }
 
-// Ends when the listener is closed.
+// Ends when the listener is closed, or when Windows has no socket for the next connection: a
+// server that goes on needs a pause before it asks again, and so an executor.
 vtr::task<void> serve(vtr::iocp::tcp_listener& listener) {
   for (;;) {
     auto accepted = co_await listener.accept();
-    if (accepted)
-      vtr::start_detached(echo(std::move(*accepted)));
-    else if (accepted.error() == vtr::io::error::closed)
+    if (!accepted)
       co_return;
+    vtr::start_detached(echo(std::move(*accepted)));
   }
 }
 

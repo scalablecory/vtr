@@ -7,7 +7,10 @@ vtr_test(NAME log_windows_test SOURCES tests/log_windows_test.cpp DEPS log-windo
 vtr_test(NAME log_windows_panic_test SOURCES tests/log_windows_panic_test.cpp DEPS log-windows)
 vtr_test(NAME log_windows_console_test SOURCES tests/log_windows_console_test.cpp DEPS log-windows)
 # The pseudoconsole is newer than what the Windows headers offer by default.
-target_compile_definitions(log_windows_console_test
-  PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
+if(TARGET log_windows_console_test)
+  target_compile_definitions(log_windows_console_test
+    PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000006)
+endif()
 vtr_benchmark(NAME log_windows_bench SOURCES benchmarks/log_windows_bench.cpp DEPS log-windows)
-vtr_example(NAME log_windows_example SOURCES examples/stderr_log.cpp DEPS log-windows RUN)
+vtr_example(NAME log_windows_example SOURCES examples/stderr_log.cpp DEPS log-windows
+  OUTPUT examples/stderr_log.out)

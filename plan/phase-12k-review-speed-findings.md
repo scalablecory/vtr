@@ -420,6 +420,31 @@ instead, and 12k runs one worker.
   - **Regression guard:** the image tests and footprint gates on the new presets; the wrap
     of `__cxa_throw`, the unwinder and the memory functions are the known hazards.
 
+- [ ] 14. The UDP receive of `iocp` that waits. Not from the review: found on 2026-12-24
+      while `rio`'s guide was written. `hal/windows/iocp` alone.
+  - **Defect:** a receive that Windows holds when its datagram comes costs far more than one
+    that finds the datagram there. Windows' calls without the library, cycles for a
+    datagram of 1,200 bytes sent and received in bursts of 32, on a busy machine: `sendto`
+    and `recvfrom` 19,448; `WSARecvMsg` after the burst 19,221, before it 27,522;
+    `WSARecvFrom` 19,214 and 24,248. Waiting costs about 5,000, and `WSARecvMsg`, which
+    `iocp` calls for the address that a datagram was sent to, some 3,300 more. Timer
+    samples of uProf fit: of 9.3 µs with 32 receives waiting, 0.8 are in user mode
+    (blocking calls: 0.3), 0.35 of them in the library.
+  - **Who has it:** no program in the tree keeps more than one receive on a socket. The
+    QUIC adapter (`libraries/net/quic/include/vtr/quic/adapter.hpp:260`), the NTP server
+    (`libraries/net/ntp/include/vtr/ntp/server.hpp:319`), DNS, DHCP and mDNS each wait
+    with one. By reading, 2026-12-24. So the QUIC listener of a Windows host pays once a
+    burst; at a low rate, where packets come alone, it pays for each.
+  - **What the backend could do.** A non-blocking receive before one is posted gains
+    nothing: `WSARecvMsg` that finds its datagram ends at once and costs what `recvfrom`
+    does. What may gain: (a) one receive with Windows for a socket, however many
+    coroutines wait, the next asked for when it ends; (b) `WSARecvFrom` for a socket whose
+    owner does not want the destination, 3,300 cycles for each receive that waits.
+  - **Ends with no change if** (b) saves under 5% of a QUIC datagram's cycles on a Windows
+    host. (a) helps nobody in the tree today.
+  - **Budget:** no field more in a socket that asks for nothing. **Regression guard:** the
+    datagram contract, and `rio_server_bench` with 1 and 32 coroutines.
+
 - [ ] 13. Close: an adversarial review in a fresh session, READMEs and CHANGELOGs, and
       item 1's image measurements repeated beside the first ones.
 

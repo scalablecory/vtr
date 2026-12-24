@@ -63,6 +63,19 @@ Since a596484f9:
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
     system writes to it. The PC goes on with the same questions for `exfat`.
+- **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
+  `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
+  run at each moment and runs the same object again; `sweep_events` lets something happen at
+  each. `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list with it. It found
+  one defect, `dns`'s doubled wait overflowing after 32 rounds of servers that fail at once.
+  The fix is one line, and entry 411 of `examples/hello-web/tests/mutations.json`, which
+  quoted the line, changed with it.
+- **The eight Windows libraries have guides** (12l batch 13b), and what they measured bears on
+  a Windows web host and on QUIC there: keep **one** receive waiting on an `iocp` UDP socket.
+  Windows charges 6,800 cycles a packet with 32 waiting and 2,900 with one, about what
+  `recvfrom` takes (2,700). `rio` receives for 700 however many buffers wait, but answers for
+  only a tenth less. `ci.sh release` checks the Windows components too now, and
+  `consumer_every_library` runs on windows-clang.
 - **`usb` and `sd`: much smaller frames with Clang, and what a refused frame left behind**
   (`usb-frames`). A stick's `start()` peaks at 2,952 bytes, not 49,200, the hub watcher waits
   in 1,200, not 14,680; no transfer allocates more, a start and a recovery do. A refused
@@ -243,10 +256,27 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     `check.py precheck`. (From `dns`.)
   - `agents/vtr-worker.md`: a merge and the first check after it are one command, joined by
     `&&`: a check ran on a half-merged tree. (From `gate-windows`.)
+  - `rules/protocols.md`, with the list and `stop_sweep.hpp` (all from `protocol-list`):
+    - A sweep allows no state that the README would call a hazard: a sweep that allows a
+      state says that the state is right. `dhcp`'s passed a lease left at the server.
+    - Its network has a latency longer than its step, so that a stop comes between each
+      message and its answer. On a link without one that window was never tested.
+    - Before a library is held to the list, look up which later RFCs update the ones it
+      implements, and which speak of failures: RFC 9520 was missed when `dns` was written.
+    - A deviation on output is a defect, whatever its cure costs, not a design question.
+  - `rules/tests.md`, refused frames: call the coroutine through a `volatile` member pointer,
+    or Clang elides the frame that the test refuses; assert that one was refused.
+  - `agents/vtr-worker.md`: `check.py gate A,B,C` for a batch, not a gate for each; but one
+    gate for each command where a quiet window may come.
   - `rules/code.md`, the bullet on one call site: callees that never run together add up too.
-    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`, its task a
-    variable, and `co_await std::move(step)`. That step can then be refused a frame on Clang
-    too: test what is left. (From `dhcp-frames` and `usb-frames`.)
+    Where one more allocation is acceptable, make the callee `[[gnu::noinline]]`; where
+    `frames.py list` still shows it in the caller, also make its task a variable and
+    `co_await std::move(step)`. That step can then be refused a frame on Clang too: test
+    what is left. (From `dhcp-frames` and `usb-frames`.)
+  - `rules/errors.md`, the service loop: it holds for every loop of `run`, the one that
+    cleans up after the watch too. List each `co_await` in a loop that must not end with the
+    `try` that holds it: that found in minutes what searching by scenario missed. And
+    `rules/tests.md`: a coroutine frame is a resource that runs out. (From `usb-frames`.)
   - The `merge-worker` skill, section 1b: a paused worker whose harness asks for its report
     sends an interim one, marked so. (From `fat-create`.)
   - `rules/tools.md`: a tool that reads one preset names it in its output, with what it

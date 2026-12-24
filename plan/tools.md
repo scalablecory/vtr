@@ -202,6 +202,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   another commit, to show that it fails on the old code: done by hand with a copy of the
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.)
+- [ ] **A64.** `mutate.py --check-spec --quotes FILE`: the entries of every spec that quote
+  a line changed in FILE since main. An entry of `hello-web` on a line of `dns` stopped six
+  gates. (From the protocol-list self-review, 2026-12-24.)
 - [ ] **A60.** Rerun the 85 entries of `tools/tests/mutate_mutations.json` that batch 7
   did not run after it moved their oracles (`test_mutate_cli.py`, `test_mutate_proven.py`
   and `test_mutate_contain.py`) off the checkout; one recorded mutant had survived then.
@@ -1591,13 +1594,9 @@ Done:
 
 ## G. Docs, release and source checks
 
-- [ ] **G60.** `ci.sh release` checks the Windows components too. It names them as
-  unchecked, since six of the eight fail today: names of test files, CHANGELOG entries, a
-  benchmark and a footprint gate. Once 12l's batch 13b has fixed those, `chosen` in
-  `tools/check-release/check_release.py` takes every preset's components in a whole run
-  as it does for `--only`. (C62, 2026-12-24.)
-- [ ] **G64.** `compliance.py check` names the file when a test that it calls missing stands
-  in a file git does not track yet. (From the dhcp-frames self-review, 2026-12-24.)
+- [x] **G60.** `ci.sh release` checks the Windows components too: 12l's batch 13b fixed what
+  six of the eight failed, and `chosen` in `tools/check-release/check_release.py` takes
+  every preset's components in a whole run. (C62, 2026-12-24.)
 - [ ] **G61.** `compliance.py check` takes ctest names from a configured linux-gcc alone
   (`tree_names`): a row that names a test of another preset whose name no source spells out
   is reported as missing, and without that build no target name is checked, which a note
@@ -1838,6 +1837,12 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
+  splits the program's arguments, the benchmark prints its usage, and the tool says only
+  "the benchmark did not finish under uProf". It should quote the argument, or refuse the
+  text at once; and show the program's standard error. Names in `rio_bench` cannot be
+  chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
+  2026-12-24.)
 
 Done:
 
@@ -2045,6 +2050,9 @@ Done:
 
 ## K. README image and screenshots
 
+- [ ] **K60.** `readme_image.py measure --check` says which part of a drift the merge base
+  has already: of 4,560 bytes, 48 were the branch's. (From the protocol-list self-review,
+  2026-12-24.)
 - [ ] **K13.** `screenshots.py --audit DIR`: list a capture's warning and error lines (by
   the event log's colours or prefixes) before it is committed; and refuse for a missing
   aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard

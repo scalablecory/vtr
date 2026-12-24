@@ -1,7 +1,7 @@
 // Registered I/O sockets against iocp's, the same work through each on one port: TCP
-// exchanges on one and on many connections, bulk TCP, and UDP datagrams in bursts; and, on
-// rio alone, small and large sends with one or many writes outstanding. All on loopback, both
-// ends in this program.
+// exchanges on one and on many connections, bulk TCP, and UDP datagrams in bursts, these with
+// blocking calls too; and, on rio alone, small and large sends with one or many writes
+// outstanding. All on loopback, both ends in this program.
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -12,6 +12,8 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/rio/datagram.hpp>
 #include <vtr/rio/stream.hpp>
+
+#include "blocking_udp.hpp"
 
 using namespace vtr;
 
@@ -255,6 +257,30 @@ void bursts(std::uint64_t n) {
     all.run();
   }
 }
+// The same with calls that block, on one thread and without coroutines. Each burst is received
+// after all of it was sent, so no call ever waits: the least that such calls can cost.
+template <bool together = false>
+void blocking_bursts(std::uint64_t n) {
+  const iocp::port winsock; // starts Winsock
+  rio::benchmarks::blocking_udp from{1000}, to{1000};
+  if constexpr (together)
+    from.cut_sends(datagram_bytes);
+  const auto address = to.address();
+  static char out[burst * datagram_bytes];
+  char in[2048];
+  iocp::socket_address source;
+  while (n != 0) {
+    const auto count = static_cast<std::uint32_t>(n < burst ? n : burst);
+    n -= count;
+    if constexpr (together)
+      require(from.send(out, static_cast<int>(count * datagram_bytes), address));
+    else
+      for (std::uint32_t i = 0; i < count; ++i)
+        require(from.send(out, datagram_bytes, address));
+    for (std::uint32_t i = 0; i < count; ++i)
+      require(to.receive(in, sizeof in, source) == datagram_bytes);
+  }
+}
 constexpr unsigned many = 64;
 } // namespace
 
@@ -294,5 +320,9 @@ BENCHMARK("rio:  TCP sends of 64 KiB, 16 outstanding", n) { sends(n, bulk_bytes,
 BENCHMARK("iocp: UDP 1200-byte datagram in bursts of 32", n) { bursts<ordinary>(n); }
 BENCHMARK("rio:  UDP 1200-byte datagram in bursts of 32", n) { bursts<over_rio<>>(n); }
 BENCHMARK("rio:  the same, each burst one segmented send", n) { bursts<over_rio<>, true>(n); }
+BENCHMARK("blocking calls: UDP 1200-byte datagram in bursts of 32", n) { blocking_bursts(n); }
+BENCHMARK("blocking calls: the same, each burst one segmented send", n) {
+  blocking_bursts<true>(n);
+}
 
 VTR_BENCH_MAIN

@@ -1092,6 +1092,22 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     `web::mdns` (`mdns_option.hpp`) name only the length when they refuse a name.
   - [x] `linklocal` counts the conflicts that lead to the rate limit anew after an address
     that was held for a minute.
+- From phase 12l batch 5's self-review, its list of what to try on a network service
+  (batch `protocol-list`, 2026-12-24):
+  - [x] `simulation` has sweeps that stop a run, or let something happen to it, at every
+    moment (`vtr/net/testing/stop_sweep.hpp`), each fault of a toy found by them.
+  - [x] `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list
+    (`tests/<name>_sweep_test.cpp`). One defect: `dns`'s doubled wait overflowed after 32
+    rounds of servers that fail at once. What is left out, and why, is in the READMEs.
+  - [ ] `dns` does not remember a failure: a lookup repeated while the servers answer
+    SERVFAIL asks each of them again at once. RFC 9520 3.2 wants a resolution failure
+    cached for 1 s at least and 5 minutes at most. It is a design change (what a cached
+    failure is, whether a program can ask past it) and needs a row in
+    `research/protocols/standards.md`. RFC 9520 3.1 also allows three queries at most to a
+    server for a lookup; `config::attempts` takes any number.
+  - [ ] `dhcp` and `dhcp6`, stopped between a Request and its answer, leave the lease at
+    the server until it ends. The cure is to wait for the answer, and in `dhcp` for the
+    address check, before a stop ends.
 
 ## Code size
 

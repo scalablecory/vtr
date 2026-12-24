@@ -3,6 +3,7 @@
 // the echo and prints what comes back. All of it stays on loopback.
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <span>
 #include <string_view>
 #include <vtr/core/failure.hpp>
@@ -13,36 +14,35 @@
 namespace {
 constexpr vtr::iocp::tcp_options registered{.registered_io = true};
 
-// A read's lease is one of the engine's buffers, so the answer is sent from where the
-// question arrived. The connection ends at end of stream, when no buffer is free, or when
-// the peer resets it (the stream throws connection_failure: decision 0096).
-vtr::task<void> echo(vtr::rio::tcp_stream stream) {
+// guide: tcp
+// Sends back what it gets. A read brings one of the engine's buffers, so the answer is sent
+// from where the question arrived.
+vtr::task<void> echo(vtr::rio::engine& on, vtr::iocp::tcp_stream accepted) {
   try {
+    auto stream = vtr::rio::tcp_stream::adopt(on, std::move(accepted));
+    if (!stream)
+      co_return; // beyond the engine's limits: the connection is closed
     for (;;) {
-      const auto got = co_await stream.read();
-      if (!got || got->empty())
-        break;
-      const auto sent = co_await stream.write(got->bytes());
+      const auto got = co_await stream->read();
+      if (!got || got->empty()) // no buffer, or the other end has said all
+        co_return;
+      const auto sent = co_await stream->write(got->bytes());
       if (!sent)
-        break;
+        co_return;
     }
-  } catch (const vtr::connection_failure&) {
+  } catch (const std::exception&) { // the other end broke off, or no memory
   }
 }
+// guide: end
 
-// Ends when the listener is closed. A connection beyond the engine's limits is refused by
-// closing it.
+// Ends when the listener is closed, or when Windows has no socket for the next connection: a
+// server that goes on uses io::accept_loop, which waits and asks again, and so an executor.
 vtr::task<void> serve(vtr::rio::engine& on, vtr::iocp::tcp_listener& listener) {
   for (;;) {
     auto accepted = co_await listener.accept();
-    if (!accepted) {
-      if (accepted.error() == vtr::io::error::closed)
-        co_return;
-      continue;
-    }
-    auto stream = vtr::rio::tcp_stream::adopt(on, std::move(*accepted));
-    if (stream)
-      vtr::start_detached(echo(std::move(*stream)));
+    if (!accepted)
+      co_return;
+    vtr::start_detached(echo(on, std::move(*accepted)));
   }
 }
 

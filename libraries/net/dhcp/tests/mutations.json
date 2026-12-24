@@ -1,4 +1,9 @@
 [
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  if (bound_ && cfg_.release_on_stop) {", "to": "  if (state_ == state::bound && cfg_.release_on_stop) {", "test": "dhcp_test", "filter": "a stop while the lease is renewed, rebound or over leaves nothing", "why": "a lease that is being renewed is given back too"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  while (!stop.requested() || owes_release()) {", "to": "  while (!stop.requested()) {", "test": "dhcp_test", "filter": "returns while a stopped client ends its check", "why": "a link's return during a stopped client's check starts the check again, and the lease is given back"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "phase(owes_release() ? io::cancel_token{} : stop);", "to": "phase(stop);", "test": "dhcp_test", "filter": "a stop at any moment gives the lease back", "why": "a stop during the check of the address waits for its end and gives the lease back"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "m->op == 2 && m->xid == xid &&", "to": "m->op == 2 && (m->xid == xid || true) &&", "test": "dhcp_test", "filter": "replies with another transaction's ID", "why": "a reply belongs to the exchange that asked (RFC 2131 4.1)"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "      state_ = bound_ ? state::rebooting : state::init;", "to": "      state_ = state::rebooting;", "test": "dhcp_test", "filter": "a link that returns at any moment", "why": "without a bound address a returning link starts from DISCOVER"},
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
   "from": "    restart_at_ = timers_->now() + random_between(time::duration::zero(), cfg_.initial_delay_max);",
