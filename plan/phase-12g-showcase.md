@@ -1076,6 +1076,12 @@ line), each part's absence still proven by a footprint gate.
               (`LEASE_AFTER_DHCP_S`): 12 of 12 boots passed in a row (26.9 to 28.2 s).
               Footprint: hello_minimal .text -16 on kvm-x86_64, +0 on qemu-aarch64;
               hello_web +2016 and +2048.
+          - [ ] hello_web grows .text +2016 (kvm-x86_64) and +2048 (qemu-aarch64) for one
+                source address. `send_from` (1403 / 1132) is a second copy of `send_to`'s
+                body (`send_as<true>`, always_inline), made so that `send_to` is the same
+                in a program without it. Claude's reading: try one out-of-line body that
+                takes the source, with `send_to` passing the interface's address, and diff
+                hello_minimal against the cost that adds there.
           - [ ] partial: the other IPv4 labs keep `--no-ping` (Claude's reading: there the
                 OFFER precedes any link-local bind, and the ping would add 3 s to each
                 boot; the alternative, the ping everywhere, tests the race nowhere more).
