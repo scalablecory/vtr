@@ -1,9 +1,9 @@
 // Answers "who has 192.168.1.20?", so that others on the wire can find this device.
-#include <algorithm>
 #include <array>
 #include <cstdio>
+#include <optional>
 #include <span>
-#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ethernet/frame.hpp>
 
 namespace ethernet = vtr::ethernet;
 using vtr::io::ipv4_address;
@@ -12,23 +12,17 @@ using vtr::io::mac_address;
 constexpr mac_address my_mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x20}};
 constexpr auto my_ip = ipv4_address::from_octets(192, 168, 1, 20);
 
-using small_frame = std::array<std::byte, 60>; // no Ethernet frame is shorter
-
-// Turns a received question into the answer to it, in place. False: it was not for us.
-bool answer(std::span<std::byte> frame) {
+// Turns a received question into the answer to it, in place. Nothing: it was not for us.
+std::optional<std::span<std::byte>> answer(std::span<std::byte> frame) {
   const auto outer = ethernet::parse(frame);
   if (!outer || outer->type != ethernet::type_arp)
-    return false;
-  const auto body = frame.subspan(ethernet::header_size);
-  const auto asked = ethernet::parse_arp(body);
+    return std::nullopt;
+  const auto asked = ethernet::parse_arp(ethernet::payload_of(frame));
   if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip ||
       asked->sender_mac.is_multicast()) // the answer would go to many
-    return false;
-
-  ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});
-  ethernet::write_arp(
-      body, {ethernet::arp_op::reply, my_mac, my_ip, asked->sender_mac, asked->sender_ip});
-  return true;
+    return std::nullopt;
+  const auto reply = ethernet::write_arp_reply(frame, *asked, my_mac);
+  return reply ? std::optional(*reply) : std::nullopt; // none: the frame was cut short
 }
 
 void show(std::span<const std::byte> frame) {
@@ -39,19 +33,19 @@ void show(std::span<const std::byte> frame) {
 int main() {
   // The bench: a phone at 192.168.1.7 asks everyone on the wire.
   constexpr mac_address phone{{0x02, 0x00, 0x00, 0x00, 0x00, 0x07}};
-  const auto question = [&](ipv4_address wanted) {
-    small_frame frame{};
-    ethernet::write(frame, {mac_address::broadcast(), phone, ethernet::type_arp});
-    ethernet::write_arp(std::span(frame).subspan(ethernet::header_size),
-                        {ethernet::arp_op::request, phone, {0xc0a8'0107}, {}, wanted});
-    return frame;
-  };
-
-  small_frame frame = question(my_ip);
-  show(frame);
-  std::printf("%s\n", answer(frame) ? "for us, so we send" : "not for us");
-  show(frame);
-
-  frame = question(ipv4_address::from_octets(192, 168, 1, 21));
-  std::printf("192.168.1.21 is %s\n", answer(frame) ? "ours" : "not ours: we say nothing");
+  std::array<std::byte, ethernet::min_frame> room;
+  for (const ipv4_address wanted : {my_ip, ipv4_address::from_octets(192, 168, 1, 21)}) {
+    const auto question =
+        ethernet::write_arp_frame(room, mac_address::broadcast(),
+                                  {ethernet::arp_op::request, phone, {0xc0a8'0107}, {}, wanted});
+    if (!question)
+      return 1;
+    show(*question);
+    if (const auto reply = answer(*question)) {
+      std::puts("for us, so we send");
+      show(*reply);
+    } else {
+      std::puts("not ours: we say nothing");
+    }
+  }
 }

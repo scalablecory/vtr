@@ -4,8 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `packet.hpp` (decision 0240): segments in whole packets, over IPv4 and IPv6: `parse`,
+  `write_packet` for a segment or a connection's output, with the ECN bits of the IP header,
+  and `refusal`. Fuzz target `tcp_packet_fuzz`.
+- `limited_connection`: a `connection` with `give_up_at` and `close(now, limit)`, 16 bytes
+  larger. `connection` has not grown.
+- `make_first_numbers`, and `open_active` and `open_passive` with a key and the two
+  endpoints in place of the two numbers; `connection::reusable`; `segment::opens`.
+- `testing/line.hpp`: the simulated line of this library's tests, for others too.
+- `tcp` depends on `random`, of which it uses headers only.
 - A usage guide, `USAGE.md`, with three tested examples (`tcp_loss`, `tcp_trouble`,
-  `tcp_page`) in place of `tcp_example`. The README has the common shape.
+  `tcp_page`) in place of `tcp_example`, written to these calls. The README has the common
+  shape.
 - Known hazards (README), all older than their entry:
   - The caller makes the secrets.
   - Segments leave `next_output` without ports.

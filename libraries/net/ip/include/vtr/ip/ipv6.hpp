@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <vtr/core/endian.hpp>
@@ -44,8 +45,7 @@ struct parsed {
 
 // The fixed header. A payload length of 0 (a jumbogram, RFC 2675) is refused: no link
 // here carries one.
-inline std::optional<parsed> parse(std::span<const std::byte> p,
-                                   parse_error* err = nullptr) noexcept {
+inline std::optional<parsed> parse(std::span<const std::byte> p, parse_error* err) noexcept {
   auto fail = [&](parse_error e) -> std::optional<parsed> {
     if (err)
       *err = e;
@@ -71,6 +71,25 @@ inline std::optional<parsed> parse(std::span<const std::byte> p,
   if (h.payload_length > p.size() - header_size)
     return fail(parse_error::bad_length);
   return parsed{h, p.subspan(header_size, h.payload_length)};
+}
+// The packet at the start of `bytes`, or why there is none. The header has no checksum of its own,
+// so there is nothing to verify. The payload is a view into `bytes`.
+inline std::expected<parsed, error> parse(std::span<const std::byte> bytes) noexcept {
+  parse_error why{};
+  if (const auto got = parse(bytes, &why))
+    return *got;
+  return std::unexpected(why == parse_error::truncated     ? error::truncated
+                         : why == parse_error::bad_version ? error::bad_version
+                                                           : error::bad_length);
+}
+
+// Whether another machine can have the address `from`, so that an answer to it reaches that
+// machine alone: not the unspecified one, a group, the loopback, a mapped IPv4 address
+// (RFC 4291 2.5) or `me`. As interface_config::can_answer of IPv4.
+[[nodiscard]] constexpr bool can_answer(const io::ipv6_address& from,
+                                        const io::ipv6_address& me) noexcept {
+  return !from.is_any() && !from.is_multicast() && !from.is_loopback() && !from.is_v4_mapped() &&
+         from != me;
 }
 
 inline void write_address(std::byte* out, const io::ipv6_address& a) noexcept {

@@ -4,9 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- A usage guide, `USAGE.md`, with three tested examples (`ethernet_who_has`,
-  `ethernet_send`, `ethernet_watch`) in place of `ethernet_example`. The README has the
-  common shape.
+- `resolver<N>` (`resolver.hpp`, decision 0240): the way from an IPv4 address to a MAC
+  address, with its questions and failures pulled by `next_output`. It is made of
+  `neighbor_cache`, which has `begin` and `next_due` for it.
+- `frame.hpp`: `write_frame`, with a `vlan_tag` too, `write_arp_frame`, `write_arp_reply`,
+  `payload_of`, `parse_tag`. Fuzz target `ethernet_frame_fuzz`.
+- `ethernet` depends on `ip`, which is header-only.
+- A usage guide, `USAGE.md`, with four tested examples (`ethernet_who_has`,
+  `ethernet_send`, `ethernet_watch`, `ethernet_report`) in place of `ethernet_example`,
+  written to these calls. The README has the common shape.
 - Fixed: an expired neighbour was given out once and then not until it had answered again,
   so a constant sender stalled once a minute. `lookup` now gives its address for as long
   as the requests take.
@@ -14,11 +20,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   evicted: `want_request` refuses a new address while half of the entries are being
   resolved, and `learn` returns false if no entry has a MAC address to evict.
 - Known hazards (README), all but the second older than their entry:
-  - Without `service`, a resolution can stay open for good.
+  - Without `next_output` or `service`, a resolution can stay open for good.
   - An address can be refused.
   - Strangers can push out a neighbour.
   - `lookup` alone ages an entry.
-  - Buffers are not checked on output.
+  - `write` and `write_arp` do not check their buffer.
 - `type_ipv6` (0x86dd).
 
 ## 0.4.0 (2026-12-09, milestone M2)

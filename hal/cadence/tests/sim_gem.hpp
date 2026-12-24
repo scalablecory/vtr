@@ -44,9 +44,8 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/cadence/gem.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 #include <vtr/regs/sim.hpp>
-
-#include "sim_phy.hpp" // libraries/net/phy/tests
 
 namespace vtr::cadence::testing {
 

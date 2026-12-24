@@ -15,7 +15,8 @@
 namespace vtr::ethernet {
 
 inline constexpr std::size_t header_size = 14;
-inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd;
+inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd,
+                               type_vlan = 0x8100; // a tag follows (frame.hpp's parse_tag)
 
 struct header {
   io::mac_address destination;
@@ -165,6 +166,19 @@ public:
     return true;
   }
 
+  // Starts to resolve `ip` if it is not known, for next_due() to ask: false if it is refused, as
+  // for want_request.
+  bool begin(io::ipv4_address ip, time::instant now) noexcept {
+    if (find(ip))
+      return true;
+    if (!want_request(ip, now))
+      return false;
+    entry* const e = find(ip); // which counts a request that is still to be sent
+    e->retries = 0;
+    e->next_retry = now;
+    return true;
+  }
+
   // Records a mapping learned from an ARP packet. `create` adds a new entry (when the
   // packet was addressed to us); otherwise only existing entries are updated (RFC 826).
   // False: nothing was recorded; for want of room only if no entry has a MAC, as after an
@@ -233,6 +247,33 @@ public:
     for (const auto& e : entries_)
       if (e.valid && e.asking && e.next_retry < earliest_)
         earliest_ = e.next_retry;
+  }
+  // What is due at `now`, one at a time and without callbacks, instead of service(): a request to
+  // send, or an address that did not answer and is dropped. Call it until there is nothing.
+  struct due {
+    io::ipv4_address ip;
+    bool failed = false;
+  };
+  std::optional<due> next_due(time::instant now) noexcept {
+    if (now < earliest_)
+      return std::nullopt;
+    earliest_ = time::instant::max();
+    for (auto& e : entries_) {
+      if (!e.valid || !e.asking)
+        continue;
+      if (now >= e.next_retry) {
+        earliest_ = now; // there may be more
+        if (e.retries > cfg_.max_retries) {
+          e.valid = false;
+          return due{e.ip, true};
+        }
+        ++e.retries;
+        e.next_retry = now + cfg_.retry;
+        return due{e.ip, false};
+      }
+      earliest_ = std::min(earliest_, e.next_retry);
+    }
+    return std::nullopt;
   }
   void clear() noexcept {
     for (auto& e : entries_)
