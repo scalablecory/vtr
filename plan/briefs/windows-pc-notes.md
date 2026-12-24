@@ -102,7 +102,10 @@ Please leave these to it, or say here that they are yours:
 
 ## Fixes in files the PC does not edit
 
-None waiting: you have filed those up to 12l's machinery and `tools` batch 11.
+- `showcases/hello-web.md` gives the image as 1,687,040 bytes, and `readme_image.py measure
+  --check` measured 1,682,944 on 2026-12-24, on a branch from 21327dcd7 whose own change adds
+  96 bytes. So most of the drop is probably older than that branch; nobody measured the base.
+  The page wants measuring again: `tools/readme_image.py measure --build`.
 
 ## Known gaps
 
