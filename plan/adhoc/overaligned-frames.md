@@ -53,7 +53,7 @@ coroutine. None is known to fail. Functions with one, by file:
 - `hal/sdhci/tests/sdhci_test.cpp` (1)
 - `hal/virtio/tests/blk_test.cpp` (4)
 - `hal/xhci/`: `tests/xhci_test.cpp` (29), `tests/xhci_error_test.cpp` (21),
-  `benchmarks/xhci_bench.cpp` (3), `examples/xhci_example.cpp` (1),
+  `benchmarks/xhci_bench.cpp` (3), its old example (1),
   `fuzz/event_fuzz.cpp` (1)
 - `libraries/storage/block/tests/block_test.cpp` (22)
 - `libraries/storage/sd/tests/sd_test.cpp` (39)
