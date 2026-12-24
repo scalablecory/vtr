@@ -1,6 +1,6 @@
 [
- {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if (bound_ && cfg_.release_on_stop) {", "to": "  if (state_ == state::bound && cfg_.release_on_stop) {", "test": "dhcp6_test", "filter": "a stop at any moment gives the lease back", "why": "a stop while DAD checks the address gives the lease back"},
- {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if (bound_ && cfg_.release_on_stop) {", "to": "  if (bound_ && state_ != state::rebinding && cfg_.release_on_stop) {", "test": "dhcp6_test", "filter": "a stop while the lease is renewed, rebound or over", "why": "a stop during the Rebind gives the lease back"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if ((bound_ || given_) && cfg_.release_on_stop) {", "to": "  if (((bound_ && state_ == state::bound) || given_) && cfg_.release_on_stop) {", "test": "dhcp6_test", "filter": "a stop at any moment gives the lease back", "why": "a stop while DAD checks the address gives the lease back"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if ((bound_ || given_) && cfg_.release_on_stop) {", "to": "  if (((bound_ && state_ != state::rebinding) || given_) && cfg_.release_on_stop) {", "test": "dhcp6_test", "filter": "a stop while the lease is renewed, rebound or over", "why": "a stop during the Rebind gives the lease back"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  lease_ = {};\n  co_await wait_out(timers_->now() + cfg_.failure_wait, stop);", "to": "  lease_ = {};", "test": "dhcp6_test", "filter": "that gives a used address again and again", "why": "an address that is in use each time is declined at the failure wait's pace"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp", "from": "~run_end() { self->end_run(); }", "to": "~run_end() { (void)self; }", "test": "dhcp6_test", "filter": "a frame refused, whichever it is", "why": "an exception out of run leaves no address"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "      ++stats_.receive_no_buffer;\n      co_await wait_out(until, stop);", "to": "      ++stats_.receive_no_buffer;\n      co_await wait_out(time::instant::max(), stop);", "test": "dhcp6_test", "filter": "without a buffer for ten seconds", "why": "a receive without a buffer is tried again"},
@@ -268,8 +268,8 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (bound_ && cfg_.release_on_stop) {",
-  "to": "  if (bound_ && cfg_.release_on_stop && false) {",
+  "from": "  if ((bound_ || given_) && cfg_.release_on_stop) {",
+  "to": "  if ((bound_ || given_) && cfg_.release_on_stop && false) {",
   "test": "dhcp6_test",
   "why": "a Release is sent on stop when configured"
  },
@@ -345,8 +345,8 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "    vtr::task<void> step = next_state(frames, phase.token());\n    co_await std::move(step);",
-  "to": "    if (bound_ && state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, phase.token());",
+  "from": "    vtr::task<void> step = next_state(frames, stopping, phase.token());\n    co_await std::move(step);",
+  "to": "    if (bound_ && state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, stopping, phase.token());",
   "test": "dhcp6_frames",
   "preset": "linux-clang",
   "why": "a state that run awaits at once has its frame in run's, beside the shared block"
@@ -475,5 +475,13 @@
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  link_returned_ = true; // not here", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "start_over is not a link's return: the address goes without a Confirm"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "      if (drop_lease_)\n        unbind();", "to": "      if (drop_lease_)\n        bound_ = false;", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "the host is told that the address is gone"},
  {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  unbind(); // not here", "test": "dhcp6_test", "filter": "does not bring back a dropped address", "why": "the lease goes once the phase has ended, so a Reply that has come binds nothing"},
- {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  unbind();\n  state_ = state::idle;\n}", "to": "  unbind();\n}", "test": "dhcp6_test", "filter": "runs again after a stop starts as the first time", "why": "a client whose run() has ended is idle again"}
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  reply_until_ = {};\n  state_ = state::idle;\n}", "to": "  reply_until_ = {};\n}", "test": "dhcp6_test", "filter": "runs again after a stop starts as the first time", "why": "a client whose run() has ended is idle again"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "!(cfg_.release_on_stop && timers_->now() < reply_until_)", "to": "!(cfg_.release_on_stop && timers_->now() < reply_until_ && false)", "test": "dhcp6_test", "filter": "between a Request and its", "why": "a stop between a Request and its Reply leaves no lease at the server"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "!(cfg_.release_on_stop && timers_->now() < reply_until_)", "to": "!(timers_->now() < reply_until_)", "test": "dhcp6_test", "filter": "a stop waits for a Reply for 1 s", "why": "without a Release to send, a stop waits for no Reply"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "      reply_until_ = now + r.irt;", "to": "      reply_until_ = now + r.irt * 2;", "test": "dhcp6_test", "filter": "a stop waits for a Reply for 1 s", "why": "the wait for a Reply has a bound"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "(bound_ || given_) &&", "to": "bound_ &&", "test": "dhcp6_test", "filter": "between a Request and its", "why": "an address that a late Reply gave is released"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  unbind(); // what is bound", "to": "  // what is bound", "test": "dhcp6_test", "filter": "after NoBinding", "why": "an address the server had lost leaves the interface"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  given_ = false;\n", "to": "", "test": "dhcp6_test", "filter": "costs no Release", "why": "what one run was given is not released by the next"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  if (answered)\n    reply_until_ = {};", "to": "  if (answered && false)\n    reply_until_ = {};", "test": "dhcp6_test", "filter": "after NoBinding", "why": "an answered Request is not waited for again"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  reply_until_ = {};\n  if (!m.has_address)", "to": "  if (!m.has_address)", "test": "dhcp6_test", "filter": "after NoBinding", "why": "a late Reply is waited for once"}
 ]

@@ -19,7 +19,10 @@ namespace {
 // `script` says how the server behaves in the first run; before the second it is made good.
 struct swept_world {
   explicit swept_world(refusing_server script, bool releases = true)
-      : in(std::move(script), {}, {}, releases, false) {}
+      : in(std::move(script), {}, {}, releases, false) {
+    // Each way, so that the server's link address is found within release_linger.
+    in.network.seg.config().latency = milliseconds(40);
+  }
   net::testing::sim_network& network() { return in.network; }
   task<void> run(io::cancel_token until) {
     if (++runs == 2) {
@@ -41,7 +44,8 @@ struct swept_world {
     return "";
   }
   std::string works() const {
-    if (in.client.current() != dhcp::state::bound || in.address().is_any())
+    const dhcp::state now = in.client.current(); // renewing: the ACK may be on its way
+    if ((now != dhcp::state::bound && now != dhcp::state::renewing) || in.address().is_any())
       return "it has no lease";
     return in.server.holds == in.address() ? "" : "the server did not give its address";
   }
@@ -53,8 +57,10 @@ template <class Make>
 sweep_result stops(Make make, duration length) {
   return net::testing::sweep_stops(make, sweep_plan{.length = length,
                                                     .step = milliseconds(250),
-                                                    .bound = seconds(7), // as run() documents
-                                                    .settle = seconds(25)});
+                                                    // The check, after an ACK that is under way.
+                                                    .bound = milliseconds(7100),
+                                                    .settle = seconds(25),
+                                                    .arrival = milliseconds(100)});
 }
 
 } // namespace
@@ -101,34 +107,121 @@ TEST_CASE("dhcp: a stop while a used address is found and declined leaves nothin
   CHECK_EQ(r.failure, std::string());
 }
 
-TEST_CASE("dhcp: over a slow link only a lease whose ACK had not come is left at a stop") {
-  // 40 ms each way, so the server's link address is found within release_linger. The client cannot
-  // give back what it does not know that it was given (README, "Known hazards"); its next run
-  // asks again and gets the same address.
-  std::size_t unheard = 0;
-  struct slow_world : swept_world {
-    explicit slow_world(std::size_t* count) : swept_world(refusing_server{}), unheard(count) {
-      in.network.seg.config().latency = milliseconds(40);
-    }
-    std::string left() const {
-      const std::string what = swept_world::left();
-      if (runs == 1 && in.client.stats().acks == 0 && what == "the server holds a lease") {
-        ++*unheard;
-        return "";
-      }
-      return what;
-    }
-    std::size_t* unheard;
-  };
-  const auto r = net::testing::sweep_stops([&] { return std::make_unique<slow_world>(&unheard); },
-                                           sweep_plan{.length = seconds(8),
-                                                      .step = milliseconds(10),
-                                                      .bound = seconds(7),
-                                                      .settle = seconds(25),
-                                                      .arrival = milliseconds(100)});
-  CHECK_EQ(r.failure, std::string());
-  CHECK(unheard >= 1);
-  CHECK(unheard <= 9); // the 80 ms from the REQUEST to its ACK
+namespace {
+// Steps shorter than the link's latency, so that every message is on its way at some of the
+// moments.
+sweep_result slow_stops(refusing_server script, std::optional<dhcp::stored_lease> stored = {}) {
+  return net::testing::sweep_stops(
+      [&] {
+        auto world = std::make_unique<swept_world>(script);
+        world->in.slot = stored;
+        return world;
+      },
+      sweep_plan{.length = seconds(8),
+                 .step = milliseconds(10),
+                 .bound = milliseconds(7100), // the check, and the ACK before it
+                 .settle = seconds(25),
+                 .arrival = milliseconds(100)});
+}
+} // namespace
+
+TEST_CASE("dhcp: over a slow link a stop at any moment leaves nothing, between a REQUEST and its "
+          "ACK or NAK too") {
+  CHECK_EQ(slow_stops({}).failure, std::string());
+  CHECK_EQ(slow_stops({.naks = always}).failure, std::string());
+}
+
+TEST_CASE("dhcp: a stopped client that is refused, or was, ends at once") {
+  for (const auto when : {milliseconds(20), milliseconds(100)}) { // the NAK comes after 80 ms
+    refusal_world world({.naks = 1});
+    world.network.seg.config().latency = milliseconds(40);
+    REQUIRE(world.reaches(dhcp::state::requesting, seconds(10)));
+    world.run(when);
+    CHECK(world.ends(milliseconds(70)));
+    CHECK_EQ(world.client.stats().naks, 1u);
+  }
+}
+
+TEST_CASE("dhcp: a stop while a bound address is confirmed releases it at once, and a stop of the "
+          "next run finds no answer to wait for") {
+  refusal_world world({}, {}, {}, true, false);
+  world.client_ended = false;
+  world.network.ex.spawn(world.run_client(world.stop.token()));
+  REQUIRE(world.binds(seconds(20)));
+  world.server.away = true;
+  world.client.link_changed(true);
+  world.run(milliseconds(20));
+  CHECK(world.client.current() == dhcp::state::rebooting);
+  CHECK(world.ends(milliseconds(110))); // release_linger
+  CHECK(world.server.released == std::vector{addr(50)});
+  world.client_ended = false;
+  io::cancel_source again;
+  world.network.ex.spawn(world.run_client(again.token()));
+  world.run(milliseconds(20));
+  again.request_cancel();
+  world.run(milliseconds(20));
+  CHECK(world.client_ended);
+}
+
+TEST_CASE("dhcp: over a slow link a stop at any moment leaves nothing of a stored lease that is "
+          "asked for") {
+  CHECK_EQ(slow_stops({}, dhcp::stored_lease{addr(50), addr(1)}).failure, std::string());
+}
+
+TEST_CASE("dhcp: a stop waits for the answer to a REQUEST for initial_retransmit from when it was "
+          "sent, and sends no other") {
+  refusing_server server{.away = true};
+  for (const bool second : {false, true}) {
+    refusal_world world(server, dhcp::stored_lease{addr(50), addr(1)});
+    const std::size_t sent = second ? 2 : 1;
+    REQUIRE(
+        world.network.run_until([&] { return world.server.requests.size() == sent; }, seconds(10)));
+    world.run(milliseconds(500));
+    world.stop.request_cancel();
+    world.run(milliseconds(3400));
+    CHECK(!world.client_ended);
+    CHECK(world.ends(milliseconds(200)));
+    CHECK_EQ(world.server.requests.size(), sent);
+  }
+  refusal_world late(server, dhcp::stored_lease{addr(50), addr(1)});
+  REQUIRE(late.network.run_until([&] { return late.server.requests.size() == 2; }, seconds(10)));
+  late.run(milliseconds(4100)); // the second comes again after 7 to 9 s
+  CHECK(late.ends(milliseconds(10)));
+}
+
+TEST_CASE("dhcp: a link that returns while a stopped client waits for an ACK, or just before, "
+          "costs no release") {
+  for (const bool before : {false, true}) {
+    refusal_world world;
+    world.network.seg.config().latency = milliseconds(40);
+    REQUIRE(world.reaches(dhcp::state::requesting, seconds(10)));
+    world.run(milliseconds(20)); // the REQUEST is on its way
+    if (before)
+      world.client.link_changed(true);
+    world.run(milliseconds(5));
+    world.stop.request_cancel();
+    world.run(milliseconds(5));
+    if (!before)
+      world.client.link_changed(true);
+    CHECK(world.ends(seconds(8)));
+    world.run(milliseconds(100));
+    CHECK(world.server.released == std::vector{addr(50)});
+    CHECK(!world.server.holds.has_value());
+  }
+}
+
+TEST_CASE("dhcp: a client whose REQUEST could not be sent ends at once at a stop") {
+  refusal_world world({}, dhcp::stored_lease{addr(50), addr(1)}, {}, true, false);
+  std::vector<lease> held;
+  for (lease next = world.pool.try_acquire(); !next.empty(); next = world.pool.try_acquire()) {
+    held.push_back(std::move(next));
+    VTR_ASSERT(held.size() <= 8);
+  }
+  world.client_ended = false;
+  world.network.ex.spawn(world.run_client(world.stop.token()));
+  world.run(milliseconds(500));
+  CHECK_EQ(world.client.stats().requests, 1u);
+  CHECK(world.ends(milliseconds(10)));
 }
 
 namespace {
@@ -136,11 +229,13 @@ namespace {
 // `event` at each moment of a client's first `length`, then whether it has a lease.
 template <class Event>
 sweep_result events(refusing_server script, duration length, Event event) {
-  return net::testing::sweep_events(
-      [&] { return std::make_unique<swept_world>(script); },
-      sweep_plan{
-          .length = length, .step = milliseconds(250), .bound = seconds(7), .settle = seconds(45)},
-      event);
+  return net::testing::sweep_events([&] { return std::make_unique<swept_world>(script); },
+                                    sweep_plan{.length = length,
+                                               .step = milliseconds(250),
+                                               .bound = milliseconds(7100),
+                                               .settle = seconds(45),
+                                               .arrival = milliseconds(100)},
+                                    event);
 }
 
 } // namespace
@@ -169,7 +264,8 @@ TEST_CASE("dhcp: a link that returns while a stopped client ends its check costs
   REQUIRE(world.reaches(dhcp::state::probing, seconds(10)));
   world.run(milliseconds(1500));
   world.stop.request_cancel();
-  world.run(milliseconds(500));
+  world.run(milliseconds(2600)); // longer than the wait for an answer, from the REQUEST
+  CHECK(!world.client_ended);
   world.client.link_changed(true); // the check starts again
   CHECK(world.ends(seconds(8)));
   CHECK(world.server.released == std::vector{addr(50)});
@@ -213,7 +309,7 @@ TEST_CASE("dhcp: a frame refused, whichever it is, ends the run and leaves no ad
     world.network.ex.spawn(world.run_client(world.stop.token()));
     CHECK(world.binds(seconds(20)));
   }
-  CHECK(nth >= 1); // the states' block; without elision each send's and receive's too
+  CHECK(nth >= 2); // run's and the states' block; without elision each send's and receive's too
 }
 
 // --- a stranger ---------------------------------------------------------------------------

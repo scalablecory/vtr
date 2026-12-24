@@ -279,11 +279,13 @@ public:
   void set_mac(io::mac_address mac) noexcept;
 
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
-  // unconfigures the interface. A stop while a new address is checked for conflicts lets the
-  // check end first, 7 s at most with the default times: only then may the address send its
-  // own RELEASE (RFC 5227 2.1), and without one the server would hold it for the whole lease.
-  // With release_on_stop false, run() ends at once. What the constructor was given stays
-  // alive until run() has ended.
+  // unconfigures the interface. A stop between a REQUEST and its answer first waits for the answer,
+  // up to `initial_retransmit` from when the REQUEST was sent: an ACK would leave the address given
+  // to a client that never learnt of it. A stop while a new address is checked for conflicts, or
+  // that such a wait gave one, lets the check end first, 7 s at most with the default times: only
+  // then may the address send its own RELEASE (RFC 5227 2.1), and without one the server would hold
+  // it for the whole lease. With release_on_stop false, run() ends at once. What the constructor
+  // was given stays alive until run() has ended.
   //
   // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
   // the socket throws. The interface is unconfigured first; nothing is released.
@@ -305,6 +307,7 @@ private:
     unbind();
     store_.clear();
     lease_ = {};
+    answer_until_ = {};
     state_ = state::init;
   }
 
@@ -329,16 +332,26 @@ private:
   // ACK as taken or unusable.
   bool take_ack(const message& m, io::ipv4_address wanted = {}) noexcept;
 
-  // Whether an acknowledged address is being checked that a stop must still release.
+  // Whether a stop has still to release an address that is not bound: one being checked, or
+  // one that a server may be giving in its answer to the last REQUEST.
   [[nodiscard]] bool owes_release() const noexcept {
-    return state_ == state::probing && cfg_.release_on_stop;
+    return cfg_.release_on_stop &&
+           (state_ == state::probing || (!bound_ && timers_->now() < answer_until_));
+  }
+  // A REQUEST was sent (or not, when `sent` is false).
+  void expect_answer(bool sent, std::uint32_t xid) noexcept {
+    if (!sent)
+      return;
+    answer_xid_ = xid;
+    answer_until_ = request_sent_ + cfg_.initial_retransmit;
   }
 
   // The one frame block the state coroutines below take turns in (decision 0040).
   using state_frames = vtr::alloc::single_instance_over<Frames>;
 
-  // The task of the state the client is in, not started.
-  vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
+  // The task of the state the client is in, not started. `stopping`: run() was stopped, and
+  // owes a release.
+  vtr::task<void> next_state(state_frames& frames, bool stopping, io::cancel_token stop);
   // However run() ends, by an exception too: the interface has no address of this client's.
   void end_run() noexcept;
   struct run_end { // calls it, in run()'s scope
@@ -348,6 +361,10 @@ private:
 
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop);
+
+  // After a stop: the answer to the last REQUEST. An ACK ends in PROBING, a refusal or
+  // silence until answer_until_ leaves nothing to release.
+  vtr::task<void> do_answer(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // Probes the acknowledged address (RFC 5227 2.1.1); declines it on conflict.
   vtr::task<void> do_probe(std::allocator_arg_t, state_frames&, io::cancel_token stop);
@@ -397,6 +414,10 @@ private:
   // The lease. Before one is taken, only the address of an earlier one: what to ask for.
   lease_info lease_{};
   time::instant request_sent_{};
+  // The last REQUEST for a new or a known address: until when a stop waits for its answer
+  // while none is bound (past or 0: it is not waited for), and its transaction.
+  time::instant answer_until_{};
+  std::uint32_t answer_xid_ = 0;
   client_stats stats_{};
 };
 

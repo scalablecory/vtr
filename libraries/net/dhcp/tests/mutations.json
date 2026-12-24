@@ -1,7 +1,7 @@
 [
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  if (bound_ && cfg_.release_on_stop) {", "to": "  if (state_ == state::bound && cfg_.release_on_stop) {", "test": "dhcp_test", "filter": "a stop while the lease is renewed, rebound or over leaves nothing", "why": "a lease that is being renewed is given back too"},
- {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  while (!stop.requested() || owes_release()) {", "to": "  while (!stop.requested()) {", "test": "dhcp_test", "filter": "returns while a stopped client ends its check", "why": "a link's return during a stopped client's check starts the check again, and the lease is given back"},
- {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "phase(owes_release() ? io::cancel_token{} : stop);", "to": "phase(stop);", "test": "dhcp_test", "filter": "a stop at any moment gives the lease back", "why": "a stop during the check of the address waits for its end and gives the lease back"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    if (stopping && !owes_release())\n      break;", "to": "    if (stopping)\n      break;", "test": "dhcp_test", "filter": "returns while a stopped client ends its check", "why": "a link's return during a stopped client's check starts the check again, and the lease is given back"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "to_its_end = stopping || (state_ == state::probing && cfg_.release_on_stop);", "to": "to_its_end = stopping;", "test": "dhcp_test", "filter": "does not begin it anew", "why": "a stop during the check of the address lets it end and does not begin it anew"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "m->op == 2 && m->xid == xid &&", "to": "m->op == 2 && (m->xid == xid || true) &&", "test": "dhcp_test", "filter": "replies with another transaction's ID", "why": "a reply belongs to the exchange that asked (RFC 2131 4.1)"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "      state_ = bound_ ? state::rebooting : state::init;", "to": "      state_ = state::rebooting;", "test": "dhcp_test", "filter": "a link that returns at any moment", "why": "without a bound address a returning link starts from DISCOVER"},
  {
@@ -262,8 +262,8 @@
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp",
-  "from": "    vtr::task<void> step = next_state(frames, phase.token());\n    co_await std::move(step);",
-  "to": "    if (state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, phase.token());",
+  "from": "    vtr::task<void> step = next_state(frames, stopping, phase.token());\n    co_await std::move(step);",
+  "to": "    if (state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, stopping, phase.token());",
   "test": "dhcp_frames",
   "preset": "linux-clang",
   "why": "a state that run awaits at once has its frame in run's, beside the shared block"
@@ -310,16 +310,16 @@
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
-  "from": "    return state_ == state::probing && cfg_.release_on_stop;",
-  "to": "    return state_ == state::probing && cfg_.release_on_stop && false;",
+  "from": "(state_ == state::probing || (!bound_ && ",
+  "to": "(false || (!bound_ && ",
   "test": "dhcp_test",
-  "filter": "ends the check, then releases it",
+  "filter": "ends its check costs no release",
   "why": "an acknowledged address is released though its check had not ended"
  },
  {
   "file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp",
-  "from": "    return state_ == state::probing && cfg_.release_on_stop;",
-  "to": "    return state_ == state::probing;",
+  "from": "    return cfg_.release_on_stop &&\n",
+  "to": "    return\n",
   "test": "dhcp_test",
   "filter": "that is not to release at a stop",
   "why": "without a release to send, a stop does not wait for the check"
@@ -370,5 +370,13 @@
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    ++stats_.addresses_lost;\n  start_over();", "to": "    ++stats_.addresses_lost;\n  link_changed(true);", "test": "dhcp_test", "why": "an address lost to another host is given up, not confirmed"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  if (!running_)\n    return;\n  drop_lease_ = true;", "to": "  drop_lease_ = true;", "test": "dhcp_test", "filter": "told before a run does not disturb it", "why": "start_over without a run() does nothing"},
  {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    lease_ = {}; // an earlier run's", "to": "    // an earlier run's", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run asks for no address that an earlier one gave back"},
- {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  unbind();\n  state_ = state::init;\n}", "to": "  unbind();\n}", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run after one that had an address does not take up the old lease"}
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  answer_until_ = {};\n  state_ = state::init;\n}", "to": "  answer_until_ = {};\n}", "test": "dhcp_test", "filter": "runs again after a stop starts as the first time", "why": "a run after one that had an address does not take up the old lease"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": " || (!bound_ && timers_->now() < answer_until_));", "to": ");", "test": "dhcp_test", "filter": "between a REQUEST and its", "why": "a stop between a REQUEST and its ACK leaves no lease at the server"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "(!bound_ && timers_->now() < answer_until_)", "to": "(timers_->now() < answer_until_)", "test": "dhcp_test", "filter": "a stop while a bound address is confirmed", "why": "what is bound is released without an answer"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    if (!sent)\n      return;\n", "to": "    (void)sent;\n", "test": "dhcp_test", "filter": "whose REQUEST could not be sent", "why": "no answer comes to a REQUEST that did not go out"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    answer_until_ = request_sent_ + cfg_.initial_retransmit;", "to": "    answer_until_ = request_sent_ + cfg_.initial_retransmit * 2;", "test": "dhcp_test", "filter": "for initial_retransmit from when it was", "why": "the wait for an answer has a bound"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/dhcp.hpp", "from": "    answer_until_ = {};\n    state_ = state::init;", "to": "    state_ = state::init;", "test": "dhcp_test", "filter": "that is refused, or was, ends at once", "why": "after a NAK a stop has no answer to wait for"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "  answer_until_ = {};\n  state_ = state::init;\n}", "to": "  state_ = state::init;\n}", "test": "dhcp_test", "filter": "a stop while a bound address is confirmed", "why": "a run's open REQUEST is not the next run's"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "      ++stats_.naks;\n      lose_lease();\n      co_return;\n    }\n  }\n}\n", "to": "      ++stats_.naks;\n    }\n  }\n}\n", "test": "dhcp_test", "filter": "that is refused, or was, ends at once", "why": "a NAK ends a stopped client's wait"},
+ {"file": "libraries/net/dhcp/include/vtr/dhcp/detail/dhcp_impl.hpp", "from": "    if (*m->type == message_type::ack && take_ack(*m)) {\n      state_ = state::probing;\n      co_return;", "to": "    if (*m->type == message_type::ack && take_ack(*m)) {\n      co_return;", "test": "dhcp_test", "filter": "between a REQUEST and its", "why": "an ACK to a stopped client goes through the probes to its release"}
 ]

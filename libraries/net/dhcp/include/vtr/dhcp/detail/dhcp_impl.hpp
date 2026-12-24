@@ -355,14 +355,18 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
   // One block for every state's frame (decision 0040): it grows to the largest state's
   // frame once, then serves each state the client enters for as long as it runs.
   state_frames frames(frames_.get());
-  while (!stop.requested() || owes_release()) {
+  for (;;) {
+    const bool stopping = stop.requested();
+    if (stopping && !owes_release())
+      break;
     // A check that owes a release is not ended by a stop, only by a returning link or
-    // another MAC.
-    io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
+    // another MAC; nor is the wait for an answer after a stop.
+    const bool to_its_end = stopping || (state_ == state::probing && cfg_.release_on_stop);
+    io::linked_cancel_source phase(to_its_end ? io::cancel_token{} : stop);
     wake_ = &phase.source();
     // Named, not awaited at once: Clang would then place the frame of every state in this
     // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
-    vtr::task<void> step = next_state(frames, phase.token());
+    vtr::task<void> step = next_state(frames, stopping, phase.token());
     co_await std::move(step);
     wake_ = nullptr;
     if (drop_lease_ && !stop.requested()) {
@@ -398,13 +402,17 @@ void client<Socket, Timers, Host, Store, Frames>::end_run() noexcept {
   if (state_ == state::probing)
     host_->probe_done();
   unbind();
+  answer_until_ = {};
   state_ = state::init;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::next_state(state_frames& frames,
+                                                                        bool stopping,
                                                                         io::cancel_token stop) {
+  if (stopping && state_ != state::probing)
+    return do_answer(std::allocator_arg, frames, stop);
   switch (state_) {
   case state::probing:
     return do_probe(std::allocator_arg, frames, stop);
@@ -539,6 +547,27 @@ bool client<Socket, Timers, Host, Store, Frames>::take_ack(const message& m,
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
+vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_answer(std::allocator_arg_t,
+                                                                       state_frames&,
+                                                                       io::cancel_token stop) {
+  for (;;) {
+    auto m = co_await receive(answer_xid_, answer_until_, stop);
+    if (!m)
+      co_return;
+    if (*m->type == message_type::ack && take_ack(*m)) {
+      state_ = state::probing;
+      co_return;
+    }
+    if (*m->type == message_type::nak) {
+      ++stats_.naks;
+      lose_lease();
+      co_return;
+    }
+  }
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::allocator_arg_t,
                                                                      state_frames&,
                                                                      io::cancel_token stop) {
@@ -576,8 +605,10 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::alloca
       request_sent_ = timers_->now();
     }
     f.secs = secs; // a REQUEST's is the DISCOVER's, so relays forward it alike (3.1)
-    co_await send(f, {io::ipv4_address::broadcast(), server_port});
+    const bool sent = co_await send(f, {io::ipv4_address::broadcast(), server_port});
     const time::instant until = timers_->now() + backoff(attempt);
+    if (!selecting)
+      expect_answer(sent, xid);
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);
       if (!m)
@@ -691,7 +722,8 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_reboot(std::allo
     f.hostname = cfg_.hostname;
     f.secs = secs_since(started);
     request_sent_ = timers_->now();
-    co_await send(f, {io::ipv4_address::broadcast(), server_port});
+    const bool sent = co_await send(f, {io::ipv4_address::broadcast(), server_port});
+    expect_answer(sent, xid);
     const time::instant until = timers_->now() + backoff(attempt);
     while (!stop.requested()) {
       auto m = co_await receive(xid, until, stop);

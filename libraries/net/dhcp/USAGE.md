@@ -124,8 +124,9 @@ whether one of them uses the address.
   and is 0.0.0.0 when the network names none.
 - **`run` works until you cancel its token.** Then it gives the address back, which takes
   a tenth of a second. If you stop it while it still checks the address, it finishes that
-  first, seven seconds at most: only the owner of an address may give it back. Let `run`
-  end before you destroy the client. You may call it again.
+  first, seven seconds at most: only the owner of an address may give it back. If you stop
+  it while a server decides on its request, it first waits for the answer, four seconds at
+  most. Let `run` end before you destroy the client. You may call it again.
 - **`report_address_loss`** lets the stack tell the client when another machine has taken
   the address. For that the stack keeps a pointer to the client. The host's destructor
   takes it back, which matters when the stack lives longer than the client.
@@ -424,8 +425,8 @@ With GCC 14 in this repository's debug build:
 
 <!-- output: examples/dhcp_cost.gcc.out -->
 ```text
-the client: 528 bytes
-frames:     at most 2224 bytes at once
+the client: 544 bytes
+frames:     at most 2232 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```
@@ -434,7 +435,7 @@ Clang 20 in its optimized one:
 
 <!-- output: examples/dhcp_cost.clang.out -->
 ```text
-the client: 528 bytes
+the client: 544 bytes
 frames:     at most 1616 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1

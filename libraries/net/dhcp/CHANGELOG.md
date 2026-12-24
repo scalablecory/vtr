@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a stop between a REQUEST and its ACK left the address given to the client for the
+  whole lease. `run` now waits for the answer, 4 s at most, and gives the address back;
+  with `release_on_stop` false it ends at once, as before. The hazards "A stopped `run`
+  may take seconds to end" and "A stop can leave a lease at the server" say what is left.
+
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
   the address kept over a power cut, what can go wrong with it, a program's test on a
   simulated network, and the memory that the client takes. The README has the common shape.
