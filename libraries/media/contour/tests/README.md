@@ -17,8 +17,7 @@ tests, the serial-stage composition and its typed faults.
 ## Composition
 
 The WAV composition (`examples/contour-wav`) also compares with six committed 80-digit
-time fixtures. `contour_chain_example` (`examples/chain.cpp`) is a runnable two-band
-caller.
+time fixtures. `examples/contour_two.cpp` is a runnable two-band caller in stereo.
 
 ## Mutations
 

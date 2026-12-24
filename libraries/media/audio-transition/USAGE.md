@@ -79,8 +79,13 @@ in the kind that hands out `double`. `player` plays the one it was bound to.
 out. The new effect first runs for 480 samples unheard, so that its filters have settled,
 and then comes in over 480 more. `active_bank` tells which one plays alone.
 
+The 1 in both `bind` calls is the number of channels. For stereo it is 2, and each array
+has twice the entries.
+
 The player refers to the effects, their filters and all the arrays, so these live as long
-as it does. Leave an effect alone while it is the `active_bank` or the `target_bank`.
+as it does. Leave an effect alone while it is the `active_bank` or the `target_bank`. The
+second is null again after the `process` call in which the change ended, and that may be
+in the middle of a block.
 
 Link `vtr::audio-transition`, and `vtr::filter-design` for the filters.
 (`examples/change_picture.cpp` draws the picture.)
@@ -139,7 +144,7 @@ block 6: soft
 ```
 
 One change ends before the next begins, here after two blocks of 480 samples. A program
-that has a newer wish by then forgets the one in between.
+that would rather skip the sounds in between keeps only the newest wish and asks for that.
 
 ## Go back halfway
 
@@ -192,9 +197,9 @@ once more              another change is under way
 ```
 
 `transition_to` answers `unchanged` for an effect with the same settings: the old one
-plays on, and the new one is yours again. `process` stops for good when an effect fails;
-`last_fault` says which of the two and why, and `reset` starts the active one from
-silence.
+plays on, and the new one is not used, so you may set it up for something else. `process`
+stops for good when an effect fails; `last_fault` says which of the two and why, and
+`reset` starts the active one from silence.
 
 Two sounds that are each below full scale stay below it in a fade between them. Two that
 are out of step can cancel each other for that moment: a dip, not a click.

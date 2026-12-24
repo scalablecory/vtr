@@ -93,11 +93,15 @@ curves.) The four times are how fast it notices, first a note and then how loud 
 how fast it turns down and how fast it lets go. Without them you get slower ones, made for
 a whole mix. `amount` is 0 unless you set it, and then nothing changes.
 
+The threshold is a power in the band: a sine as loud as full scale, in the middle of the
+band, is at -3 dB.
+
 `bind` takes the plan, the number of channels and five arrays to work in: an entry for
-each channel in `filter` and `bands`, one in the others. It only refers to all of these,
-so they must live as long as the band. `process` takes one frame, a `double` for each
-channel, and changes it in place. It costs 0.28 microseconds in stereo
-([measured](README.md#benchmarks) on a 2.8 GHz Haswell processor).
+each channel in `filter` and `bands`, one in `control`, `link` and `energy`. With one
+there, all the channels are turned down together, so a stereo picture does not lean. It
+only refers to all of these, so they must live as long as the band. `process` takes one
+frame, a `double` for each channel, and changes it in place. It costs 0.28 microseconds in
+stereo ([measured](README.md#benchmarks) on a 2.8 GHz Haswell processor).
 
 Link `vtr::audio-dynamics`. (`examples/band_picture.cpp` draws the picture.)
 
@@ -134,8 +138,9 @@ there is nothing here.
 ## Turn the music down under a voice
 
 One sound can also control another. `controller` is the part that decides, without the
-filter: give it the power of what it should listen to, and use its `gain_db` on whatever
-you like.
+filter: give it the power of what it should listen to, once for each frame, and use its
+`gain_db` on whatever you like. That is 0 or less, and `amount` is already in it: half the
+amount is half the dB.
 
 <!-- example: examples/band_duck.cpp#duck -->
 ```cpp
@@ -235,8 +240,8 @@ This is no protection for a loudspeaker: a peak can pass before the band has tur
 ## Testing your program
 
 With `amount` at 0 the sound comes out exactly as it went in: test that first, then a
-steady tone in the middle of the band, long enough for the gain to settle. `controls`
-holds the state that you bound, so a test can read `control[0].gain_db` and see what the
+steady tone in the middle of the band, long enough for the gain to settle. `control` is
+the array that you bound, so a test can read `control[0].gain_db` and see what the
 band is doing.
 
 ## Where it stands

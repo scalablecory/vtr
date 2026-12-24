@@ -90,12 +90,13 @@ int main() {
 telephone.wav: 4 seconds, the last 2 through the telephone
 ```
 
-Play it: the call needs no explanation. `bind` takes the filters, the number of channels
+Play it: everyone knows that sound. `bind` takes the filters, the number of channels
 and the memory to work in, and then two numbers with a default of 1: how much of the
 effect, from 0 to 1, and the volume. The filters come from
 [`filter-design`](../filter-design/USAGE.md). `cascade` only refers to them and to the two
 arrays, so all three must live as long as it does. `process` reads one span and writes
-another, or the same one. It returns what it did and `why` it stopped.
+another, or the same one. It returns what it did and `why` it stopped. For music rather
+than a joke, `filter-design` has shelves and peaks: the same box is then an equalizer.
 
 Link `vtr::audio-process`, and for the filters and the file `vtr::filter-design`,
 `vtr::audio-sample` and `vtr::wav`. (`examples/process_picture.cpp` draws the picture.)
@@ -166,9 +167,11 @@ struct fuzz {
 };
 ```
 
-It gets each frame after the filters, as `double`, one for each channel, and changes it in
-place. A stage that keeps an echo or an envelope clears it in `reset`, and tells in
-`aliases` whether the bytes in question are memory that it uses. It goes in at `bind`:
+It is called once for each frame, in order, after the filters: a `double` for each
+channel, to be changed in place. How much of the effect and the volume come after it.
+Return an error, such as `audio::error::stage_failure`, and the whole effect stops. A
+stage that keeps an echo or an envelope clears it in `reset`, and tells in `aliases`
+whether the bytes in question are memory that it uses. It goes in at `bind`:
 
 <!-- example: examples/process_fuzz.cpp#bind -->
 ```cpp
@@ -191,14 +194,15 @@ a pure tone of 110 Hz comes out as
 ```
 
 Those overtones are the sound of the thing: `tanh` adds the odd ones. A stage is chosen
-when you compile, so a program without one has no code for it. A finished one, which holds
+when you compile, by the type of the cascade. A finished one, which holds
 the bass in check, comes with [`contour`](../contour/USAGE.md).
 
 ## When it goes wrong
 
 A failure stops the effect and stays: each later `process` returns the same one, until
 `reset`, which also forgets the sound so far. The frames before it are done, and
-`produced` says how many.
+`produced` says how many; this sound is mono, where a frame is a sample. For more
+channels, multiply by their number.
 
 <!-- example: examples/process_refused.cpp#why -->
 ```cpp
@@ -241,15 +245,15 @@ after 3 samples: a sample is infinite, or not a number
 
 Each turn takes at least one sample off `left`, so the loop ends whatever is in the block.
 `detail.channel` says which channel. A filter that is unstable, a short array, or two
-spans that overlap by a part are refused too: the first two by `bind`, before anything
-changes.
+spans that overlap by a part are refused too: the first two by `bind`, which returns a
+`std::expected` with the `audio::error` and leaves the cascade as it was.
 
 ## Testing your program
 
-The result does not depend on how the sound is cut into blocks, so a test can use one
-block and trust the rest. For a filter, send a tone and compare its height; for a stage,
-call its `process` with a frame of your own. Silence in is silence out, unless your stage
-makes sound.
+With filters alone the result does not depend on how the sound is cut into blocks. A stage
+of your own can break that, so run it once in one block and once in many, and compare. For
+a filter, send a tone and compare its height; for a stage, call its `process` with a frame
+of your own. Silence in is silence out, unless your stage makes sound.
 
 ## Where it stands
 

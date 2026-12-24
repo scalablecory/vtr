@@ -34,8 +34,9 @@ The order is the close-out's ("Limitations and recommended order of further work
       not established, and the low-bass product-bin measurements do not bound aliasing.
 - [ ] Prepare the comparative listening of the feedforward dynamic band and onset relief
       against static cuts and sustain reduction without onset relief: matched-level
-      renders and the comparison set (the listening is phase 15's). Objective sweeps cover 732 primary and 594 supplemental cases; positive attack
-      boost and lookahead stay separate experiments. Keep the defaults and exact bypass.
+      renders and the comparison set (the listening is phase 15's). Objective sweeps cover
+      732 primary and 594 supplemental cases; positive attack boost and lookahead stay
+      separate experiments. Keep the defaults and exact bypass.
 - [ ] Bass dynamics (decision 0085) to implemented: the software landed (envelope,
       gain-curve, linked dynamic band, binary64 wet frames, WAV integration; evidence
       `research/projects/contour/bass-dynamics-implementation.md`). Partial: the quiet
@@ -72,8 +73,9 @@ The order is the close-out's ("Limitations and recommended order of further work
         and two-bank transitions, metering at the rate, channel and stage extremes (each
         bench has one representative case); then the optimization.
 - [ ] The WAV library and `contour_wav` (the owner's extension) to implemented. Gates,
-      fuzzing, review and 22 mutations passed (`research/projects/smartvektor/wav-example.md`).
-      Partial: the quiet baselines; no production-ZO calibration is claimed.
+      fuzzing, review and 22 mutations passed
+      (`research/projects/smartvektor/wav-example.md`). Partial: the quiet baselines; no
+      production-ZO calibration is claimed.
 - [ ] Audio checks everything again for each frame (WR-A10, M; from the whole-repository
       review, placed by the lead 2026-12-23; read in part: the frame-at-a-time interface
       is there). No CPU budget is written, so the first step is the budget: write one per
@@ -164,6 +166,11 @@ The order is the close-out's ("Limitations and recommended order of further work
       continuous-strength mapping and rate adaptation. The two-control default and
       caller-added sections are tested. Calibrated curves and a perceptual mapping are
       open.
+  - [ ] `controls` are the rheostats' resistances, so `treble` works backwards: relative
+        to 1 kHz at 48 kHz, 0 gives 5.8 dB at 16 kHz and 1 gives 0.5 dB. `bass` has done
+        most of its work by 0.1, and 0 is a cut of 12 dB at 60 Hz, not a flat response.
+        Everything comes out 20 dB softer, which each caller makes up
+        (`libraries/media/contour/examples/contour_knobs.cpp` prints it; 12l, 2026-12-23).
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.
