@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and five examples whose output is tested. The per-test list
+  moved from the README to `tests/README.md`.
+
 - `logger::room()` and `logger::refuse(count)`: a group of records logged as one entry
   (an mDNS address set a line per address) is logged whole or refused whole, its records
   counted as drops. `ring::drop` takes a count and `ring::room()` says how many records

@@ -9,7 +9,7 @@ instant, level, category, message template and typed field values) in its core's
 and returns; a drain task writes the records to the sinks, which do the formatting. It
 is standalone and freestanding (it needs `core`, `time`, `coro`, `async-io` and
 `charconv`, not the executor). It is not a printf: a structured sink gets each field's
-name, type and value.
+name, type and value. [USAGE.md](USAGE.md) shows it in use.
 
 - Records: a monotonic instant, five levels, a category (`dhcp`, `dns`, `ntp`, `http`,
   `tls`, `mdns`, `net`, `app`, `log`, or the application's own), a message template
@@ -56,11 +56,13 @@ lg.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(lease.address, lease.seco
 lg.warning<log::cat::tls, "handshake failed: alert {alert}">(alert);
 ```
 
-Example: `examples/log_example.cpp` (a console and a recording, a burst larger than the
-ring, the drop report). On Linux, stderr with colours on a terminal is
-`hal/linux/log-linux`.
+Examples: `examples/log_example.cpp` (three lines), `examples/log_greenhouse.cpp`
+(categories, settings and the drain task), `examples/log_gardener.cpp` (a sink of your
+own), `examples/log_visitors.cpp` (hostile text and a burst larger than the ring) and
+`examples/log_greenhouse_test.cpp` (a test with a recording). On Linux, stderr with
+colours on a terminal is `hal/linux/log-linux`.
 
-Untrusted input: field texts a peer controls (a request path, an SNI), escaped for a console; fuzzed by `log_text_fuzz`.
+Untrusted input: texts a peer sends, escaped for a console; fuzzed by `log_text_fuzz`.
 Footprint gate: `log_footprint`.
 
 ## Files
@@ -84,6 +86,7 @@ Footprint gate: `log_footprint`.
 - `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
   sending sink), `stall_drains`, `line_restarts`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
+- `examples/greenhouse.hpp`: what four of the examples share.
 
 ## Ownership, cancellation, allocation
 Nothing allocates. A logger holds its sinks (by value, or by reference when the
@@ -151,8 +154,8 @@ the wait, and unregistered however the wait ends.
   with a newline before the write, so the part already sent stays on the console as a
   fragment, and the line goes out again whole after the write (up to `line_restarts`
   times; then it is cut). A reader of the console sees the fragment as a line of its own
-  that the whole line follows. The paced console takes `fifo_drain` from the port, not from
-  the UART's real rate: at a faster rate it asks again late, at a slower one early.
+  that the whole line follows. The paced console takes `fifo_drain` from the port, not
+  from the UART's real rate: at a faster rate it asks again late, at a slower one early.
 
 ## Not supported
 - Logging from an interrupt handler: the ring has one producer per core, task context.
@@ -163,26 +166,19 @@ the wait, and unregistered however the wait ends.
 - Changing the level or categories at run time: filtering is the configuration's.
 
 ## Verification
-`tests/log_test.cpp` (records, field types, truncation, filtering by level, category and
-sink, ring bounds and drop reports, drops at the end of a burst, a group refused whole, a
-reused slot's text, wraps, fan-out, a sink that logs), `tests/log_text_test.cpp` (reals
-against `std::to_chars` and over every exponent, durations, escaping of controls and of a
-backslash (reversible), a cut sequence, malformed UTF-8, C1 and bidi controls, the
-grammar, console lines, a marked console's approximate UTC, a record logged before a
-change of the wall clock printed as logged, a pre-1970 instant, colours, chunks, a
-`text_target` and its copy), `tests/log_drain_test.cpp` (wake on a record without a timer,
-the waker guard, the batch yield, stop, sending sinks awaited, failure pause, drops while
-a send waits), `tests/log_paced_test.cpp` (14 cases over a UART model: a FIFO's worth per
-drain time with the core free, CR LF, a long line in windows, a slow UART not cut, a line
-a synchronous write ended sent again whole (a long one from its first window; not when
-only its end was left), a line cut by a stuck FIFO, by more than `line_restarts`
-synchronous writes or by stop, the notice and its count, a moved sink (over its window and
-over a `text_target`), lines printed as logged though the wall clock was set during their
-send), `tests/log_cores_test.cpp` (the merge and its ties, per-core drop reports, a
-group's room and refusal per core, two producer threads against the drain),
-`log_refused_0` to `_7` (malformed templates and argument counts do not compile), and
-`log_call_site_footprint` (a compiled-out call is no larger than an empty function, every
-preset). Mutations: `tests/mutations.json`.
+
+- `log_test`: records, filtering, the ring's bounds and its drop reports, fan-out.
+- `log_text_test`: how values and lines are written, and the escaping, which is also
+  fuzzed.
+- `log_drain_test` and `log_paced_test`: the task that writes, sinks that wait or fail,
+  and the console on a model of a UART.
+- `log_cores_test`: several cores, two real threads among them.
+- `log_refused_0` to `_7`: a malformed message does not compile.
+- `log_call_site_footprint`: a compiled-out call is no larger than an empty function.
+- The examples' output, compared line for line.
+
+[tests/README.md](tests/README.md) says what each covers; the mutations are in
+`tests/mutations.json`.
 
 ## Benchmarks
 `log_bench`, 2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned),
@@ -196,6 +192,6 @@ to 1.06, `tools/bench/collect.py --runs 5 log_bench`, fastest median of five:
 | a call and its console line (fields formatted, a request path escaped) | 376.5 |
 
 Instructions per operation (`tools/perf/insn.py`, linux-clang, 2026-12-18; a count, not a
-time): a call and its console line 3,024.4; the same line into an output called out of line
-(the paced console's window) 3,548.5; through a `text_target` over that output 3,550.5.
-Wall-clock numbers for the last two are not taken yet.
+time): a call and its console line 3,024.4; the same line into an output called out of
+line (the paced console's window) 3,548.5; through a `text_target` over that output
+3,550.5. Wall-clock numbers for the last two are not taken yet.

@@ -303,6 +303,14 @@ parts of the same area, each closed as a batch.
         compiled and ran right the first time, and the event, the shape of `mpsc_ring` and
         what a ring left over does are now in the guide. Corrected: the README said that
         every wait takes a token, which `mutex::lock` does not.
+  - [x] `log`: an informed demo. A fresh agent wrote a lift's log (categories, settings, a
+        sink that adds up floors, a burst, a test) from the guide. Its questions are
+        answered there: which member of a value to read, whose clock the time is, and that
+        a sink never sees an event that was left out.
+  - [x] `telemetry`: an informed demo. A fresh agent wrote a ferry's page (three threads,
+        a kitchen, a fixed buffer, a check) from the guide, and it was right the first
+        time. It nearly read the peak of a sum as the ferry's: the guide now says what it
+        is.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

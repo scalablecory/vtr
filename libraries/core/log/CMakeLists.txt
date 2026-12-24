@@ -51,4 +51,13 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
 endif()
 vtr_fuzz(NAME log_text_fuzz SOURCES fuzz/text_fuzz.cpp DEPS log CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME log_bench SOURCES benchmarks/log_bench.cpp DEPS log)
-vtr_example(NAME log_example SOURCES examples/log_example.cpp DEPS log RUN FOOTPRINT log)
+vtr_example(NAME log_example SOURCES examples/log_example.cpp DEPS log
+  OUTPUT examples/log_example.out FOOTPRINT log)
+vtr_example(NAME log_greenhouse SOURCES examples/log_greenhouse.cpp examples/greenhouse.hpp
+  DEPS log simulation OUTPUT examples/log_greenhouse.out)
+vtr_example(NAME log_gardener SOURCES examples/log_gardener.cpp DEPS log
+  OUTPUT examples/log_gardener.out)
+vtr_example(NAME log_visitors SOURCES examples/log_visitors.cpp DEPS log
+  OUTPUT examples/log_visitors.out)
+vtr_example(NAME log_greenhouse_test SOURCES examples/log_greenhouse_test.cpp DEPS log
+  OUTPUT examples/log_greenhouse_test.out)

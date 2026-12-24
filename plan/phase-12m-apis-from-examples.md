@@ -206,6 +206,37 @@ Each batch of 12l appends its components' items under its own heading below.
         between two executors.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/rings_test.cpp`.
+- [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
+      the end, a value read by its name and type. Target example: examples/log_target.cpp
+      (new): the greenhouse with a logger that writes its last lines itself, and a
+      gardener who asks for `"degrees"` as a `double`.
+      - `log::logger<log::config, log::sinks<console>> night(time::clock_ref(clock),`
+        breaks 1: wanted `log::logger night(clock, console(screen{}));`.
+      - `night.drain_some(64); // write what has been logged` breaks 3: wanted that the
+        logger writes what is left when it ends.
+      - `if (field.name == "degrees" && field.value.real < coldest_)` breaks 3: wanted
+        `event.get<double>("degrees")`, an `optional`.
+      - `events.template debug<heating, "{degrees} degrees">(degrees);` breaks 1: wanted a
+        logger whose type does not name its sinks, and no `template`.
+      - "Changing the level or categories at run time" breaks 2: wanted a level per
+        category that can change, for those who choose it.
+      - Holds 4: a console, a UART, a display, a recording and one's own sink are all here,
+        and what a remote one needs (`send`) is.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
+      where they are named, a page into a string, and how long things took. Target
+      example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
+      `void*`, and a histogram of the waiting times.
+      - `emit("tickets", numbers);` breaks 1: wanted
+        `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
+      - `void add_to_page(void* page, std::string_view line) noexcept {` breaks 1: wanted
+        `telemetry::text(page)`.
+      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
+        the answer is dropped (`[[nodiscard]]`).
+      - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
+        lines of the same format.
+      - Holds 2: any sink, any emitter and any source can be the program's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 2, I/O and the runtime's corners
 

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide (`USAGE.md`) and five examples whose output is tested.
 - Text format version 2: a `peak` kind (`peak(name, value)`, a line ending in ` peak`) for
   high-water marks; `accumulate` takes the larger of two peaks instead of their sum (the
   sum of per-core peaks was never observed). Phase 7 review finding.
