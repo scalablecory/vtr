@@ -215,10 +215,8 @@ one text:
 ```cpp
 class line_reader {
 public:
-  // Takes the packet, or leaves it with the caller when eight wait already.
-  bool add(vtr::lease&& packet) {
-    return !packets_.full() && packets_.push_back(std::move(packet));
-  }
+  // Takes the packet out of your lease. When eight wait already, it leaves it with you.
+  bool add(vtr::lease& packet) { return !packets_.full() && packets_.push_back(std::move(packet)); }
   // The next whole line, once its end has arrived.
   std::optional<std::string> next() {
     const auto end = packets_.find(std::byte{'\n'});
@@ -242,7 +240,8 @@ Its caller hands over each packet as it comes:
 line_reader mail;
 for (const char* text : {"HELO tea.exa", "mple\nMAIL FROM:<anna@tea.example>\nRC",
                          "PT TO:<ben@tea.example>", "\n"}) {
-  if (!mail.add(packet(text)))
+  vtr::lease arrived = packet(text);
+  if (!mail.add(arrived))
     break; // a line of more than eight packets: no mail command is that long
   while (const auto line = mail.next())
     std::printf("%s\n", line->c_str());
@@ -297,8 +296,10 @@ const std::string_view text = "HELO tea.example\nQUIT\n";
 int right = 0;
 for (std::size_t cut = 0; cut <= text.size(); ++cut) {
   line_reader mail;
-  mail.add(packet(text.substr(0, cut)));
-  mail.add(packet(text.substr(cut)));
+  vtr::lease first = packet(text.substr(0, cut));
+  vtr::lease second = packet(text.substr(cut));
+  mail.add(first);
+  mail.add(second);
   right += mail.next() == "HELO tea.example" && mail.next() == "QUIT" && !mail.next();
 }
 std::printf("%d of %zu cuts read right, %d packets left over\n", right, text.size() + 1,
@@ -310,19 +311,19 @@ Then the one who never ends a line:
 <!-- example: examples/buffer_lines_test.cpp#full -->
 ```cpp
 line_reader mail;
-int taken = 0;
 vtr::lease next = packet("no end in sight ");
-while (mail.add(std::move(next))) {
+int taken = 0;
+while (mail.add(next)) {
   ++taken;
   next = packet("no end in sight ");
 }
-std::printf("took %d packets, and the next is still here: %u bytes\n", taken, next.size());
+std::printf("took %d packets, and the next is still mine: %u bytes\n", taken, next.size());
 ```
 
 <!-- output: examples/buffer_lines_test.out -->
 ```text
 23 of 23 cuts read right, 0 packets left over
-took 8 packets, and the next is still here: 16 bytes
+took 8 packets, and the next is still mine: 16 bytes
 ```
 
 ## Where it stands
