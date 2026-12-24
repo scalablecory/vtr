@@ -1824,6 +1824,70 @@ line), each part's absence still proven by a footprint gate.
       - [x] Before `/metrics`: the page grows by separate script routes (amendment A1);
         the host view is bound into the router; the twin's fixture is in `sim/twin.hpp`
         and the metrics cases in `sim/twin_metrics.cpp`.
+  - [ ] (j) Concurrency made visible: the asynchronous log (the owner, 2026-12-24). The
+    owner's words, in order:
+    - "I would like to add a second log renderer for the kvm/hyperv/native display
+      output. It would split the screen into zones. one zone is HTTP logs, one might be
+      NTP logs, one DHCP/mDNS etc. -- my goal is to show multiple things happening
+      concurrently because the current log looks like things might be happening
+      sequentially."
+    - "the logging might be augmented as well, to support showing when an operation
+      starts and completes. to make clear that asynchronous concurrent actions are
+      occurring that are dependent on I/O etc."
+    - "what do you think of an "asynchronous log". the UI would literally have a concept
+      of a log line that evolves -- an async i/o could indicate its current status, some
+      graphical spinner could be shown while it's in progress, the log line itself would
+      support a 'started' and 'finished' time. i would want logging to still be
+      lightweight, so it would need to be 'cheap to emit, give breadcrumps for the UI to
+      be able to show logs like this'"
+    - "i want beautiful UX. i want a showcase that is impressive in both functionality
+      and how easy it is to understand. i want performance, so it should be both cheap to
+      emit and easy to turn off (like log level filters at runtime *and* compiletime)."
+    - "can it be even better? what other cool UX things would be actually useful while
+      showing really well in a showcase designed to instantly hook interest with
+      something real?"
+    - Shown the lead's mockup (a live 1024x768 display: the status bar, the waterfall,
+      three zones of evolving lines): "wow the mockup looks REALLY cool. i love it."
+
+    Claude's reading, the design the mockup shows (the lead, 2026-12-24); a decision
+    record for the breadcrumb format comes first, a proposal until the owner accepts it:
+    - [ ] (j1) Breadcrumbs in `libraries/core/log`: an operation emits `start` (id,
+          time, category, text, parent id), `progress` (id, a short state) and `end`
+          (id, time, result) records into the log's stream; its token lives in the
+          coroutine frame and allocates nothing, and its destructor writes `end`
+          ("cancelled") so no line is left open. Filtered as log records are: compiled
+          out by category and level (the token an empty type, no clock read, the image
+          unchanged) and off at run time by the same per-category level (one branch, an
+          inert token); an operation started while on always ends. A benchmark of ns per
+          start and end in each mode in log's README; footprint +0 when compiled out.
+          The console prints the breadcrumbs as lines tied by id.
+    - [ ] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
+          queries, mDNS probes and answers, TLS handshakes, HTTP requests and the
+          upstream fetch, each with its parent (a request's lookup, connect, handshake
+          and fetch under it). The `dhcp` and `dns` lines go in with the PC's claims
+          (plan/claims.md).
+    - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
+          operation a bar from start to finish that grows while it waits; below it zones
+          (web, network, time; full-width bands) of evolving lines, each with an
+          anti-aliased activity ring while live, a check or a cross at the end, the
+          started time, the category, the label, the current state, and the duration
+          ticking; a live line scrolled away is pinned at its zone's foot until it ends;
+          the status bar's in-flight and served counts. A small 2D drawing layer beside
+          `text-grid` (rects, rounded corners, an arc, blending). Repaints only while
+          something is live; a still screen costs nothing. A separate sink type, chosen
+          at compile time; images with the single log pay nothing. `screen_text.py`
+          learns the zones; the README GIF and screenshots retaken.
+    - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
+          the same waterfall and evolving lines.
+    - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
+          be even better?"): a QR code for `http://vtr.local` on the display, with a
+          visitor's own request highlighted when it lands; the core's busy share beside
+          the in-flight count ("41 in flight, 3% busy", from the executor's halts); a
+          selected request's causal chain highlighted (parent ids); boot as the first
+          screen's timeline, then the live view; what a live operation waits on
+          ("timer, 180 ms left"). Later, not M5: fault toggles in lab builds only, h2 and
+          h3 streams drawn inside their connection's bar, pause and rewind on the page,
+          a memory gauge.
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
   - [ ] (b) async frames in the page (decision 0107 items 1 to 3; 13j's T1 and T2):
     `basic_error_page` prints the record's async frames after its machine frames,
