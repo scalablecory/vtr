@@ -430,8 +430,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks 2: a
   program that forgets it runs, until a `read` is canceled and does not end. Wanted: an
   argument of the constructor.
-- `struct serial_interrupts {` breaks 1: every board writes this part, which serves the
-  port and allows the next interrupt. Wanted: it comes with the port.
+- `while (co_await raised.wait(line, stop))` breaks 1: every board writes the coroutine that
+  serves the port, and runs it beside its own. Wanted: it comes with the port.
 - `if (!got.status || *got.status == 0)` breaks 2: a damaged or lost character shows in a
   counter, not here. Wanted: `read` ends at the place and says so.
 - "Modem lines (RTS/CTS flow control, DTR, DSR, DCD, RI)" breaks 4: a fast sender cannot

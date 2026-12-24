@@ -2,7 +2,7 @@
 // VTR_DEBUG_CHECKS (CMakeLists.txt), the setting under which a source with a gate counts it:
 // a binary of its own, so that no program has the source in two layouts.
 #ifndef VTR_DEBUG_CHECKS
-#error "interrupt_spin_test is built with VTR_DEBUG_CHECKS"
+#error "executor_interrupt_spin_test is built with VTR_DEBUG_CHECKS"
 #endif
 
 #include <vtr/coro/task.hpp>

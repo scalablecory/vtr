@@ -2110,8 +2110,8 @@ Each batch of 12l appends its components' items under its own heading below.
       given its interrupt line and served by the run loop, in half the lines.
       - `port.set_kick([](void*) noexcept { a64::self_interrupt(line); }, nullptr);` breaks
         2: wanted an argument of the constructor.
-      - `struct serial_interrupts {` breaks 1: wanted an event source that polls the port and
-        rearms its line.
+      - `while (co_await raised.wait(line, stop))` breaks 1: wanted a port that is served
+        without a coroutine of the program's own.
       - [x] `scanner = port.connect();` over an open stream gives an open one, where the move
         assignment closed the port that both shared; an overrun counts once, not twice; and
         `open` reads DR after it turned the FIFOs on, without which QEMU took no more
@@ -2223,8 +2223,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - Each machine that shuts lines has a source of its own (`cortex_m::interrupt_source`
         and so on). What makes a line one that is shut takes that type, so the plain
         `exec::interrupt_source` does not compile there.
-      - Held by `interrupt_gate_test`, `interrupt_spin_test`, `cm_held_line_qemu`,
-        `rv_plic_qemu`, `kernel_bus_irq_raspi3b_qemu` and `kernel_guides_virt_qemu`.
+      - Held by `executor_interrupt_gate_test`, `executor_interrupt_spin_test`,
+        `cm_held_line_qemu`, `rv_plic_qemu`, `kernel_bus_irq_raspi3b_qemu` and
+        `kernel_guides_virt_qemu`.
       - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
             a line) is shown harmless, or to bring one empty interrupt at most. QEMU's model
             accepts it; phase 15 has the board.

@@ -14,6 +14,8 @@
 - Fixed: a task in `wait_edge` or `wait_level` slept on when the chip was lost. The poll
   that finds no chip now ends every such wait with `gpio::error::fault`; an armed pin
   stays armed.
+- A pin's `wait_edge` returns `gpio::edge_awaiter`; `gpio_bank` has none of its own.
+  Usage guide unchanged: a wait for an edge looks and ends as before.
 - `gpio_bank::present()` asks whether the chip answers, and a pin's `level()` is `read()`
   with `fault` for a lost link, both with nothing armed too.
 - Fixed: a PWM apply canceled after its registers were written completed with its waveform,
