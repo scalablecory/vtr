@@ -14,6 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   counted in `no_memory` (new in the four stats). Every device of a lost hub is told gone,
   or is in `taken()` when `run` was stopped first. In `ecm_device` such a frame also left
   a request counted as in flight, so that every later `detach()` timed out.
+  Usage guide unchanged: its programs run a keyboard as before, and it says nothing of a
+  frame that is refused.
 - Fixed: a request of `msc::disk` that ended because a coroutine frame was refused left
   the disk in use for good, so every later one was refused, and `detach()` panicked.
 - Fixed: a device whose `hub_device::enumerate_port` a refused frame ended could answer at
