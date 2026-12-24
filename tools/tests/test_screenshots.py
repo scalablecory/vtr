@@ -400,14 +400,19 @@ class MainTest(unittest.TestCase):
 
     def test_no_optimizer_refuses_before_anything_runs(self):
         # --out a temporary directory: a mutant that drops the refusal writes the captions
-        # there, not over the checkout's docs/README.md.
+        # there, not over the checkout's docs/README.md; and the measurement lock faked, so
+        # such a mutant does not wait on another run's lock.
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(png, 'find_optimizer', return_value=None), \
                 mock.patch.object(shots, 'take') as take, \
+                mock.patch.object(shots, 'locked_run', return_value=0) as locked, \
+                mock.patch.dict(os.environ, {}, clear=False), \
                 mock.patch.object(subprocess, 'run') as run:
+            os.environ.pop(shots.LOAD_ENV, None)
             with self.assertRaisesRegex(SystemExit, 'no PNG optimizer'):
                 shots.main(['--no-build', '--out', tmp])
         take.assert_not_called()
+        locked.assert_not_called()
         run.assert_not_called()
 
     def written(self, argv, load_env=None, load=1.25):
