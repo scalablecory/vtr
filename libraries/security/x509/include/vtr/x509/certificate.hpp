@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vtr/x509/der.hpp>
 #include <vtr/x509/error.hpp>
 
@@ -140,6 +141,49 @@ struct parse_limits {
   std::size_t max_subtrees = 64;       // nameConstraints subtrees, permitted plus excluded
 };
 
+// The DNS names among validated GeneralNames content, in their order, for a range-for. It
+// looks into the certificate's bytes and not into the `certificate`.
+class dns_name_range {
+public:
+  // At the end, `name_` has no data.
+  class iterator {
+  public:
+    using value_type = std::string_view;
+    using difference_type = std::ptrdiff_t;
+    iterator() = default;
+    explicit iterator(bytes names) : rest_(names) { ++*this; }
+    std::string_view operator*() const { return name_; }
+    iterator& operator++() {
+      name_ = {};
+      while (name_.data() == nullptr) {
+        const auto next = rest_.next();
+        if (!next)
+          break;
+        if (static_cast<name_type>(next->tag & 0x1f) == name_type::dns_name)
+          name_ = der::as_chars(next->content);
+      }
+      return *this;
+    }
+    iterator operator++(int) {
+      const iterator before = *this;
+      ++*this;
+      return before;
+    }
+    bool operator==(const iterator& o) const { return name_.data() == o.name_.data(); }
+
+  private:
+    der::reader rest_;
+    std::string_view name_;
+  };
+
+  explicit dns_name_range(bytes names) : names_(names) {}
+  iterator begin() const { return iterator(names_); }
+  iterator end() const { return {}; }
+
+private:
+  bytes names_;
+};
+
 struct certificate {
   bytes der;                    // the whole certificate
   bytes tbs;                    // TBSCertificate encoding (what the signature covers)
@@ -181,6 +225,9 @@ struct certificate {
   bytes subject_key_id;
   bool has_authority_key_id = false;
   bytes authority_key_id; // keyIdentifier; empty if the extension has none
+
+  // The DNS names it is for, `*.example.com` as it is written. Addresses are not among them.
+  dns_name_range dns_names() const { return dns_name_range(san); }
 
   bool self_issued() const { return der::equal(issuer, subject); }
   // An empty Name is the two octets 30 00.

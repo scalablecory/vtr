@@ -164,6 +164,70 @@ TEST_CASE("path: the error reported is the deepest attempt's") {
   CHECK_EQ(run({"leaf", "ica", "ica_ku_no_cert_sign"}, {"root_expired"}), "expired");
 }
 
+TEST_CASE("path: an error says which certificate it is about, as the peer sent them") {
+  constexpr std::size_t unset = 99;
+  // The error and the number, "-" when it was not written.
+  const auto failed = [](names peer, names anchors, const verify_options& o = {},
+                         std::string_view host = "") {
+    std::vector<bytes> chain;
+    for (const char* n : peer)
+      chain.push_back(der_of(n));
+    std::vector<certificate> store;
+    for (const char* n : anchors)
+      store.push_back(*parse_trust_anchor(der_of(n)));
+    const auto id =
+        host.empty() ? reference_identity::none() : *reference_identity::from_host(host);
+    checked_verifier v;
+    std::size_t at = unset;
+    const auto r = verify_chain<8>(chain, store, now, id, v, o, &at);
+    return (r ? "ok" : std::string(to_string(r.error()))) + " " + std::to_string(at);
+  };
+  // About the server's own: its name, its form, and that nobody above it was sent.
+  CHECK_EQ(failed({"leaf", "ica"}, {"root"}, {}, "other.org"), "host_mismatch 0");
+  CHECK_EQ(failed({"v1_leaf", "ica"}, {"root"}), "bad_version 0");
+  CHECK_EQ(failed({"leaf"}, {"root"}), "unknown_issuer 0");
+  CHECK_EQ(failed({}, {"root"}), "truncated 0");
+  // About one between, wherever it stands among the others.
+  CHECK_EQ(failed({"leaf", "ica_expired"}, {"root"}), "expired 1");
+  CHECK_EQ(failed({"leaf", "root_ed25519", "ica_expired"}, {"root"}), "expired 2");
+  CHECK_EQ(failed({"leaf", "root_ed25519", "ica"}, {"root384"}), "unknown_issuer 2");
+  verify_options none_between;
+  none_between.max_intermediates = 0;
+  CHECK_EQ(failed({"leaf", "ica"}, {"root"}, none_between), "chain_too_long 1");
+  // About an anchor: one past the last that was sent.
+  CHECK_EQ(failed({"leaf", "ica"}, {"root_expired"}), "expired 2");
+  CHECK_EQ(failed({"leaf", "ica"}, {"root_no_bc"}), "not_a_ca 2");
+  // A signature and a name are about the certificate that has them, not the one above.
+  CHECK_EQ(failed({"leaf_wrong_signer", "ica"}, {"root"}), "bad_signature 0");
+  CHECK_EQ(failed({"ncleaf_dns_outside", "nc_dns_permitted"}, {"root"}), "name_constraints 0");
+  CHECK_EQ(failed({"nc_sub_leaf", "nc_sub_ica_outside", "nc_dns_permitted"}, {"root"}),
+           "name_constraints 1");
+  verify_options no_work;
+  no_work.max_signature_checks = 1;
+  CHECK_EQ(failed({"leaf", "ica"}, {"root"}, no_work), "search_budget 1");
+  // The deepest attempt's, as the error is.
+  CHECK_EQ(failed({"leaf", "ica_ku_no_cert_sign", "ica"}, {"root_expired"}), "expired 3");
+}
+
+TEST_CASE("path: an issuer whose key is of no known kind is the one that the error is about") {
+  // The curve of the intermediate's key becomes another one.
+  const bytes leaf = der_of("leaf"), ica = der_of("ica");
+  constexpr auto& p256 = der::oid_bytes_v<0x2a, 0x86, 0x48, 0xce, 0x3d, 3, 1, 7>;
+  std::vector<std::byte> strange(ica.begin(), ica.end());
+  const auto curve = std::ranges::search(strange, p256);
+  REQUIRE(!curve.empty());
+  curve.back() = std::byte{9};
+  const auto root = parse_trust_anchor(der_of("root"));
+  REQUIRE(root.has_value());
+  const bytes sent[] = {leaf, strange};
+  accept_all v;
+  std::size_t at = 99;
+  const auto r = verify_chain<8>(sent, {&*root, 1}, now, reference_identity::none(), v, {}, &at);
+  REQUIRE(!r.has_value());
+  CHECK_EQ(to_string(r.error()), "unsupported_public_key");
+  CHECK_EQ(at, 1u);
+}
+
 TEST_CASE("path: matching key identifiers are tried first") {
   // leaf3 names N_ICA as its issuer: both ica_pathlen0 and the self-issued ica (whose key
   // signed it) match by name; its authorityKeyIdentifier picks the self-issued one first,

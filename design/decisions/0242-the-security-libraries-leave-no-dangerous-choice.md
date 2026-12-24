@@ -4,7 +4,9 @@
 - Date: 2026-12-24
 - Phase: 12m (batch 6)
 - Governs: `libraries/security/crypto/`, `libraries/core/random/`,
-  `hal/linux/random-linux/`, `hal/windows/random-windows/`, `cmake/vtr.cmake`
+  `hal/linux/random-linux/`, `hal/windows/random-windows/`, `cmake/vtr.cmake`,
+  `libraries/security/x509/`, `libraries/security/x509-crypto/`, `hal/linux/x509-linux/`,
+  `hal/windows/x509-windows/`
 
 ## Context
 
@@ -22,10 +24,7 @@ of the guides found four defects:
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
 owner has not asked for them. The target programs were written out in full, before the
-library. Those of `crypto` are its examples now. Those of `x509` and `x509-crypto`
-(x509_target.cpp, x509_crypto_target.cpp, x509_crypto_server_target.cpp and
-x509_crypto_device_target.cpp) come back into their `examples/` from revision 1de2b141d
-with the calls that they need, items 9 to 11 and 14 to 16.
+library, and are the libraries' examples now.
 
 Bounds: the calls of `tls`, `quic` and `web` stay as they are. `hello_web` grows only by
 what items 3 and 12 cost, whose defects lose content or make a useless certificate. The
@@ -110,8 +109,10 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
 
 - **9. `verify_chain_for(host, sent, trusted, now)`** in `x509-crypto`: is this chain
   good, for this name, now. It has "chain" in its name because it judges certificates,
-  which anybody can copy, and not the server that shows them. `now` is
-  `std::chrono::sys_seconds`, so milliseconds do not compile. The refusal says why and at
+  which anybody can copy, and not the server that shows them. `now` is a
+  `std::chrono::sys_seconds`, or one of minutes, hours or days; milliseconds and another
+  clock's time do not compile. (The header tells one by its form, `judged_at`, since
+  `<chrono>` would cost every includer two seconds.) The refusal says why and at
   which certificate. The algorithms are a template argument, all by default. Its comment,
   and the guide beside the call, say what it does not do: whoever shows the chain need not
   hold its key, which is TLS's to check, and whether a certificate was withdrawn is not
@@ -125,7 +126,8 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
   read) or any purpose, because otherwise it is for something else. With both extensions
   both must allow it, each looked at by itself (RFC 5280 4.2.1.12). With neither it is
   allowed. This call looks the purpose up in the certificate, so `x509::parse` does not
-  grow. The refusal tells "not signed" from "this certificate is not for that". It says
+  grow. The refusal tells "not signed" from "this certificate is not for that", and both
+  from a kind of key that it cannot check, which is no judgment about the text. It says
   nothing about who the holder is, or whether the certificate is still good.
 - **11. `own_certificate(name, key, chance)`** is a device's certificate in one call, with
   the profile of `x509::issue`. `fingerprint(der)` gives the text that browsers show.
@@ -136,7 +138,9 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
 - **13. `verify_chain` takes a `const` verifier.**
 - **14. `x509::read_pem(text)`** gives a `certificate_list`, which has its own copy. It
   reads the blocks marked CERTIFICATE (RFC 7468), ignores text around them, and passes
-  over others, a private key among them, without decoding them. Limits: 4 MiB of text and
+  over others, a private key among them, without decoding them. When there is no
+  certificate, it says what there is instead: a key, a locked one, a request, DER, or text
+  of two bytes a character. Limits: 4 MiB of text and
   1,024 certificates. A damaged certificate refuses the whole file, with its line. It is
   fuzzed from its first commit.
 - **15. `x509::system_anchors()`** in `<vtr/x509/system_anchors.hpp>`, by two components,
@@ -176,6 +180,7 @@ links nothing new.
 | a forged, expired or foreign certificate | `verify_chain_for(...)` | `x509::error`, and at which one |
 | a text that was not signed | `signed_by(...)` | `not_signed` |
 | a certificate for a web server | `signed_by(...)` | `not_for_signing` |
+| a key of a kind that is not known, or left out | `signed_by(...)` | `unsupported_key` |
 | a source that repeats itself | `box(key, seeded)` | does not compile |
 
 The same three mistakes at each new call:

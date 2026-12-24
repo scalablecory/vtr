@@ -30,7 +30,7 @@ if(TARGET x509_crypto_test)
   set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_crypto_dropped.rsp)
   file(GENERATE OUTPUT ${dropped_flags} CONTENT
     "-I$<JOIN:$<TARGET_PROPERTY:x509_crypto_test,INCLUDE_DIRECTORIES>,\n-I>\n")
-  foreach(n 0 1 2 3 4)
+  foreach(n 0 1 2 3 4 5 6)
     add_test(NAME x509_crypto_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_dropped.cpp)
@@ -40,6 +40,26 @@ if(TARGET x509_crypto_test)
         PASS_REGULAR_EXPRESSION "nodiscard")
     endif()
   endforeach()
+  # What must not compile: tests/x509_crypto_refused.cpp.
+  set(refused_1 "gives the same bytes again after a restart")
+  set(refused_2 "judged_at")
+  foreach(n 0 1 2)
+    add_test(NAME x509_crypto_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_crypto_refused.cpp)
+    set_tests_properties(x509_crypto_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(x509_crypto_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${refused_${n}}")
+    endif()
+  endforeach()
+endif()
+vtr_test(NAME x509_crypto_calls_test SOURCES tests/x509_crypto_calls_test.cpp DEPS x509-crypto)
+if(TARGET x509_crypto_calls_test)
+  target_compile_definitions(x509_crypto_calls_test PRIVATE
+    VTR_X509_CERTS="${x509_dir}/tests/certs" VTR_X509_LIMBO="${x509_dir}/tests/limbo"
+    VTR_X509_DOCUMENTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/documents")
+  target_include_directories(x509_crypto_calls_test PRIVATE ${x509_dir}/tests)
 endif()
 vtr_fuzz(NAME x509_crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS x509-crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
