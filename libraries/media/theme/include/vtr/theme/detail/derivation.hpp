@@ -188,11 +188,17 @@ private:
   // The partner found from the brand color: its hue turned, kept clear of the red of
   // `danger`, and its lightness brought near to where the new hue is strongest, since the
   // partner of a yellow is a blue, not a pale one.
+  //
+  // A grey has nothing across the wheel, and two greys are no theme: its partner is the hue
+  // it leans to, or a blue when it leans nowhere, at full strength.
   constexpr hex partner() const noexcept {
-    const tone from = tone_of(recipe_.seed.value);
-    if (from[1] == 0)
-      return recipe_.seed.value;
-    const double hue = clear_of_danger(from[2] + degrees_of(recipe_.turn), from[2] + 180);
+    tone from = tone_of(recipe_.seed.value);
+    double hue = clear_of_danger(from[2] + degrees_of(recipe_.turn), from[2] + 180);
+    constexpr double grey = 0.03, trace = 0.003, full = 0.12, blue = 250;
+    if (from[1] < grey) {
+      hue = from[1] < trace ? blue : clear_of_danger(from[2], from[2]);
+      from[1] = full;
+    }
     double strongest = 0.5, chroma = 0;
     for (double lightness = 0.5; lightness < 0.86; lightness += 0.05)
       if (const double now = color::max_chroma<color::srgb>(lightness, hue); now > chroma)

@@ -179,6 +179,18 @@ struct recipe {
     out.replacements.add({who, color, {only == mode::light, only == mode::dark}});
     return out;
   }
+  // The same for one mode, in the place of what was given for this role in that mode before:
+  // for an editor, where a person changes a color again and again.
+  [[nodiscard]] constexpr recipe instead(mode only, role who, given_color color) const noexcept {
+    recipe out = *this;
+    const int now = static_cast<int>(only);
+    int kept = 0;
+    for (const replacement& each : replacements)
+      if (each.who != who || !each.in[now] || each.in[1 - now])
+        out.replacements.items[kept++] = each;
+    out.replacements.count = kept;
+    return out.with(only, who, color);
+  }
   // A role of the program's own, or a set of them. In the rule of a set, a role that is a set
   // of the same size gives member i its member i.
   [[nodiscard]] constexpr recipe add(role who, const rule& how) const noexcept {
