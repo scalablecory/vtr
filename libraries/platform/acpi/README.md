@@ -31,7 +31,7 @@ damaged table), `examples/acpi_image.cpp` (in an image, compiled only). They rea
 `examples/q35-rsdp.bin` and `examples/q35-tables.bin`, the memory of a QEMU 11.1.4 `q35`
 (SeaBIOS, six of eight processors, two NUMA nodes) at 0xf5290 and 0xffe23b4.
 
-Untrusted input: firmware tables (every pointer and length in them), fuzzed by `acpi_tables_fuzz`.
+Untrusted input: firmware tables (pointers, lengths), fuzzed by `acpi_tables_fuzz`.
 Footprint gate: `acpi_footprint`.
 
 ## Ownership, cancellation, allocation

@@ -89,19 +89,24 @@ address. `init` starts from one address, that of the root pointer (the RSDP), an
 library finds the rest. Link `vtr::acpi`.
 
 - `madt()` sums up the table of processors and interrupt controllers.
-- `mcfg()` says where the registers of the PCI devices are. A bus has 1 MiB of them, bus
-  `b` at `base + (b << 20)`, and only the buses from `first_bus` to `last_bus` are there.
-- `find("HPET")` gives the bytes of any table by its four letters, or an empty span if the
-  machine has none.
+- `mcfg()` says where the registers of the PCI devices are. A device's function has 4 KiB
+  of them, at `base + (bus << 20 | device << 15 | function << 12)`, whatever `first_bus`
+  is, and only the buses from `first_bus` to `last_bus` are there. A large server has
+  several PCI segments, and `mcfg(1)` asks for the second.
+- `find("HPET")` gives the bytes of any table by its four letters, from its first letter
+  on, or an empty span.
 
 To make such files of another virtual machine, type `pmemsave 0xe0000 0x20000 bios.bin` in
-QEMU's monitor, look for the text `RSD PTR ` in the file, and save the memory that it
-points to in the same way.
+QEMU's monitor and look for the text `RSD PTR ` in the file. 16 bytes on is the address of
+the list of tables, a 32-bit number, and 24 bytes on a 64-bit one on machines that have
+it. Save some pages around it, and point the program at both.
 
 ## Start the other processors
 
 A processor is started by its APIC id, and the ids need not count from 0 without gaps.
-`processor_ids` lists them, the one that runs already first.
+`processor_ids` fills your list with them and says how many it wrote. The first is the
+processor that is running, which you name, so it takes one place. The others follow in the
+order of the table, each once, for as long as there is room.
 
 <!-- example: examples/acpi_processors.cpp#start -->
 ```cpp
@@ -118,7 +123,7 @@ void plan(const acpi::tables& pc, std::uint32_t boot, std::size_t most) {
 
 Memory is not equally far from all of them. The table that says so is the SRAT, and the
 library does not read it for you. It gives you the checked bytes and `load`, which reads a
-number from any address, aligned or not:
+number through a pointer, aligned or not. The bounds are yours to check, as here:
 
 <!-- example: examples/acpi_processors.cpp#entries -->
 ```cpp
@@ -160,7 +165,7 @@ void nodes(const acpi::tables& pc) {
 <!-- example: examples/acpi_processors.cpp#use -->
 ```cpp
 plan(pc, 0, 64);
-plan(pc, 0, 4);
+plan(pc, 4, 3); // started by hand on another one, and with little room
 nodes(pc);
 ```
 
@@ -169,7 +174,7 @@ The last two lines of output are for the next section.
 <!-- output: examples/acpi_processors.out -->
 ```text
 room for 64: 0 is up, start 1 2 3 4 5
-room for  4: 0 is up, start 1 2 3
+room for  3: 4 is up, start 0 1
 node 0:    640 KiB at       0x0, processors 0 1 2 3
 node 0: 130048 KiB at  0x100000, processors 0 1 2 3
 node 1: 131072 KiB at 0x8000000, processors 4 5
@@ -177,16 +182,17 @@ one bit wrong: a table of 0 bytes, 0 processors in it
 room for 64: 0 is up, start
 ```
 
-The table of this machine lists eight processors, of which two are not plugged in. The
-list leaves those out, and so does the count. (On a machine that can add processors while
-it runs, `madt().processors` counts the empty places too, and `processor_ids` does not.
-A processor whose id does not fit a byte has another type of entry in the SRAT, 2, which
-this program passes over.)
+The table of this machine has eight entries, two of them for processors that are not
+plugged in, and `processor_ids` leaves those out. (Where firmware marks an empty place as
+one that can be filled later, `madt().processors` counts it. The SRAT is no list of what
+runs: here it names all eight. A processor whose id does not fit a byte has another type
+of entry in the SRAT, 2, which this program passes over.)
 
 ## When it goes wrong
 
-Firmware has bugs, so a table counts only if its checksum is right. The end of the program
-above turns over one bit of the table of processors:
+Firmware has bugs, so a table counts only if its checksum is right, each time that you
+ask. The end of the program above turns over one bit of the table of processors, in the
+bytes that `look` hands out:
 
 <!-- example: examples/acpi_processors.cpp#damage -->
 ```cpp
@@ -201,14 +207,15 @@ zeros, `mcfg().base` is 0. `processor_ids` still has the processor that you told
 an image that starts what it lists comes up on one core rather than not at all. Look at
 the zeros before you use an address: an I/O APIC at 0 is none.
 
-`init` answers `false` for a bad root pointer or a bad list of tables, without saying
-which.
+The library does not say which of the two it was, damaged or never there. Nor does `init`,
+which answers `false` for a bad root pointer and for a bad list of tables.
 
 ## Use it in an image
 
 The function that you give to `init` is where your image says what memory it can read.
-Every address in the tables goes through it, before the checksum could prove it wrong, so
-answer `nullptr` for whatever is not mapped.
+It is asked for the first 36 bytes of a table, then for the whole of it, and the address
+comes from other memory whose checksum may be right and the number still wrong. So answer
+`nullptr` for whatever is not mapped.
 
 <!-- example: examples/acpi_image.cpp#image -->
 ```cpp

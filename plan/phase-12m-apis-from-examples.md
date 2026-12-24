@@ -82,6 +82,23 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 9, platform, the machine
 
+- [ ] `machine` ([guide](../libraries/platform/machine/USAGE.md)): a console in one line,
+      and a mapping that ends itself. Target example: examples/machine_target.cpp (new):
+      the disk driver of `examples/machine_dma.cpp` in six lines, on a model of a cache
+      that the library brings.
+      - `for (const char c : text)` breaks 1: wanted `machine::console_on<uart>`; the four
+        HALs write the same class.
+      - `memory.unmap(buffer, direction);` breaks 1: wanted
+        `const auto mapped = memory.map(buffer);`.
+      - `if (!machine::owns_dma_lines<Memory>(buffer, 0, 512))` breaks 4: wanted a `map`
+        that refuses such a buffer.
+      - `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
+        breaks 4: wanted `machine::testing::cached_memory<8192>`; the tests of `dwc2` have
+        such a model of their own.
+      - "implements what its compositions use from this list" breaks 2: wanted a type to
+        start from, that names each part still missing.
+      - Holds 3: the board, the port and the domain are types of the user's own.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `regs` ([guide](../libraries/platform/regs/USAGE.md)): registers and fields said
       once, and named without `.template`. Target example: examples/regs_target.cpp (new):
       the serial port of `examples/regs_hello.cpp`, with a wait that has its bound built
@@ -140,6 +157,23 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `pc.search(mapped)`.
       - `std::println("no ACPI tables here");` breaks 2: wanted
         `acpi::describe(tables.error())`, as the shared item on errors asks.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `topology` ([guide](../libraries/platform/topology/USAGE.md)): sets that can be gone
+      through, and the groups that share a cache in one call. Target example:
+      examples/topology_target.cpp (new): the plans of `examples/topology_workers.cpp` and
+      `examples/topology_nodes.cpp` with no loop up to `max_cpus`.
+      - `for (unsigned id = 0; id < topo::max_cpus; ++id)` breaks 1: wanted
+        `for (unsigned id : workers)`.
+      - `if (ours.contains(id) && !its_core.contains(id))` breaks 1: wanted
+        `const cpu_set work = ours - its_core;`.
+      - `if (cache.level == 3) {` breaks 4: wanted
+        `for (cpu_set group : pc.sharing_cache(3))`.
+      - `pc.cpus[pc.cpu_count++] = {.id = id, .core = static_cast<std::uint16_t>(id % 16)};`
+        breaks 1: wanted `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`.
+      - "Device locality (which node a NIC or its queues are attached to)" breaks 4:
+        wanted `m.node_of(device)`.
+      - Holds 2: the plans read as what they decide, and a wrong list is refused whole.
+      - Holds 3: a machine from Linux, from a test or from a kernel is the same struct.
       - Holds 5: no example reaches inside the library or works around a defect.
 
 ### Batch 10, platform, the buses

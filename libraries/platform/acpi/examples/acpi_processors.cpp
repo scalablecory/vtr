@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
 
   // guide: use
   plan(pc, 0, 64);
-  plan(pc, 0, 4);
+  plan(pc, 4, 3); // started by hand on another one, and with little room
   nodes(pc);
   // guide: end
 

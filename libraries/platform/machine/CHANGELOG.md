@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `USAGE.md`, the usage guide, with two examples in the place of the old one, and the
+  common sections in the README.
 - `dma_lines.hpp`: `owns_dma_lines<Domain>(lease, offset, bytes)` and `dma_line_bytes`, for
   a driver over a domain that is not coherent. New hazard: "A device's write into a cache
   line that the CPU also writes can be lost".
