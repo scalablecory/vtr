@@ -26,7 +26,7 @@ std::expected<mast::health, pi::firmware_error> health_of_pi() {
 bool tell_health_of_pi() {
   const auto health = health_of_pi();
   if (!health) {
-    vtr::aarch64::print("bcm2835: %s\n", mast::reason(health.error()));
+    vtr::aarch64::print("bcm2835: %s\n", describe(health.error()));
     return false;
   }
   char board[40] = {}; // print takes no string_view

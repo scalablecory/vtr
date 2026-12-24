@@ -31,8 +31,8 @@ owner has not asked for them. The target programs were written out in full befor
 library, and are now the components' examples as each is built: `i2c_rooms.cpp`,
 `i2c_starts.hpp` and `i2c_pi.cpp` (a Pi 3), `spi_knob.cpp`, `spi_who.hpp`,
 `gpio_lamp.hpp`, `gpio_ready.cpp`, `pwm_servo.cpp`, `pwm_fan.cpp`, `adc_battery.cpp`,
-`adc_average.cpp`, `skyworks_power.cpp` and `sciosense_faults.cpp`. Not built yet:
-`rp2350_target.cpp` (the same tasks on a Pico 2).
+`adc_average.cpp`, `skyworks_power.cpp` and `sciosense_faults.cpp`. The one for a Pico 2
+(rp2350_target.cpp, the same tasks) comes into the tree with items 13 and 14.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes
@@ -218,7 +218,8 @@ without an operating system yet, and nothing has run on an RP2350.
 The frame pool of a small chip is a fixed piece of its RAM (decision 0113). When it is
 empty, the call throws `out_of_space`. So "allocates nothing" holds for the calls that
 read and write, and not for the two that try again. The comments of those two say so, and
-`rp2350_target.cpp` gives the pool its memory, in the size that the build has measured.
+the program for a Pico 2 gives the pool its memory, in the size that the build has
+measured.
 
 ### Refusals side by side
 

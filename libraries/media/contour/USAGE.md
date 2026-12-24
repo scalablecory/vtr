@@ -174,7 +174,7 @@ less while it plays.
 ## When it goes wrong
 
 `prepare` takes 10000 to 192000 samples a second and knobs from 0 to 1. For anything else
-it returns a `vtr::contour::error`; `show` prints its name.
+it returns a `vtr::contour::error`; `show` prints what `describe` says of it.
 
 <!-- example: examples/contour_refused.cpp#settings -->
 ```cpp
@@ -186,8 +186,8 @@ show("a bass of 11", contour::prepare(48000, {.bass = 11}));
 <!-- output: examples/contour_refused.out -->
 ```text
 44100 samples a second   fine
-8000, as on a telephone  invalid_rate
-a bass of 11             invalid_control
+8000, as on a telephone  the sample rate is not between 10 kHz and 192 kHz
+a bass of 11             a knob is not between 0 and 1
 ```
 
 A failure while the sound runs is the cascade's, as its guide shows. If that says

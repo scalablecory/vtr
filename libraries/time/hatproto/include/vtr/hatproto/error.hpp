@@ -18,26 +18,53 @@ enum class error : std::uint8_t {
   bad_checksum, // a text line whose checksum does not match
 };
 
-constexpr const char* to_string(error e) noexcept {
-  switch (e) {
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
   case error::no_room:
-    return "no room";
+    return "there is no room for the message";
   case error::too_long:
-    return "too long";
+    return "the message is too long to be sent in one piece";
   case error::truncated:
-    return "truncated";
+    return "the message ends too early";
   case error::trailing:
-    return "trailing bytes";
+    return "the message goes on after its end: do both sides have the same version?";
   case error::bad_count:
-    return "bad count";
+    return "the message says that it holds more or less than it does";
   case error::bad_value:
-    return "bad value";
+    return "a value in the message cannot be: do both sides have the same version?";
   case error::bad_syntax:
-    return "bad syntax";
+    return "this line is not a message of the board";
   case error::bad_checksum:
-    return "bad checksum";
+    return "the line was damaged on its way";
   }
-  return "?";
+  return "unknown error";
+}
+
+// Why the board refused a request: the byte its error reply carries (payloads.hpp).
+enum class fault : std::uint8_t {
+  bad_crc = 1,
+  unknown_type = 2,
+  bad_argument = 3,
+  busy = 4,
+  update_failed = 5,
+};
+
+// The same in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(fault why) noexcept {
+  switch (why) {
+  case fault::bad_crc:
+    return "the request was damaged on its way to the board";
+  case fault::unknown_type:
+    return "the board does not know this request: is its firmware older?";
+  case fault::bad_argument:
+    return "a value in the request is out of its range";
+  case fault::busy:
+    return "the board is busy: ask again later";
+  case fault::update_failed:
+    return "the new firmware could not be stored on the board";
+  }
+  return "unknown error";
 }
 
 // A byte count written, or why nothing usable was.

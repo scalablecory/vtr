@@ -6,11 +6,7 @@ namespace contour = vtr::contour;
 
 int main() {
   const auto show = [](const char* what, const auto& filters) {
-    std::printf("%-24s %s\n", what,
-                filters                                              ? "fine"
-                : filters.error() == contour::error::invalid_rate    ? "invalid_rate"
-                : filters.error() == contour::error::invalid_control ? "invalid_control"
-                                                                     : "unrepresentable");
+    std::printf("%-24s %s\n", what, filters ? "fine" : describe(filters.error()));
   };
   // guide: settings
   show("44100 samples a second", contour::prepare(44100));

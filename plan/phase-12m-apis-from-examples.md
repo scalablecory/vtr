@@ -76,6 +76,9 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
+        `rp2350`, `arm` and `rp1` have it too. `clocksim`'s `converter_fault` has none: it
+        is a setting of the simulation, not an error.
       - [ ] The other libraries with an error enumeration and no text have none yet:
         `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's

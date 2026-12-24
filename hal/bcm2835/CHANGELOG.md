@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe` for `mailbox_error`, `property_error`, `firmware_refusal`, `firmware_error`,
+  `fb_error`, `fb_failure`, `clock_error`, `thermal_error` and `dma_error`: each error in
+  words, for the person who runs the program.
 - The register models are public, for a program's own tests: the headers of
   `vtr/bcm2835/testing/`, in namespace `vtr::bcm2835::testing`.
 - Fixed: a second `dma_channel::init` reset the channel under a running transfer, and

@@ -4,10 +4,15 @@
 #include <cstdint>
 #include <vtr/arm/pl031.hpp>
 #include <vtr/regs/sim.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 namespace pl031 = vtr::arm::pl031;
+
+TEST_CASE("pl031: each reason why there is no time has a text") {
+  CHECK_EQ(testing::error_text_fault(pl031::absent::not_pl031, pl031::absent::stopped), "");
+}
 
 namespace {
 using sim = regs::sim_space<8>;

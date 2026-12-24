@@ -120,7 +120,8 @@ are put together, with a filter around them, in
 `curve::error` has two values that you can meet. `invalid_parameter` is a setting that
 makes no curve: a ratio below 1, a negative knee or range. `invalid_input` is a level that
 is infinite or not a number, or a positive number given to `linear`. (The third,
-`unrepresentable`, needs a level near the largest `double`.)
+`unrepresentable`, needs a level near the largest `double`.) `describe` says them in
+words:
 
 <!-- example: examples/curve_refused.cpp#mistakes -->
 ```cpp
@@ -134,8 +135,8 @@ show("the level of silence", curve::reduction({}, -1.0 / 0.0));
 ```text
 the defaults, at 0 dB      takes off 6.0 dB
   without their 6 dB limit takes off 16.0 dB
-a ratio of 0.5             refused: the settings
-the level of silence       refused: the level
+a ratio of 0.5             a setting of the curve is out of its range
+the level of silence       the level is infinite or not a number, or the gain is above 0 dB
 ```
 
 The last one meets you with the first pause: the level of digital silence is minus

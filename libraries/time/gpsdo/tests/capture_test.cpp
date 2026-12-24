@@ -12,11 +12,18 @@
 #include <vtr/clocksim/clocksim.hpp>
 #include <vtr/clocksim/hat.hpp>
 #include <vtr/gpsdo/capture.hpp>
+#include <vtr/gpsdo/monitor.hpp>
 #include <vtr/gpsdo/pps.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace vtr::gpsdo;
+
+TEST_CASE("gpsdo: each refusal of a measurement and each fault of a source has a text") {
+  CHECK_EQ(testing::error_text_fault(capture_error::none, capture_error::ambiguous), "");
+  CHECK_EQ(testing::error_text_fault(fault::none, fault::noisy), "");
+}
 
 namespace {
 

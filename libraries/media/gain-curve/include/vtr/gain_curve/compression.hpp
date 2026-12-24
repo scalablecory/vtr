@@ -14,6 +14,19 @@ namespace vtr::gain_curve {
 // non-finite level or a positive gain; `unrepresentable`: a result outside the finite
 // range.
 enum class error { invalid_parameter, invalid_input, unrepresentable };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::invalid_parameter:
+    return "a setting of the curve is out of its range";
+  case error::invalid_input:
+    return "the level is infinite or not a number, or the gain is above 0 dB";
+  case error::unrepresentable:
+    return "the curve gives a gain too large or too small to compute";
+  }
+  return "unknown error";
+}
 // The curve: `threshold_db` (finite), `ratio` (>= 1; 1 means no compression),
 // `knee_db` (>= 0, the width of the soft knee centred on the threshold; 0 is a hard
 // knee) and `range_db` (>= 0, the most reduction ever applied).

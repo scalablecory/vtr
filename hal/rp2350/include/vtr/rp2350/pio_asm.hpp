@@ -46,6 +46,29 @@ enum class asm_error : std::uint8_t {
   wrap,           // .wrap before any instruction, or the wrap target after the wrap
 };
 
+// What is wrong with a program, in words for the person who writes it.
+[[nodiscard]] constexpr const char* describe(asm_error why) noexcept {
+  switch (why) {
+  case asm_error::none:
+    return "no error";
+  case asm_error::too_long:
+    return "the pin program has more than 32 instructions";
+  case asm_error::operand:
+    return "a number in an instruction is out of its range";
+  case asm_error::delay:
+    return "a delay is too long: side-set pins take bits from it";
+  case asm_error::side:
+    return "an instruction's side-set is missing, or too large for its pins";
+  case asm_error::sideset_config:
+    return "more side-set pins than an instruction has bits for";
+  case asm_error::label:
+    return "a jump goes to a label that is nowhere, or there are too many labels";
+  case asm_error::wrap:
+    return "the pin program's loop ends before it begins";
+  }
+  return "unknown error";
+}
+
 // The program's side-set (11.5.1): `count` data bits, an enable bit on top when
 // `optional`, written to pin directions instead of levels when `pindirs`.
 struct sideset {
