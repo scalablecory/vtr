@@ -1,7 +1,7 @@
 // Freestanding double-precision math (decision 0032): what the estimators need from libm,
 // for builds that have none.
 //
-//   sqrt         correctly rounded (round to nearest even), from an exact integer root
+//   sqrt         correctly rounded (sqrt.hpp, with isnan, isinf, isfinite and fabs)
 //   exp          within 1 ulp (tested against the host libm)
 //   log          within 0.52 ulp of the exact value (tested against mpmath)
 //   expm1, log1p accurate near zero
@@ -24,28 +24,18 @@
 #pragma once
 
 #include <bit>
+#include <cstddef>
 #include <cstdint>
-#include <limits>
 
+#include <vtr/fmath/sqrt.hpp> // IWYU pragma: export
 #include <vtr/wide/wide.hpp>
 
 namespace vtr::fmath {
 
-inline constexpr double nan = std::numeric_limits<double>::quiet_NaN();
-inline constexpr double inf = std::numeric_limits<double>::infinity();
 inline constexpr double ln2 = 0.693147180559945309417232121458176568;
 inline constexpr double pi = 3.14159265358979323846264338327950288;
 
-constexpr bool isnan(double x) noexcept { return x != x; }
-constexpr bool isinf(double x) noexcept { return x == inf || x == -inf; }
-constexpr bool isfinite(double x) noexcept { return !isnan(x) && !isinf(x); }
-constexpr double fabs(double x) noexcept {
-  return std::bit_cast<double>(std::bit_cast<std::uint64_t>(x) & ~(std::uint64_t{1} << 63));
-}
-
 namespace detail {
-
-constexpr std::uint64_t frac_mask = (std::uint64_t{1} << 52) - 1;
 
 // 2^k for k in [-1022, 1023], exactly.
 constexpr double pow2(int k) noexcept {
@@ -76,65 +66,11 @@ constexpr double ldexp(double x, int k) noexcept {
   return x * pow2(k);
 }
 
-// Splits finite nonzero |x| into m * 2^e with m a 53-bit integer (bit 52 set).
-constexpr void decompose(double x, std::uint64_t& m, int& e) noexcept {
-  const std::uint64_t b = std::bit_cast<std::uint64_t>(x);
-  const int be = static_cast<int>((b >> 52) & 0x7ff);
-  m = b & frac_mask;
-  if (be == 0) { // subnormal
-    e = -1074;
-    while ((m & (std::uint64_t{1} << 52)) == 0) {
-      m <<= 1;
-      --e;
-    }
-  } else {
-    m |= std::uint64_t{1} << 52;
-    e = be - 1075;
-  }
-}
-
 // ln 2 split so k * ln2_hi is exact for |k| < 2^11.
 inline constexpr double ln2_hi = 6.93147180369123816490e-01;
 inline constexpr double ln2_lo = 1.90821492927058770002e-10;
 
 } // namespace detail
-
-constexpr double sqrt(double x) noexcept {
-  if (isnan(x) || x == 0 || x == inf)
-    return x; // keeps -0
-  if (x < 0)
-    return nan;
-  std::uint64_t m;
-  int e;
-  detail::decompose(x, m, e);
-  if (e & 1) { // make the exponent even: x = m 2^e, e even
-    m <<= 1;
-    e -= 1;
-  }
-  // M = m 2^sh with sh even and M in [2^108, 2^110): its root has 55 bits.
-  int sh = 108 - (static_cast<int>(std::bit_width(m)) - 1);
-  if (sh & 1)
-    ++sh;
-  const wide::UInt<128> big = wide::UInt<128>(m) << static_cast<std::size_t>(sh);
-  const wide::UInt<128> r = wide::isqrt(big);
-  const bool exact = r * r == big;
-  std::uint64_t root = r.low64(); // < 2^55
-  int exp2 = (e - sh) / 2;        // sqrt(x) = root * 2^exp2 (plus the remainder)
-  // Round 55 bits to 53: guard bit, then sticky (bit 0 and the remainder).
-  std::uint64_t q = root >> 2;
-  const bool guard = (root >> 1) & 1;
-  const bool sticky = (root & 1) || !exact;
-  if (guard && (sticky || (q & 1)))
-    ++q;
-  exp2 += 2;
-  if (q >> 53) { // rounding carried into a 54th bit
-    q >>= 1;
-    ++exp2;
-  }
-  // q has bit 52 set; the value is q 2^exp2, always normal for a sqrt.
-  return std::bit_cast<double>((static_cast<std::uint64_t>(exp2 + 52 + 1023) << 52) |
-                               (q & detail::frac_mask));
-}
 
 // e^r - 1 for |r| <= 1, by its Taylor series: r + (r^2/2 + r^3 P(r)), where only the
 // small parenthesized part carries rounding error, so the result is within about 1 ulp.

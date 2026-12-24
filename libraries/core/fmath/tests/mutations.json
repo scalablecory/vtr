@@ -68,5 +68,86 @@
   "to": "if (false)\n    return a * exp(a * log(x) - x - lgamma1p(a));",
   "test": "fmath_test",
   "why": "the small-a prefix is not the Stirling form"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "if (isnan(value))\n    return value; // the instruction",
+  "to": "if (isnan(value) && false)\n    return value; // the instruction",
+  "test": "fmath_sqrt_test",
+  "filter": "zeros, infinities",
+  "preset": "linux-gcc",
+  "why": "a signaling NaN comes back as it went in, at run time as in constant evaluation"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "if (value < 0)\n    return nan; // the instruction's",
+  "to": "if (value < 0 && false)\n    return nan; // the instruction's",
+  "test": "fmath_sqrt_test",
+  "filter": "zeros, infinities",
+  "preset": "linux-gcc",
+  "why": "a negative argument gives fmath's NaN, not the instruction's"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "if (value == 0 || value == inf)",
+  "to": "if (value == 0)",
+  "test": "fmath_sqrt_test",
+  "filter": "zeros, infinities",
+  "preset": "linux-gcc",
+  "why": "constant evaluation gives infinity for infinity"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "const bool sticky = (root & 1) || !exact;",
+  "to": "const bool sticky = (root & 1) || (!exact && false);",
+  "test": "fmath_sqrt_test",
+  "filter": "the integer root and the instruction agree",
+  "preset": "linux-gcc",
+  "why": "the integer root rounds up when only the remainder says that it is past halfway"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "const bool sticky = (root & 1) || !exact;",
+  "to": "const bool sticky = (root & 1) || (!exact && false);",
+  "test": "fmath_sqrt_test",
+  "filter": "run time gives the bits of constant evaluation",
+  "preset": "linux-clang",
+  "why": "the arguments compared with constant evaluation hold the hard ones too"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "return _mm_cvtsd_f64(_mm_sqrt_sd(v, v));",
+  "to": "return _mm_cvtsd_f64(_mm_sqrt_sd(v, _mm_mul_sd(v, _mm_set_sd(1.0000000000000002))));",
+  "test": "fmath_sqrt_test",
+  "filter": "run time gives the bits of constant evaluation",
+  "preset": "linux-gcc",
+  "why": "GCC's run time gives the correctly rounded root, not one next to it"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "return __builtin_elementwise_sqrt(value);",
+  "to": "return static_cast<double>(__builtin_elementwise_sqrt(static_cast<float>(value)));",
+  "test": "fmath_sqrt_test",
+  "filter": "run time gives the bits of constant evaluation",
+  "preset": "linux-clang",
+  "why": "Clang's run time gives the root in double precision"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "#if defined(__SSE2__)\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
+  "to": "#if defined(__SSE2__) && 0\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
+  "test": "fmath_sqrt_test",
+  "filter": "a hosted 64-bit target takes the instruction",
+  "preset": "linux-clang",
+  "why": "Clang takes the instruction at run time; without it only the cost would tell"
+ },
+ {
+  "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
+  "from": "#elif defined(__SSE2__)",
+  "to": "#elif defined(__SSE2__) && 0",
+  "test": "fmath_sqrt_test",
+  "filter": "a hosted 64-bit target takes the instruction",
+  "preset": "linux-gcc",
+  "why": "GCC takes the instruction at run time; without it only the cost would tell"
  }
 ]

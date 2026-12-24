@@ -141,13 +141,16 @@ shows (M5) have landed.
 - [x] Carried from phase 8 (Claude, under the 2026-12-09 delegation): `stability` EDF for... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 9 (Claude, under the delegation, 2026-12-10)... (done: plan/done/phase-13-precision-time.md)
 - [x] Carried from phase 8's `ntp-math`... (done: plan/done/phase-13-precision-time.md)
-- [ ] `sqrt` runs an integer Newton method at run time too (WR-C7, S; from the
-      whole-repository review, placed by the lead 2026-12-23): the 128-bit method in both
-      evaluations (`libraries/core/fmath/include/vtr/fmath/fmath.hpp`), about 40 calls in
-      libraries and hal, this phase's Cholesky and quantiles among them. Use the
-      instruction under `if !consteval`. Both are correctly rounded, so the invariant
-      "constant evaluation agrees with run time" holds; the tests show it, at both
-      evaluations, on the same inputs.
+- [x] `sqrt` takes the target's instruction at run time (WR-C7, S; from the
+      whole-repository review, placed by the lead 2026-12-23), in
+      `libraries/core/fmath/include/vtr/fmath/sqrt.hpp`; the 128-bit integer root stays
+      for constant evaluation, software doubles (Cortex-M33, RV32IMAC) and GCC off x86.
+      `__builtin_sqrt` is a call to libm under `-ffreestanding`, and with Clang
+      unoptimized, so it is `__builtin_elementwise_sqrt` or `_mm_sqrt_sd`. The same bits,
+      zeros, infinities, NaNs and negatives included (`fmath_sqrt_test`, on x86-64 with
+      both compilers, FMA and AArch64). 1,486 instructions to 14.5; NTP's full client
+      24,052 to 8,384 a reply; hello_web 1,016 bytes smaller on kvm-x86_64, 860 on
+      qemu-aarch64. No time was measured.
 
 Decisions to close: disciplining loop; oscillator selection policy; timestamp sources
 (software, driver, NIC hardware) and their HAL interface.
