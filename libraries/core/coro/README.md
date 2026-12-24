@@ -203,6 +203,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is said.
 - `coro_refused_test`: the default pool empty under `when_all` and a detached start.
+- `coro_refuse_nth_test` (3 cases): each frame of a call refused in its turn, through
+  `vtr/allocators/testing/refuse_nth.hpp`.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
