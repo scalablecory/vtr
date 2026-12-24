@@ -163,7 +163,8 @@ in the air: 0
 ```
 
 To give one object back and take another took this many nanoseconds, for objects of 20
-bytes and of 1500 (Ryzen 9 5950X, GCC 14 at `-O2`, load 3):
+bytes and of 1500 (Ryzen 9 5950X, GCC 14 at `-O2`, load 3; provisional, until they are
+taken again on a quiet machine):
 
 | Alive | Which one goes back | `object_pool` | `new`, glibc | [`vtr::gheap`](../gheap/USAGE.md) |
 |---|---|---|---|---|

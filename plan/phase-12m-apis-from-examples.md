@@ -393,7 +393,8 @@ Each batch of 12l appends its components' items under its own heading below.
         goes through `grow`, which links that one into `full_` and takes the other out of
         `partial_` again, with one free buffer in it. That is four list changes, which
         write to the records of neighbouring slabs too, and with 100,000 alive those are
-        not in the cache.
+        not in the cache. Before any fix, count the list moves per pair in the benchmark's
+        random order: near four confirms the guess, near none refutes it.
         The benchmark belongs in `pools_bench`. Every allocator there must construct the
         same object: a first measurement zeroed the pool's and not the heap's, and said
         wrongly that large objects take twice as long in the pool.
