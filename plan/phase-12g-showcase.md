@@ -1039,10 +1039,13 @@ line), each part's absence still proven by a footprint gate.
             is unchanged. Claude's reading: in `hello_web_qemu` QEMU's RTC seeds the
             clock, so `/now` answers with the RTC's time before NTP's and never 503 there;
             the lead chose this run over making the check optional (2026-12-22).
-        - [ ] The display's 503 line is still checked only when a run saw the 503
-              (`hello_web_qemu`'s screen check, and `hello_web_hyperv_qemu`'s with
-              `--no-rtc`): the new run has no display, so no test sees the 503 on the
-              screen every run.
+        - [x] The display's 503 line is checked every run: `hello_web_qemu_no_rtc` now
+              boots with the display (`--display`, q35's VGA), and after the 503's console
+              line `check_before_lease` takes a screendump once the console is quiet,
+              checks it pixel for pixel against the replayed console (the status line
+              "vtr  no address  up H:MM:SS  requests N  ntp not synchronized"), and
+              requires a log row with the 503 line. kvm-x86_64: `hello_web_qemu_no_rtc`
+              24.8 s, `hello_web_qemu` 17.6 s.
         - [ ] The guest may ignore a DHCP OFFER that comes around its link-local bind:
               in `hello_web_qemu_no_rtc`'s first runs its DISCOVER was backed off,
               dnsmasq's 3 s ping delayed the OFFER, the link-local address bound at
@@ -1052,10 +1055,21 @@ line), each part's absence still proven by a footprint gate.
               until it fails; in `libraries/net/dhcp`'s selecting state, check whether
               the link-local bind resets the transaction id or the socket, or drops an
               OFFER; reproduce it in the twin with a server delayed past the claim.
-        - [ ] The event-log GIF at the head of the showcase (retaken 2026-12-16) still
-              shows "advertises 192.168.100.79 and 1 more (192.168.100.79 added)": retake
-              it with the full set, in the lead's quiet window with the other
-              screenshots.
+        - [x] The event-log GIF at the head of the showcase is retaken with the full
+              address set: vtr.local's "advertises" lines name each address (the lease's
+              IPv4 address, "1 of 2, added", and the link-local IPv6 one, "2 of 2"), and
+              the traffic has HTTP/3 GETs over QUIC beside HTTP/1.1 and HTTP/2
+              (`screenshots.py`'s `Http3`, through `h3_fetch` and aioquic; the tool
+              refuses before booting when no aioquic Python is found). Taken in the lead's
+              quiet window under the measurement lock, the 1-minute load 0.07 at the start
+              and 4.53 at the end, with the other screenshots (the dashboard counts the
+              same traffic). Eight new entries killed in
+              `tools/tests/screenshots_mutations.json`; the showcase's caption and the
+              README teaser's alt text name the three protocols and the time source.
+          - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
+                a chronyd on the host), not `--live-ntp`: time.local did not resolve on
+                this machine (getaddrinfo: no such name; avahi had no record). Retake with
+                `--live-ntp` once time.local resolves.
     - [ ] The option `web::ipv6{}`: SLAAC and `dhcp6` on the UEFI hosts, every listener
       one per family, the resolver asking AAAA; on Linux, listeners per family over
       11b's IPv6 hosted sockets (decision 0108, item 29).
@@ -1258,9 +1272,18 @@ line), each part's absence still proven by a footprint gate.
         counted in a shortened change ("A and 1 more added", when the RA's address came in
         the same look as another) as well as named. A failed run's log holds the whole
         console.
-        - [ ] `display_out::set_utc_offset`'s forwarding of the change's instant
-          (platforms/web-host/uefi/.../host_log.hpp) has no deterministic test: only a
-          QEMU run where a line waits through NTP's adjustment shows it.
+        - [x] `display_out`'s forwarding of the change's instant has a deterministic
+          test: `display_out` moved from the UEFI host's `host_log.hpp` to
+          `platforms/web-host/common/include/vtr/web_host/display_out.hpp` (hosted, the
+          UEFI host names it), and `hello_web_display_out` (two cases, linux) logs a line
+          before any time, one under the RTC's time and one under NTP's, each drawn after
+          the next change, through `host_events`' `ntp_rtc_time` and `ntp_wall_time` into
+          a `marked_log_sink` grid, and reads each row's time (uptime, `~` RTC, NTP).
+          Four mutants killed (both setters' instant, the UTC setter's and `write`'s
+          calls; hello-web's `tests/mutations.json`); the spec's two QEMU-oracle entries
+          on the old lines went, the defensive "survives" one with them (the hosted test
+          kills it). hello_web's image unchanged (footprint diff, kvm-x86_64: +0 apart
+          from the reverted `owned_room` move).
         - [x] `host_events`' `set_utc_offset_of` and `set_approximate_utc_offset_of`
           (event_log.hpp) refuse to compile a sink whose setter takes the offset alone
           (an `else static_assert`); a sink with no setter is still skipped.
@@ -1577,12 +1600,32 @@ line), each part's absence still proven by a footprint gate.
             `stack::write_now` +111, the write awaiters -61, `after_change` -17; in
             `hello_web` also the KeyUpdate fix's tls +60). Every program with native TCP
             pays it; `owned_room` out of line is the candidate to shrink.
+            - [ ] partial: tried and reverted. `owned_room` out of line (declared in
+              `tcp.hpp`, defined in `tcp.cpp`): `footprint.py diff --symbols
+              hello_minimal,hello_web -p kvm-x86_64` against 611935d6a gave
+              `hello_minimal` and `hello_web` each +38 symbol bytes (`.text` +32):
+              `owned_room` grows 234 -> 272 and stays a single out-of-line function in
+              both (Clang already emitted it once and called it from its three sites), so
+              moving it shrinks nothing. The cost is the contract itself (the
+              copy-or-lend decision: state, window, the newest range's lease and its
+              unsent bytes, read at each of the three sites). What would shrink it: a
+              native stack whose writes never lend (copy every owned write into the
+              ring), or a `stack` option that drops lending for a program with no large
+              writes; neither tried. Reason for `hello_minimal` not at +0: it has native
+              TCP and the contract is tcp's, for every protocol on the stack.
           - [ ] partial: a peer that stops acknowledging holds what its window took
             (large lent writes; up to the 8 send ranges) until the http `write_timeout`
             or, for a protocol without one, until retransmission gives up (342 s in
             `netstack_owned_test`). The twin's response pool is a fixed 8 (a simulation);
             the UEFI host's is a `paged_buffer_pool`, so there it costs pages, not
             refusals. Not changed in this batch.
+            - [x] Recorded as the netstack's Known hazard ("A peer that stops
+              acknowledging holds its lent writes until retransmission gives up", its
+              README and CHANGELOG) with the bounds above: http's `write_timeout` (held 30
+              to 40 s in `hello_web_events_twin`), retransmission's give-up (342 s in
+              `netstack_owned_test`), no RFC 5482 user timeout, pages on the paged pool.
+              The behaviour is unchanged; closing it is the lead's (a protocol with no
+              write timeout of its own is bounded only by retransmission).
         - [x] A streamed request is logged from its real peer on HTTP/1.1, HTTP/2 and
           HTTP/3: `http::peer_streaming_handler` and `detail::call_stream` (`peer.hpp`),
           called at http's `stream_request`, http2's `run_streaming` and http3's
@@ -1607,6 +1650,22 @@ line), each part's absence still proven by a footprint gate.
           - [ ] partial: HTTP/1.1's `stream_request` grows 1055 bytes in `hello_web` for
             the peer (two connection types, both behind the Alt-Svc wrapper), where
             HTTP/2's grows 220; not looked into.
+            - [ ] partial: looked into, not shrunk. Measured by building `hello_web`
+              (kvm-x86_64) with `call_stream`'s peer form disabled and diffing the two
+              ELFs (`footprint.py diff --symbols A B --disasm stream_request`):
+              `stream_request` (.resume) 7032 -> 7999 (+967), `run_streamed` +247,
+              `run_streaming` +220. Inside `stream_request`'s resume function: the peer
+              read is one call (`tcp6_stream::peer_endpoint`, through `legacy_stream`'s
+              `peer_address`, 27 bytes inlined); the four-argument `announced_handler::
+              stream` and `logged_handler::stream` inline to 288 and 215 bytes where the
+              three-argument ones were 85 and 82; the rest (686 -> 767 instructions, the
+              stack frame 0x58 -> 0x78) is register pressure: the coroutine frame's
+              pointer moves from `%rbx` to a stack slot and is reloaded at each use
+              across the whole function. HTTP/2's grows less because its streaming
+              coroutine is smaller. What would shrink it: read the peer once per
+              connection (a field the connection fills at accept, passed by reference),
+              so no address temporary lives in `stream_request`; not tried, as it adds a
+              field to every HTTP/1.1 connection of a program with a peer handler.
         - [ ] The line's time is the console's (uptime, then UTC once NTP sets the clock).
           - [x] Each `/log` event has `id:`, the line's sequence number in the feed, and a
             client that reconnects resumes after its Last-Event-ID
@@ -1624,13 +1683,24 @@ line), each part's absence still proven by a footprint gate.
             `hello_web` symbols 1891621 -> 1892140 (+519): `log_stream` +160,
             `batch::fill` +223, the router's `stream` +136 over the three protocols
             (passing the head).
-          - [ ] partial: no image has an events route whose handler names no head, so the
-            router's `stream` is not measured for one; `start_events` passes the head
-            into an inlined call that then drops it. Suggested: a `web_footprint` variant
-            with such a route.
-          - [ ] `examples/hello-web/sim/events_twin_test.cpp` is 1051 lines: split the
-            live-log cases into a file of their own. (From the batch's self-review,
-            2026-12-23.)
+          - [x] The router's `stream` for an events route whose handler names no head is
+            measured (no image has one; `start_events` passes the head into an inlined
+            call that then drops it). A `web_footprint` variant with such a route was
+            suggested.
+            - [x] Measured without an image: `web_events_test.cpp`'s table less its two
+              head-naming routes (seven routes, six events routes naming no head),
+              compiled with linux-clang's flags (`-O2`) against the router as it is and
+              against the router before the head was passed (`start_events(writer)`,
+              `call_events` taking the states only): the objects' code is identical
+              (`.text` 138222 bytes each; `objdump -d` differs only in the
+              `start_events` symbols' mangled names, which gained the head parameter).
+              Passing the head costs a handler that names none nothing. No footprint
+              test added: a `web_footprint` variant would need two routers to compare.
+          - [x] `examples/hello-web/sim/events_twin_test.cpp` (1051 lines) is split: the
+            live-log cases and their helpers moved to `sim/live_log_twin_test.cpp`, the
+            twin site both use (the upstream, the TLS client, `struct twin`) to
+            `sim/events_twin.hpp`; one ctest binary still (`hello_web_events_twin`, 28
+            cases). A pure move. (From the batch's self-review, 2026-12-23.)
       - [x] The page's log panel: `log.js` at `/log.js` (embedded as `metrics.js` is), an
         `EventSource` on `/log` that colours the console's SGR codes and keeps the last 200
         lines; `hello_web_twin` serves it and finds it on the page; `hello_web_qemu` reads

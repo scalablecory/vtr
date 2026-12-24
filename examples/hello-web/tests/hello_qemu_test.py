@@ -103,6 +103,8 @@ usage: hello_qemu_test.py IMAGE [--arch x86_64|aarch64] [--https [--h3]] [--mdns
                           gives a time before NTP's, whose first step is years)
                           [--rtc DATE]   (QEMU's RTC at DATE, which the clock refuses, and no
                           DHCP server until /now has answered 503 at the link-local address;
+                          with --display, the screendump then the grid the console draws,
+                          the 503's line on it and the status line with no address or time;
                           then the lease and NTP's time: nothing else)
                           [--keep-console FILE]   (the console goes to FILE as it comes, and
                           stays; without, it is a file in the lab's directory, whose path is
@@ -658,12 +660,43 @@ LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since p
 LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
 
 
-def check_before_lease(out, date, start_dhcp):
+# The status line before any address or time (format_status: no IPv4 or global IPv6
+# address, the uptime, NTP not synchronized).
+NO_TIME_STATUS = re.compile(
+    r'vtr  no address  up \d+:[0-5]\d:[0-5]\d  requests \d+  ntp not synchronized$')
+
+
+def check_screen_shows(out, tmp, line, status):
+    """With the console quiet, the screendump is the grid the console's log lines draw
+    (screen_text's replay, pixel for pixel), its status line matching STATUS, and a log row
+    of that grid starts with a console line matching LINE (a regular expression over the
+    line without its colours): why not, or None."""
+    st = qemu_run.screen_text_module()
+    ppm = os.path.join(tmp, 'screen.ppm')
+    before = qemu_run.screendump_when_quiet(
+        lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
+    if before is None:
+        return 'the console never went quiet for a screendump'
+    if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
+                    status=status):
+        return 'the screendump is not the event log the console shows'
+    width, height, _ = st.read_ppm(ppm)
+    _, columns, rows = st.layout(width, height)
+    grid = st.Grid(columns, rows, st.load_font())
+    st.replay_console(before, grid)
+    shown = [''.join(chr(cell[0]) for cell in row) for row in grid.cells()[1:]]
+    if not any(re.search(line, text) for text in shown):
+        return 'no row of the display matching %r' % line
+    return None
+
+
+def check_before_lease(out, date, start_dhcp, tmp=None):
     """--rtc DATE's checks, from the ready line on: the image took no time from an
     RTC reading DATE (implausible) and has no lease (no DHCP server yet), so nothing can give
     it a time and /now over its link-local address answers 503 with Retry-After, logged as
-    a warning; then `start_dhcp()` starts the lease's server, and /now gives NTP's time at
-    the leased address (check_time): why not, or None."""
+    a warning, and with a display (`tmp`, the lab's directory, given) shown on it
+    (check_screen_shows); then `start_dhcp()` starts the lease's server, and /now gives NTP's
+    time at the leased address (check_time): why not, or None."""
     if not wait_console(out, re.compile(IMPLAUSIBLE_LINE % re.escape(date), re.M), 5):
         return 'no line saying the RTC\'s %s is implausible' % date
     link_local = wait_console(out, LINK_LOCAL_LINE, 10)
@@ -680,6 +713,11 @@ def check_before_lease(out, date, start_dhcp):
     if not wait_console(out, re.compile(NOW_503_LINE, re.M), 5):
         return 'no log line for /now\'s 503 on the console'
     print('hello_qemu: GET /now 503 before the lease, with the RTC\'s %s refused' % date)
+    if tmp is not None:
+        problem = check_screen_shows(out, tmp, NOW_503_LINE, NO_TIME_STATUS)
+        if problem:
+            return 'before the lease: ' + problem
+        print('hello_qemu: the display shows /now\'s 503 before the lease')
     start_dhcp()
     # The client's DISCOVERs back off while no server answers (RFC 2131 4.1): the next may
     # be half a minute away.
@@ -1113,7 +1151,8 @@ class Run:
 def scenario_before_lease(run):
     """--rtc DATE."""
     run.wait_ready()
-    return check_before_lease(run.out, run.args.rtc[1], run.lab.start_dnsmasq)
+    return check_before_lease(run.out, run.args.rtc[1], run.lab.start_dnsmasq,
+                              run.lab.tmp if run.args.display else None)
 
 
 def scenario_mdns_conflict(run):
