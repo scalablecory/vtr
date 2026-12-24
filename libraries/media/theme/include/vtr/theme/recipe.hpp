@@ -1,0 +1,177 @@
+// A recipe: what a person decides about a theme. The rest is derived from it.
+//
+//   inline constexpr theme::recipe look =
+//       theme::from(0x6d28d9)                                  // the brand color
+//           .partner(theme::harmony::analogous)                // or a second color
+//           .with(danger, 0xb00020)                            // this one, exactly
+//           .add(track, theme::mix(surface, text, 0.1))        // a role of my own
+//           .require(theme::contrast(accent_text, track, 4.5)) // and what it must satisfy
+//           .exempt(disabled, raised);                         // this pair, on purpose
+//
+// One recipe serves a light and a dark theme. It is a plain value: each call returns a copy
+// with one thing added, and the order of the calls matters only for `add`, whose rules may
+// name only roles that come before them.
+//
+// Overrides (`with`):
+// - an overridden role has the color given, always; a rule that reads the role follows it;
+// - what is derived earlier, or from something else, stays as it is;
+// - the color is checked like any other and never adjusted.
+#pragma once
+
+#include <cstdint>
+
+#include <vtr/theme/requirement.hpp>
+#include <vtr/theme/role.hpp>
+#include <vtr/theme/rule.hpp>
+
+namespace vtr::theme {
+
+// Where the partner of the brand color lies on the wheel.
+enum class harmony { analogous, triad, split_complement, complement };
+
+// A color as someone gave it. One that sRGB cannot show is kept as its nearest, and reported.
+struct given_color {
+  hex value{};
+  bool outside = false; // of sRGB: the check of the recipe refuses it
+
+  constexpr given_color() = default;
+  constexpr given_color(hex exact) : value(exact) {}
+  constexpr given_color(std::uint32_t rrggbb) : value(rrggbb) {}
+  template <class Space, class T>
+  constexpr given_color(const color::color<Space, T>& any) {
+    const auto shown = color::convert<color::srgb>(color::color_cast<double>(any));
+    constexpr double slack = 0.5 / 255; // what rounding to 8 bits forgives
+    for (const double v : shown.c)
+      if (!(v >= -slack && v <= 1 + slack))
+        outside = true;
+    value = outside ? fitted(color::convert<color::oklch>(color::color_cast<double>(any)))
+                    : hex{color::encode<color::b8g8r8x8>(shown)};
+  }
+};
+
+// A role of the program's own, or a set of them, and its rule.
+struct addition {
+  role_set who{"", 1};
+  bool set = false; // `who` is a set, not the one role of its name
+  rule how{};
+};
+
+// A color put in the place of a rule, in one mode or in both.
+struct replacement {
+  role who{};
+  given_color color{};
+  bool in[2]{}; // indexed by mode
+};
+
+// A pair that is not checked.
+struct exemption {
+  role first{}, second{};
+};
+
+// A list with a limit; one past it is counted as dropped, and the recipe does not pass.
+template <class T, int Most>
+struct bounded_list {
+  static constexpr int most = Most;
+
+  T items[Most]{};
+  int count = 0;
+  int dropped = 0;
+
+  constexpr void add(const T& item) noexcept {
+    if (count == Most)
+      ++dropped;
+    else
+      items[count++] = item;
+  }
+  [[nodiscard]] constexpr const T* begin() const noexcept { return items; }
+  [[nodiscard]] constexpr const T* end() const noexcept { return items + count; }
+};
+
+// See the top of this file. The members are for code that shows or edits a recipe; a program
+// uses the functions.
+struct recipe {
+  given_color seed{};
+  given_color second_seed{};
+  bool has_second = false;
+  harmony turn = harmony::split_complement; // when there is no second seed
+  level wanted = level::standard;
+  bounded_list<addition, 32> additions{};
+  bounded_list<replacement, 96> replacements{};
+  bounded_list<requirement, 32> requirements{};
+  bounded_list<exemption, 32> exemptions{};
+  by_mode<std::uint32_t> expected{0u}; // fingerprints; 0 for none
+
+  // A second color of the brand.
+  [[nodiscard]] constexpr recipe partner(given_color second) const noexcept {
+    recipe out = *this;
+    out.second_seed = second;
+    out.has_second = true;
+    return out;
+  }
+  // One found from the first.
+  [[nodiscard]] constexpr recipe partner(harmony where) const noexcept {
+    recipe out = *this;
+    out.has_second = false;
+    out.turn = where;
+    return out;
+  }
+  // The contrast to aim for and to check.
+  [[nodiscard]] constexpr recipe contrast(level aim) const noexcept {
+    recipe out = *this;
+    out.wanted = aim;
+    return out;
+  }
+  // This color for this role, in both modes or in one. One given for a single mode wins over
+  // one given for both; a role given twice for the same mode does not pass.
+  [[nodiscard]] constexpr recipe with(role who, given_color color) const noexcept {
+    recipe out = *this;
+    out.replacements.add({who, color, {true, true}});
+    return out;
+  }
+  [[nodiscard]] constexpr recipe with(mode only, role who, given_color color) const noexcept {
+    recipe out = *this;
+    out.replacements.add({who, color, {only == mode::light, only == mode::dark}});
+    return out;
+  }
+  // A role of the program's own, or a set of them. In the rule of a set, a role that is a set
+  // of the same size gives member i its member i.
+  [[nodiscard]] constexpr recipe add(role who, const rule& how) const noexcept {
+    recipe out = *this;
+    out.additions.add({role_set{who.name, 1}, false, how});
+    return out;
+  }
+  [[nodiscard]] constexpr recipe add(role_set who, const rule& how) const noexcept {
+    recipe out = *this;
+    out.additions.add({who, true, how});
+    return out;
+  }
+  // Something else that must hold.
+  [[nodiscard]] constexpr recipe require(const requirement& what) const noexcept {
+    recipe out = *this;
+    out.requirements.add(what);
+    return out;
+  }
+  // Leaves one pair unchecked, whichever check names it. A set stands for all its members,
+  // and a set with itself for every pair in it.
+  [[nodiscard]] constexpr recipe exempt(role first, role second) const noexcept {
+    recipe out = *this;
+    out.exemptions.add({first, second});
+    return out;
+  }
+  // The fingerprint the theme had when it was saved. Derivation may improve with a version of
+  // the library; with this, a theme whose colors have changed does not pass unnoticed.
+  [[nodiscard]] constexpr recipe expect(mode which, std::uint32_t fingerprint) const noexcept {
+    recipe out = *this;
+    (which == mode::light ? out.expected.in_light : out.expected.in_dark) = fingerprint;
+    return out;
+  }
+};
+
+// The recipe of a theme made from one color.
+[[nodiscard]] constexpr recipe from(given_color seed) noexcept {
+  recipe out;
+  out.seed = seed;
+  return out;
+}
+
+} // namespace vtr::theme

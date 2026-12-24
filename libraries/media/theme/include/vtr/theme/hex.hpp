@@ -1,0 +1,139 @@
+// One color of a theme: the 24 bits that reach the screen. A theme computes in Oklch and
+// checks what it rounded to, so the color that passed is the color that shows, in a pixel,
+// in a style sheet and in the message of a failed check.
+#pragma once
+
+#include <cstdint>
+#include <type_traits>
+
+#include <vtr/color/contrast.hpp>
+#include <vtr/color/convert.hpp>
+#include <vtr/color/difference.hpp>
+#include <vtr/color/format.hpp>
+#include <vtr/color/gamut.hpp>
+#include <vtr/color/gamut_edge.hpp>
+#include <vtr/color/hex.hpp>
+#include <vtr/color/vision.hpp>
+
+namespace vtr::theme {
+
+using color::vision;
+
+// Lightness 0 to 1, chroma from 0 for a grey, hue in degrees: Oklch in double.
+using tone = color::color<color::oklch, double>;
+
+// An sRGB color as 0xrrggbb. A plain number converts to it.
+struct hex {
+  std::uint32_t code = 0;
+
+  constexpr hex() = default;
+  // A number above 0xffffff does not compile in a constant expression; at run time its
+  // upper bits are dropped.
+  constexpr hex(std::uint32_t rrggbb) : code(rrggbb & 0xffffff) {
+    if (std::is_constant_evaluated() && rrggbb > 0xffffff)
+      throw "a color has six digits: 0xrrggbb";
+  }
+
+  // The color in any space, for more arithmetic: value.as<color::oklch>().
+  template <class Space, class T = double>
+  [[nodiscard]] constexpr color::color<Space, T> as() const noexcept {
+    return color::convert<Space>(color::decode<color::b8g8r8x8, color::srgb, T>(code));
+  }
+  // The word of a framebuffer: value.pixel<color::b8g8r8x8>().
+  template <color::pixel_format Format>
+  [[nodiscard]] constexpr typename Format::word pixel() const noexcept {
+    return color::encode<Format>(color::decode<color::b8g8r8x8, color::srgb, double>(code));
+  }
+  // "#rrggbb".
+  [[nodiscard]] constexpr color::hex_text css() const noexcept { return color::to_hex(code); }
+
+  friend constexpr bool operator==(hex, hex) = default;
+};
+
+// A color as lightness, chroma and hue. A grey has chroma 0 and hue 0, without the traces
+// that rounding leaves.
+[[nodiscard]] constexpr tone tone_of(hex value) noexcept {
+  tone out = value.as<color::oklch>();
+  constexpr double trace = 1e-4;
+  if (out[1] < trace)
+    out[1] = out[2] = 0;
+  return out;
+}
+
+// The color a screen shows for a tone: the lightness and the hue as asked, the chroma cut to
+// what sRGB has there.
+[[nodiscard]] constexpr hex fitted(tone wanted) noexcept {
+  const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
+  if (wanted[1] > 0) {
+    const double most = color::max_chroma<color::srgb>(lightness, wanted[2]);
+    if (wanted[1] > most)
+      wanted[1] = most;
+  }
+  wanted[0] = lightness;
+  return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))};
+}
+
+// The relative luminance of a color as shown, 0 to 1.
+[[nodiscard]] constexpr double luminance(hex value) noexcept {
+  return color::luminance(color::decode<color::b8g8r8x8, color::srgb, double>(value.code));
+}
+
+// WCAG 2's contrast ratio, 1 to 21, of the two colors as shown.
+[[nodiscard]] constexpr double contrast(hex a, hex b) noexcept {
+  return color::contrast_of_luminance(luminance(a), luminance(b));
+}
+
+// The color as `who` sees it on the screen.
+[[nodiscard]] constexpr hex seen_by(hex value, vision who) noexcept {
+  const auto light = color::decode<color::b8g8r8x8, color::srgb, double>(value.code);
+  return hex{color::encode<color::b8g8r8x8>(color::clip(color::simulate(light, who)))};
+}
+
+namespace detail {
+// Where a color lies in Oklab as `who` sees it on a screen.
+constexpr color::color<color::oklab, double>
+sight(const color::color<color::srgb_linear, double>& light, vision who) noexcept {
+  if (who == vision::normal)
+    return color::convert<color::oklab>(light);
+  return color::convert<color::oklab>(color::clip(color::simulate(light, who)));
+}
+
+// The same for every vision, worked out once for a color compared with many.
+struct sights {
+  static constexpr int kinds = 4;
+  static constexpr vision each[kinds] = {vision::normal, vision::protan, vision::deutan,
+                                         vision::tritan};
+
+  color::color<color::oklab, double> by[kinds]{};
+
+  constexpr sights() = default;
+  constexpr explicit sights(const color::color<color::srgb_linear, double>& light) noexcept {
+    for (int i = 0; i < kinds; ++i)
+      by[i] = sight(light, each[i]);
+  }
+  constexpr explicit sights(hex value) noexcept : sights(value.as<color::srgb_linear>()) {}
+};
+
+// The distance to the vision that tells the two apart worst.
+constexpr double least_distance(const sights& a, const sights& b) noexcept {
+  double least = 2;
+  for (int i = 0; i < sights::kinds; ++i)
+    if (const double now = color::delta_e_ok(a.by[i], b.by[i]); now < least)
+      least = now;
+  return least;
+}
+} // namespace detail
+
+// The distance of two colors in Oklab as `who` sees them. About 0.02 can just be seen side by
+// side; black and white are 1 apart.
+[[nodiscard]] constexpr double difference(hex a, hex b, vision who = vision::normal) noexcept {
+  return color::delta_e_ok(detail::sight(a.as<color::srgb_linear>(), who),
+                           detail::sight(b.as<color::srgb_linear>(), who));
+}
+
+// The same to the vision that tells the two apart worst.
+[[nodiscard]] constexpr double least_difference(hex a, hex b) noexcept {
+  return detail::least_distance(detail::sights(a), detail::sights(b));
+}
+
+} // namespace vtr::theme

@@ -1937,6 +1937,11 @@ line), each part's absence still proven by a footprint gate.
             - Header-only and constexpr: an image holds only the constants it uses.
             - The new-library gates; USAGE.md with a theme derived from a brand color
               as its showcase.
+            - Hex text (the owner, 2026-12-24, said directly to the session building the
+              library): "hex conversion should call into the charconv library vtr has".
+              Claude's reading: `charconv` gains a header for unsigned integers in base
+              16, and `color`'s `#rrggbb` and `0x1f78b5_srgb` call it; the header stays
+              out of `color.hpp`, so a program without hex text pays nothing.
             - Its companion, the theme studio (a static page running this library as
               WebAssembly, giving C++), is phase 12o (M5c).
 - From phase 12d, "hello-web gains a route whose handler throws" (the error page):
