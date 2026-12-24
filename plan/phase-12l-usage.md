@@ -260,21 +260,25 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`,
       `servo`, `stability`, `gpsdo`, `hatproto`, `nmea`.
 - [x] Batch 9, platform, the machine: `machine`, `regs`, `devicetree`, `acpi`, `pci`,
-      `topology`. All six are informed demos, each with a 12m item; none was near
-      shippable. `machine` has the full guide and not the short form (Claude's choice): it
-      is a support for drivers, and its first paragraph sends application authors away, but
-      its console and its DMA buffer are programs that a driver's author writes. The
-      alternative was a page on what drivers bring along.
+      `topology`.
+  - [x] Grades: all six are informed demos, each with a 12m item; none was near
+        shippable.
+  - [x] `machine` has the full guide and not the short form (Claude's choice): it is a
+        support for drivers, and its first paragraph sends application authors away, but
+        its console and its DMA buffer are programs that a driver's author writes. The
+        alternative was a page on what drivers bring along.
   - [x] The inputs are real where the tree or QEMU has them: the fuzz seeds' device trees,
         and ACPI tables and PCI configuration space saved from QEMU 11.1.4's `q35`, beside
-        the examples. The boards of `machine` and of three `pci` programs are models, and
+        the examples. The boards of `machine` and of two `pci` programs are models, and
         the text says so.
-  - [x] Newcomer check: a fresh agent wrote a program from each guide, and all six compiled
-        the first time. Five gave the right answers: a watchdog (`regs`), devices in use
-        with their interrupts (`devicetree`), the HPET (`acpi`), thread pairs
+  - [x] Newcomer check: a fresh agent wrote a program from each guide, and all six
+        compiled the first time. Five gave the right answers: a watchdog (`regs`), devices
+        in use with their interrupts (`devicetree`), the HPET (`acpi`), thread pairs
         (`topology`), sending over DMA (`machine`). The sixth, a card reset and started
-        again (`pci`), stopped because the guide did not name `snapshot`. What each had to
-        guess is in the guides now; no second newcomer has read them since.
+        again (`pci`), stopped because the guide did not name `snapshot`; after the
+        corrections another agent's program (one of two cards reset, the other untouched)
+        ran right the first time. What each had to guess is in the guides now; no second
+        newcomer has read the other five since.
   - [x] Intent review: "letter only" at first, for the bound of the first `regs` driver
         (1000 looks, less than a byte takes at an ordinary baud rate, so it could cut a
         text on a port that works) and for `machine`'s table of HAL backends, which was
@@ -289,9 +293,9 @@ parts of the same area, each closed as a batch.
         beyond the compilers tested; `devicetree`, "none of it can be probed for";
         `topology`, "the answers are right" and a container with "ten processors less";
         `machine`, that a real cache may write a line back "by luck".
-  - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock rate
-        behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for an
-        absent vendor or before the devices behind a switch are ready.
+  - [x] Defects found, open in 12m: `devicetree`'s `interrupts-extended` and its clock
+        rate behind a controller, `topology`'s 64 caches, `pci`'s reset that is `done` for
+        an absent vendor or before the devices behind a switch are ready.
 - [ ] Batch 10, platform, the buses: `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
       `adc`, `usb`.
 - [ ] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,

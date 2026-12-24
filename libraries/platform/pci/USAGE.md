@@ -191,18 +191,22 @@ std::optional<vtr::phys_addr> start_disk(board& b, const pci::host_bridge& host,
 
 The last arguments of `write_msix_entry` are an address and a number: the disk raises its
 interrupt 0 by writing that number there. Which ones they are is up to your interrupt
-controller, here those of a PC. `map` gets the physical address of the table and returns a
+controller, here those of a PC. For another interrupt, call it again with the next number
+in the place of the 0. `map` gets the physical address of the table and returns a
 `volatile std::uint32_t*` to it; the device's own registers are for your driver to map. A
 network card often has its table in another BAR: read that one with
-`read_bar(msix.table_bar)`, and ask `host.to_phys` for its address too.
+`read_bar(msix.table_bar)`, and give it to `host.to_phys` and to `table_fits`.
 
-`set_command(set, clear)` turns bits on and off, so to stop a device,
-`set_command(0, pci::cmd::bus_master)` takes your memory away from it, and
-`enable_msix(msix, false)` its interrupts.
+To stop a device, first tell it to finish, in the way of its own registers. Then
+`set_command(0, pci::cmd::bus_master)` takes your memory away from it (the second argument
+is what to turn off), and `enable_msix(msix, false)` its interrupts.
 
 The board is a simulated one, from the library's own test support. You say what is plugged
 in, and it behaves as the hardware does: a device behind a bridge without a number does
 not answer, and a BAR tells its size when it is asked the way the specification says.
+`add` takes the bridge above, the device and function number, vendor, device and class,
+and a 1 for a bridge. `msix` takes how many interrupts, then a BAR and an offset for the
+table, and the same for the list of pending ones.
 
 <!-- example: examples/pci_assign.cpp#board -->
 ```cpp
@@ -253,7 +257,8 @@ the disk: registers at 0x600000000, interrupt 0 writes 48 to 0xfee00000
 The graphics card wanted 1 GiB of a window of 256 MiB. It gets nothing, `complete()` says
 so, and it stays off. The disk is not worse off for it, but only because the two are
 behind different bridges. A bridge passes one block of addresses on to all that is behind
-it; when that block does not fit, none of them gets an address.
+it; when that block does not fit, none of them gets an address. The bridges themselves are
+on when `assign` returns.
 
 Call `assign` once, before any driver runs. It turns every device off first, and gives the
 addresses out anew. On a PC, where the firmware has done it, you do not need it, and a
@@ -265,8 +270,9 @@ When a device does not answer any more, the port that it is plugged into can res
 reset takes a while, the specification says how long to wait for what, and the device
 comes back as after power on: no address, nothing turned on, no interrupts.
 
-The simulated card says how long it takes. `snapshot` ends the building of a board that is
-to be reset: without it a reset leaves registers that are all 0, the vendor's too.
+The simulated card says how long it takes. `snapshot`, once for the whole board and before
+`assign`, records what a reset goes back to. Without it a reset leaves registers that are
+all 0, the vendor's too. (The reset itself is in `vtr/pci/pcie.hpp`.)
 
 <!-- example: examples/pci_reset.cpp#card -->
 ```cpp
@@ -353,13 +359,14 @@ a card that was pulled out:
 
 `poll` never waits. It says when it wants to be called again, so your program can do other
 work in between, but do call it until it is done: until then the port may hold the reset.
-Each of its waits has a bound, 1 s for the link and 1 s for the card.
-`reset_secondary_bus` is the same in one call that blocks, for a program that has nothing
-else to do.
+Each of its waits has a bound: 1 s for the link, 0.1 s that the specification asks for in
+any case, and 1 s more for the card. `reset_secondary_bus` is the same in one call that
+blocks, for a program that has nothing else to do.
 
-Everything behind the port is reset. So stop the drivers of all that is there first.
-`restore` gives back the addresses, and the bus numbers of bridges, and leaves the devices
-turned off; their drivers then start them from the beginning, interrupts included.
+Everything behind the port is reset, and nothing behind another one. So stop the drivers
+of all that is there first. `restore` gives back the addresses, turns the bridges on with
+their bus numbers, and leaves the devices turned off; their drivers then start them from
+the beginning, interrupts included.
 
 Two limits:
 
@@ -422,17 +429,17 @@ it begins at bus 0; `assign` begins where you say.
 
 `read_bar` finds the size of a BAR by writing to it, with the device's decoding off for a
 moment. That is for the start of a driver, and not for a device at work; where you have a
-topology, its `node::bar` holds the answer already. Nor does it have anything to say about
-a file, which takes no writes.
+topology, its `node::bar` holds the answer already, as an address on the bus. Nor does it
+have anything to say about a file, which takes no writes.
 
 ## Testing your program
 
 `vtr/pci/testing/sim_config.hpp` is a machine to plug things into, as above. A driver that
-takes any `config_access` runs on it as it is. `b.fail(card)` makes a device disappear for
-good, `b.now` is the clock, in microseconds, which only your test moves, and `b.set32`
-writes any register that the builders do not know. It has the configuration registers of
-the devices, and not what is behind their BARs: that part of a device is yours to model,
-for which there is the library `regs`.
+takes any `config_access`, a type with `read32` and `write32`, runs on it as it is.
+`b.fail(card)` makes a device disappear for good, `b.now` is the clock, in microseconds,
+which only your test moves, and `b.set32` writes any register that the builders do not
+know. It has the configuration registers of the devices, and not what is behind their
+BARs: that part of a device is yours to model, for which there is the library `regs`.
 
 ## Where it stands
 
