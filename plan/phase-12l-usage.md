@@ -338,6 +338,21 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
+  - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
+        programs, for a throw that is caught, one that nobody catches and one in a
+        coroutine; Windows and images are only linked to. Cut: "only your application's
+        functions", since optimized Clang's `main` counted as the platform's (12m). Also
+        run: 30 calls deep, 20 exceptions held at once, 32 threads that throw at once, a
+        stripped program, and what the capture costs
+        (`research/exception-traces/capture_cost.cpp`). A fresh agent wrote an adder of
+        lines `name=number` from the guide alone. It would use the library for coroutines
+        and without an operating system, and cpptrace for this program, which is what the
+        guide advises. What it doubted is now said plainly.
+  - [ ] No guide, nor `README.md`, says how a program outside this tree gets vtr: which
+        CMake line brings a library in. The C++ standard and the compilers are in
+        `README.md` only, as this tree's own. `throw-trace`'s fresh reader guessed all of
+        that and calls it the biggest gap. Wanted: one such page, with a small project
+        that a test builds, linked from `libraries/USAGE.md` and each guide.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,

@@ -31,10 +31,9 @@ if(WIN32)
     DEPS throw-trace core)
   vtr_test(NAME throw_trace_causes_microsoft_test
     SOURCES tests/throw_trace_causes_microsoft_test.cpp DEPS throw-trace)
-  vtr_example(NAME throw_trace_example SOURCES examples/throw_trace_example.cpp
-    DEPS throw-trace core RUN)
-  foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test
-      throw_trace_example)
+  # The examples read their names from the program's file, which only the Linux build
+  # appends; throw-trace-windows has an example of its own.
+  foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test)
     if(TARGET ${t})
       target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
     endif()
@@ -96,14 +95,28 @@ vtr_fuzz(NAME throw_trace_names_fuzz SOURCES fuzz/names_fuzz.cpp DEPS throw-trac
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME throw_trace_bench SOURCES benchmarks/throw_trace_bench.cpp
   DEPS throw-trace core)
-# The example throws and prints its trace's addresses. That a program without the capture
-# links none of it is web's gate (web_footprint_unused) and hello-web's.
+# The examples name their own functions, from the table vtr_trace_names appends. That a
+# program without the capture links none of it is web's gate (web_footprint_unused) and
+# hello-web's.
 vtr_example(NAME throw_trace_example SOURCES examples/throw_trace_example.cpp
-  DEPS throw-trace core RUN FOOTPRINT throw-trace)
+  examples/print_trace.hpp DEPS throw-trace core
+  OUTPUT examples/throw_trace_example.out FOOTPRINT throw-trace)
+vtr_example(NAME throw_trace_awaited SOURCES examples/throw_trace_awaited.cpp
+  examples/print_trace.hpp DEPS throw-trace coro
+  OUTPUT examples/throw_trace_awaited.out)
+vtr_example(NAME throw_trace_uncaught SOURCES examples/throw_trace_uncaught.cpp
+  examples/print_trace.hpp DEPS throw-trace core
+  OUTPUT examples/throw_trace_uncaught.out STATUS 1)
+set(examples throw_trace_example throw_trace_awaited throw_trace_uncaught)
 foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench
-    throw_trace_example)
+    ${examples})
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
+  endif()
+endforeach()
+foreach(t IN LISTS examples)
+  if(TARGET ${t})
+    vtr_trace_names(TARGET ${t} APP_SOURCES examples/${t}.cpp)
   endif()
 endforeach()
 

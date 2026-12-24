@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide (`USAGE.md`) and three examples whose output is tested, on Linux. The
+  per-test list moved from the README to `tests/README.md`.
+- Known hazards, now in the README; the code is as it was:
+  "An address outside the program can get a wrong name."
+  "Some of an application's functions are classed as the platform's."
 - On Windows every throw is traced as elsewhere, with `vtr::throw-trace-capture`, which links
   `throw-trace-windows` there (decision 0230). `hosted_slots` is 32 on Windows. `captures`
   is true everywhere.

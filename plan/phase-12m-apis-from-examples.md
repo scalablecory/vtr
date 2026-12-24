@@ -428,6 +428,33 @@ Each batch of 12l appends its components' items under its own heading below.
         `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
+      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
+      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
+      line with file and line number where the program has its debug information.
+      - `extern "C" const char __ehdr_start[];` breaks 1: wanted
+        `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image.
+      - `if (offset > UINT32_MAX)` breaks 5: wanted a `name_table` that takes the address
+        and refuses one outside the program.
+      - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
+        inlined functions too, with file and line.
+      - "Further throws have no trace" breaks 4: wanted a number of places that one can
+        choose, since 32 threads that throw at once lose one trace in eight.
+      - `} catch (...) { // no std::exception, so there is nothing to print` breaks 4:
+        wanted a `find` for the exception that is being handled, whatever its type.
+      - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
+      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+  - [ ] `trace_names.py` classes some of an application's functions as the platform's
+        (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
+        "Function start filename", which for a function that begins with an inlined call is
+        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
+        gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
+        `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
+        `main`'s address shows it). hello-web's error page shades frames by this class.
+        Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
+        `llvm-dwarfdump`'s `decl_file`.
+  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
+        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
 ### Batch 3, the web stack
 
