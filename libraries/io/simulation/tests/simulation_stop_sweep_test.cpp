@@ -27,11 +27,22 @@ enum class fault {
   throws,         // it throws once it has the lease
   ends_alone,     // it returns once it has the lease
   deaf_to_events, // an event before the lease is lost
+  leaves_timer,   // a stop while it holds the lease leaves a timer armed
 };
 
 struct toy_world {
-  explicit toy_world(fault f) : wrong(f) {}
+  explicit toy_world(fault f, bool peer_waits = false) : wrong(f), peer_has_timer(peer_waits) {
+    if (peer_waits)
+      net.w.at(instant{} + milliseconds(50), [this] { net.ex.arm(peer, instant::max()); });
+  }
+  toy_world(const toy_world&) = delete;
+  toy_world& operator=(const toy_world&) = delete;
+  ~toy_world() {
+    net.ex.disarm(late);
+    net.ex.disarm(peer);
+  }
   net::testing::sim_network& network() { return net; }
+  std::size_t peer_timers() const { return peer_has_timer ? 1 : 0; }
   std::string left() const { return at_peer ? "the peer holds a lease" : ""; }
   std::string works() const { return in_use ? "" : "no lease is in use"; }
 
@@ -61,11 +72,16 @@ struct toy_world {
     }
     if (wrong == fault::late_end && in_use)
       co_await io::pause_until(net.ex, net.ex.now() + milliseconds(300), {});
+    if (wrong == fault::leaves_timer && in_use)
+      net.ex.arm(late, instant::max());
     in_use = at_peer = false;
   }
 
   net::testing::sim_network net{1};
+  exec::timer late, peer;
   fault wrong;
+  bool peer_has_timer; // from 50 ms on
+
   bool at_peer = false, in_use = false, had = false, dropped = false;
 };
 
@@ -106,6 +122,14 @@ TEST_CASE("stop sweep: a run that ends later than its bound is found, and its ti
   const sweep_result allowed =
       sweep_stops([] { return std::make_unique<toy_world>(fault::late_end); }, patient);
   CHECK_EQ(allowed.failure, std::string());
+}
+
+TEST_CASE("stop sweep: a timer that a stopped run leaves armed is found, and a peer's is not taken "
+          "for one") {
+  CHECK_EQ(stops(fault::leaves_timer).failure,
+           std::string("at 0 ms, the second run: a timer is still armed"));
+  CHECK_EQ(sweep_stops([] { return std::make_unique<toy_world>(fault::none, true); }, plan).failure,
+           std::string());
 }
 
 TEST_CASE("stop sweep: a run that does not hear its stop is found") {

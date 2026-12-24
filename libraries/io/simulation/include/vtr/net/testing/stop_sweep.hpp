@@ -15,11 +15,15 @@
 //   std::string left();                   // what is left after a run, at the host and at the
 //                                         // peer, or "": look at both
 //   std::string works();                  // why the run does not do its work, or ""
+//   std::size_t peer_timers();            // optional: how many timers its peers may have armed
+//                                         // since the run began (0 without it)
 //
-// The step should be shorter than the shortest wait of the protocol, and the length should
-// reach past the state it settles in. A run that has not ended is never run again: a stop may
-// take as long as `bound` allows. After a failure a run gets another hour of the network's
-// time to end; if it has not, its world is not destroyed.
+// The step should be shorter than the shortest wait of the protocol, and the length should reach
+// past the state it settles in. Give the link a latency longer than the step: then each message
+// is on its way at some of the moments. A run that has not ended is never run again: a stop may
+// take as long as `bound` allows. A timer that a stopped run leaves armed is a failure. After a
+// failure a run gets another hour of the network's time to end; if it has not, its world is not
+// destroyed.
 #pragma once
 
 #include <cstddef>
@@ -54,6 +58,7 @@ namespace detail {
 struct swept_run {
   io::cancel_source stop;
   bool ended = false, threw = false;
+  std::size_t timers = 0; // those of the network's executor before the run
 };
 
 template <class World>
@@ -79,7 +84,7 @@ struct swept_moment {
   Owner world;
   std::optional<swept_run> run = {}; // replaced only after it has ended
   void start() {
-    run.emplace();
+    run.emplace().timers = world->network().ex.armed_timers();
     world->network().ex.spawn(watch_run(*world, *run));
   }
 };
@@ -118,6 +123,11 @@ std::string end_run(World& world, swept_run& state, const sweep_plan& plan,
   if (state.threw)
     return "a stopped run ended with an exception";
   run_for(network, plan.arrival);
+  std::size_t allowed = state.timers;
+  if constexpr (requires { world.peer_timers(); })
+    allowed += world.peer_timers();
+  if (network.ex.armed_timers() > allowed)
+    return "a timer is still armed";
   return world.left();
 }
 
