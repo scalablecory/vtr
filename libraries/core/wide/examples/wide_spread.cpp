@@ -6,7 +6,6 @@
 #include <vtr/wide/wide.hpp>
 
 using vtr::wide::int128;
-using vtr::wide::int256;
 using vtr::wide::uint256;
 
 // guide: spread
@@ -18,9 +17,10 @@ public:
     ++count_;
   }
   std::int64_t average() const { return (sum_ / count_).low64(); }
-  // The standard deviation, rounded down: sqrt(count * squares - sum * sum) / count.
-  std::uint64_t deviation() const {
-    return (isqrt(squares_ * count_ - square(sum_)) / count_).low64();
+  // The standard deviation: sqrt(count * squares - sum * sum) / count.
+  double deviation() const {
+    const uint256 difference = squares_ * count_ - square(sum_); // exact, and never negative
+    return std::sqrt(difference.to_double()) / static_cast<double>(count_);
   }
 
 private:
@@ -42,8 +42,8 @@ int main() {
     sum += x;
     squares += x * x;
   }
-  std::printf("exact:  average %lld, spread %llu ns\n", static_cast<long long>(exact.average()),
-              static_cast<unsigned long long>(exact.deviation()));
+  std::printf("exact:  average %lld, spread %.3f ns\n", static_cast<long long>(exact.average()),
+              exact.deviation());
   const double average = sum / clocks;
   std::printf("double: average %.0f, spread squared %.0f\n", average,
               squares / clocks - average * average);

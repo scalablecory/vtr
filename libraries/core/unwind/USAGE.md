@@ -26,10 +26,7 @@ The walk allocates nothing and takes no lock, so it also works when the program 
 bad state. A damaged stack or table ends it with an error. In a small x86-64 image it is
 21 KB of code, whether you throw or not, since vtr's own runtime has a `catch` in it.
 
-To print where you are without a panic, include `<vtr/unwind/abi.hpp>` and call
-`_Unwind_Backtrace`, which calls a function of yours for each frame; `_Unwind_GetIP` gives
-its address. They are the two that GCC's `<unwind.h>` has.
-[throw-trace](../throw-trace/USAGE.md) keeps this for each exception that is thrown.
+[throw-trace](../throw-trace/USAGE.md) keeps the way to each exception that is thrown.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -52,6 +49,45 @@ call. The program is
 Its functions are marked `noinline`. Without that the compiler may build one into its
 caller, and `symbolize.py` then prints both in one line, as `inlined into`.
 
+**To print the way without a panic,** the same program has this. `_Unwind_Backtrace` calls
+a function of yours for each frame, as in GCC, but the types have vtr's names, so a
+callback written for `<unwind.h>` does not compile unchanged:
+
+<!-- example: examples/unwind_image.cpp#image -->
+```cpp
+#include <cstddef>
+#include <cstdint>
+#include <vtr/unwind/abi.hpp>
+
+// "build ID at 0xSTART". The board's code has it, and no header declares it.
+extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;
+
+struct way {
+  void (*print)(const char* format, ...) noexcept;
+  unsigned frames = 0;
+};
+
+vtr::unwind::reason print_frame(vtr::unwind::context* frame, void* argument) {
+  auto& to_here = *static_cast<way*>(argument);
+  const std::uintptr_t address = _Unwind_GetIP(frame);
+  if (address == 0) // nobody called this one
+    return vtr::unwind::reason::end_of_stack;
+  to_here.print("#%u 0x%lx\n", to_here.frames++, static_cast<unsigned long>(address));
+  return vtr::unwind::reason::no_reason;
+}
+
+void print_way_here(way to_here) { // print_way_here({vtr::platform::print})
+  char image[96] = {};
+  vtr_image_line(image, sizeof image - 1);
+  to_here.print("image: %s\n", image);
+  _Unwind_Backtrace(print_frame, &to_here);
+}
+```
+
+Print the `image:` line first. It says where in memory the image lies, and without it
+`symbolize.py` has only addresses that mean nothing in the file. `vtr_image_line` is there
+on the boards whose panic prints a trace.
+
 **For a tool of your own:** the readers of the tables take bytes, not addresses in the
 running program, so they work on a file or on a stack that you copied, on any system. Two
 formats are covered: `.eh_frame`, for x86-64, 64-bit Arm and 32-bit RISC-V, and
@@ -64,7 +100,7 @@ elfutils' `libdw`, which also finds the files and the registers for you.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Exceptions and panics rely on it in every image. What is missing shows where a backtrace
-meets an interrupt.
+meets an interrupt, and where you want one yourself.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -74,3 +110,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "may report wrong callers" breaks 4: on Cortex-M, when the interrupt came in a
   function's first or last instructions. Wanted: a walk that knows where in the function
   it is.
+- `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;` breaks 5:
+  a program declares a function of the board's by hand. Wanted:
+  `vtr::platform::print_trace()`.

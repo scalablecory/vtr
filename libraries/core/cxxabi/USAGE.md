@@ -27,13 +27,17 @@ has from the start, and that is where the limits are:
   error code.
 - **An exception stays on the processor that threw it.** Releasing its
   `std::exception_ptr` on another ends the program.
-- **An interrupt handler must not let one out.** Mark it `noexcept`: then one that gets
-  out ends the program where it happened.
+- **An interrupt handler must not throw,** not even what it catches itself: the four
+  places belong to the code that it interrupted, which may be in the middle of a throw.
+  Mark it `noexcept`, and pass a failure on as a value.
 
 What nobody catches ends the program with `vtr panic: std::terminate`. That names neither
-the type nor its `what()`, so catch in `app_main` what you want to read. On the boards
-that start with UEFI and on the Raspberry Pi, the
-[addresses of the functions](../unwind/USAGE.md) that led there follow.
+the type nor its `what()`, so catch in `app_main` what you want to read. The addresses
+that a [panic prints](../unwind/USAGE.md) on some boards do not help here: `app_main` is
+`noexcept`, the stack is taken down to it first, and the function that threw is gone.
+[throw-trace](../throw-trace/USAGE.md) keeps the way to each throw. In a task you get the
+type, but not its `what()` either: `vtr panic: exception escaped the detached task
+exec::run (10pump_stuck)`, where 10 is the length of the name.
 
 It costs about 4 KB of code in an x86-64 image, 21 KB more for
 [unwind](../unwind/USAGE.md), which finds the handler, and 768 bytes of memory for each
@@ -43,7 +47,7 @@ processor that the image is built for.
 
 ## What then works
 
-A coffee machine. Its valve must close whatever happens:
+A coffee machine. Its valve closes on every way out of `brew`, a failure included:
 
 <!-- example: examples/cxxabi_image.cpp#image -->
 ```cpp
@@ -93,6 +97,11 @@ valve open
 valve closed
 the pump does not turn
 ```
+
+**A panic runs no destructors.** The valve stays open when a fifth exception is thrown, or
+one that is too large, when a destructor lets one out, and when any check in the program
+fails. If open is dangerous, the hardware must close it: a valve that shuts when it has no
+power, or a watchdog that resets the board, whose pins then go back to their start.
 
 `print` is a parameter only so that this file needs no header of vtr's. Another test boots
 the same kinds of throw and catch on all five no-OS targets, 32-bit Arm and RISC-V among

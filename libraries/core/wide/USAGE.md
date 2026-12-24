@@ -6,9 +6,12 @@ This library has whole numbers that are wide enough. They look like the built-in
 a desktop and on a microcontroller, and work while the program is compiled too.
 
 For 128 bits on a 64-bit processor GCC and Clang have `unsigned __int128`, which is
-faster. Take this library for more bits, for processors where that type does not exist,
-and where the program has to know that a result did not fit. For thousands of digits, or a
-length that is known only when the program runs, take GMP.
+faster, and `__builtin_mul_overflow` tells you when a product does not fit. For more bits
+Clang has `_BitInt(256)`; GCC 14 has it in C only. Take this library when you want one
+type of 128 or 256 bits that every compiler and every processor knows. For thousands of
+digits, or a length that is known only when the program runs, take GMP. Do not build
+cryptography from it: how long a division takes depends on the numbers, and that gives
+secrets away.
 
 ## A first program
 
@@ -66,7 +69,7 @@ Do 86,400 clocks agree? They differ by 4 ns, and each shows a number of nineteen
 
 <!-- output: examples/wide_spread.out -->
 ```text
-exact:  average 1767225600000000000, spread 2 ns
+exact:  average 1767225600000000000, spread 2.000 ns
 double: average 1767225600000377600, spread squared 4362876334361193471803392
 ```
 
@@ -82,9 +85,10 @@ public:
     ++count_;
   }
   std::int64_t average() const { return (sum_ / count_).low64(); }
-  // The standard deviation, rounded down: sqrt(count * squares - sum * sum) / count.
-  std::uint64_t deviation() const {
-    return (isqrt(squares_ * count_ - square(sum_)) / count_).low64();
+  // The standard deviation: sqrt(count * squares - sum * sum) / count.
+  double deviation() const {
+    const uint256 difference = squares_ * count_ - square(sum_); // exact, and never negative
+    return std::sqrt(difference.to_double()) / static_cast<double>(count_);
   }
 
 private:
@@ -96,9 +100,14 @@ private:
 
 `int128`, `int256` and `uint256` are in `vtr::wide`; other widths are `Int<192>` and
 `UInt<512>`, in steps of 64, and all of them have the same functions. `square` returns a
-number of twice the width, and `isqrt` is the whole part of the square root, in the width
-that it was given. So nothing in `spread` can overflow, whatever 64-bit values come in.
-Without any value at all there is no average, and the division ends the program.
+number of twice the width, so nothing in `spread` can overflow, whatever 64-bit values
+come in. `to_double()` rounds only once, at the end, when the large parts have canceled.
+`isqrt` is there too, the whole part of a square root. Without any value at all there is
+no average, and the division ends the program.
+
+`spread` divides by the number of values. That is right when they are all that you ask
+about, as these clocks are. When they are a sample, and you want the spread of the many
+that you did not measure, divide by one less: `sqrt(difference / (count * (count - 1)))`.
 
 With `double` you would subtract the first value from each before you sum. That works as
 long as they lie close together. A square and its sum took 5 ns on a 2.8 GHz Haswell, and
@@ -149,7 +158,13 @@ Another way to be safe is `mul_full(a, b)`, whose result has the bits of both.
 ## When it goes wrong
 
 - **A result that is too large** is cut off, and nothing says so, unless you ask as above.
-  `low64()` cuts too.
+  `low64()` cuts too. A shift by the full width or more gives 0, or -1 for a negative
+  number to the right.
+- **`/` drops the rest**, as it does for `int`. 5 % of 1,999 cents is 99 that way, not
+  100. For money add half of the divisor first: `(cents * 5 + 50) / 100`, and take it away
+  instead when the amount is negative.
+- **A `double` does not compile** where a wide number is expected. Convert it to a
+  built-in type yourself, after you have checked that it fits there.
 - **A division by zero** ends the program with `vtr panic: wide: division by zero`; in a
   constant it does not compile.
 - **`to_chars` returns `nullptr`** when the array is too short. `Bits / 3 + 2` characters

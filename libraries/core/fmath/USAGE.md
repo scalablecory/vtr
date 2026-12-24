@@ -7,10 +7,10 @@ nothing but the basic operations of `double`, so with the option below two machi
 the same bits.
 
 Some of them are not in the standard library anywhere: with the normal and the chi-squared
-distribution, a program can say whether a difference is real or luck.
+distribution, a program can say how often luck alone would do what it sees.
 
 On a desktop, at run time, take `<cmath>` where it has the function: `pow` there took a
-tenth of the time.
+tenth of the time with GCC, and a fifth with Clang.
 
 ## A first program
 
@@ -92,14 +92,20 @@ the blue die: 0.000134
 ```
 
 The first die is nothing special: 61 of 100 fair dice are as uneven, or more so. Of the
-second kind there is one among 7,000. Many people call it more than luck below 0.05 or
-0.01; choose your limit before you look.
+second kind there is 1 in 7,437. Many people stop believing in luck below 0.05 or 0.01;
+choose your limit before you look. Do not roll twenty dice and pick the worst: among
+twenty fair ones, at least one falls below 0.05 in 64 of 100 cases. Divide the limit by
+the number of dice.
 
 The same test works for whatever happens independently and has an expected count: visitors
 that were sent to one of eight servers at random, but not requests that come in bursts.
-The number of servers takes the place of the 6, and one less that of the 5. Each expected
-count should be 5 or more, and with no rolls at all the answer is NaN. With millions of
-counts even a difference that harms nobody is no luck any more.
+The number of servers takes the place of the 6, and one less that of the 5. **Subtract one
+more for each value that you took from the same counts.** You compare goals in each match
+with a Poisson distribution, whose average you got from those matches: then it is two less
+than there are counts. Forget it, and what does not fit looks like luck.
+
+Each expected count should be 5 or more, and with no rolls at all the answer is NaN. With
+millions of counts even a difference that harms nobody is no luck any more.
 
 ## Say how sure you are
 
@@ -117,7 +123,8 @@ range share(double yes, double asked) {
   const double seen = yes / asked, more = z * z / asked;
   const double middle = seen + more / 2;
   const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);
-  return {(middle - half) / (1 + more), (middle + half) / (1 + more)};
+  const double from = (middle - half) / (1 + more), to = (middle + half) / (1 + more);
+  return {from < 0 ? 0 : from, to > 1 ? 1 : to}; // rounding can put them just outside
 }
 ```
 
@@ -134,14 +141,17 @@ this formula is a better choice than the one that most people remember.
 `normal_quantile(0.975)` is the well-known 1.96; for 99 of 100, take
 `normal_quantile(0.995)`. Ask at least one person: with nobody asked, the result is NaN.
 
+All of this holds for people picked at random from everybody. Visitors of a tea shop, or
+whoever cared to answer, say nothing about the others, however many they are.
+
 ## When it goes wrong
 
 Nothing here throws or sets `errno`. A question without an answer gives NaN: the logarithm
 or the square root of a negative number, a chi-squared test with no degrees of freedom, a
-`normal_quantile` outside 0 to 1. NaN is equal to nothing, itself included, so every
-comparison with it is false: ask `vtr::fmath::isnan`. A result that is too large is
-infinite. A compiler option such as `-ffast-math` assumes that there is no NaN and breaks
-these answers.
+`normal_quantile` outside 0 to 1. NaN is equal to nothing, itself included: every
+comparison with it is false, but `!=`, which is true. Ask `vtr::fmath::isnan`. A result
+that is too large is infinite. A compiler option such as `-ffast-math` assumes that there
+is no NaN and breaks these answers.
 
 `chi2_sf` takes a negative value as 0 and answers 1.
 
@@ -151,11 +161,22 @@ would want for the average of a few measurements.
 ## Testing your program
 
 These are plain functions. A `static_assert` can hold a test, and
-`make_steps()[255] == 4095` is a good one for the first program. The functions that
-`<cmath>` has too are within 1 or 2 units in the last digit of a `double`, except `lgamma`
-and a `pow` whose result is very large or very small. `chi2_sf` has at least eleven
-correct digits. [The table](README.md) has the number for each and says what it was
-compared with. Compare your own results with a tolerance.
+`make_steps()[255] == 4095` is a good one for the first program. Compare other results
+with a tolerance. The functions that `<cmath>` has too are within 1 or 2 units in the last
+place of a `double`, of which a number has nearly sixteen digits. These are not:
+
+| Function | Off by at most, in units in the last place |
+|---|---|
+| `pow`, result from 0.000001 to 1,000,000 | 1.5 |
+| `pow`, result from 1e-43 to 1e43 | 5 |
+| `pow`, any other result | 33 |
+| `normal_cdf`, from -5 to 5 | 64 |
+| `normal_cdf`, down to -37 | 1,051 |
+
+Those are the worst of 300,000 random arguments each. Even the last row leaves twelve
+correct digits, `chi2_sf` has at least eleven, and `lgamma` has fourteen.
+[The README](README.md) has the bound for each function and says what it was compared
+with.
 
 ## Where it stands
 

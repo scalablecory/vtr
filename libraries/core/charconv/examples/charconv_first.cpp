@@ -12,7 +12,8 @@ int main() {
     if (amount)
       sum += *amount;
     else
-      std::printf("\"%s\": %s\n", typed.data(), cc::describe(amount.error()));
+      std::printf("\"%.*s\": %s\n", static_cast<int>(typed.size()), typed.data(),
+                  cc::describe(amount.error()));
   }
   char text[cc::max_fixed_chars(2)];
   const std::size_t length = cc::format_fixed(sum, 2, text);

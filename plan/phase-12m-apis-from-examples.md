@@ -478,10 +478,15 @@ Each batch of 12l appends its components' items under its own heading below.
         x86-64, 64-bit Arm and RISC-V too, as on Cortex-M.
       - "may report wrong callers" breaks 4: wanted a walk that knows, in a function's
         first and last instructions, where the return address is.
+      - `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;`
+        breaks 5: wanted `vtr::platform::print_trace()`, for the 30 lines of
+        `unwind_image.cpp`.
       - Holds 1: an image has it without a line of code.
       - Holds 2: there is no call that anybody could forget or get wrong.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
-      - Holds 5: the example does not reach inside the library.
+  - [ ] Defect: `tools/symbolize/symbolize.py` ends in a Python traceback (`KeyError:
+        'Address'`) when a frame's address lies before the image, such as `#3 0x0` in a
+        log. `guides_panic_qemu` shows it when `unwind_image.cpp` does not stop at 0.
 - [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
       image, and an exception that is too large found by the build. Target example:
       examples/cxxabi_target.cpp (new): the coffee machine without exception classes of

@@ -5,9 +5,14 @@ you to see that something was left over. `std::stod("3,20")` is 3 in one
 locale and 3.2 in another. These functions take a text as a number only when all of it is
 one, say what was wrong otherwise, and know no locale.
 
-They need no operating system and no heap, which is what they were written for: an image
-has no `std::from_chars` for `double`. On Linux the standard library's are faster, several
-times for a number with many digits, so take those where speed matters.
+They need no operating system and no heap, which is what they were written for: in a
+program without an operating system `<charconv>` does not even compile, not for whole
+numbers either.
+
+On Linux the standard library's are faster: hardly for `12.50`, over ten times for
+seventeen digits, and hundreds of times for very large and very small numbers. Where speed
+matters, take those and check that they read all of the text. For reading alone there is
+also fast_float, headers with no heap; it writes no numbers.
 
 ## A first program
 
@@ -27,7 +32,8 @@ int main() {
     if (amount)
       sum += *amount;
     else
-      std::printf("\"%s\": %s\n", typed.data(), cc::describe(amount.error()));
+      std::printf("\"%.*s\": %s\n", static_cast<int>(typed.size()), typed.data(),
+                  cc::describe(amount.error()));
   }
   char text[cc::max_fixed_chars(2)];
   const std::size_t length = cc::format_fixed(sum, 2, text);
@@ -147,23 +153,28 @@ made a `double` first, and then 0.1 comes out as `0.10000000149011612`.
 
 | `amount.error()` | What the text was |
 |---|---|
-| `cc::error::invalid` | no number, or more than a number: empty, a space, `3,20`, `+1`, `0x10`, `nan` |
+| `cc::error::invalid` | no number, or more than a number: empty, a space, `3,20`, `+1`, `0x10`, `nan`, and `1` with the line end that `fgets` leaves |
 | `cc::error::out_of_range` | a number, but outside the type: 300 or -200 for 8 bits |
 
 A number too close to zero for a `double`, such as `1e-400`, is no error: it becomes 0.
 
-**Text from strangers:** limit its length before you convert; 32 characters are enough for
-every `double` in its shortest form. A text with hundreds of digits can take 34 µs to
-read, a hundred times as long as a usual one and more ([the
-numbers](README.md#limits-and-frames)). All of `to_double` uses up to 1.4 KB of stack, and
-`format_double` 3 KB, which counts on a microcontroller.
+**Text from strangers:** limit how long a number may be, and how many of them you take. 32
+characters are enough for every `double` in its shortest form, and a text with hundreds of
+digits can take 34 µs. But short ones are costly too: `1e-300` took 1.9 µs to read, where
+`12.50` took 0.01, and 16 µs to write (a Ryzen 9 5950X with other work on it; [more
+numbers](README.md#known-hazards)). A megabyte of such numbers, read and written again,
+keeps a processor busy for more than two seconds.
+
+All of `to_double` uses up to 1.4 KB of stack, and `format_double` 3 KB, which counts on a
+microcontroller.
 
 `format_double` of a NaN or an infinity ends the program, because its text could not be
 read back. `format_fixed` writes them as `nan` and `inf`.
 
 `format_fixed` rounds the number that the `double` really is. 1.005 is a little less than
-that, so with two digits it is `1.00`, as `printf` has it too. The first program may add
-up a form; books that must agree to the cent count in whole cents.
+that, so with two digits it is `1.00`, as `printf` has it too. A number exactly in the
+middle goes to the even digit: 0.125 is `0.12`, and 0.375 is `0.38`. The first program may
+add up a form; books that must agree to the cent count in whole cents.
 
 ## Testing your program
 

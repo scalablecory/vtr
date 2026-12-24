@@ -31,3 +31,5 @@ vtr_fuzz(NAME unwind_ehabi_fuzz SOURCES fuzz/ehabi_fuzz.cpp DEPS unwind
 vtr_benchmark(NAME unwind_bench SOURCES benchmarks/unwind_bench.cpp DEPS unwind)
 vtr_example(NAME unwind_example SOURCES examples/unwind_example.cpp DEPS unwind
   OUTPUT examples/unwind_example.out FOOTPRINT unwind)
+# What an image may write: guides_panic_qemu (platforms/x86_64-uefi) boots it.
+vtr_example(NAME unwind_image SOURCES examples/unwind_image.cpp DEPS unwind BOARD x86_64)

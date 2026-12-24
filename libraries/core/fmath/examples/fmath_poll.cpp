@@ -13,7 +13,8 @@ range share(double yes, double asked) {
   const double seen = yes / asked, more = z * z / asked;
   const double middle = seen + more / 2;
   const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);
-  return {(middle - half) / (1 + more), (middle + half) / (1 + more)};
+  const double from = (middle - half) / (1 + more), to = (middle + half) / (1 + more);
+  return {from < 0 ? 0 : from, to > 1 ? 1 : to}; // rounding can put them just outside
 }
 // guide: end
 

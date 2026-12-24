@@ -52,10 +52,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
            "valve open[^a-z]*coffee[^a-z]*valve closed"
            "valve open[^a-z]*valve closed[^a-z]*the pump does not turn" "guides demo ok")
   # The panic of unwind's usage guide: the way to it, by function.
-  vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp DEPS x86_64-uefi)
+  vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/unwind/examples/unwind_image.cpp
+    DEPS x86_64-uefi)
   vtr_qemu_test(NAME guides_panic_qemu IMAGE guides_panic_demo TIMEOUT 60
     ARGS --expect-status 35 EXPECT "vtr panic: the tank is empty"
-    SYMBOLIZED "pump_water\\(int\\)" "make_coffee\\(int\\)" "app_main\\(\\)")
+    SYMBOLIZED "fill_tank\\(\\)" "pump_water\\(int\\)" "make_coffee\\(int\\)" "app_main\\(\\)")
   # platform::reset(): QEMU's -no-reboot ends the guest with 0 there, finish() with another.
   vtr_uefi_image(NAME reset_demo SOURCES demo/reset_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME reset_qemu IMAGE reset_demo TIMEOUT 60

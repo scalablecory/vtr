@@ -56,7 +56,8 @@ while (c.locate().value_or(false) && c.step()) {
 }
 ```
 
-Example: `examples/unwind_example.cpp` (the rows of a prologue, and one step up a stack).
+Examples: `examples/unwind_example.cpp` (the rows of a prologue, and one step up a stack),
+`examples/unwind_image.cpp` (a running image prints the way to where it is).
 
 Standards: DWARF 5 (section 6.4, call frame information; 2.5, expressions); Linux
 Standard Base Core 5.0 (10.5 and 10.6, `.eh_frame` and `.eh_frame_hdr`); Itanium C++
