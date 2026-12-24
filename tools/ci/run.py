@@ -40,9 +40,12 @@ units that passed and the fingerprint of what each executed:
 A run builds what changed (ninja is incremental; ccache is shared by every checkout),
 then runs only the units whose fingerprint differs from their last pass. In the last
 line linux-gcc and linux-clang build the whole tree (examples, benchmarks and fuzz
-replays compile on both compilers); every other stage builds only the targets its
-selected tests name in their build-target labels, and a selected test that names none
-fails the stage.
+replays compile on both compilers); fuzz builds its fuzz targets alone and gives each
+its share of FUZZ_WALL; every other stage builds only the targets its selected tests
+name in their build-target labels, and a selected test that names none fails the
+stage. When every failure of a preset stage is a QEMU test's timeout, each runs again
+alone, as `run.py ctest` does: one that passes there counts as passed, and the stage
+names it ("load timeout, passed alone: NAME (N s)").
 
 A tier's budget is one run's length (the owner, 2026-12-23): a run that reaches it stops
 starting work, lets ctest stop (--stop-time), and fails as over budget. Each ledger entry
@@ -439,18 +442,22 @@ def selected_targets(bdir, select, only=None):
     return sorted(targets), unnamed
 
 
-def stage_build(preset, dl, dry, log=None, select=None, only=None):
+def stage_build(preset, dl, dry, log=None, select=None, only=None, named=None):
     """Configure, then build: the whole tree for a WHOLE_TREE preset or with no SELECT,
     else the targets SELECT's tests need (of them, those ONLY names: the outer tier's
-    changed components, on any preset). None when built, else a Result (or, dry, a
-    string)."""
+    changed components, on any preset), or the targets NAMED, a function of the
+    configured tree, returns. None when built, else a Result (or, dry, a string)."""
     bdir = os.path.join(ROOT, 'build', preset)
-    whole = select is None or (preset in WHOLE_TREE and only is None)
+    whole = named is None and (select is None or (preset in WHOLE_TREE and only is None))
     if dry:
         if not configured(preset):
             return 'not configured'
         targets = []
-        if not whole:
+        if named is not None:
+            targets = named()
+            if not targets:
+                return None
+        elif not whole:
             found = selected_targets(bdir, select, only)
             if found is None:
                 return 'ctest failed to list'
@@ -473,6 +480,14 @@ def stage_build(preset, dl, dry, log=None, select=None, only=None):
     def build():
         if whole:
             return run_cmd(['cmake', '--build', '--preset', preset], log, dl.left()), None
+        if named is not None:
+            targets = named()
+            with open(log, 'a') as out:
+                out.write('ci: %s builds %d named targets\n' % (preset, len(targets)))
+            if not targets:
+                return (0, False), None
+            return run_cmd(['cmake', '--build', '--preset', preset, '--target'] + targets,
+                           log, dl.left()), None
         # The test list is read from an up-to-date configure: regenerate first.
         rc, late = run_cmd(['cmake', '--build', '--preset', preset, '--target', 'build.ninja'],
                            log, dl.left())
@@ -712,7 +727,7 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None):
     run_cmd(['ctest', '--preset', preset, '--tests-from-file', lst, '--stop-time', stop,
              '--output-junit', junit], log, dl.left() + 30)
     passed, failed, skipped, left = 0, [], [], []
-    seen = set()
+    seen, timed_out = set(), set()
     try:
         cases = ET.parse(junit).getroot().iter('testcase')
     except (OSError, ET.ParseError):
@@ -735,11 +750,21 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None):
                 left.append(name)
             else:
                 failed.append(name)
+                if 'Timeout' in msg:
+                    timed_out.add(name)
     left += [n for n in pending if n not in seen]
     ledger.save()
+    alone = []
+    if failed and timed_out.issuperset(failed) and labelled(preset, select, 'qemu') \
+            .issuperset(failed):
+        failed, late, alone = run_alone(preset, failed, fps, ledger, log, dl)
+        left += late
+        passed += len(alone)
     note = '%d of %d tests run, %d passed' % (len(seen), len(units), passed)
     if skipped:
         note += ', %d skipped (%s)' % (len(skipped), ', '.join(skipped[:5]))
+    if alone:
+        note += '; load timeout, passed alone: ' + ', '.join(alone)
     if failed:
         return Result('FAIL', note + '; failed: ' + ', '.join(failed[:10]), log, excerpt(log))
     if left:
@@ -747,6 +772,35 @@ def stage_preset(preset, select, dl, dry, must_run=False, only=None):
     if must_run and not passed_now(ledger, units):
         return none_ran(units, sorted(set(skipped) | set(skipped_before)), log)
     return Result('ok', note, log)
+
+
+def labelled(preset, select, label):
+    """The names of the tests SELECT chooses in PRESET's tree that carry LABEL."""
+    tests = (listing(os.path.join(ROOT, 'build', preset), select) or {}).get('tests', [])
+    return {t['name'] for t in tests
+            if label in next((p['value'] for p in t.get('properties', ())
+                              if p['name'] == 'LABELS'), [])}
+
+
+def run_alone(preset, names, fps, ledger, log, dl):
+    """When every failure of a run is a QEMU test's timeout (a guest that ran out of time
+    beside the others), each of NAMES runs again alone, as `ci.sh build-test` does: one
+    that passes timed out under load and is recorded as passed. (still failed, left at
+    the deadline, '<name> (<seconds> s)' of each that passed alone)."""
+    still, late, alone = [], [], []
+    for name in names:
+        start = time.monotonic()
+        rc, stopped = run_cmd(['ctest', '--preset', preset, '-R', '^%s$' % re.escape(name),
+                               '--output-on-failure'], log, dl.left() - 5)
+        if stopped:
+            late.append(name)
+        elif rc == 0:
+            ledger.record(name, fps[name])
+            alone.append('%s (%.0f s)' % (name, time.monotonic() - start))
+        else:
+            still.append(name)
+    ledger.save()
+    return still, late, alone
 
 
 def skipped_note(names):
@@ -1392,6 +1446,25 @@ def standalone_target(name, d, targets):
     return None, None
 
 
+FUZZ_WALL = 180  # seconds of the last line's fuzzing, however many targets there are
+FUZZ_LEAST = 5  # a target's least seconds: below this, a run barely leaves its seeds
+
+
+def fuzz_targets(bdir):
+    """The fuzz targets of the configured tree BDIR: each has the `<binary>.corpus` sidecar
+    vtr_fuzz writes at configure, and its binary's name is the target's."""
+    return sorted({f[:-len('.corpus')] for _, _, files in os.walk(bdir) for f in files
+                   if f.endswith('_fuzz.corpus')})
+
+
+def fuzz_seconds(count, each):
+    """Each of COUNT targets' seconds: EACH, or its share of FUZZ_WALL when JOBS at a time
+    would take longer; a share is never under FUZZ_LEAST."""
+    if not count:
+        return each
+    return min(each, max(FUZZ_LEAST, FUZZ_WALL * JOBS // count))
+
+
 def stage_fuzz(dl, dry):
     """Each fuzz target whose binary or corpus changed, 20 s from its committed corpus.
     Long campaigns: tools/fuzz/campaign.py."""
@@ -1414,10 +1487,12 @@ def stage_fuzz(dl, dry):
                         out.append((os.path.relpath(p, bdir), fp, (p, corpus)))
         return sorted(out), found, sorted(unbuilt)
     if dry:
-        b = stage_build('linux-fuzz', dl, True)
+        b = stage_build('linux-fuzz', dl, True, named=lambda: fuzz_targets(bdir))
         return b or len(units_now()[0])
     log = fresh_log('fuzz')
-    b = stage_build('linux-fuzz', dl, False, log)
+    # Only the fuzz targets: a fifth of the tree's cold build (1,484 of 7,179 CPU-s on
+    # 2026-12-24), whose tests and benchmarks the sanitizer presets run.
+    b = stage_build('linux-fuzz', dl, False, log, named=lambda: fuzz_targets(bdir))
     if b:
         return b
     units, found, unbuilt = units_now()
@@ -1429,7 +1504,7 @@ def stage_fuzz(dl, dry):
                       % (len(unbuilt), ', '.join(unbuilt[:5])))
     if not units:
         return Result('clean', 'unchanged')
-    secs = int(os.environ.get('VTR_FUZZ_SECONDS', '20'))
+    secs = fuzz_seconds(len(units), int(os.environ.get('VTR_FUZZ_SECONDS', '20')))
     def work(arg, dl):
         p, corpus = arg
         if dl.left() < secs + 5:
@@ -1468,13 +1543,15 @@ def tree_stage(name, fp_fn):
     return stage
 
 
-def always_stage(name):
-    """A stage that takes seconds and reads the whole tree: deps, compliance."""
+def always_stage(name, *args):
+    """A stage that takes seconds and reads the whole tree: deps, compliance; ARGS go to
+    `ci.sh NAME`."""
     def stage(dl, dry):
         if dry:
             return 'runs every time'
         log = fresh_log(name)
-        rc, late = run_cmd([os.path.join(ROOT, 'tools', 'ci.sh'), name], log, dl.left())
+        rc, late = run_cmd([os.path.join(ROOT, 'tools', 'ci.sh'), name] + list(args), log,
+                           dl.left())
         if late:
             return Result('left', '', log)
         return Result('FAIL', '', log, excerpt(log)) if rc else Result('ok', '', log)
@@ -1506,7 +1583,9 @@ def preset_stage(p):
 STAGES = dict([
     ('format', stage_format),
     ('regenerate', regenerate),
+    # Outer's deps runs the tool tests a change reaches; the last line's, every one.
     ('deps', always_stage('deps')),
+    ('deps-full', always_stage('deps', '--full')),
     ('compliance', always_stage('compliance')),
     ('tidy', stage_tidy),
     ('tidy-changed', stage_tidy_changed),
@@ -1536,7 +1615,7 @@ STAGES = dict([
 OUTER = ['format', 'regenerate', 'deps', 'compliance', 'linux-gcc-changed', 'tidy-changed',
          'linux-gcc-dependents']
 LAST_LINE = [
-    'format', 'regenerate', 'deps', 'compliance', 'linux-gcc', 'linux-clang', 'linux-tsan',
+    'format', 'regenerate', 'deps-full', 'compliance', 'linux-gcc', 'linux-clang', 'linux-tsan',
     'linux-fma', 'kvm-x86_64', 'linux-asan', 'kvm-x86_64-1core', 'qemu-aarch64',
     'qemu-aarch64-kernel', 'qemu-cortex-m', 'qemu-riscv32', 'tidy', 'linux-aarch64',
     'boot-netns', 'fuzz', 'release', 'packages', 'standalone', 'interop-runner']

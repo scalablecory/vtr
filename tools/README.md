@@ -84,10 +84,18 @@ Components:
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`
   (`foreign-includes.json`; tests `tools/tests/test_check_deps.py`, mutations
   `tools/tests/check_deps_mutations.json`, 8, all killed); `docs_check.py` (above).
-  Every `tools/tests/test_*.py` runs in `ci.sh deps` (`tools/ci/unit_tests.py`), several
-  files at a time (one for each core, at most 8), and beside another worker's run: a test
-  writes only under its own `tempfile` directory, binds port 0, and looks for processes by
-  something no other run has.
+  The `tools/tests/test_*.py` files run in `ci.sh deps` (`tools/ci/unit_tests.py`), several
+  files at a time (one for each core, at most 8), each in an empty directory of its own,
+  and beside another worker's run: a test writes only under its own `tempfile` directory,
+  binds port 0, and looks for processes by something no other run has. A run records
+  what each file read (`tools/ci/opened/sitecustomize.py`, in every Python it starts:
+  files opened, directories listed, and a program that may read the checkout unseen) in
+  `build/ci-logs/unit-tests-reads.json`; outer's deps (`unit_tests.py --affected`) then
+  runs only the files whose record a change since origin/main reaches (one with no
+  record, one that failed last and one that started an unseen reader always run; a
+  change under `tools/ci/` runs all), and says what it left out on a `[skip] deps:`
+  line. The last line's deps (`deps-full`), a CI run and `ci.sh deps --full` run every
+  file. Each part of deps ends with a `[time] deps:` line: its seconds since the start.
 - `ci/cost.py`: the seconds a build and a test run will take, from the tree's own
   records: each command ninja would run priced from `.ninja_log` under ninja's command
   hash (a ccache hit or an unseen compile at linux-gcc's time for the same source times

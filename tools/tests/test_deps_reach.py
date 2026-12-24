@@ -147,9 +147,10 @@ class T(unittest.TestCase):
 '''
 PLAN = "os.path.join(ROOT, 'PLAN.md')"
 CHILD = "subprocess.run([sys.executable, '-c', 'open(%r)' % " + PLAN + "], check=True)"
+MARK = "open(os.path.join(os.path.dirname(ROOT), 'marks', %r), 'w').close()"
 
 
-class UnitTests(unittest.TestCase):
+class Tree(unittest.TestCase):
     """unit_tests.py on a tree of its own, whose test files are written by the case."""
 
     def setUp(self):
@@ -166,11 +167,15 @@ class UnitTests(unittest.TestCase):
         code = ('import sys; sys.path.insert(0, %r); import unit_tests; '
                 'sys.exit(unit_tests.main(%r, %r, %r, %r))' % (str(CI), list(argv), self.root,
                                                                tuple(listed), at_once))
-        env = {k: v for k, v in os.environ.items() if not k.startswith('VTR_OPENED')}
+        # Not what an outer run sets: a mutation run's no bytecode, a CI run's variables.
+        env = {k: v for k, v in os.environ.items() if not k.startswith('VTR_OPENED') and
+               k not in ('PYTHONDONTWRITEBYTECODE', 'CI', 'GITHUB_ACTIONS')}
         p = subprocess.run([sys.executable, '-B', '-c', code], capture_output=True, text=True,
-                           env=dict(env, PYTHONPATH=''))
+                           env=dict(env, PYTHONPATH=''), cwd=self.root)  # as ci.sh does
         return p.returncode, p.stdout + p.stderr
 
+
+class UnitTests(Tree):
     def test_a_test_that_opens_a_document_and_is_not_listed_fails_the_run(self):
         for body in ('open(%s).close()' % PLAN, CHILD,
                      "subprocess.run(['cat', 'PLAN.md'], cwd=ROOT, check=True)",
@@ -276,6 +281,152 @@ class UnitTests(unittest.TestCase):
         unit_tests = load('unit_tests')
         self.assertEqual([unit_tests.jobs(n) for n in (1, 2, 4, 8, 32)], [1, 2, 4, 8, 8])
         self.assertEqual(unit_tests.jobs(), min(8, len(os.sched_getaffinity(0))))
+
+
+class Affected(Tree):
+    """unit_tests.py --affected in a repository one commit past origin/main: a full run
+    records what each test file read, then a change runs the files it reaches."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = os.path.join(self.dir.name, 'tree')  # beside it, what the tests ran
+        self.marks = Path(self.dir.name, 'marks')
+        self.marks.mkdir()
+        Path(self.root, 'tools/tests').mkdir(parents=True)
+        Path(self.root, 'PLAN.md').write_text('plan\n')
+        Path(self.root, 'data').mkdir()
+        Path(self.root, 'data/a.txt').write_text('a\n')
+        Path(self.root, 'tools/helper.py').write_text('X = 1\n')
+        Path(self.root, '.gitignore').write_text('build/\n__pycache__/\n')
+        self.git('init', '-q', '-b', 'main')
+        self.pushed()
+
+    def pushed(self):
+        """Commits the tree as origin/main: nothing has changed since."""
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'base', '--allow-empty')
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+
+    def git(self, *args):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def ran(self, *argv):
+        """(status, the test files that ran, the output) of a run."""
+        for mark in self.marks.iterdir():
+            mark.unlink()
+        status, out = self.run_it(*argv, listed=['test_doc.py'])
+        return status, sorted(m.name for m in self.marks.iterdir()), out
+
+    def write_test(self, name='test_a.py', body='pass'):
+        """A test file that leaves a mark beside the tree, then does BODY."""
+        super().write_test(name, MARK % name + '\n        ' + body)
+
+    def write_tests(self, **bodies):
+        for name, body in bodies.items():
+            self.write_test(name + '.py', body)
+        self.write_test('test_doc.py', 'open(%s).close()' % PLAN)
+
+    def recorded(self, **bodies):
+        """A full run of the test files of BODIES, which origin/main holds."""
+        self.write_tests(**bodies)
+        self.pushed()
+        status, files, out = self.ran()
+        self.assertEqual(status, 0, out)
+        self.assertEqual(files, sorted(['test_doc.py'] + [n + '.py' for n in bodies]), out)
+
+    def change(self, path, text='changed\n'):
+        Path(self.root, path).parent.mkdir(parents=True, exist_ok=True)
+        Path(self.root, path).write_text(text)
+
+    def test_a_file_runs_when_a_file_it_read_changed_and_the_rest_are_said(self):
+        self.recorded(test_a="open(os.path.join(ROOT, 'data/a.txt')).close()", test_b='pass')
+        self.change('data/a.txt')
+        status, files, out = self.ran('--affected')
+        self.assertEqual((status, files), (0, ['test_a.py']), out)
+        self.assertIn('[skip] deps: 2 of 3 tool test files, which read no file changed since '
+                      'origin/main (1 changed); --full runs them', out)
+        # A source no test reads runs nothing, and says so.
+        self.git('checkout', '-q', 'data/a.txt')
+        self.change('src/x.cpp')
+        status, files, out = self.ran('--affected')
+        self.assertEqual((status, files), (0, []), out)
+        self.assertIn('Ran no test file: none is reached by the change', out)
+
+    def test_a_module_imported_from_its_bytecode_counts_as_its_source(self):
+        self.recorded(test_a="sys.path.insert(0, os.path.join(ROOT, 'tools')); import helper",
+                      test_b='pass')
+        self.recorded(test_a="sys.path.insert(0, os.path.join(ROOT, 'tools')); import helper",
+                      test_b='pass')  # the second import is of the cached bytecode
+        self.assertTrue(list(Path(self.root, 'tools/__pycache__').glob('helper.*.pyc')))
+        # The import's search of tools/ is not a listing: another module there is no input.
+        self.change('tools/other.py', 'Y = 1\n')
+        self.assertEqual(self.ran('--affected')[1], [])
+        self.change('tools/helper.py', 'X = 2\n')
+        self.assertEqual(self.ran('--affected')[1], ['test_a.py'])
+
+    def test_a_listed_directory_counts_for_a_file_added_there(self):
+        self.recorded(test_a="os.listdir(os.path.join(ROOT, 'data'))", test_b='pass')
+        self.change('data2/b.txt')  # a directory whose name only begins like it
+        self.assertEqual(self.ran('--affected')[1], [])
+        self.change('data/b.txt')
+        self.assertEqual(self.ran('--affected')[1], ['test_a.py'])
+
+    def test_discovery_listing_the_test_directory_does_not_count(self):
+        self.recorded(test_a='pass', test_b='pass')
+        self.write_test('test_a.py', 'pass  # changed')
+        self.assertEqual(self.ran('--affected')[1], ['test_a.py'])
+
+    def test_a_test_whose_reads_are_not_seen_always_runs(self):
+        for body in ("subprocess.run(['cat', 'data/a.txt'], cwd=ROOT, check=True)",
+                     "subprocess.run(['cat', os.path.join(ROOT, 'data/a.txt')], check=True, "
+                     "cwd='/')",
+                     "subprocess.run([sys.executable, '-c', 'pass'], cwd=ROOT, env={}, "
+                     "check=True)",
+                     "subprocess.run([sys.executable, '-I', '-c', 'pass'], cwd=ROOT, "
+                     "check=True)"):
+            self.recorded(test_a=body, test_b='pass')
+            self.change('src/x.cpp')
+            self.assertEqual(self.ran('--affected')[1], ['test_a.py'], body)
+        # A program run elsewhere on nothing of the checkout is seen to read nothing there,
+        # and a test file runs elsewhere: in its own empty directory, not the checkout.
+        for body in ("subprocess.run(['true'], cwd='/', check=True)",
+                     "subprocess.run(['true'], check=True)"):
+            self.recorded(test_a=body, test_b='pass')
+            self.assertEqual(self.ran('--affected')[1], [], body)
+
+    def test_a_file_that_failed_or_has_no_record_runs(self):
+        # test_b fails while a file beside the tree, which it does not record, is there.
+        flag = Path(self.dir.name, 'fail')
+        self.recorded(test_a='pass', test_b='self.assertFalse(os.path.exists(%r))' % str(flag))
+        self.write_test('test_c.py')
+        self.change('src/x.cpp')
+        self.assertEqual(self.ran('--affected')[1], ['test_c.py'])
+        self.pushed()
+        flag.write_text('')
+        self.assertEqual(self.ran()[0], 1)
+        flag.unlink()
+        self.change('src/y.cpp')
+        self.assertEqual(self.ran('--affected')[1], ['test_b.py'])
+        self.assertEqual(self.ran('--affected')[1], [])  # it passed
+
+    def test_everything_runs_for_the_selector_itself_a_ci_run_or_no_origin(self):
+        self.recorded(test_a='pass', test_b='pass')
+        every = ['test_a.py', 'test_b.py', 'test_doc.py']
+        self.change('tools/ci/x.py')
+        self.assertEqual(self.ran('--affected')[1], every)
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'x')
+        self.git('update-ref', '-d', 'refs/remotes/origin/main')
+        self.assertEqual(self.ran('--affected')[1], every)
+        unit_tests = load('unit_tests')
+        record = {n: {'passed': True, 'reads': [], 'dirs': [], 'whole': None} for n in every}
+        self.assertEqual(unit_tests.select(every, record, {'src/x.cpp'}, {'CI': 'true'}),
+                         (every, None))
+        self.assertEqual(unit_tests.select(every, record, {'src/x.cpp'},
+                                           {'GITHUB_ACTIONS': 'true'}), (every, None))
+        self.assertEqual(unit_tests.select(every, record, {'src/x.cpp'}, {})[0], [])
 
 
 if __name__ == '__main__':

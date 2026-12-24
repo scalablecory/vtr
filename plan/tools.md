@@ -935,9 +935,23 @@ Done:
   ctest wall time at `-O1`) when its prebuild keeps that tree built, or records why not.
   (From the F6/F10 self-review, 2026-12-13: a heap overflow in `fat` went unseen because
   no tier anyone runs included ASan.)
-- [ ] **E10.** The outer and last-line tiers' preset stages (`stage_preset`) rerun a
-  timed-out QEMU test alone, as `build-test` does. (From the 13j Packet devices
-  self-review, 2026-12-14.)
+  - [ ] Not built, and the lead's to close or keep (2026-12-24): the owner's 2026-12-23
+    direction puts every compiler but linux-gcc in the last line ("running every
+    compiler feels like something that belongs in the longest possible test runtime"),
+    so outer runs no linux-asan; `check.py gate NAME` already runs the component's tests
+    on linux-asan, which would have caught the `fat` overflow. What it would cost:
+    linux-asan is the last line's largest unknown (E28, "The last line's one cold run":
+    its cold build is unmeasured, from two to seven times linux-gcc's), and an inner
+    run's asan build of a component and its dependencies can alone exceed inner's 300 s
+    when that tree is cold.
+- [x] **E10.** The outer and last-line tiers' preset stages (`stage_preset`) run a
+  QEMU test that timed out beside the others again alone, as `run.py ctest` does, when
+  every failure of the run is such a timeout: one that passes alone is recorded as
+  passed and named in the stage's line ("load timeout, passed alone: NAME (N s)"), one
+  the deadline stops alone is left for the next run, one that fails alone fails
+  (2026-12-24; `labelled` and `run_alone` in `tools/ci/run.py`; the `QemuTimeouts` cases
+  of `tools/tests/test_ci_run_select.py`, 5; `tools/tests/ci_run_mutations.json`, 12,
+  all killed). (From the 13j Packet devices self-review, 2026-12-14.)
 - [ ] **E11.** A build-test FAIL line shows the failing test's time against its timeout
   and the machine load. (From the 13j Block devices self-review, 2026-12-14.)
 - [ ] **E12.** `ci.sh compliance` skips itself when no matrix and no cited file changed
@@ -954,6 +968,14 @@ Done:
 - [ ] **E16.** `ci.sh build-test linux-clang` took 1770 s, near the outer tier's budget on
   its own (linux-gcc 1028 s): find what makes clang's build twice as slow and shrink it.
   (From the 13j T4 interposition self-review, 2026-12-14.)
+  - [ ] Found (2026-12-24), not shrunk: linux-clang is RelWithDebInfo (`-O2 -g`),
+    linux-gcc Debug at `-Og -g`; the compiler is not the cause. One compile alone, at a
+    load of 5 to 16: `http_test.cpp` 88 s at `-O2`, 60 s at `-Og`, 40 s at `-O1`;
+    `tls/tests/connection_test.cpp` 126 s and 64 s at `-O2` and `-Og`. The whole tree is
+    1.64 times linux-gcc's CPU (`tools/ci/cost.py estimate`, 23,250 against 14,014 CPU-s).
+    Left as it is: the preset is a developer's and the last line's only optimized
+    whole-tree compile on x86-64 (E28, "The last line's one cold run", has the lever and
+    its estimate).
 - [ ] **E25.** `run.py select FILE...`: what a change selects in each tier (components,
   tests, targets), and `--base REV` for a tier run; and `tools/perf/floor.py TARGET...`:
   the cold CPU-seconds of a set of targets from `.ninja_log`, against a budget. (From the
@@ -1136,14 +1158,100 @@ Done:
       on linux-gcc, 376 of its 1,335 compiles last recorded as hits): a per-command
       record of the longest time each command took (`build/ci-state/`) would price them
       from their own history.
-  - [ ] Deps is now most of a change-scoped outer run (163 s and 169 s of 203 s and
-    229 s): its tool-test discovery runs in full every time.
+  - [x] **Outer's deps runs the tool tests a change reaches** (2026-12-24;
+    `tools/ci/unit_tests.py --affected`, `tools/ci/opened/sitecustomize.py`; the
+    `Affected` cases of `tools/tests/test_deps_reach.py`, 7, and `test_ci_sh.py`;
+    `tools/tests/deps_reach_mutations.json`, 24 more, all killed). Each full run records
+    what each test file read (files opened, a module's source for its bytecode, the
+    directories it listed, and whether it started a program that may read the checkout
+    unseen); `--affected` runs the files whose record a change since origin/main reaches.
+    Every file runs in a CI run, for a change under `tools/ci/`, with no origin/main, in
+    the last line (its new `deps-full` stage) and with `ci.sh deps --full`. Each test file
+    now runs in an empty directory of its own, so a program it starts without a directory
+    reads nothing of the checkout by chance: 25 of 120 files (124 of 338 CPU-s) are still
+    unseen readers and always run (git 10, python3 7, sh 5, ninja 2, g++-14 1). From the
+    record of a full run here: a change of `failure.hpp` runs 27 files (127 CPU-s, the
+    longest 32.6 s), of `tools/check.py` 44 (178 CPU-s), of `cmake/vtr.cmake` 27 (133).
+    The 163 s was not reproduced: on a quiet machine the whole deps took about 80 s (the
+    checks before the configure 27 s, of them `mutate.py --check-spec` 15 s; the tool
+    tests 35 to 50 s at 8 at a time; the configure 8 s); each part now ends with a
+    `[time] deps:` line, so the next slow run says which part it was. Decided here:
+    selection by recorded reads, not a list kept by hand beside `DOCUMENT_TESTS` (a
+    list goes stale silently; a record is redone by every full run); a wall-clock gain
+    of a few seconds on a quiet machine, a third of the CPU under load.
+    - [ ] The 25 unseen readers: a test that runs git, a shell or a compiler on a fixture
+      tree in the checkout's name (most start `git` with `cwd=ROOT` to read the merge
+      base) would be selectable if it ran them on its fixture's path.
   - [ ] A component with no test defined under it (a hal driver tested from elsewhere)
     builds nothing in outer: its compile is the last line's.
-  - [ ] **The last line's one-run worst case is not measured.** Estimated from the stages'
-    cold builds (gcc about 1,190 s, clang and asan each longer, linux-aarch64's whole
-    tree, linux-fuzz about 30 minutes, the full tidy about 1,000 s): several hours, not
-    3,600 s.
+  - [ ] **The last line's one cold run cannot fit 3,600 s on 8 cores: the scope is
+    wrong, and the choice of scope is the lead's** (two owner directions meet: every
+    compiler and preset in the last line, and one cold run inside 60 minutes). The floor,
+    from `tools/ci/cost.py estimate` on main's trees (2026-12-24; each build step priced
+    from its `.ninja_log`, a ccache hit at linux-gcc's time for its source times the
+    trees' ratio; tests at `CTestCostData.txt`; wall = CPU / 8): build CPU-s, build s,
+    test s:
+
+    | stage | build CPU-s | build s | tests s |
+    |---|---|---|---|
+    | linux-gcc | 14,014 | 1,752 | 350 |
+    | linux-clang (×1.64 gcc) | 23,250 | 2,906 | 174 |
+    | linux-asan (×7.55 from 10 real compiles: not credible) | 98,394 | 12,299 | 1,959 |
+    | linux-aarch64 | 7,867 | 983 | 1,728 |
+    | kvm-x86_64, -1core | 3,273 | 409 | 379 |
+    | qemu-aarch64, -kernel | 4,603 | 575 | 260 |
+    | qemu-cortex-m, qemu-riscv32 | 739 | 92 | 14 |
+    | linux-tsan, linux-fma | 565 | 71 | 34 |
+    | linux-fuzz (whole tree before; its targets now) | 7,179; 1,484 | 897; 186 | 185 |
+
+    Calibration: linux-gcc's cold build predicted 1,754 s against 1,589 s measured. With
+    linux-asan at a credible two to three times gcc (28,000 to 42,000 CPU-s; measure it),
+    the builds alone are 10,500 to 12,300 s and the tests 3,100 to 5,000 s, before tidy
+    (about 1,000 s), release, packages, standalone and boot-netns (about 400 s): four to
+    five times the budget. linux-gcc and linux-clang's builds alone (4,658 s) are over it.
+    Levers, with their estimated saving:
+    - [x] fuzz builds its 74 fuzz targets alone, not the tree: −711 s (1,484 of 7,179
+      CPU-s); each target's seconds are its share of 180 s at 8 at a time (20 s today,
+      at most 74 × 20 / 8 = 185 s; a tree with more targets gives each less, never under
+      5 s) (2026-12-24; `fuzz_targets`, `fuzz_seconds` and `stage_build(named=)` in
+      `tools/ci/run.py`; `tools/tests/test_ci_run_stages.py`, `test_ci_run_select.py`;
+      `tools/tests/ci_run_mutations.json`, 12, all killed).
+    - [ ] linux-clang builds at `-O2` (RelWithDebInfo), linux-gcc at `-Og` (E16): one
+      compile alone under a load of 5 to 16 took 88 s at `-O2`, 60 s at `-Og` and 40 s at
+      `-O1` (`http_test.cpp`), 126 s and 64 s at `-O2` and `-Og`
+      (`tls/tests/connection_test.cpp`). A last-line clang preset at `-Og` would save
+      about 1,000 to 1,400 s; not done: a preset a developer uses is not changed to fit a
+      tier, and the last line is the only run that compiles the whole tree optimized on
+      x86-64, where optimizer-dependent defects show.
+    - [ ] The tests' targets are nearly the tree: linux-clang's selected tests name 848
+      targets whose closure is 2,215 of 2,218 build steps (23,264 of 23,351 CPU-s),
+      linux-asan's 2,137 of 2,142, linux-aarch64's 1,906 of 1,987: building only what the
+      tests run saves nothing (examples and benchmarks have smoke tests).
+    - [ ] linux-aarch64 (qemu-user) runs the tests that differ by architecture (atomics,
+      intrinsics, the numeric ones, endianness, the unwinder) instead of every portable
+      one: tests 1,728 s to perhaps 300 s, build 983 s to perhaps 300 s (about −2,100
+      s). Needs a label on those tests (a CMake change; a later batch).
+    - [ ] The full tidy analyzes one variant per source (237 of 1,191 variants are
+      repeats of a source): about −200 s. It reverses this item's earlier decision to
+      tidy every variant; a later batch.
+    - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
+      dominates these compiles; unmeasured, and the probe build failed on file-local
+      names in charconv, http, web, x509, http3, hyperv, the netstack test variants, the
+      hello-web twins and m1_sim_https. A source batch: rename those names, then measure.
+    - [ ] Stages side by side: only those not bound by the CPU gain (the QEMU tests wait
+      on guests), perhaps −300 s; unmeasured.
+    - ccache is not a lever: "cold builds included" (the owner, 2026-12-23) prices every
+      compile as a miss. Even warm, the stages the old logs time add up past the budget
+      (linux-aarch64 2,466 to 2,726 s, linux-gcc 826, linux-tsan 580, linux-fma 680).
+    With every lever above but the clang one, the cold floor is still about 11,500 to
+    15,500 s. What the lead chooses between, Claude's reading: the last line as several
+    runs, one per group of presets, each inside 60 minutes cold (the sanitizers; the
+    images and cross targets; gcc, clang and tidy); or a machine with more cores for it;
+    or a last line of linux-gcc, linux-clang and the images, with ASan and linux-aarch64
+    in a run of their own before each milestone.
+    - [ ] Measure with the build slot, `CCACHE_DISABLE=1`, under `tools/perf/lock.py`:
+      `cmake --preset linux-asan -B build/asan-cold && time ninja -C build/asan-cold`
+      its time and `build/asan-cold/.ninja_log` replace the asan row's ratio.
   - [ ] The `m1_sim_props` labels have no mutation: the oracle needs a fresh configure
     (a configured tree's tests name their built program).
   - Top translation units on linux-gcc, cold at eight jobs beside the rest (edge seconds,
