@@ -1,7 +1,8 @@
 # 0205: The general heap
 
-- Status: proposed (decided by Claude under the owner's delegation of 2026-12-13; items 1
-  to 6 are that day's decisions)
+- Status: auto-accepted (decided by Claude under the owner's delegation of 2026-12-13;
+  items 1 to 6 are that day's decisions; implemented before the owner could accept it,
+  2026-12-23)
 - Date: 2026-12-22
 - Phase: 13i
 - Governs: `ARCHITECTURE.md`, `CLAUDE.md`, `plan/rules.md`, `.claude/rules/`,

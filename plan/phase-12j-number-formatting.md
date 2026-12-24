@@ -238,10 +238,15 @@ depend on `charconv`.
         `tools/perf/uprof.py`, its tests and mutation entries, and the `profile-uprof`
         skill.
   - [x] The decision record has its number: decision 0223
-        (`design/decisions/0223-uprof-profiling.md`), proposed.
+        (`design/decisions/0223-uprof-profiling.md`), auto-accepted on 2026-12-23.
   - [ ] Hardware counters for a Windows program. uProf refuses them while WSL2 is enabled.
         Item 1 counts its Linux builds with perf events in WSL2 instead. Closing this
         needs the owner: turn WSL2 off for a session, or accept the gap.
+- [ ] The benchmarks repeat one input (WR-T6, S; from the whole-repository review, placed
+      by the lead 2026-12-23): `opaque("1234567")` each time
+      (`libraries/core/charconv/benchmarks/charconv_bench.cpp`), so the branch predictor
+      learns it. Before this phase chooses between designs by such a number, the cases
+      take a table of varied inputs (lengths and values) in a fixed order.
 
 Each item is one worker's batch. Item 2 can be dropped without stopping item 3.
 

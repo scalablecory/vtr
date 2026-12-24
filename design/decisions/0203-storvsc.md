@@ -1,7 +1,9 @@
 # 0203: StorVSC: Hyper-V's disks as block devices, and when a write is done
 
-- Status: proposed (rules a to h, below, were reviewed and accepted by the PC's lead on
-  2026-12-22; rule i, on the block contract, waits for the owner)
+- Status: auto-accepted (rules a to h, below, were reviewed and accepted by the PC's lead
+  on 2026-12-22; rule i, on the block contract, waited for the owner; all of it
+  implemented before the owner could accept it, 2026-12-23: rule i in `hal/hyperv`'s
+  README, "Ownership, cancellation, allocation")
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `examples/web-app/`, `hal/hyperv/`

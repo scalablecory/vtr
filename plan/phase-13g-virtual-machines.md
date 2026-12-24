@@ -546,6 +546,14 @@ Wine for development in between (`plan/reviews/2026-12-11-gaps/`, files 03 to 08
   - [ ] The same over `rio`, chosen at build time, with numbers for both. Claude's
         reading (the proposal's): IOCP the default and Registered I/O a build choice.
   - [ ] hello-web's tests on Windows; each feature seen, or named as not seen.
+- From the whole-repository review (placed by the lead, 2026-12-23):
+  - [ ] The Windows clock asks for the frequency and divides three times on each read, and
+        Registered I/O streams commit each send (WR-H6, S):
+        `hal/windows/iocp/src/port.cpp`, lines 57 to 64 at the review;
+        `hal/windows/rio/src/stream.cpp`, line 280, passes flags 0 where `datagram.cpp`,
+        line 343, defers. The clock is read by every pass and timer: keep one scale, from
+        the time library, instead of the three divisions. Defer the stream's commit as the
+        datagram's does.
 
 ## On the owner's Windows machine (from phase 15)
 

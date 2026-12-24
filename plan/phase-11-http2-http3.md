@@ -278,6 +278,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
   - [ ] QPACK images with HTTP/3 (the prepared-header item above).
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
+- [ ] No fuzz target reaches an open QUIC connection or the HTTP/3 server (WR-T7, M; from
+      the whole-repository review, placed by the lead 2026-12-23, the first of its
+      findings to take): `sink_tls::complete()`
+      (`libraries/net/quic/fuzz/packet_fuzz.cpp`) returns false, so no 1-RTT keys, and
+      quic's README says more than that. A client that finishes a handshake sends exactly
+      this input. A TLS stub with fixed keys and a null AEAD (the pattern is in the tree)
+      opens the connection; the target then feeds 1-RTT packets and HTTP/3 frames, with
+      seeds.
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37), each landing with its
       library:
   - the QUIC interop runner and h3spec;

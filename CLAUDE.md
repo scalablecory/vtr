@@ -147,7 +147,9 @@ failure of the objective and wasted time, not thoroughness; test for realistic g
 meaningless validation. **Inner**, under 5 minutes, while developing. **Outer**, under 20
 minutes, before a feature is called done. **Last line**, under 60 minutes, only before a
 milestone (next: M5, standing for M4). A test over a minute is a defect to fix (shrink or
-split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its budget.
+split it), not a reason to raise a limit. One run fits its budget, cold builds included:
+resuming a run the budget stopped is not a pass (the owner, 2026-12-23; `plan/rules.md`).
+Checked: `ci.sh` stops a tier at its budget.
 
 ## Working rules
 
@@ -167,10 +169,11 @@ split it), not a reason to raise a limit. Checked: `ci.sh` stops a tier at its b
   means"); less is `partial: <gap>`.
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental
   status included: `plan/rules.md`, "Standing quality bar".
-- **Scope belongs to the owner:** moving plan items, closing a phase with items open, or
-  accepting a deferral or deviation needs the owner's approval. Ask; don't decide, unless
-  a delegation in `plan/rules.md` ("The owner's standing directions") covers it. A
-  decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
+- **Go autonomously** (the owner, 2026-12-23): never bring the owner options and pause.
+  Decide scope, tier and design choices (moving plan items, closing a phase, a deferral),
+  record each where it lives, and report it after with its alternative (`plan/rules.md`,
+  "The owner's standing directions"). No deviation on output is accepted, whoever decides.
+  A decision record you wrote is a proposal until the owner accepts it, or `auto-accepted`
   once implemented before the owner could accept it (`plan/rules.md`, item 6).
 - **Standing directions** go to memory in the same turn, and into `plan/rules.md` when
   they bind every session, as the owner's words or a refined statement they confirmed;

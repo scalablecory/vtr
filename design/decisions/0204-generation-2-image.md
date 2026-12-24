@@ -1,7 +1,8 @@
 # 0204: The Generation 2 image: a fixed VHDX of our own making, and Secure Boot off
 
-- Status: proposed (item 5, that the image stays unsigned, is accepted: the decision of
-  the PC's lead, delegated by the owner on 2026-12-22)
+- Status: auto-accepted (item 5, that the image stays unsigned, is accepted: the decision
+  of the PC's lead, delegated by the owner on 2026-12-22; implemented before the owner
+  could accept it, 2026-12-23)
 - Date: 2026-12-22
 - Phase: 13g
 - Governs: `tools/image-builder/`, `tools/test-runner/`, `platforms/x86_64-uefi/`,
