@@ -240,6 +240,24 @@ TEST_CASE("crypto ec: point decoding refuses bad prefixes, sizes, coordinates >=
   CHECK(!W::decode(P, hex("04" + x_of_y5 + plus_p)));
 }
 
+TEST_CASE("crypto ecdsa: a public key that was never filled in verifies nothing") {
+  using scheme = crypto::ecdsa_p256_sha256;
+  // Zeros, the encoding of (0, 0), and SEC 1's one byte for the point at infinity.
+  std::byte zeros[scheme::public_key_size]{}, origin[scheme::public_key_size]{std::byte{4}};
+  const std::byte infinity[1]{};
+  for (unsigned i = 0; i < 400; ++i) {
+    const std::byte message[2] = {static_cast<std::byte>(i), static_cast<std::byte>(i >> 8)};
+    std::byte sig[64]{}; // r = s = 1, what a forger would write
+    sig[31] = sig[63] = std::byte{1};
+    for (const std::span<const std::byte> key :
+         {std::span<const std::byte>(zeros), std::span<const std::byte>(origin),
+          std::span<const std::byte>(infinity), std::span<const std::byte>()}) {
+      CHECK(!scheme::verify_raw(key, message, sig));
+      CHECK(!scheme::verify_digest(key, message, sig));
+    }
+  }
+}
+
 // The Wycheproof sets run one limb width per case, so that the shards of the test
 // (CMakeLists.txt) each stay well under a minute under ASan.
 TEST_CASE("crypto ecdh: Wycheproof P-256 ecpoint set, 32-bit limbs") {

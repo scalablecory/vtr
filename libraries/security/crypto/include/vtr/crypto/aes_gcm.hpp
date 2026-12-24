@@ -49,12 +49,12 @@ struct gcm_key {
 };
 
 void gcm_init(gcm_key& k, std::span<const std::byte> key, cpu_features f) noexcept;
-bool gcm_seal(const gcm_key& k, std::span<const std::byte, 12> nonce,
-              std::span<const std::byte> aad, std::span<const std::byte> plaintext,
-              std::span<std::byte> out) noexcept;
-bool gcm_open(const gcm_key& k, std::span<const std::byte, 12> nonce,
-              std::span<const std::byte> aad, std::span<const std::byte> sealed,
-              std::span<std::byte> out) noexcept;
+[[nodiscard]] bool gcm_seal(const gcm_key& k, std::span<const std::byte, 12> nonce,
+                            std::span<const std::byte> aad, std::span<const std::byte> plaintext,
+                            std::span<std::byte> out) noexcept;
+[[nodiscard]] bool gcm_open(const gcm_key& k, std::span<const std::byte, 12> nonce,
+                            std::span<const std::byte> aad, std::span<const std::byte> sealed,
+                            std::span<std::byte> out) noexcept;
 
 // The block cipher alone, for tests: encrypts one 16-byte block.
 void aes_encrypt_block(const gcm_key& k, const std::byte in[16], std::byte out[16]) noexcept;

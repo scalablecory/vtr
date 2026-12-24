@@ -158,7 +158,7 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   caller derives nonces so they cannot repeat (TLS 1.3 XORs the record sequence number
   into the per-key IV, RFC 8446 5.3). Review P10C-9.
 - The SHA-2 code is portable scalar code with no secret-dependent branches or indices;
-  there is no SHA-NI or ARMv8 SHA path yet (the development machine has no SHA-NI).
+  there is no SHA-NI or ARMv8 SHA path.
 - The portable AES is bitsliced (four blocks at a time, the S-box computed as an inversion
   in GF(2^8)) and the portable GHASH multiplies with integer products of operands with
   every fourth bit kept, so neither indexes a table by a secret. Both are slower than the
@@ -172,7 +172,8 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   ChaCha20-Poly1305.
 - The public-key arithmetic leans on the same assumption: the Montgomery core multiplies
   secret limbs. On a core whose multiplier takes data-dependent time (Cortex-M3's UMULL
-  terminates early on small operands) X25519, ECDH and signing leak through timing.
+  terminates early on small operands) X25519, ECDH and signing leak through timing, and so
+  may Poly1305 and the portable GHASH, which multiply by a secret too.
   Whether the Cortex-M33's and the Hazard3's (a configuration option) multipliers are
   fixed-latency is not verified here.
 - Constant time is checked by memcheck on x86-64 builds only: `crypto_ct_test` at the
@@ -197,10 +198,11 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   the points and field elements inside a multiplication before the last step, for single
   words such as the last digit, or for registers. A stack that outlives its secrets should
   still be cleared by the caller.
-- Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
-  (RFC 8032 allows both): a signer who chooses such a key can make signatures that
-  cofactored verifiers judge differently. Protocols that need strong unforgeability
-  across implementations (consensus) need more than this verifier.
+- Ed25519 verification is cofactorless and refuses public keys of small order, zeros
+  included, which RFC 8032 allows. It accepts public keys of mixed order: a signer who
+  chooses such a key can make signatures that cofactored verifiers judge differently.
+  Protocols that need every implementation to agree (consensus) need more than this
+  verifier.
 - The generic Montgomery field is slower than specialized curve code (decision 0045
   expects two to three times for X25519); the numbers are pending, as below.
 
@@ -231,12 +233,13 @@ debug build); the 1,000-iteration one is.
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
-- `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
+- `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`;
+  `crypto_dropped_*`, a dropped answer draws a warning.
 
-Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
-are in `tests/mutations.json`, those of signing, SHA-2's schedule and the wipes in
-`tests/signing_mutations.json`; the older ones are listed in `tests/README.md` as prose,
-with the equivalent mutants.
+Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths,
+of the keys Ed25519 refuses and of dropped answers are in `tests/mutations.json`, those of
+signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older ones
+are listed in `tests/README.md` as prose, with the equivalent mutants.
 
 ## Benchmarks
 

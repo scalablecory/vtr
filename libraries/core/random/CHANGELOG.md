@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `hardware_source::fill` and `seeded_source::fill` are `[[nodiscard]]`.
+  Usage guide unchanged: its programs look at every answer.
 - Fix: `generator::between` is even for every range. From 2^32 values on it took a
   remainder, which preferred the lower values, up to two to one, and past 2^63 values it
   overflowed. Those ranges draw other numbers from a key now; smaller ones draw the same.

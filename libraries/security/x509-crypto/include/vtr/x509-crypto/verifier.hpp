@@ -40,8 +40,8 @@ template <std::uint32_t Algorithms = algorithms::all>
 struct basic_verifier {
   static constexpr std::uint32_t enabled = Algorithms;
 
-  bool verify(x509::signature_algorithm alg, const x509::public_key_view& key, x509::bytes message,
-              x509::bytes signature) const noexcept {
+  [[nodiscard]] bool verify(x509::signature_algorithm alg, const x509::public_key_view& key,
+                            x509::bytes message, x509::bytes signature) const noexcept {
     using sa = x509::signature_algorithm;
     using ka = x509::key_algorithm;
     if (!x509::compatible(alg, key.algorithm))

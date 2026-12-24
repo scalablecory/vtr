@@ -34,7 +34,7 @@ public:
 
   explicit hardware_source(Hw hw = {}) noexcept : hw_(hw) {}
 
-  bool fill(std::span<std::byte> out) noexcept {
+  [[nodiscard]] bool fill(std::span<std::byte> out) noexcept {
     const bool seed = hw_.has_seed(), rand = hw_.has_rand();
     if (!seed && !rand)
       return false;

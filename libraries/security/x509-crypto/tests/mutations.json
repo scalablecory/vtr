@@ -1,0 +1,7 @@
+[
+ {"file": "libraries/security/crypto/include/vtr/crypto/detail/ed25519.hpp", "from": "  if (C::small_order(A))", "to": "  if (C::small_order(A) && false)", "test": "x509_crypto_test", "filter": "never filled in", "why": "a chain ends at an anchor whose Ed25519 key is zeros"},
+ {"file": "libraries/security/x509-crypto/include/vtr/x509-crypto/verifier.hpp", "from": "[[nodiscard]] bool verify(", "to": "bool verify(", "test": "x509_crypto_dropped_1", "why": "a signature nobody looked at the answer for compiles without a word"},
+ {"file": "libraries/security/x509/include/vtr/x509/hostname.hpp", "from": "[[nodiscard]] result<void> match_host(", "to": "result<void> match_host(", "test": "x509_crypto_dropped_2", "why": "the same for a certificate of another host"},
+ {"file": "libraries/security/x509/include/vtr/x509/path.hpp", "from": "[[nodiscard]] result<void> check_name_constraints(const certificate& ca,\n", "to": "result<void> check_name_constraints(const certificate& ca,\n", "test": "x509_crypto_dropped_3", "why": "the same for a name its CA may not certify"},
+ {"file": "libraries/security/x509/include/vtr/x509/path.hpp", "from": "[[nodiscard]] result<verified_path<MaxPeerCerts>>", "to": "result<verified_path<MaxPeerCerts>>", "test": "x509_crypto_dropped_4", "why": "the same for a chain"}
+]
