@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: `from_pmr` and `from_std` return `nullptr` when the resource or allocator under
+  them throws. Their `allocate` is `noexcept`, so running out ended the program.
 - A usage guide (`USAGE.md`) and five examples whose output is tested:
   `allocators_example` (sounds in fast memory while there is room),
   `allocators_playlist`, `allocators_jobs`, `allocators_speed` and

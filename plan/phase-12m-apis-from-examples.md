@@ -155,10 +155,8 @@ Each batch of 12l appends its components' items under its own heading below.
         `vtr::alloc::first_of<fast, default_pool>`.
       - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2:
         wanted the same line, and `std::bad_alloc`. It decides `gheap`'s item too. The
-        panic dates from builds without exceptions, as `std_adapter.hpp`'s comments still
-        say; `memory_resource_adapter` panics for the same reason.
-      - `vtr::alloc::from_pmr on_the_stack(&buffer);` breaks 2: wanted `nullptr` when the
-        resource throws.
+        panic dates from builds without exceptions; `memory_resource_adapter` panics for
+        the same reason.
       - `struct counting_memory {` breaks 4: wanted
         `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
         `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
@@ -166,11 +164,9 @@ Each batch of 12l appends its components' items under its own heading below.
         `vtr::allocators` to bring it, as for `coro`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/family_test.cpp`.
-  - [ ] Defect: `from_pmr::allocate` is `noexcept` and calls what may throw, so a
-        `monotonic_buffer_resource` over `null_memory_resource()` that is full ends the
-        program with `terminate`, where the concept promises `nullptr`. Shown by a program
-        with 64 bytes of room that asks for 4096. `from_std::allocate` does the same over
-        a `std::pmr::polymorphic_allocator`; over `std::allocator` it returns `nullptr`.
+  - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource
+        or allocator under them throws, whatever it throws, as the concept promises. A
+        full `monotonic_buffer_resource` ended the program before.
 - [ ] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
       lease in one call, and a lease is shared without planning for it. Target example:
       examples/buffer_target.cpp (new): the page with its header and the chat message,

@@ -94,10 +94,10 @@ undefined (the page heap asserts its range). Nothing waits, so nothing can be ca
 ### Errors
 
 Nothing here throws. A provider answers `alloc_error` as a value, and an allocator
-`nullptr`: running out is the caller's to answer. The adapters differ, since their other
-side has no such answer: `std_allocator` and `memory_resource_adapter` panic when their
-allocator refuses, and `from_pmr` and `from_std` end the program when the resource or
-allocator under them throws (`std::allocator` does not: it is asked with `nothrow`).
+`nullptr`: running out is the caller's to answer. `from_pmr` and `from_std` are such
+allocators, and a conversion boundary: whatever the resource or allocator under them
+throws from its `allocate` is a refusal, `nullptr`. The other way there is no such answer:
+`std_allocator` and `memory_resource_adapter` panic when their allocator refuses.
 
 ### Concurrency
 

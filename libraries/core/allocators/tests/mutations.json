@@ -481,5 +481,9 @@
   "test": "allocators_test",
   "filter": "a mapped provider passes both contracts with and without huge pages",
   "why": "a run over a platform's provider is thought returnable page by page"
- }
+ },
+ {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "      return traits::allocate(a_, n);\n    } catch (...) {", "to": "      return traits::allocate(a_, n);\n    } catch (const std::bad_array_new_length&) {", "test": "allocator_family_test", "filter": "a standard allocator that throws is a refusal", "why": "from_std ends the program when its allocator runs out"},
+ {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "      return traits::allocate(a_, n);\n    } catch (...) {", "to": "      return traits::allocate(a_, n);\n    } catch (const std::bad_alloc&) {", "test": "allocator_family_test", "filter": "whatever a resource or allocator throws", "why": "from_std takes only bad_alloc for a refusal"},
+ {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "resolve_alignment(n, align));\n    } catch (...) {", "to": "resolve_alignment(n, align));\n    } catch (const std::bad_array_new_length&) {", "test": "allocator_family_test", "filter": "a pmr resource that throws is a refusal", "why": "from_pmr ends the program when its resource runs out"},
+ {"file": "libraries/core/allocators/include/vtr/allocators/std_adapter.hpp", "from": "resolve_alignment(n, align));\n    } catch (...) {", "to": "resolve_alignment(n, align));\n    } catch (const std::bad_alloc&) {", "test": "allocator_family_test", "filter": "whatever a resource or allocator throws", "why": "from_pmr takes only bad_alloc for a refusal"}
 ]
