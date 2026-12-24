@@ -1882,6 +1882,48 @@ Each batch of 12l appends its components' items under its own heading below.
         (USB 2.0, 9.2.6.4). Wanted: a shorter first try, of our choice, for the first
         small requests, and a second with the full time, so that a slow stick within the
         specification is still met.
+      - [ ] The design of `usb::root_watcher` (`vtr/usb/root_watch.hpp`), for the frictions
+            above on addresses, ports and tries; not built.
+        - What a program writes: a sink, and `co_await watcher.run(scratch, stop);`. The
+          sink is told `connected(port, device, configuration, stop)` with the device
+          addressed and its configuration read, copies `device` and says whether it takes
+          it, and `disconnected(port)`. `hub_watcher` keeps its own sink: a hub's port is
+          enumerated by the sink there, at an address that the sink chose.
+        - Works over what a controller has: `ports()` and `root_port(n)` (xHCI), or one
+          root port (DWC2). Addresses go down from 127, so that hubs and what is behind
+          them count up from 1.
+        - Tries: two for each time something is plugged in. The first gives each request
+          1 s, twice what 9.2.6.4 allows for the first 8 bytes (500 ms and 50 ms), the
+          second 5 s as today. A silent device then costs about 6 s, once. A device that
+          the sink refuses is not tried again.
+        - `stop` ends `run` with `canceled` at once, also in a try. The devices stay and
+          the sink is not told. A controller that has stopped ends it with `closed`, after
+          the sink was told of each loss, as when `hub_watcher` loses its hub.
+        - Two ports at once: a program that runs `run` twice, each with its own scratch,
+          has two. Address 0 is held from a port's reset until SET_ADDRESS has succeeded,
+          so a device that hangs later holds up nobody. One `run` costs nothing for this.
+          `enumerate` gets a compile-time rule {a request's limit, a call when the address
+          is given}, whose default is today's code.
+        - An exchange: no `port_changed`. The watcher looks ten times a second, less than
+          the 100 ms that a plug needs to settle, and compares the device: a USB 2 port
+          that lost its device is off until its next reset, and on xHCI the driver knows
+          whether an address still has its device (`host.has(address)`, a search in the
+          slots). Neither needs a field or an instruction in an image without a watcher;
+          a record of each port's changes would. What stays unseen: with one `run`, during
+          a try, a device that failed without an address and was exchanged.
+        - A defect that this needs fixed, found on the model: a USB 3 device exchanged
+          between two polls keeps the old one's slot, since the port is on again when the
+          driver looks. A request to the old one ends in `io_failure`, not `not_connected`.
+          Fix: a connection change drops the port's devices, whatever the port says now.
+        - Proof: one contract for the watcher over `usb`'s model, `xhci`'s and `dwc2`'s: a
+          contact broken at each moment of a try, a silent device, one that needs 900 ms
+          for an answer and one that needs 3 s, an exchange while another port hangs, a
+          stop in each step, two `run`s, a refused frame, a controller that stops. Then
+          `xhci_watch` on it, a boot with a stick plugged in while the image runs, frame
+          budgets, and +0 bytes for an image that only enumerates.
+        - Not in it: `rpi_usb.hpp`. Its supervisor already looks at the port every 250 ms
+          and starts its one function again; a second watcher would do that twice. It may
+          take the shorter first try later.
       - `struct no_sleep { // the loop asks again and again` breaks 3: wanted `exec::run`
         that asks the driver for `next_due()`.
       - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: wanted isochronous
