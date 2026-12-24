@@ -94,6 +94,25 @@ class TidyResults(unittest.TestCase):
         self.assertEqual(result.detail, [])
         self.assertEqual(list(run.Ledger('tidy').data), ['linux-clang:libraries/first.cpp'])
 
+    def test_sources_nearest_the_root_go_first_and_the_rest_are_named_by_owner(self):
+        root = Path(run.ROOT)
+        files = ['libraries/net/http/src/a.cpp', 'libraries/core/core/src/b.cpp',
+                 'libraries/net/http/src/c.cpp', 'tools/d.cpp']
+        (root / 'build/linux-gcc').mkdir(parents=True)
+        (root / 'build/linux-gcc/vtr-manifest.json').write_text(json.dumps([
+            {'name': 'core', 'dir': str(root / 'libraries/core/core')},
+            {'name': 'http', 'dir': str(root / 'libraries/net/http')}]))
+        self.capture.side_effect = [(True, ''), (None, ''), (None, ''), (None, '')]
+        with patch.object(run, 'sources', return_value=files), \
+                patch('ci.tidy_contracts.ast_sources', return_value=(files, 3)), \
+                patch.object(run, 'tidy_units', return_value=[(f, 'stable') for f in files]):
+            result = self.result()
+        self.assertEqual([c.args[0][4] for c in self.capture.call_args_list], [
+            'libraries/core/core/src/b.cpp', 'libraries/net/http/src/a.cpp',
+            'libraries/net/http/src/c.cpp', 'tools/d.cpp'])
+        self.assertEqual(result.state, 'left')
+        self.assertEqual(result.unreached, ['tidy:libraries/net/http', 'tidy:tools'])
+
 
 class TidyMetadata(unittest.TestCase):
     def setUp(self):

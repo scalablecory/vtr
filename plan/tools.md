@@ -1335,15 +1335,34 @@ Done:
       `Share` cases of `tools/tests/test_ci_dependents.py` (12; a two-stage last line
       under `main()`); `tools/tests/ci_dependents_mutations.json`, 25, 24 killed and one
       equivalent kept as `"expect": "survives"`.
-      - [ ] Tidy, fuzz and the tree stages are not cut to their weights: they run on
-        the tier's deadline, and their weight only keeps that time back from the presets.
-        Cold, the full tidy is estimated at about 800 s against its 200, so a cold last
-        line can still end over budget at the tidy, or leave the stages after it
-        (linux-aarch64, fuzz, the tree stages) unstarted. The next lever: the full tidy
-        through the same choice (its units by owner, nearest the root first, in its
-        share), and fuzz's wall from its share rather than `FUZZ_WALL`.
+      - [x] Tidy, fuzz and the tree stages run on their shares too (the lead,
+        2026-12-24): `under_share` in `tools/ci/run.py` gives each of them (tidy,
+        boot-netns, release, packages, standalone, fuzz, interop-runner) the deadline of
+        its share, ending 10 s early, and one its share stopped passes and names what it
+        did not reach, rather than leaving the tier unfinished. The full tidy and
+        standalone take their units nearest the dependency root first (`owners_by_root`:
+        the manifest's order) and name the owners of the units not reached
+        (`shared_pool`, `not_reached`: "tidy 30 (libraries/net/http, ...)"); fuzz gives
+        its targets what is left of its share once they have built, over the rounds of
+        JOBS targets (`fuzz_seconds`; `FUZZ_WALL` only outside a tier's run); a tree
+        stage its share stops is named as not finished.
+        `tools/tests/test_ci_run_stages.py` (`Shares`, 4, and a fuzz case),
+        `tools/tests/test_ci_tidy.py` (1);
+        `tools/tests/ci_run_mutations.json`, 23 new, all killed, and 6 rewritten.
+        - [ ] Tidy's and standalone's units have no recorded seconds, so they are not
+          predicted as the presets' groups are: the units running when a share ends are
+          stopped and count as not reached, their work lost. Recording each unit's
+          seconds in its ledger entry would let them be chosen to fit.
+        - [ ] A tree stage (release, packages, boot-netns) is one unit: a share shorter
+          than its run leaves it not finished at every last line until the weights
+          give it enough.
       - [ ] The weights are the proposal's, not fitted: the first cold last line's stage
-        times (`build/ci-logs/`) should set them.
+        times (`build/ci-logs/`) should set them. A `cost.py plan --tier last-line` that
+        prints each stage's share and predicted fit, and a per-preset longest-tests
+        report, would show it before a run. (From the tiers self-review, 2026-12-24.)
+      - [ ] `stage_shared` near-copies `stage_dependents`'s round loop, which made seven
+        mutation entries stale through duplicated lines: one shared loop, with `AHEAD`
+        folded into the deadline. (From the tiers self-review, 2026-12-24.)
       - [ ] Not run cold on the tree (the batch had no build slot): only the fixture
         tests show the shares; the first last line is its first real run.
     - [ ] Unity builds (`CMAKE_UNITY_BUILD`) cut the repeated header parsing that
@@ -1668,6 +1687,11 @@ Done:
   ones included, so a worker editing a shared file cannot tell its own lines from others':
   a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
   only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
+- [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
+  the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
+  paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
+  a refill that splits a line inside a word pair it did not choose. (From the tiers
+  self-review, 2026-12-24.)
 
 ## H. Perf, bench and the lock
 
