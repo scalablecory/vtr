@@ -121,7 +121,7 @@ const std::vector<torn_card>& torn_cards() {
     for (const std::uint64_t seed : {2322u, 3090u, 4641u}) {
       test_card test(before.memory);
       int safe = 0;
-      test.card.cut_power_after_writes(258,half_done(seed));
+      test.card.cut_power_after_writes(258, half_done(seed));
       run(test.card, recording_begins(test.card, safe));
       REQUIRE(!test.card.powered());
       test.card.power_on();
@@ -142,8 +142,9 @@ void check_after_a_start(test_card& test, int safe) {
 
 } // namespace
 
-TEST_CASE("exfat records: a repaired recording has 127 records of a deleted one behind its own, and "
-          "a start cuts them off") {
+TEST_CASE(
+    "exfat records: a repaired recording has 127 records of a deleted one behind its own, and "
+    "a start cuts them off") {
   for (const torn_card& torn : torn_cards()) {
     test_card test(torn.memory);
     REQUIRE(run(test.card, another_machine_repairs(test.card)));
@@ -165,8 +166,9 @@ TEST_CASE("exfat records: a start cuts them off a card that another machine repa
   }
 }
 
-TEST_CASE("exfat records: a start cuts them off when the one before it lost its power at any of its "
-          "writes") {
+TEST_CASE(
+    "exfat records: a start cuts them off when the one before it lost its power at any of its "
+    "writes") {
   for (const torn_card& torn : torn_cards()) {
     int cuts = 0;
     for (unsigned write = 1;; ++write) {
