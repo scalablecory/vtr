@@ -8,6 +8,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   whole lease. `run` now waits for the answer, 4 s at most, and gives the address back;
   with `release_on_stop` false it ends at once, as before. The hazards "A stopped `run`
   may take seconds to end" and "A stop can leave a lease at the server" say what is left.
+- Fixed: on a host that takes a link-local address while it has no lease
+  (`broadcast_host`), the client's messages with ciaddr 0 left from that address once it
+  was bound, against RFC 2131 4.1, and a server whose host drops datagrams from a source
+  it has no route to (Linux's reverse-path filter) never saw the REQUEST: no lease came
+  while the link-local address was held. With a socket that names its source
+  (`unspecified_source`: the native stack's `send_from`) they leave from 0.0.0.0; a
+  renewal still leaves from the lease. A host without the concept sends as before.
+  Usage guide unchanged: no call changes, and no host the guide shows is a
+  `broadcast_host`.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
   the address kept over a power cut, what can go wrong with it, a program's test on a

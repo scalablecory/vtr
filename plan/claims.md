@@ -65,7 +65,10 @@ Claude's reading, the protocol both leads follow:
   frames are to shrink (a repair takes 58 KB with Clang).
 - **PC lead, `setup-again`** (2026-12-24): source and tests of `hal/x86_64`, `hal/cortex_m`,
   `hal/windows`' console, `hal/rp1`'s pins and `libraries/platform/gpio`: what 13f still
-  lists under "Drivers called a second time". Also later corrections to the guides of 12l
+  lists under "Drivers called a second time". Then a wait that opens its interrupt line
+  (12m, decision 0237): `libraries/io/executor`'s interrupt source, `hal/riscv`,
+  `hal/aarch64`, the demos of `platforms/`, `examples/web-app/kernel.cpp` and `rpi.cpp`;
+  `exec::interrupt_source` keeps its name and its uses. Also later corrections to the guides of 12l
   batch 14 (`hal/x86_64`, `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`,
   `rp1`, `rp2350`, `sifive`).
 - **PC lead, `usage-formats`** (2026-12-24): guides, examples and READMEs of

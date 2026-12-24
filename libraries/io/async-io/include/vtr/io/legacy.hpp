@@ -228,6 +228,14 @@ public:
   auto send_to(vtr::lease buffer, typename S::endpoint_type to, cancel_token token = {}) {
     return make_legacy_op([&] { return S::send_to(std::move(buffer), to, token); });
   }
+  // S's send_from (an explicit IP source), where it has one, in the old form.
+  template <class Address>
+  auto send_from(vtr::lease buffer, Address source, typename S::endpoint_type to,
+                 cancel_token token = {})
+    requires requires(S& socket, vtr::lease l) { socket.send_from(std::move(l), source, to); }
+  {
+    return make_legacy_op([&] { return S::send_from(std::move(buffer), source, to, token); });
+  }
   // S's set_ttl, where it has one, in the old form: a failure is its code, not a throw.
   // mdns's responder calls it from a noexcept constructor, where a throw would terminate.
   // Throws: only what S::set_ttl throws that is not a `vtr::failure`.

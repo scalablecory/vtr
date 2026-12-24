@@ -5,12 +5,15 @@ mounts. The namespace has a dummy eth0 with ADDR/24 and ADDR6/64 and a default r
 so the host finds eth0 from the route (no --interface), and TENTATIVE6, an address whose
 DAD (on for eth0, DAD_TRANSMITS probes a second apart) has not finished while the test runs;
 avahi-daemon runs there first and holds port 5353 too (the host shares it by SO_REUSEADDR).
-In order:
+A second dummy, OTHER_IF, holds the route for ff02::fb, so IPv6 multicast reaches eth0 only
+when the host sends it by its interface (IPV6_MULTICAST_IF). In order:
 
 1. the process prints its ready lines by the name, http://vtr.local:8080/ and
    https://vtr.local:8443/ (hello.cpp passes web::https), once the name is served;
-2. vtr.local's A record is ADDR and its AAAA records hold ADDR6, and neither TENTATIVE6
-   nor lo's ::1 (tools/netns's querier, asking over IPv4 and over IPv6 on eth0);
+2. vtr.local's A record is ADDR and its AAAA records hold ADDR6, and not TENTATIVE6, lo's ::1 or
+   OTHER_IF's OTHER6 (tools/netns's querier, asking over IPv4 and over IPv6 on eth0); the unicast
+   answers to legacy queries (RFC 6762 6.7) over IPv4 and over IPv6 come with IP TTL and hop limit
+   255 (RFC 6762 11);
 3. dig asking the responder by unicast from ADDR6 (a source on its subnet: RFC 6762 5.5,
    11) gets ADDR6;
 4. avahi-resolve agrees on ADDR, and avahi-browse finds _http._tcp on 8080 and
@@ -21,7 +24,9 @@ In order:
 6. eth0's IPv4 address moves to MOVED, the default route kept: an unsolicited response for vtr.local
    with the A record MOVED reaches a socket joined to 224.0.0.251 within ANNOUNCED_WITHIN seconds
    (the host reads the change from rtnetlink, the responder probes and announces), and the querier
-   then answers MOVED; every response that socket saw came with IP TTL 255;
+   then answers MOVED; every response that socket saw came with IP TTL 255; and every IPv6 response
+   for vtr.local since the start (a socket on port 5353 joined to ff02::fb on OTHER_IF, hearing
+   eth0's through the host's join) arrived by eth0, with hop limit 255, and at least one did;
 7. SIGTERM: the process exits 0, nothing on stderr says a socket could not be opened or
    a group joined, and stdout has no ready line after those of step 1 (the move's probes
    named the same name).
@@ -42,9 +47,12 @@ import os
 import select
 import shutil
 import signal
+import socket
 import ssl
+import struct
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +71,10 @@ DAD_TRANSMITS = 60
 MOVED = '192.168.100.2'
 GATEWAY = '192.168.100.254'
 RIVAL = '192.168.100.3'  # --conflict's rival responder sends from it
+# A second dummy interface, holding the route for ff02::fb (and no IPv4 multicast route), so
+# IPv6 multicast that reaches eth0 left by the interface the host chose.
+OTHER_IF = 'eth1'
+OTHER6 = 'fd01::1'
 # The probes (three, 250 ms apart, after up to 250 ms) and the first announcement take about
 # a second (RFC 6762 8.1, 8.3); the bound leaves room for a loaded machine.
 ANNOUNCED_WITHIN = 5.0
@@ -87,6 +99,11 @@ def setup():
     netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.accept_dad=1')
     netns.sh('sysctl', '-q', '-w', 'net.ipv6.conf.eth0.dad_transmits=%d' % DAD_TRANSMITS)
     netns.sh('ip', '-6', 'addr', 'add', TENTATIVE6 + '/64', 'dev', 'eth0')
+    netns.setup_dummy(OTHER_IF, '192.168.101.1/24', multicast=False)
+    netns.sh('ip', '-6', 'addr', 'add', OTHER6 + '/64', 'dev', OTHER_IF, 'nodad')
+    # More specific than each interface's ff00::/8 in the local table.
+    netns.sh('ip', '-6', 'route', 'add', 'multicast', 'ff02::fb/128', 'dev', OTHER_IF,
+             'table', 'local')
     tmp = run_dir.make('hello-mdns')
     conf = os.path.join(tmp, 'resolv.conf')
     with open(conf, 'w'):
@@ -158,15 +175,124 @@ def dig(server, qtype):
     return r.stdout.split()
 
 
+def query(name, qtype):
+    """A DNS query, id 0, for `<name>.local`'s records of `qtype`."""
+    q = struct.pack('!HHHHHH', 0, 0, 1, 0, 0, 0)
+    for label in (name + '.local').split('.'):
+        q += bytes([len(label)]) + label.encode()
+    return q + b'\x00' + struct.pack('!HH', qtype, 1)
+
+
+def unicast_ttl(v6=False):
+    """The IP TTL (with `v6`, the hop limit) of the responder's unicast answer to a legacy
+    query for vtr.local (RFC 6762 6.7: sent from a port other than 5353 to 224.0.0.251 by
+    eth0's multicast route, or with `v6` to ff02::fb on eth0, and answered to the query's
+    source at that port), or None when none came within two seconds. Avahi holds no
+    vtr.local, so the answer is the host's."""
+    s = socket.socket(socket.AF_INET6 if v6 else socket.AF_INET, socket.SOCK_DGRAM)
+    if v6:
+        level, recv, kind = socket.IPPROTO_IPV6, socket.IPV6_RECVHOPLIMIT, socket.IPV6_HOPLIMIT
+        group = ('ff02::fb', 5353, 0, socket.if_nametoindex('eth0'))
+    else:  # IP_RECVTTL is 12 on Linux; Python names it only on some platforms
+        level, recv, kind = socket.IPPROTO_IP, getattr(socket, 'IP_RECVTTL', 12), socket.IP_TTL
+        group = ('224.0.0.251', 5353)
+    try:
+        s.setsockopt(level, recv, 1)
+        s.settimeout(2.0)
+        s.sendto(query('vtr', 28 if v6 else 1), group)
+        while True:
+            data, ancillary, _, _ = s.recvmsg(9000, 64)
+            if len(data) < 12 or not data[2] & 0x80 or Mdns6Listener.NAME not in data:
+                continue
+            for got_level, got_kind, value in ancillary:
+                if got_level == level and got_kind == kind:
+                    return struct.unpack('i', value[:4])[0]
+    except socket.timeout:
+        return None
+    finally:
+        s.close()
+
+
+class Mdns6Listener:
+    """A socket on port 5353 (shared by SO_REUSEADDR) joined to ff02::fb on OTHER_IF alone,
+    noting for each response naming vtr.local the interface it arrived by and its hop
+    limit. The host's multicast is looped back on the interface it left by (a dummy device
+    sends nothing), so a response on eth0 left by eth0, though OTHER_IF holds the route for
+    ff02::fb. On eth0 this socket hears the group through the host's own join
+    (IPV6_MULTICAST_ALL, on by default): joining there itself would let a host that never
+    joins hear the test's queries too."""
+
+    NAME = b'\x03vtr\x05local'
+
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_RECVPKTINFO, 1)
+        self.sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_RECVHOPLIMIT, 1)
+        self.sock.bind(('::', 5353))
+        mreq = socket.inet_pton(socket.AF_INET6, 'ff02::fb') + struct.pack(
+            '@I', socket.if_nametoindex(OTHER_IF))  # struct ipv6_mreq
+        self.sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, mreq)
+        self.sock.settimeout(0.2)
+        self.seen = []  # (interface name, hop limit) per response naming vtr.local
+        self.done = False
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        while not self.done:
+            try:
+                data, ancillary, _, _ = self.sock.recvmsg(9000, 128)
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            if len(data) < 12 or not data[2] & 0x80 or self.NAME not in data:
+                continue
+            iface, hops = None, None
+            for level, kind, value in ancillary:
+                if level == socket.IPPROTO_IPV6 and kind == socket.IPV6_PKTINFO:
+                    iface = socket.if_indextoname(struct.unpack('@I', value[16:20])[0])
+                elif level == socket.IPPROTO_IPV6 and kind == socket.IPV6_HOPLIMIT:
+                    hops = struct.unpack('i', value[:4])[0]
+            self.seen.append((iface, hops))
+
+    def stop(self):
+        self.done = True
+        self.thread.join()
+        self.sock.close()
+
+
+def check_ipv6_multicast(listener6):
+    """Why the IPv6 responses did not leave by eth0 with hop limit 255, or None."""
+    seen = list(listener6.seen)
+    ifaces = {iface for iface, _ in seen}
+    if ifaces != {'eth0'}:
+        return ('the IPv6 responses for vtr.local arrived by %r, wanted eth0 alone (%s holds '
+                'the route for ff02::fb)' % (sorted(ifaces, key=str), OTHER_IF))
+    hops = {limit for _, limit in seen}
+    if hops != {255}:
+        return 'the IPv6 responses came with hop limits %r, wanted 255 alone' % sorted(
+            hops, key=str)
+    print('hello_mdns_linux: %d IPv6 responses, all by eth0 with hop limit 255' % len(seen))
+    return None
+
+
 def check_names(avahi):
     """Steps 2 to 5: why vtr.local does not resolve as wanted, or None."""
     found = netns.mdns_query('vtr', timeout=2.0)
     if found != ADDR:
         return 'vtr.local A: %r, wanted %s' % (found, ADDR)
+    ttl, hops = unicast_ttl(), unicast_ttl(v6=True)
+    if (ttl, hops) != (255, 255):
+        return ('the unicast answers to legacy queries came with IP TTL %r and hop limit %r, '
+                'wanted 255' % (ttl, hops))
+    print('hello_mdns_linux: the unicast answers to legacy queries came with IP TTL 255 '
+          'and hop limit 255')
     found6 = netns.mdns_query('vtr', timeout=2.0, qtype=28, iface='eth0', every=True) or []
-    if ADDR6 not in found6 or TENTATIVE6 in found6 or '::1' in found6:
-        return 'vtr.local AAAA: %r, wanted %s and not %s or lo\'s ::1' % (found6, ADDR6,
-                                                                         TENTATIVE6)
+    if ADDR6 not in found6 or {TENTATIVE6, '::1', OTHER6} & set(found6):
+        return 'vtr.local AAAA: %r, wanted %s and not %s, lo\'s ::1 or %s\'s %s' % (
+            found6, ADDR6, TENTATIVE6, OTHER_IF, OTHER6)
     print('hello_mdns_linux: vtr.local A %s, AAAA %s' % (found, ', '.join(found6)))
     # Over IPv6 only: an IPv4 datagram to ADDR:5353 goes to avahi's IPv4 socket, which the
     # kernel prefers to the host's dual-stack one (services_linux_test.py asks over IPv4).
@@ -233,6 +359,8 @@ def main():
     setup()
     avahi = netns.Avahi('eth0') if shutil.which('avahi-daemon') else None
     rival = None
+    # From before the start, so the first probes' and announcements' responses count.
+    listener6 = None if conflict else Mdns6Listener()
     proc = subprocess.Popen([binary, '--port', '8080', '--https-port', '8443'],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     capture = tcp_control.Capture(8443)
@@ -250,7 +378,8 @@ def main():
                 lambda s: print('hello_mdns_linux: ' + s))
         else:
             listener = netns.MdnsListener('eth0', 'vtr')
-            problem = check_names(avahi) or check_move(listener)
+            problem = (check_names(avahi) or check_move(listener) or
+                       check_ipv6_multicast(listener6))
         if not problem:
             proc.send_signal(signal.SIGTERM)
             code = proc.wait(timeout=10)
@@ -274,6 +403,8 @@ def main():
         capture.stop()
         if listener:
             listener.stop()
+        if listener6:
+            listener6.stop()
         if rival:
             rival.stop()
         if proc.poll() is None:

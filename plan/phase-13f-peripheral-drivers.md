@@ -468,6 +468,10 @@ QEMU models the blocks of the first six items; the last has register models.
       - [x] `windows`: a second `log::windows_console::console_out` is refused while one lives.
             The rest of `windows` opens in constructors and factories, and `uefi` holds no
             state: nothing to find there.
+      - [x] `rp1`'s wrappers: only the I²S block's can refuse a restart before the controller,
+            when clk_i2s has become unknown. It touches nothing then: an open port goes on
+            (a test shows it), and `open` is refused until the clock is known. What the I²C and
+            SPI wrappers refuse is fixed when they are made, so such a block never started.
 - [x] `gpio::edge_latch::end(error)` ends a wait with a driver's error, and the pin stays
       armed. `rp1` needs no awaiter of its own any more.
 

@@ -217,7 +217,13 @@ hardware is brought up one target per milestone (M10 to M17).
   area, or one feature slice), sized so the change outweighs the checking; the gates,
   repeat counts, mutation runs, footprint diffs and the self-review run once per batch,
   not per item. Inner tests may run per item while developing. Pick batches by feature
-  value: what moves the milestone forward, before polish and leftovers.
+  value: what moves the milestone forward, before polish and leftovers. The owner
+  (2026-12-24): "are you making a tiny change, running a long test, making a tiny
+  change, etc.? would it be more efficient to put more changes in between testing?"
+  Claude's reading: a brief holds six to ten related items, and its worker makes all
+  the changes against fast targeted tests before the gates, mutations and footprints
+  run once. Before a measuring loop (footprint, QEMU repeats), the worker reads the
+  code or the disassembly, so that one build answers the question.
 - **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h
   for another agent. Deliver M5 features and ordinary functional regression coverage;
   preserve existing assertions and report carried failures accurately. Exception (the
