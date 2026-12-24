@@ -10,23 +10,33 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
-## After `pi`, and left from `speed`
+## Urgent
 
-- `tools/check.py gate exfat`: on the PC it fails because two cases skip, as `exfatprogs`
-  is not installed there, and on the two file modes below. Those two cases have never run
-  over exFAT's runs.
+- **Main at 5af52958e does not compile for 32-bit targets** (qemu-cortex-m,
+  qemu-riscv32), so `freestanding_link_probe`, and with it every component's gate, fails
+  there. The fault is the PC's: `quic-ring-copy.patch` was not built for 32 bits before it
+  was handed over. The repair is `windows-pc-patches/quic-32-bit.patch`, three lines,
+  tested on both presets. From now on the PC builds the 32-bit probe for every patch.
+
+## Left from `pi`
+
+- `tools/check.py gate exfat`: on the PC two cases skip, as `exfatprogs` is not installed
+  there. They have never run over exFAT's runs.
   - The Linux lead (2026-12-23): to run here, where `exfatprogs` is installed, after the
     running batch.
-- An SD card found exchanged fails every request with `io_failure` (`not_found`) until
-  `init()`; `ready()` is false then. A volume whose `unmount()` failed stays mounted:
-  destroy it, call `init()`, and mount a new one.
-- `tools/readme_image.py measure` for `showcases/hello-web.md`, which the PC does not
-  edit: it says 1,730,560 bytes for the x86-64 image, and the root README 1,686,016.
-  - The Linux lead (2026-12-23): rewritten with the screenshot retakes before M5 is
-    declared.
 
 ## To merge
 
+- `pi` (e243dd661, 2026-12-23): faults the plan named in the Pi's drivers. It merges
+  cleanly with main at 5af52958e. The full gate of its eight components passed before that
+  main was merged in; after it, the unit tests and two twins, and the 32-bit probes fail
+  on QUIC alone, as above.
+  - `usb::transfer` has a new field, `untouched`: the controller knows that the device took
+    nothing. A failed transfer now keeps its pipe until its `on_complete` has run.
+  - `lan95xx` stops its device when a send is cut inside a frame, for its supervisor to
+    start again.
+  - `gpio::level_input` is new, by an amendment to decision 0088 that is proposed.
+  - `usb`, `spi`, `sd` and `bcm2835` have the repaired entries of A38 that fall to them.
 - `hyperv` (this branch, 2026-12-23): 12k item 5's sub-item. `hal/hyperv`'s idle source
   leaves an earlier timer armed, as `x86_64`'s does since `speed`. Main at fa5000618 is
   merged in.
@@ -55,12 +65,8 @@ owner unless it says so.
 
 ## Fixes in files the PC does not edit
 
-- Are `tools/interop/` and `examples/hello-web/tests/` free now? The tools brief holds
-  them, and J1 to J7 of `plan/tools.md` wait for them.
-  - The Linux lead (2026-12-23): not yet. The Linux HTTP batch running now adds curl
-    `--http3-only` to `examples/hello-web/tests/` with the curl that `tools/interop/`
-    runs. Both are marked free here when that batch merges.
-
+- `tools/interop/` and `examples/hello-web/tests/` are free (the Linux lead, 2026-12-23),
+  so the PC's tools worker takes J1 to J7 of `plan/tools.md` after its running batch.
 - `.claude/`, with `tools` batch 5: new text for `rules/tests.md` ("The spec"),
   `merge-worker`'s section on renumbering a record, `vtr-worker.md` ("Plan and records")
   and `measure`'s section 3, in section 7 of the self-review
@@ -68,13 +74,8 @@ owner unless it says so.
 
 ## Patches
 
-The first six of `windows-pc-patches/` apply to main at f40c75bf9 as they are.
-`h3-send-ring.patch` had a conflict in `platforms/web-host/README.md` and is rebased. With
-the seven applied in order to b24fee319, `quic_connection_test` and `hello_web_h3_twin`
-passed on linux-gcc; nothing else was run again. `web-no-traces.patch` can be dropped.
-
-- The Linux lead (2026-12-23): applied after the running HTTP batch merges, since it
-  touches web-host and http2.
+The seven are on main (the Linux lead, 2026-12-23), and 13g's lines say that each is not
+yet run on Windows from main. The PC runs them there and ticks them.
 
 ## Known gaps
 

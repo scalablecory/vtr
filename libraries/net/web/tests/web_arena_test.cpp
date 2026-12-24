@@ -1,11 +1,11 @@
 // A coroutine handler that takes the request's arena, over an arena_memory whose blocks
-// come from malloc (the default pool keeps freed blocks and so hides a use after free from
-// ASan). Under linux-asan a frame written after its block went back is a
+// come from operator new (the default pool keeps freed blocks and so hides a use after free
+// from ASan). Under linux-asan a frame written after its block went back is a
 // heap-use-after-free; on the other presets the cases check what the memory got back and
 // when. web_coro_test has the same over a memory that counts and fails.
 #include <coroutine>
-#include <cstdlib>
 #include <cstring>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,7 +31,7 @@ struct gate {
   void open() { std::exchange(waiting, {}).resume(); }
 };
 
-// Blocks from malloc, so ASan sees a freed one; counts what is out. A block given back is
+// Blocks from operator new, so ASan sees a freed one; counts what is out. A block given back is
 // overwritten first, so a frame still running in it fails on every preset, not only
 // under ASan.
 struct malloc_blocks {
@@ -39,14 +39,14 @@ struct malloc_blocks {
   unsigned freed = 0; // blocks given back
   static void* take(void* ctx, std::size_t n, std::size_t align) noexcept {
     ++static_cast<malloc_blocks*>(ctx)->live;
-    return std::aligned_alloc(align, (n + align - 1) / align * align);
+    return ::operator new(n, std::align_val_t{align}, std::nothrow);
   }
-  static void give(void* ctx, void* p, std::size_t n, std::size_t) noexcept {
+  static void give(void* ctx, void* p, std::size_t n, std::size_t align) noexcept {
     auto* self = static_cast<malloc_blocks*>(ctx);
     --self->live;
     ++self->freed;
     std::memset(p, 0xdd, n);
-    std::free(p);
+    ::operator delete(p, std::align_val_t{align});
   }
 };
 

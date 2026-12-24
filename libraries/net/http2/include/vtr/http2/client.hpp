@@ -74,6 +74,9 @@ struct client_response {
   error_code code = error_code::no_error;
   std::uint32_t stream = 0;
   std::size_t sent = 0; // request body bytes sent
+  // When it completed, counted from 1 among its exchange's responses (0 until then): the
+  // order its stream ended in, which interleaved streams need not keep.
+  std::uint32_t order = 0;
 };
 
 template <io::byte_stream Stream, io::timer_service Timers, class Storage = connection_storage<16>>
@@ -101,6 +104,15 @@ private:
   }
   bool start(const client_request& r, client_response& out) noexcept;
   void on_event(const event& ev, std::span<client_response> rs) noexcept;
+  // The response's stream ended: complete, its order one past the completed ones in `rs`.
+  void complete(client_response& r, std::span<client_response> rs) noexcept {
+    std::uint32_t done = 0;
+    for (const client_response& x : rs)
+      done += x.result == outcome::complete ? 1 : 0;
+    r.result = outcome::complete;
+    r.order = done + 1;
+    ++stats_->responses;
+  }
   // Copies a field section's fields (or trailers) into the response's arena; false when
   // it is full.
   bool put_fields(client_response& r, const event& ev) noexcept;
@@ -203,10 +215,8 @@ void client<Stream, Timers, Storage>::on_event(const event& ev,
       c_.reset(ev.stream, error_code::cancel);
       return;
     }
-    if (ev.end_stream) {
-      r->result = outcome::complete;
-      ++stats_->responses;
-    }
+    if (ev.end_stream)
+      complete(*r, rs);
     return;
   case event_kind::data:
     c_.consume(ev.stream, ev.data.size());
@@ -221,10 +231,8 @@ void client<Stream, Timers, Storage>::on_event(const event& ev,
       if (n < ev.data.size())
         r->truncated = true;
     }
-    if (ev.end_stream) {
-      r->result = outcome::complete;
-      ++stats_->responses;
-    }
+    if (ev.end_stream)
+      complete(*r, rs);
     return;
   case event_kind::reset:
   case event_kind::stream_error:

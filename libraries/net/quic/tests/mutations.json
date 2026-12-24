@@ -1,5 +1,69 @@
 [
  {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)",
+  "to": "  if (!lent.empty() || tx.end - tx.next >= packet)",
+  "test": "quic_connection_test",
+  "why": "a stream that has had nothing acknowledged takes a larger ring",
+  "filter": "a larger ring goes only to the stream that its own holds back"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)",
+  "to": "  if (!lent.empty() || tx.base < tx.cap || packet == 0)",
+  "test": "quic_connection_test",
+  "why": "a stream that the congestion window holds back takes a larger ring",
+  "filter": "a larger ring goes only to the stream that its own holds back"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "    const auto to = static_cast<std::size_t>(at % c);",
+  "to": "    const auto to = static_cast<std::size_t>((at - base) % c);",
+  "test": "quic_connection_test",
+  "why": "the bytes kept move to another place than their offset's",
+  "filter": "a larger ring goes only to the stream that its own holds back"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  if (ring.capacity() <= tx.cap) // none, or none larger",
+  "to": "  if (ring.empty())",
+  "test": "quic_connection_test",
+  "why": "a stream moves to a ring that is no larger",
+  "filter": "a pool without a larger ring leaves a stream its own"
+ },
+ {
+  "file": "libraries/net/quic/src/connection.cpp",
+  "from": "  s.shrink();\n  s.used = false;",
+  "to": "  s.used = false;",
+  "test": "quic_connection_test",
+  "why": "a stream that has ended keeps its larger ring until the slot is used again",
+  "filter": "gives it back at its end"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  shrink();\n  const std::span<std::byte> send(",
+  "to": "  const std::span<std::byte> send(",
+  "test": "quic_connection_test",
+  "why": "a slot that starts anew goes on in the ring that it gives back",
+  "filter": "a connection that is reset gives the lent rings back, and goes on in its own"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  std::copy_n(from.data() + first, from.size() - first, mem);",
+  "to": "  std::copy_n(from.data() + first, 0 * (from.size() - first), mem);",
+  "test": "quic_connection_test",
+  "why": "what is written past the ring's end does not wrap to its start",
+  "filter": "quic streams: a 100 KB transfer each way with FIN, over a clean link"
+ },
+ {
+  "file": "libraries/net/quic/src/buffers.cpp",
+  "from": "  std::copy_n(mem, to.size() - first, to.data() + first);",
+  "to": "  std::copy_n(mem, 0 * (to.size() - first), to.data() + first);",
+  "test": "quic_connection_test",
+  "why": "what is read past the ring's end does not come from its start",
+  "filter": "quic streams: a 100 KB transfer each way with FIN, over a clean link"
+ },
+ {
   "file": "libraries/net/quic/include/vtr/quic/tls.hpp",
   "from": "    return violation ? transport_error::protocol_violation : crypto_alert(alert);",
   "to": "    return crypto_alert(alert);",

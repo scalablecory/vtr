@@ -299,7 +299,7 @@ public:
     requires h3_served
   {
     const auto& h3 = std::get<part_type<typename context_type::https_type>>(parts_).h3_part();
-    return std::uint64_t{h3.service.connections()} * h3.service.slot_bytes;
+    return std::uint64_t{h3.service.connections()} * h3.service.slot_most;
   }
   [[nodiscard]] frames_type& frames() noexcept {
     if constexpr (owns_frames)

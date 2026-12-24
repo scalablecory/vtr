@@ -1,4 +1,14 @@
 [
+ {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
+  "from": "  const uring::tcp_options options{.nodelay = true};",
+  "to": "  const uring::tcp_options options{.nodelay = false};",
+  "test": "hello_web_linux",
+  "why": "the Linux host's listeners keep Nagle's algorithm: an answer's end waits for the client's delayed ACK"},
+ {"file": "examples/web-app/linux_sockets.cpp",
+  "from": "  const uring::tcp_options at_once{.nodelay = true};",
+  "to": "  const uring::tcp_options at_once{.nodelay = false};",
+  "test": "m1_linux_sockets_https",
+  "why": "the web app's sockets build keeps Nagle's algorithm: an answer's end waits for the client's delayed ACK"},
  {"file": "platforms/web-host/common/include/vtr/web_host/application.hpp",
   "from": "std::conditional_t<web::binds_state<Api, Fetcher>, Fetcher, no_fetcher>",
   "to": "std::conditional_t<true, Fetcher, no_fetcher>",
@@ -588,8 +598,8 @@
   "test": "hello_web_linux",
   "why": "with web::ipv6 the Linux host serves IPv6: the routes answer over ::1"},
  {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
-  "from": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port}),",
-  "to": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::mapped({}), port}),",
+  "from": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port},",
+  "to": "          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::mapped({}), port},",
   "test": "hello_web_linux",
   "why": "the dual-stack listener takes the unspecified address, so IPv6 clients reach it as well as IPv4 ones"},
  {"file": "platforms/web-host/linux/include/vtr/web/app.hpp",
@@ -967,5 +977,7 @@
  {"file": "platforms/web-host/common/include/vtr/web/live_log.hpp", "from": "          .data = {copies[i], line.text.size()}, .name = level_event(line.lvl), .id = id};", "to": "          .data = {copies[i], line.text.size()}, .name = level_event(line.lvl), .id = id.substr(1)};", "test": "hello_web_events_twin", "filter": "carries its sequence number as its id", "why": "each line's event carries its sequence number as its id"},
  {"file": "platforms/web-host/common/include/vtr/web/live_log.hpp", "from": "  out.unknown = start.unknown;", "to": "  out.unknown = false;", "test": "hello_web_events_twin", "filter": "the feed never wrote", "why": "log_stream hands resume_from's unknown to the first batch"},
  {"file": "platforms/web-host/common/include/vtr/web/live_log.hpp", "from": "    if (digit > 9 || n > (most - digit) / 10)", "to": "    if (n > (most - digit) / 10)", "test": "hello_web_events_twin", "filter": "the feed never wrote", "why": "a character past '9' (':') makes the id one the feed never wrote, not the digit 10"},
- {"file": "platforms/web-host/common/include/vtr/web/live_log.hpp", "from": "    if (digit > 9 || n > (most - digit) / 10)", "to": "    if (digit > 9 || ((void)most, false))", "test": "hello_web_events_twin", "filter": "the feed never wrote", "why": "an id past 64 bits is refused, not wrapped to a small one"}
+ {"file": "platforms/web-host/common/include/vtr/web/live_log.hpp", "from": "    if (digit > 9 || n > (most - digit) / 10)", "to": "    if (digit > 9 || ((void)most, false))", "test": "hello_web_events_twin", "filter": "the feed never wrote", "why": "an id past 64 bits is refused, not wrapped to a small one"},
+ {"file": "libraries/net/http2/include/vtr/http2/client.hpp", "from": "      if (!start(rq[next], rs[next]))", "to": "      if ((next > 0 && rs[next - 1].result == outcome::pending) || !start(rq[next], rs[next]))", "test": "hello_web_twin", "filter": "POST body several times", "why": "the client sends one request at a time: the POST completes before the GETs start, and the twin's completion order says so"},
+ {"file": "libraries/net/http2/include/vtr/http2/client.hpp", "from": "    r.order = done + 1;", "to": "    r.order = 1; (void)done;", "test": "hello_web_twin", "filter": "POST body several times", "why": "the client reports no completion order: every response says it came first"}
 ]

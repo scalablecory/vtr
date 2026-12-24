@@ -244,18 +244,24 @@ template <bool V6>
 using served_listener_type =
     io::legacy_listener<uring::multishot_listener<socket_listener_type<V6>>>;
 // A served listener on every address of the host, on `port`, queueing at most `limit`
-// connections.
+// connections. Without Nagle's algorithm, which would hold an answer's last segment until the
+// client's delayed ACK (decision 0022): set here, since io::no_delay finds no option to set on
+// this listener's streams, which take it from the listener.
 template <bool V6>
 io::result<served_listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port,
                                                std::uint32_t limit) {
+  constexpr int backlog = 128;
+  const uring::tcp_options options{.nodelay = true};
   return io::legacy_open([&] {
     if constexpr (V6)
       return uring::multishot_listener<uring::tcp6_listener>(
-          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port}),
+          uring::tcp6_listener::listen(ring, io::ipv6_endpoint{io::ipv6_address::any(), port},
+                                       backlog, options),
           limit);
     else
       return uring::multishot_listener<uring::tcp_listener>(
-          uring::tcp_listener::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port}),
+          uring::tcp_listener::listen(ring, io::ipv4_endpoint{io::ipv4_address::any(), port},
+                                      backlog, options),
           limit);
   });
 }

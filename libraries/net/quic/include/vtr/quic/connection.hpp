@@ -23,8 +23,10 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
 #include <vtr/quic/protection.hpp>
@@ -85,6 +87,12 @@ struct config {
   // AEAD limits (RFC 9001 6.6); 0 uses the suite's. Lower values are for tests.
   std::uint64_t confidentiality_limit = 0;
   std::uint64_t integrity_limit = 0;
+  // Larger send rings, lent to the streams that have sent a whole ring of the storage's size,
+  // had it acknowledged and have more to send: a stream has at most its ring on its way in a
+  // round trip. Its buffers' size is the largest ring. A stream gives its ring back when it
+  // ends; a dry pool leaves it the storage's. Null: every stream keeps that. Must outlive the
+  // connection's storage.
+  buffer_pool* send_rings = nullptr;
 };
 
 struct stats {
@@ -184,6 +192,8 @@ struct send_buffer {
   void on_lost(std::uint64_t lo, std::uint64_t hi) noexcept;
   void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
   [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
+  // Goes on in the larger ring `m`; the bytes kept move there.
+  void move_to(std::byte* m, std::uint32_t c) noexcept;
   void reset(std::byte* m, std::uint32_t c) noexcept {
     *this = send_buffer{};
     mem = m;
@@ -258,6 +268,18 @@ struct stream_slot {
   bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
        ev_stop = false;
   bool was_blocked = false; // a write found no room or credit: report writable later
+  // The ring from config::send_rings that `tx` works in, and the storage's, which waits
+  // meanwhile. Both empty while tx has the storage's.
+  vtr::lease lent;
+  std::span<std::byte> own_ring;
+
+  // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
+  // acknowledged, and less than `packet` bytes wait to be sent.
+  void grow(buffer_pool& rings, std::size_t packet) noexcept;
+  // Gives a lent ring back. What `tx` held is gone.
+  void shrink() noexcept;
+  // A fresh slot over the storage's rings.
+  void clear() noexcept;
 };
 
 enum class frame_kind : std::uint8_t {

@@ -101,7 +101,12 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "no IPv4 address on %s\n", opt.interface);
     return 1;
   }
-  auto listener = uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port});
+  // The HTTP and HTTPS listeners' streams, without Nagle's algorithm: it would hold an
+  // answer's last segment until the client's delayed ACK.
+  constexpr int backlog = 128;
+  const uring::tcp_options at_once{.nodelay = true};
+  auto listener =
+      uring::legacy::listen(ring, {io::ipv4_address::any(), opt.port}, backlog, at_once);
   uring::udp_options uo;
   uo.reuse_address = true;
   uo.multicast_group = mdns::group;
@@ -116,7 +121,7 @@ int main(int argc, char** argv) {
 #ifdef VTR_WEB_APP_TLS
   auto& tls = tls_files::https_server_for<uring::legacy::tcp_listener, web_app::frame_source,
                                           web_app::host_https_reports>(material);
-  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port});
+  auto secure = uring::legacy::listen(ring, {io::ipv4_address::any(), topt.port}, backlog, at_once);
   if (!secure) {
     std::fprintf(stderr, "cannot open the HTTPS socket\n");
     return 1;

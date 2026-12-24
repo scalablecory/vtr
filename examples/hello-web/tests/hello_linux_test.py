@@ -85,6 +85,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 SANITIZED = '--sanitized' in sys.argv  # no page heap gauge (the docstring)
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
 sys.path.insert(0, HERE)
+import listener_options  # noqa: E402
 import netns  # noqa: E402
 import tcp_control  # noqa: E402
 import ntp_peer  # noqa: E402
@@ -688,6 +689,10 @@ def main():
         if missing():
             raise RuntimeError('output %r, wanted the lines %r and, with --https, the '
                                'certificate\'s' % (seen, wanted))
+        # Nagle's algorithm would hold an answer's end until the client's delayed ACK.
+        at_once = listener_options.nodelay(proc.pid)
+        if at_once != {port: True for port in ((8080, 8443) if secure else (8080,))}:
+            raise RuntimeError('TCP_NODELAY by listening port: %r' % at_once)
         time_problem = check_time()
         if time_problem:
             raise RuntimeError(time_problem)

@@ -246,8 +246,8 @@ struct server_app {
           }
       }
       if (e.kind == event_kind::stream_opened) {
-        auto* free = std::find_if(p.streams.begin(), p.streams.end(),
-                                  [](const request_state& s) { return !s.live; });
+        auto free = std::find_if(p.streams.begin(), p.streams.end(),
+                                 [](const request_state& s) { return !s.live; });
         if (free == p.streams.end()) {
           // Every request slot is busy: refuse the stream explicitly (review P11T-12).
           (void)c.stop_sending(e.stream, refused_code);

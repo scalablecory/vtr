@@ -12,7 +12,9 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
 - `include/vtr/testing/panics.hpp`: `panics(f)`, whether a call aborts, `panics_with(f)`,
   the same with what it wrote to stderr, and `holds_in_child(f)`, whether a call that may
   crash (a use-after-free repro) or, given a limit, spin returns true, each run in a child
-  process without a core dump (hosted only; `core_test` tests the limit).
+  process without a core dump (hosted only; `core_test` tests the limit). On Linux the
+  child is also not dumpable, so a core pattern that pipes to a collector (which ignores
+  the zero limit) is not run either.
 - `include/vtr/testing/own_stack.hpp`: `own_stack`, a stack a call runs on that is searched
   afterwards for copies of a secret (Linux without a sanitizer; tested by
   `testing_own_stack_test`, used by `crypto_aes_gcm_test` and `crypto_ecdsa_stack_test`).
@@ -27,6 +29,8 @@ are registered with `vtr_test` (`cmake/`); run them through `tools/check.py test
   small scenario once for each order its threads' atomic operations can take; its header
   says what it covers (hosted only; tested by `sync_model_test` in `libraries/core/sync`).
 - `include/vtr/testing/model_scheduler.hpp`: its search over schedules, on fibers.
+- `src/model_switch.cpp`: the fibers' context switch on x86-64 and AArch64, registers
+  only (ucontext's swapcontext also sets the signal mask, a system call at every step).
 - `src/testing.cpp`: the registry, output, failure counting, filtering and sharding of
   `run_all`, and the exit status (all skipped maps to ctest's skip code).
 - `src/main.cpp`: the hosted `main`: line-buffered stdout (unbuffered on Windows), then a

@@ -29,6 +29,19 @@
 # (decision 0112): `n_sim` and the image get the link-local agent (linklocal); the Linux
 # process gets nothing. (The image's DHCP host asks for broadcast replies because its option
 # set has web::link_local: uefi_services.hpp's dhcp_host, no compile definition.)
+
+# The machine component a hosted program's TLS asks for the CPU's AES instructions
+# (platforms/web-host's crypto_features.hpp); empty where the crypto library has none. An
+# image has its platform's.
+set(vtr_web_host_cpu_deps "")
+if(NOT VTR_FREESTANDING)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    set(vtr_web_host_cpu_deps x86_64)
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    set(vtr_web_host_cpu_deps aarch64)
+  endif()
+endif()
+
 function(vtr_app)
   cmake_parse_arguments(A "TRACES;EVENT_LOG;DISPLAY;LINK_LOCAL" "NAME" "SOURCES;DEPS;HOSTS"
     ${ARGN})
@@ -56,7 +69,7 @@ function(vtr_app)
       # nothing of it links unless the error page names it).
       vtr_example(NAME ${A_NAME} SOURCES ${A_SOURCES} ${host}/linux/src/main.cpp
         DEPS web http dns uring executor pools random random-linux throw-trace-linux
-        ${linux_log_deps} ${A_DEPS})
+        ${vtr_web_host_cpu_deps} ${linux_log_deps} ${A_DEPS})
       target_include_directories(${A_NAME} PRIVATE ${host}/linux/include ${host}/common/include)
       if(A_TRACES AND TARGET ${A_NAME})
         set_target_properties(${A_NAME} PROPERTIES ENABLE_EXPORTS ON)
@@ -69,7 +82,7 @@ function(vtr_app)
     endif()
     set(deps "")
     foreach(d IN ITEMS web http dns netstack executor pools simulation throw-trace-linux
-        ${option_deps} ${A_DEPS})
+        ${vtr_web_host_cpu_deps} ${option_deps} ${A_DEPS})
       vtr_require(${d})
       vtr_target_name(${d} dt)
       list(APPEND deps ${dt})
