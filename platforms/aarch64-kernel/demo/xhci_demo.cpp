@@ -14,7 +14,9 @@
 //   fields): ARP through the hub;
 // - VTR_XHCI_HOTPLUG: usb-hub with a device on its port 1, watched by usb::hub_watcher; the
 //   test's monitor commands put a second one on port 3 and exchange the first for a
-//   usb-net, which answers ARP.
+//   usb-net, which answers ARP;
+// - VTR_XHCI_WATCH: the root ports watched by usb::root_watcher, a stick put in and a usb-kbd
+//   pulled out by the test's monitor commands (watching.hpp).
 // ECM's receive and try_transmit are caught (catching.hpp): a failure is printed and the
 // demo fails. Before the ARP a frame over the segment size and a receive into an empty
 // lease show the catches hold (each invalid_argument).
@@ -45,6 +47,9 @@
 #ifdef VTR_XHCI_HOTPLUG
 #include <vtr/usb/hub_watch.hpp>
 #endif
+#ifdef VTR_XHCI_WATCH
+#include "watching.hpp"
+#endif
 
 namespace {
 using namespace vtr;
@@ -69,6 +74,10 @@ std::optional<usb::hid::keyboard<host_t, exec::executor>> keys;
 #endif
 #ifdef VTR_XHCI_STORAGE
 std::optional<usb::msc::legacy::disk<host_t, exec::executor>> stick;
+#endif
+#ifdef VTR_XHCI_WATCH
+std::optional<usb::msc::disk<host_t, exec::executor>> put_in;
+alignas(64) std::byte first_block[4096];
 #endif
 std::optional<ecm_t> nic;
 bool done_ok = false;
@@ -143,7 +152,7 @@ task<bool> arp(ecm_t& e, exec::executor& ex) {
   co_return false;
 }
 
-void describe(const usb::device& d, unsigned port) {
+[[maybe_unused]] void describe(const usb::device& d, unsigned port) {
   platform::print("xhci: port %u: device %04x:%04x class %02x at address %u (slot %u), %s "
                   "speed, EP0 %u bytes\n",
                   port, d.descriptor.vendor, d.descriptor.product, d.descriptor.device_class,
@@ -245,6 +254,18 @@ task<bool> hotplug(exec::executor& ex, usb::device& d) {
 }
 #endif
 
+#ifdef VTR_XHCI_WATCH
+task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
+  io::cancel_source stop;
+  exec::task_scope s(ex);
+  s.spawn(service(irq, stop.token()));
+  s.spawn(bounds(ex, stop.token()));
+  done_ok =
+      co_await demo::watched_ports(hc, ex, put_in.emplace(hc, ex), first_block, pool.try_acquire());
+  stop.request_cancel();
+  co_await s.join();
+}
+#else
 task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   io::cancel_source stop;
   exec::task_scope s(ex);
@@ -329,6 +350,7 @@ task<void> app(exec::executor& ex, platform::interrupt_source& irq) {
   stop.request_cancel();
   co_await s.join();
 }
+#endif
 
 // MSI-X (entry 0), then MSI, then INTx; the method's name, or nullptr.
 const char* bind_interrupt(platform::interrupt_source& irq, cfg& c, std::size_t i) {

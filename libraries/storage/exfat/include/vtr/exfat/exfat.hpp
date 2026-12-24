@@ -309,7 +309,7 @@ public:
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
   // fresh clusters), the bitmap and the FAT, directories.
-  task<result<void>> sync();
+  [[gnu::noinline]] task<result<void>> sync();
 
   // --- paths --------------------------------------------------------------------------------
   // The root directory as a file handle (for list()).
@@ -375,7 +375,7 @@ public:
   // Sets the size. Shrinking makes the new size durable (a sync) before the clusters past
   // it are freed; growing allocates clusters and moves the data length only (the new
   // bytes, past the valid data length, read as zeros).
-  task<result<void>> truncate(file& f, std::uint64_t size);
+  [[gnu::noinline]] task<result<void>> truncate(file& f, std::uint64_t size);
 
 private:
   static constexpr std::uint64_t max_offset = std::uint64_t{1} << 62;
@@ -401,9 +401,14 @@ private:
 
   // The cache slot for `lba`, read from the device unless `a` is overwrite (zero-filled
   // then); marked dirty for write and overwrite.
-  task<result<std::byte*>> sector(std::uint64_t lba, kind k, access a);
+  //
+  // `noinline`, here and on other coroutines of the volume and its checker, gives a call a
+  // frame of its own while it runs. Clang would otherwise put one into the caller's frame for
+  // each place that awaits it. They are the ones where that saves most, and none runs for
+  // each cached sector (tests/frames.json holds the sizes).
+  [[gnu::noinline]] task<result<std::byte*>> sector(std::uint64_t lba, kind k, access a);
   // Brings `lba` into the cache (only called when it is not there: it suspends on I/O).
-  task<result<void>> load(std::uint64_t lba, kind k) {
+  [[gnu::noinline]] task<result<void>> load(std::uint64_t lba, kind k) {
     auto s = co_await sector(lba, k, access::read);
     if (!s)
       co_return std::unexpected(s.error());
@@ -609,9 +614,9 @@ private:
 
   // The first set in `dir` whose name equals `want` (already up-cased) under the table.
   task<result<entry_info>> search(const file& dir, const name16& want);
-  task<result<entry_info>> find(const file& dir, std::string_view name);
+  [[gnu::noinline]] task<result<entry_info>> find(const file& dir, std::string_view name);
 
-  task<result<bool>> dir_is_empty(const file& dir);
+  [[gnu::noinline]] task<result<bool>> dir_is_empty(const file& dir);
 
   // Splits `path` into its directory (resolved into `dir`) and its last component. With
   // `forbid` nonzero, passing through the directory whose first cluster it is fails with

@@ -192,6 +192,9 @@ token basic_reader<Options>::read_number() noexcept {
     return fail(error::invalid_number, pos_);
   text_ = std::string_view(pos_, extent.end);
   pos_ += extent.end;
+  // The text ends inside an array or object: this may be the beginning of a longer number.
+  if (pos_ == end_ && depth_ > 0)
+    return fail_between(error::unexpected_end);
   current_ = token::number;
   value_done();
   return token::number;

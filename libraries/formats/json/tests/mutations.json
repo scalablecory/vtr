@@ -708,5 +708,9 @@
   "test": "json_reader_test",
   "filter": "comma or close is due names the container",
   "why": "a wrong byte where a comma or close is due names the container"
- }
+ },
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n", "to": "  if (false && pos_ == end_ && depth_ > 0)\n", "test": "json_reader_test", "filter": "may have cut off is not handed out", "why": "a number that ends with the text inside a container is not handed out"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n", "to": "  if (pos_ == end_)\n", "test": "json_reader_test", "filter": "a number that is the whole text", "why": "a number that is the whole text is one"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::unexpected_end);", "to": "  if (pos_ == end_ && depth_ > 0)\n    return fail(error::unexpected_end, pos_);", "test": "json_reader_test", "filter": "comma or close is due names the container", "why": "the end of the text after a number names the container, as after any value"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/reader_impl.hpp", "from": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::unexpected_end);", "to": "  if (pos_ == end_ && depth_ > 0)\n    return fail_between(error::invalid_number);", "test": "json_reader_test", "filter": "may have cut off is not handed out", "why": "a number that the end of the text may have cut is unexpected_end"}
 ]
