@@ -104,8 +104,9 @@ asked so far; yours runs by itself. Link `vtr::gpsdo`, and `vtr::clocksim` for a
 you simulate.
 
 Look at 2:56, too. Nothing was wrong, and the library refused GPS for a minute, because
-the pulses had by chance looked like a fault. In other simulated days that happened one to
-eight times a day, and cost a few nanoseconds.
+the pulses had by chance looked like a fault. In nine other simulated days that happened
+one to six times a day, and the clock was at most 5 ns off (`examples/gpsdo_days.cpp`
+counts it).
 
 ## Ask four receivers, and let one lie
 
@@ -149,11 +150,11 @@ for (std::int64_t second = 0; second < 7200; ++second) {
 `several` and `local`, the quartz itself, are others. The class is in
 `vtr/gpsdo/clock_ensemble.hpp`.
 
-One blame is no news. Four good receivers were followed for nine simulated days, and one
-or another was refused for a minute some ten to thirty times a day, by chance; the answer
-stayed within 0.3 ns. A liar like the one here was named within a minute of its beginning
-in nine tries of nine, and was then refused for more than half of the time. So count over
-an hour before you send somebody up to the roof.
+One blame is no news. Of four good receivers, one or another was refused for a minute 13
+to 26 times in each of nine simulated days, by chance; the answer stayed within 0.3 ns. A
+liar like the one here was named within a minute of its beginning on all nine, and was
+then refused for 60% of the time (`examples/gpsdo_days.cpp` counts all of this). So count
+over an hour before you send somebody up to the roof.
 
 How good are your quartz and your receivers? The data sheets seldom say it in these
 numbers. Three clocks or more, read side by side for a day, tell on each other:
@@ -258,7 +259,7 @@ and what `sigma_delta` needs from the filter behind it, is in the guide of
 
 A timer at 240 MHz sees steps of 4 ns, and once the clock is locked, their error no longer
 averages out, because each pulse falls on the same place between two ticks. That is what
-`bias_allowance` tells the loop. Without it, it left the lock 24 to 51 times in each of
+`bias_allowance` tells the loop. Without it, it left the lock 22 to 53 times in each of
 nine simulated days; with it, never.
 
 ## Start from a timer
@@ -303,7 +304,7 @@ since the quartz cannot have moved by half a turn meanwhile. The pulse with the 
 second is refused and the one after it is fine.
 
 Two limits. If the very first pulse has the wrong second, all the right ones after it are
-refused; call `times.restart()` when that goes on. And after more than 10,000 seconds
+refused; call `times.restart()` when that goes on. And after some 10,000 seconds
 without a pulse, a wrong second is no longer noticed. `capture.hpp` does the same work for
 a chip that sees picoseconds, the AS6500.
 
@@ -358,8 +359,8 @@ nanoseconds after a false alarm. `now.last_fault` alone does not tell the two ap
 **Two receivers disagree.** The table shows how far a lie gets in an hour and a half. Two
 are not enough. The quartz speaks against the one that moves, but only for a while: the
 worst of nine tries followed the liar, and when they went on for a day at 0.1 ns each
-second, all nine did. With three or four the answer stayed within 3 ns, and in the runs
-that lasted a day, too.
+second, all nine did, by 0.1 to 5.7 us. With three or four the answer stayed within 3 ns,
+and with four for that whole day within 0.3.
 
 **The quartz is not as good as you said.** Then its own wandering looks like a fault of
 GPS, and the loop refuses pulses again and again. Heat does this too. Give `update` the

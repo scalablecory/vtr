@@ -183,8 +183,9 @@ time). No I/O, no coroutines.
   `too_few_samples` for ever, where the other estimators answer `history_too_small`:
   compare the size of the storage with `span()`.
 - **A steered clock's record flatters its holdover.** `holdover` takes the record for a
-  clock that ran free; from a disciplined one it answers far too little (87 ns for 4.2 us
-  in one simulation). Take the steering out first (`gpsdo::steering_ledger`).
+  clock that ran free; from a disciplined one it answers far too little (under 0.1 us for
+  6 to 9 us, in five simulated days). Take the steering out first
+  (`gpsdo::steering_ledger`).
 
 ## Not supported
 EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its

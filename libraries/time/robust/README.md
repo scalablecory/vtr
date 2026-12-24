@@ -16,8 +16,9 @@ exact. Header-only.
 
 [USAGE.md](USAGE.md) shows it in use. Examples: `examples/robust_first.cpp` (outliers
 thrown out of a sensor's readings), `robust_creep.cpp` (a small step found, drawn),
-`robust_slow.cpp` (quantiles of response times) and `robust_trouble.cpp` (what refuses too
-much, and a test that counts it).
+`robust_slow.cpp` (quantiles of response times), `robust_trouble.cpp` (what refuses too
+much, and a test that counts it) and `robust_rates.cpp` (false alarms, delays and errors,
+counted).
 
 Untrusted input: none (measurement values, not bytes).
 Footprint gate: `robust_footprint`.

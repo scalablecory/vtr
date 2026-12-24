@@ -134,8 +134,8 @@ Each minute is one equation, and `rls` keeps the values that fit all of them bes
 meter was wrong by up to 5 W, and even the lamp of 9 W is found. It works because each
 thing is off sometimes, and not always together with another: what is always on together
 is one thing for the meter. With less than 1.0 as the last argument it forgets, and can
-follow a fridge that gets old. 0.99 is a memory of 100 readings, less than two hours here,
-and a lamp that is off all night is lost again; months need something like 0.99999.
+follow a fridge that gets old. 0.99 is a memory of 100 readings, less than two hours here:
+the lamp then came out up to 1.3 W wrong, and with 0.99999 no more than 0.2.
 
 ## When it goes wrong
 

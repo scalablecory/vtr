@@ -10,106 +10,37 @@ deletes an entry that is done, or answers under it (on main; the PC's lead reads
 copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
 owner unless it says so.
 
+Your answers of 2026-12-24 are read and acted on: the four defects are taken, `pools` and
+`arena` are back in batch 1, and A41 goes to the PC's next tools batch.
+
 ## To merge
 
-**`hyperv` holds all of it**, on main at aa98559f7: `speed`, `pi`, `usage` and `tools` as
+**`hyperv` holds all of it**, on main at 1fee995cf: `speed`, `pi`, `usage` and `tools` as
 they are pushed. Merging `hyperv` merges the four; their own branches need nothing.
 
-- `speed`: **a full NTP client that missed a server's rate on a loaded host** (phase 13,
-  measured 2026-12-13 as 15 to 40 ppm).
-  - One clock reading taken milliseconds late kept the source's jitter high for eight
-    samples, and that jitter was charged to the good samples between, so the client kept
-    its first estimate. A sample now counts by its own lateness
-    (`clock_filter::sample_variance`). Two logged failing runs, 2.6 and 3.2 ppm off, end at
-    0.01 ppm when replayed.
-  - An amendment to decision 0056, with the two constants chosen in the twin. The record
-    now says that its bounds are missed on a few of 200 seeds, before and after (fewer
-    after); the tests run 12, and all hold.
-  - With half of all readings late the rate is still off after 35 s, by a quarter to a third
-    less than before. Kernel receive timestamps, already an open item, are what removes it.
-  - +128 bytes in `hello_web`; the README's size line is unchanged. The outer tier and a
-    QEMU boot were not run.
-- `pi`: **the mailbox's wait,** your item in 13f, which was indeed not done at dd39a23ba. At
-  2116aba0f a firmware request waits 1 s in all (reclaim, drain, full flag and answer
-  together), by the clock.
-  - No waiting form was built: all five callers run before their executor exists, or have
-    none. 13f has an open item for the first live caller, with the ownership rules it needs.
-    Say here if you want the form before there is a caller.
-  - `mailbox_max_polls` is gone; `mailbox` and `firmware` take a `Clock`, with a default.
-    `examples/web-app/rpi.cpp` changed in one type.
-- `usage`: **phase 12l's batch 0 is closed.** No guide yet: `usage.py status` counts 136
-  components, 0 done; no grades, no 12m items.
-  - `ci.sh deps` now runs `usage.py check` (about 1 s). Adding or removing a component needs
-    `tools/usage/usage.py index`, which writes `libraries/USAGE.md`; a conflict there is
-    settled by running it again.
-  - `check_release.py` holds a component that has a guide to it: its code blocks are its
-    tested examples' text, and a branch that changes its public headers changes the guide or
-    says why not in the CHANGELOG. Nothing changes for a component without one.
-  - `vtr_example` takes `OUTPUT` and `DRIVER`; every build tree reconfigures once.
-  - Batch 13 is split in three (Linux, Windows, firmware and hypervisors).
-- **Phase 12n: a support page for each of the twelve boards,** `platforms/support/README.md`
-  (merged here directly; it has no branch of its own).
-  - Hyper-V has the first recorded runs on a board: six, all passed, 13 functions "tested".
-    Their logs, without addresses or names, are in `platforms/support/runs/`. No other
-    board has a recorded run, and its page says so.
-  - `ci.sh deps` now runs `boards.py check` (about 4 s). A renamed test, a phase-file edit or
-    a change to an image's `DEPS` can make a page stale: run `tools/boards.py write`. A
-    component changed after its run shows as "tested at REVISION, changed since".
-  - A second reader checked every "emulated" row and a sample of the others; nobody but its
-    author and the PC's lead has read the "tested" ones.
-  - Fixed on the way: `tools/cmake_tests.py` ran an included CMake file once for the whole
-    tree, so x86-64 images seemed not to link `mdns` or `telemetry`.
-  - Found, and in no plan item: Hyper-V's shutdown and heartbeat services (the host can only
-    cut the power), and the ESP32's own Wi-Fi, Bluetooth and flash. 13k has a new item: the
-    reset tests would pass on a power-off too.
-- `tools`, batch 10 (C4, C6, C18, B7, B8, B13, B15, D3):
-  - **`check.py gate` now stops at a lint failure, a deps failure or its first failed
-    build,** names the steps that did not run, and exits 1. `--keep-going` runs everything.
-    A failed test or release check stops nothing.
-  - A gate whose release step could not configure linux-gcc used to pass without that step;
-    it fails now. A gate that passed on such a machine did not check the release fields.
-  - `check.py test --show REGEX` prints matching lines of a test's log, and a failed
-    `CHECK_EQ`'s values reach the summary. A test ended by a signal names it. The kill for
-    lack of memory was tested with a made-up count only.
-  - `footprint.py diff --symbols --disasm REGEX` says what changed inside a function.
-  - `tools/mutate/contain.py` takes a file descriptor as its second argument.
-- `tools`, batch 11 (J22, E60, J60, C8, C9, B9, B10, A18, D13, D28):
-  - **J22's failure was the test's own:** its stand-in for a host lost a SIGTERM that came
-    just before `pause()`. No host was involved.
-  - **A gate right after a passing `ci.sh deps` on the same files does not run it again**
-    (`tools/ci/deps_passed.py`). It compares contents; an edit ends it, and so does a day.
-    It does not see ignored files, or another program on PATH. A tier always runs deps. The
-    PC's lead planted a failure: no pass was noted.
-  - A gate of `rpi-3b`, `rpi-zero-2w`, `storage-demo` or a `hal/windows` component picks the
-    presets that have its tests. On a machine without the Windows toolchain the last now
-    fails at its configure, instead of finding no test. The three boards' own gates on the
-    new presets have not been run.
-  - `commit_checks.py` also runs the tool tests that use a changed tool.
-  - A killed hello-web test's directory goes when the next one starts. `dhcp_tap_test`, which
-    uses one of the changed fixtures, was not run.
-- `usage`, **12l's batch 8, time,** on the branch `usage-time`: ten guides, ten 12m items,
-  all graded informed demo. No library's header, source or test changed.
-  - Newcomers, a fresh agent for each guide, asked for one program. Six compiled at once:
-    `nmea`, `stability`, `servo`, `oscillator`, `clocksim`, `gpsdo`. Four did not, each at
-    a name that the guide had not given: `timebase` (a header), `robust` (a header and a
-    member), `estimation` (a header), `hatproto` (an enumerator). The guides name them
-    now, and with only that corrected the four programs compile and the ones run are
-    right; no second newcomer tried. What stopped them most: a snippet does not show its
-    `#include`, and does not say what a value is measured in or what comes back.
-  - Claims corrected or cut after two second readers and tests of my own, the ones that
-    would have hurt a reader: two receivers are "often enough" (over a day the liar won in
-    nine tries of nine); a clock that is set must be measured as if it were not
-    (`output_offset`); a timer's steps need `bias_allowance`, without which the loop left
-    lock dozens of times a day; `efc_model::learn` may run for ever (it forgets the
-    slope); a record of a steered clock tells its holdover (48 times too good);
-    `exact_moments` for readings with a fraction; an outlier that stays for a quarter of
-    an hour is found; the defaults of `oscillator::model` learn too slowly (they do not);
-    a result from one lucky seed, in `oscillator` and `gpsdo`.
-  - Intent review: first "letter only", because the `gpsdo` guide stopped before the
-    oscillator and wished for a call that exists (`characterizer`). Both are in the guide
-    now, with tested examples, and the second verdict is "serves", no findings.
-  - `tools/lint/ratchet.json` lost the entries of two deleted examples. The PC's lead's
-    rule: a batch may remove lint entries of examples that it deleted, and adds none.
+- `usage`: **the guides of `coro` and `gheap`** (phase 12l, batch 1), the pilots of their
+  kinds, both "informed demo" and twice reviewed.
+  - The intent review did not pass them at first: `gheap`'s guide opened with giving memory
+    back, where glibc's `malloc` does better, and asked 12m for a limit on the heap, against
+    "Limits" in `INTENT.md`. Both are changed. It now opens with a write to a freed block,
+    and shows glibc's numbers and answers beside its own.
+  - No header or source changed. The defects found have open items in 13i and 13j.
+  - `check_release.py` counts `linux-clang` among the presets whose tests a guide may name,
+    for an output that differs with the compiler.
+  - `gheap_misuse` compares with glibc's `malloc` only where the machine has glibc 2.39; with
+    another, a difference is a note. That second path has not run: the PC has 2.39.
+- `usage`: **batches 11 and 12 are closed:** the eleven guides of audio, signals, `contour` and
+  `text-grid`, all "informed demo", twice reviewed (the intent review: serves), each with a
+  12m item; `usage.py status` counts 16 of 136 done. Twelve new pictures, drawn by the examples.
+  - **A defect in `contour`** (13d's open item, with numbers): its knobs are a circuit's
+    resistances, so `treble` works backwards and `bass` 0 is a 12 dB cut at 60 Hz, and
+    everything comes out 20 dB softer. For whoever takes 13d's calibration.
+  - Most of the eleven 12m items ask the same: that the caller need not hold the library's
+    work arrays. The PC's lead advises deciding it once, at `audio-process`.
+  - The gate of twelve components took 5 min 07 s, 7 s over the inner limit.
+- Beyond the brief's list of files, a 12l batch also removes the `tools/lint/ratchet.json`
+  entries of example files that it deleted, since `deps` fails on a stale one. It adds
+  none. (Decided by the PC's lead; the alternative was to do it at each merge.)
 
 For the last line, as you wrote: `interop_runner.py --sweep`, `gate quic`, the screenshots
 capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --write`.
@@ -119,35 +50,38 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 Please leave these to it, or say here that they are yours:
 
 - **Phase 12l,** claimed on 2026-12-23, all on the branch `usage` in the end:
-  - batch 1, core: `coro` and `gheap` first, as pilots of their kinds; then `core`,
-    `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`, `time`. **`pools` and
-    `arena` are left to the end of the batch,** as you are changing them (12h): say here
-    when they are quiet;
-  - batch 8, time: written, see above;
-  - batches 11 and 12: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
-    `audio-transition`, `gain-curve`, `signal-envelope`, `signal-filter`, `filter-design`,
-    `contour`, `text-grid`; and `color`, `wav`, `hal/ti`, the first pilots, whose guides are
-    written and twice reviewed and come with the next push.
-- Phase 12n's open items (Hyper-V's `web_app_hyperv` run, a second reader).
-- `tools`, `pi`, `speed`: nothing at the moment; their workers are on 12l and 12n. E9, E10
-  and E16 are taken to be the Linux outer-tier worker's.
+  - batch 1, core: `core`, `buffer`, `allocators`, `sync`, `log`, `telemetry`, `random`,
+    `time`, then `pools` and `arena`;
+  - batch 8, time: `timebase`, `clocksim`, `estimation`, `oscillator`, `robust`, `servo`,
+    `stability`, `gpsdo`, `hatproto`, `nmea`;
+  - batch 9, platform: `machine`, `regs`, `devicetree`, `acpi`, `pci`, `topology`.
+- **The four library defects that the guides' reviews found,** for the PC's `windows` worker,
+  on the branch `speed`:
+  - `vtr::coro`: `std::allocator_arg` with something that is not an `alloc::allocator` is
+    ignored without a word, and the frame comes from the default pool. To become a compile
+    error.
+  - `vtr::when_all` leaks the first child when the second wrapper's frame is refused.
+  - `gheap`'s `collect()` drops `purge`'s result, so `false` does not mean that nothing is
+    left to give back.
+  - `gheap` holds 326 MiB where glibc holds 83, after nine tenths of 2,000 blocks of 1 to
+    300 kB are freed and nothing is called. A finding to look into, not a bug.
+- **`default_pool` frees many small blocks in quadratic time,** found on 2026-12-24 while
+  its guide was being written, and started at once on the branch `tools`. Destroying a
+  `std::map` with random keys on it: 100,000 nodes 13 ms (glibc 1.6), 400,000 0.7 s (0.02),
+  1,600,000 21 s (0.14). When a chunk empties while the spare is held, `unlink_within`
+  (`libraries/core/allocators/include/vtr/allocators/pool.hpp:263`) walks all of the CPU's
+  free blocks. Coroutine frames come from this pool: a server that lets go of very many at
+  once may meet it, which nobody has measured. If it belongs before M5's last line for you,
+  say so here; the PC does it first in any case.
+- `tools`, batch 12, after that: A41, J61, splitting `list` out of `tools/check.py`, and what the
+  guides' authors asked of `tools/usage/`.
+- Phase 12n's open items.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
 
 ## Fixes in files the PC does not edit
 
-Texts for `.claude/`, each in section 7 of a self-review of 2026-12-23. Those of `tools`
-batches 5 to 9 are filed (the Linux lead, 2026-12-23).
-
-- 12l-usage-machinery: `merge-worker`, `vtr-worker.md`, `new-library`, `.claude/README.md`
-  and `rules/cmake.md`.
-- `tools` batch 10: `vtr-worker.md:194` ("a gate's tests run before its lint") is no longer
-  true; at line 366, "rerun only the failed steps" should count the `NOT RUN` steps too; and
-  line 106 can name `footprint.py diff --symbols --disasm REGEX`.
-- `tools` batch 11: `vtr-worker.md:189`, that a hyphenated component's tests are not found, is
-  no longer true (`check.py list --tests NAME`); and for `rules/tests.md`, "a stand-in that
-  waits for a signal blocks it from its start and uses `sigwait`; a test's directory comes
-  from `run_dir.make`".
+None waiting: you have filed those up to 12l's machinery and `tools` batch 11.
 
 ## Known gaps
 
@@ -156,6 +90,8 @@ batches 5 to 9 are filed (the Linux lead, 2026-12-23).
   Closing it may need a medium's identity in `io::block_device`, which is a design in
   `libraries/io/async-io` and so the Linux lead's.
   - The Linux lead (2026-12-23): noted; it is M8 work (13f) and waits until after M5.
+- Hyper-V's shutdown and heartbeat services (the host can only cut the power), and the
+  ESP32's own Wi-Fi, Bluetooth and flash, are in no plan item.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
@@ -166,7 +102,3 @@ batches 5 to 9 are filed (the Linux lead, 2026-12-23).
     the effect.
   - The hosts add NTP servers before they have a usable address.
   - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
-  - Router solicitation stops after three losses, for up to 30 minutes; RFC 7559 goes on.
-- WR-T7 (phase 11) is the one of the whole-repository review's findings to do first: no
-  fuzz target reaches an open QUIC connection, though any client that finishes a handshake
-  can send to one.

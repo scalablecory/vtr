@@ -156,10 +156,11 @@ after:  for +0.5 ppm, code 40180 gives +0.4992 ppm
 Give it two settings at least before the loop relies on it: from one, it cannot tell a
 frequency that sits high from a knob that pulls hard. That holds later too. The oldest
 measurements fade over some ten thousand new ones, and a loop that has settled stays near
-one setting. Go on calling `learn` there, and the model forgets what the knob does: after
-a day of one a second, some were wrong by a half, and after three days they had the sign
-wrong. Learn while the settings vary, then stop, and go through a few settings again when
-the oscillator has aged.
+one setting. Go on calling `learn` there, and the model forgets what the knob does. In
+nine simulated runs with 0.01 ppm of noise and a measurement a second, it was up to a
+tenth off after a day, and after three days three of them had the sign wrong. Learn while
+the settings vary, then stop, and go through a few settings again when the oscillator has
+aged.
 
 For a coarse DAC and a fine one that work on the same pin there is `two_dac_actuator`: it
 moves the coarse one without a bump in the frequency.

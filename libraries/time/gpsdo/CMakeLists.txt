@@ -38,8 +38,12 @@ vtr_example(NAME gpsdo_timer SOURCES examples/gpsdo_timer.cpp DEPS gpsdo clocksi
   OUTPUT examples/gpsdo_timer.out)
 vtr_example(NAME gpsdo_trouble SOURCES examples/gpsdo_trouble.cpp DEPS gpsdo clocksim
   OUTPUT examples/gpsdo_trouble.out)
-if(TARGET gpsdo_trouble)
-  # 144 runs of two hours each: 30 s at -O0 (linux-gcc, AMD Ryzen 9 5950X), as the tests
-  # above.
-  target_compile_options(gpsdo_trouble PRIVATE -O2)
-endif()
+vtr_example(NAME gpsdo_days SOURCES examples/gpsdo_days.cpp DEPS gpsdo clocksim
+  OUTPUT examples/gpsdo_days.out)
+# They simulate days, and are optimized in every preset as the tests above: at -O0
+# gpsdo_trouble alone takes 30 s (linux-gcc, AMD Ryzen 9 5950X).
+foreach(t gpsdo_trouble gpsdo_days)
+  if(TARGET ${t})
+    target_compile_options(${t} PRIVATE -O2)
+  endif()
+endforeach()

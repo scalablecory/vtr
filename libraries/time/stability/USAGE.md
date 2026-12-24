@@ -150,8 +150,8 @@ The antenna cable gets cut. The clock goes on at the rate it had: how far off is
 hour? You need not cut anything. A record from a good day has the answer for a loss at
 each of its seconds, as long as the clock ran by itself while you compared it. If
 something steered it, take the steering out of the record first (`gpsdo::steering_ledger`
-of [gpsdo](../gpsdo/USAGE.md) does it), or the answer is far too good: 48 times, in one
-trial.
+of [gpsdo](../gpsdo/USAGE.md) does it), or the answer is far too good: in five simulated
+days it said less than 0.1 us for a clock that drifts by 6 to 9 us in four hours.
 
 <!-- example: examples/stability_holdover.cpp#holdover -->
 ```cpp

@@ -101,12 +101,13 @@ It adds up how far the readings are above the usual value, forgets half a spread
 time, and calls when the sum passes 8; a second sum does the same for readings below. The
 spread is one standard deviation. `alarm` says where it began, by how much, and with
 `direction` which way, +1 for up. With a sum of 8 it calls without a reason about once in
-10,000 readings, a week of minutes, and finds a shift of one spread in 16 on average; with
-5 it takes 10, and calls for nothing once in 500. That is for readings that do not follow
-the one before. Where they do, it calls far more often: once in 500 already for a sum of 8
-and a correlation of 0.3 from one to the next. So try it on a good week first. After an
-alarm it begins again from zero, so a change that stays is reported again and again.
-`cusum` is in `vtr/robust/change.hpp`.
+9,000 readings, six days of minutes, and finds a shift of one spread in 16 on average;
+with 5 it takes 10, and calls for nothing once in 500. That is for readings that do not
+follow the one before. Where they do, it calls far more often: once in 500 already for a
+sum of 8 and a correlation of 0.3 from one to the next. So try it on a good week first, or
+count as `examples/robust_rates.cpp` did for these numbers. After an alarm it begins again
+from zero, so a change that stays is reported again and again. `cusum` is in
+`vtr/robust/change.hpp`.
 
 You need to know the usual value and the spread. Take them from a time when all was well,
 with a `weighted_moments normal` from `vtr/robust/moments.hpp`: `normal.add(watts)` for
@@ -147,9 +148,10 @@ sorted, it is 20.3 and 320.2 ms
 
 A hundred thousand times went by, and each `p2_quantile` (`vtr/robust/quantile.hpp`) kept
 176 bytes. It is an estimate, and here a very good one. For the slowest hundredth it needs
-some thousands of values: after 1000 it can be a quarter off, after 3000 a few hundredths.
-Nor is it good where the times grow as the day goes on, or come in separate heaps with
-nothing between them. For the last word, sort.
+some thousands of values: of 200 tries with times like these, the worst was 44% off after
+1000 of them, 8% after 3000, and 2% after 10,000. Nor is it good where the times grow as
+the day goes on, or come in separate heaps with nothing between them. For the last word,
+sort.
 
 ## When it goes wrong
 

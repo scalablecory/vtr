@@ -127,9 +127,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 3: made for a clock only, and bare numbers; wanted
         `{.time_constant = 30s, .effect = 1.0, .at_most = 500e-6}`.
       - `knob.learn(code, measured_ppm(code) * 1e-6); // set it, wait, measure, tell`
-        breaks 2: at one setting the model forgets the slope (300,000 updates gave the
-        wrong sign with 0.01 ppm of noise); wanted one that keeps what a new measurement
-        says nothing about.
+        breaks 2: at one setting the model forgets the slope (with 0.01 ppm of noise,
+        three days of one a second gave the wrong sign in three runs of nine); wanted
+        one that keeps what a new measurement says nothing about.
       - `seen.at_most += std::fabs(steering.output()) == 500e-6 ? 1 / 600.0 : 0;` breaks 4:
         wanted `steering.limited()`, and a count of the measurements refused.
       - `servo::sigma_delta<1> led(0, 255, 8);` breaks 1: wanted `led.next(3.1)`.
@@ -218,9 +218,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - `loop.applied(now.request);` breaks 1: wanted
         `loop.update(seen, [&](double frequency) { set_voltage(frequency); })`.
       - `about.monitor.bias_allowance = 2.1e-9;` breaks 5: `pps_phase` knows its timer's
-        steps, and without this the loop left lock 24 to 51 times a simulated day; wanted
+        steps, and without this the loop left lock 22 to 53 times a simulated day; wanted
         `gpsdo::discipline loop(about, times)`.
-      - "A healthy source is refused now and then" breaks 3: one to eight times a simulated
+      - "A healthy source is refused now and then" breaks 3: one to six times a simulated
         day with the default `cusum_h` and a correct noise model; wanted once a month. Find
         out whether the limit is too low or the model's innovations too wide.
       - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`

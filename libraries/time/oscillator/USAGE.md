@@ -65,7 +65,8 @@ better. `phase_noise`, how well you compare, made the model hold on to its first
 weeks when it was the only one that was set.
 
 How well you compare matters itself: with comparisons good to 1 ms, the rate at 5 C came
-out right to about 0.01 s a day after a week, and with 50 ms to 0.5 s. `frequency` wants
+out right to 0.01 s a day after a week for 19 of 20 made-up crystals, and with 50 ms to
+0.35 s. `frequency` wants
 the time as well as the temperature, because crystals age, and the model goes on with the
 ageing that it saw. A week shows little of it, so do not ask for a date months ahead. Link
 `vtr::oscillator`.
@@ -100,7 +101,7 @@ for (double now, off, celsius; std::scanf("%lf %lf %lf", &now, &off, &celsius) =
 
 The second week was up to 9 degrees colder. The average rate of the first week was no
 longer true, and the clock lost four seconds. Corrected, it was 24 ms off. Of 300 such
-made-up crystals half were within 14 ms, and the worst was 72 ms off. What is left is what
+made-up crystals half were within 13 ms, and the worst was 60 ms off. What is left is what
 no thermometer sees, as a crystal wanders by itself. It takes good comparisons, to 10 us
 here; with some that are only good to 50 ms, half a second is usual.
 
@@ -155,11 +156,12 @@ with what it has unless another is clearly better, so two that are equally good 
 take turns.
 
 The reference here is perfect. The pulse of a GPS receiver jitters by some nanoseconds,
-the same for both, and hides what is smaller: with 1 ns this failure was noticed after six
-minutes, and with 5 ns not at all. The jitter counts for less over longer times, which
-`pps_statistics` takes as its two numbers, and a receiver that reports a correction for
-each pulse helps too. Each `steadiness` here takes 67 KB, hence the `static`, and longer
-times take more.
+the same for both, and hides what is smaller. In twenty simulated runs, a failure like
+this was usually noticed within a minute with a perfect reference, after nine minutes with
+jitter of 1 ns, and with 5 ns mostly not at all in the 50 minutes that were left. The
+jitter counts for less over longer times, which `pps_statistics` takes as its two numbers,
+and a receiver that reports a correction for each pulse helps too. Each `steadiness` here
+takes 67 KB, hence the `static`, and longer times take more.
 
 At second 6000 a pulse is missing. It answers "cannot tell" for a minute and
 then goes on, instead of taking a hole for a jump. With a pulse lost every few minutes,

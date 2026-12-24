@@ -15,3 +15,9 @@ vtr_example(NAME robust_slow SOURCES examples/robust_slow.cpp DEPS robust
   OUTPUT examples/robust_slow.out DRIVER examples/robust_sensors.py ARGS pages)
 vtr_example(NAME robust_trouble SOURCES examples/robust_trouble.cpp DEPS robust
   OUTPUT examples/robust_trouble.out)
+vtr_example(NAME robust_rates SOURCES examples/robust_rates.cpp DEPS robust
+  OUTPUT examples/robust_rates.out)
+if(TARGET robust_rates)
+  # It counts over 20 million readings: 0.9 s at -O2.
+  target_compile_options(robust_rates PRIVATE -O2)
+endif()

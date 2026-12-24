@@ -57,8 +57,9 @@ Values only; no allocation.
   makes any loop unstable; the model learns the sign from data, but the loop must not
   start steering until the model has seen frequency at two codes.
 - **A tuning model fed at one setting forgets the slope.** `efc_model::learn` forgets
-  over some ten thousand updates; with 100,000 at nearly one code and 0.01 ppm of noise
-  the slope was off by up to a half, and with 300,000 its sign was wrong. Learn while the
+  over some ten thousand updates. In nine simulated runs at nearly one code, with 0.01 ppm
+  of noise and an update a second, the slope was off by up to 11% after a day, and after
+  three days it had the wrong sign in three of them. Learn while the
   codes vary, or refresh the slope with `set_gain`.
 - **Second-order dither is wrong near the ends of the range**: `sigma_delta<2>` needs
   codes a few steps beyond the request, and one that is clamped loses its error (0.25 on
