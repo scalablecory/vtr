@@ -201,7 +201,7 @@ class Restored(Checkout):
         self.file = self.root / 'f.txt'
         self.file.write_text('alpha\n')
         (self.root / 'other.txt').write_text('1\n')
-        (self.root / '.gitignore').write_text('build/\n__pycache__/\n')
+        (self.root / '.gitignore').write_text('__pycache__/\n')  # not build/: no line names it
         mutate_tree.git(self.root, 'add', 'f.txt', 'other.txt', '.gitignore')
 
     def run_tool(self, cmd, *args):

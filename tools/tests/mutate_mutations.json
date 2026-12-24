@@ -1014,5 +1014,6 @@
  {"file": "tools/fuzz/campaign.py", "why": "a fuzz campaign builds beside a mutation run", "from": "    held.stop_if_held(str(ROOT))\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"},
  {"file": "tools/coverage/coverage.py", "why": "the coverage builds beside a mutation run", "from": "    held.stop_if_held(str(ROOT))\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"},
  {"file": "tools/check.py", "why": "check.py test --plan is refused beside a mutation run", "from": "getattr(args, 'plan', False) or getattr(args, 'at', None)", "to": "getattr(args, 'at', None)", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"},
- {"file": "tools/ci/run.py", "why": "ci.sh status is refused beside a mutation run", "from": "    if mode != 'status':\n        held", "to": "    if True:\n        held", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"}
+ {"file": "tools/ci/run.py", "why": "ci.sh status is refused beside a mutation run", "from": "    if mode != 'status':\n        held", "to": "    if True:\n        held", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py"},
+ {"file": "tools/mutate/cli.py", "from": " and not p.startswith(own)}", "to": "}", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_held.py", "why": "the run's own files are named as changed"}
 ]

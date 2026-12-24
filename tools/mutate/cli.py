@@ -551,10 +551,12 @@ def run_main(doc, argv, root, held):
 
 def file_ids(tree):
     """{path: id of its content} of the repository's files that an oracle may read; {} when
-    git cannot say."""
+    git cannot say. What the run itself writes is none of them, also where git does not
+    ignore it."""
+    own = os.path.relpath(tree.save, tree.root) + os.sep
     try:
         return {p: i for p, i in proven.Files(tree.root).ids.items()
-                if not p.endswith(('.md', 'mutations.json'))}
+                if not p.endswith(('.md', 'mutations.json')) and not p.startswith(own)}
     except proven.Unreadable:
         return {}
 
