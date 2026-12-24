@@ -487,7 +487,7 @@ parts of the same area, each closed as a batch.
         follower reported a perfect link when the PHY lost its power at the wrong moment,
         did not start it again after, and that the bus could hand out the answer to the
         question before; all corrected. No PHY on a board has been tried, and the page
-        says so.
+        says so. The intent review of these five: serves, no findings.
   - [ ] `netstack` waits for the work under way there. To look at when it is written: on a
         /31 link it takes its peer for the broadcast address (four comparisons with
         `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a

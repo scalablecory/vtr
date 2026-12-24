@@ -415,7 +415,7 @@ Some things pass that you may not want:
   refuse.
 - **The checksum of the payload** is not `parse`'s. For ICMP it is `ip::checksum`, which
   is 0 over a message that is right; for ICMPv6, `icmp6::verify`; for the others there are
-  [udp](../udp/USAGE.md) and [tcp](../tcp/README.md).
+  [udp](../udp/USAGE.md) and [tcp](../tcp/USAGE.md).
 
 The writers check nothing. `write` needs room for the header and believes
 `total_length`; a packet of more than 65,535 bytes does not fit that field, and a cast
