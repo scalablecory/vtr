@@ -67,4 +67,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, 12l batch 14** (2026-12-24): guides, examples and READMEs of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
   Also `libraries/core/gheap/USAGE.md`.
+- **PC lead, `guide-tools`** (2026-12-24): `tools/usage/` and `run_example.py` with their
+  tests, `parse::feeder` in `tests/freestanding/probe.cpp`, and callers in
+  `examples/storage-demo` and the examples of `hal/` that ignore what `start_detached`
+  returns.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
