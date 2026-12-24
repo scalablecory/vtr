@@ -221,7 +221,7 @@ parts of the same area, each closed as a batch.
         the batch's notes entry records it, and the lead checks that when a batch closes.
   - [ ] `OUTPUT` has not run for a Windows program: the first example of batch 13b shows
         whether its test starts one from WSL.
-- [ ] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
+- [x] Batch 1, core: the pilots first (step 1), then `coro`, `gheap`, `core`, `buffer`,
       `allocators`, `sync`, `log`, `telemetry`, `random`, `time`, `arena`, `pools`.
   - [x] The pilots' guides, examples, grades and READMEs: `color` and `wav` (batch 12) and
         `hal/ti` (batch 15), which stay in those lists. All three are informed demos, each
@@ -269,7 +269,8 @@ parts of the same area, each closed as a batch.
         gone: a limit belongs to the work let in (`INTENT.md`, "Limits"). A fresh agent
         wrote an address book from `gheap`'s new guide, with a bug on request: it
         compiled, ran right and was caught the first time.
-  - [ ] The other two, `throw-trace` and `dns`, are not written.
+  - [x] The third, `dns`, landed with batch 5's work (2026-12-24). The fourth,
+        `throw-trace`, is batch 2's first guide (step 1).
   - [x] `core`: an informed demo. A fresh agent wrote a WAV file's length and a cache of
         the last three sounds from the guide: it compiled and ran right the first time,
         and the header names, the codes that go with each kind and an object in two lists

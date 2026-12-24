@@ -1921,6 +1921,11 @@ Done:
   `libraries/security/tls/tests/interop_test.py` and `tools/test-runner/qemu_run.py`.
   Which of them leave it after a run that ends was not looked at. (From the Windows PC's
   tools batch 11, 2026-12-23.)
+- [ ] **J62.** `usage.py check` lists each number with a unit in a `USAGE.md` that neither a
+  tested example's output nor the component's README holds. Sceptical readers found such
+  numbers in five guides (`telemetry`, `random`, `arena`, `gpsdo`, `dns`). A list to look
+  through first, and a failure only when it proves quiet. (From the 12l batch 1
+  self-review, 2026-12-24.)
 
 Done:
 
