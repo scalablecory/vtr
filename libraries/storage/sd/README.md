@@ -90,10 +90,10 @@ request runs. `init()` keeps its `io::result<void>` until 13j's E9. `legacy::car
 
   | operation | `card`, Clang | `card`, GCC | `high_speed_card`, Clang | `high_speed_card`, GCC |
   |---|---|---|---|---|
-  | read of 8 blocks | 1,944 bytes, 3 | 1,328, 7 | 2,168, 3 | 1,696, 8 |
-  | write of 8 blocks | 1,920, 3 | 1,320, 13 | 2,136, 3 | 1,680, 14 |
-  | flush | 584, 3 | 864, 6 | 664, 3 | 1,008, 7 |
-  | read that identifies the card again | 5,848, 4 | 2,000, 49 | 6,536, 4 | 2,240, 55 |
+  | read of 8 blocks | 1,944 bytes, 3 | 1,336, 7 | 2,168, 3 | 1,704, 8 |
+  | write of 8 blocks | 1,920, 3 | 1,328, 13 | 2,136, 3 | 1,688, 14 |
+  | flush | 584, 3 | 872, 6 | 664, 3 | 1,016, 7 |
+  | read that identifies the card again | 5,848, 4 | 2,008, 49 | 6,536, 4 | 2,248, 55 |
 
   `tests/frames.json` holds the frames to their sizes (`sd_frames`).
 - At high speed: 50 MHz at most; three requests in a row that fail with a transfer error

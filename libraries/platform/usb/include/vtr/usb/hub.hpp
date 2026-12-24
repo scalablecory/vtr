@@ -322,8 +322,9 @@ public:
   }
 
   // Disables port `port` (ClearPortFeature(PORT_ENABLE), 11.24.2.2): its device no longer
-  // sees traffic, so it cannot answer at address 0 when the next port's device does.
-  task<io::result<void>> disable_port(std::uint8_t port, io::cancel_token stop) {
+  // sees traffic, so it cannot answer at address 0 when the next port's device does. It is
+  // noinline to keep its frame out of its callers', which seldom need it.
+  [[gnu::noinline]] task<io::result<void>> disable_port(std::uint8_t port, io::cancel_token stop) {
     return port_feature(port, hub_feature::port_enable, false, stop);
   }
 
@@ -338,8 +339,7 @@ public:
                                                           vtr::lease& scratch, device& d,
                                                           io::cancel_token stop) {
     if (broken_off_ != 0 && broken_off_ != port) {
-      auto quiet = disable_port(broken_off_, stop);
-      if (auto r = co_await std::move(quiet); !r)
+      if (auto r = co_await disable_port(broken_off_, stop); !r)
         co_return r;
     }
     broken_off_ = port;

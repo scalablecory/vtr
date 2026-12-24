@@ -1,5 +1,48 @@
 {
  "why": "Per-coroutine frame budgets of the SD cards (sd_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A request holds its own frame, and on GCC those of what it awaits. The search for a lost card (find_card, settle) and init() are larger than any request: called where they are awaited, or without noinline, they would be part of every request's frame under Clang (coro's VTR_CORO_AWAIT_ELIDABLE). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
  "pattern": "^vtr::sd::(card|high_speed_card)<.*>::",
- "budgets": {}
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::sd::card<>::app_command": 256,
+   "vtr::sd::card<>::check_idle": 256,
+   "vtr::sd::card<>::command": 256,
+   "vtr::sd::card<>::find_card": 256,
+   "vtr::sd::card<>::finish_transfer": 448,
+   "vtr::sd::card<>::identify": 448,
+   "vtr::sd::card<>::init": 192,
+   "vtr::sd::card<>::read": 384,
+   "vtr::sd::card<>::read_cid": 448,
+   "vtr::sd::card<>::run": 320,
+   "vtr::sd::card<>::send_status": 192,
+   "vtr::sd::card<>::write": 384,
+   "vtr::sd::high_speed_card<>::bring_up": 256,
+   "vtr::sd::high_speed_card<>::check_idle": 256,
+   "vtr::sd::high_speed_card<>::init": 192,
+   "vtr::sd::high_speed_card<>::raise": 448,
+   "vtr::sd::high_speed_card<>::read": 448,
+   "vtr::sd::high_speed_card<>::settle": 256,
+   "vtr::sd::high_speed_card<>::write": 448
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::sd::card<>::app_command": 704,
+   "vtr::sd::card<>::check_idle": 512,
+   "vtr::sd::card<>::command": 384,
+   "vtr::sd::card<>::find_card": 3968,
+   "vtr::sd::card<>::finish_transfer": 1408,
+   "vtr::sd::card<>::identify": 3648,
+   "vtr::sd::card<>::init": 3712,
+   "vtr::sd::card<>::read": 1920,
+   "vtr::sd::card<>::read_cid": 1792,
+   "vtr::sd::card<>::run": 320,
+   "vtr::sd::card<>::send_status": 448,
+   "vtr::sd::card<>::write": 1856,
+   "vtr::sd::high_speed_card<>::bring_up": 4096,
+   "vtr::sd::high_speed_card<>::check_idle": 640,
+   "vtr::sd::high_speed_card<>::init": 4160,
+   "vtr::sd::high_speed_card<>::raise": 448,
+   "vtr::sd::high_speed_card<>::read": 2112,
+   "vtr::sd::high_speed_card<>::settle": 4480,
+   "vtr::sd::high_speed_card<>::write": 2112
+  }
+ }
 }

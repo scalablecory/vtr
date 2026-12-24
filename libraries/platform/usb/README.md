@@ -279,9 +279,9 @@ the device at address 0: reset or disable its port before another device is enum
   | a read; a `fua` write | 1,976, 3; 3,672, 3 | 2,168, 8; 2,328, 13 |
   | a read that recovers the stick first | 3,112, 6 | 2,312, 14 |
   | `hub_watcher`, waiting for a change | 1,200, none | 1,432, 40 in 5 s |
-  | `hub_watcher`, a device unplugged | 6,456, 2 | 3,096, 17 |
-  | supervisor with `root_path`, watching; recovering | 1,040; 4,432, 6 | 1,704; 3,632, 63 |
-  | supervisor with `hub_path`, watching; recovering | 1,592; 6,816, 22 | 1,704; 3,848, 204 |
+  | `hub_watcher`, a device unplugged | 6,472, 3 | 3,096, 17 |
+  | supervisor with `root_path`, between looks; recovering | 1,040; 4,432, 6 | 1,720; 3,648, 63 |
+  | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
   `tests/frames.json` and `tests/mass_storage_frames.json` hold the frames to their sizes
   (`usb_frames`, `usb_mass_storage_frames`).
