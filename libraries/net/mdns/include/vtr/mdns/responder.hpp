@@ -502,19 +502,27 @@ private:
     return (instance + 4) + (instance + 16 + host) + (instance + 10 + txt); // question, SRV, TXT
   }
 
+  // A function that writes a message, borrowed: it lives until the send has ended. Behind a
+  // pointer, so that emit_to() is compiled once and not for each kind of message.
+  struct filler {
+    template <class Fill>
+    explicit filler(Fill& fill) noexcept
+        : context(&fill), write([](void* f, message_writer& w) { (*static_cast<Fill*>(f))(w); }) {}
+    void* context;
+    void (*write)(void*, message_writer&);
+  };
   // Sends the message that `fill` writes. True if all of it went out.
   template <class Fill>
   vtr::task<bool> emit(endpoint to, Fill&& fill) {
-    return emit_to(to, 0, fill);
+    return emit_to(to, 0, filler(fill));
   }
   // To the group of every family in `fams`; true if every message went out.
   template <class Fill>
   vtr::task<bool> emit_groups(unsigned fams, Fill& fill) {
-    return emit_to(endpoint{}, fams, fill);
+    return emit_to(endpoint{}, fams, filler(fill));
   }
   // One frame for either (a coroutine calling another would add one).
-  template <class Fill>
-  vtr::task<bool> emit_to(endpoint to, unsigned fams, Fill& fill);
+  vtr::task<bool> emit_to(endpoint to, unsigned fams, filler fill);
 
   enum class verdict : std::uint8_t { none, rename, rename_service, reprobe, defer };
 

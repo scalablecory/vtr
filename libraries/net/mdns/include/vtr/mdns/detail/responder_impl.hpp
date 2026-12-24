@@ -671,10 +671,9 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::send_pending(std::allo
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
-template <class Fill>
 vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_to(endpoint to,
                                                                                   unsigned fams,
-                                                                                  Fill& fill) {
+                                                                                  filler fill) {
   bool ok = true;
   for (unsigned f = 0; f < (fams == 0 ? 1u : families); ++f) {
     if (fams != 0 && !(fams & (1u << f)))
@@ -690,12 +689,12 @@ vtr::task<bool> responder<Socket, Timers, Observer, Frames, MaxServices>::emit_t
       std::size_t size = 0; // 0: it does not fit
       if constexpr (with_services) {
         message_writer w(l.spare().first(std::min(l.spare().size(), message_room())), first);
-        fill(w);
+        fill.write(fill.context, w);
         size = w.finish() ? w.size() : 0;
         first = w.next();
       } else {
         message_writer w(l.spare());
-        fill(w);
+        fill.write(fill.context, w);
         size = w.ok() ? w.size() : 0;
       }
       if (size == 0) {

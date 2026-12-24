@@ -401,6 +401,11 @@ void check_largest_probe() {
   REQUIRE(s.fits);
   s.serve();
   CHECK_EQ(s.names->stats().probes, 3u);
+  // It stands last, alone in its message, and is asked for as often as the others.
+  std::size_t alone = 0;
+  for (const heard& one : s.heard_of(is_probe))
+    alone += one.questions.size() == 1 && one.questions[0].starts_with("\4Long") ? 1 : 0;
+  CHECK_EQ(alone, 3u);
   CHECK_EQ(distinct(s.heard_of(is_answer)), (V6 ? 2 : 1) + 3 * services + types);
 }
 

@@ -170,7 +170,7 @@ constructor and `set_services` do not throw.
   awaits takes turns in one block that lasts as long as `run` (decision 0040). At most 5
   frames are live at once (`mdns_test` "the responder's coroutine frames all come from its
   Frames allocator"). The largest in `examples/mdns_cost.cpp`, which counts the bytes, is
-  `handle`'s: 2368 with GCC 14 (debug), 1232 with Clang 20 (optimized).
+  `handle`'s: 2368 with GCC 14 (debug), 1160 with Clang 20 (optimized).
 
 ## Known hazards
 
