@@ -904,7 +904,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `std::optional` at the end.
       - `vtr::task<exfat::result<void>> mount_first(storage& on) {` breaks 4: wanted
         `co_await volume.mount(exfat::first_of(card))`.
-      - `const bool cut = volume.needs_repair();` breaks 1: wanted
+      - `if (volume.needs_repair()) {` breaks 1: wanted
         `co_await volume.mount(card, {.repair = true})`.
       - `struct record_head {` breaks 4: wanted
         `exfat::journal log(volume, "/Recordings/1.rec");`, which opens at the last whole
@@ -917,7 +917,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - "A repair takes 58 KB of coroutine frames" breaks 4: wanted 8 KB at most. Tried on
         a copy, Clang 20 at -O2: `[[gnu::noinline]]` on the coroutines of `checker` gives
         17 KB for 8 KB more code; on those of `volume` too, 10 KB for a repair and 13 KB
-        for `open` (now 47), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+        for `open` (now 48), for 21 KB more code (`exfat_cost` as a whole: 199 KB of text).
+      - [ ] A repair's bitmap is two bits for each cluster at once: by arithmetic 250 KB for
+            a card of 128 GB with clusters of 128 KB, and 1 MB with clusters of 32 KB, which
+            the card's format decides. Find out whether it can go over the volume in parts,
+            in as many passes as the memory asks for.
       - Holds 5: no example reaches inside the library or works around a defect of its code.
 - [ ] `exfat` keeps synced data when a power cut tears a directory sector. The numbers are in
       `libraries/storage/exfat/tests/README.md`.

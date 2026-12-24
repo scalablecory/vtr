@@ -213,7 +213,7 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 ## Limits and frames
 
 - A repair takes 58 KB of coroutine frames at once in an optimized Clang 20 build, opening
-  a file 47 KB, and 12 and 21 KB with GCC 14 in a debug build (`examples/exfat_cost.cpp`):
+  a file 48 KB, and 12 and 21 KB with GCC 14 in a debug build (`examples/exfat_cost.cpp`):
   a board with 64 KB of memory cannot repair a volume in the first.
 - Sector size: the device's block size, 512 to 4096 bytes; clusters up to 32 MiB.
 - One FAT is used (with two, the active one; TexFAT is not supported); files up to 2^62
@@ -330,7 +330,8 @@ replacing an existing name, TRIM.
   `exfat_repair_fuzz`: damaged ones, whose untouched files a repair leaves as they were
   (which those are is tested by `exfat_repair_check_test`).
 - Images on USB storage format, write and check a volume.
-- The examples of [USAGE.md](USAGE.md), each compared with its expected output.
+- [USAGE.md](USAGE.md)'s examples print what is expected; power cuts on its recorder
+  (`exfat_records_test`, 3 cases) and its camera (`exfat_clips_test`, 2 cases).
 - Per-test evidence: `tests/README.md`; mutations: `tests/mutations.json`.
 
 ## Benchmarks
