@@ -178,11 +178,12 @@ TEST_CASE("virtio: a PCI transport whose second device is refused has none") {
   two_functions fns;
   virtio::pci_transport t;
   REQUIRE(two_functions::probe(t, fns.first));
-  place(fns.second, 1, 0x0402); // the common configuration, off its boundary
+  place(fns.second, 2, 0x1401); // no usable notification structure, but a common one
   CHECK(!two_functions::probe(t, fns.second));
-  bar0[20] = std::byte{0x0f};
+  bar0[20] = bar0[0x400 + 20] = std::byte{0x0f};
   CHECK(!t.reset()); // which is how a driver's init begins
   CHECK_EQ(at(20), 0x0fu);
+  CHECK_EQ(at(0x400 + 20), 0x0fu);
   CHECK(!t.set_msix(0, dma_addr{0xfee00000}, 0x30));
 }
 
