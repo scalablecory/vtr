@@ -113,7 +113,7 @@ TEST_CASE("tcp: with data or a FIN outstanding, keep-alive neither probes nor co
     } else if (kind == 2) { // CLOSING: both FINs cross, and the ACK of ours is lost
       h.c[0].shutdown_write();
       h.flush(0);
-      h.w.q.clear();
+      h.w.on_way.clear();
       tcp::segment fin;
       fin.flags = FIN | ACK;
       fin.sequence = tcp::seq{5001};
@@ -146,7 +146,7 @@ TEST_CASE("tcp: with a closed window, a FIN that waits is the persist timer's") 
   const auto d = pattern(6000, 6);
   REQUIRE(h.c[0].write(d) == d.size());
   h.c[0].shutdown_write();
-  REQUIRE(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.q.empty(); }));
+  REQUIRE(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.on_way.empty(); }));
   const instant start = h.now;
   REQUIRE(h.run_until([&] { return h.now >= start + seconds(300); }));
   CHECK(h.c[0].current() == tcp::state::fin_wait_1); // the peer answers each window probe
@@ -235,7 +235,7 @@ void prepare(harness& h, int kind) {
   }
   case 3: // the persist timer
     h.c[0].write(pattern(8000, 1));
-    REQUIRE(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.q.empty(); }));
+    REQUIRE(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.on_way.empty(); }));
     h.c[0].write(data);
     h.flush(0);
     break;

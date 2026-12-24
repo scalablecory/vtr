@@ -61,14 +61,12 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
-- **PC lead, 12m batch 4** (2026-12-24): `libraries/net/udp`, `ip`, `ethernet`, `tcp` and
-  `phy`: the calls that their guides ask for (a whole packet written in one call, endpoints
-  in place of four numbers, a refusal, a line to test on). Only additions as far as
-  `netstack` is concerned: its calls stay as they are, and turning them to the new ones is
-  yours. Also `examples/web-app/gem_link.hpp`, which is to follow its PHY by the library's
-  class, a `format` for MAC addresses in async-io's `address.hpp` (nothing else there), the
-  include line of `hal/cadence/tests/sim_gem.hpp`, decision 0240, and later corrections to the guides of `hal/uefi`, `hal/virtio` and `hal/hyperv`.
-  `netstack`'s guide waits for your work there.
+- **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
+  `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
+  stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
+  far as hello-web's responder is concerned. Also corrections to the guides of `udp`, `ip`,
+  `ethernet`, `tcp`, `phy` (12m batch 4 has landed), `hal/uefi`, `hal/virtio` and
+  `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
   `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive

@@ -34,8 +34,8 @@ TEST_CASE("tcp: an unanswered SYN is retried for at least 3 minutes (RFC 9293 MU
   int syns = 0;
   while (h.c[0].current() != tcp::state::closed) {
     h.flush(0);
-    syns += static_cast<int>(h.w.q.size());
-    h.w.q.clear();
+    syns += static_cast<int>(h.w.on_way.size());
+    h.w.on_way.clear();
     h.now = h.c[0].next_deadline();
     h.c[0].on_timer(h.now);
   }
@@ -54,8 +54,8 @@ TEST_CASE("tcp: every second segment is acknowledged when the peer sends below o
   harness h(c0, c1, 8192, 65536, 65536);
   h.c[0].open_active({1000}, h.now, 0);
   h.flush(0);
-  packet p = std::move(h.w.q.front());
-  h.w.q.pop_front();
+  packet p = std::move(h.w.on_way.front());
+  h.w.on_way.pop_front();
   h.now = p.at;
   auto syn = tcp::parse(p.bytes, A, B, true);
   REQUIRE(syn.has_value());
@@ -270,8 +270,8 @@ TEST_CASE("tcp: SYNs carry MSS and a padded window scale; others no MSS (RFC 929
   harness h(tcp::config{}, tcp::config{});
   h.c[0].open_active({1000}, h.now, 0x01020304u);
   h.flush(0);
-  REQUIRE(h.w.q.size() == 1u);
-  const auto& b = h.w.q.front().bytes;
+  REQUIRE(h.w.on_way.size() == 1u);
+  const auto& b = h.w.on_way.front().bytes;
   // With timestamps (the default where built): NOP, NOP, TS (kind 8, length 10), TSval
   // the offset at time 0, TSecr 0. With SACK (likewise): NOP, NOP, SACK-permitted (kind
   // 4, length 2). 44 bytes with both.
@@ -297,8 +297,8 @@ TEST_CASE("tcp: a peer that sends no MSS option is sent 536-byte segments (RFC 9
   harness h;
   h.c[0].open_active({1000}, h.now, 0);
   h.flush(0);
-  packet p = std::move(h.w.q.front());
-  h.w.q.pop_front();
+  packet p = std::move(h.w.on_way.front());
+  h.w.on_way.pop_front();
   h.now = p.at;
   auto syn = tcp::parse(p.bytes, A, B, true);
   REQUIRE(syn.has_value());

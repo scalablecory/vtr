@@ -1,10 +1,9 @@
-// The generic PHY drivers against the simulated MDIO bus (sim_phy.hpp): identification and
+// The generic PHY drivers against the simulated MDIO bus (sim_mdio.hpp): identification and
 // scanning, reset (and a reset that never ends), auto-negotiation's advertisement and its
 // resolution (Annex 28B.3 priority, table 28B-3 pause), forced modes, loopback, the
 // latched-low link bit, bus failures at every access, the MMD indirect registers, and
 // clause 45 PHYs.
-#include "sim_phy.hpp"
-
+#include <vtr/phy/testing/sim_mdio.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -214,6 +213,32 @@ TEST_CASE("no common mode, or negotiation not complete, is link down") {
   REQUIRE(t.has_value());
   CHECK(!t->up);
   CHECK(*t == phy::link_status{});
+}
+
+TEST_CASE("the link before a restart of negotiation is never reported after it") {
+  // The PHY begins the new negotiation at each access of status() in turn, and it does not end.
+  for (unsigned waits = 0; waits <= 12; ++waits) {
+    auto b = with_c22();
+    phy::c22_phy p(b, qemu_addr);
+    REQUIRE(p.start_autoneg().has_value());
+    REQUIRE(p.status()->up);
+    b.c22p[qemu_addr].an_hangs = true;
+    b.c22p[qemu_addr].an_waits = waits;
+    REQUIRE(p.start_autoneg().has_value());
+    CHECK_EQ(b.c22p[qemu_addr].an_pending, waits);
+    CHECK(*p.status() == phy::link_status{});
+
+    sim_mdio c;
+    c.add_c45(2);
+    phy::c45_phy q(c, 2);
+    REQUIRE(q.restart_autoneg().has_value());
+    REQUIRE(q.status()->up);
+    c.c45p[2].an_hangs = true;
+    c.c45p[2].an_waits = waits;
+    REQUIRE(q.restart_autoneg().has_value());
+    CHECK_EQ(c.c45p[2].an_pending, waits);
+    CHECK(*q.status() == phy::link_status{});
+  }
 }
 
 TEST_CASE("pause is resolved by table 28B-3 for full duplex links") {

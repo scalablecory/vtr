@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <optional>
 #include <span>
-#include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/echo.hpp>
 
 namespace ip = vtr::ip;
 using vtr::io::ipv4_address;
@@ -12,23 +12,10 @@ constexpr auto me = ipv4_address::from_octets(192, 168, 1, 20);
 constexpr auto target = ipv4_address::from_octets(203, 0, 113, 9);
 constexpr std::uint16_t my_id = 0x7a11; // tells our pings from another program's
 
-using ping = std::array<std::byte, ip::header_size + ip::icmp::header_size>;
-
 // guide: ping
 // A ping that router number `hops` drops and reports, if there are so many on the way.
-ping make_ping(ipv4_address to, std::uint8_t hops) {
-  ping packet{};
-  const auto message = std::span(packet).subspan(ip::header_size);
-  message[0] = std::byte{ip::icmp::echo_request};
-  vtr::store_be16(message.data() + 4, my_id);
-  vtr::store_be16(message.data() + 6, hops); // its number, which comes back
-  vtr::store_be16(message.data() + 2, ip::checksum(message));
-  ip::write(packet, {.total_length = packet.size(),
-                     .ttl = hops,
-                     .protocol = ip::proto::icmp,
-                     .source = me,
-                     .destination = to});
-  return packet;
+ip::written write_ping(std::span<std::byte> room, ipv4_address to, std::uint8_t hops) {
+  return ip::write_echo(room, {.id = my_id, .sequence = hops}, me, to, {.ttl = hops});
 }
 // guide: end
 
@@ -42,68 +29,64 @@ struct finding {
 // What a received packet says of our ping number `hops`; nothing if it is not about it.
 std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_address to,
                                    std::uint8_t hops) {
-  const auto got = ip::parse(packet, true);
-  if (!got || got->h.destination != me || got->h.protocol != ip::proto::icmp ||
-      got->h.is_fragment() || ip::checksum(got->payload) != 0)
+  const auto outer = ip::parse(packet, ip::verify::yes);
+  if (!outer || outer->h.destination != me)
     return {};
-  const auto is_ours = [&](std::span<const std::byte> message) {
-    return vtr::load_be16(message.data() + 4) == my_id &&
-           vtr::load_be16(message.data() + 6) == hops;
-  };
-
-  // An error quotes our packet's beginning, and 8 bytes or more of what was in it.
-  if (const auto error = ip::icmp::parse_error(got->payload, got->h.source)) {
-    if (error->type != ip::icmp::time_exceeded && error->type != ip::icmp::dest_unreachable)
-      return {}; // only advice: the ping went on
-    if (error->original_source != me || error->original_destination != to ||
-        error->protocol != ip::proto::icmp || !is_ours(error->transport))
-      return {};
-    return finding{error->reporter, false, error->type};
+  if (const auto echo = ip::parse_echo(*outer, ip::verify::yes)) {
+    if (!echo->request && outer->h.source == to && echo->id == my_id && echo->sequence == hops)
+      return finding{to, true, 0};
+    return {};
   }
-  if (got->payload.size() >= ip::icmp::header_size && got->h.source == to &&
-      got->payload[0] == std::byte{ip::icmp::echo_reply} && is_ours(got->payload))
-    return finding{got->h.source, true, 0};
-  return {};
+
+  // An error quotes the beginning of the packet that it is about.
+  const auto message = ip::carried_by(*outer, ip::proto::icmp);
+  if (!message || ip::checksum(message->bytes) != 0)
+    return {};
+  const auto error = ip::icmp::parse_error(message->bytes, message->from);
+  if (!error || (error->type != ip::icmp::time_exceeded && // the others are only advice
+                 error->type != ip::icmp::dest_unreachable))
+    return {};
+  const auto ping = ip::quoted_echo(*error);
+  if (error->original_source != me || error->original_destination != to || !ping ||
+      !ping->request || ping->id != my_id || ping->sequence != hops)
+    return {};
+  return finding{error->reporter, false, error->type};
 }
 // guide: end
 
 // The bench: three routers, of which the second never says anything, then the target.
 struct internet {
-  std::array<std::byte, 64> answer{};
+  std::array<std::byte, 64> room{};
 
   // The answer to `packet`, empty if nothing comes back.
   std::span<const std::byte> carry(std::span<const std::byte> packet) {
     constexpr std::array<ipv4_address, 3> routers{{{0xc0a8'0101}, {0x0a14'0001}, {0xcb00'7101}}};
-    const auto sent = ip::parse(packet, true);
-    if (sent->h.ttl == 2)
+    const auto sent = ip::parse(packet, ip::verify::yes);
+    const auto ping = sent ? ip::parse_echo(*sent, ip::verify::yes) : std::unexpected(sent.error());
+    if (!ping || sent->h.ttl == 2)
       return {};
-    const bool there = sent->h.ttl > routers.size();
-    const auto message = std::span(answer).subspan(ip::header_size);
-    answer = {};
-    std::size_t size = ip::icmp::header_size;
-    if (there) {
-      std::ranges::copy(sent->payload, message.begin());
-      message[0] = std::byte{ip::icmp::echo_reply};
-    } else {
-      message[0] = std::byte{ip::icmp::time_exceeded};
-      std::ranges::copy(packet, message.begin() + ip::icmp::header_size);
-      size += packet.size();
+    if (sent->h.ttl > routers.size()) {
+      const auto answer = ip::write_echo(room, ip::reply_to(*ping), target, me);
+      return answer ? *answer : std::span<std::byte>{};
     }
-    message[2] = message[3] = std::byte{0};
-    vtr::store_be16(message.data() + 2, ip::checksum(message.first(size)));
-    ip::write(answer, {.total_length = static_cast<std::uint16_t>(ip::header_size + size),
-                       .protocol = ip::proto::icmp,
-                       .source = there ? target : routers[sent->h.ttl - 1u],
-                       .destination = me});
-    return std::span(answer).first(ip::header_size + size);
+    std::array<std::byte, 36> message{std::byte{ip::icmp::time_exceeded}};
+    std::ranges::copy(packet, message.begin() + ip::icmp::header_size);
+    ip::icmp::seal(message);
+    const auto report =
+        ip::write_packet(room, ip::proto::icmp, message, routers[sent->h.ttl - 1u], me);
+    return report ? *report : std::span<std::byte>{};
   }
 };
 
 int main() {
   internet net;
+  std::array<std::byte, 64> room;
   // guide: loop
   for (std::uint8_t hops = 1; hops <= 30; ++hops) {
-    const auto answer = net.carry(make_ping(target, hops)); // empty: nothing came in time
+    const auto ping = write_ping(room, target, hops);
+    if (!ping)
+      break;
+    const auto answer = net.carry(*ping); // empty: nothing came in time
     const auto found = read_answer(answer, target, hops);
     if (!found) {
       std::printf("%2d  no answer\n", hops);
