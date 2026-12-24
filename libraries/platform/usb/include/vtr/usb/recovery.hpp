@@ -145,8 +145,8 @@ public:
       ++stats_.no_scratch;
       co_return std::unexpected(io::error::no_buffer_space);
     }
-    // The two steps in frames of their own, one after the other: awaited where they are called,
-    // both would be part of this one.
+    // The two steps in frames of their own, one after the other: Clang may make tasks that are
+    // awaited where they are called a part of this one.
     auto attached = path_->attach(scratch, stop);
     auto f = co_await std::move(attached);
     if (!f) {

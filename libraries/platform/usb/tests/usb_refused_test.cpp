@@ -220,6 +220,7 @@ struct one_device {
   pool_type* pool;
   device found{};
   bool there = false;
+  bool refuses_a_loss = false; // the next disconnected() has no frame for what it does
   task<bool> connected(std::uint8_t port, io::cancel_token stop) {
     CHECK(!there);
     lease scratch = pool->try_acquire();
@@ -229,6 +230,8 @@ struct one_device {
   }
   task<void> disconnected(std::uint8_t) {
     CHECK(there);
+    if (std::exchange(refuses_a_loss, false))
+      vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
     there = false;
     co_return;
   }
@@ -289,6 +292,21 @@ TEST_CASE("usb refused: a hub watcher refused a frame tells of each device all t
   }
   CHECK(at > 10);
   CHECK(refused > 0);
+}
+
+TEST_CASE("usb refused: a sink that is refused a frame is told of the loss again") {
+  hub_bed x;
+  x.hc.attach(&x.model);
+  x.model.plug(2, &x.fn);
+  io::result<void> up{};
+  REQUIRE(x.run(hub_bed::start(x, up)));
+  REQUIRE(up.has_value());
+  x.sink.refuses_a_loss = true;
+  REQUIRE(x.run(hub_bed::both(x)));
+  CHECK(!x.sink.refuses_a_loss);
+  CHECK(x.end == io::error::canceled);
+  CHECK_EQ(x.watch.stats().no_memory, 1u);
+  CHECK_EQ(x.watch.stats().disconnects, 1u);
 }
 
 task<void> enumerate_on(hub_bed& x, std::uint8_t port, device& into, ended& out) {
@@ -447,6 +465,51 @@ TEST_CASE("usb refused: a supervisor refused a frame brings the function back al
     x.hc.attach(&x.model);
     x.there(true);
   });
+}
+
+// A function that is found gone, and whose first detach() is refused a frame.
+struct scripted_nic {
+  bool up = false;
+  int detaches = 0;
+  [[nodiscard]] bool ready() const noexcept { return up; }
+  [[nodiscard]] bool gone() const noexcept { return false; }
+  task<io::result<void>> detach(io::cancel_token) {
+    if (++detaches == 1)
+      vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
+    co_return io::result<void>{};
+  }
+  task<io::result<void>> start(int, int, lease, io::cancel_token) {
+    CHECK_EQ(detaches, 2); // nothing of it is used again before it was torn down
+    up = true;
+    co_return io::result<void>{};
+  }
+};
+struct scripted_path {
+  int function() noexcept { return 0; }
+  task<io::result<int>> attach(lease&, io::cancel_token) { co_return 0; }
+  task<bool> present(io::cancel_token) { co_return true; }
+};
+
+TEST_CASE("usb refused: a detach that is refused a frame is made again before the bring-up") {
+  bed x;
+  pool_type pool;
+  scripted_nic nic;
+  scripted_path path;
+  cdc::supervisor<scripted_nic, scripted_path, exec::executor, pool_type> sup{nic, path, x.ex,
+                                                                              pool};
+  io::cancel_source stop;
+  const auto wait = [](bed& b, io::cancel_source& s) -> task<void> {
+    co_await b.ex.sleep_for(time::seconds(5));
+    s.request_cancel();
+  };
+  const auto both = [](auto& s, io::cancel_token t, task<void> w) -> task<void> {
+    co_await when_all(s.run(t), std::move(w));
+  };
+  REQUIRE(x.run(both(sup, stop.token(), wait(x, stop))));
+  CHECK(nic.up);
+  CHECK_EQ(nic.detaches, 2);
+  CHECK_EQ(sup.stats().no_memory, 1u);
+  CHECK_EQ(sup.stats().recoveries, 1u);
 }
 
 } // namespace

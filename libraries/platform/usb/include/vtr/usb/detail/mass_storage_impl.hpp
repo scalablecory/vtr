@@ -503,8 +503,8 @@ task<io::result<void>> disk<H, T>::find_medium(io::cancel_token stop) {
   }
   const running now(*this);
   ready_ = false;
-  // Each step in a frame of its own, taken and given back in turn: awaited where it is called,
-  // it would be part of this one, and all three there at once.
+  // Each step in a frame of its own, taken and given back in turn: Clang may make three that are
+  // awaited where they are called a part of this one, all there at once.
   constexpr task<io::result<void>> (disk::* steps[])(io::cancel_token) = {
       &disk::become_ready, &disk::measure, &disk::read_protection};
   for (const auto step : steps) {

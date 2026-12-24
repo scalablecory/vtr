@@ -48,8 +48,8 @@ public:
     auto spd = co_await reset_root_port(*h_, *timers_, stop);
     if (!spd)
       co_return std::unexpected(spd.error());
-    // Each large step in a frame of its own, one after the other: awaited where it is called,
-    // each would be part of this one.
+    // Each large step in a frame of its own, one after the other: Clang may make a task that is
+    // awaited where it is called a part of this one.
     {
       auto found = enumerate(*h_, *timers_, *spd, hub_address, scratch, hub_dev_, stop);
       if (auto r = co_await std::move(found); !r)
