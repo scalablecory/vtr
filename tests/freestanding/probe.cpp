@@ -32,6 +32,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/exec/scope.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/concepts.hpp>
@@ -91,6 +92,10 @@ extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;
   vtr::start_detached(rests(ex, &rested));
   return rested;
+}
+
+extern "C" int vtr_freestanding_run(vtr::exec::executor& ex) {
+  return vtr::exec::run(child()) + vtr::exec::run(ex, child());
 }
 
 extern "C" int vtr_freestanding_probe() {

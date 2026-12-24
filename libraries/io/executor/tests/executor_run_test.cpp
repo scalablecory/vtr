@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vtr/exec/run.hpp>
 #include <vtr/io/within.hpp>
@@ -66,6 +67,12 @@ struct env {
   exec::executor ex{time::clock_ref(clock)};
 };
 
+// The clock of a machine that nothing puts to sleep: each reading is a microsecond later.
+struct ticking {
+  mutable instant at{};
+  [[nodiscard]] instant now() const noexcept { return at += microseconds(1); }
+};
+
 task<std::int64_t> rings(bell& b, int times) {
   std::int64_t last = 0;
   for (int i = 0; i < times; ++i)
@@ -75,6 +82,12 @@ task<std::int64_t> rings(bell& b, int times) {
 task<int> answers(int with) { co_return with; }
 task<void> waits_for_nothing() { co_await std::suspend_always{}; }
 
+template <class F>
+bool panics_saying(std::string_view what, F call) {
+  const auto [died, text] = testing::panics_with(call);
+  return died && text.contains(what);
+}
+
 } // namespace
 
 TEST_CASE("run: gives back what the task returned, with and without sources") {
@@ -82,7 +95,9 @@ TEST_CASE("run: gives back what the task returned, with and without sources") {
   env e;
   CHECK_EQ(exec::run(e.ex, answers(8)), 8);
   CHECK_EQ(exec::run(e.ex, answers(9), e.world), 9);
-  const auto boxed = [](int n) -> task<std::unique_ptr<int>> { co_return std::make_unique<int>(n); };
+  const auto boxed = [](int n) -> task<std::unique_ptr<int>> {
+    co_return std::make_unique<int>(n);
+  };
   CHECK_EQ(*exec::run(boxed(3)), 3); // a result that can only be moved
 }
 
@@ -141,11 +156,7 @@ TEST_CASE("run: a source's time is the executor's when the task starts, too") {
 }
 
 TEST_CASE("run: with an executor and no source that sleeps, timers and real sources go on") {
-  // The clock of a machine that nothing puts to sleep: each reading is a microsecond later.
-  struct ticking {
-    mutable instant at{};
-    [[nodiscard]] instant now() const noexcept { return at += microseconds(1); }
-  } clock;
+  ticking clock;
   exec::executor ex{time::clock_ref(clock)};
   real_bell b;
   const auto limited = [](exec::executor& time, bell& on) -> task<bool> {
@@ -158,17 +169,39 @@ TEST_CASE("run: with an executor and no source that sleeps, timers and real sour
   CHECK(exec::run(ex, limited(ex, b), b));
 }
 
+TEST_CASE("run: a simulated source's time goes on beside a task that never waits") {
+  ticking clock;
+  exec::executor ex{time::clock_ref(clock)};
+  simulated_bell b;
+  bool rung = false;
+  const auto busy = [](exec::executor& on, const bool& until) -> task<int> {
+    int turns = 0;
+    while (!until && turns < 100'000)
+      co_await on.yield(), ++turns;
+    co_return turns;
+  };
+  const auto rings_once = [](bell& on, bool& done) -> task<void> {
+    co_await on.ring(milliseconds(10));
+    done = true;
+  };
+  CHECK(ex.spawn(rings_once(b, rung)));
+  CHECK(exec::run(ex, busy(ex, rung), b) < 100'000);
+  CHECK(rung);
+}
+
 TEST_CASE("run: a task that waits for nothing panics when every source is simulated") {
-  CHECK(testing::panics([] {
+  constexpr std::string_view text = "nothing is due in any of its simulated sources";
+  CHECK(panics_saying(text, [] {
     simulated_bell b;
     exec::run(waits_for_nothing(), b);
   }));
-  CHECK(testing::panics([] {
+  CHECK(panics_saying(text, [] {
     env e;
     simulated_bell b;
     exec::run(e.ex, waits_for_nothing(), b);
   }));
-  CHECK(testing::panics([] { // the world's own panic
+  // A world says it in its own words.
+  CHECK(panics_saying("nothing can happen any more in the simulated world", [] {
     env e;
     simulated_bell b;
     exec::run(e.ex, waits_for_nothing(), e.world, b);
@@ -186,5 +219,6 @@ TEST_CASE("run: an exception that leaves the task panics, a caught one does not"
     co_return 1;
   };
   CHECK_EQ(exec::run(throws(true)), 1);
-  CHECK(testing::panics([&] { (void)exec::run(throws(false)); }));
+  CHECK(panics_saying("exception escaped the detached task exec::run",
+                      [&] { (void)exec::run(throws(false)); }));
 }

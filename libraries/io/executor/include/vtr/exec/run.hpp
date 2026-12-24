@@ -36,15 +36,6 @@
 
 namespace vtr::exec {
 
-// A source whose time the caller moves, as the simulated bus controllers (`i2c::sim`,
-// `spi::sim` and the like): next_due() is when poll() has something to do, max() for never,
-// and advance_to() moves the time forward only.
-template <class S>
-concept simulated_source = io::event_source<S> && requires(S& s, time::instant at) {
-  { s.next_due() } -> std::convertible_to<time::instant>;
-  { s.advance_to(at) } -> std::same_as<void>;
-};
-
 namespace detail {
 
 template <class S>
@@ -154,9 +145,9 @@ T run_awake(executor& ex, task<T>& t, Polled&... polled) noexcept {
 // Without an executor: for a task that waits for its sources alone. A task that sleeps or has
 // a limit needs a clock, and so an executor.
 template <class T, io::event_source... Sources>
-T run(task<T> t, Sources&... sources) noexcept {
-  detail::begin(t);
-  while (!t.done()) {
+T run(task<T> work, Sources&... sources) noexcept {
+  detail::begin(work);
+  while (!work.done()) {
     bool progress = false;
     ((progress |= sources.poll()), ...);
     if (progress)
@@ -168,25 +159,18 @@ T run(task<T> t, Sources&... sources) noexcept {
     else if constexpr ((simulated_source<Sources> && ...))
       detail::nothing_can_come();
   }
-  return detail::result_of(t);
+  return detail::result_of(work);
 }
 
 // With an executor, whose clock the task may sleep on. Spawned tasks run beside it, and may
 // be left when it returns: `drain` ends them.
 template <class T, io::event_source... Sources>
-T run(executor& ex, task<T> t, Sources&... sources) noexcept {
-  return detail::run_awake(ex, t, sources...);
+T run(executor& ex, task<T> work, Sources&... sources) noexcept {
+  return detail::run_awake(ex, work, sources...);
 }
 template <class T, io::blocking_event_source Blocking, io::event_source... Polled>
-T run(executor& ex, task<T> t, Blocking& blocking, Polled&... polled) noexcept {
-  return detail::run_sleeping(ex, t, blocking, polled...);
-}
-// A task without a result, over simulated sources beside one that can sleep: more
-// constrained than event_loop.hpp's, which would leave their time standing.
-template <io::blocking_event_source Blocking, io::event_source... Polled>
-  requires(simulated_source<Polled> || ...)
-void run(executor& ex, task<void> t, Blocking& blocking, Polled&... polled) noexcept {
-  detail::run_sleeping(ex, t, blocking, polled...);
+T run(executor& ex, task<T> work, Blocking& blocking, Polled&... polled) noexcept {
+  return detail::run_sleeping(ex, work, blocking, polled...);
 }
 
 } // namespace vtr::exec

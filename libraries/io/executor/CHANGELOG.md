@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `run.hpp`: `run` gives back the task's result, takes sources of which none can sleep,
+  moves the time of simulated ones (`simulated_source`), and works without an executor. It
+  allocates nothing (decision 0243). `event_loop.hpp`'s `run` refuses a simulated source,
+  whose time it would leave standing.
 - `basic_interrupt_source<Gate>`: an interrupt source whose `wait` opens its line when it
   goes to sleep, for a machine whose handler shuts lines (decision 0237).
   `interrupt_source` is the one that opens nothing, and is as it was. `interrupt_sink` is
