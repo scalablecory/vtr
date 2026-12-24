@@ -104,8 +104,8 @@ by less than 0.5 ns).
 1. **The rate.** The default refuses one receiver by mistake at most once in 100 days, at
    one sample a second, its errors independent and as large as the filter was told. The
    reason: each refusal is a minute of holdover and a line in a log that somebody has to
-   judge. At this rate a clock with four receivers has one in some 25 days or less, few
-   enough to look at each, and there is room for a noise that is told too small (below).
+   judge. A clock with four receivers then has at most one in 25 days, few enough to look
+   at each, and there is room for a noise that is told a little too small (below).
 2. **The threshold** that gives it is 15: 1.05e7 samples or 121 days by the
    approximation, where 14 gives 45. The firmware's own 15 had been chosen for the same
    rate; it now uses the default, so there is one constant.
