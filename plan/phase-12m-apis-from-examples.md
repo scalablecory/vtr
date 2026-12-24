@@ -182,13 +182,22 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
       - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
         `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-      - `if (packets_.full())` breaks 5: wanted
-        `return packets_.push_back(std::move(packet));`, which leaves a refused packet with
-        the caller, and a chain that gathers small pieces itself.
+      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
+        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
+        packet with the caller.
+      - `if (packet.size() == 0) { // the chain would keep it for ever` breaks 5: wanted
+        a chain that forgets empty packets.
+      - "A chain of more than its N pieces" breaks 4: wanted a `vtr::line_reader`.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
-      - Holds 4: what a program of packets needs is there.
+  - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
+        one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
+        the same bytes get the same answer however they are cut, one letter to a packet
+        and empty packets included; the limit is in bytes, exact, and checked before a
+        packet is kept; one-letter packets do not hold a buffer each; an exhausted pool,
+        and buffers smaller than the limit, are refused and do not end the program, with
+        the packet left to the caller; the most memory it holds is said and tested.
   - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
         (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
         where a body is sent to many or a head arrives in pieces, or remove them.
@@ -201,8 +210,10 @@ Each batch of 12l appends its components' items under its own heading below.
         of the guide and the hazard out of the README.
   - [ ] An empty lease takes a place in a `chain`, and `consume` frees it only when bytes
         behind it go: eight of them make a `chain<lease, 8>` full for good, so a peer who
-        can cause empty packets stops the reader. The guide's `line_reader` throws them
-        away itself.
+        can cause empty packets stops the reader. `consume` asks `empty()`, which is "holds
+        no memory" and not "has no bytes". So a loop that writes `segment(0)` and
+        consumes its size never ends when that packet has no bytes: the guide's own test
+        hung on it. The guide's `incoming_photo` lets such packets go itself.
 - [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
       itself, and a task can await what another thread sends. Target example:
       examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
@@ -255,6 +266,12 @@ Each batch of 12l appends its components' items under its own heading below.
         returns when it is stopped with events still in the rings. The program: a sink
         with `task<void> send(const log::record&, io::cancel_token)`, one `info`, then
         `drain_some(64)`. Wanted: `co_await log::flush(events, ex)`.
+  - [ ] `config::core()` is trusted (found by a reader, 2026-12-24). A number not below
+        `cores` indexes past `rings_` and crashes, unchecked: `my_number = 3` with `cores
+        = 3`. Two threads with one number share a ring in silence and lose events: 20,000
+        from each of two threads that both say 0. Check the range (one compare, in
+        programs with `cores` above 1 only), and in a debug build remember which thread
+        uses which ring. The guide's example checks the range itself.
 - [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
       where they are named, a page into a string, and how long things took. Target
       example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
@@ -303,6 +320,18 @@ Each batch of 12l appends its components' items under its own heading below.
         The program: `volatile std::int64_t a = -wide, b = wide - 1;` with `wide =
         0x6000000000000000`, 300,000 times `g.between(a, b) < a + 0x4000000000000000` for
         `random::generator g(random::key{1, 2})`, built with `-fsanitize=undefined`.
+        `between(6, 1)` gives 6 and `below(0)` gives 0, both in silence: decide with the
+        fix whether they are contract violations.
+  - [ ] Decide whether `generator` and `derive` separate themselves from a key's other
+        uses (found by a reader, 2026-12-24). `generator(secret)` gives exactly
+        `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000 compared, and
+        `derive(secret, 7)` is the pair of codes for `{7, 0}` and `{7, 1}`: whoever uses
+        one key for a generator and for codes that others see gives the generator's
+        future away. A constant of its own in the words that each of them hashes would
+        end that. The cost: every seeded sequence changes, and with it the expected
+        values of the tests that hold one. In the tree nothing is affected: `netstack`
+        derives a key for each purpose, and the others use theirs in one way. Until
+        then the guide and the README say that a key has one use.
 
 ### Batch 2, I/O and the runtime's corners
 

@@ -22,7 +22,7 @@ int main() {
   random::key secret{0, 0};
   if (!random::make_key(chance, secret))
     return 1;
-  random::generator house(secret);
+  random::generator house(random::derive(secret, 1));
 
   random::generator window = house.fork(); // a generator of its own for each table
   random::generator corner = house.fork();

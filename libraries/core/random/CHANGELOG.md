@@ -6,7 +6,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide (`USAGE.md`) and five examples whose output is tested, in place of
   `keys.cpp`.
-- Known hazard: `between` is wrong for very wide ranges.
+- Known hazards, now in the README; the code is as it was: "A key has one use."
+  "A process that forks has two copies." "A range that is upside down is not refused."
+  "`between` is wrong for very wide ranges."
 - `siphash13` and `siphash13_words`: SipHash-1-3, for keying hash tables (netstack's
   4-tuple index), checked against reference vectors.
 

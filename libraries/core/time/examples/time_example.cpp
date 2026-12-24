@@ -1,29 +1,24 @@
-// Waits for a very small egg, with the clock of the system.
-#include "egg_timer.hpp"
-
-#include <chrono>
+// time: durations and instants, and the intrusive timer heap (insert cannot fail).
 #include <cstdio>
-#include <thread>
-
-using namespace vtr;
-
-// The standard library's clock, as a clock for vtr.
-struct system_clock {
-  time::instant now() noexcept {
-    const auto since = std::chrono::steady_clock::now().time_since_epoch();
-    return {std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()};
-  }
-};
+#include <initializer_list>
+#include <vtr/time/timer_heap.hpp>
 
 int main() {
-  system_clock clock;
-  const time::instant start = clock.now();
-  const egg_timer egg(time::clock_ref(clock), time::milliseconds(30));
-
-  while (!egg.ready())
-    std::this_thread::sleep_for(std::chrono::nanoseconds(egg.left().ns));
-
-  const time::duration took = clock.now() - start;
-  std::printf("the egg is ready, and not too early: %s\n",
-              took >= time::milliseconds(30) ? "yes" : "no");
+  using namespace vtr::time;
+  timer_heap heap; // no storage of its own: the links live in the nodes
+  timer_node a, b, c;
+  const instant t0{0};
+  a.when = t0 + milliseconds(30);
+  b.when = t0 + milliseconds(10);
+  c.when = t0 + seconds(1);
+  for (timer_node* n : {&a, &b, &c})
+    heap.insert(*n);
+  heap.erase(c); // cancelled before it fires
+  std::printf("next deadline at %lld ms\n", static_cast<long long>(heap.next().ns / 1'000'000));
+  int fired = 0;
+  while (timer_node* n = heap.pop_expired(t0 + milliseconds(50))) {
+    std::printf("fired: %lld ms\n", static_cast<long long>(n->when.ns / 1'000'000));
+    ++fired;
+  }
+  return fired == 2 && heap.empty() ? 0 : 1;
 }
