@@ -19,6 +19,7 @@
 
 namespace vtr::block {
 
+// What one file system knows of its flushes. A new mount starts with a new one.
 class flush_state {
 public:
   // `forgets`: the device may lose a completed write that no flush covered

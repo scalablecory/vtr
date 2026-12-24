@@ -21,9 +21,8 @@ API: `vtr/fat/fat.hpp` (`fat::volume`, `parse_boot_sector`), `vtr/fat/format.hpp
 (UTF-8 and UTF-16, 8.3 and numeric-tail short names, the long-name checksum); each
 header's comments give the contracts.
 
-Untrusted input: the volume's contents (boot sector, FATs, directories, long-name
-entries), fuzzed by `fat_fuzz` and `fat_repair_fuzz`. Footprint gate: `fat_footprint`,
-`m1_footprint_uefi`.
+Untrusted input: the volume's contents (boot sector, FATs, directories, long-name entries), fuzzed by `fat_fuzz` and `fat_repair_fuzz`.
+Footprint gate: `fat_footprint`, `m1_footprint_uefi`.
 
 ## Files
 
@@ -176,11 +175,11 @@ finish before the volume is destroyed. A `fat::file` is a plain value (first clu
 size, entry position): two handles writing one file, or a handle kept across `remove` of
 its file, are not supported (the volume cannot see them). A handle or cursor of an earlier
 mount is refused (`invalid_argument`; after 65,536 mounts of one volume object it fits
-again). `open` with `write = false`
-gives a handle whose writes fail with `read_only`. No allocation; coroutine frames come
-from the default pool (the deepest chain is a path lookup: `open`, `walk_to_parent`,
-`find`, `search`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's awaiter;
-`search` holds a 512-byte UTF-16 name and a scan state with another).
+again). `open` with `write = false` gives a handle whose writes fail with `read_only`. No
+allocation; coroutine frames come from the default pool (the deepest chain is a path
+lookup: `open`, `walk_to_parent`, `find`, `search`, `load`, `sector`, `victim`, `sync`,
+`write_back`, the device's awaiter; `search` holds a 512-byte UTF-16 name and a scan state
+with another).
 
 Work on cached sectors is done by plain functions; a coroutine is awaited only to bring a
 sector in, which suspends on the device. Where symmetric transfer is not a tail call

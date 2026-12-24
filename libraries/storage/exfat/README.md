@@ -33,9 +33,8 @@ KiB). Entry sets this library writes never cross a sector boundary when they fit
 (names up to 210 units with 512-byte sectors), so updating a file's set is one sector
 write.
 
-Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table,
-directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`. Footprint gate:
-`exfat_footprint`.
+Untrusted input: the volume's contents (boot regions, FAT, bitmap, up-case table, directory entry sets), fuzzed by `exfat_fuzz` and `exfat_repair_fuzz`.
+Footprint gate: `exfat_footprint`.
 
 ## Files
 
@@ -102,11 +101,11 @@ be lost, torn or reordered):
    synced, the old set deleted and synced (two syncs per growth): a cut leaves the old
    length (the entries being added in the new cluster unseen), the new one, or both (a
    cross-link, as for rename). Where the parent has no free entries without growing itself
-   (and is not the root), the set is updated in place. **An operation that fails between
-   the two sets** (a device error, or a coroutine frame that the pool refuses) takes the
-   new one back while it is in the cache alone. From the first request that may have
-   written it until the last sync has succeeded, a failure sets `needs_repair()` instead:
-   point 7 then holds without a power cut and without a remount.
+   (and is not the root), the set is updated in place.
+   **An operation that fails between the two sets** (a device error, or a coroutine frame
+   that the pool refuses) takes the new one back while it is in the cache alone. From the
+   first request that may have written it until the last sync has succeeded, a failure sets
+   `needs_repair()` instead: point 7 then holds without a power cut and without a remount.
 4. **What a completed `sync()` or `unmount()` wrote stays**, unless that file or
    directory entry is changed again and power fails during the change (point 6).
 5. **Files and directories not changed since the last completed sync are never
@@ -218,13 +217,13 @@ cluster, cluster count, lengths, the positions of its entry set): two handles wr
 file, a handle kept across `remove` or `rename` of its file, or a directory handle kept
 while that directory grows, are not supported (the volume cannot see them). A handle or
 cursor of an earlier mount is refused (`invalid_argument`; after 65,536 mounts of one
-volume object it fits again). `open` with
-`write = false`, or of a file marked read-only, gives a handle whose writes and truncates
-fail with `read_only`. Nothing else is allocated, but coroutine frames come from the
-default pool (the deepest chain is a create in a growing directory: `open`,
-`create_entry`, `free_run`, `grow_dir`, `grow`, `extend`, `attach`, `fat_put`, `load`,
-`sector`, `victim`, `sync`, `write_back`, the device's awaiter; `search` holds a 608-byte
-set, a 512-byte UTF-16 name and an entry of about 1 KiB).
+volume object it fits again). `open` with `write = false`, or of a file marked read-only,
+gives a handle whose writes and truncates fail with `read_only`. Nothing else is
+allocated, but coroutine frames come from the default pool (the deepest chain is a create
+in a growing directory: `open`, `create_entry`, `free_run`, `grow_dir`, `grow`, `extend`,
+`attach`, `fat_put`, `load`, `sector`, `victim`, `sync`, `write_back`, the device's
+awaiter; `search` holds a 608-byte set, a 512-byte UTF-16 name and an entry of about 1
+KiB).
 
 ## Limits and frames
 
@@ -273,12 +272,11 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - **A failed operation can leave the volume read-only until a repair.** A device error,
   with any compiler, or a refused coroutine frame (`out_of_space`; seen with GCC, which
   takes a frame for every inner call, where Clang puts them into the caller's) can break a
-  `rename`, or a `create` or `mkdir` that makes its directory grow, between the two entry
-  sets of point
-  3. After an operation that failed, look at `needs_repair()`, and run `exfat::repair()`:
-     no
-  remount is needed, and the file has one name after it, either one. A pool that has
-  nothing left refuses the operation's first frame, and that leaves nothing to repair.
+  `rename`, or a `create` or `mkdir` that makes its directory grow, between its two entry
+  sets (point 3). After an operation that failed, look at `needs_repair()`, and run
+  `exfat::repair()`: no remount is needed, and the file has one name after it, either one.
+  A pool that has nothing left refuses the operation's first frame, and that leaves
+  nothing to repair.
 - **After a failed flush, anything read may be gone**, file contents included, until the
   device is reopened or loses its power: it may go on showing writes that it lost, as
   Linux does for a file. So after `io` call `sync()` again a few times; `abandon()` before
