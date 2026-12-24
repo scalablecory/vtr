@@ -12,7 +12,16 @@ board. A character has 8 bits, no parity and one stop bit; nothing else can be s
 library has two more of Arm's parts,
 [a clock and an interrupt controller](#the-date-and-the-interrupts).
 
-**It has run on QEMU and on a model of the port, and on no real board yet.** If your board
+**Where it works today:**
+
+| Where | |
+|---|---|
+| a PC, on a model of the port | yes: the first program |
+| QEMU's `virt`, `raspi3b` and `raspi4b` | yes |
+| a real Raspberry Pi 3 or 4 | not tried |
+| a Raspberry Pi 5 | not tried, and nothing here starts on it |
+
+QEMU's port has no speed: it does not show a wrong clock or a noisy line. If your board
 runs Linux, use `/dev/ttyAMA0`; you do not need this. Without Linux,
 [Circle](https://github.com/rsta2/circle) has driven these ports on real Raspberry Pis for
 years.
@@ -346,9 +355,9 @@ too.
 **Close the old stream before you connect again.** `scanner = port.connect();` alone
 closes the old one after the new one has begun, and the new one is closed with it.
 
-**A lost character is not reported by `read`.** The line has no way to ask for it again. So
-what you send over it needs a check of its own, as the last digit of a barcode is. If the
-end of a line is lost, two lines become one.
+**A lost character is not reported by `read`.** The line has no way to ask for it again.
+So what you send over it needs a check of its own, as the last digit of a barcode is. If
+the end of a line is lost, two lines become one.
 
 The end works the other way round, too: `scanner.close()`, or `shutdown_write()`, sends a
 BREAK when the last byte is out. Keep polling the port until then.

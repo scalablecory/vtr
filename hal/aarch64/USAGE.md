@@ -5,13 +5,24 @@ platform for the board, your program is the only one there: it has the processor
 memory and the interrupts to itself, and nothing updates, fills the disk or starts first.
 
 **You get it with a platform, and do not link it yourself:**
+[`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) for a board that is started
+as Linux is, [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) for a machine with
+UEFI firmware.
 
-| Your board | Platform |
-|---|---|
-| Raspberry Pi 3, Zero 2 W, 4; ZCU102; QEMU's `virt` | [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md) |
-| a machine with UEFI firmware | [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md) |
+**Where it works today:**
 
-**So far all of it has run in QEMU only,** on models of these boards. [The support
+| Your machine | In QEMU | The real one |
+|---|---|---|
+| QEMU's `virt` | yes, with both platforms | |
+| Raspberry Pi 3B; Zero 2 W, with the same chip | yes | not tried |
+| Raspberry Pi 4B | yes, but it has no network or USB here | not tried |
+| Raspberry Pi 5 | QEMU has none | no: nothing here starts on it |
+| ZCU102 | yes | not tried |
+| an Arm server, a cloud's Arm machine | | no, if its interrupt controller is a GICv3, as Graviton's is. Others: not tried |
+| a virtual machine on a Mac | | not tried |
+
+QEMU does not show in which order the memory of a real board reaches another core or a
+device, nor what the board's own firmware does before the program starts. [The support
 pages](../../platforms/support/README.md) say what is tested on each. If the board has to
 work next week, take Linux; if it is a Raspberry Pi and must be without one, look at
 [Circle](https://github.com/rsta2/circle), which has run on real ones for years.
@@ -119,10 +130,11 @@ x30, among the registers below it, is where the jump came from.
 4. `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt --timeout 60
    --image build/qemu-aarch64-kernel/vtr/aarch64-kernel/mine.img` runs it.
 
-The same file is for every board in the table's first row, since it reads from the board's
-device tree what is there. For a Raspberry Pi 3 it is `kernel8.img` on the SD card; [the
-check sheet for the first run on a real one](../../plan/phase-13k-hardware-ready.md) has
-the other files, `config.txt` and the wires of the serial port, all of it untried.
+The same file is for QEMU's `virt`, the Raspberry Pis 3, Zero 2 W and 4 and the ZCU102,
+since it reads from the board's device tree what is there. For a Raspberry Pi 3 it is
+`kernel8.img` on the SD card; [the check sheet for the first run on a real
+one](../../plan/phase-13k-hardware-ready.md) has the other files, `config.txt` and the
+wires of the serial port, all of it untried.
 
 ### If your board has no platform yet
 

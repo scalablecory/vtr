@@ -5,12 +5,22 @@ calls itself once too often writes over other variables, and the robot does some
 an hour later. With this component a 32-bit RISC-V chip stops at that moment and says
 "stack overflow". And while your coroutines wait, it sleeps.
 
-**It runs in QEMU so far:** on the board called `virt`, and one program of ours on
-SiFive's `sifive_u`. The platform [`riscv32-virt`](../../platforms/riscv32-virt/README.md)
-brings it; you do not link it yourself. It is meant for the RISC-V cores of the RP2350,
-which have another interrupt controller and serial port, and does not run there yet. So
-**for a chip that you can buy, take its maker's SDK.** The chip's memory protection can
-guard the stack there, too, if the SDK sets it up or you do.
+**Where it works today:**
+
+| Your chip or board | |
+|---|---|
+| QEMU's `virt`, 32-bit | yes; all of this page |
+| QEMU's `sifive_u`, 32-bit | yes, with one program |
+| the RISC-V cores of a Raspberry Pi Pico 2 | no, though it is meant for them: they have another interrupt controller and serial port |
+| an ESP32-C3 | no: it has other timers and interrupts |
+| a 64-bit RISC-V board | no, this is for 32 bits |
+
+So **for a chip that you can buy, take its maker's SDK.** The chip's memory protection can
+guard the stack there, too, if the SDK sets it up or you do. QEMU counts no cycles and
+shows no electrical trouble: how fast a real chip wakes, nobody has seen.
+
+The platform [`riscv32-virt`](../../platforms/riscv32-virt/README.md) brings this
+component; you do not link it yourself.
 
 ## What you get
 

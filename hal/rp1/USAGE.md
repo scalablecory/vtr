@@ -6,15 +6,24 @@ needs more than the address of a register: somebody has to find the chip, open i
 windows and take the pins out of it. This library does that. Then the pins, buses and
 fans are used as on any other chip.
 
-**You cannot run this on a Pi 5 yet.** Nothing here starts on that board, and QEMU has no
-Pi 5, so all of it has run only on a model of the chip. For a program on a real Pi 5 take
-Linux, with `libgpiod` for the pins. This page is for you if you write a start-up for the
-Pi 5, or want to try your program for its pins on a PC first.
+**Where it works today:**
+
+| Where | |
+|---|---|
+| a PC, on a model of the chip | yes: all examples below |
+| a Raspberry Pi 5 | **no: nothing here starts on that board** |
+| QEMU | no, it has no Pi 5 |
+| a Raspberry Pi 4 or older | no, they do not have this chip; [`bcm2835`](../bcm2835/USAGE.md) is for the Pi 3 |
+
+For a program on a real Pi 5 take Linux, with `libgpiod` for the pins. This page is for
+you if you write a start-up for the Pi 5, or want to try your program for its pins on a PC
+first.
 
 ## What you get
 
-- **The pins of the header,** GPIO 0 to 27, as [`gpio`](../../libraries/platform/gpio/USAGE.md)
-  describes them: outputs, inputs, and a task that waits until a button moves.
+- **The pins of the header,** GPIO 0 to 27, as
+  [`gpio`](../../libraries/platform/gpio/USAGE.md) describes them: outputs, inputs, and a
+  task that waits until a button moves.
 - **The buses on those pins:** `i2c_block`, `spi_block` and `i2s_block`, for the guides of
   [`i2c`](../../libraries/platform/i2c/USAGE.md),
   [`spi`](../../libraries/platform/spi/USAGE.md) and
@@ -211,8 +220,8 @@ no more pins can be taken
 
 - **Ask `pins.gone()` after each `poll()`.** Nothing else tells you: a waiting task sleeps
   on, and `read()` gives true, as for a button that nobody presses.
-- **An output may stay as it was,** as the lamp does here. Your program cannot reach it any
-  more. A motor needs a stop that does not depend on this chip.
+- **An output may stay as it was,** as the lamp does here. Your program cannot reach it
+  any more. A motor needs a stop that does not depend on this chip.
 
 ## Where it stands
 

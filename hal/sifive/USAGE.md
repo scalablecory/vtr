@@ -4,9 +4,17 @@ A HiFive Unleashed keeps its firmware in a flash chip, which hangs on the SPI bl
 its FU540 processor. With this driver a program without an operating system talks to that
 chip, or to a sensor or a display on one of the processor's three such blocks.
 
-**It has run on QEMU's `sifive_u` board and on a model of the block,** and on no real
-board. If the board has to work next week, take Linux, whose kernel has a driver, or
-SiFive's own code for programs without a system.
+**Where it works today:**
+
+| Where | |
+|---|---|
+| a PC, on a model of the block | yes: the example below |
+| QEMU's `sifive_u`, with a flash chip | yes, with a 32-bit processor |
+| a real HiFive Unleashed | not tried. Its processor has 64 bits, and no start-up here is for it |
+
+QEMU's flash chip answers at once at any clock, so it does not show a clock that is too
+fast for the real one. If the board has to work next week, take Linux, whose kernel has a
+driver, or SiFive's own code for programs without a system.
 
 This is one of the drivers behind [`spi`](../../libraries/platform/spi/USAGE.md), whose
 guide shows how a chip is described and spoken to. All of it works here unchanged; this

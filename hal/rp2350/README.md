@@ -15,7 +15,8 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
 [USAGE.md](USAGE.md) shows it in use.
 
 Examples: `examples/rp2350_tank.cpp` (a strip of lights by a PIO program, on the PIO
-model), `examples/rp2350_tank_pico2.cpp` (the same for a Pico 2, compiled only) and
+model), `examples/rp2350_tank_pico2.cpp` (the same for a Pico 2, compiled only),
+`examples/rp2350_gate.cpp` (a servo's pulses, and what `load` refuses) and
 `examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
 
 Untrusted input: none (registers of the chip's own peripherals; no external data).

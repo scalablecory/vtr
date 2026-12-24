@@ -5,13 +5,21 @@ microcontroller that is an interrupt handler, a flag it sets, and a loop that lo
 flag. With this component a coroutine says `co_await interrupts.wait(door_line)` instead,
 and while every coroutine waits the chip sleeps.
 
-**It runs on one machine so far:** Arm's MPS2+ board with the AN505 image, a Cortex-M33,
-in QEMU. The platform [`mps2-an505`](../../platforms/mps2-an505/README.md) brings it; you
-do not link it yourself. The clock and the serial port are written for that board's kind,
-Arm's CMSDK, and the chips in the shops have others. So **for a chip that you can buy,
-take its maker's SDK,** or [Embassy](https://embassy.dev), which does the same with Rust's
-`async` on real STM32, nRF and RP2350 chips. Use this one to try the idea in C++, without
-a board.
+**Where it works today:**
+
+| Your chip or board | |
+|---|---|
+| QEMU's `mps2-an505`, a Cortex-M33 | yes; all of this page |
+| the real board that it stands for, Arm's MPS2+ | not tried |
+| an STM32, an nRF, a Raspberry Pi Pico | no: the clock and the serial port here are Arm's CMSDK, and these chips have others |
+
+So **for a chip that you can buy, take its maker's SDK,** or
+[Embassy](https://embassy.dev), which does the same with Rust's `async` on real STM32, nRF
+and RP2350 chips. Use this one to try the idea in C++, without a board. QEMU does not show
+how long a real chip takes to wake, or how little it uses asleep.
+
+The platform [`mps2-an505`](../../platforms/mps2-an505/README.md) brings this component;
+you do not link it yourself.
 
 ## What you get
 

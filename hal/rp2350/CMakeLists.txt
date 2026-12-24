@@ -21,6 +21,8 @@ vtr_example(NAME rp2350_tank SOURCES examples/rp2350_tank.cpp examples/rp2350_ta
   DEPS rp2350 regs OUTPUT examples/rp2350_tank.out)
 vtr_example(NAME rp2350_tank_pico2 SOURCES examples/rp2350_tank_pico2.cpp
   examples/rp2350_tank.hpp DEPS rp2350 regs BOARD arm)
+vtr_example(NAME rp2350_gate SOURCES examples/rp2350_gate.cpp
+  DEPS rp2350 regs OUTPUT examples/rp2350_gate.out)
 
 # The Cortex-M33 build: every driver instantiated over the chip's fixed addresses and
 # compiled by the constrained profile's compiler (32-bit rules), linked into nothing.

@@ -736,6 +736,18 @@ parts of the same area, each closed as a batch.
         that takes the link away; with `link_down()` in its place it compiled, and its
         output was right. The guide has that case as an example now: a waiting task sleeps
         on, and an output stays as it was.
+  - [x] `rp2350`: an informed demo. `today:` the Pico SDK, which has the first program among
+        its examples. A fresh agent wrote a servo for a garden gate with a PIO program of
+        its own. It compiled as written and measured the right pulses on the model. It did
+        without a loop, because the guide showed none, so its servo stops when the queue is
+        empty. The guide has a servo now that repeats its pulse, with labels, a jump and
+        what `load` refuses, and says that PWM and the SDK do this one better.
+  - [x] Each guide of a processor, a chip or a part of one begins with a table, "Where it
+        works today", after the lead's rule of 2026-12-24. No example of the batch loops
+        over several devices.
+  - [x] The sceptical read cut three claims: that `bcm2835`'s models fail as the chip can
+        fail, that the firmware slows the processor above `max_temperature`, and that an
+        output of a lost RP1 stays for as long as the chip has power.
 - [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.

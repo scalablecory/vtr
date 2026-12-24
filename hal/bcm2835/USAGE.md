@@ -6,11 +6,20 @@ say how it is, and it must restart by itself when its program hangs. With Linux 
 an operating system: it has the drivers for the parts of the chip that Linux would drive,
 from the pins to the SD card.
 
-**Has it run on a real Pi? No, not yet.** Most of it has run on QEMU's Raspberry Pi 3, and
-the rest only on models of the chip. [The table](#what-else-is-in-it) says which. If Linux
-is fine on your Pi, use it. Without Linux, [Circle](https://github.com/rsta2/circle) has
-run on real Pis for years. What you get here instead is a program that you can try on a
-PC, over models that you can make fail.
+**Where it works today:**
+
+| Your board | |
+|---|---|
+| a PC, on models of the chip | yes: the first program |
+| QEMU's `raspi3b` | yes, most of it; [the table below](#what-else-is-in-it) says what |
+| a real Raspberry Pi 3 or Zero 2 W | not tried |
+| a Raspberry Pi 1, Zero or first 2 | no: a 32-bit processor, and nothing here starts on it |
+| a Raspberry Pi 4 or 5 | no: other chips. [`rp1`](../rp1/USAGE.md) is about the Pi 5's |
+
+QEMU's Pi never gets hot, has no weak power supply and no buttons, so what the drivers do
+about those only models have shown. If Linux is fine on your Pi, use it. Without Linux,
+[Circle](https://github.com/rsta2/circle) has run on real Pis for years. What you get here
+instead is a program that you can try on a PC, over models that you can make fail.
 
 ## A first program
 
@@ -330,8 +339,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `registers(0x3f00'b880), words, 0xc000'0000, // where that processor finds address 0`
   breaks 1: four numbers that a program copies. Wanted: a Pi 3 that hands out its parts.
-- `power.watchdog_start(10'000);` breaks 2: a longer time than the chip can count becomes a
-  shorter one. Wanted: it is refused.
+- `power.watchdog_start(10'000);` breaks 2: a longer time than the chip can count becomes
+  a shorter one. Wanted: it is refused.
 - `#include "../tests/firmware_model.hpp" // the models: only this file needs them` breaks
   3: a program of yours cannot test itself like this. Wanted: the models are part of the
   library.

@@ -7,16 +7,22 @@ other program and no kernel to take the processor. What is left can still take i
 moment: the PC's firmware, or the host of a virtual machine.
 
 **You get it with a platform, and do not link it yourself:**
+[`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), or
+[`hyperv-x86_64`](../../platforms/hyperv-x86_64/README.md) for Hyper-V.
 
-| Your machine | Platform |
+**Where it works today:**
+
+| Your machine | |
 |---|---|
-| a PC with UEFI firmware; a virtual machine in QEMU | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) |
-| a Generation 2 virtual machine in Hyper-V | [`hyperv-x86_64`](../../platforms/hyperv-x86_64/README.md) |
+| a virtual machine in QEMU, with KVM on Linux | yes, all of it |
+| a Generation 2 virtual machine in Hyper-V | yes: the processor, several cores, the clock and the serial port, on one Windows PC |
+| a PC with UEFI firmware | not tried. It needs [two things](#what-you-get) that not every PC has |
+| a PC that has only a BIOS; a Generation 1 virtual machine | no |
+| VirtualBox, VMware, a cloud's machine | not tried |
 
-**It has run in virtual machines only.** In QEMU all of it is tested, on KVM; in a real
-Hyper-V the processor, several cores and the serial port are. No PC has started from it
-yet, and nobody has measured whether it is more punctual than Linux. [The support
-pages](../../platforms/support/README.md) have the details. If the machine has to work
+A virtual machine shows nothing of a PC's own firmware, and nobody has measured whether
+this is more punctual than Linux. [The support pages](../../platforms/support/README.md)
+have the details. If the machine has to work
 next week, take Linux: with `SCHED_FIFO` and a processor kept free by `isolcpus` it is on
 time for most purposes. [Zephyr](https://zephyrproject.org), a small real-time system,
 runs on some x86 boards.
@@ -40,7 +46,9 @@ their own; [the index](../../libraries/USAGE.md#the-guides) has a guide for each
 
 **What the machine must have:** an x2APIC, and a timer that takes a deadline (the "TSC
 deadline"). Without either the program stops at the start and says which is missing.
-Hyper-V has no such timer; its platform brings another.
+Linux on the same PC tells you before: `grep -wo -e x2apic -e tsc_deadline_timer
+/proc/cpuinfo` has to print both words. Hyper-V has no such timer; its platform brings
+another.
 
 A program for Linux can use two parts of this component without the rest: `cpu_entropy`,
 and `crypto_features()` in `<vtr/x86_64/crypto_features.hpp>`, which says whether the
