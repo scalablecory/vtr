@@ -72,6 +72,8 @@ sets its clock, and subtract it from then on. Another seed changes the noise and
 so for five watches out of one box give each a `y0` of its own too. Link `vtr::clocksim`
 into your tests.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Take the antenna away for three hours
 
 This is the picture above. The program under test is the loop in the middle; put your own

@@ -2,6 +2,7 @@
 // platform core selection and the final unwinder handoff are stand-ins; five image
 // profiles independently exercise the actual ABI and unwinder.
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <new>
@@ -10,6 +11,7 @@
 #include <vtr/cxxabi/runtime.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/throw_trace/attach.hpp>
 #include <vtr/throw_trace/trace.hpp>
 
 namespace {
@@ -77,6 +79,29 @@ TEST_CASE("image capture: a later throw on another core preserves the original s
     CHECK_EQ(retained->frames[i], original->frames[i]);
   release_on(0, first);
   release_on(1, second);
+}
+
+TEST_CASE("image capture: a record keeps the first chain it is given, and that it was cut") {
+  auto* error = capture_on(0);
+  const auto longer = [](void*, std::uintptr_t* out, bool& out_more) noexcept -> std::uint8_t {
+    out[0] = 11;
+    out[1] = 12;
+    out_more = true;
+    return 2;
+  };
+  const auto shorter = [](void*, std::uintptr_t* out, bool&) noexcept -> std::uint8_t {
+    out[0] = 21;
+    return 1;
+  };
+  vtr::throw_trace::detail::attach_awaited(error, nullptr, longer);
+  vtr::throw_trace::detail::attach_awaited(error, nullptr, shorter);
+  const auto found = vtr::throw_trace::find(*error);
+  REQUIRE(found.has_value());
+  CHECK_EQ(found->awaited, 2U);
+  CHECK_EQ(found->awaiters[0], 11U);
+  CHECK_EQ(found->awaiters[1], 12U);
+  CHECK(found->awaited_truncated);
+  release_on(0, error);
 }
 
 TEST_CASE("image capture: a dependent names its primary core and slot") {

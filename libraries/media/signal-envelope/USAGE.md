@@ -68,6 +68,8 @@ pulls it by one sample. Both return a `std::expected`: the value, or an `error`.
 in is power, the sample times itself, and what the needle holds is power too, so the bar
 is its square root. Link `vtr::signal-envelope`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Find the beats
 
 A beat is a moment that is much louder than the moments before it. So follow the sound

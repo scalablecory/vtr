@@ -80,9 +80,7 @@ int main() {
 Both questions were on their way at once: the page had its two answers after 30 ms, not
 50. In between, `main` had control. A `vtr::task` does nothing until something starts it:
 `co_await` does, `vtr::when_all` starts all it is given and waits for them, and
-`start_detached` starts one that nobody waits for. Link `vtr::coro` and, on Linux,
-`vtr_allocators_hosted_pages` (on Windows `vtr_allocators_windows_pages`): the memory for
-coroutines comes from there.
+`start_detached` starts one that nobody waits for. Link `vtr::coro`.
 
 `question` is the part to adapt to your own callbacks:
 
@@ -94,6 +92,8 @@ coroutines comes from there.
   until the `co_await` is over.
 - If the answer is there already, from a cache say, return `true` from `await_ready`. Then
   nothing waits, and `await_resume` is called at once.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Know what it allocates
 
@@ -410,6 +410,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   name. Wanted: `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
 - `class frame_slots {` breaks 4: there is no ready-made place of a fixed size for frames.
   Wanted: `vtr::fixed_frames<2, 512> frames;`.
-- "links the page source besides `vtr::coro`" breaks 1: without that second target the
-  linker asks for `take_system_chunks`, which names neither the target nor the reason.
-  Wanted: `vtr::coro` brings it.

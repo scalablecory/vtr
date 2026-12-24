@@ -101,6 +101,8 @@ peaks of `filter-design` instead, the same box is an equalizer.
 Link `vtr::audio-process`, and for the filters and the file `vtr::filter-design`,
 `vtr::audio-sample` and `vtr::wav`. (`examples/process_picture.cpp` draws the picture.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Process a sound that never ends
 
 A microphone gives blocks of one size, and the sound card takes another. `process` does as

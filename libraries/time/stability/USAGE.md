@@ -83,6 +83,8 @@ that jitter, -2 for a rate that wanders; 1, 0 and -1 lie between), and
 `chi2_interval(variance, that, 0.05)` gives the bounds of the variance that hold 19 times
 in 20. For the last line the true number is between 0.65 and 2.2 times the one printed.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Find the bad one of three clocks
 
 Nothing in the room is better than what you want to test. Then take three, read them with

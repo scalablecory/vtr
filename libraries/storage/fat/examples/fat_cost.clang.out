@@ -1,0 +1,16 @@
+                         bytes of     requests
+                         frames   reads writes flushes
+nothing                     208       0      0       0
+format a card of 8 MiB     1952       1     12       2
+mount                      5360       1      1       1
+unmount                    3744       0      1       1
+make a directory          28912       2      0       0
+open a new file in it     36648       2      0       0
+the first line, sync       8432       2      4       3
+one more, sync             8432       2      2       2
+write 64 KiB, sync         8432       2      4       3
+read 64 KiB                1776       3      0       0
+the next name in a list    3824       1      0       0
+remove the file           20720       3      1       1
+repair                    42664      38      0       0
+the volume: 416 bytes, and 4096 for its sectors

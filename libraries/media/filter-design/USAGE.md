@@ -75,6 +75,8 @@ again when it has moved, not for each sample.
 
 (`examples/design_picture.cpp` draws the picture; the dashed lines are the three bands.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Cut the lows, the highs or one whistle
 
 For these three you write the formula, and `bilinear` makes the section: it takes a filter

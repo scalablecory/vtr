@@ -279,13 +279,16 @@ class Restored(Checkout):
 
     def test_a_killed_run_blocks_builds_until_its_file_is_restored(self):
         p = subprocess.Popen([sys.executable, str(self.tool), 'f.txt', '--from', 'alpha', '--to',
-                              'omega', '--cmd', 'grep -q alpha f.txt || sleep 60'],
-                             cwd=self.root, stdout=subprocess.DEVNULL)
+                              'omega', '--cmd', 'grep -q alpha f.txt || { echo > build/started; '
+                              'sleep 60; }'], cwd=self.root, stdout=subprocess.DEVNULL)
         self.addCleanup(p.kill)
         end = time.monotonic() + 10
-        while self.file.read_text() != 'omega\n':
-            self.assertLess(time.monotonic(), end, 'no mutant was written')
+        # Not for the mutant in the file: the compile pass writes it too, and restores it
+        # before the oracle's turn.
+        while not (self.root / 'build' / 'started').exists():
+            self.assertLess(time.monotonic(), end, 'no oracle met the mutant')
             time.sleep(0.01)
+        self.assertEqual(self.file.read_text(), 'omega\n')
         self.assertIn('(PID %d)' % p.pid, held.refusal(self.root))
         p.kill()
         p.wait()

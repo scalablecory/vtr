@@ -55,6 +55,8 @@ always reads high, is off by more than this says: with errors that last some ten
 held for 6 tanks in 10. And it is the error of the gauge only. Nobody can say from this
 whether the tank will be used in the same way tomorrow. Link `vtr::estimation`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Follow something that moves by itself
 
 The picture is a computer's clock. Its error grows by some microseconds each second, and

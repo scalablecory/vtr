@@ -49,16 +49,16 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "renewing = f.type == message_type::renew || f.type == message_type::rebind;",
-  "to": "renewing = f.type == message_type::rebind;",
+  "from": "renewing = x.sent == message_type::renew || x.sent == message_type::rebind;",
+  "to": "renewing = x.sent == message_type::rebind;",
   "test": "dhcp6_test",
   "filter": "the next Renew's answer renews the lease",
   "why": "a Reply to a Renew without our IA is waited out (RFC 8415 18.2.10.1)"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "renewing = f.type == message_type::renew || f.type == message_type::rebind;",
-  "to": "renewing = f.type == message_type::renew;",
+  "from": "renewing = x.sent == message_type::renew || x.sent == message_type::rebind;",
+  "to": "renewing = x.sent == message_type::renew;",
   "test": "dhcp6_test",
   "filter": "is waited out as if none had come",
   "why": "and so is one to a Rebind"
@@ -107,29 +107,29 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": " && m->client_id == duid_ &&",
-  "to": " &&",
+  "from": "      !(m->client_id == duid_) || (",
+  "to": "      (",
   "test": "dhcp6_test",
   "why": "a reply without our Client Identifier is discarded (RFC 8415 16.10)"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "        if (!m->has_address || m->status_code == status::no_addrs_avail) {",
-  "to": "        if (m->status_code == status::no_addrs_avail) {",
+  "from": "    if (!m->has_address || m->status_code == status::no_addrs_avail) {",
+  "to": "    if (m->status_code == status::no_addrs_avail) {",
   "test": "dhcp6_test",
   "why": "an Advertise without an address is ignored (16.3)"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "        if (!r.collect || sent > 0 || m->preference == 255)",
-  "to": "        if (!r.collect || sent > 0 || m->preference == 254)",
+  "from": "    if (x.collecting && m->preference != 255) {",
+  "to": "    if (x.collecting && m->preference != 254) {",
   "test": "dhcp6_test",
   "why": "an Advertise of preference 255 is taken at once"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "        if (!best || m->preference > best->preference)",
-  "to": "        if (!best)",
+  "from": "      if (!x.answered || m->preference > x.out->preference)",
+  "to": "      if (!x.answered)",
   "test": "dhcp6_test",
   "why": "the Advertise of the highest preference wins"
  },
@@ -149,8 +149,8 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "          r.mrt = sol_max_rt_;",
-  "to": "          (void)0;",
+  "from": "      r.mrt = sol_max_rt_; //",
+  "to": "      (void)0; //",
   "test": "dhcp6_test",
   "why": "SOL_MAX_RT is taken from an Advertise even when it is discarded"
  },
@@ -184,16 +184,17 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (host_->duplicate(lease_.address)) {",
-  "to": "  if (host_->duplicate(lease_.address) && false) {",
+  "from": "  if (!host_->duplicate(lease_.address)) {",
+  "to": "  if (!host_->duplicate(lease_.address) || true) {",
   "test": "dhcp6_test",
   "why": "a duplicate address is declined"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "    co_await wait_out(timers_->now() + cfg_.failure_wait, stop);\n    co_return;\n  }\n  // DAD",
-  "to": "    co_return;\n  }\n  // DAD",
+  "from": "  co_await wait_out(std::min(end, timers_->now() + cfg_.failure_wait), stop);",
+  "to": "  co_await wait_out(std::min(end, timers_->now()), stop);",
   "test": "dhcp6_test",
+  "filter": "a Request unanswered REQ_MAX_RC times",
   "why": "an exhausted Request waits before starting again, not a spin"
  },
  {
@@ -219,36 +220,37 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (t == message_type::renew)\n    f.server = &server;",
-  "to": "  f.server = &server;",
+  "from": "    if (renew)\n      f.server = &lease_.server;",
+  "to": "    f.server = &lease_.server;",
   "test": "dhcp6_test",
   "why": "a Rebind carries no Server Identifier"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (m.ia_status == status::no_binding && t == message_type::renew) {",
-  "to": "  if (m.ia_status == status::no_binding && t == message_type::rebind) {",
+  "from": "  if (m.ia_status == status::no_binding && renew) {",
+  "to": "  if (m.ia_status == status::no_binding && !renew) {",
   "test": "dhcp6_test",
   "why": "NoBinding to a Renew sends a Request"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (m.has_ia || (m.address_withdrawn && m.withdrawn == lease_.address)) {",
-  "to": "  if (m.has_ia && false) {",
+  "from": "  ++stats_.withdrawn;\n  unbind();\n}",
+  "to": "  ++stats_.withdrawn;\n}",
   "test": "dhcp6_test",
+  "filter": "a valid lifetime of 0 removes it",
   "why": "a withdrawn address ends the binding"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (timers_->now() >= expiry) {\n    ++stats_.expirations;\n    unbind();",
-  "to": "  if (timers_->now() >= expiry && false) {\n    ++stats_.expirations;\n    unbind();",
+  "from": "      ++stats_.expirations;\n      unbind();\n      co_return;",
+  "to": "      ++stats_.expirations;\n      co_return;",
   "test": "dhcp6_test",
   "why": "the binding ends at the valid lifetime"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "  if (m && m->status_code == status::not_on_link) {",
-  "to": "  if (m && m->status_code == status::not_on_link && false) {",
+  "from": "  if (answered && m.status_code == status::not_on_link) {",
+  "to": "  if (answered && m.status_code == status::not_on_link && false) {",
   "test": "dhcp6_test",
   "why": "NotOnLink to a Confirm starts over"
  },
@@ -261,15 +263,15 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "    if (cfg_.release_on_stop) {",
-  "to": "    if (cfg_.release_on_stop && false) {",
+  "from": "  if (bound_ && cfg_.release_on_stop) {",
+  "to": "  if (bound_ && cfg_.release_on_stop && false) {",
   "test": "dhcp6_test",
   "why": "a Release is sent on stop when configured"
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
-  "from": "      if (state_ == state::confirming)",
-  "to": "      if (state_ == state::confirming && false)",
+  "from": "  if (bound_ && state_ == state::confirming)",
+  "to": "  if (bound_ && state_ == state::confirming && false)",
   "test": "dhcp6_test",
   "why": "a Confirm is sent on link return"
  },
@@ -335,5 +337,138 @@
   "to": "    return (void)until, io::pause_until(*timers_, timers_->now(), stop);",
   "test": "dhcp6_test",
   "why": "a socket whose every operation fails is retried on the backoff, not in a spin"
- }
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    vtr::task<void> step = next_state(frames, phase.token());\n    co_await std::move(step);",
+  "to": "    if (bound_ && state_ == state::bound)\n      co_await do_bound(std::allocator_arg, frames, phase.token());\n    else\n      co_await next_state(frames, phase.token());",
+  "test": "dhcp6_frames",
+  "preset": "linux-clang",
+  "why": "a state that run awaits at once has its frame in run's, beside the shared block"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  wake_ = nullptr;\n  unbind();",
+  "to": "  wake_ = nullptr;",
+  "test": "dhcp6_test",
+  "filter": "an exception that ends the client",
+  "why": "the address goes before an exception leaves run"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (bound_ && !renewed) { //",
+  "to": "    if (bound_ && !renewed && false) { //",
+  "test": "dhcp6_test",
+  "filter": "another address after NoBinding replaces",
+  "why": "the old address leaves the interface when the server gives another"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (renewed)\n      co_return;\n    checked_",
+  "to": "    if (bound_)\n      co_return;\n    checked_",
+  "test": "dhcp6_test",
+  "filter": "that DAD finds in use is declined",
+  "why": "DAD checks every new address, one given after NoBinding too"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    if (!host_->duplicate(lease_.address))\n      co_return;\n    // The host",
+  "to": "    if (!host_->duplicate(lease_.address) || true)\n      co_return;\n    // The host",
+  "test": "dhcp6_test",
+  "filter": "an address the host has no place for",
+  "why": "an address the host did not take is not declined"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    (void)co_await release();\n    unbind();",
+  "to": "    unbind();",
+  "test": "dhcp6_test",
+  "filter": "an address the host has no place for",
+  "why": "it is given back to the server"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  co_await wait_out(std::min(end, timers_->now() + cfg_.failure_wait), stop);",
+  "to": "  co_await wait_out(std::min(end, timers_->now()), stop);",
+  "test": "dhcp6_test",
+  "filter": "at the failure wait's pace",
+  "why": "NoBinding without a new grant is not a loop of Renews and Requests"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  state_ = checked_ ? state::bound : state::checking;",
+  "to": "  state_ = state::bound;",
+  "test": "dhcp6_test",
+  "filter": "does not skip the check",
+  "why": "a link's return during DAD does not end the check"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "      state_ = bound_ ? state::confirming : state::soliciting;",
+  "to": "      state_ = bound_ ? state::confirming : state_;",
+  "test": "dhcp6_test",
+  "filter": "during the Request solicits anew",
+  "expect": "survives",
+  "why": "do_request leaves `soliciting` itself when it is interrupted unbound; this covers a link that returns between two states"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  state_ = bound_ ? state::bound : state::soliciting;",
+  "to": "  state_ = bound_ ? state::bound : state_;",
+  "test": "dhcp6_test",
+  "filter": "a Request unanswered REQ_MAX_RC times",
+  "why": "a failed Request is followed by a Solicit"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  if (sent)\n    ++stats_.releases;",
+  "to": "  ++stats_.releases;",
+  "test": "dhcp6_test",
+  "filter": "a Release that could not be sent",
+  "why": "`releases` counts only what was sent"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    ++stats_.send_no_buffer;",
+  "to": "    (void)0;",
+  "test": "dhcp6_test",
+  "filter": "with the buffer pool empty",
+  "why": "a send without a buffer is counted"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    ++stats_.send_short_buffer;",
+  "to": "    (void)0;",
+  "test": "dhcp6_test",
+  "filter": "a pool of buffers too short",
+  "why": "a send with a short buffer is counted"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "    ++stats_.send_errors;",
+  "to": "    (void)0;",
+  "test": "dhcp6_test",
+  "filter": "a socket whose every operation fails",
+  "why": "a send that the socket refused is counted"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "      ++stats_.ignored;\n      ++stats_.no_addresses;",
+  "to": "      ++stats_.ignored;",
+  "test": "dhcp6_test",
+  "filter": "is ignored; another server's wins",
+  "why": "an Advertise without a usable address is counted as such"
+ },
+ {
+  "file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp",
+  "from": "  } else if (answered) {\n    ++stats_.no_addresses;",
+  "to": "  } else if (answered) {\n    (void)0;",
+  "test": "dhcp6_test",
+  "filter": "at the failure wait's pace",
+  "why": "and so is a Reply to a Request"
+ },
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  link_returned_ = true; // not here", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "start_over is not a link's return: the address goes without a Confirm"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "      if (drop_lease_)\n        unbind();", "to": "      if (drop_lease_)\n        bound_ = false;", "test": "dhcp6_test", "filter": "told to start over drops its address", "why": "the host is told that the address is gone"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  drop_lease_ = true; // not here", "to": "  unbind(); // not here", "test": "dhcp6_test", "filter": "does not bring back a dropped address", "why": "the lease goes once the phase has ended, so a Reply that has come binds nothing"},
+ {"file": "libraries/net/dhcp6/include/vtr/dhcp6/detail/dhcp6_impl.hpp", "from": "  unbind();\n  state_ = state::idle;\n}", "to": "  unbind();\n}", "test": "dhcp6_test", "filter": "runs again after a stop starts as the first time", "why": "a client whose run() has ended is idle again"}
 ]

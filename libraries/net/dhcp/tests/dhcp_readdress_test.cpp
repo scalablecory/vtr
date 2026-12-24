@@ -140,7 +140,7 @@ struct readdress_world {
   readdress_world& operator=(const readdress_world&) = delete;
   ~readdress_world() {
     stop.request_cancel();
-    run(seconds(1));
+    run(seconds(10)); // a check of an address ends before run() does
     server.stop.request_cancel();
     run(milliseconds(10));
   }

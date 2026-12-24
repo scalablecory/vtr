@@ -95,6 +95,8 @@ A device says about itself which kinds it can be, and `find_keyboard` and `find_
 look for theirs in what it said. Link `vtr::usb` and `vtr::executor`, and for the
 simulated port `vtr::simulation`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Read a keyboard that comes and goes
 
 <!-- example: examples/usb_typing.hpp#typing -->

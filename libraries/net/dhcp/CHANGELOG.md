@@ -11,10 +11,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Hazards that were there before, and that the README now names:
   "The address-lost hook outlives the client",
   "A stored address costs a minute in another network",
-  "A stored address is erased after a minute of silence",
-  "Silence keeps an address in the wrong network",
-  "A stop during the probes releases nothing" and
+  "Silence keeps an address in the wrong network" and
   "Whoever answers is believed".
+
+- Added: `client::start_over`, for a machine that was carried to another network.
+
+- Fixed: a stored address was erased when no server answered within a minute of the start,
+  so a power cut that restarted the router too lost it. It stays until a server refuses it
+  or another is bound, and DISCOVER asks for it.
+
+- Fixed: a client stopped during the probes released nothing. It now lets the probes end
+  and releases the address. New hazard: "A stopped `run` may take seconds to end".
+
+- Fixed: a second `run` after a stop with an address asked no server until the old lease's
+  T1. It starts as the first did.
+
+- Fixed: with Clang, `run`'s frame held every state's frame side by side, 5.0 KB. The
+  states share one block, as with GCC: 1.6 KB in all.
+
+- Changed: `client_stats` counts `send_errors` and `unusable_acks`, and in `releases` only
+  those that were sent. An exception out of `run` comes after the host's `unbind`.
 
 - Fixed: a server that offers an address and refuses each request for it (DHCPNAK) was
   asked again without a pause, 12,500 broadcast DISCOVERs a second on a simulated network.

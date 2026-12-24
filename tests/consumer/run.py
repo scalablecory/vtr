@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Builds and runs a program that uses vtr from outside the repository, as its reader would.
+
+  run.py WAY --cxx COMPILER
+
+WAY is a directory here with the program's CMakeLists.txt: `include` (vtr's CMake file and
+vtr_require), `subdirectories` (add_subdirectory of two libraries), `package` (each library
+installed, then find_package), `own_pages` (programs that bring their own page source, and
+one that takes no memory) or `every_library` (all that a hosted build has: configured only,
+where the project's own CMakeLists.txt refuses a target that is no library of vtr's). The
+project is copied to a directory of its own under the system's temporary one, where `vtr` is
+a link to this repository. But for `package`, vtr is a guest in that build, and it must
+leave the project as it was: its C++ standard and extensions, its tests and what it
+installs.
+"""
+import argparse
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+LIBRARIES = ('coro', 'pools')
+OFF = ['-DVTR_BUILD_%s=OFF' % kind for kind in ('TESTS', 'EXAMPLES', 'BENCHMARKS')]
+HELLO = {'hello': 'hello from vtr\n'}
+PRINTS = {'include': HELLO, 'subdirectories': HELLO, 'package': HELLO,
+          'own_pages': {'own_file': 'from its own source\n',
+                        'own_library': 'from its own source\n', 'takes_none': 'no buffer\n'},
+          'every_library': {}}
+# vtr's page source is in a program when its name for the reuse list is.
+PAGE_SOURCE = 'vtr::alloc::(anonymous namespace)::reuse'
+WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none')
+# A file of the project's own that uses no vtr: both compilers' default is gnu++17.
+PLAIN = '''#if __cplusplus >= 202002L || defined(__STRICT_ANSI__)
+#error "vtr changed the including project's C++ standard or its extensions"
+#endif
+'''
+
+
+class Failed(Exception):
+    pass
+
+
+def run(cmd, cwd):
+    p = subprocess.run([str(c) for c in cmd], cwd=cwd, text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT)
+    if p.returncode:
+        raise Failed('%s\n%s' % (' '.join(str(c) for c in cmd), p.stdout))
+    return p.stdout
+
+
+def configure(source, build, cxx, *options):
+    launcher = ['-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'] if shutil.which('ccache') else []
+    run(['cmake', '-S', source, '-B', build, '-G', 'Ninja', '-DCMAKE_CXX_COMPILER=' + cxx,
+         *launcher, *options], source)
+
+
+def install(work, cxx):
+    """Each library built alone and installed; its dependencies come with it."""
+    prefix = work / 'prefix'
+    for name in LIBRARIES:
+        build = work / ('build-' + name)
+        configure(ROOT / 'libraries/core' / name, build, cxx,
+                  '-DCMAKE_INSTALL_PREFIX=%s' % prefix, *OFF)
+        run(['cmake', '--build', build], work)
+        run(['cmake', '--install', build], work)
+    return prefix
+
+
+def left_alone(project, build):
+    """What vtr as a guest must not add to the project."""
+    tests = run(['ctest', '--test-dir', build, '-N'], project)
+    if 'Total Tests: 0' not in tests:
+        raise Failed("vtr's tests are in the project:\n" + tests)
+    prefix = project / 'installed'
+    run(['cmake', '--install', build, '--prefix', prefix], project)
+    files = [str(f.relative_to(prefix)) for f in prefix.rglob('*') if f.is_file()]
+    if files:
+        raise Failed("installing the project installs vtr's files: " + ' '.join(files[:5]))
+
+
+def check(way, cxx, work):
+    project = work / 'project'
+    shutil.copytree(HERE / way, project)
+    options = []
+    if 'hello' in PRINTS[way]:
+        shutil.copy(HERE / 'hello.cpp', project)
+    if way == 'package':
+        options = ['-DCMAKE_PREFIX_PATH=%s' % install(work, cxx)]
+    else:
+        os.symlink(ROOT, project / 'vtr')
+        (project / 'plain.cpp').write_text(PLAIN)
+        with open(project / 'CMakeLists.txt', 'a') as f:
+            f.write('add_library(plain OBJECT plain.cpp)\n')
+    build = work / 'build'
+    configure(project, build, cxx, *options)
+    if PRINTS[way]:
+        run(['cmake', '--build', build], project)
+    for name, wanted in PRINTS[way].items():
+        said = run([build / name], project)
+        if said != wanted:
+            raise Failed('%s printed %r' % (name, said))
+        has = PAGE_SOURCE in run(['nm', '-C', build / name], project)
+        if has == (name in WITHOUT_PAGE_SOURCE):
+            raise Failed("%s has %s of vtr's page source" % (name, 'a copy' if has else 'none'))
+    if way != 'package':
+        left_alone(project, build)
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument('way', choices=sorted(PRINTS))
+    a.add_argument('--cxx', required=True)
+    a = a.parse_args()
+    with tempfile.TemporaryDirectory(prefix='vtr-consumer-') as work:
+        try:
+            check(a.way, a.cxx, pathlib.Path(work))
+        except Failed as e:
+            print('consumer: %s: %s' % (a.way, e))
+            return 1
+    print('consumer: %s: ok' % a.way)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

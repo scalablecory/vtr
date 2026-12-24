@@ -127,6 +127,27 @@ No cut in the sweep leaves a volume whose repair is refused: the test requires e
 succeed, with no undecided cluster. The checker finds no cross-link before the repair in
 any of them, and without one there is nothing to decide.
 
+## fat_torn_test
+
+`tests/fat_torn_test.cpp`: a card that leaves the sector being written part old, part new,
+in two shapes: `any` (a torn range anywhere in it) and `new_prefix` (new bytes, then old
+ones). A sweep cuts at every write of its workload, or only at the directory sector's when
+the case is about the entry.
+
+| Case | draws | `any` | `new_prefix` |
+|---|---|---|---|
+| 14 new files in deleted slots, 14 victims (1000 and 100 a write) | 14,000 and 1400 cuts | 0 cross-linked | 0 |
+| new files whose clusters pass 255, 270 older ones | 5000 each | 70 cross-linked, 26 undecided by a plain repair | 142, 0 |
+| appends that take a size from 240 to 256 | 5000 each | 30 with a file cut short | 153 |
+| a copying repair cut short (100 a write) | over 500 cuts each | all finished by the next | all |
+| a format over zeros, `0x55` and an old volume (300 a write) | 1500 to 1800 cuts each | 0 mount unclean | 0 |
+
+Before the fixes the first gave 9 of 800 cuts and 22 of 200, and the last 33 to 446 of
+1200. In each cross-linked volume a repair with `shared_clusters::copy` succeeds and all
+270 older files keep their bytes; in each with a file cut short `keep_tails` keeps every
+synced byte. The rest of the cases count the writes and flushes of a create, and fail the
+write that clears a slot.
+
 ## fat_claims_test
 
 `tests/fat_claims_test.cpp`: two entries on one cluster (README, "Crash consistency" point
@@ -139,6 +160,12 @@ byte of the disk, refuses writes and leaves the volume dirty. A directory withou
 two names; an entry naming the directory it is in), nor does a file in one. The FAT32 root
 keeps its cluster. Eight shared first clusters are repaired, nine refused. A bitmap one
 word short is refused.
+
+With options: six ways of sharing clusters, with a file and with a directory, each from
+before and from after its victim, copied and emptied; a directory whose chain runs into a
+file, which is copied before the directory's repair writes into it; twenty pairs; a copy
+without room, tried twice, which gives back what it took; and what the notes and counts
+say, with tails kept and cut.
 
 ## fat_fuzz
 
@@ -164,9 +191,11 @@ directories, a file that holds a copy of a directory), up to 16 damages of five 
 of a directory), then `repair()`. Each file has the list of bytes it rests on: its slots,
 its links in the active FAT, and the same of the directories above it. A file none of
 whose bytes differs from the sound image's has to be there byte for byte, under its own
-entry or one that made the same claim, whether the repair succeeded or gave up. Seeds:
-`first_cluster_moved`, `first_cluster_moved_5` and `first_cluster_moved_7` (FAT12, FAT16
-and FAT32: `/FIRST`'s first cluster inside another file), and the first campaign's corpus.
-On the repair that let the first entry found keep a cluster, 29 of those 443 inputs lose a
-file. `fat_repair_check_test` checks the harness itself on each type: which files a damage
-touches, and that a file gone, cut or changed counts as lost.
+entry or one that made the same claim, whether the repair succeeded or gave up. The same
+damage is then repaired with options, by the first byte: copies, copies and kept tails, or
+kept tails alone. After a repair that succeeded the checker finds nothing but a wrong `.`
+or `..`. Seeds: `first_cluster_moved`, `first_cluster_moved_5` and `first_cluster_moved_7`
+(FAT12, FAT16 and FAT32: `/FIRST`'s first cluster inside another file), and the first
+campaign's corpus. On the repair that let the first entry found keep a cluster, 29 of
+those 443 inputs lose a file. `fat_repair_check_test` checks the harness itself on each
+type: which files a damage touches, and that a file gone, cut or changed counts as lost.

@@ -91,6 +91,8 @@ in the middle of a block.
 Link `vtr::audio-transition`, and `vtr::filter-design` for the filters.
 (`examples/change_picture.cpp` draws the picture.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Switch among many sounds
 
 Only two effects run at a time, whatever the number of sounds to choose from: set up the

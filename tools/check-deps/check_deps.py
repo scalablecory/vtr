@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the library dependency rules (design/dependency-rules.md).
 
-usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json)
+usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json, and
+           windows-clang's components from the CMake files)
        check_deps.py --self-test   (the OS and hardware spellings it must catch)
 
 Also (phase 13h B8; review AW-24): no file includes another component's `tests/`,
@@ -9,6 +10,9 @@ Also (phase 13h B8; review AW-24): no file includes another component's `tests/`
 file adds, a quoted `#include` that climbs out of its component, or `<vtr/x/detail/...>`.
 Today's cases are listed in `foreign-includes.json`; a new one fails, and so does an
 entry no longer found. Each message says what to do next (B17).
+
+And that the one portable library that links code of the operating system, for the system's
+pages, is the one that cmake/registry.json's `system_pages` names, with its backends.
 """
 import json
 import os
@@ -18,6 +22,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import cmake_tests  # noqa: E402  the Windows components, without a configure
 import registry  # noqa: E402
 
 LIBRARY_AREAS = registry.AREAS  # cmake/registry.json
@@ -183,8 +188,51 @@ def check_foreign_includes(root):
     return errors
 
 
+def libraries(build):
+    """{name: manifest entry} of the build directory's components and of those that only the
+    Windows preset's CMake files define (hal/windows/ is in no Linux build's manifest)."""
+    with open(os.path.join(build, 'vtr-manifest.json')) as f:
+        libs = {e['name']: e for e in json.load(f)}
+    for e in cmake_tests.manifest_of(cmake_tests.interpret('windows-clang')):
+        libs.setdefault(e['name'], e)
+    return libs
+
+
+def system_page_errors(entry, makers, libs):
+    """Errors in registry.json's `system_pages`: the one link of a portable library to code
+    of the operating system, which no DEPS shows (decision 0113 item 5). `makers` are the
+    directories whose CMakeLists.txt calls vtr_system_pages; `libs` is `libraries`' table."""
+    errors = []
+    library, backends = entry['library'], [entry['linux'], entry['windows']]
+    if libs.get(library, {}).get('kind') != 'portable':
+        errors.append('registry.json system_pages: %s is no portable library' % library)
+    for name in sorted({os.path.basename(m) for m in makers} ^ set(backends)):
+        errors.append('%s: vtr_system_pages() in its CMakeLists.txt and system_pages in '
+                      'cmake/registry.json must name the same components' % name)
+    for m in makers:
+        if not m.startswith('hal/'):
+            errors.append('%s: a system page source uses an operating system API: it goes '
+                          'in hal/ (decision 0025)' % m)
+    # One that `libs` lacks has no component to look at: the names above say so.
+    for name in backends:
+        e = libs.get(name)
+        if e and (e['kind'] != 'hosted' or library not in e['deps']):
+            errors.append('%s: a system page source belongs to a hosted component that '
+                          'depends on %s' % (name, library))
+    return errors
+
+
+def system_page_makers(root):
+    out = []
+    for unit in unit_dirs(root):
+        with open(os.path.join(root, unit, 'CMakeLists.txt'), errors='replace') as f:
+            if re.search(r'^\s*vtr_system_pages\(', f.read(), re.M):
+                out.append(unit)
+    return out
+
+
 def main(build):
-    libs = {e['name']: e for e in json.load(open(os.path.join(build, 'vtr-manifest.json')))}
+    libs = libraries(build)
     rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
     errors = []
 
@@ -304,6 +352,7 @@ def main(build):
                                           'if the rules allow it' %
                                           (os.path.relpath(path, ROOT), i, name, m.group(1),
                                            owner, owner, os.path.relpath(e['dir'], ROOT)))
+    errors += system_page_errors(registry.SYSTEM_PAGES, system_page_makers(ROOT), libs)
     errors += check_foreign_includes(ROOT)
     for err in errors:
         print('check-deps: ' + err)

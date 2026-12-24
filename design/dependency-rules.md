@@ -31,6 +31,12 @@ Outside `hal/`, `platforms/` and `tools/`, the non-test sources of a component (
 (SIMD) are allowed with a scalar fallback that the tests run. `examples/` holds no
 components, so the check does not read it; its Linux programs include OS headers.
 
+One portable library links code of the operating system: in a hosted build `allocators`
+brings the system's page source, the archive `vtr::system-pages`, so that a program that
+takes memory links without naming it (decision 0113 item 5). Its own sources name no
+system. `system_pages` in `cmake/registry.json` names the library and the components that
+make the archive, and the check refuses any other.
+
 ## Named rules
 
 The lists are in `rules.json` (`forbidden_transitive`, `forbidden_kinds_transitive`); it

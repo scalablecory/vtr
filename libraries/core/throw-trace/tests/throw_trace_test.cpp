@@ -256,7 +256,10 @@ TEST_CASE("throw-trace: find answers the caught exception's record after a newer
   } catch (const vtr::state_conflict& e) {
     try {
       throw_plain_fn(); // thrown and caught while e is alive: a newer record
-    } catch (const std::exception&) {
+    } catch (const std::exception& newer) {
+      const auto its_own = trace::find(newer);
+      REQUIRE(its_own.has_value());
+      CHECK(within(its_own->frames[0], &throw_plain));
     }
     const auto r = trace::find(e);
     REQUIRE(r.has_value());

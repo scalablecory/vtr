@@ -3,6 +3,7 @@
 // allocation through it (libstdc++.so's own throws included), from several threads at once.
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <cstddef>
 #include <dlfcn.h>
@@ -179,6 +180,97 @@ TEST_CASE("throw-trace-linux: bad_alloc thrown inside libstdc++.so is caught wit
     CHECK(vtr::throw_trace::find(e).has_value());
   }
   CHECK(caught);
+}
+
+namespace {
+// How the child `pid` ended: its exit status, or minus the signal that killed it.
+int end_of(pid_t pid) {
+  int status = 0;
+  if (::waitpid(pid, &status, 0) != pid)
+    return -1000;
+  return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status);
+}
+} // namespace
+
+TEST_CASE("throw-trace-linux: a child of fork() throws, whatever other threads were doing") {
+  std::atomic<bool> stop{false};
+  std::vector<std::thread> workers;
+  for (int t = 0; t < 6; ++t)
+    workers.emplace_back([&stop] {
+      while (!stop) {
+        try {
+          throw_runtime_error_fn(1);
+        } catch (const std::exception&) {
+        }
+      }
+    });
+  int ended = 0, last = 0;
+  for (; ended < 300 && last == 0; ++ended) {
+    const pid_t child = ::fork();
+    if (child == 0) { // none of the workers exists here
+      ::alarm(5);
+      try {
+        throw_runtime_error_fn(ended);
+      } catch (const std::exception&) {
+        ::_exit(0);
+      }
+      ::_exit(1);
+    }
+    last = child < 0 ? -1000 : end_of(child);
+  }
+  stop = true;
+  for (std::thread& w : workers)
+    w.join();
+  CHECK_EQ(last, 0); // minus SIGALRM: the child waited for ever
+  CHECK_EQ(ended, 300);
+}
+
+namespace {
+const std::exception* held_by_main = nullptr;
+std::atomic<int> handled{0}, unanswered{0};
+void find_in_handler(int) {
+  if (!vtr::throw_trace::find(*held_by_main))
+    unanswered.fetch_add(1);
+  handled.fetch_add(1);
+}
+// Throws until 3000 signals have been answered, or one has not been for 5 s.
+[[noreturn]] void throw_under_signals() {
+  ::signal(SIGUSR1, find_in_handler);
+  std::atomic<bool> stop{false};
+  try {
+    throw_runtime_error_fn(1);
+  } catch (const std::exception& e) {
+    held_by_main = &e;
+    const pthread_t main_thread = ::pthread_self();
+    std::thread sender([&stop, main_thread] {
+      for (int sent = 1; sent <= 3000; ++sent) {
+        ::pthread_kill(main_thread, SIGUSR1);
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (handled < sent)
+          if (std::chrono::steady_clock::now() > limit)
+            ::_exit(2); // the handler waits for the thread that it interrupted
+      }
+      stop = true;
+    });
+    while (!stop) {
+      try {
+        throw_runtime_error_fn(2);
+      } catch (const std::exception& later) {
+        (void)vtr::throw_trace::find(later);
+      }
+    }
+    sender.join();
+  }
+  ::_exit(unanswered == 0 ? 0 : 3);
+}
+} // namespace
+
+TEST_CASE("throw-trace-linux: a signal handler finds a trace, whatever its thread was doing") {
+  const pid_t child = ::fork();
+  REQUIRE(child >= 0);
+  if (child == 0)
+    throw_under_signals();
+  CHECK_EQ(end_of(child), 0);
 }
 
 TEST_CASE("throw-trace-linux: retained trace crosses thread exit and final release") {

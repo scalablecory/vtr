@@ -21,6 +21,14 @@
 // stays until two sweeps in a row have found it empty. A segment with no page out goes back to
 // the store at once.
 //
+// Free pages in segments that others still use stay with the heap up to a bound: as much as its
+// pages in use, or store_options::heap_free_bytes when that is more. Past it, a page that empties
+// sends the free pages of at most one segment back to the system, one that has the average or more,
+// so what just emptied can stand over the bound a while. Pages wanted again within purge_delay_ms
+// raise the bound by as many, so that a program that swings fast soon keeps its peak; each
+// purge_delay_ms halves the raise (without a clock only give_back ends it). Only a call acts on
+// that: a page that empties, or collect(), which answers `later` while the raise holds memory.
+//
 // Failure: nullptr, at once, with the heap as it was (store_stats::refusals counts them).
 // Misuse panics with the hardened policy, and is undefined with no_hardening: freeing a block
 // twice, a pointer this heap's store never gave out, or with a size of another class; writing
@@ -238,6 +246,8 @@ private:
   segment_type* with_room(std::size_t pages) const noexcept;
   segment_type* add_segment() noexcept;
   void remove_segment(segment_type& one) noexcept;
+  // Those of `pages`, a mask, that the system had taken back are in use again, or go as one.
+  void reuse(segment_type& one, std::uint32_t pages) noexcept;
   void file(segment_type& one) noexcept;   // into the list of its longest free run
   void unfile(segment_type& one) noexcept; // out of it
   // A run with no block out: its pages back to its segment. True when that went back too.
@@ -249,6 +259,42 @@ private:
   bool sweep_run(slot& run, bool keep_none, bool& segment_gone) noexcept;
   void return_free_pages(segment_type& one) noexcept;
 
+  // The bound on free pages (the header comment), where the store returns pages at all: these
+  // members and what follows exist only then.
+  static constexpr bool returns = Store::returns_pages;
+  struct free_bound {
+    std::uint32_t used = 0;     // pages in runs
+    std::uint32_t returned = 0; // the segments' `returned`, a count
+    std::uint32_t missed = 0;   // pages returned too soon: what trim() adds to the bound
+    bool refused = false;       // the provider keeps what it is offered, so trim() stops
+    // The start of the delay that counts for missed: when trim() last returned some with missed
+    // at 0, or last halved it. Not each return, or steady ones would put the halving off for
+    // ever.
+    [[no_unique_address]] typename Store::moment since{};
+    segment_type* next = nullptr; // the one trim() looks at next; null as ring_ is
+  };
+  struct no_bound {};
+  // Pages that are free in a segment in use, and that the system has not taken back.
+  [[nodiscard]] std::size_t free_kept() const noexcept {
+    return segments_ * (segment_type::pages - 1) - bound_.used - bound_.returned;
+  }
+  // The bound without what `missed` adds, in pages.
+  [[nodiscard]] std::size_t plain_bound() const noexcept {
+    const std::size_t least = store_->heap_free_bytes() / policy::shape.page_bytes;
+    return bound_.used > least ? bound_.used : least;
+  }
+  // Whether time alone will bring the bound below what is kept.
+  [[nodiscard]] bool bound_falls() const noexcept {
+    if constexpr (returns && Store::has_clock)
+      return bound_.missed != 0 && free_kept() > plain_bound();
+    else
+      return false;
+  }
+  // After a page emptied, and for collect: the header comment's bound. The pages of one segment
+  // at most, of `trim_looks` looked at. Whether some went.
+  bool trim() noexcept;
+  static constexpr std::size_t trim_looks = 8;
+
   Store* store_;
   bin bins_[classes::count]{};
   segment_type* filed_[segment_type::pages] = {}; // segments by their longest free run
@@ -259,6 +305,7 @@ private:
   std::uint32_t kept_ : 1 = 0;
   std::size_t segments_ = 0;
   segment_type* ring_ = nullptr; // all of them; the one the next sweep looks at
+  [[no_unique_address]] std::conditional_t<returns, free_bound, no_bound> bound_{};
   [[no_unique_address]] typename hardening::key_source keys_;
   [[no_unique_address]] std::conditional_t<concurrent, pending_chain, no_chain> chain_;
 };

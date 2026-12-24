@@ -16,6 +16,7 @@ _REG = json.loads((ROOT / 'cmake' / 'registry.json').read_text())
 
 AREAS = tuple(_REG['areas'])
 HAL_BACKENDS = tuple(_REG['hal_backends'])
+SYSTEM_PAGES = dict(_REG['system_pages'])  # library, linux, windows: component names
 SHARED = dict(_REG['footprint']['shared'])
 UNTRACKED = frozenset(_REG['footprint']['untracked'])
 

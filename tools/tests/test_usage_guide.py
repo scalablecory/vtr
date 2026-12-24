@@ -33,6 +33,8 @@ int main() {
 3 things
 ```
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Set a limit
 
 <!-- example: examples/task.cpp#limit -->
@@ -369,6 +371,15 @@ class Examples(Tree):
         self.assertEqual(ug.tested_examples(it), [
             {'test': None, 'expected': None, 'files': ['/r/b.cpp', '/r/c.cpp']}, runs])
 
+    def test_an_example_that_refuses_its_input_has_its_output_too(self):
+        words = ['python3', '/r/tools/usage/run_example.py', '--status', '1', '/r/a.out', '--',
+                 '$<TARGET_FILE:a>']
+        it = types.SimpleNamespace(tests=['a_runs'], words={'a_runs': words},
+                                   wrapped={'a_runs': ['a']}, sources={'a': ['/r/a.cpp']},
+                                   global_properties={})
+        self.assertEqual(ug.tested_examples(it), [
+            {'test': 'a_runs', 'expected': '/r/a.out', 'files': ['/r/a.cpp']}])
+
     def test_a_boards_code_is_held_by_its_build_alone(self):
         self.write('examples/board.cpp', '')
         tested = self.compared('first', 'task')
@@ -463,10 +474,47 @@ class Grades(Tree):
         self.assertIn('a list that it has not', ug.note_problems(noted)[0])
         self.assertEqual(ug.with_note(noted), held)
 
-    def test_the_template_has_the_sentence(self):
+    def test_the_template_has_the_sentence_and_the_line(self):
         template = Path(__file__).resolve().parents[2] / \
             '.claude/skills/new-library/usage-template.md'
-        self.assertIn('\n%s\n\n- `' % ug.NOTE, template.read_text(encoding='utf-8'))
+        text = template.read_text(encoding='utf-8')
+        self.assertIn('\n%s\n\n- `' % ug.NOTE, text)
+        self.assertEqual(text.count('\n\n%s\n\n## ' % (ug.HOW % '<../..>/USAGE.md')), 2)
+
+    def test_the_line_about_cmake_ends_the_first_section_once(self):
+        index = '../../USAGE.md'
+        line = ug.HOW % index + '\n\n'
+        self.assertEqual((GUIDE.count(line), ug.how_problems(GUIDE, index)), (1, []))
+        without = GUIDE.replace(line, '')
+        for name, text in (
+                ('missing', without), ('twice', GUIDE.replace(line, line * 2)),
+                ('in another section', without.replace('It cannot.\n\n', 'It cannot.\n\n' + line)),
+                ('wrapped elsewhere', GUIDE.replace('how CMake', 'how\nCMake')),
+                ('to another file', GUIDE.replace(index, '../USAGE.md'))):
+            with self.subTest(name):
+                self.assertIn('sync repairs it', ug.how_problems(text, index)[0])
+                self.assertEqual(ug.with_how(text, index), GUIDE)
+
+    def test_the_line_about_cmake_is_wrapped_and_never_put_into_code(self):
+        far = ug.with_how(GUIDE, '../../../libraries/USAGE.md')
+        self.assertIn('\n[In your own program](../../../libraries/USAGE.md#in-your-own-program): '
+                      'how CMake gets\nthis library.\n\n## Set a limit\n', far)
+        self.assertEqual(ug.how_problems(far, '../../../libraries/USAGE.md'), [])
+        code = GUIDE.replace('  count();\n', '## no heading\n')
+        self.assertEqual(ug.with_how(code, '../../USAGE.md'), code)
+        bare = '# x: no sections\n'
+        self.assertEqual(ug.with_how(bare, '../../USAGE.md'), bare)
+
+    def test_a_document_that_is_no_guide_shows_whole_files(self):
+        text = 'Do:\n\n<!-- example: examples/first.cpp -->\n```cpp\nold\n```\n\nThen.\n'
+        self.assertEqual(ug.with_files(self.d, text), text.replace('old\n', FIRST))
+        for bad in (text.replace('<!-- example: examples/first.cpp -->\n', ''),
+                    text.replace('first.cpp', 'none.cpp'),
+                    text.replace('first.cpp', 'task.cpp#limit'),
+                    text.replace('example: examples/first.cpp', 'output: examples/first.out')):
+            with self.subTest(bad):
+                with self.assertRaisesRegex(ValueError, 'line [45]: a code block is a whole'):
+                    ug.with_files(self.d, bad)
 
     def test_the_title_says_what_it_is_for(self):
         self.assertEqual(ug.tagline(GUIDE), 'counts things')

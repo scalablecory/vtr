@@ -63,6 +63,8 @@ The converter must outlive its channels. Link `vtr::adc`. The programs here run 
 simulated converter. There is one driver for a real one so far, and it has never run on a
 board: see "Where it stands" before you buy parts.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Average the hum away
 
 A long wire near a power line carries a wave of 50 or 60 Hz. A single reading catches it

@@ -94,8 +94,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
         2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
         it panics.
-      - "links the page source besides `vtr::coro`" breaks 1: wanted `vtr::coro` to bring
-        what a hosted program needs, or the linker's message to name the target.
+  - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
+        in a hosted build (decision 0113 item 5; `tests/consumer/`).
 - [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
       and a heap over one's own memory in one line. Target example:
       examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
@@ -161,10 +161,11 @@ Each batch of 12l appends its components' items under its own heading below.
       - `struct counting_memory {` breaks 4: wanted
         `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
         `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
-      - "links the page source besides `vtr::allocators`" breaks 1: wanted
-        `vtr::allocators` to bring it, as for `coro`.
+      - Holds 1: one name to link and one line for a container on this memory.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/family_test.cpp`.
+  - [x] `vtr::allocators` alone is enough to link: it brings the system's page source in a
+        hosted build (decision 0113 item 5; `tests/consumer/`).
   - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource
         or allocator under them throws, whatever it throws, as the concept promises. A
         full `monotonic_buffer_resource` ended the program before.
@@ -381,15 +382,30 @@ Each batch of 12l appends its components' items under its own heading below.
         slower than the general heap.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `object_pool` is slower than the heap when objects go back in random order
-        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
-        wait for a quiet window). One object given back and another taken, for 20 and
-        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
-        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
-        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
-        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
-        constantly, so random order counts. A slot of 20 bytes takes 64.
-        A guess from the code, not profiled: no slab is searched for (the lease carries
+  - [ ] `object_pool` is slower than the heap when objects go back in random order, and
+        when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
+        `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
+        another taken, in ns:
+
+        | Alive | Goes back | 20 B: pool, `new`, `gheap` | 1500 B: pool, `new`, `gheap` |
+        |---|---|---|---|
+        | 1 | the same | 6.3, 10.1, 11.3 | 5.1, 26.0, 11.8 |
+        | 1000 | the oldest | 9.7, 9.9, 8.8 | 9.4, 16.7, 7.0 |
+        | 1000 | any | 18.9, 10.2, 9.7 | 16.6, 18.6, 18.1 |
+        | 100,000 | the oldest | 9.1, 10.0, 6.6 | 25.1, 16.9, 17.0 |
+        | 100,000 | any | 56.8, 28.6, 20.3 | 115.1, 91.5, 59.2 |
+
+        `INTENT.md` names pools for things of one size that are reused constantly, so both
+        count: a queue of packets is the second. A slot of 20 bytes takes 64.
+        **Oldest first:** measured, the pool turns slower than `new` between 20,000 and
+        30,000 objects of 1500 bytes, which is where they outgrow the 32 MiB of L3 that
+        this machine's cores share; `new` stays at 18 ns, and both make the next object
+        where the last one was. A guess, not measured: a slab has 5 such places, so every
+        fifth pair moves two slabs between the lists and writes to their neighbours'
+        records, and each pair reads the slab's record and the object, which are far apart
+        and by then both out of the cache; glibc's header lies beside its block. Counting
+        cache misses (`perf stat`, not possible under WSL2) settles it.
+        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
         it), but almost every pair moves two of them. The slab of the object that goes
         back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
@@ -398,7 +414,8 @@ Each batch of 12l appends its components' items under its own heading below.
         write to the records of neighbouring slabs too, and with 100,000 alive those are
         not in the cache. Before any fix, count the list moves per pair in the benchmark's
         random order: near four confirms the guess, near none refutes it.
-        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
+        with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
@@ -412,6 +429,46 @@ Each batch of 12l appends its components' items under its own heading below.
         `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
+      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
+      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
+      line with file and line number where the program has its debug information.
+      - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
+        also says when a trace was cut and which file a function without a name is in.
+      - `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: wanted a
+        `name_table` that takes the address and refuses one outside the program.
+      - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
+        inlined functions too, with file and line.
+      - "Further throws have no trace" breaks 4: wanted a number of places that one can
+        choose, since 32 threads that throw at once lose one trace in six.
+      - `} catch (...) { // no std::exception: it has no trace that one can ask for`
+        breaks 4: wanted a `find` for the exception that is being handled, whatever its
+        type.
+      - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
+      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+  - [ ] `trace_names.py` classes some of an application's functions as the platform's
+        (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
+        "Function start filename", which for a function that begins with an inlined call is
+        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
+        gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
+        `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
+        `main`'s address shows it). hello-web's error page shades frames by this class.
+        Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
+        `llvm-dwarfdump`'s `decl_file`.
+  - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
+        child of `fork()` that throws, and a signal handler that calls `find`, get on
+        whatever other threads were doing (`throw_trace_linux_test`).
+  - [ ] An exception that leaves a detached task ends the program with `vtr panic:
+        exception escaped the detached task` and its type, but without its trace, even in
+        a program that has the capture (`escaped_detached`,
+        `libraries/core/coro/include/vtr/coro/detached.hpp`). Wanted: the frames and the
+        waiting tasks after that line, as an image's panic prints its own.
+  - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
+        and fails a link with `-s`, each at build time. Wanted: a CMake error, at
+        configure time, that names the package.
+  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
+        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
 ### Batch 3, the web stack
 
@@ -467,18 +524,9 @@ Each batch of 12l appends its components' items under its own heading below.
         program needs it.
       - `const char* why_no_address(const vtr::dhcp::client_stats& before, const Client& client) {`
         breaks 4: wanted `dhcp::describe(client.last_trouble())`.
-      - `return "a server offers an address, but does not confirm it";` breaks 2: wanted
-        `client.stats().unusable_acks`; an ACK that `take_lease` refuses is not counted.
-      - `return "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
-        client drops what `send` returns.
       - `machine_->set_address_lost_hook(nullptr, nullptr); // report_address_loss set it`
         breaks 2: wanted `vtr::net::address_loss_report lost(machine, client);`, whose
         destructor clears the hook. The same for dhcp6's `report_router_flags`.
-      - `unbind(); // the client ended by an exception` breaks 2: wanted that `run` calls
-        `unbind` before an exception leaves it. The same for dhcp6.
-      - `client.set_mac(office.machine.mac()); // forget the address, and ask for one as a new machine`
-        breaks 3: wanted `client.start_over()`, for a machine that is carried to a network
-        whose server is silent to it. dhcp6 has neither.
       - `auto socket = vtr::net::legacy::udp_bind(machine, dhcp::client_port);` breaks 1:
         wanted `dhcp::client client(machine, loop, host, buffers, {.seed = secret});`, once
         the client converts to decision 0096 (phase 13j, E9).
@@ -493,27 +541,16 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
-      address may be used, and why there is none, in the frames that one thing at a time
-      needs. Target example: examples/dhcp6_target.cpp (new): one coffee machine for both
-      families, with its test, in fifty lines, no server or router written.
+      address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
+      (new): one coffee machine for both families, with its test, in fifty lines, no server
+      or router written.
       - `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
         breaks 4: wanted `co_await client.wait_for_address(vtr::time::seconds(15))`. First,
         because `bind` misleads: it comes before duplicate address detection has ended.
       - `class trouble_log {` breaks 4: wanted `dhcp6::describe(client.last_trouble())`. No
         counter tells when a question was sent, and the pauses grow to an hour.
-      - `return "a neighbor has the address, or our stack has no room for it";` breaks 2:
-        wanted a count of its own for a full address table, and no Decline sent for it.
-      - `class carried_client {` breaks 4: wanted `client.start_over()`, as for dhcp.
-      - `std::printf("frames:     at most %zu bytes at once\n", frames.peak);` breaks 2:
-        wanted the states' frames in one place under Clang too (the item in phase 12h).
-      - `return "a server answers, but has no address for us";` breaks 2: wanted
-        `client.stats().no_addresses`.
-      - `news = "no server answers";` breaks 2: wanted `client.stats().send_errors`; the
-        client drops what `send` returns, an empty pool and a short buffer included.
       - `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
         breaks 2: wanted `vtr::net::router_flags_report flags(machine, client);`.
-      - `dhcp6_host_adapter::unbind(*lease_); // the client ended by an exception` breaks 2:
-        wanted that `run` calls `unbind` before an exception leaves it.
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - `struct small_server6 {` breaks 4: wanted `dhcp6::testing::server`, and a router
@@ -527,6 +564,70 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 6, security
 
 ### Batch 7, storage
+
+- [ ] `fat` ([guide](../libraries/storage/fat/USAGE.md)): write a text at the end of a file,
+      or replace a file safely, in one line each, on a volume that needs nothing but its
+      card.
+      Target example: examples/fat_target.cpp (new): the station's log and its settings on a
+      card, dated, repaired after a power cut, with no buffer, lease or error switch.
+      - `vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));`
+        breaks 1: wanted `co_await log.append(line);`.
+      - `std::vector<std::byte> sectors(8 * 512); // the volume keeps the sectors it works on here`
+        breaks 1: wanted `fat::volume volume(card);`.
+      - `using card_type = vtr::block::legacy::memory_device<>;` breaks 1: wanted
+        `vtr::block::memory_device`; it goes with 13j's E9.
+      - `const char* in_words(fat::error code) {` breaks 2: wanted a thrown `vtr::failure`
+        that says `no space` by itself (E9 as well).
+      - `if (!entry && entry.error() == fat::error::not_found)` breaks 2: wanted an empty
+        `std::optional` at the end.
+      - `vtr::task<bool> find_volume(storage& on) {` breaks 4: wanted
+        `co_await volume.mount(fat::first_of(card))`.
+      - `std::puts("This card has no FAT file system. It may hold something else.");` breaks 2:
+        wanted an error that says what stands there: nothing, a FAT volume that was damaged or
+        whose `format` was cut short, or another file system.
+      - `volume_type again; // the old one still belongs to the card that went` breaks 2:
+        wanted `volume.abandon();`.
+      - `if (on.volume.needs_repair()) { // the power went while the card was in use` breaks 1:
+        wanted `co_await volume.mount(card, {.repair = true})`.
+      - `constexpr std::array places{"/settings.a", "/settings.b"};` breaks 4: wanted
+        `co_await volume.replace("/settings", bytes);`, and `rename`.
+      - "timestamps from a clock" breaks 4: wanted `fat::volume volume(card, clock);`.
+      - "case folding beyond ASCII" breaks 4: wanted names compared as other systems do. Today
+        `Été.txt` and `éTÉ.txt` stand side by side, which no other system makes.
+      - "An operation's frames take up to 18 KB" breaks 4: wanted 4 KB at most. `entry_info`
+        and a scan's names are copied from frame to frame, and an optimizing Clang adds the
+        frames of all calls in one.
+      - "coroutine frames come from the default pool" breaks 3: wanted
+        `co_await volume.open(std::allocator_arg, frames, path)`.
+      - "Its free count is not trusted" breaks 4: wanted `co_await volume.free_bytes()`.
+      - Holds 5: no example reaches inside the library or works around a defect of its code.
+- [ ] `fat` keeps synced data when a power cut tears a directory sector, where its caller
+      asks for it (`repair_options`); the plain `repair()` does not. The programs and
+      numbers are in `research/fat-torn-sector/` and `libraries/storage/fat/tests/README.md`.
+      - [x] A log whose size was torn (`lost`): `repair_report::tails` and `tail_bytes` count
+            the files whose chain was longer than their size, a `repair_note` names each,
+            and `keep_tails` keeps the bytes. An append that was never synced leaves the
+            same trace, and nothing on the volume tells the two apart.
+      - [x] A new file in a deleted one's slot (`blocked`): the slot's old claim is cleared
+            in a write and flush of its own, only when it has one, whoever deleted the file.
+      - [x] A first cluster that is itself mixed (`mixed`): `shared_clusters::copy` settles
+            every case of the sweep with all older files intact.
+      - [x] A cut during `format` leaves nothing that mounts and is not clean.
+      - [x] The README's guarantees 3, 5 and 8 say what holds and what an option has to ask
+            for.
+      - [ ] `mixed` still happens: 70 and 142 of 5000 cuts at the worst write. The plain
+            `repair()` refused 26 of the 70, and of two equal claims it empties the entry
+            found second, which can be the older, synced file. Suggestion: write a new
+            file's first cluster in a sync of its own while the size is still 0, so that a
+            mixed cluster is never a sound claim; it costs each new file a write and a flush.
+      - [ ] A size torn so that it needs as many clusters as the chain has leaves no trace
+            at all: the synced bytes past it are hidden and no report counts them.
+      - [ ] A repair that copies counts only the clusters that are free before it: on a
+            nearly full volume it fails with `no_space` though lost clusters would do.
+- [ ] `sd`'s card never reports the lock switch: `geometry()`
+      (`libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp:12`) leaves `read_only`
+      false, so a locked card is written until the card itself refuses. Wanted: the host
+      controller says how the switch stands, and the geometry with it.
 
 ### Batch 8, time
 

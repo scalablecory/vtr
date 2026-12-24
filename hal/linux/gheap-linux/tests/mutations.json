@@ -21,8 +21,11 @@
   "from": "    return drawn;", "to": "    return hardened::seed(0, 0);",
   "test": "gheap_linux_test", "filter": "draws other keys"},
  {"file": "libraries/core/gheap/include/vtr/gheap/detail/heap_impl.hpp", "why": "a sweep gives back pages of segments in use whatever is held",
-  "from": "  if (return_pages || store_->over_target())\n    return_free_pages(one);", "to": "  if (return_pages || true)\n    return_free_pages(one);",
+  "from": "    if (return_pages || store_->over_target())\n      return_free_pages(one);", "to": "    if (return_pages || true)\n      return_free_pages(one);",
   "test": "gheap_linux_test", "filter": "its segments ask for huge pages"},
+ {"file": "libraries/core/gheap/include/vtr/gheap/heap.hpp", "why": "the bound on free pages is so low that a steady load has its huge pages split",
+  "from": "    return bound_.used > least ? bound_.used : least;", "to": "    return bound_.used / 16 + 0 * least;",
+  "test": "gheap_linux_test", "filter": "under a steady load"},
  {"file": "hal/linux/gheap-linux/include/vtr/gheap/linux.hpp", "why": "no fork handlers are registered",
   "from": "    if (::pthread_atfork(&Heap::before_fork, &Heap::after_fork, &Heap::after_fork) != 0)", "to": "    if (false)",
   "test": "gheap_linux_test", "filter": "a child forked while other threads allocate"}

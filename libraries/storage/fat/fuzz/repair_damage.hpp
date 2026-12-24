@@ -366,8 +366,10 @@ inline std::vector<found_file> list_files(mounted& on, const sample& sound,
 // Repairs the volume that starts with `image` (damaged; it gets what the repair wrote) on
 // `disk`, zeros past the image, and returns the first file that the damage left alone and that
 // is gone or changed; nullptr when there is none, or when the volume does not mount. A repair
-// that gives up is held to the same.
-inline const kept_file* lost_by_repair(const sample& s, image_bytes& image, image_bytes& disk) {
+// that gives up is held to the same, and one that succeeds to a volume that checks clean (but
+// for a wrong "." or "..", which it leaves). With `how`, the repair with options.
+inline const kept_file* lost_by_repair(const sample& s, image_bytes& image, image_bytes& disk,
+                                       const fat::repair_options* how = nullptr) {
   const image_bytes damaged = image;
   std::ranges::copy(image, disk.begin());
   {
@@ -375,7 +377,14 @@ inline const kept_file* lost_by_repair(const sample& s, image_bytes& image, imag
     if (!on->mount())
       return nullptr;
     std::vector<std::uint64_t> words(fat::repair_bitmap_words(on->vol.geometry()));
-    (void)on->wait(fat::repair(on->vol, std::span(words)));
+    const auto done = how == nullptr ? on->wait(fat::repair(on->vol, std::span(words)))
+                                     : on->wait(fat::repair(on->vol, std::span(words), *how));
+    if (done) {
+      auto left = on->wait(fat::check(on->vol, std::span(words)));
+      must(left.has_value());
+      left->bad_dot_entries = 0;
+      must(left->clean());
+    }
   } // what the device holds counts: the volume is not unmounted
   std::copy_n(disk.begin(), image.size(), image.begin());
   const auto again = std::make_unique<mounted>(disk);

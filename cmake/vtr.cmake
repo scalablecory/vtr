@@ -6,60 +6,108 @@
 #   include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 #   vtr_library(NAME <name> KIND portable [HEADER_ONLY] [DEPS ...] [SOURCES ...])
 #   vtr_test(NAME <name>_test SOURCES tests/x.cpp DEPS <name>)
-include_guard(GLOBAL)
-
+#
+# Another project uses vtr by including this file and calling vtr_require(<name>), or by
+# add_subdirectory of the libraries' own directories (libraries/USAGE.md, "In your own
+# program"; tested by tests/consumer/).
 get_filename_component(VTR_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 
-option(VTR_BUILD_TESTS "Build tests" ON)
-option(VTR_BUILD_BENCHMARKS "Build benchmarks" ON)
-option(VTR_BUILD_EXAMPLES "Build examples" ON)
+# VTR_IS_GUEST: the project that is built is not one of vtr's, whose directory is in
+# VTR_ROOT. A guest builds and installs only what the project asks for.
+string(REPLACE "${VTR_ROOT}/" "" _vtr_outside "${CMAKE_SOURCE_DIR}/")
+if(_vtr_outside STREQUAL "${CMAKE_SOURCE_DIR}/")
+  set(VTR_IS_GUEST TRUE)
+  set(_vtr_default OFF)
+else()
+  set(VTR_IS_GUEST FALSE)
+  set(_vtr_default ON)
+endif()
+option(VTR_BUILD_TESTS "Build tests" ${_vtr_default})
+option(VTR_BUILD_BENCHMARKS "Build benchmarks" ${_vtr_default})
+option(VTR_BUILD_EXAMPLES "Build examples" ${_vtr_default})
+option(VTR_INSTALL "Install the libraries and their CMake packages" ${_vtr_default})
 option(VTR_WERROR "Treat warnings as errors" OFF)
 option(VTR_FUZZ "Build libFuzzer targets (clang only)" OFF)
 # Set by the freestanding toolchain files.
 option(VTR_FREESTANDING "Freestanding (native) profile" OFF)
 
-set(CMAKE_CXX_STANDARD 23)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# No C++ modules (decision 0005), so no module scanning: CMake's default for C++20 and later
-# adds a scan step and a dyndep file to every object, and gcc's -fmodules-ts flag makes
-# ccache refuse every compile ("unsupported compiler option"), so nothing was cached.
-set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-
-# Python runs the generators and the script tests (Python3_EXECUTABLE). Found here once,
-# in the top directory's scope, so every directory below inherits it: no other CMake file
-# calls find_package(Python3), because each call reruns the interpreter checks (about a
-# second each; 126 calls were most of a configure).
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-
-if(VTR_BUILD_TESTS)
-  enable_testing()
+# How the files of vtr's own directories compile. A project that includes this file keeps
+# its settings: these are not set in its directories.
+string(REPLACE "${VTR_ROOT}/" "" _vtr_outside "${CMAKE_CURRENT_SOURCE_DIR}/")
+if(NOT _vtr_outside STREQUAL "${CMAKE_CURRENT_SOURCE_DIR}/")
+  set(CMAKE_CXX_STANDARD 23)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  set(CMAKE_CXX_EXTENSIONS OFF)
+  set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+  # No C++ modules (decision 0005), so no module scanning: CMake's default for C++20 and
+  # later adds a scan step and a dyndep file to every object, and gcc's -fmodules-ts flag
+  # makes ccache refuse every compile ("unsupported compiler option"), so nothing was cached.
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
-# qemu-user, the emulator the linux-aarch64 preset runs its tests under, has no io_uring
-# (io_uring_setup is an unknown syscall there: ENOSYS). A test that sets up a ring is
-# built in every hosted profile but registered only where it can run: vtr_test and
-# vtr_benchmark and vtr_example (RUN) drop those that depend on uring, and a hand-written
-# test checks this variable.
-if(CMAKE_CROSSCOMPILING_EMULATOR OR WIN32)
-  set(VTR_URING_RUNS FALSE)
-else()
-  set(VTR_URING_RUNS TRUE)
+# The variables below reach every directory under the one that includes this file first. A
+# directory beside it (a project's second add_subdirectory) has none of them yet.
+if(NOT DEFINED VTR_REGISTRY)
+  # Python runs the generators and the script tests (Python3_EXECUTABLE). Found here once,
+  # in the top directory's scope, so every directory below inherits it: no other CMake file
+  # calls find_package(Python3), because each call reruns the interpreter checks (about a
+  # second each; 126 calls were most of a configure).
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
+  # For a function that a project calls outside vtr's directories (vtr_trace_names).
+  set_property(GLOBAL PROPERTY VTR_PYTHON "${Python3_EXECUTABLE}")
+
+  if(VTR_BUILD_TESTS)
+    enable_testing()
+  endif()
+
+  # qemu-user, the emulator the linux-aarch64 preset runs its tests under, has no io_uring
+  # (io_uring_setup is an unknown syscall there: ENOSYS). A test that sets up a ring is
+  # built in every hosted profile but registered only where it can run: vtr_test and
+  # vtr_benchmark and vtr_example (RUN) drop those that depend on uring, and a hand-written
+  # test checks this variable.
+  if(CMAKE_CROSSCOMPILING_EMULATOR OR WIN32)
+    set(VTR_URING_RUNS FALSE)
+  else()
+    set(VTR_URING_RUNS TRUE)
+  endif()
+
+  # How much longer a test may take than its plain-build limit: code under an emulator
+  # (linux-aarch64 runs qemu-aarch64 on x86-64) runs 10 to 50 times slower, the model
+  # checkers and long double references in particular; AddressSanitizer with UBSan two to
+  # three times slower, so the long simulations (m1_sim_*, the ECDSA vectors) hit a limit
+  # sized for a plain build. vtr_test applies it; a hand-written test multiplies its TIMEOUT.
+  if(CMAKE_CROSSCOMPILING_EMULATOR)
+    set(VTR_TEST_TIME_SCALE 20)
+  elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=address")
+    set(VTR_TEST_TIME_SCALE 3)
+  else()
+    set(VTR_TEST_TIME_SCALE 1)
+  endif()
+
+  # The registry (cmake/registry.json, review C-G4): areas, hal backends and component lists,
+  # read here and by tools/registry.py, so they are kept in one place.
+  file(READ "${VTR_ROOT}/cmake/registry.json" VTR_REGISTRY)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VTR_ROOT}/cmake/registry.json")
+  # vtr_registry_list(OUT key...): the JSON array at the key path, as a CMake list.
+  function(vtr_registry_list out)
+    string(JSON n LENGTH "${VTR_REGISTRY}" ${ARGN})
+    set(items "")
+    if(n GREATER 0)
+      math(EXPR last "${n} - 1")
+      foreach(i RANGE ${last})
+        string(JSON item GET "${VTR_REGISTRY}" ${ARGN} ${i})
+        list(APPEND items "${item}")
+      endforeach()
+    endif()
+    set(${out} "${items}" PARENT_SCOPE)
+  endfunction()
+  vtr_registry_list(VTR_LIBRARY_AREAS areas)
+  vtr_registry_list(VTR_HAL_BACKENDS hal_backends)
+  vtr_registry_list(VTR_WINDOWS_COMPONENTS components windows)
 endif()
 
-# How much longer a test may take than its plain-build limit: code under an emulator
-# (linux-aarch64 runs qemu-aarch64 on x86-64) runs 10 to 50 times slower, the model
-# checkers and long double references in particular; AddressSanitizer with UBSan two to
-# three times slower, so the long simulations (m1_sim_*, the ECDSA vectors) hit a limit
-# sized for a plain build. vtr_test applies it; a hand-written test multiplies its TIMEOUT.
-if(CMAKE_CROSSCOMPILING_EMULATOR)
-  set(VTR_TEST_TIME_SCALE 20)
-elseif(CMAKE_CXX_FLAGS MATCHES "-fsanitize=address")
-  set(VTR_TEST_TIME_SCALE 3)
-else()
-  set(VTR_TEST_TIME_SCALE 1)
-endif()
+# The targets and functions below are every directory's: made once.
+include_guard(GLOBAL)
 
 if(NOT TARGET vtr_warnings)
   add_library(vtr_warnings INTERFACE)
@@ -103,30 +151,9 @@ if(NOT TARGET vtr_warnings)
   target_compile_options(vtr_profile INTERFACE -ffp-contract=off)
 endif()
 
-# The registry (cmake/registry.json, review C-G4): areas, hal backends and component lists,
-# read here and by tools/registry.py, so they are kept in one place.
-file(READ "${VTR_ROOT}/cmake/registry.json" VTR_REGISTRY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VTR_ROOT}/cmake/registry.json")
-# vtr_registry_list(OUT key...): the JSON array at the key path, as a CMake list.
-function(vtr_registry_list out)
-  string(JSON n LENGTH "${VTR_REGISTRY}" ${ARGN})
-  set(items "")
-  if(n GREATER 0)
-    math(EXPR last "${n} - 1")
-    foreach(i RANGE ${last})
-      string(JSON item GET "${VTR_REGISTRY}" ${ARGN} ${i})
-      list(APPEND items "${item}")
-    endforeach()
-  endif()
-  set(${out} "${items}" PARENT_SCOPE)
-endfunction()
-
 # Directories searched for a dependency named NAME. Libraries sit in sub-areas
 # (decision 0024); hardware- and OS-specific components in hal/ (decision 0025), as
 # hal/<name> or hal/<backend>/<name>.
-vtr_registry_list(VTR_LIBRARY_AREAS areas)
-vtr_registry_list(VTR_HAL_BACKENDS hal_backends)
-vtr_registry_list(VTR_WINDOWS_COMPONENTS components windows)
 function(_vtr_find_dir name out)
   set(bases)
   foreach(area IN LISTS VTR_LIBRARY_AREAS)
@@ -249,8 +276,9 @@ function(vtr_library)
   add_library(vtr::${A_NAME} ALIAS ${t})
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
   _vtr_manifest(${A_NAME} ${A_KIND} "${CMAKE_CURRENT_SOURCE_DIR}" "${A_DEPS}")
+  _vtr_link_system_pages(${A_NAME} ${t})
 
-  if(NOT A_KIND STREQUAL "tool")
+  if(VTR_INSTALL AND NOT A_KIND STREQUAL "tool")
     include(GNUInstallDirs)
     install(TARGETS ${t} EXPORT vtr-${A_NAME}-targets)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -275,22 +303,52 @@ function(vtr_library)
   endif()
 endfunction()
 
+# The system's page source in a hosted build (decision 0113 item 5): the library
+# <vtr/allocators/pages.hpp> belongs to links the archive vtr::system-pages, from the
+# operating system's backend. registry.json's system_pages names all three. The linker
+# takes the archive's one member only for a function that nothing before it defines, so a
+# program that takes no pages has none of it, and a program's own source replaces it. A
+# program whose own source is in a library sets the property VTR_OWN_SYSTEM_PAGES, which
+# leaves the archive out whatever the link order. A no-OS build has its platform's.
+function(_vtr_link_system_pages name target)
+  string(JSON library GET "${VTR_REGISTRY}" system_pages library)
+  if(VTR_FREESTANDING OR NOT name STREQUAL library)
+    return()
+  endif()
+  if(WIN32)
+    string(JSON backend GET "${VTR_REGISTRY}" system_pages windows)
+  else()
+    string(JSON backend GET "${VTR_REGISTRY}" system_pages linux)
+  endif()
+  target_link_libraries(${target} INTERFACE
+    "$<$<NOT:$<BOOL:$<TARGET_PROPERTY:VTR_OWN_SYSTEM_PAGES>>>:$<TARGET_NAME:vtr_system_pages>>")
+  vtr_require(${backend})
+endfunction()
+
+# vtr_system_pages(SOURCES ... [LIBS ...]): a backend's page source, as vtr::system-pages.
+# It is installed in the package of the library that links it: a package of the backend's
+# would need that one, and be needed by it.
+function(vtr_system_pages)
+  cmake_parse_arguments(A "" "" "SOURCES;LIBS" ${ARGN})
+  string(JSON library GET "${VTR_REGISTRY}" system_pages library)
+  vtr_target_name(${library} t)
+  add_library(vtr_system_pages STATIC ${A_SOURCES})
+  add_library(vtr::system-pages ALIAS vtr_system_pages)
+  set_target_properties(vtr_system_pages PROPERTIES EXPORT_NAME system-pages)
+  target_compile_features(vtr_system_pages PRIVATE cxx_std_23)
+  # The headers alone: a link to the library would be a cycle.
+  target_include_directories(vtr_system_pages
+    PRIVATE "$<TARGET_PROPERTY:${t},INTERFACE_INCLUDE_DIRECTORIES>")
+  _vtr_windows_interface(vtr_system_pages PRIVATE)
+  target_link_libraries(vtr_system_pages PUBLIC ${A_LIBS}
+    PRIVATE $<BUILD_INTERFACE:vtr_warnings> $<BUILD_INTERFACE:vtr_profile>)
+  if(VTR_INSTALL)
+    install(TARGETS vtr_system_pages EXPORT vtr-${library}-targets)
+  endif()
+endfunction()
+
 function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
-  # A hosted executable's system page source (decision 0113 item 5): allocators-hosted's
-  # (on Windows allocators-windows's) definitions of the functions
-  # <vtr/allocators/pages.hpp> declares, as objects, so the link finds them wherever a
-  # library on the line refers to them.
-  get_target_property(type ${target} TYPE)
-  if(NOT VTR_FREESTANDING AND type STREQUAL "EXECUTABLE")
-    if(WIN32)
-      vtr_require(allocators-windows)
-      target_link_libraries(${target} PRIVATE vtr_allocators_windows_pages)
-    else()
-      vtr_require(allocators-hosted)
-      target_link_libraries(${target} PRIVATE vtr_allocators_hosted_pages)
-    endif()
-  endif()
 endfunction()
 
 # Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.
@@ -492,27 +550,31 @@ endfunction()
 # -g whatever the build type; a library that compiles APP_SOURCES needs it too (vtr_app's
 # `n_sim` under TRACES has it), or the link fails (trace_names.py's Unclassable). `strip`
 # or `objcopy` on the result drops the table.
+# A project that only adds vtr's directories has none of vtr's variables in its own.
 function(vtr_trace_names)
   cmake_parse_arguments(A "" "TARGET" "APP_SOURCES" ${ARGN})
+  get_filename_component(root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+  get_property(python GLOBAL PROPERTY VTR_PYTHON)
   set(sources "")
   foreach(s IN LISTS A_APP_SOURCES)
     cmake_path(ABSOLUTE_PATH s BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE s)
     list(APPEND sources ${s})
   endforeach()
-  set(tool ${VTR_ROOT}/tools/image-builder/trace_names.py)
+  set(tool ${root}/tools/image-builder/trace_names.py)
   target_compile_options(${A_TARGET} PRIVATE -g)
   add_custom_command(TARGET ${A_TARGET} POST_BUILD
-    COMMAND ${Python3_EXECUTABLE} ${tool}
-      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${VTR_ROOT}
+    COMMAND ${python} ${tool}
+      --append $<TARGET_FILE:${A_TARGET}> --app-sources ${sources} --source-root ${root}
     VERBATIM)
   # A change to the writer relinks, so the table is written again.
   set_property(TARGET ${A_TARGET} APPEND PROPERTY LINK_DEPENDS ${tool})
 endfunction()
 
-# libFuzzer target; in non-fuzz builds it becomes a test that replays the corpus directory.
+# libFuzzer target with VTR_FUZZ; otherwise a test that replays the corpus directory, which a
+# build without tests does not have.
 function(vtr_fuzz)
   cmake_parse_arguments(A "" "NAME;CORPUS" "SOURCES;DEPS" ${ARGN})
-  if(VTR_FREESTANDING)
+  if(VTR_FREESTANDING OR NOT (VTR_FUZZ OR VTR_BUILD_TESTS))
     return()
   endif()
   set(deps "")
@@ -532,15 +594,13 @@ function(vtr_fuzz)
   else()
     vtr_require(testing)
     target_link_libraries(${A_NAME} PRIVATE vtr_fuzz_replay)
-    if(VTR_BUILD_TESTS)
-      if(WIN32)
-        # A Windows program does not know this system's absolute paths; a relative one
-        # reaches the same file through the working directory WSL gives it.
-        file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
-      endif()
-      add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
-      _vtr_build_target(${A_NAME}_replay ${A_NAME})
+    if(WIN32)
+      # A Windows program does not know this system's absolute paths; a relative one
+      # reaches the same file through the working directory WSL gives it.
+      file(RELATIVE_PATH A_CORPUS "${CMAKE_CURRENT_BINARY_DIR}" "${A_CORPUS}")
     endif()
+    add_test(NAME ${A_NAME}_replay COMMAND ${A_NAME} ${A_CORPUS})
+    _vtr_build_target(${A_NAME}_replay ${A_NAME})
   endif()
 endfunction()
 
@@ -551,6 +611,7 @@ function(vtr_write_manifest)
   file(WRITE "${CMAKE_BINARY_DIR}/vtr-manifest.json" "[\n${body}\n]\n")
 endfunction()
 
-if(PROJECT_IS_TOP_LEVEL OR CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+# A guest has no use for it, but for the footprint gates of vtr's own tests.
+if(NOT VTR_IS_GUEST OR VTR_BUILD_TESTS)
   cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL vtr_write_manifest)
 endif()

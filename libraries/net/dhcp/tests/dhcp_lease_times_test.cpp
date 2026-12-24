@@ -109,7 +109,7 @@ struct lease_world {
   lease_world& operator=(const lease_world&) = delete;
   ~lease_world() {
     stop.request_cancel();
-    run(seconds(1));
+    run(seconds(10)); // a check of an address ends before run() does
     server.stop.request_cancel();
     run(milliseconds(10));
   }

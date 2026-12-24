@@ -65,6 +65,8 @@ has at the moment, lent out or not.
 Link `vtr::pools`. The headers are `<vtr/pools/paged_buffer_pool.hpp>` for this one,
 `<vtr/pools/buffer_pool.hpp>` for the next, and `<vtr/pools/object_pool.hpp>`.
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Have a fixed number
 
 On a board without an operating system, or where a job must never use more than its share,
@@ -126,13 +128,17 @@ goes on to the heap when the pool is empty;
 
 Is a pool the right place for your objects? The numbers are further down.
 
-- **Take an `object_pool`** when what comes back is lent again at once, where it is two to
-  five times as quick as `new`; when you want to know how many are alive; or when there is
-  no standard heap, or no exception wanted when memory runs out.
+- **Take an `object_pool`** when what comes back is lent again at once, where it is one
+  and a half to five times as quick as `new`; when you want to know how many are alive; or
+  when there is no standard heap, or no exception wanted when memory runs out.
 - **Take `new` or [`vtr::gheap`](../gheap/USAGE.md)** when many are alive and any of them
   may go next. For objects of up to 200 bytes the pool takes up to twice as long there;
-  for 1500 bytes it is about as quick as `new`, and with 100,000 alive up to a third
-  slower.
+  for 1500 bytes it is about as quick as `new` with 1000 alive, and a quarter slower with
+  100,000.
+- **For a queue,** where the oldest goes first, as packets do, the pool is as quick as
+  `new` or quicker until the queue gets too large for the processor's cache. For 1500
+  bytes that was between 20,000 and 30,000 waiting, and with 100,000 the pool took half as
+  long again as `new`. `gheap` was quicker than both up to 50,000.
 - **Take a `std::vector`** when you make them all and drop them all, or go through them
   often: they lie side by side, and each costs only its own size.
 
@@ -174,15 +180,16 @@ in the air: 0
 ```
 
 To give one object back and take another took this many nanoseconds, for objects of 20
-bytes and of 1500 (Ryzen 9 5950X, GCC 14 at `-O2`, load 3; provisional, until they are
-taken again on a quiet machine):
+bytes and of 1500 (Ryzen 9 5950X with 32 MiB of L3 cache, GCC 14 at `-O2`, a quiet
+machine; [all the numbers](../../../research/object-pool-order/results-2026-12-24.txt)):
 
 | Alive | Which one goes back | `object_pool` | `new`, glibc | [`vtr::gheap`](../gheap/USAGE.md) |
 |---|---|---|---|---|
-| 1 | the same | 5 and 5 | 10 and 27 | 11 and 11 |
-| 1000 | the oldest | 8 and 10 | 10 and 18 | 9 and 8 |
-| 1000 | any | 18 and 18 | 10 and 20 | 10 and 20 |
-| 100,000 | any | 53 and 121 | 27 and 94 | 20 and 61 |
+| 1 | the same | 6 and 5 | 10 and 26 | 11 and 12 |
+| 1000 | the oldest | 10 and 9 | 10 and 17 | 9 and 7 |
+| 1000 | any | 19 and 17 | 10 and 19 | 10 and 18 |
+| 100,000 | the oldest | 9 and 25 | 10 and 17 | 7 and 17 |
+| 100,000 | any | 57 and 115 | 29 and 92 | 20 and 59 |
 
 The pool grows as long as there is memory; to have at most ten rockets, look at `live()`.
 Each place is a multiple of 64 bytes, so small objects waste most of theirs, and a

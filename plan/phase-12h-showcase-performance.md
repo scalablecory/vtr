@@ -958,32 +958,44 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     writes into the cache, so the miss may not exist; move the node out of the buffer or
     add a batch call only if the number shows it.
 - From phase 12l, dhcp6's guide (2026-12-24):
-  - [ ] Clang's optimized build gives `dhcp6::client::run` a frame of 30,648 bytes
-    (linux-clang; 30,608 in `hello_web_twin`; `tools/frames/frames.py list`), where GCC's
-    debug build has at most 7,064 bytes of frames at once (`dhcp6_cost`).
-    `dhcp::client::run` has the same shape at 4,920 bytes. The images were not measured.
-    - Measured with `tools/check.py build -p linux-clang dhcp6_cost`, then
-      `tools/frames/frames.py list build/linux-clang/vtr/dhcp6/dhcp6_cost
-      'dhcp6::client' --nested` (the tree of frames inside frames). In `run`: `do_bound`
-      14,240, `do_acquire` 9,736, `do_information` 3,408, `do_confirm` 2,992. Below them
-      is one `transact` (2,832, of which `receive` 1,280) for each call site: nine in
-      `run`'s frame, four of them in `do_bound`, whose two calls of `refresh` have 7,032
-      each.
-    - Cause, read from the code and not proved by a changed build: `vtr::task` is marked
-      `coro_await_elidable` (`VTR_CORO_AWAIT_ELIDABLE`, `vtr/coro/task.hpp`), and `run`
-      (`detail/dhcp6_impl.hpp`) awaits each `do_*` call at once. Clang then places the
-      callee's frame in the caller's and never asks the promise's `operator new`, so the
-      `state_frames` argument (decision 0040's block, `single_instance_over`) has no
-      effect. The four are in different branches, yet their frames do not overlap. GCC has
-      no such attribute and uses the block.
-    - Two ways that keep a call out of the caller's frame are in the tree: a task made in
-      a variable and then awaited (`examples/dhcp6_cost.cpp` does so to count frames), and
-      a task type without the mark (`web::handler_task`, for the same reason). With the
-      four sharing the block, `do_bound`'s 14,240 is the largest that is left; one call of
-      `refresh` in place of two would halve that.
-    - To check in the same work: `http`'s `request_frames`, `mdns`'s `handle_frames` and
-      `ntp`'s client pass the same block to a call awaited at once, so it is probably
-      unused under Clang there too, though a single call site costs no more bytes.
+  - [x] The states of `dhcp::client` and `dhcp6::client` share decision 0040's block with
+    Clang too. `run`'s frame under linux-clang: dhcp6 30,648 bytes to 392, dhcp 4,952 to
+    336. All frames at once (`dhcp6_cost`, `dhcp_cost`): Clang 30,728 to 3,280 and 5,000
+    to 1,616, GCC 7,064 to 2,464 and 2,720 to 2,224. The tests `dhcp6_frames` and
+    `dhcp_frames` hold each state to `tests/frames.json`.
+    - Cause: `vtr::task` is marked `coro_await_elidable`, so Clang puts the frame of a call
+      that is awaited at once into the caller's, once for each call site, side by side, and
+      never asks the promise's `operator new`. `run` now makes the task in a variable and
+      awaits that. The states were large in themselves because each held several copies of
+      a received message (about 400 bytes, two DUIDs of 131 in it) and up to four copies of
+      `transact`: one of each per state now, and `parse` runs in a plain function.
+    - `hello_web` on kvm-x86_64, `/metrics` 3 s after `hello_web_qemu`'s requests, one run
+      each: page heap 309 pages held to 295 (56 KiB less), 512 taken in both. It has no
+      gauge of the peak.
+    - [ ] The images' code grew with the fixes, the new states and `start_over`: `.text` of
+      `hello_web` +1,904 bytes on kvm-x86_64 (1,253,450 to 1,255,354) and +2,048 on
+      qemu-aarch64 (1,132,008 to 1,134,056), of `hello_minimal` +496 and +1,804. Each
+      state has a `destroy` function of its own now (365 to 500 bytes), and
+      `single_instance_pool::replace` is linked (593).
+  - [ ] The helper lets the next client do it again: `single_instance_over` accepts an
+    elidable `vtr::task` in silence. Proposal: a task type without the mark for a state's
+    coroutine, as `web::handler_task` is, or a promise whose `operator new` refuses this
+    allocator for an elidable task at compile time. `http`, `mdns` and `ntp` use the helper
+    too, so it waits for their owners. There (linux-clang) the block is unused as well, but
+    each has one call site: `mdns`'s `run` 3,584 bytes (its `goodbye`, 448, three times),
+    `ntp`'s 1,304 and `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of
+    which 37,776 are the test's own handler.
+  - [ ] The same cause is larger in storage and USB, where every call awaited at once lies
+    in the caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair`
+    66,112, `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248;
+    `fat`'s `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir`
+    25,600, `remove` 19,560; `usb`'s `msc::disk::start` 49,048 (`exchange`, 4,680, again
+    and again), `hub_watcher::run` 14,152, `cdc::supervisor::run` 13,352; `sd`'s
+    `high_speed_card::read` 10,312. Looked at only.
+  - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
+    `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
+    neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`
+    (`metrics_fill.hpp`).
 
 ## Code size
 

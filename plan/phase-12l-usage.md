@@ -338,6 +338,28 @@ parts of the same area, each closed as a batch.
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.
+  - [x] `throw-trace`, the batch's pilot: an informed demo, in the short form. Three
+        programs, for a throw that is caught, one that nobody catches and one in a
+        coroutine; Windows and images are only linked to. Cut: "only your application's
+        functions", since optimized Clang's `main` counted as the platform's (12m). Also
+        run: 30 calls deep, 20 exceptions held at once, 32 threads that throw at once, a
+        stripped program, and what the capture costs
+        (`research/exception-traces/capture_cost.cpp`). A fresh agent wrote an adder of
+        lines `name=number` from the guide alone. It would use the library for coroutines
+        and without an operating system, and cpptrace for this program, which is what the
+        guide advises. What it doubted is now said plainly. A sceptical reader ran the
+        copied code: the handler hid deaths (`throw 42`, a core dump), a plugin's trace
+        named a function that never ran, and a child of `fork()` hung at its first throw.
+        The handler now ends in the usual one, `print_trace` works from any library and
+        shows what has no name by its file, and the hang is fixed in the library.
+  - [x] "In your own program" in `libraries/USAGE.md` says how a program outside this tree
+        gets vtr, and each guide links it (`usage.py sync` writes the line). Its CMake
+        text is a project that a test builds (`tests/consumer/`). `throw-trace`'s fresh
+        reader had to guess all of that. Behind it, no program outside the tree that takes
+        memory linked, and two `add_subdirectory` calls failed: both work now. Such a
+        program also got vtr's fuzz targets and its test harness, found in the first real
+        use from outside. Now a test requires every library that a hosted build has
+        (`consumer_every_library`) and refuses any target that is no library.
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
@@ -368,8 +390,8 @@ parts of the same area, each closed as a batch.
   - [x] The fresh readers' checks of `dhcp`'s and `dhcp6`'s guides: two newcomers'
         programs (a weather station, a door lock) written from the guides alone compile
         and do what their authors expected. A sceptical reader's ten findings and five
-        smaller ones are answered in the examples and the text; what needs the library is
-        in batch `dhcp-frames`.
+        smaller ones are answered in the examples and the text; what needed the library
+        landed with batch `dhcp-frames` (phase 12h, "Memory"), and both guides follow it.
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
 - [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.

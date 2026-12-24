@@ -61,6 +61,8 @@ either side of the threshold, and `range_db` the most it takes off. What you do 
 
 (`examples/curve_picture.cpp` draws the picture, with the same call.)
 
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
 ## Even out a voice
 
 A recording of someone who whispers, talks and shouts. The program calls the same curve
