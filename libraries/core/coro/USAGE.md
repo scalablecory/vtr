@@ -234,9 +234,9 @@ allocation outside them is the small frame of `start_detached` itself. The cramp
 never got as far as that: its own frame is made by the call `order(...)`, which throws
 `vtr::out_of_space`, and `run_order` catches that.
 
-Check your own type with `static_assert(vtr::alloc::allocator<my_frames>);`. One that
-lacks a function, or whose functions are not `noexcept`, is no compile error where you
-pass it: the frames then come from the default pool without a word.
+Both functions of your own type have to be `noexcept`. A type that lacks something is a
+compile error that says what. So is a `vtr::alloc::arena`, which frees nothing before all
+of it.
 
 ## When it goes wrong
 
@@ -408,8 +408,6 @@ that a library should have.
   name. Wanted: `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
 - `class frame_slots {` breaks 4: there is no ready-made place of a fixed size for frames.
   Wanted: `vtr::fixed_frames<2, 512> frames;`.
-- `static_assert(vtr::alloc::allocator<frame_slots<2, 512>>);` breaks 5: without this
-  line, an object that is no allocator is accepted and not used. Wanted: a compile error.
 - "links the page source besides `vtr::coro`" breaks 1: without that second target the
   linker asks for `take_system_chunks`, which names neither the target nor the reason.
   Wanted: `vtr::coro` brings it.

@@ -67,7 +67,11 @@ Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,
 never as an exception.
 
-What allocates is frames only, from the allocator given, else the default pool. A
+What allocates is frames only, from the allocator given, else the default pool. Something
+given that is no `alloc::allocator` is a compile error that names what it lacks. An
+`alloc::arena` is refused so: it frees nothing before all of it, so every child a request
+awaits would stay in it to the request's end, where the pool reuses one block for all, and
+a frame destroyed after the arena's release would be read there. A
 coroutine passes its allocator on to its children by type, or a single-instance pool over
 it (`alloc::single_instance_over<A>`) to a child called in a loop. `when_all`'s wrapper
 frames and a detached starter's come from the default pool whatever the tasks name. The
@@ -150,10 +154,6 @@ nothing walks it in a program without throw-trace's capture.
 
 ## Known hazards
 
-- **An argument that is no allocator is ignored.** `std::allocator_arg` followed by an
-  object that does not meet `alloc::allocator` compiles, and the frame comes from the
-  default pool. `alloc::arena` is one: it has no `deallocate`. So is a type whose
-  functions are not `noexcept`. Assert the concept where the type is chosen.
 - **Frame sizes depend on the compiler.** Clang at -O2 merges callee frames into their
   caller (HALO), giving fewer and larger frames than GCC: a frame count or size measured
   with one compiler does not hold for the other (`counting_frames` measures either).
@@ -196,6 +196,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
+- `coro_frames_refused_0` to `_8`: what is no allocator does not compile, and why is said.
 - `coro_refused_test`: the default pool empty under `when_all` and a detached start.
 - `coro_exceptions_qemu` (`tests/freestanding/coro_exceptions.cpp`, with the executor):
   the same on the in-tree runtime on all five no-OS presets, with the pool's slot counts.

@@ -273,12 +273,12 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         the tree only `http`'s `pipeline_client` example and the aarch64 kernel's
         `uart_demo` spawn so. Wanted: a scope that a throw can leave, for example a
         function that is given the scope, and joins it whatever happens.
-  - [ ] An object passed after `std::allocator_arg` that is not an `alloc::allocator` is
-        ignored without a word, and the frame comes from the default pool. `alloc::arena` is
-        one (it has no `deallocate`), although `frame.hpp`'s comment and the README of
-        `allocators` name an arena as usable; so is a type whose functions are not
-        `noexcept`. Wanted: a compile error, and a test that counts the default pool's
-        allocations for an arena.
+  - [x] An object passed after `std::allocator_arg`, or returned by
+        `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error that
+        names what it lacks (`coro_frames_refused_1` to `_8`), at no cost in an image. It was
+        ignored, and the frame came from the default pool. `alloc::arena` stays such an
+        object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment has
+        the reasons and the alternative. Nothing in the tree passed one.
 - [ ] Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw
       that shows the `co_await` chain, through coroutines, with nothing at throw or call
       sites, and an exception model that is the best available). Research:
