@@ -26,9 +26,9 @@ using fast_card =
     io::legacy_block_device<sd::high_speed_card<sd::testing::sim_host, exec::executor>>;
 
 // A card, and a FAT volume on it whose operations run to completion.
-template <class Card>
+template <class Card, class Host = sd::testing::sim_host>
 struct card_volume {
-  card_fixture<Card> on{{.blocks = 8192}};
+  card_fixture<Card, Host> on{{.blocks = 8192}};
   fat::volume<Card, 8> vol;
   alignas(64) std::byte cache[8 * 512];
 
@@ -48,6 +48,8 @@ struct card_volume {
   }
   fat::result<void> mount() { return wait(vol.mount(on.card, cache)); }
 };
+
+using lock_slot = sd::obeys_lock<sd::testing::sim_host>;
 
 // Bytes no two sectors of which are alike, for a file longer than one request.
 std::vector<std::byte> contents() {
@@ -84,6 +86,36 @@ void file_survives_a_remount() {
   const auto report = v.wait(fat::check(v.vol, std::span(bits)));
   REQUIRE(report);
   CHECK(report->clean());
+}
+
+// A locked card in a slot that obeys the switch: a volume on it is only read, and so is the
+// card. Unlocked and opened again it takes writes.
+template <template <class, class> class Card>
+void locked_card_is_not_written() {
+  card_volume<io::legacy_block_device<Card<lock_slot, exec::executor>>, lock_slot> v;
+  REQUIRE(v.on.up);
+  v.format();
+  const auto writes = [&] {
+    return v.on.count(sd::cmd::write_block) + v.on.count(sd::cmd::write_multiple_block);
+  };
+  const std::size_t before = writes();
+  v.on.host.locked = true;
+  CHECK(v.on.card.geometry().read_only);
+  REQUIRE(v.mount());
+  const auto refused = v.wait(v.vol.open("/new.txt", {.create = true}));
+  REQUIRE(!refused);
+  CHECK(refused.error() == fat::error::read_only);
+  REQUIRE(v.wait(v.vol.unmount()));
+  const auto wrote = v.on.write(100, 1, 0x5a);
+  REQUIRE(!wrote.status);
+  CHECK(wrote.status.error() == io::error::read_only);
+  CHECK_EQ(writes(), before);
+  CHECK(v.on.read(100).status.has_value());
+
+  v.on.host.locked = false;
+  REQUIRE(v.mount());
+  CHECK(v.wait(v.vol.open("/new.txt", {.create = true})).has_value());
+  CHECK(writes() > before);
 }
 
 // Every byte of the card.
@@ -223,6 +255,21 @@ TEST_CASE("sd: a FAT volume whose card is gone fails as io, and again after it")
     REQUIRE(!f);
     CHECK(f.error() == fat::error::io);
   }
+}
+
+TEST_CASE("sd: a locked card in a slot that obeys the switch is only read") {
+  locked_card_is_not_written<sd::card>();
+}
+TEST_CASE("sd high speed: a locked card in a slot that obeys the switch is only read") {
+  locked_card_is_not_written<sd::high_speed_card>();
+}
+
+TEST_CASE("sd: a slot that was not said to obey the lock switch writes a locked card") {
+  card_fixture<old_card> f;
+  REQUIRE(f.up);
+  f.host.locked = true;
+  CHECK(!f.card.geometry().read_only);
+  CHECK(f.write(3, 1, 0x5a).status.has_value());
 }
 
 TEST_CASE("sd: the card in the old form returns its failure and the borrowed buffer") {
