@@ -21,7 +21,7 @@
 // completes, with itself (the device has no native FUA). When a flush fails (fail_next())
 // each write that it covered is on the media or is lost, as options::seed chooses, and stays
 // so: reads go on seeing it until the power goes, and a later flush succeeds without it, as a
-// file's does on Linux. Only writing it again helps.
+// file's does on Linux. Only writing it again helps (memory_options::failed_flush_loses).
 // At a power cut (power_cut(), or the n-th write after cut_power_after_writes(n)) each
 // unflushed write, in flight or completed, is independently kept, lost or torn, and the
 // survivors land in a shuffled order, all chosen by the fault's seed; without a write cache,
@@ -65,6 +65,9 @@ struct memory_options {
   bool read_only = false;
   bool shuffle_completions = false; // complete in a seeded random order, not FIFO
   bool cancel_aborts = true;        // a cancel completes the operation as canceled
+  // Whether a failed flush may lose what it covered. false: the writes stay unflushed, and the
+  // next flush covers them. No disk promises that; for a test of something else.
+  bool failed_flush_loses = true;
   std::uint64_t seed = 1;           // for shuffle_completions, and for what a failed flush loses
 };
 
@@ -425,7 +428,7 @@ private:
     s.payload.kind = detail::op_kind::flush;
     ++stats_.flushes;
     if (injected_failure()) {
-      if (powered_)
+      if (powered_ && opts_.failed_flush_loses)
         settle([](const record& r) { return r.completed; },
                [this](const record&) { return rng_.below(2) == 0; });
       finish_later(s, err(io::error::io_failure));

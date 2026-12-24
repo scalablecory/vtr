@@ -145,6 +145,14 @@ TEST_CASE("block: what a failed flush covered may be lost, and flushing again do
   }
   CHECK(kept > 4);
   CHECK(lost > 4);
+
+  disk kind({.failed_flush_loses = false});
+  REQUIRE(kind.write(3, 1, 0x11));
+  kind.dev.fail_next(1);
+  CHECK(!kind.flush());
+  CHECK_EQ(kind.dev.unflushed(), 1u);
+  CHECK(kind.flush());
+  CHECK_EQ(kind.held(3, 0x11), bytes_per_block);
 }
 
 TEST_CASE("block: a power cut damages the write on its way, also with no write cache or as FUA") {
