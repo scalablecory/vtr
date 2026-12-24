@@ -14,6 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   small blocks. A chunk's header grows from 64 to 1040 bytes. The hazard "Giving a pool
   chunk back walks the CPU's free lists" is now
   "A burst's give-back is paid by the frees of the burst".
+- Fix: `from_pmr` and `from_std` return `nullptr` when the resource or allocator under
+  them throws. Their `allocate` is `noexcept`, so running out ended the program.
 - A usage guide (`USAGE.md`) and five examples whose output is tested:
   `allocators_example` (sounds in fast memory while there is room),
   `allocators_playlist`, `allocators_jobs`, `allocators_speed` and

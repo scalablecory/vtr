@@ -171,8 +171,8 @@ report tickets map
 ```
 
 The lock ends with `mine`, also when an exception leaves the task. **Give it a name.**
-`co_await p.free.lock();` alone locks and unlocks on the same line, keeps nobody out, and
-no compiler warns you. Those who wait get it in the order they came.
+`co_await p.free.lock();` alone locks and unlocks on the same line and keeps nobody out.
+Clang warns about it, GCC does not. Those who wait get it in the order they came.
 
 ## Hand something to another thread
 
@@ -319,10 +319,11 @@ itself. Where someone else can, write `if (!sent)` after
   there is one less for ever. For a number of one, take a `mutex`, whose guard gives back
   by itself.
 - **It is destroyed while someone waits.** The program ends with
-  `vtr panic: assertion failed: list_.empty()`. If the waiting task was just let go, by
-  `set()` or `release()`, but has not run yet, nothing stops you, and the task reads freed
-  memory when it wakes. So let the scope that holds the tasks end first, as in all the
-  programs here; `set()` and then destroying is not enough.
+  `vtr panic: assertion failed: list_.empty()`, and for a mutex that somebody holds with
+  `a sync::mutex was destroyed while it was locked`. Once the waiting tasks were let go, by
+  `set()`, `release()` or `close()`, you may destroy it, even if they have not run yet. But
+  a task that has its place in a semaphore will want to `release()` it, so there let the
+  scope that holds the tasks end first, as in all the programs here.
 - **It is used from another thread or an interrupt handler.** Nothing notices, and the
   queues break. Use a ring for the one, and for the other `exec::interrupt_source`, the
   executor's way from a handler to a task.

@@ -58,9 +58,6 @@ Claude's reading, the protocol both leads follow:
   `platforms/aarch64-kernel`.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
   `hal/linux/gheap-linux`; decision 0205.
-- **PC lead, `core-defects`** (2026-12-24): headers, source and tests of
-  `libraries/core/` `sync`, `buffer` (`chain`, `shared_slice`), `random` (`between`) and
-  `allocators` (`from_pmr`, `from_std`). No API that your claimed components call changes.
 - **PC lead, tools batch 12** (2026-12-24): `tools/check.py`'s `list`,
   `tools/usage/`, `tools/boards.py`; `plan/tools.md` A41 and J61.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

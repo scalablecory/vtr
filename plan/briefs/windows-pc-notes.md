@@ -64,6 +64,14 @@ Since a596484f9:
   Freed in order it is 12.1 ns, not 11.4; an allocation and its free are as before. A burst
   leaves two or three chunks behind, at most seven (1.75 MiB). A chunk's header is 1040
   bytes, not 64. The page heap below still gives back in quadratic time: 12h has the item.
+- **`core-defects`:** changes of behaviour that a caller can notice:
+  - `sync`: a canceled event wait answers `canceled` even if the event was set since;
+    destroying a locked mutex panics; `channel::lost()` counts a value whose receiver was
+    destroyed before it ran, when the channel had filled.
+  - `buffer`: a chain that was moved from is empty; a piece of no bytes takes no place.
+  - `random::between` is even over every range; small ranges give the same numbers as before.
+  - `from_pmr` and `from_std` return `nullptr` where a throw ended the program.
+  - hello_web shrinks by 1.8 KB of code.
 - **The guides of the buses** (12l batch 10): `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`,
   `pwm`, `adc`, `usb`. Their board examples boot on QEMU's Pi 3, but for `pwm`'s and `i2s`'s,
   which it does not model. 12m has two defects: the Pi's I2C driver reports success for a
@@ -81,10 +89,19 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
 
 ## On your paths, for you to know
 
-- `vtr::sync` reads freed memory when an event is set and destroyed before the woken task has
-  run, and the other primitives share the path. The PC fixes it (`plan/claims.md`). Whether
-  http's pipeline or the web host's `live_log` can meet it is being checked, and you get
-  what is found.
+- **A use after free in http's `pipelined_client`,** proved with a program under ASan
+  (`research/http-turn-awaiter/turn_awaiter.cpp`, whose head says how to run it). A request
+  fails for want of a buffer and wakes a task that waits in `begin()`; the client is
+  destroyed before that task runs; `turn_awaiter` (`pipeline.hpp`, lines 369 to 391) then
+  reads `c->broken_`, in `await_resume` or in its destructor. The header's rule ("Requests
+  must be destroyed before the client") is kept: a waiting `begin()` has no request yet.
+  Mending the awaiter is not enough, since `start()` uses the client after its waits too.
+  Either state and assert the rule, counting woken waiters, which are no longer queued, or
+  make the wait safe.
+- `live_log.hpp` has the same shape, by reading only: `await_resume` (line 148) and
+  `~reader` use `feed_`, and nothing makes the feed outlive its streams.
+- `vtr::sync`'s own defect of this kind is fixed (below): an event, semaphore, mutex or
+  channel may be destroyed once it has let its waiters go.
 - **The image's size is stale on both pages again.** They say 1,684,480 bytes; `pool-release`
   adds 1,792 bytes of code to hello_web on x86-64 and 2,048 on arm64. The page is in your
   claim, so the PC has not touched either (`tools/readme_image.py measure --build`). **A

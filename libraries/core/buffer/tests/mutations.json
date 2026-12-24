@@ -14,5 +14,14 @@
   "test": "buffer_test",
   "filter": "share",
   "why": "share() panics short of it"
- }
+ },
+ {"file": "libraries/core/buffer/include/vtr/buffer/shared.hpp", "from": "return n.fetch_sub(1, std::memory_order_acq_rel) == 1;", "to": "return n.fetch_sub(1, std::memory_order_release) == 1;", "test": "buffer_test", "filter": "threads drop slices of one block", "preset": "linux-tsan", "why": "the last owner does not wait for what the others did with the storage"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/shared.hpp", "from": "return n.fetch_sub(1, std::memory_order_acq_rel) == 1;", "to": "return n.fetch_sub(1, std::memory_order_acquire) == 1;", "test": "buffer_test", "filter": "threads drop slices of one block", "preset": "linux-tsan", "why": "an owner's reads are not over for the last one"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/shared.hpp", "from": "return n.fetch_sub(1, std::memory_order_acq_rel) == 1;", "to": "if (n.fetch_sub(1, std::memory_order_release) != 1) return false; std::atomic_thread_fence(std::memory_order_acquire); return true;", "test": "buffer_test", "filter": "threads drop slices of one block", "preset": "linux-tsan", "why": "a fence for the last owner: right, but ThreadSanitizer reports it in users' programs"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "count_(std::exchange(other.count_, 0))", "to": "count_(other.count_)", "test": "buffer_test", "filter": "a moved-from chain is empty", "why": "a chain that was moved from keeps its count"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "bytes_(std::exchange(other.bytes_, 0))", "to": "bytes_(other.bytes_)", "test": "buffer_test", "filter": "a moved-from chain is empty", "why": "a chain that was moved from keeps its size"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "count_ = std::exchange(other.count_, 0);", "to": "count_ = other.count_;", "test": "buffer_test", "filter": "a moved-from chain is empty", "why": "a chain that was assigned from keeps its count"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "bytes_ = std::exchange(other.bytes_, 0);", "to": "bytes_ = other.bytes_;", "test": "buffer_test", "filter": "a moved-from chain is empty", "why": "a chain that was assigned from keeps its size"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "if (s.size() == 0)", "to": "if (s.size() == 0 && false)", "test": "buffer_test", "filter": "a piece of no bytes takes no place", "why": "empty pieces fill the chain"},
+ {"file": "libraries/core/buffer/include/vtr/buffer/chain.hpp", "from": "if (s.size() == 0)", "to": "if (s.size() == 0 && count_ < N)", "test": "buffer_test", "filter": "a piece of no bytes takes no place", "why": "a full chain refuses an empty piece"}
 ]
