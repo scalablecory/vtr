@@ -78,11 +78,16 @@ void begin_text() noexcept {
 } // namespace
 
 void setup(const board& b) noexcept {
-  the_board = b;
-  if (b.uart) {
+  // The console first, so that a refusal is read. A second call leaves it as it is.
+  if (b.uart && time_base == nullptr) {
     uart = new (uart_storage) uart_type(regs::mmio_bus<>(b.uart));
     uart->init(b.uart_divider);
   }
+  if (b.line_count > exec::interrupt_source::max_lines)
+    panic("cortex-m: more interrupt lines than an interrupt_source has");
+  if (time_base != nullptr)
+    panic("cortex-m: setup is called once");
+  the_board = b;
   if (!b.time_base || !b.deadline || b.timer_hz < 1000)
     panic("cortex-m: the board has no timers");
   scale = time::tick_scale::from_hz(b.timer_hz);

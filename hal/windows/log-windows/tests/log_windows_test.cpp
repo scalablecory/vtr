@@ -246,21 +246,48 @@ TEST_CASE("log-windows: a line from a second thread panics") {
 }
 
 TEST_CASE("log-windows: an output moved goes on, and one assigned over ends") {
+  script by;
+  console_out out({.handle = &by, .write = &script::write});
+  out.write("one\n");
+  console_out moved = std::move(out);
+  moved.write("two\n");
+  moved = std::move(out); // which holds nothing now
+  std::string text;
+  for (const auto& part : by.given) // its thread has ended
+    text += part;
+  CHECK_EQ(text, std::string("one\ntwo\n"));
+}
+
+TEST_CASE("log-windows: a second output is refused until the first has ended") {
   script first, second;
+  const auto refused = [&] {
+    try {
+      const console_out out({.handle = &second, .write = &script::write});
+    } catch (const vtr::state_conflict& e) {
+      return e.is(vtr::errc::exists);
+    }
+    return false;
+  };
   {
     console_out out({.handle = &first, .write = &script::write});
+    const unsigned before = open_handles();
+    CHECK(refused());
+    CHECK(refused()); // a refusal is not the end of the first
+    CHECK_EQ(open_handles(), before);
     out.write("one\n");
-    console_out moved = std::move(out);
-    moved.write("two\n");
-    moved = console_out({.handle = &second, .write = &script::write});
-    std::string text;
-    for (const auto& part : first.given) // its thread has ended
-      text += part;
-    CHECK_EQ(text, std::string("one\ntwo\n"));
-    moved.write("three\n");
+  }
+  REQUIRE(first.given.size() == 1u);
+  CHECK_EQ(first.given[0], std::string("one\n"));
+  try {
+    const console_out small({.ring_bytes = 1023});
+  } catch (const vtr::invalid_argument&) {
+  } // refused itself, it does not stand in the way of the next
+  {
+    console_out out({.handle = &second, .write = &script::write});
+    out.write("two\n");
   }
   REQUIRE(second.given.size() == 1u);
-  CHECK_EQ(second.given[0], std::string("three\n"));
+  CHECK_EQ(second.given[0], std::string("two\n"));
 }
 
 TEST_CASE("log-windows: a logger's record goes through, without colours on a pipe") {

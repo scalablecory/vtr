@@ -193,6 +193,18 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     vtr_qemu_test(NAME ${name}_qemu IMAGE ${name}_demo TIMEOUT 60
       EXPECT "vtr: ${says}" "vtr exception 14 #PF" ARGS --expect-status 35)
   endforeach()
+  # The local APIC set up a second time: refused, or the new mode holds.
+  foreach(second IN ITEMS "1;xapic;35;vtr panic: the local APIC is in x2APIC mode"
+                          "2;x2apic;33;setup demo ok")
+    list(GET second 0 n)
+    list(GET second 1 name)
+    list(GET second 2 status)
+    list(GET second 3 says)
+    vtr_uefi_image(NAME setup_${name}_demo SOURCES demo/setup_demo.cpp DEPS x86_64-uefi)
+    target_compile_definitions(setup_${name}_demo PRIVATE VTR_SETUP=${n})
+    vtr_qemu_test(NAME setup_${name}_qemu IMAGE setup_${name}_demo TIMEOUT 60
+      EXPECT "${says}" ARGS --expect-status ${status} --forbid "setup taken")
+  endforeach()
   # The runtime's memory functions, timed in the guest (labels: not part of the test run's
   # verdict on speed; it checks the candidates' results).
   vtr_uefi_image(NAME runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS x86_64-uefi)

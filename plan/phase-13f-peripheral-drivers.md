@@ -454,27 +454,22 @@ QEMU models the blocks of the first six items; the last has register models.
             a transfer. Found on the way: blocks mapped where the engine cannot reach stayed
             mapped.
       - [x] `rp2350`: `spi_master::open` is false during a DMA exchange.
-      - [ ] `x86_64`, by reading: `set_tsc_frequency` a second time rescales the whole count, so
-            `tsc_clock` jumps, back as well as forward; nothing says once or refuses. The one
-            caller (`platforms/x86_64-uefi`'s entry) calls it once.
-      - [ ] `x86_64`, by reading: `setup_local_apic_without_timer` on the boot core with
-            `x2apic` true after a call with it false leaves `xapic_enabled` set, so interrupts
-            are then sent through registers that x2APIC mode ignores. No caller does it.
+      - [x] `x86_64`: `set_tsc_frequency`'s comment says once, and what a second call does to
+            the clock. A panic there cost `hello_minimal` 152 bytes (32 of code, 96 of
+            read-only data, 24 of data), so nothing checks it. The one caller
+            (`platforms/x86_64-uefi`'s entry) calls it once.
+      - [x] `x86_64`: `setup_local_apic_without_timer` in x2APIC mode after a call without it
+            sends interrupts the new way; asked for the registers in x2APIC mode, it panics.
             `setup_cpu` again is harmless, and refused (an assertion) once other cores run;
             so is `start_cores`.
-      - [ ] `cortex_m`, by reading: `setup(board)` says "once" and does not refuse a second
-            call. It restarts the time base and keeps the count of its wraps, so the clock
-            jumps, and leaves the first board's interrupt lines enabled.
-      - [ ] `cortex_m`, by reading: `board::line_count` above `interrupt_source::max_lines` is
-            not refused.
-      - [ ] `windows`, by reading: a second `log::windows_console::console_out` is taken
-            though the header says one per process. That a panic loses its last lines is a
-            known hazard in the README; that the end of the first turns escape sequences
-            off under the second is written nowhere. The rest of `windows` opens in
-            constructors and factories, and `uefi` holds no state: nothing to find there.
-- [ ] `gpio::edge_latch::end(error)`: a latch can end a wait only as `disarmed`, so `rp1`
-      turns that into `fault` in an awaiter of its own when its chip is gone. In the latch it
-      would be smaller, and serve every bank behind a bus.
+      - [x] `cortex_m`: `setup(board)` panics when called a second time.
+      - [x] `cortex_m`: `setup` panics on a `board::line_count` above
+            `interrupt_source::max_lines`.
+      - [x] `windows`: a second `log::windows_console::console_out` is refused while one lives.
+            The rest of `windows` opens in constructors and factories, and `uefi` holds no
+            state: nothing to find there.
+- [x] `gpio::edge_latch::end(error)` ends a wait with a driver's error, and the pin stays
+      armed. `rp1` needs no awaiter of its own any more.
 
 ## Portable buses and protocols
 

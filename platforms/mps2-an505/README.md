@@ -87,6 +87,8 @@ more than one core, and a heap.
   for 20 ms: one interrupt, and other tasks run. Then the interrupt that was left pending,
   the timer's next one, two pulses on a shut line that come as one after `enable_line`,
   and `self_interrupt` on a shut line. Mutations are in `hal/cortex_m`'s spec.
+- `cm_setup_twice_qemu` and `cm_setup_lines_qemu` (`demo/setup_demo.cpp`): a second setup,
+  and a board with 33 lines, panic.
 - `cm_overflow_qemu`: a runaway recursion ends in "stack overflow (main stack limit)" and
   a panic, with exit status 35.
 - `cm_frames_qemu`: a chain of awaits, one for every 64 bytes of the system pages, all

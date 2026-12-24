@@ -46,9 +46,13 @@ void send(std::uint32_t apic_id, std::uint32_t command) noexcept {
 void setup_local_apic_without_timer(detail::core_block& b, bool x2apic) noexcept {
   if (x2apic) {
     detail::enable_x2apic(b, lvt_masked);
+    if (b.index == 0)
+      detail::xapic_enabled = false; // the registers no longer answer
     return;
   }
   const std::uint64_t base = cpu::rdmsr(ia32_apic_base);
+  if ((base & (1u << 10)) != 0)
+    panic("the local APIC is in x2APIC mode: its registers do not answer");
   constexpr std::uint64_t address_bits = ((std::uint64_t{1} << 52) - 1) & ~std::uint64_t{0xfff};
   if ((base & address_bits) != detail::xapic_address)
     panic("the local APIC's registers are not at 0xfee00000");

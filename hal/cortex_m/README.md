@@ -123,6 +123,8 @@ tests run them against simulated registers.
     all returned.
   - `cm_held_line_qemu`: a device that holds its line is taken once and does not keep
     others from running; pulses on a shut line wait for `enable_line` and come as one.
+  - `cm_setup_twice_qemu`, `cm_setup_lines_qemu`: a second setup, and a board with more
+    lines than an `interrupt_source` has, panic.
   - `cm_overflow_qemu`: a runaway recursion stops at MSPLIM and is reported.
   - `cm_frames_qemu`: a frame the pools cannot hold panics.
   - `cm_console_stall_qemu`: a console that nobody reads costs one wait, then says what

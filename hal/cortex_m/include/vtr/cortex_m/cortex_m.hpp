@@ -60,7 +60,8 @@ struct board {
 // With interrupts masked, once: the console, the timers and their interrupts, the
 // interrupt lines (enabled, lowest priority), the stack limit and the fault handlers'
 // enables (MemManage, BusFault, UsageFault; division by zero traps). Panics on a board
-// without timers or a timer clock below 1 kHz.
+// without timers, with a timer clock below 1 kHz or with too many lines, and when called a
+// second time: the clock would start again.
 void setup(const board& b) noexcept;
 
 // --- serial console (CMSDK UART) ------------------------------------------------------------
