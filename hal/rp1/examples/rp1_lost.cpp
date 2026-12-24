@@ -34,7 +34,7 @@ int main() {
   quiz::question now;
   vtr::start_detached(quiz::player("red", *button, *lamp, now));
   // guide: lost
-  bench.rp1.link_down(); // on a board: the chip lost its power, or was reset
+  bench.rp1.link_down(); // from here on the processor does not reach the chip
   pins.poll();
   if (pins.gone() != 0) { // how many polls found no chip, ever
     std::printf("the chip is gone; %d task still waits for the button\n", now.playing);

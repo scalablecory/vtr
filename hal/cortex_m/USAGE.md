@@ -135,7 +135,7 @@ tell the pin that it was seen; there is no driver for the board's pins here.
 the interrupts' numbers, and where the stack ends. A whole start, with the vector table
 and the memory, is [`startup.cpp`](../../platforms/mps2-an505/src/startup.cpp). A chip
 with another timer cannot use `setup`, and needs changes in this component;
-[`rp2350`](../rp2350/README.md) has drivers for that chip, and does not use this one.
+[`rp2350`](../rp2350/USAGE.md) has drivers for that chip, and does not use this one.
 
 ## Where it stands
 

@@ -10,7 +10,7 @@ from the pins to the SD card.
 the rest only on models of the chip. [The table](#what-else-is-in-it) says which. If Linux
 is fine on your Pi, use it. Without Linux, [Circle](https://github.com/rsta2/circle) has
 run on real Pis for years. What you get here instead is a program that you can try on a
-PC, over models that fail as the chip can fail.
+PC, over models that you can make fail.
 
 ## A first program
 
@@ -210,7 +210,7 @@ part, `pm.hpp` and `thermal.hpp` for the next two, and `vtr/aarch64/aarch64.hpp`
 | `board_revision()` | a code; `decode_revision` makes the board, its memory and its chip of it |
 | `board_serial()`, `mac_address()` | the board's serial number; its network address, six bytes |
 | `clock_rate(pi::clock_id::arm)` | how fast a clock runs, in Hz. Others are `core`, `uart`, `emmc` |
-| `temperature()`, `max_temperature()` | thousandths of a degree; from the second one on, the firmware slows the processor down |
+| `temperature()`, `max_temperature()` | thousandths of a degree: now, and the most that the firmware calls safe |
 | `throttled()` | `under_voltage()` and `throttled()` are now; `occurred()` has the same as bits, for earlier |
 | `arm_memory()` | where this processor's memory begins, and its size in bytes |
 

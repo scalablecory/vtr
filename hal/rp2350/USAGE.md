@@ -2,9 +2,10 @@
 
 A strip of coloured lights hangs on one wire. It wants a pulse every 1.2 millionths of a
 second, and whether the pulse is short or long says which color. A processor that also
-does something else hardly keeps that beat. This chip has small helpers for it, called PIO: each
-runs a program of a few steps, to the clock, while your program does other things. This
-library lets you write such programs in C++, and has drivers for the chip's other parts.
+does something else hardly keeps that beat. This chip has small helpers for it, called
+PIO: each runs a program of a few steps, to the clock, while your program does other
+things. This library lets you write such programs in C++, and has drivers for the chip's
+other parts.
 
 **Has it run on a real Pico 2? No, not yet.** QEMU does not have this chip either. All of
 it is tested on models written from the chip's data sheet, and compiled for the chip. If

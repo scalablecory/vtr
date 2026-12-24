@@ -185,7 +185,7 @@ if (pins.take_input(23).error() == gpio::error::in_use)
 
 <!-- example: examples/rp1_lost.cpp#lost -->
 ```cpp
-bench.rp1.link_down(); // on a board: the chip lost its power, or was reset
+bench.rp1.link_down(); // from here on the processor does not reach the chip
 pins.poll();
 if (pins.gone() != 0) { // how many polls found no chip, ever
   std::printf("the chip is gone; %d task still waits for the button\n", now.playing);
@@ -211,8 +211,8 @@ no more pins can be taken
 
 - **Ask `pins.gone()` after each `poll()`.** Nothing else tells you: a waiting task sleeps
   on, and `read()` gives true, as for a button that nobody presses.
-- **An output keeps its last level for as long as the chip has power.** Your program
-  cannot reach it any more. A motor needs a stop that does not depend on this chip.
+- **An output may stay as it was,** as the lamp does here. Your program cannot reach it any
+  more. A motor needs a stop that does not depend on this chip.
 
 ## Where it stands
 
