@@ -439,6 +439,9 @@ Done:
   (`--since main` chose 495 hello-web entries, 2.6 to 12.2 h, when only scripts had
   changed); and `--oracle-rev REV`, an entry run against the test scripts at REV, to tell
   a lost kill from one never made. (12g hwnet, 2026-12-24.)
+- [ ] **A46.** `mutate.py --since main` selects by the `TEST_CASE`s whose source changed,
+  not by any changed file of the test: one changed helper in dhcp's tests selected all 69
+  entries (15 to 37 min), when 4 reached the change. (12g udpsrc, 2026-12-24.)
 
 ## B. check.py test, build and list
 
@@ -604,6 +607,11 @@ Done:
   "ninja: error: unknown target 'acpi_example'"; the PC lead the same day; tools batch 12.)
 
 ## C. check.py gate and lint
+
+- [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
+  failure, so the summary alone lists every failure: a worker read the last lines of a
+  dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
+  2026-12-24.)
 
 - [ ] **A62.** `mutate.py` lists the entries, over all specs, that have no verdict at the
   current code, without running them. Two entries of `rp2350` proved nothing, one a

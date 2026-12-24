@@ -1106,9 +1106,22 @@ line), each part's absence still proven by a footprint gate.
                 .text +512 on kvm-x86_64 (symbols +457: `send_as` +1678 against `send_to`
                 -1654, `send_from` +125, dhcp's `send_operation` +189, `client::run`
                 +105, `client::send` +11) and +0 on qemu-aarch64 (symbols +340).
-          - [ ] partial: the other IPv4 labs keep `--no-ping` (Claude's reading: there the
-                OFFER precedes any link-local bind, and the ping would add 3 s to each
-                boot; the alternative, the ping everywhere, tests the race nowhere more).
+          - [x] The other IPv4 labs keep `--no-ping`: closed without the change (the
+                lead, 2026-12-24). Every host's client now sends its ciaddr-0 messages
+                from 0.0.0.0 (below), so the race is gone from the product, and
+                `hello_web_qemu_no_rtc` runs the ping where the link-local bind can come
+                first; the ping would add 3 s to each other boot and test the race nowhere
+                more. The alternative was the ping in every lab.
+          - [ ] `hello_web_qemu_no_rtc` waits 30 s for the lease (`LEASE_AFTER_DHCP_S`,
+                raised from 15 s after 1 of 5 boots failed: dnsmasq ACKed the next
+                DISCOVER 10 s after it started, and the lease line follows the RFC 5227
+                probe of up to 7 s). The bound fails again if dnsmasq starts after the
+                client's fourth DISCOVER (~29 s after power-on). Claude's reading: cycle
+                the link after dnsmasq starts, which is deterministic but tests the
+                link-return path instead; or start dnsmasq at a fixed point before it.
+          - [ ] netstack: fold `src/stack_udp_from.cpp` into `src/stack_udp.cpp` when next
+                touched; the linker drops an uncalled `send_from`, so the file saves
+                nothing.
           - [x] Every host's client sends its ciaddr-0 messages from 0.0.0.0 (RFC 2131
                 4.1), not only a `broadcast_host`'s: INIT-REBOOT's REQUEST after a link
                 returns on console_dhcp_host (hello_minimal) left from the address it

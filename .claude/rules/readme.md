@@ -59,7 +59,8 @@ a change to the component updates the guide and its examples in the same commit;
 feature or a shorter way to do a task goes in when it makes the showcase better; every
 code block is a tested example, and "Where it stands" keeps the grade true. When a change
 to a public header leaves the guide as it is, its CHANGELOG entry says "Usage guide
-unchanged: <why>" (the release step refuses a change with neither).
+unchanged: <why>" at the start of a line of its own (the release step reads only that,
+and refuses a change with neither).
 
 ## What a README says
 
