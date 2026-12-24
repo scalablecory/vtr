@@ -39,7 +39,8 @@ takes the set in a quiet window, `measure` skill): the request times on the log 
 so a run under load shows them slow and uneven. docs/README.md records the load at the start and the
 end. --unlocked takes a draft without the lock, and docs/README.md says so: such a set is for
 looking at, not for committing. Then in an unprivileged network namespace (the lab of
-examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org) boots
+examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org, and
+as time.local at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it) boots
 it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale 1, 100
 columns for the status line and 29 rows of log, so the log fills the picture). From the grid's first
 picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's first
@@ -49,7 +50,8 @@ distinct-server queries and ensemble acquisition and refinement after the HTTP r
 taking their final pictures. TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the
 HTTP/2 requests on one connection (one handshake line, then its requests), with HTTP/3 GETs on UDP
 443 among them (aioquic's client, examples/hello-web/tests/h3_client.py, a QUIC connection a step;
-without aioquic's Python the run refuses before booting), JSON GETs and POSTs, a 404, a 400 and the
+without aioquic's Python a run whose traffic has HTTP/3 steps refuses before booting,
+http3_interpreter), JSON GETs and POSTs, a 404, a 400 and the
 two failing routes. Then, the console quiet, the last screendump; and each failing route's page
 (fetched as text/html during the traffic) rendered by headless Chromium (Playwright's, in
 ~/.cache/ms-playwright) or else `firefox --headless` at --page-width pixels, cropped to its content.
@@ -130,6 +132,9 @@ LAST_FRAME_CS = 300  # the pause on the last frame before the animation loops, u
 # frame's speed, as its delay is.
 IDLE_CAP_CS = 100
 MAX_GIF_BYTES = 1_000_000
+# The most colors one picture of the event log's text grid has (its palette is the
+# console's 16); firmware_frames drops leading pictures with more.
+GRID_MAX_COLORS = 16
 
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
 # connection to port 80; ('h2', [request, ...]) sends its requests at once as streams of
@@ -664,11 +669,27 @@ def boot(args, tmp, shell, interpreter):
         guest.wait()
 
 
+def firmware_frames(pictures):
+    """How many leading pictures still show the firmware's screen: the console prints the
+    display line before the screen is redrawn, so the first screendump can catch the boot
+    logo. The grid draws from a palette of a handful of colors (GRID_MAX_COLORS); the
+    logo's picture has many more. Never the last picture."""
+    skip = 0
+    while skip + 1 < len(pictures):
+        rgb = pictures[skip][2]
+        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) <= GRID_MAX_COLORS:
+            break
+        skip += 1
+    return skip
+
+
 def write_animation(run, path, log=print):
     """The GIF of a boot's frames and its last picture: its size in bytes. Refuses one
     over MAX_GIF_BYTES (a longer --interval takes fewer frames)."""
     pictures = [png.read_ppm(p) for _, p in run['frames']] + [png.read_ppm(run['last'])]
     times = [t for t, _ in run['frames']]
+    skip = firmware_frames(pictures)
+    pictures, times = pictures[skip:], times[skip:]
     speeds = frame_speeds(times, run['traffic'], run.get('traffic_end'))
     delays = frame_delays(times, run['end'], LAST_FRAME_CS, speeds)
     colors, frames = animation_frames(pictures, delays, speeds, LAST_FRAME_CS)
@@ -684,6 +705,32 @@ def write_animation(run, path, log=print):
     return len(data)
 
 
+def http3_interpreter(traffic, find=lambda: h3_fetch.python()):
+    """The aioquic Python that runs TRAFFIC's HTTP/3 steps (find(): h3_fetch.python), or
+    None when it has none; a RuntimeError when it has some and none is found."""
+    if not any(kind == 'h3' for kind, _ in traffic):
+        return None
+    interpreter = find()
+    if interpreter is None:
+        raise RuntimeError('no aioquic Python for the HTTP/3 traffic (VTR_AIOQUIC_PYTHON, or '
+                           '~/.local/opt/aioquic-*/bin/python, as hello_qemu_test.py finds it)')
+    return interpreter
+
+
+# In fixture mode, time.local's address: a second address of the lab's tap, where the same
+# chronyd answers as at pool.ntp.org's (HOST_ADDR), so the guest has a local NTP server as
+# the live modes do, and its lookup is not a DNS failure on the log. Outside dnsmasq's
+# DHCP range (netns.Dnsmasq's).
+LOCAL_NTP_ADDR = '192.168.100.3'
+
+
+def fixture_dns_records():
+    """dnsmasq's records for fixture mode's NTP names: pool.ntp.org at the lab's host and
+    time.local at LOCAL_NTP_ADDR (hello.cpp's web::ntp names)."""
+    return ['--host-record=pool.ntp.org,' + lab.HOST_ADDR,
+            '--host-record=time.local,' + LOCAL_NTP_ADDR]
+
+
 def take(args, optimizer):
     """Boots the image in the lab (again while the console lacks NTP's first adjustment, up
     to ATTEMPTS times), drives TRAFFIC and writes the pictures: {file: bytes}."""
@@ -691,15 +738,14 @@ def take(args, optimizer):
     if shell is None:
         raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
                            'DevTools pipe): `npx playwright install chromium`')
-    interpreter = h3_fetch.python()
-    if interpreter is None:
-        raise RuntimeError('no aioquic Python for the HTTP/3 traffic (VTR_AIOQUIC_PYTHON, or '
-                           '~/.local/opt/aioquic-*/bin/python, as hello_qemu_test.py finds it)')
+    interpreter = http3_interpreter(TRAFFIC + DASHBOARD_TRAFFIC)
     peers = json.loads(os.environ.get(live_ntp.ENV, '[]'))
     peer = dns = transport = None
     if not args.lan_tap:
         lab.netns.reexec_in_netns(mount=True)
         lab.netns.setup_tap('tap0', lab.HOST_ADDR + '/24')
+        if not peers:
+            lab.netns.sh('ip', 'addr', 'add', LOCAL_NTP_ADDR + '/24', 'dev', 'tap0')
     extra = [
         # --filter-AAAA answers the image's AAAA query (asked first) with no data: dnsmasq
         # 2.91 otherwise refuses it, with no upstream, and the log shows a server failure.
@@ -711,8 +757,9 @@ def take(args, optimizer):
             extra += live_ntp.dns_records(peers)
         elif not args.lan_tap:
             lab.ntp_peer.own_run_chrony()
-            peer = lab.ntp_peer.Chronyd(lab.HOST_ADDR, '192.168.100.0/24')
-            extra += ['--host-record=pool.ntp.org,' + lab.HOST_ADDR]
+            peer = lab.ntp_peer.Chronyd(lab.HOST_ADDR, '192.168.100.0/24',
+                                        also=(LOCAL_NTP_ADDR,))
+            extra += fixture_dns_records()
         if not args.lan_tap:
             dns = lab.netns.Dnsmasq('tap0', dns_port=53, extra=extra)
         attempts = 1 if args.live_ntp or args.lan_tap else ATTEMPTS

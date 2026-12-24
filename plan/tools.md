@@ -585,6 +585,12 @@ Done:
   the 12m coro-gheap and core-defects self-review, 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
+- [ ] **C63.** A gate step says how many things it checked and fails at 0, in one place
+  (`step` in `tools/gate.py`): today each script has a rule of its own, and a new step can
+  forget it. Input: the count in a script's last line. (From the gate-windows self-review,
+  2026-12-24.)
+- [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
+  tests. A scratch program answered it for C62. (The same self-review.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -747,6 +753,9 @@ Done:
 
 ## D. footprint.py and image sizes
 
+- [ ] **D31.** `footprint.py diff --symbols` truncates names and folds a coroutine's
+  `.resume` and `.destroy` together: show the suffixes and whole names. (From the 12g
+  close-(i) self-review, 2026-12-24.)
 - [ ] **D30.** `tools/footprint/variant.py PATCH`: build a program with a patch applied (a
   feature disabled, a function moved) and diff it against the unpatched build, without a
   worktree's edit-build-revert by hand. (From the 12g dashboard self-review, 2026-12-24.)
@@ -2034,6 +2043,12 @@ Done:
   the event log's colours or prefixes) before it is committed; and refuse for a missing
   aioquic only when the run's traffic has HTTP/3 steps. (From the 12g dashboard
   self-review, 2026-12-24.)
+  - [x] The aioquic refusal: `screenshots.py`'s `http3_interpreter` looks for aioquic's
+    Python only when the traffic has an HTTP/3 step and refuses then without one
+    (`test_screenshots.py`'s `AioquicTest`, 3 mutations killed).
+  - [ ] `--audit DIR` is not written. It reads the GIF's frames too, not only the console:
+    W or E rows, and a frame off the text grid's palette (a firmware picture). (From the
+    12g close-(i) self-review, 2026-12-24.)
 
 - [ ] **K1.** `readme_image.py resolve`: settle a merge conflict in its generated blocks
   only (take either side, then `measure --build`, and stage), as `plan.py resolve` does

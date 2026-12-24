@@ -275,7 +275,7 @@ the device at address 0: reset or disable its port before another device is enum
 
   | operation | Clang | GCC |
   |---|---|---|
-  | `msc::disk::start` | 2,952 bytes, 7 | 2,448, 29 |
+  | `msc::disk::start` | 2,952 bytes, 7 | 2,464, 29 |
   | a read; a `fua` write | 1,976, 3; 3,672, 3 | 2,168, 8; 2,328, 13 |
   | a read that recovers the stick first | 3,112, 6 | 2,312, 14 |
   | `hub_watcher`, waiting for a change | 1,200, none | 1,432, 40 in 5 s |

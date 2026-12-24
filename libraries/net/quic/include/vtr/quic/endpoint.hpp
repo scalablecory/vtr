@@ -101,6 +101,13 @@ public:
   outcome receive(std::span<std::byte> datagram, const path_address& from, instant now,
                   std::span<std::byte> reply) noexcept;
 
+  // Tells the endpoint the largest UDP payload its receive buffers hold whole (`octets`):
+  // connections accepted after advertise it as max_udp_payload_size (RFC 9000 18.2) when it
+  // is under the configured config::max_udp_payload_size or none is configured, at most
+  // 65527 and never below config::max_datagram_size. quic::driver::serve calls it with its
+  // datagram pool's buffer size, so a server run by a driver advertises what it receives.
+  void limit_receive(std::size_t octets) noexcept;
+
   [[nodiscard]] const endpoint_stats& statistics() const noexcept { return stats_; }
   [[nodiscard]] std::span<connection* const> slots() const noexcept { return slots_; }
 

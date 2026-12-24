@@ -55,7 +55,11 @@ which waits for a quiet machine and refuses rather than measure a busy one.
 
 A capture for the README or showcase: before asking for the window, take an unlocked draft
 and read its frames (the event log's last frame above all) for lines the lab causes, such
-as a name the fixture does not answer; fix the lab, not the picture.
+as a name the fixture does not answer; fix the lab, not the picture. Ask for the window
+while the gates run, not after them. Commit every tool change before the locked take (an
+uncommitted one makes `docs/README.md` say "with uncommitted changes"), and read the
+locked capture's first and last frames before committing it: a race at boot (a firmware
+frame) shows only there.
   The lead also runs queued requests itself whenever no build worker is running (between
   waves), from the requester's worktree, and sends it the numbers.
 - Record the machine and the load with every number (the tools print both).
