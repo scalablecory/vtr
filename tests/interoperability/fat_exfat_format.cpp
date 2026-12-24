@@ -260,8 +260,8 @@ void sweep(bool cut) {
           REQUIRE(format(L{}, d, how));
           // Other systems' tools may offer to bring a volume back from this one alone.
           const auto backup = std::span(d.media).subspan(std::size_t{12} * 512, 512);
-          CHECK_EQ(exfat::parse_boot_sector(backup, 512, how.blocks).has_value(),
-                   std::is_same_v<L, exfat_library>);
+          constexpr bool wants_one = std::is_same_v<L, exfat_library>;
+          CHECK_EQ(exfat::parse_boot_sector(backup, 512, how.blocks).has_value(), wants_one);
           seen.add(d);
           CHECK_EQ(seen.empty, 2);
         }

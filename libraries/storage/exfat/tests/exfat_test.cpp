@@ -244,14 +244,15 @@ TEST_CASE("exfat: the backup boot region counts only while sector 0 has exFAT's 
   REQUIRE(format(d));
   // Damage that leaves the name: each part of the first sector that is checked before the
   // checksum, and all of it but the name.
-  for (const std::size_t at : {std::size_t{0}, std::size_t{20}, std::size_t{108}, std::size_t{510},
-                               std::size_t{512}}) {
-    disk damaged(d.media);
+  for (const std::size_t at :
+       {std::size_t{0}, std::size_t{20}, std::size_t{108}, std::size_t{510}, std::size_t{512}}) {
+    auto img = d.media;
     if (at == 512)
       for (std::size_t i = 0; i < 512; ++i)
-        damaged.media[i] = i >= 3 && i < 11 ? damaged.media[i] : std::byte{0xa5};
+        img[i] = i >= 3 && i < 11 ? img[i] : std::byte{0xa5};
     else
-      damaged.media[at] ^= std::byte{0xff};
+      img[at] ^= std::byte{0xff};
+    disk damaged(img);
     fs f(damaged);
     REQUIRE(f.mount());
     CHECK(f.vol.geometry().from_backup);
@@ -279,14 +280,14 @@ TEST_CASE("exfat: the backup boot region counts only while sector 0 has exFAT's 
   for (const sector& other :
        {named("MSDOS5.0"), named("mkfs.fat"), named("NTFS    "), named("MSDOS5.0", false), table,
         sector{}, named("EXFAT  \x01"), named("\x01XFAT   ")}) {
-    disk reused(d.media);
-    std::ranges::copy(other, reused.media.begin());
-    const auto before = reused.media;
+    auto img = d.media;
+    std::ranges::copy(other, img.begin());
+    disk reused(img);
     fs f(reused);
     const auto mounted = f.mount();
     REQUIRE(!mounted);
     CHECK(mounted.error() == exfat::error::not_exfat);
-    CHECK(reused.media == before);
+    CHECK(reused.media == img);
   }
 }
 
