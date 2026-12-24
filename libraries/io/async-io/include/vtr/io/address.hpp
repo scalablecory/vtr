@@ -189,6 +189,18 @@ constexpr std::size_t format(ipv4_address a, char* out) noexcept {
   return n;
 }
 
+// Writes "02:00:5e:00:53:0a" (17 characters, lower-case) and returns the length.
+constexpr std::size_t format(const mac_address& mac, char* out) noexcept {
+  std::size_t n = 0;
+  for (const std::uint8_t b : mac.bytes) {
+    if (n != 0)
+      out[n++] = ':';
+    out[n++] = "0123456789abcdef"[b >> 4];
+    out[n++] = "0123456789abcdef"[b & 0xf];
+  }
+  return n;
+}
+
 // Writes "a.b.c.d:port" (at most ipv4_endpoint::text_max characters) and returns the length.
 constexpr std::size_t format(ipv4_endpoint e, char* out) noexcept {
   std::size_t n = format(e.address(), out);

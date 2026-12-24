@@ -9,15 +9,15 @@
 // raises no interrupt for a link change (a board's PHY interrupt is wired to a GPIO this
 // platform does not drive), so the PHY is read once a second, and a timer heap that is
 // full for a while (every slot taken) cannot stop it. A poll while the link is up is up
-// to 8 MDIO frames (about 0.2 ms of busy-waiting on silicon); a PHY that stops answering is
-// polled less and less often (phy::poll_backoff, up to 64 s), so a stuck port costs one
-// bounded wait per interval, not one every second.
+// to 8 MDIO frames (about 0.2 ms of busy-waiting on silicon). What a stuck port or a PHY that
+// is gone does to the link, and to how often it is read, is phy::link_follower's.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <vtr/exec/executor.hpp>
+#include <vtr/phy/link_follower.hpp>
 #include <vtr/phy/phy.hpp>
 #include <vtr/telemetry/counters.hpp>
 
@@ -51,16 +51,15 @@ std::optional<phy_start> start_phy(Phy& p, Nic& nic) noexcept {
   return s;
 }
 
-// The PHY poll (an io::event_source with a deadline). A change sets the MAC's speed and
-// duplex and reaches DHCP (which confirms the lease on return) and mDNS (which probes and
-// announces again). A PHY that stops answering is reported once and polled less often:
-// its link stays as it was last read.
+// The PHY poll (an io::event_source with a deadline), over the PHY that start_phy started. A
+// change sets the MAC's speed and duplex and reaches DHCP (which confirms the lease on return)
+// and mDNS (which probes and announces again). A PHY that stops answering is reported once.
 template <class Phy, class Nic, class Dhcp, class App>
 class link_watch {
 public:
-  link_watch(exec::executor& ex, Phy& p, Nic& nic, Dhcp& dhcp, App& a, print_fn print) noexcept
-      : ex_(&ex), phy_(&p), nic_(&nic), dhcp_(&dhcp), app_(&a), print_(print),
-        due_(ex.now() + time::seconds(every_.interval)) {}
+  link_watch(exec::executor& ex, const Phy& p, Nic& nic, Dhcp& dhcp, App& a,
+             print_fn print) noexcept
+      : ex_(&ex), port_(p, {.started = true}), nic_(&nic), dhcp_(&dhcp), app_(&a), print_(print) {}
   link_watch(const link_watch&) = delete;
   link_watch& operator=(const link_watch&) = delete;
 
@@ -68,49 +67,38 @@ public:
   // tasks it woke).
   bool poll() noexcept {
     const time::instant now = ex_->now();
-    if (now < due_)
+    if (now < port_.next_deadline())
       return false;
     ++polls_;
-    const auto s = phy_->link_changed();
-    bool changed = false;
-    if (!s) {
-      if (!std::exchange(failing_, true))
-        print_("phy: no answer on MDIO\n");
-      every_.failed();
-    } else {
-      if (std::exchange(failing_, false))
-        print_("phy: answering again\n");
-      every_.answered();
-      if (*s) {
-        const phy::link_status& l = **s;
-        (void)nic_->set_link(l);
-        if (l.up)
-          print_("link up, %u Mb/s %s duplex\n", l.mbps, l.full_duplex ? "full" : "half");
-        else
-          print_("link down\n");
-        ++events_;
-        dhcp_->link_changed(l.up);
-        app_->responder.link_changed(l.up);
-        changed = true;
-      }
+    const auto changed = port_.poll(now);
+    if (const bool failing = port_.trouble().has_value(); failing != failing_) {
+      failing_ = failing;
+      print_(failing ? "phy: no answer on MDIO\n" : "phy: answering again\n");
     }
-    due_ = now + time::seconds(every_.interval);
-    return changed;
+    if (!changed)
+      return false;
+    (void)nic_->set_link(*changed);
+    if (changed->up)
+      print_("link up, %u Mb/s %s duplex\n", changed->mbps, changed->full_duplex ? "full" : "half");
+    else
+      print_("link down\n");
+    ++events_;
+    dhcp_->link_changed(changed->up);
+    app_->responder.link_changed(changed->up);
+    return true;
   }
-  [[nodiscard]] time::instant next_deadline() const noexcept { return due_; }
+  [[nodiscard]] time::instant next_deadline() const noexcept { return port_.next_deadline(); }
   [[nodiscard]] unsigned events() const noexcept { return events_; } // changes passed on
   [[nodiscard]] std::uint64_t polls() const noexcept { return polls_; }
-  [[nodiscard]] std::uint32_t interval() const noexcept { return every_.interval; } // seconds
+  [[nodiscard]] std::uint32_t interval() const noexcept { return port_.interval_seconds(); }
 
 private:
   exec::executor* ex_;
-  Phy* phy_;
+  phy::link_follower<Phy> port_;
   Nic* nic_;
   Dhcp* dhcp_;
   App* app_;
   print_fn print_;
-  phy::poll_backoff every_;
-  time::instant due_;
   bool failing_ = false;
   unsigned events_ = 0;
   std::uint64_t polls_ = 0;

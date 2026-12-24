@@ -39,6 +39,23 @@ Since a596484f9:
 - **`exfat` and `fat` hold their coroutine frames to a budget** (`tests/frames.json`): a new
   `co_await` in a budgeted coroutine can fail `exfat_frames` or `fat_frames` on
   linux-clang.
+- **`udp`, `ip`, `ethernet`, `tcp` and `phy` have one shape** (decision 0240, 12m batch 4):
+  endpoints, `ip::verify` and `ip::offload` in place of loose values, whole packets written in
+  one call, one `ip::error` with its texts. `netstack` keeps its calls: the old ones stand
+  until you turn them. What could go there: `make_first_numbers` for `make_isn` and
+  `make_ts_offset`, `tcp::refusal` for `send_reset6` and its twin, `ip::can_answer` before an
+  ICMP error. `ip::fragment_table` for its reassembly costs `hello_web` 1.6 KB for IPv6 alone
+  (136 tests of 136 pass on it; the patch is with the PC's worker), so not yet.
+  `ip::v6::parse(bytes)` returns its error, and `phy`'s simulated bus is
+  `<vtr/phy/testing/sim_mdio.hpp>`. `hello_web`: `.text` -32 on kvm-x86_64, 0 on qemu-aarch64;
+  the GEM's image +512 bytes, for the class that follows its PHY.
+- **Four rules that this work suggests for `.claude/`**, which is yours. `rules/code.md`: a
+  faster variant beside an existing one is benchmarked before it gets tests and a README (one
+  loop for copy and checksum took more instructions than two). `rules/drivers.md`: a register
+  model can hold back every bit that the chip changes in its own time; the PHY's model
+  restarted at once, and hid a link reported from before the restart. `agents/vtr-worker.md`:
+  `docs_check.py` before the first gate, for every item; and a type meant for another
+  component is tried there first, with a footprint diff.
 - **Errors say what happened:** `describe(error)`, `const char*`, beside the error
   enumerations of 15 small libraries, `uefi` and `devicetree` (12m's shared item has the
   form). `acpi::tables::init` returns `std::expected<void, error>` now. In the images:

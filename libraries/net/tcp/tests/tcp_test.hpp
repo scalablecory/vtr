@@ -20,11 +20,14 @@
 //                             decision 0022; the phase 7 review
 //   tcp_test_ending.cpp       keep-alive in the half-closed states; no timer and at most one
 //                             reset left once a connection ends
+//   tcp_test_packets.cpp      whole packets of both families; the first numbers; the
+//                             connection that ends by itself
 // `tools/check.py list "tcp: <words>"` finds a case by name.
 #pragma once
 
 #include <vtr/core/panic.hpp>
 #include <vtr/tcp/tcp.hpp>
+#include <vtr/tcp/testing/line.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <algorithm>
@@ -42,26 +45,7 @@ namespace vtr::tcp_testing {
 const io::ipv4_address A = io::ipv4_address::from_octets(10, 0, 0, 1),
                        B = io::ipv4_address::from_octets(10, 0, 0, 2);
 
-struct packet {
-  instant at;
-  int to; // 0 or 1
-  std::vector<std::byte> bytes;
-  std::uint8_t ecn = 0; // the IP header's ECN field
-};
-
-struct wire {
-  std::mt19937_64 rng{7};
-  double loss = 0, reorder = 0;
-  duration latency = milliseconds(5);
-  std::uint32_t drop_nth = 0;          // drop the nth data segment (1-based), from side 0
-  std::vector<std::uint32_t> drop_set; // and these (1-based), from side 0
-  std::vector<std::uint32_t> ce_set;   // data segments from side 0 a router marks CE, if ECT
-  std::uint32_t sent_data = 0;
-  std::size_t max_payload = SIZE_MAX; // larger segments vanish (a path MTU black hole)
-  std::size_t largest_delivered = 0;  // payload bytes, since the test last reset it
-  std::deque<packet> q;
-  std::uint64_t delivered = 0, dropped = 0;
-};
+using packet = tcp::testing::letter;
 
 // MSS 1000. Timestamps off: the cases that count segments and bytes take whole MSS-sized
 // segments; the timestamps cases, and the transfers under loss and reordering, turn them
@@ -96,11 +80,10 @@ inline tcp::config test_config() {
   return cfg;
 }
 
-struct harness {
-  std::vector<std::byte> mem;
-  tcp::connection c[2];
-  wire w;
-  instant now{};
+// tcp::testing::line, 5 ms long, with both ends by number and a record of what they sent.
+struct harness : tcp::testing::line {
+  tcp::connection (&c)[2] = ends();
+  tcp::testing::conditions& w = trouble;
   tcp::config cfg = test_config();
   // Segments each side has sent: pure ACKs (no data, no SYN/FIN/RST) and data segments.
   std::uint64_t pure_acks[2]{}, data_segments[2]{};
@@ -113,9 +96,8 @@ struct harness {
       : harness(test_config(), test_config(), rx0, rx1) {}
   harness(const tcp::config& cfg0, const tcp::config& cfg1, std::size_t rx0 = 8192,
           std::size_t rx1 = 8192, std::size_t tx = 8192, tcp::challenge_limiter* limiter = nullptr)
-      : mem(rx0 + rx1 + 2 * tx) {
-    c[0].reset({mem.data(), rx0}, {mem.data() + rx0, tx}, cfg0, limiter);
-    c[1].reset({mem.data() + rx0 + tx, rx1}, {mem.data() + rx0 + tx + rx1, tx}, cfg1, limiter);
+      : line(cfg0, cfg1, rx0, rx1, tx, limiter) {
+    w.latency = milliseconds(5);
   }
   // Segmentation offload: burst[i] is side i's next_output burst; its multi-segment
   // outputs are cut here as a device would (FIN and PSH on the last piece only).
@@ -125,7 +107,7 @@ struct harness {
   std::uint32_t burst_segment_size[2]{}; // the segment size of the last of them
   std::uint64_t flagged_bursts[2]{};     // of them, outputs carrying CWR or URG
   std::uint64_t ragged_bursts[2]{};      // of them, outputs not cut on a segment boundary
-  void flush(int from) {
+  void flush(int from) override {
     while (auto big = c[from].next_output(now, burst[from])) {
       largest_output[from] = std::max(largest_output[from], big->payload_length);
       if (big->segment_size == 0) {
@@ -152,96 +134,23 @@ struct harness {
       }
     }
   }
-  void emit(int from, std::optional<tcp::outgoing> o) {
-    {
-      if (o->payload_length > 0)
-        ++data_segments[from];
-      if (o->payload_length > 0 && (o->seg.flags & tcp::flag::fin))
-        ++data_fin_segments[from];
-      else if (o->seg.flags == tcp::flag::ack)
-        ++pure_acks[from];
-      std::vector<std::byte> buf(tcp::header_length(o->seg) + o->payload_length);
-      o->seg.source_port = from == 0 ? 1000 : 80;
-      o->seg.destination_port = from == 0 ? 80 : 1000;
-      last[from] = o->seg;
-      sent[from].push_back(*o);
-      sent_at[from].push_back(now);
-      c[from].copy_payload(*o, std::span(buf).subspan(tcp::header_length(o->seg)));
-      tcp::write(buf, o->seg, from == 0 ? A : B, from == 0 ? B : A);
-      std::uint8_t ecn = 0;
-#if VTR_TCP_ECN
-      ecn = o->seg.ecn;
-#endif
-      if (from == 0 && o->payload_length > 0) {
-        ++w.sent_data;
-        if (w.sent_data == w.drop_nth ||
-            std::find(w.drop_set.begin(), w.drop_set.end(), w.sent_data) != w.drop_set.end()) {
-          ++w.dropped;
-          return;
-        }
-        if (ecn != 0 && std::find(w.ce_set.begin(), w.ce_set.end(), w.sent_data) != w.ce_set.end())
-          ecn = 3; // CE
-      }
-      if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.loss ||
-          o->payload_length > w.max_payload) {
-        ++w.dropped;
-        return;
-      }
-      w.largest_delivered = std::max(w.largest_delivered, o->payload_length);
-      duration lat = w.latency;
-      if (std::uniform_real_distribution<>(0, 1)(w.rng) < w.reorder)
-        lat = lat + milliseconds(3);
-      w.q.push_back({now + lat, 1 - from, std::move(buf), ecn});
-    }
-  }
-  // Advances to the next event (delivery or timer). False if nothing is left.
-  bool step() {
-    flush(0);
-    flush(1);
-    instant next = instant::max();
-    std::size_t idx = 0;
-    for (std::size_t i = 0; i < w.q.size(); ++i)
-      if (w.q[i].at < next) {
-        next = w.q[i].at;
-        idx = i;
-      }
-    instant timer = std::min(c[0].next_deadline(), c[1].next_deadline());
-    if (next == instant::max() && timer == instant::max())
-      return false;
-    if (timer < next) {
-      now = timer;
-      c[0].on_timer(now);
-      c[1].on_timer(now);
-      return true;
-    }
-    now = next;
-    packet p = std::move(w.q[idx]);
-    w.q.erase(w.q.begin() + static_cast<std::ptrdiff_t>(idx));
-    auto s = tcp::parse(p.bytes, p.to == 1 ? A : B, p.to == 1 ? B : A, true);
-    VTR_ASSERT(s.has_value());
-#if VTR_TCP_ECN
-    s->ecn = p.ecn;
-#endif
-    ++w.delivered;
-    c[p.to].on_segment(*s, now);
-    return true;
-  }
-  template <class F>
-  bool run_until(F&& cond, int max_steps = 200000) {
-    for (int i = 0; i < max_steps; ++i) {
-      if (cond())
-        return true;
-      if (!step())
-        return cond();
-    }
-    return false;
+  void on_sent(int from, const tcp::outgoing& o) override {
+    if (o.payload_length > 0)
+      ++data_segments[from];
+    if (o.payload_length > 0 && (o.seg.flags & tcp::flag::fin))
+      ++data_fin_segments[from];
+    else if (o.seg.flags == tcp::flag::ack)
+      ++pure_acks[from];
+    last[from] = o.seg;
+    sent[from].push_back(o);
+    sent_at[from].push_back(now);
   }
   void connect(std::uint32_t iss0 = 1000, std::uint32_t iss1 = 5000) {
     c[0].open_active({iss0}, now, 0);
     flush(0);
     // Deliver the SYN to a "listener": open_passive on side 1.
-    packet p = std::move(w.q.front());
-    w.q.pop_front();
+    packet p = std::move(w.on_way.front());
+    w.on_way.pop_front();
     now = p.at;
     auto syn = tcp::parse(p.bytes, A, B, true);
     VTR_ASSERT(syn && syn->has(tcp::flag::syn));
@@ -291,7 +200,7 @@ inline void close_window(harness& h) {
   h.connect();
   static const auto d = pattern(6000, 6);
   VTR_ASSERT(h.c[0].write(d) == d.size());
-  VTR_ASSERT(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.q.empty(); }));
+  VTR_ASSERT(h.run_until([&] { return h.c[0].send_window() == 0 && h.w.on_way.empty(); }));
   VTR_ASSERT(!h.c[0].next_output(h.now).has_value());
 }
 // Side 1's ACK of `ack` with window field `window`.
@@ -344,7 +253,7 @@ sack_ack(const harness& h, std::uint32_t ack,
 inline void in_flight(harness& h, std::size_t n) {
   h.c[0].write(pattern(n, 9));
   h.flush(0);
-  h.w.q.clear();
+  h.w.on_way.clear();
 }
 #endif
 } // namespace vtr::tcp_testing

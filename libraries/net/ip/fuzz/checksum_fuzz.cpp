@@ -1,11 +1,13 @@
 // Differential fuzzing of the Internet checksum: the wide and SIMD (SSE2 or NEON) sums must fold to
 // the same value as the two-bytes-at-a-time reference, for every starting offset (alignment), and
 // when the input is summed in pieces of even length chained through `sum`, with a starting sum
-// taken from the input.
+// taken from the input; and checksum_copy must sum the same and copy, over its own input too.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vtr/ip/ipv4.hpp>
+#include <vector>
+#include <vtr/ip/packet.hpp>
 
 using namespace vtr;
 
@@ -46,5 +48,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     chained = ip::checksum_add(chained, d.subspan(at, std::min(piece, d.size() - at)));
   if (fold(chained) != whole)
     __builtin_trap();
+  // Copied within one block, up or down by the piece length: the sum and the bytes of a copy.
+  if (d.size() <= 4096) {
+    const std::size_t up = data[0] & 1 ? piece : 0;
+    std::vector<std::byte> room(d.size() + piece);
+    std::ranges::copy(d, room.begin() + static_cast<std::ptrdiff_t>(piece - up));
+    const std::span<const std::byte> from = std::span(room).subspan(piece - up, d.size());
+    if (fold(ip::checksum_copy(start, room.data() + up, from)) != whole ||
+        !std::equal(d.begin(), d.end(), room.begin() + static_cast<std::ptrdiff_t>(up)))
+      __builtin_trap();
+  }
   return 0;
 }
