@@ -6,7 +6,7 @@
 namespace theme = vtr::theme;
 using namespace theme::roles;
 
-// `inline`, here and below: each case uses some of these.
+// `inline`: each case uses some of these.
 inline constexpr theme::role track{"track"}, nowhere{"nowhere"};
 constexpr theme::role_set lane{"lane", 4};
 
@@ -17,10 +17,10 @@ constexpr auto look = theme::from(0x6d28d9)
                           .expect(0x7d9e8796);
 // The fingerprint is that of the seeds, also where an override changes what follows from them.
 constexpr auto changed = theme::from(0x6d28d9).with(danger, 0x7a0019).expect(0x7d9e8796);
-inline constexpr theme::checked<changed> changed_colors;
+[[maybe_unused]] constexpr theme::checked<changed> changed_colors;
 // Remarks are refused where there are any: this theme has one, in the dark.
 constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
-inline constexpr theme::checked<quiet, theme::light> quiet_colors;
+[[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
 #elif VTR_CASE == 12 // compiles
 // Much for one constant expression: at this contrast most colors move, with a green brand
 // `info` too, and eight colors to keep clear of leave a set few hues.

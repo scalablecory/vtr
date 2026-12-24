@@ -65,7 +65,9 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp)
-    set_tests_properties(theme_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(theme_refused_${n} PROPERTIES TIMEOUT 60)
+    set_property(TEST theme_refused_${n} APPEND PROPERTY LABELS build-nothing
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp")
     list(GET theme_refused_expect ${n} expect)
     if(NOT expect STREQUAL "compiles")
       set_tests_properties(theme_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
