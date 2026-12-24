@@ -255,7 +255,7 @@ task<result<bool>> volume<D, CacheSectors>::dir_is_empty(const file& dir) {
   if (e)
     co_return false;
   if (e.error() == error::not_found)
-    co_return true;
+    co_return c.damaged == 0; // a repair may bring those back
   co_return std::unexpected(e.error());
 }
 
@@ -303,13 +303,13 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
                                                      std::array<slot_pos, max_set_entries>& slots,
                                                      bool may_grow) {
   const bool one_sector = std::uint32_t{total} * 32 <= ss_;
-  dir_cursor c = list(dir);
+  dir_cursor place = list(dir);
   std::uint8_t run = 0;
   bool ended = false; // the end mark was met: what follows it is no entry
   for (;;) {
     slot_pos p;
     std::uint64_t m = 0;
-    const step st = dir_step(c, p, m);
+    const step st = dir_step(place, p, m);
     if (st == step::miss) {
       if (auto r = co_await load(m, kind::alloc); !r)
         co_return std::unexpected(r.error());
@@ -322,20 +322,20 @@ task<result<bool>> volume<D, CacheSectors>::free_run(file& dir, const file* up, 
         co_return true;
       if (!may_grow)
         co_return false;
-      if (c.dir.size + l_.cluster_bytes > max_dir_bytes)
+      if (place.dir.size + l_.cluster_bytes > max_dir_bytes)
         co_return std::unexpected(error::no_space);
-      if (auto r = co_await grow(c.dir, c.dir.clusters + 1, true); !r)
+      if (auto r = co_await grow(place.dir, place.dir.clusters + 1, true); !r)
         co_return std::unexpected(r.error());
-      c.dir.size += l_.cluster_bytes;
-      c.dir.valid = c.dir.size;
-      if (c.dir.root) {
-        root_.first_cluster = c.dir.first_cluster;
-        root_.clusters = c.dir.clusters;
-        root_.size = root_.valid = c.dir.size;
-      } else if (auto r = co_await move_set(c.dir, up); !r) {
+      place.dir.size += l_.cluster_bytes;
+      place.dir.valid = place.dir.size;
+      if (place.dir.root) {
+        root_.first_cluster = place.dir.first_cluster;
+        root_.clusters = place.dir.clusters;
+        root_.size = root_.valid = place.dir.size;
+      } else if (auto r = co_await move_set(place.dir, up); !r) {
         co_return std::unexpected(r.error());
       }
-      dir = c.dir;
+      dir = place.dir;
       continue;
     }
     if (st != step::ok)

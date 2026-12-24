@@ -56,14 +56,17 @@
 // are right) is one that an update left half written: lengths, first cluster, flags and times
 // may each mix old bytes and new. When every other set has its clusters, such a set is brought
 // back with those that nothing else has and the bitmap marks: along its chain, or, without one,
-// those that follow its first. Its length becomes the end of the last of them, since neither
-// length found is sure, and synced bytes would be lost by a guess: so the file has all that was
-// written, and after it, up to a cluster or more, whatever its clusters held before. A set whose
+// those that follow its first, as many as its length needs. That length is the larger of the
+// two found, which a torn update never leaves shorter than the synced one (detail/check_torn.hpp
+// says why), but it may be longer; and where a chain has more clusters than it needs, or there
+// are fewer, the length is that of the clusters. So the file has all that was synced, and after
+// it perhaps bytes of an append that was not, or of other files, deleted ones too. A set whose
 // first cluster is free, out of range or another's is deleted, and what it had is lost. Nothing
 // tells a torn set from one that was damaged in those fields otherwise. Each is counted
 // (repair_report::recovered, notes) and named in a repair_note. A torn directory comes back
-// the same way, before the files, and the passes start again with the sets in it; only then can
-// a repair that fails have changed something.
+// the same way, before the files (without a chain, as far as its clusters hold entries), and
+// the passes start again with the sets in it; only then can a repair that fails have changed
+// something.
 //
 // The volume is synced first, so the cache and the device agree. Like the volume, the
 // checker works on cached sectors with plain functions and awaits only to load one.
@@ -115,13 +118,15 @@ struct repair_report {
 };
 
 // What repair() did with a file or directory whose set had a wrong checksum and was otherwise
-// whole. `name` is its own name (UTF-8), without the directories above it.
+// whole. `name` is its own name (UTF-8), without the directories above it. A file brought back
+// can hold bytes of other files, deleted ones too, after its own: cut it at the end of what
+// the application knows to be its own before handing it on.
 struct repair_note {
   std::array<char, max_name_bytes> name{};
   std::size_t name_size = 0;
   slot_pos entry{};              // its set's first entry
   std::uint64_t size_before = 0; // the larger of the two lengths found: may be neither old nor new
-  std::uint64_t size_after = 0;  // whole clusters: what was written ends somewhere before
+  std::uint64_t size_after = 0;  // the one given: what was synced ends there or before it
   bool removed = false;          // its first cluster was not usable: the set is deleted
   [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
 };
@@ -241,13 +246,20 @@ struct checker {
   bool unseen_ = false;     // the survey left a directory out: any collision is undecided
 
   // --- sets whose checksum alone is wrong (detail/check_torn.hpp) ---------------------------
-  // Whether the broken set in `s` is one: decoded into s.e and s.units if so.
-  bool torn(typename V::scan_state& s) const noexcept;
-  // What a pass that writes does with the broken entries in `s`.
-  task<result<void>> settle_broken(typename V::scan_state& s);
+  // Whether the broken set in `state` is one: decoded into state.e and state.units if so.
+  bool torn(typename V::scan_state& state) const noexcept;
+  // What a pass that writes does with the broken entries in `state`.
+  task<result<void>> settle_broken(typename V::scan_state& state);
+  static std::uint64_t length_found(const entry_info& set) noexcept {
+    return set.valid > set.size ? set.valid : set.size;
+  }
   // Whether the bitmap marks `cluster` and no set has it.
   task<result<bool>> unowned(std::uint32_t cluster);
-  // Marks the clusters that go on from the set's first; their count, the first included.
+  // Whether a directory without a chain goes on from `cluster` into `next`, the one behind it:
+  // no end mark in the first, and entries in the second, which can be a file's in it instead.
+  task<result<bool>> goes_on(std::uint32_t cluster, std::uint32_t next);
+  // Marks the clusters that go on from the set's first, for a file without a chain as many as
+  // its length needs; their count, the first included.
   task<result<std::uint32_t>> follow(const entry_info& set);
   // The passes `start` and `mend` for one set.
   task<result<void>> mend(const entry_info& set, const name16& units);
@@ -293,8 +305,7 @@ task<result<check_report>> check(V& vol, std::span<std::uint64_t> bitmap) {
 // the task.
 template <class V>
 task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap,
-                                  repair_report* out = nullptr,
-                                  std::span<repair_note> notes = {}) {
+                                  repair_report* out = nullptr, std::span<repair_note> notes = {}) {
   checker<V, true> c{vol, bitmap};
   c.notes = notes;
   auto r = co_await c.run();

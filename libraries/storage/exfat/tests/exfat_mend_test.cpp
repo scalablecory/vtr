@@ -126,6 +126,53 @@ TEST_CASE("exfat: a lookup tells a damaged entry set from no file") {
   CHECK_EQ(f.check().bad_sets, 1u);
 }
 
+// On a volume that was unmounted, so that writes do not wait for a repair.
+TEST_CASE("exfat: nothing is removed, made or renamed at a damaged set's name") {
+  sets v;
+  v.lengths(v.at("/run"), 44);
+  disk d(v.drive.media, false);
+  fs f(d);
+  REQUIRE(f.mount());
+  CHECK(f.remove("/run").error() == exfat::error::corrupt);
+  CHECK(f.create("/run").error() == exfat::error::corrupt);
+  CHECK(f.mkdir("/run").error() == exfat::error::corrupt);
+  CHECK(f.rename("/run", "/ran").error() == exfat::error::corrupt);
+  CHECK(f.rename("/end", "/run").error() == exfat::error::corrupt);
+  CHECK(same(f.get("/end"), v.end));
+  exfat::repair_report fixed;
+  REQUIRE(f.repair(&fixed));
+  CHECK_EQ(fixed.recovered, 1u);
+}
+
+TEST_CASE("exfat: a listing counts the damaged sets that it passes over") {
+  for (const bool last : {false, true}) {
+    sets v;
+    v.lengths(v.at(last ? "/end" : "/run"), 44);
+    v.lengths(v.at("/spacer"), 44);
+    disk d(v.drive.media, false);
+    fs f(d);
+    REQUIRE(f.mount({.read_only = true}));
+    auto place = f.vol.list(f.vol.root());
+    int listed = 0;
+    while (wait(d.dev, f.vol.next(place)))
+      ++listed;
+    CHECK_EQ(listed, 3);
+    CHECK_EQ(place.damaged, 2u);
+  }
+}
+
+TEST_CASE("exfat: a directory that holds only a damaged set is not removed as empty") {
+  sets v;
+  v.lengths(v.at("/dir/sub/deep"), 44);
+  disk d(v.drive.media, false);
+  fs f(d);
+  REQUIRE(f.mount());
+  CHECK(f.remove("/dir/sub").error() == exfat::error::not_empty);
+  REQUIRE(f.repair());
+  REQUIRE(f.remove("/dir/sub/deep"));
+  CHECK(f.remove("/dir/sub"));
+}
+
 // A directory's set that is moved (its directory grew) stands twice for a moment, and the
 // copy may be the torn one: the sound one is found, whichever comes first.
 TEST_CASE("exfat: a lookup finds the sound set of a name behind a damaged one") {
@@ -141,14 +188,15 @@ TEST_CASE("exfat: a lookup finds the sound set of a name behind a damaged one") 
 }
 
 TEST_CASE("exfat: repair brings a set back with the clusters behind its first") {
-  for (const std::uint64_t length : {std::uint64_t{0}, std::uint64_t{44}, std::uint64_t{2 * cb},
+  for (const std::uint64_t length : {std::uint64_t{2 * cb + 100}, std::uint64_t{3 * cb + 1},
                                      std::uint64_t{1} << 40, ~std::uint64_t{0}}) {
     sets v;
     v.lengths(v.at("/run"), length);
     v.lengths(v.at("/chain"), length);
+    const std::size_t given = length < 3 * cb ? length : 3 * cb; // up to /chain's first cluster
     mended m(v.drive.media);
-    CHECK(m.begins("/run", v.run, 3 * cb)); // up to /chain's first cluster
-    CHECK(m.begins("/chain", v.chain, 3 * cb));
+    CHECK(m.begins("/run", v.run, given));
+    CHECK(m.begins("/chain", std::span(v.chain).first(given), given));
     CHECK(same(m.files.get("/spacer"), v.spacer));
     CHECK_EQ(m.found.bad_sets, 2u);
     CHECK_EQ(m.fixed.recovered, 2u);
@@ -161,7 +209,7 @@ TEST_CASE("exfat: repair brings a set back with the clusters behind its first") 
     CHECK(entry.slot_count == 3);
     CHECK_EQ(m.notes[0].name_view(), "run");
     CHECK_EQ(m.notes[0].size_before, length);
-    CHECK_EQ(m.notes[0].size_after, 3 * cb);
+    CHECK_EQ(m.notes[0].size_after, given);
     CHECK(!m.notes[0].removed);
     CHECK_EQ(m.notes[1].name_view(), "chain");
     CHECK_EQ(entry_offset(m.files.stat("/run").value()),
@@ -178,22 +226,49 @@ TEST_CASE("exfat: a note tells the larger length found") {
     mended m(v.drive.media);
     REQUIRE(m.fixed.notes == 1);
     CHECK_EQ(m.notes[0].size_before, 45u);
+    CHECK_EQ(m.notes[0].size_after, 45u);
   }
 }
 
-TEST_CASE("exfat: a recovered file ends before a free cluster, and has lost ones behind it") {
+// Clusters that nothing has follow the file's, as after a cut that lost another's set.
+TEST_CASE("exfat: a recovered file without a chain has no more clusters than its length needs") {
   sets v;
   const auto e = v.at("/end");
-  v.lengths(e, 1);
-  {
+  for (const std::uint32_t behind : {2u, 3u, 5u})
+    v.allocate(e.first_cluster + behind);
+  const auto recovered = [&](std::uint64_t length, std::size_t size, std::uint32_t freed) {
+    v.lengths(e, length);
     mended m(v.drive.media);
-    CHECK(m.begins("/end", v.end, 2 * cb));
-  }
-  v.allocate(e.first_cluster + 2); // nothing has it, as after a cut
-  v.allocate(e.first_cluster + 4);
+    CHECK(m.begins("/end", std::span(v.end).first(size < 2 * cb ? size : 2 * cb), size));
+    CHECK_EQ(m.fixed.clusters_freed, freed);
+  };
+  recovered(cb, cb, 4);
+  recovered(cb + 1, cb + 1, 3);
+  recovered(2 * cb, 2 * cb, 3);
+  recovered(2 * cb + 10, 2 * cb + 10, 2); // the length is a mix: old bytes of the cluster behind
+  recovered(9 * cb, 4 * cb, 1);           // up to a free cluster
+}
+
+TEST_CASE("exfat: a recovered file with a chain keeps clusters that its length does not need") {
+  sets v;
+  v.lengths(v.at("/chain"), 44);
   mended m(v.drive.media);
-  CHECK(m.begins("/end", v.end, 3 * cb));
-  CHECK_EQ(m.fixed.clusters_freed, 1u);
+  CHECK(m.begins("/chain", v.chain, 3 * cb));
+  CHECK_EQ(m.fixed.clusters_freed, 0u);
+}
+
+TEST_CASE("exfat: a torn set of length 0 is an empty file, whatever its first cluster says") {
+  sets v;
+  const auto chain = v.at("/chain");
+  v.lengths(v.at("/run"), 0);
+  v.lengths(chain, 0);
+  store_le32(v.bytes(chain, first_cluster), v.at("/spacer").first_cluster);
+  mended m(v.drive.media);
+  CHECK(m.begins("/run", {}, 0));
+  CHECK(m.begins("/chain", {}, 0));
+  CHECK(same(m.files.get("/spacer"), v.spacer));
+  CHECK_EQ(m.fixed.recovered, 2u);
+  CHECK_EQ(m.fixed.clusters_freed, 6u);
 }
 
 TEST_CASE("exfat: a recovered file's chain ends before a cluster it cannot have") {
@@ -249,7 +324,7 @@ TEST_CASE("exfat: a torn set without a first cluster is an empty file") {
 TEST_CASE("exfat: of two torn sets with one first cluster, the first has it") {
   sets v;
   const auto run = v.at("/run"), other = v.at("/end");
-  v.lengths(run, 1);
+  v.lengths(run, 3 * cb);
   store_le32(v.bytes(other, first_cluster), run.first_cluster);
   mended m(v.drive.media, 1); // room for one note of the two
   CHECK(m.begins("/run", v.run, 3 * cb));
@@ -279,11 +354,11 @@ TEST_CASE("exfat: repair brings a torn directory back, with everything below it"
                run = v.at("/run");
     v.lengths(dir, length);
     v.lengths(sub, length);
-    v.lengths(deep, 7);
-    v.lengths(run, 7);
+    v.lengths(deep, 301);
+    v.lengths(run, 9 * cb);
     mended m(v.drive.media);
     CHECK(same(m.files.get("/dir/in"), v.in));
-    CHECK(m.begins("/dir/sub/deep", v.deep, cb));
+    CHECK(m.begins("/dir/sub/deep", v.deep, 301));
     CHECK(m.begins("/run", v.run, 3 * cb));
     CHECK(same(m.files.get("/end"), v.end));
     CHECK_EQ(m.found.bad_sets, 2u); // as check() counts them: the others were out of its sight
@@ -295,6 +370,42 @@ TEST_CASE("exfat: repair brings a torn directory back, with everything below it"
     CHECK_EQ(m.notes[0].size_after, cb); // up to the cluster of /dir/in
     CHECK_EQ(m.notes[1].name_view(), "sub");
     CHECK_EQ(m.files.stat("/dir").value().size, cb);
+  }
+}
+
+// The clusters behind a directory can be those of a file in it, whose set nothing has read yet.
+TEST_CASE("exfat: a torn directory without a chain ends where its entries do") {
+  constexpr int in_one = 5; // sets of three entries in a cluster of sixteen
+  for (const int files : {1, in_one, 2 * in_one}) {
+    for (const bool full : {false, true}) { // the last entry of its last cluster is used too
+      disk d(small_blocks, false);
+      REQUIRE(format(d, tiny_clusters()));
+      fs f(d);
+      REQUIRE(f.mount());
+      REQUIRE(f.mkdir("/d"));
+      for (int i = 0; i < files; ++i)
+        REQUIRE(f.create("/d/" + std::to_string(i)));
+      auto data = f.open("/d/0");
+      REQUIRE(data);
+      REQUIRE(f.write(*data, 0, pattern(9, 600))); // right behind /d
+      const auto dir = f.stat("/d").value();
+      const std::size_t clusters = files > in_one ? 2 : 1;
+      REQUIRE(dir.contiguous);
+      REQUIRE(dir.size == clusters * cb);
+      REQUIRE(f.stat("/d/0")->first_cluster == dir.first_cluster + clusters);
+      const auto at =
+          static_cast<std::size_t>(f.vol.geometry().cluster_sector(dir.first_cluster)) * 512;
+      REQUIRE(f.unmount());
+      if (full && files % in_one == 0)
+        d.media[at + clusters * cb - 32] = std::byte{0x05}; // a deleted file's
+      store_le64(d.media.data() + entry_offset(dir, 1) + 24, 1);
+      mended m(d.media);
+      CHECK_EQ(m.files.stat("/d").value().size, clusters * cb);
+      CHECK_EQ(m.files.list("/d").size(), static_cast<std::size_t>(files));
+      CHECK(same(m.files.get("/d/0"), pattern(9, 600)));
+      CHECK_EQ(m.fixed.recovered, 1u);
+      CHECK_EQ(m.fixed.broken_removed, 0u);
+    }
   }
 }
 
@@ -331,7 +442,9 @@ TEST_CASE("exfat: a file marked read-only is not written, cut or emptied") {
   CHECK(f.open("/run", {.create = true, .truncate = true}).error() == exfat::error::read_only);
   CHECK(same(f.get("/run"), v.run));
   REQUIRE(f.rename("/run", "/ran")); // the mark is about the contents
-  CHECK(f.truncate(*f.open("/ran"), 5).error() == exfat::error::read_only);
+  auto renamed = f.open("/ran");
+  REQUIRE(renamed);
+  CHECK(f.truncate(*renamed, 5).error() == exfat::error::read_only);
   REQUIRE(f.remove("/ran"));
   REQUIRE(f.unmount());
 }

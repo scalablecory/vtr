@@ -188,6 +188,9 @@ struct dir_cursor {
   file dir;
   std::uint64_t index = 0; // the next entry's index in the directory
   bool done = false;
+  // The damaged entry sets that next() has passed over: at the end, more than 0 says that the
+  // directory holds something it cannot list, which repair() (check.hpp) may bring back.
+  std::uint32_t damaged = 0;
 };
 
 struct open_mode {
@@ -342,8 +345,9 @@ public:
     c.dir.cached_index = c.dir.cached_cluster = 0;
     return c;
   }
-  // The next file or directory (entry sets whose checksum or structure is wrong, and the
-  // root's bitmap, up-case and label entries, skipped), or not_found at the end.
+  // The next file or directory (the root's bitmap, up-case and label entries skipped, and
+  // entry sets whose checksum or structure is wrong, which dir_cursor::damaged counts), or
+  // not_found at the end.
   task<result<entry_info>> next(dir_cursor& c);
 
   // --- files -------------------------------------------------------------------------------------

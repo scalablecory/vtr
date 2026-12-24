@@ -347,8 +347,10 @@ task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
     case step::corrupt:
       co_return std::unexpected(error::corrupt);
     case step::ok:
+      c.damaged += s.bad_sets;
       co_return s.e;
     default:
+      c.damaged += s.bad_sets;
       co_return std::unexpected(error::not_found);
     }
   }

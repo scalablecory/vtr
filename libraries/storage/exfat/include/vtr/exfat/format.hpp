@@ -130,12 +130,16 @@ task<result<void>> flush(D& dev) {
 
 // Makes what is on the device no volume: the main boot sector and the backup's lose their
 // signature, and nothing else, so a torn write leaves the old volume or none. `one`: a sector.
+// Sector 0 loses it whatever it says; sector 12 only as an exFAT boot sector, since another
+// file system has data there (a small FAT volume its FAT), and may still be whole after a cut.
 template <class D>
 task<result<void>> retire(D& dev, std::span<std::byte> one) {
   for (const std::uint64_t boot : {std::uint64_t{0}, std::uint64_t{12}}) {
     auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(one));
     // One that cannot be read is no boot sector either, and is written later.
     if (!old.status || (one[510] == std::byte{0} && one[511] == std::byte{0}))
+      continue;
+    if (boot != 0 && std::memcmp(one.data() + 3, "EXFAT   ", 8) != 0)
       continue;
     one[510] = one[511] = std::byte{0};
     if (auto r = co_await put(dev, boot, one); !r)
@@ -194,6 +198,10 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   if (root + 1 > l.cluster_count + 1)
     co_return std::unexpected(error::invalid_argument);
   if (auto r = co_await detail::retire(dev, one); !r)
+    co_return std::unexpected(r.error());
+  // The rest of the old boot sector: a torn write of the new one, which has the signature,
+  // must not mix with another file system's.
+  if (auto r = co_await detail::zero(dev, one, 0, 1, bps); !r)
     co_return std::unexpected(r.error());
   // The FAT: zeroed, then its first sectors with the media entries and the three chains.
   if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)

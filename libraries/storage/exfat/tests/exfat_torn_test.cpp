@@ -125,34 +125,38 @@ void expect_victims_kept(const char* what, Work work) {
 } // namespace
 
 TEST_CASE("exfat: a torn sector never gives a new file another one's cluster") {
-  expect_victims_kept("new files",[](fs<>& f, int i) {
+  expect_victims_kept("new files", [](fs<>& f, int i) {
     return i < 12 && f.put(numbered("/NEW", i), pattern(900, 100)) && f.sync();
   });
 }
 
 TEST_CASE("exfat: a torn sector never gives a new directory another one's cluster") {
-  expect_victims_kept("directories",[](fs<>& f, int i) {
+  expect_victims_kept("directories", [](fs<>& f, int i) {
     return i < 8 && f.mkdir(numbered("/DIR", i)) && f.sync();
   });
 }
 
 TEST_CASE("exfat: a torn sector never gives a file written anew another one's cluster") {
-  expect_victims_kept("written anew",[](fs<>& f, int i) {
+  expect_victims_kept("written anew", [](fs<>& f, int i) {
     return i < 8 && f.put(numbered("/NEW", i % 2), pattern(900, 100)) && f.sync();
   });
 }
 
 TEST_CASE("exfat: a file whose entry set is torn keeps the bytes an earlier sync made durable") {
   constexpr int logs = 4;
+  // Within a cluster; into the next one, which another log has (it gets a chain); with a low
+  // byte of the length that falls; into free clusters.
+  constexpr std::array<std::size_t, logs> synced{240, 500, 1000, 3000}, grown{300, 530, 1100, 5000};
   std::array<std::vector<std::byte>, logs> bytes;
   for (std::size_t i = 0; i < logs; ++i)
-    bytes[i] = pattern(static_cast<std::uint32_t>(40 + i), 300);
+    bytes[i] = pattern(static_cast<std::uint32_t>(40 + i), grown[i]);
   const auto lines = [&](int i) {
     return std::span<const std::byte>(bytes[static_cast<std::size_t>(i)]);
   };
+  const auto kept = [&](int i) { return lines(i).first(synced[static_cast<std::size_t>(i)]); };
   const auto image = after(formatted(), [&](fs<>& f) {
     for (int i = 0; i < logs; ++i)
-      REQUIRE(f.put(numbered("/LOG", i), lines(i).first(240)));
+      REQUIRE(f.put(numbered("/LOG", i), kept(i)));
   });
   for (const tear_shape shape : shapes) {
     int torn = 0, gone = 0, cut = 0;
@@ -164,7 +168,7 @@ TEST_CASE("exfat: a file whose entry set is torn keeps the bytes an earlier sync
             return;
           for (int i = 0; i < logs; ++i) {
             auto file = f.open(numbered("/LOG", i));
-            if (!file || !f.write(*file, 240, lines(i).subspan(240)))
+            if (!file || !f.write(*file, kept(i).size(), lines(i).subspan(kept(i).size())))
               return;
           }
           (void)f.sync();
@@ -186,7 +190,7 @@ TEST_CASE("exfat: a file whose entry set is torn keeps the bytes an earlier sync
           for (int i = 0; i < logs; ++i) {
             const auto got = f.get(numbered("/LOG", i));
             gone += !got;
-            cut += got && !begins_with(got, lines(i).first(240));
+            cut += got && !begins_with(got, kept(i));
           }
         });
     std::printf("appends, %s: of %u cuts %d with a torn set; %d files gone, %d cut short\n",
@@ -306,7 +310,7 @@ TEST_CASE("exfat: a format cut short leaves nothing that mounts and is not clean
     for (const tear_shape shape : shapes) {
       int unclean = 0, mounted = 0;
       const int cuts = cut_each_write<disk>(
-          *old, shape, draws / 50,[](disk& d) { (void)format(d, tiny_clusters()); },
+          *old, shape, draws / 50, [](disk& d) { (void)format(d, tiny_clusters()); },
           [&](disk& d) {
             fs f(d);
             if (!f.mount({.read_only = true}))
@@ -320,4 +324,51 @@ TEST_CASE("exfat: a format cut short leaves nothing that mounts and is not clean
                   std::to_integer<unsigned>((*old)[0]), name_of(shape), cuts, mounted, unclean);
       CHECK_EQ(unclean, 0);
     }
+}
+
+// A FAT16 volume has its FAT in sector 12, where exFAT has a boot sector: a cut leaves its
+// boot sector without a signature, or every byte of the volume as it was.
+TEST_CASE("exfat: a format cut short leaves an old FAT volume whole or without a boot sector") {
+  std::vector<std::byte> fat = pattern(77, small * 512); // every sector says something
+  std::memcpy(fat.data(), "\xeb\x3c\x90vtr     ", 11);
+  fat[510] = std::byte{0x55};
+  fat[511] = std::byte{0xaa};
+  for (const tear_shape shape : shapes) {
+    int whole = 0, damaged = 0, unclean = 0;
+    cut_each_write<disk>(
+        fat, shape, draws / 50, [](disk& d) { (void)format(d, tiny_clusters()); },
+        [&](disk& d) {
+          if (d.media[0] == std::byte{0xeb} && d.media[1] == std::byte{0x3c} &&
+              d.media[510] == std::byte{0x55} && d.media[511] == std::byte{0xaa})
+            ++(d.media == fat ? whole : damaged);
+          fs f(d);
+          if (!f.mount({.read_only = true}))
+            return;
+          auto r = f.check();
+          r.bad_boot_regions = 0;
+          unclean += !r.clean();
+        });
+    std::printf("format over FAT, %s: %d whole, %d damaged; %d unclean as exFAT\n", name_of(shape),
+                whole, damaged, unclean);
+    CHECK(whole > 0);
+    CHECK_EQ(damaged, 0);
+    CHECK_EQ(unclean, 0);
+  }
+}
+
+// All 24 sectors of the two boot regions have to be written before one of them mounts, which
+// no sweep meets by chance: so the state before their first write is looked at.
+TEST_CASE("exfat: a format writes its boot regions when all they describe is durable") {
+  constexpr std::size_t regions = 24;
+  const std::vector<std::byte> other(small * 512, std::byte{0x55});
+  disk whole(other);
+  REQUIRE(format(whole, tiny_clusters()));
+  const auto same_behind = [&](const disk& d) {
+    return std::equal(d.media.begin() + regions * 512, d.media.end(),
+                      whole.media.begin() + regions * 512);
+  };
+  const unsigned cuts = tear_writes<disk>(
+      other, tear_shape::any, 2 * regions, regions,
+      [](disk& d) { (void)format(d, tiny_clusters()); }, [&](disk& d) { CHECK(same_behind(d)); });
+  CHECK_EQ(cuts, 2 * regions);
 }

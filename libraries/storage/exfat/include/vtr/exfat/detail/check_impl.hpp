@@ -201,8 +201,12 @@ task<result<void>> checker<V, Fix>::decide_and_act() {
     if (auto x = co_await walk(); !x)
       co_return x;
     switch (next) {
-    case pass::look: next = pass::survey; break;
-    case pass::survey: next = pass::judge; break;
+    case pass::look:
+      next = pass::survey;
+      break;
+    case pass::survey:
+      next = pass::judge;
+      break;
     case pass::judge:
       fixed.undecided += unclaimed();
       if (fixed.undecided != 0)
@@ -215,12 +219,15 @@ task<result<void>> checker<V, Fix>::decide_and_act() {
       dirs_ = torn_[1] != 0;
       next = torn_[0] + torn_[1] != 0 ? pass::start : pass::none;
       break;
-    case pass::start: next = pass::mend; break;
+    case pass::start:
+      next = pass::mend;
+      break;
     case pass::mend: // a directory is back: no pass has seen the sets in it
       next = dirs_ ? pass::look : pass::none;
       again = true;
       break;
-    case pass::none: break;
+    case pass::none:
+      break;
     }
   }
   r = found;
