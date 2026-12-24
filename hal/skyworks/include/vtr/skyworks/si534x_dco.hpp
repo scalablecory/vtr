@@ -16,7 +16,8 @@ template <class Synth>
 class dco {
 public:
   // Reads the divider's numerator and denominator as the nominal; refuses a divider that
-  // cannot be fractional. `max_offset` bounds every offset set (|y| at most it).
+  // cannot be fractional, and a chip that has started anew (`restarted`:
+  // synth::check_running). No offset set later is larger than `max_offset`, either way.
   static sb::result<dco> open(Synth& chip, unsigned divider, double max_offset) noexcept {
     if (!(max_offset > 0 && max_offset < 1e-3))
       return std::unexpected(sb::device_error::out_of_range);
@@ -32,7 +33,8 @@ public:
 
   // Sets the output to nominal x (1 + part), as near as the numerator's step allows; returns
   // the offset applied (nominal / numerator - 1). On an error the output may hold either
-  // numerator: known() is false until a later call succeeds.
+  // numerator: known() is false until a later call succeeds. `restarted`: the chip lost its
+  // power and its registers, and got no numerator. Call bring_up, then this again.
   sb::result<double> set_offset(double part) noexcept {
     if (!(part >= -max_ && part <= max_))
       return std::unexpected(sb::device_error::out_of_range);

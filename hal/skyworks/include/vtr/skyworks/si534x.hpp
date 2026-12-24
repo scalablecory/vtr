@@ -26,6 +26,9 @@
 // divider's nominal numerator and sets a fractional frequency offset as a new numerator:
 // f = Fvco Nx_DEN / (Rx Nx_NUM), so an offset y needs NUM' = NUM / (1 + y). A timed offset
 // moves the output's phase continuously; when to apply and remove it is the caller's.
+// Before each numerator the driver looks whether the chip still runs what it was given
+// (check_running): one whose power was gone would take the bytes without a word, into other
+// registers. That makes a step 8 transactions, 0.6 ms at 400 kHz.
 #pragma once
 
 #include <array>
@@ -168,6 +171,33 @@ public:
     return std::unexpected(sb::device_error::not_ready);
   }
 
+  // Whether the chip has kept its registers since its sticky flags were last cleared, which
+  // bring_up does at its end: every start of the chip sets SYSINCAL there. `restarted` when it
+  // has started anew, or is not ready: nothing was written but PAGE, loaded() is false, and
+  // the chip has to be brought up again. A program that takes the steps one by one calls
+  // clear_sticky after the last, or this never passes; one that clears the flags later looks
+  // at SYSINCAL first, since clearing hides the start from this. `sequence` before identify.
+  sb::result<void> check_running() noexcept {
+    if (!identified_)
+      return std::unexpected(sb::device_error::sequence);
+    if (state_ != state::reset) {
+      // Before the chip is ready no other register may be touched, not even PAGE.
+      std::array<std::uint8_t, 1> ready{};
+      if (auto r = xfer(std::array<std::uint8_t, 1>{reg::device_ready}, ready); !r)
+        return r;
+      if (ready[0] == ready_value) {
+        const auto sticky = read8(reg::status_sticky);
+        if (!sticky)
+          return std::unexpected(sticky.error());
+        if ((*sticky & status_bit::sysincal) == 0)
+          return {};
+      }
+    }
+    page_known_ = false;
+    state_ = state::reset; // until wait_ready, the first step of the next start
+    return std::unexpected(sb::device_error::restarted);
+  }
+
   // Everything above in order, the 300 ms through the delay. The outputs stay as the list
   // leaves them; enable_outputs turns them on.
   sb::result<identity> bring_up(std::span<const reg_write> list) noexcept {
@@ -230,6 +260,8 @@ public:
       return std::unexpected(sb::device_error::sequence);
     if (!id_.fractional())
       return std::unexpected(sb::device_error::unsupported);
+    if (auto r = check_running(); !r) // or the divider read next may be the chip's own
+      return r;
     const auto v = read8(reg::n_pibyp);
     if (!v)
       return std::unexpected(v.error());
@@ -239,10 +271,14 @@ public:
   }
 
   // A new numerator for divider n, made active at once and without a glitch: the six NUM
-  // bytes in one burst, then Nx_UPDATE, only if the burst succeeded.
+  // bytes in one burst, then Nx_UPDATE, only if the burst succeeded. First check_running, whose
+  // errors it returns with no numerator byte written. A supply that fails after that look, in
+  // the 0.3 ms (at 400 kHz) before the update, is found by the next call.
   sb::result<void> write_numerator(unsigned n, std::uint64_t num) noexcept {
     if (n >= n_dividers || num == 0 || num > num_max)
       return std::unexpected(sb::device_error::out_of_range);
+    if (auto r = check_running(); !r)
+      return r;
     std::array<std::uint8_t, 7> w{};
     const std::uint16_t a = reg::n_num(n);
     if (auto r = set_page(static_cast<std::uint8_t>(a >> 8)); !r)
@@ -258,6 +294,7 @@ public:
   }
 
   [[nodiscard]] constexpr const identity& id() const noexcept { return id_; }
+  // Whether the chip has its list, as far as the driver knows: check_running looks.
   [[nodiscard]] constexpr bool loaded() const noexcept { return state_ == state::loaded; }
   [[nodiscard]] constexpr std::uint64_t timeouts() const noexcept { return timeouts_; }
   // Numerator writes that failed before their update bit (the update was not written).

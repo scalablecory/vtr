@@ -2742,17 +2742,16 @@ Each batch of 12l appends its components' items under its own heading below.
         steps (the preamble's registers read back before the plan).
       - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
         `output->slide(25e-9)`.
-      - "A chip that lost its power answers as before" breaks 2: wanted an error from
-        `set_offset`, the open item below.
+      - Holds 2: a chip that lost its power is an error of the next step.
       - Holds 3: the bus and the delay are types that the caller gives, and the same steps
         run at once or from a loop.
       - Holds 5: no half-written divider is made active, whatever the bus does.
-  - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
-        success, and because the driver believes page 3 where the chip is on page 0, its
-        bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has
-        it as a hazard, and `skyworks_test` ("a chip that lost its power after a DCO step")
-        shows today's behaviour. A fix to weigh: the page written with each step, and the
-        numerator read back before its update.
+  - [x] A chip that lost its power is noticed by the next DCO step, which gives `restarted`
+        and writes no numerator (decision 0243, item 11). Before, the step reported success
+        and its bytes went to other registers. The look is DEVICE_READY and the sticky
+        SYSINCAL, which makes a step 8 transactions instead of 2 (`skyworks_test`,
+        `examples/skyworks_power.cpp`). That a real chip's start leaves the flag up is
+        phase 15b's to see.
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.

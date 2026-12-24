@@ -67,6 +67,8 @@ enum class device_error : std::uint8_t {
   out_of_range,  // an argument outside what the device accepts; nothing was sent
   sequence,      // called out of the order the device needs (a register list before the
                  // preamble); nothing was sent
+  restarted,     // the device has started anew since the driver set it up (its power was
+                 // gone): its settings are lost, and it has to be started again
 };
 // `why` in words for the person who runs the program; a bus error's as above.
 [[nodiscard]] constexpr const char* describe(device_error why) noexcept {
@@ -93,6 +95,8 @@ enum class device_error : std::uint8_t {
     return "the device does not accept this value";
   case device_error::sequence:
     return "the device needs another step before this one";
+  case device_error::restarted:
+    return "the device lost its settings: start it again";
   }
   return "unknown error";
 }

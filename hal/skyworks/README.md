@@ -26,6 +26,7 @@ address is 0x74, and a DCO's resolution is about 7e-13.
 
 Examples: `examples/skyworks_first.cpp` (a chip started and trimmed),
 `examples/skyworks_slide.cpp` (the output's edges moved by nanoseconds),
+`examples/skyworks_power.cpp` (a chip that lost its power, noticed and started again),
 `examples/skyworks_loop.cpp` (started from a program's own loop, and again after a power
 loss), `examples/skyworks_faults.cpp` (what each way of failing says),
 `examples/skyworks_board.cpp` (on an RP2350's I2C block; compiled for the chip, never run
@@ -55,7 +56,9 @@ on every page, auto-increment wrapping within the page; identity Si5340B rev D (
 DEVICE_READY after 12 ms. It counts every access before DEVICE_READY, every write before
 IO_VDD_SEL, preamble values for the wrong revision, list writes within 300 ms of the
 preamble, and a soft reset or postamble out of order. SOFT_RST calibrates and relocks
-(SYSINCAL, LOL, their sticky copies cleared by writing 0). N dividers are staged and made
+(SYSINCAL, LOL, their sticky copies cleared by writing 0). `power_on()` takes the power
+away for a moment and sets those sticky copies; with `nvm_plan` the chip then locks by
+itself. N dividers are staged and made
 active by Nx_UPDATE or N_UPDATE; N0's output (Fvco 14 GHz, N0 = 700, R0 = 2: 10 MHz)
 integrates its phase over simulated time, and every numerator made active is recorded.
 Faults: never ready, never locked, another part, grade or revision, a bypassed phase
@@ -83,11 +86,15 @@ below 1e-3. No coroutines.
   until a later call succeeds; the caller (the ensemble outputs, L6) rewrites.
 - **The page after a soft reset is assumed unknown.** The RM does not say whether
   SOFT_RST resets PAGE; the driver writes PAGE again after it.
-- **A chip that lost its power answers as before.** The driver does not see it: `loaded()`
-  stays true, and a DCO step succeeds with nothing behind it (its bytes may land on page
-  0, where the chip starts and the driver believes page 3). `read_status` shows it: the
-  chip is not locked, or its sticky flags, which starting sets, are up again if it locks
-  by itself from its NVM. Look at both regularly, and bring the chip up again.
+- **A chip that lost its power is noticed by the next step, not at once.** `check_running`
+  is the look: DEVICE_READY, then the sticky SYSINCAL, which every start of the chip sets.
+  A DCO step and `dco::open` take it first, and give `restarted`. Nothing else does:
+  `loaded()` stays true, and `read8` and `write8` go to whatever page the chip is on. A
+  program that seldom steps calls `check_running` regularly. A supply that fails within a
+  step, after the look (0.3 ms at 400 kHz), is found by the next one. And whoever clears
+  the sticky flags without looking at them hides the start for good.
+- **Steps of your own end with `clear_sticky`.** Without it the flags of the start itself
+  are up, and `check_running` says `restarted` each time.
 - **`dco::open` takes the divider as it finds it.** Opened while an offset is applied (the
   program restarted and the chip did not), or after a numerator write that failed part of
   the way, it takes what the registers hold for the nominal. Bring the chip up first, with
@@ -118,10 +125,12 @@ below 1e-3. No coroutines.
 - Reading a ClockBuilder Pro export: the program holds the plan as a list of registers.
 
 ## Verification
-- `skyworks_test` (21 cases): bring-up in order and on time and what each way of failing
+- `skyworks_test` (27 cases): bring-up in order and on time and what each way of failing
   returns; register lists refused whole; steps out of order; pages and bursts; status and
-  outputs; divider reads and writes, torn ones never made active; a DCO offset's frequency
-  and phase, its bound and its refusals. Case by case: [tests/README.md](tests/README.md).
+  outputs; divider reads and writes, torn ones never made active; a chip that lost its
+  power, noticed whatever page the driver believes; a DCO offset's frequency and phase,
+  its bound and its refusals. Case by case: [tests/README.md](tests/README.md). That a real
+  chip's start leaves the sticky SYSINCAL up is from the manual, not seen (phase 15b).
 - `skyworks_si534x_fuzz`: a synthesizer whose every byte and acknowledgement comes from
   the input; bring-up within its bound of waits, DCO offsets within their bound, and no
   update written after a failed numerator burst.
@@ -129,7 +138,8 @@ below 1e-3. No coroutines.
 
 ## Benchmarks
 `skyworks_bench` (over a bus that answers at once): bring-up steps with a 400-write list
-21.2 ns, one DCO step (`write_numerator`) 1.7 ns. 2026-12-16, Intel Core i7-4810MQ (2.8
-GHz, 8 hardware threads, not pinned), linux-clang (clang 20, optimized), under the
-measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
-`tools/bench/collect.py --runs 5 skyworks_bench`, fastest median of five.
+21.2 ns, one DCO step (`write_numerator`, then without `check_running`) 1.7 ns.
+2026-12-16, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), linux-clang
+(clang 20, optimized), under the measurement lock on a quiet machine (1-minute load 0.99
+to 1.14, no other work), `tools/bench/collect.py --runs 5 skyworks_bench`, fastest median
+of five.

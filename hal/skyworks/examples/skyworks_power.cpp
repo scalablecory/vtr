@@ -1,6 +1,4 @@
-// Target program of decision 0243: a clock chip that lost its power says so at the next trim,
-// and gets started again. It compiles today, and prints something else: the second trim is
-// "done" today, with its bytes in other registers. In no CMakeLists.txt until it is right.
+// A clock chip that lost its power says so at the next trim, and gets started again.
 #include <array>
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
@@ -23,6 +21,7 @@ int main() {
   if (!output)
     return 1;
 
+  // guide: power
   const auto trim = [&](const char* when, double offset) {
     const auto done = output->set_offset(offset);
     std::printf("%-12s %s\n", when, done ? "done" : describe(done.error()));
@@ -30,12 +29,9 @@ int main() {
   };
   trim("running:", 5e-6);
 
-  part.power_on(); // its power was gone for a moment
+  part.power_on(); // the bench: its power was gone for a moment
   clock.wait_us(20'000);
   if (!trim("power back:", 5e-6) && chip.bring_up(plan) && chip.enable_outputs(true))
     trim("again:", 5e-6);
+  // guide: end
 }
-// Prints:
-//   running:     done
-//   power back:  the device lost its settings: start it again
-//   again:       done

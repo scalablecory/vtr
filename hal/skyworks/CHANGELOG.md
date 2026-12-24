@@ -4,12 +4,22 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- `USAGE.md`, the usage guide, with four examples whose output is tested (a clock trimmed,
-  its edges moved, started from a loop, the faults) and one, the RP2350 side, that is
-  compiled for the chip; they replace `skyworks_example.cpp`.
-- README: the common sections; three hazards more, "A chip that lost its power answers as
-  before", "`dco::open` takes the divider as it finds it" and "The board can keep the outputs
-  off".
+- A chip that lost its power is noticed: `set_offset`, `set_numerator`, `write_numerator`,
+  `check_dco` and `dco::open` look first, with the new `synth::check_running`, and give
+  `restarted`. Before, a step reported success and its bytes went to other registers. A
+  step takes 8 transactions instead of 2. `write_numerator` before `identify` is
+  `sequence`. A program that takes the steps of the start one by one has to end with
+  `clear_sticky`. Hazards: "A chip that lost its power is noticed by the next step, not at
+  once" and "Steps of your own end with `clear_sticky`".
+- The registers and the plain types are in `si534x_registers.hpp`, and `dco` in
+  `si534x_dco.hpp`; `si534x.hpp` includes both.
+- `USAGE.md`, the usage guide, with five examples whose output is tested (a clock trimmed,
+  its edges moved, started from a loop, a lost supply, the faults) and one, the RP2350
+  side, that is compiled for the chip; they replace `skyworks_example.cpp`.
+- README: the common sections; two hazards more, "`dco::open` takes the divider as it finds
+  it" and "The board can keep the outputs off".
+- In the register model, `power_on()` leaves the sticky SYSINCAL and LOL up, and with
+  `nvm_plan` the chip locks by itself afterwards.
 - The register model keeps its identity registers (0x0002 to 0x0005) when they are written.
 - The register model is public, for a program's own tests:
   `vtr/skyworks/testing/si5340_model.hpp` (`testing::si5340_model`).

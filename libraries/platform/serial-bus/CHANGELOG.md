@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `device_error::restarted`, a new last value: the device has started anew since its driver
+  set it up, and its settings are lost.
 - `describe(error)` for `bus_error` and `device_error`: what happened and what to look at,
   for the person who runs the program.
 - `USAGE.md`, the usage guide, on five examples that replace the one that only called the

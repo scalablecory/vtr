@@ -230,7 +230,7 @@ TEST_CASE("serial_bus: the simulated clock counts its waits") {
 
 TEST_CASE("serial_bus: each error has a text of its own, a bus error the same as a device's") {
   CHECK_EQ(vtr::testing::error_text_fault(bus_error::nak_address, bus_error::fault), "");
-  CHECK_EQ(vtr::testing::error_text_fault(device_error::nak_address, device_error::sequence), "");
+  CHECK_EQ(vtr::testing::error_text_fault(device_error::nak_address, device_error::restarted), "");
   for (const bus_error e : {bus_error::nak_address, bus_error::nak_data, bus_error::arbitration,
                             bus_error::timeout, bus_error::fault})
     CHECK_EQ(std::string_view(describe(e)), describe(to_device_error(e)));

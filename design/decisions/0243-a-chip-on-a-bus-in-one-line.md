@@ -30,7 +30,8 @@ owner has not asked for them. The target programs are written out in full, befor
 library, in the components' `examples/`: `i2c_target.hpp` with `i2c_target.cpp` (the
 bench) and `i2c_target_pi.cpp` (a Pi 3), `gpio_target.hpp` with `gpio_target.cpp`,
 `rp2350_target.cpp` (the tasks of both headers on a Pico 2), `spi_target.cpp`,
-`pwm_target.cpp`, `adc_target.cpp`, `skyworks_target.cpp` and `sciosense_target.cpp`.
+`pwm_target.cpp` and `adc_target.cpp`. Those of the two chips are built:
+`skyworks_power.cpp`, and `sciosense`'s faults and gauge.
 
 Bounds: the concepts that the drivers implement stay as they are (decision 0088). A
 program that uses none of this does not grow by a byte. The GPSDO board's firmware changes
@@ -143,15 +144,16 @@ only by the check in `drain`.
 
 ### The defects
 
-- **11. `skyworks`:** each step of a DCO first reads DEVICE_READY, which is the same on
-  every page, then selects page 0 and reads the sticky flags. SYSINCAL is set by every
-  start of the chip, and `bring_up` clears it. If it is up, or the chip is not ready,
-  nothing is written and the answer is `device_error::restarted`, a new value: "the device
-  lost its settings: start it again". Then the page is selected again before the
-  numerator. A step has 8 transactions instead of 2, about 0.6 ms at 400 kHz by the count
-  of clocks instead of 0.26. A supply that fails between the look and the update, some
-  0.35 ms later, is still seen only by the next step. A program that brings the chip up in
-  steps of its own has to call `clear_sticky` at the end, as `bring_up` does.
+- **11. `skyworks`:** each step of a DCO first calls `check_running`, which a program that
+  seldom steps can call as well. It reads DEVICE_READY, which is the same on every page,
+  then selects page 0 and reads the sticky flags. SYSINCAL is set by every start of the
+  chip, and `bring_up` clears it. If it is up, or the chip is not ready, nothing is
+  written and the answer is `device_error::restarted`, a new value: "the device lost its
+  settings: start it again". Then the page is selected again before the numerator. A step
+  has 8 transactions instead of 2, about 0.6 ms at 400 kHz by the count of clocks instead
+  of 0.26. A supply that fails between the look and the update, some 0.35 ms later, is
+  still seen only by the next step. A program that brings the chip up in steps of its own
+  has to call `clear_sticky` at the end, as `bring_up` does.
 - **12. `sciosense`:** a burst in which all four channels read six zero bytes is
   `wrong_id`, as in `start`, and gives no edge. In a sound converter that needs four edges
   within a picosecond of the same count of 0. `check()` reads the settings back:
