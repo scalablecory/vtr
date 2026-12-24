@@ -12,7 +12,12 @@
 //
 // Coroutine frames: each call is a task (one frame each, from the frame allocator the
 // composition installs), and control() one more under it; enumeration runs once per
-// device, not per packet.
+// device, not per packet. enumerate() and read_configuration(), as hub.hpp's, hub_path.hpp's
+// and cdc_ecm.hpp's bring-up steps, are `noinline`: a caller that makes one into a variable
+// before it awaits it keeps its frame out of its own under Clang, which may put the frame of a
+// call that it inlines there. A frame that is refused throws vtr::out_of_space: the device may
+// then be left at address 0 or at its new one, and its port has to be reset before another
+// device's.
 #pragma once
 
 #include <cstddef>

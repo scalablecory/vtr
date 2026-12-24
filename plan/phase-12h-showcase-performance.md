@@ -985,13 +985,29 @@ correctness objective are not in dispute. No held check is a pass or waiver.
     each has one call site: `mdns`'s `run` 3,584 bytes (its `goodbye`, 448, three times),
     `ntp`'s 1,304 and `run_named` 1,424, `http`'s `connection::run` 44,896 in its test, of
     which 37,776 are the test's own handler.
-  - [ ] The same cause is larger in storage and USB, where every call awaited at once lies
-    in the caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair`
-    66,112, `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248;
-    `fat`'s `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir`
-    25,600, `remove` 19,560; `usb`'s `msc::disk::start` 49,048 (`exchange`, 4,680, again
-    and again), `hub_watcher::run` 14,152, `cdc::supervisor::run` 13,352; `sd`'s
-    `high_speed_card::read` 10,312. Looked at only.
+  - [x] USB and SD hold the frames of a bring-up, a recovery and a card's search only while
+    they run, with Clang too. The most frame memory at once over the simulated hosts, on
+    linux-clang: `msc::disk::start` 49,200 bytes to 2,952, a read 9,856 to 1,976;
+    `hub_watcher` waiting 14,680 to 1,200; `cdc::supervisor` watching 7,080 to 1,040
+    (13,984 to 1,592 behind a hub); a read of `sd::card` 5,872 to 1,944, of
+    `high_speed_card` 10,456 to 2,168. No transfer takes more allocations. The GCC numbers
+    and the counts are in the two READMEs; `usb_frames`, `usb_mass_storage_frames` and
+    `sd_frames` hold the sizes, and `usb_refused_test` and `sd_refused_test` show what a
+    refused frame leaves.
+    - [ ] The images' `.text` grew, since each such step has a `destroy` function of its
+      own: TEXT_NUMBERS
+    - [ ] A frame refused inside `enumerate` or `hub_device::enumerate_port` leaves the
+      device at address 0 on an enabled port until the port is reset. The sink of a
+      `hub_watcher` is asked again after 250 ms, but a device on a lower port that came
+      meanwhile would be enumerated beside it. With Clang `enumerate_port` takes all its
+      frames at once; with GCC each step can be refused.
+    - [ ] `lan95xx::device` (`hal/lan95xx`) has the same shape: `start` 33,376 bytes, `run`
+      13,856, `read_notification` 13,688 (linux-clang).
+  - [ ] The same cause is larger in storage, where every call awaited at once lies in the
+    caller's frame, though one runs at a time (linux-clang): `exfat`'s `repair` 66,112,
+    `rename` 46,056, `open` 45,008, `decide_and_act` 41,400, `mkdir` 37,248; `fat`'s
+    `repair` 37,664 (`erase` from eight call sites), `open` 35,232, `mkdir` 25,600,
+    `remove` 19,560. Looked at only.
   - [ ] The new counters (`send_errors`, `unusable_acks`, `no_addresses`,
     `address_refused` and dhcp6's `send_no_buffer` and `send_short_buffer`) are shown
     neither by `examples/web-app/report_net.hpp` nor by the web host's `/metrics`

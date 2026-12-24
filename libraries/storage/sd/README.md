@@ -59,18 +59,20 @@ coroutine frames is allocated.
 ### Errors
 
 `read_blocks`, `write_blocks` and `flush` are converted (decision 0096;
-`io::block_device`'s comment): each throws from inside its task, after the card is back
-in the transfer state (best effort) and with the lease released: `io_failure` for every
+`io::block_device`'s comment): each throws from inside its task, after the card is back in
+the transfer state (best effort) and with the lease released: `io_failure` for every
 failure of the card or the controller, the code kept (`io_failure` for CRC, status error
 bits and lost data, `timed_out` for a card that stays busy or a command past
 `command_limit`, `not_connected` for a removed card, `not_found` for an exchanged one:
 there is another card in the slot, or none, not a missing file); `state_conflict`
 (`closed`) before `init()` succeeded or over a shut-down controller; `invalid_argument`
-(`invalid_argument`) for a request the checks refuse. A failure leaves the card usable
-(a lost card is identified again by the next request), but for an exchange, which lasts
-until `init()` ("Status errors and lost cards"). Values: the bytes moved,
-`canceled`, and `no_buffer_space` while another request runs. `init()` keeps its
-`io::result<void>` until 13j's E9. `legacy::card` (`legacy.hpp`) gives the old form.
+(`invalid_argument`) for a request the checks refuse. A failure leaves the card usable (a
+lost card is identified again by the next request), but for an exchange, which lasts until
+`init()` ("Status errors and lost cards"). `out_of_space` when a coroutine frame is
+refused, from `init()` too; after one within a transfer the next request identifies the
+card again. Values: the bytes moved, `canceled`, and `no_buffer_space` while another
+request runs. `init()` keeps its `io::result<void>` until 13j's E9. `legacy::card`
+(`legacy.hpp`) gives the old form.
 
 ## Limits and frames
 
@@ -81,7 +83,19 @@ until `init()` ("Status errors and lost cards"). Values: the bytes moved,
 - Coroutine frames, from the default frame allocator: a request's own, and under it at
   most three at once (the cleanup after a transfer, its command, the request to the
   controller), or five while a lost card is identified again. `high_speed_card` adds one.
-  Counted from the calls, not measured.
+  Clang puts them in one frame a request, but for the search for a lost card, which takes
+  its own. The most memory that frames hold at once, and how many are taken, over the
+  simulated host (x86-64; linux-clang, linux-gcc; the caller's own two included with
+  Clang):
+
+  | operation | `card`, Clang | `card`, GCC | `high_speed_card`, Clang | `high_speed_card`, GCC |
+  |---|---|---|---|---|
+  | read of 8 blocks | 1,944 bytes, 3 | 1,328, 7 | 2,168, 3 | 1,696, 8 |
+  | write of 8 blocks | 1,920, 3 | 1,320, 13 | 2,136, 3 | 1,680, 14 |
+  | flush | 584, 3 | 864, 6 | 664, 3 | 1,008, 7 |
+  | read that identifies the card again | 5,848, 4 | 2,000, 49 | 6,536, 4 | 2,240, 55 |
+
+  `tests/frames.json` holds the frames to their sizes (`sd_frames`).
 - At high speed: 50 MHz at most; three requests in a row that fail with a transfer error
   or no answer (`errors_before_fall_back`) take the card back to default speed.
 
@@ -146,11 +160,13 @@ every error path (timeouts, CRC, status error bits, busy, removal, a controller 
 completes, cancellation), programming errors, and a card pulled and put back; and in
 `sd_high_speed_test.cpp` the switch, its refusals and failures, the contract at 50 MHz and
 the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a write and
-within the switch. `sd_volume_test`: a FAT volume over either card, through
-`io::legacy_block_device`, and one whose card is exchanged within a sync. `sdhci_test` runs the same card driver behind the SDHCI
-register model, and `rpi_3b_sd_qemu` against QEMU's card on raspi3b. `sd_response_fuzz`
-feeds hostile answers. Per-test evidence: `tests/README.md`; mutation specs, each killed
-by the test it names: `tests/mutations.json`.
+within the switch. `sd_refused_test`: requests whose coroutine frames are refused;
+`sd_frames`: the frames' sizes. `sd_volume_test`: a FAT volume over either card, through
+`io::legacy_block_device`, and one whose card is exchanged within a sync. `sdhci_test`
+runs the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
+QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence:
+`tests/README.md`; mutation specs, each killed by the test it names:
+`tests/mutations.json`.
 
 ## Benchmarks
 

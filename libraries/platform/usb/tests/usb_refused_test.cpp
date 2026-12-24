@@ -1,0 +1,382 @@
+// What a coroutine frame that is refused does to the drivers whose rare steps take frames of
+// their own: msc::disk, hub_watcher and the CDC supervisor. Each case is run again and again
+// with the default pool emptied one turn of the loop later, so that every frame taken on the
+// way is refused once; afterwards the driver has to work as before. Also how many frames a
+// transfer takes.
+#include "refused_frames.hpp"
+
+#include <array>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <type_traits>
+#include <utility>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/testing/counting_frames.hpp>
+#include <vtr/coro/when_all.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/sim/world.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/usb/cdc_ecm.hpp>
+#include <vtr/usb/hub_path.hpp>
+#include <vtr/usb/hub_watch.hpp>
+#include <vtr/usb/mass_storage.hpp>
+#include <vtr/usb/recovery.hpp>
+#include <vtr/usb/testing/sim_host.hpp>
+#include <vtr/usb/testing/storage_rig.hpp>
+
+using namespace vtr;
+using namespace vtr::usb;
+using io::testing::thrown;
+using usb::testing::sim_host;
+using usb::testing::status_fault;
+
+namespace {
+
+constexpr int never = 1 << 30;
+
+// A simulated bus whose run() empties the default pool at its turn `empty_at`, for `empty_for`.
+struct bed {
+  sim::world world;
+  sim::virtual_clock clock{world};
+  exec::executor ex{time::clock_ref(clock)};
+  sim_host hc;
+  int empty_at = never;
+  time::duration empty_for = time::seconds(1000);
+  int turns = 0; // of the last run()
+  std::optional<refused_frames::emptied_pool> empty;
+
+  bed() = default;
+  ~bed() { hc.shutdown(); }
+  sim_host& host() { return hc; }
+  void plug(usb::testing::function& f) { hc.attach(&f); }
+  void unplug() { hc.detach(); }
+  task<io::result<speed>> reset_port() { return reset_root_port(hc, ex, {}); }
+
+  // False if `t` does not end, or spins.
+  bool run(task<void> t) {
+    struct hook_t : detached_hook {
+      bool done = false;
+    } hook;
+    hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
+    start_detached(std::move(t), &hook);
+    const time::instant end = world.now() + time::seconds(200);
+    time::instant refill = time::instant::max();
+    for (turns = 0; !hook.done; ++turns) {
+      if (turns == 200'000)
+        return false;
+      if (turns == empty_at) {
+        empty.emplace();
+        refill = world.now() + empty_for;
+      }
+      if (world.now() >= refill)
+        empty.reset();
+      bool progress = ex.fire_timers() > 0;
+      progress |= ex.run_ready(32) > 0;
+      progress |= hc.poll();
+      if (progress)
+        continue;
+      const time::instant next = ex.next_timer();
+      if (next == time::instant::max() || next > end)
+        return false;
+      world.wait(next);
+    }
+    empty.reset();
+    empty_at = never;
+    return true;
+  }
+};
+
+// --- the stick ----------------------------------------------------------------------------------
+
+using rig = usb::testing::storage_rig<bed>;
+
+enum class what : std::uint8_t { start, read, write, flush };
+struct ended {
+  thrown kind = thrown::none;
+  std::uint64_t frames = 0; // the operation took
+};
+
+// `work`, awaited in the pool as it is, or already emptied (`now`: once the operation has its
+// first frame).
+template <class Op>
+task<void> settle(rig& f, bool now, Op work, ended& out) {
+  if (now)
+    f.empty.emplace();
+  try {
+    (void)co_await std::move(work);
+  } catch (const vtr::failure& e) {
+    out.kind = io::testing::kind_of(e);
+  }
+}
+lease block_of(rig& f, std::uint8_t value) {
+  lease data = f.buffer();
+  std::memset(data.append(512).data(), value, 512);
+  return data;
+}
+task<void> work_on(rig& f, what op, bool now, ended& out) {
+  const auto before = refused_frames::frames_given();
+  if (op == what::start)
+    co_await settle(
+        f, now, f.drive.start(f.function, *msc::find_storage(f.stick.configurations[0]), {}), out);
+  else if (op == what::read)
+    co_await settle(f, now, f.drive.read_blocks(3, 1, f.buffer()), out);
+  else if (op == what::write)
+    co_await settle(f, now, f.drive.write_blocks(3, block_of(f, 0x5a), {}, io::block_write::fua),
+                    out);
+  else
+    co_await settle(f, now, f.drive.flush(), out);
+  out.frames = refused_frames::frames_given() - before;
+}
+
+// `op` on a started stick that `prepare` has set up, with its frames refused from each turn on.
+// Whatever ends, the next request works, once the disk is started and has its medium. How many
+// ended for the want of a frame.
+int refused_at_each_turn(what op, void (*prepare)(rig&)) {
+  int refused = 0;
+  for (int at = -1; at < 1000; ++at) {
+    rig f;
+    REQUIRE(f.start().has_value());
+    REQUIRE(f.write(3, 1, 0x5a).ok());
+    prepare(f);
+    if (at >= 0)
+      f.empty_at = at;
+    const auto failed_before = f.drive.stats().failed;
+    ended r;
+    REQUIRE(f.run(work_on(f, op, at < 0, r)));
+    const bool reached = f.turns > at;
+    CHECK_EQ(f.buffers_free(), usb::testing::storage_buffers::count);
+    if (r.kind == thrown::out_of_space) {
+      ++refused;
+      if (op == what::start)
+        CHECK(!f.drive.ready());
+      else if (f.drive.stats().failed != failed_before)
+        CHECK(!f.drive.ready()); // why the command failed was not learned: another medium?
+    }
+    f.stick.failures.clear();
+    f.stick.status_faults.clear();
+    if (!f.drive.attached())
+      REQUIRE(f.start().has_value());
+    if (!f.drive.ready())
+      REQUIRE(f.find_medium().has_value());
+    CHECK(f.reads_as(3, 0x5a));
+    CHECK_EQ(f.stick.invalid, 0u);
+    if (!reached)
+      return refused;
+  }
+  CHECK(false); // it never ended before the pool was emptied
+  return refused;
+}
+void as_it_is(rig&) {}
+void owes_a_recovery(rig& f) {
+  f.stick.status_faults = {status_fault::signature};
+  CHECK(!f.read(3).ok());
+}
+void stalls_its_data(rig& f) { f.stick.failures = {{scsi::sense_key::medium_error, 0x11, 0}}; }
+void changes_its_medium(rig& f) {
+  f.stick.failures = {{scsi::sense_key::unit_attention, scsi::code_medium_changed, 0}};
+}
+
+TEST_CASE("usb refused: a stick's transfer takes one frame where the compiler elides") {
+  rig f;
+  REQUIRE(f.start().has_value());
+  for (const what op : {what::read, what::write, what::flush}) {
+    ended r;
+    REQUIRE(f.run(work_on(f, op, false, r)));
+    CHECK(r.kind == thrown::none);
+    // The operation's own, and settle()'s where that one is not elided.
+    if (vtr::testing::elides_awaited_frames)
+      CHECK_EQ(r.frames, 1u);
+    else
+      CHECK(r.frames > 1u);
+  }
+}
+
+TEST_CASE("usb refused: a stick whose start is refused a frame is detached, or finds no medium") {
+  CHECK(refused_at_each_turn(what::start, as_it_is) > 0);
+}
+
+TEST_CASE("usb refused: a stick's request that is refused a frame leaves the disk usable") {
+  for (const what op : {what::read, what::write, what::flush}) {
+    const int refused = refused_at_each_turn(op, as_it_is);
+    CHECK_EQ(refused == 0, vtr::testing::elides_awaited_frames);
+    CHECK(refused_at_each_turn(op, owes_a_recovery) > 0);
+    (void)refused_at_each_turn(op, changes_its_medium);
+  }
+  CHECK(refused_at_each_turn(what::read, stalls_its_data) > 0);
+  CHECK(refused_at_each_turn(what::write, stalls_its_data) > 0);
+}
+
+// --- a hub's ports ------------------------------------------------------------------------------
+
+using pool_type = fixed_buffer_pool<2048, 32>;
+using hub = hub_device<sim_host, exec::executor, pool_type>;
+
+// A device it was given is there until it is told that it went, and it is told each once.
+struct one_device {
+  hub* driver;
+  pool_type* pool;
+  device found{};
+  bool there = false;
+  task<bool> connected(std::uint8_t port, io::cancel_token stop) {
+    CHECK(!there);
+    lease scratch = pool->try_acquire();
+    const auto r = co_await driver->enumerate_port(port, 9, scratch, found, stop);
+    there = r.has_value();
+    co_return there;
+  }
+  task<void> disconnected(std::uint8_t) {
+    CHECK(there);
+    there = false;
+    co_return;
+  }
+};
+
+struct hub_bed : bed {
+  pool_type pool;
+  usb::testing::hub_model model{4};
+  usb::testing::ecm_model fn;
+  device on;
+  hub driver{hc, ex, pool};
+  one_device sink{&driver, &pool};
+  hub_watcher<hub, one_device> watch{driver, sink};
+  io::cancel_source stop;
+  io::error end{};
+
+  static task<void> start(hub_bed& x, io::result<void>& out) {
+    const auto s = co_await x.reset_port();
+    lease scratch = x.pool.try_acquire();
+    out = co_await enumerate(x.hc, x.ex, *s, 1, scratch, x.on, {});
+    if (out)
+      out = co_await x.driver.start(x.on, {});
+  }
+  static task<void> watching(hub_bed& x) { x.end = co_await x.watch.run(x.stop.token()); }
+  static task<void> script(hub_bed& x) {
+    co_await x.ex.sleep_for(time::seconds(8));
+    CHECK(x.sink.there);
+    CHECK_EQ(x.watch.taken(), 1u << 2);
+    x.model.unplug(2);
+    co_await x.ex.sleep_for(time::seconds(8));
+    CHECK(!x.sink.there);
+    CHECK_EQ(x.watch.taken(), 0u);
+    x.stop.request_cancel();
+  }
+  static task<void> both(hub_bed& x) { co_await when_all(watching(x), script(x)); }
+};
+
+TEST_CASE("usb refused: a hub watcher refused a frame tells of each device all the same") {
+  std::uint64_t refused = 0;
+  int at = 0;
+  for (bool reached = true; reached; ++at) {
+    hub_bed x;
+    x.hc.attach(&x.model);
+    x.model.plug(2, &x.fn);
+    io::result<void> up{};
+    REQUIRE(x.run(hub_bed::start(x, up)));
+    REQUIRE(up.has_value());
+    x.empty_at = at;
+    x.empty_for = time::seconds(3);
+    REQUIRE(x.run(hub_bed::both(x)));
+    reached = x.turns > at;
+    CHECK(x.end == io::error::canceled);
+    CHECK_EQ(x.watch.stats().connects, 1u);
+    CHECK_EQ(x.watch.stats().disconnects, 1u);
+    CHECK_EQ(x.pool.available(), x.pool.count());
+    refused += x.watch.stats().no_memory;
+    CHECK(x.watch.stats().no_memory <= 13u); // a wait after each: 3 s of 250 ms
+  }
+  CHECK(at > 10);
+  CHECK(refused > 0);
+}
+
+// --- a function kept up -------------------------------------------------------------------------
+
+using root = cdc::root_path<sim_host, exec::executor>;
+
+template <class Path>
+struct kept_up : bed {
+  static Path path_in(kept_up& x) {
+    if constexpr (std::is_same_v<Path, root>)
+      return Path(x.hc, x.ex);
+    else
+      return Path(x.hc, x.ex, x.pool);
+  }
+  kept_up() : path(path_in(*this)) {}
+  pool_type pool;
+  usb::testing::hub_model model{4};
+  usb::testing::ecm_model fn;
+  cdc::ecm_device<sim_host, exec::executor, 8> nic{hc, ex};
+  Path path;
+  cdc::supervisor<cdc::ecm_device<sim_host, exec::executor, 8>, Path, exec::executor, pool_type>
+      sup{nic, path, ex, pool};
+  io::cancel_source stop;
+  bool behind_hub = false;
+
+  void there(bool on) {
+    if (behind_hub && on)
+      model.plug(2, &fn);
+    else if (behind_hub)
+      model.unplug(2);
+    else if (on)
+      hc.attach(&fn);
+    else
+      hc.detach();
+  }
+  static task<void> script(kept_up& x) {
+    co_await x.ex.sleep_for(time::seconds(4));
+    CHECK(x.nic.ready());
+    x.there(false);
+    co_await x.ex.sleep_for(time::milliseconds(500));
+    x.there(true);
+    co_await x.ex.sleep_for(time::seconds(10));
+    CHECK(x.nic.ready());
+    CHECK(x.sup.stats().recoveries >= 1u);
+    x.stop.request_cancel();
+  }
+  static task<void> first(kept_up& x, io::result<void>& out) { out = co_await x.sup.attempt({}); }
+  static task<void> both(kept_up& x) { co_await when_all(x.sup.run(x.stop.token()), script(x)); }
+};
+
+// Runs a loss and its recovery with the frames refused for 3 s from each turn on.
+template <class Bed>
+void loss_refused_at_each_turn(void (*set_up)(Bed&)) {
+  std::uint64_t refused = 0;
+  int at = 0;
+  for (bool reached = true; reached; ++at) {
+    auto made = std::make_unique<Bed>();
+    Bed& x = *made;
+    set_up(x);
+    io::result<void> up{};
+    REQUIRE(x.run(Bed::first(x, up)));
+    REQUIRE(up.has_value());
+    x.empty_at = at;
+    x.empty_for = time::seconds(3);
+    REQUIRE(x.run(Bed::both(x)));
+    reached = x.turns > at;
+    refused += x.sup.stats().no_memory;
+    if (x.sup.stats().no_memory != 0)
+      CHECK(x.sup.last_error() == io::error::no_buffer_space);
+    CHECK_EQ(x.sup.stats().no_scratch, 0u);
+    CHECK_EQ(x.sup.stats().detach_timeouts, 0u);
+    CHECK(x.sup.stats().no_memory <= 13u); // a wait after each: 3 s of 250 ms
+    CHECK_EQ(x.nic.in_flight(), 0u);
+    CHECK_EQ(x.pool.available(), x.pool.count());
+  }
+  CHECK(at > 10);
+  CHECK(refused > 0);
+}
+
+using at_root = kept_up<root>;
+using at_hub = kept_up<cdc::hub_path<sim_host, exec::executor, pool_type>>;
+
+TEST_CASE("usb refused: a supervisor refused a frame brings the function back all the same") {
+  loss_refused_at_each_turn<at_root>([](at_root& x) { x.there(true); });
+  loss_refused_at_each_turn<at_hub>([](at_hub& x) {
+    x.behind_hub = true;
+    x.hc.attach(&x.model);
+    x.there(true);
+  });
+}
+
+} // namespace

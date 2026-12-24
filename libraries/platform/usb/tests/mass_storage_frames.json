@@ -1,0 +1,5 @@
+{
+ "why": "Per-coroutine frame budgets of msc::disk (usb_mass_storage_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A transfer holds its own frame, and on GCC those of what it awaits. The reset recovery, the clear of a halt and the steps of start() and find_medium() take frames of their own while they run: called where they are awaited, or without noinline, they would be part of their callers' under Clang (coro's VTR_CORO_AWAIT_ELIDABLE), and so would each further call site of run() or exchange(). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::usb::msc::disk<.*>::",
+ "budgets": {}
+}

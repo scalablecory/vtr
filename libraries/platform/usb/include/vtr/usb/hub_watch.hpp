@@ -37,8 +37,8 @@
 // needs that one and one more; with it empty, run() waits and tries again.
 //
 // A look at a port or at the hub, the first read's search for the endpoint and a halt's clear
-// take a coroutine frame each, for as long as they last; waiting for a change takes none. With
-// no memory for one, run() waits `hub_poll_period` and does the pass again (`no_memory`): a
+// take a coroutine frame each, for as long as they last, and not a part of run()'s. With no
+// memory for one, run() waits `hub_poll_period` and does the pass again (`no_memory`): a
 // sink is told again what it could not be told.
 #pragma once
 

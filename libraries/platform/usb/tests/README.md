@@ -43,7 +43,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 41 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 42 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
@@ -67,6 +67,24 @@ entries are in `mass_storage_mutations.json`.
 `usb_mass_storage_fuzz` drives the parsers and a whole disk against a stick whose every
 answer comes from the input, at super, high and full speed, there with each packet size;
 60 s found nothing. Its 18 seeds are made by hand.
+
+## usb_refused_test
+
+`tests/usb_refused_test.cpp`: each scenario is run again and again with the default pool
+emptied one turn of the loop later, until it ends first, so every coroutine frame taken on
+the way is refused once.
+
+- A stick's start, and its reads, `fua` writes and flushes: as they are, with a recovery
+  owed, with a stalled data stage, with a changed medium. The buffers are back, and the
+  next request works, after `find_medium()` where the disk says it is not ready. A
+  transfer takes one frame with Clang.
+- The hub watcher, 3 s without memory while a device is there and is pulled out: the sink
+  is told of each once.
+- The supervisor, 3 s without memory around a loss, on the root port and behind a hub: the
+  function comes back.
+
+`usb_frames` and `usb_mass_storage_frames` hold the frames of `usb_test` and
+`usb_mass_storage_test` to `frames.json` and `mass_storage_frames.json`.
 
 ## On QEMU
 

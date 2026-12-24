@@ -1,0 +1,5 @@
+{
+ "why": "Per-coroutine frame budgets of the SD cards (sd_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. A request holds its own frame, and on GCC those of what it awaits. The search for a lost card (find_card, settle) and init() are larger than any request: called where they are awaited, or without noinline, they would be part of every request's frame under Clang (coro's VTR_CORO_AWAIT_ELIDABLE). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::sd::(card|high_speed_card)<.*>::",
+ "budgets": {}
+}

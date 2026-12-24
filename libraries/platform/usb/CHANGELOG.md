@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- With Clang the coroutine frames are far smaller, since each step of a bring-up, a
+  recovery or a look at a port takes its own while it runs: `msc::disk::start` holds 3.0
+  KB, not 49 KB, and a read 2.0 KB, not 9.9 KB; `hub_watcher::run` 1.2 KB while it waits,
+  not 15 KB; `cdc::supervisor::run` 1.0 KB (1.6 KB with `hub_path`), not 7.1 KB (14 KB).
+  Images grow by 2 to 6 KB.
+- A refused coroutine frame no longer ends `hub_watcher::run` or `cdc::supervisor::run`:
+  the step is made again after its wait, counted in `no_memory` (new in both stats).
+- Fixed: a request of `msc::disk` that ended because a coroutine frame was refused left
+  the disk in use for good, so every later one was refused, and `detach()` panicked.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
   what is plugged in, a keyboard that comes and goes, a stick, and the keyboard on a
   Raspberry Pi 3, which QEMU boots and types on. The README has a `Names:` line.

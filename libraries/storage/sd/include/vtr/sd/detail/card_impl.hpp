@@ -44,7 +44,7 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
     co_return io::block_failed(io::error::closed, std::move(buffer));
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error(), std::move(buffer));
-  const in_use end(*this);
+  in_use now(*this);
   if (lost_) {
     task<io::result<void>> found = find_card(stop);
     if (auto e = co_await std::move(found); !e)
@@ -61,6 +61,7 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
   q.blocks = count;
   const std::uint32_t before = buffer.size();
   q.buffer = std::move(buffer);
+  now.transfers(true);
   io::result<void> r = co_await run(q, stop);
   if (r)
     r = check_tran(q.response[0]);
@@ -73,6 +74,7 @@ task<io::completion<std::size_t>> card<H, T>::read(std::uint64_t lba, std::uint3
     const std::uint32_t expected = lba + count == info_.blocks ? status::out_of_range : 0;
     r = co_await finish_transfer(r, count > 1, false, expected, stop);
   }
+  now.transfers(false);
   if (!r) {
     if (buffer.size() > before) // a canceled read's lease comes back as it went in
       buffer.trim_back(buffer.size() - before);
@@ -91,7 +93,7 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
     co_return io::block_failed(io::error::closed, std::move(data));
   if (auto e = enter(); !e)
     co_return io::block_failed(e.error(), std::move(data));
-  const in_use end(*this);
+  in_use now(*this);
   if (lost_) {
     task<io::result<void>> found = find_card(stop);
     if (auto e = co_await std::move(found); !e)
@@ -107,6 +109,7 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
   q.data = data_direction::write;
   q.blocks = *count;
   q.buffer = std::move(data);
+  now.transfers(true);
   io::result<void> r = co_await run(q, stop);
   if (r)
     r = check_tran(q.response[0]);
@@ -115,6 +118,7 @@ task<io::completion<std::size_t>> card<H, T>::write(std::uint64_t lba, vtr::leas
   // then wait for the transfer state (also after a failure, so the next request finds
   // the card idle).
   r = co_await finish_transfer(r, *count > 1, true, 0, stop);
+  now.transfers(false);
   if (!r)
     co_return io::block_failed(r.error(), std::move(data));
   stats_.blocks_written += *count;

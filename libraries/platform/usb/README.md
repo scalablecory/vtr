@@ -112,6 +112,8 @@ Footprint gate: `usb_footprint`.
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
   `tests/sim_bench.hpp` is the simulated bus they share.
+- `tests/usb_refused_test.cpp`: refused coroutine frames, over `tests/refused_frames.hpp`,
+  a default pool that a test can empty.
 
 ## Ownership, cancellation, allocation
 
@@ -123,17 +125,17 @@ completions are delivered from `poll()`, never from inside `submit` or a cancel 
 A transfer that failed keeps its pipe until its completion has run, so the driver can
 cancel what waits behind it before any of that starts; `transfer::untouched` then says
 whether the device took none of an OUT's packets, false wherever the controller cannot
-tell. Nothing allocates: the queue is intrusive, the ECM driver has `Slots` fixed transmit
-slots (default 16) and borrows its notification buffer from itself. That buffer is a DMA
-target: it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its
-cache maintenance meets no field the CPU writes during the transfer (the object is then
-64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
-`hub_device` keeps no buffer: each status read takes a lease from the pool it was made
-with for as long as it runs, so requests may overlap; with the pool empty the read fails
-at once with `no_buffer_space` (counted in `no_buffer()`). A request without a data stage
-takes none. `hub_watcher` keeps one lease of that pool for its status-change read (for as
-long as nothing changes, on a controller that does not report NAKs) and needs one more for
-its port reads.
+tell. Only coroutine frames are allocated ("Limits and frames"): the queue is intrusive,
+the ECM driver has `Slots` fixed transmit slots (default 16) and borrows its notification
+buffer from itself. That buffer is a DMA target: it is `dma_line` (64) bytes aligned to
+64, so on a non-coherent controller its cache maintenance meets no field the CPU writes
+during the transfer (the object is then 64-aligned too). Every other IN buffer is a pool
+slot (64-aligned, whole lines). `hub_device` keeps no buffer: each status read takes a
+lease from the pool it was made with for as long as it runs, so requests may overlap; with
+the pool empty the read fails at once with `no_buffer_space` (counted in `no_buffer()`). A
+request without a data stage takes none. `hub_watcher` keeps one lease of that pool for
+its status-change read (for as long as nothing changes, on a controller that does not
+report NAKs) and needs one more for its port reads.
 
 Each ECM send holds a deadline (`T::deadline`, one executor timer per slot in use) and a
 cancel source in its slot. At the deadline the transfer is canceled; the slot and its
@@ -146,10 +148,10 @@ then rebuilds the pipes (toggles at DATA0). No completion of a torn-down functio
 reach a restarted one: nothing is resubmitted after detach, and start waits for every
 terminal completion.
 
-`msc::disk` allocates nothing. Data moves straight between the device and the caller's
-lease, which starts at a multiple of 64 bytes; the command, the status and the last part
-of a read that is no whole packet use the disk's own aligned buffers. What it keeps from
-one request to the next, and what ends it:
+`msc::disk` allocates nothing but its coroutine frames. Data moves straight between the
+device and the caller's lease, which starts at a multiple of 64 bytes; the command, the
+status and the last part of a read that is no whole packet use the disk's own aligned
+buffers. What it keeps from one request to the next, and what ends it:
 
 - A reset recovery that is owed, after a command that broke off, ran over its limit or was
   canceled: ended by a recovery that succeeds (the next request does it first), `start()`
@@ -171,6 +173,7 @@ comment, `vtr/io/concepts.hpp`), with the lease back in its pool first; `start()
 - `state_conflict` (`closed`): not started, or the controller shut down. (`read_only`): a
   write to a protected medium.
 - `invalid_argument`: a request the block checks refuse, before the bus.
+- `out_of_space`: a coroutine frame was refused; from `start()` and `find_medium()` too.
 
 Values: `canceled`, and `no_buffer_space` while another request runs. After every failure
 the disk can be used again: a request then recovers the device, or fails in bounded time.
@@ -201,6 +204,10 @@ ends within `discard_limit` transfers (the function chose its length: line-rate 
 fails or times out after `try_transmit` returned is counted (`tx_errors`, `tx_timeouts`),
 not reported to the sender. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
+
+`hub_watcher::run` and `cdc::supervisor::run` are conversion boundaries for a coroutine
+frame that is refused (`out_of_space`), the sink's frames included: they count it
+(`no_memory`), wait, and make the step again.
 
 ## Limits and frames
 
@@ -258,7 +265,24 @@ not reported to the sender. The callers' conversion boundary is netstack's
   `detach`) and one for `run`; `receive` is a hand-written awaiter (no frame),
   `try_transmit` is synchronous. The supervisor: one for its `run`, one per look
   (`present`, and `port_status` under it for a hub), and the attempt's while it runs. The
-  hub watcher: two for its `run`, and those of the look or the read it is in.
+  hub watcher: two for its `run`, and those of the look or the read it is in. Clang puts
+  an awaited frame in its caller's; the rare and large steps are kept out of it, so that
+  what waits or transfers does not hold their memory. The most memory that frames hold at
+  once, and how many are taken, over the simulated host (x86-64; linux-clang, linux-gcc;
+  the caller's own frames included):
+
+  | operation | Clang | GCC |
+  |---|---|---|
+  | `msc::disk::start` | 2,952 bytes, 7 | 2,448, 29 |
+  | a read; a `fua` write | 1,976, 3; 3,672, 3 | 2,168, 8; 2,328, 13 |
+  | a read that recovers the stick first | 3,112, 6 | 2,312, 14 |
+  | `hub_watcher`, waiting for a change | 1,200, none | 1,432, 40 in 5 s |
+  | `hub_watcher`, a device unplugged | 6,456, 2 | 3,096, 17 |
+  | supervisor with `root_path`, watching; recovering | 1,040; 4,432, 6 | 1,704; 3,632, 63 |
+  | supervisor with `hub_path`, watching; recovering | 1,592; 6,816, 22 | 1,704; 3,848, 204 |
+
+  `tests/frames.json` and `tests/mass_storage_frames.json` hold the frames to their sizes
+  (`usb_frames`, `usb_mass_storage_frames`).
 
 ## Known hazards
 
@@ -340,11 +364,13 @@ loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model ass
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 (`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
-models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it. The
-examples of the usage guide run as tests, and `kernel_guides_raspi3b_qemu`
-(`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`. The cases
-each test covers are in `tests/README.md`; the mutation specs, each killed, are in
-`tests/mutations.json` and `tests/mass_storage_mutations.json`.
+models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
+`usb_refused_test`: the disk, the hub watcher and the supervisor with coroutine frames
+refused. `usb_frames`, `usb_mass_storage_frames`: the frames' sizes. The examples of the
+usage guide run as tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`)
+types on `examples/usb_pi.cpp`. The cases each test covers are in `tests/README.md`; the
+mutation specs, each killed, are in `tests/mutations.json` and
+`tests/mass_storage_mutations.json`.
 
 ## Benchmarks
 

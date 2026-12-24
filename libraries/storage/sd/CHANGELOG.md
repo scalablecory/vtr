@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- With Clang a read or write holds 1.9 KB of coroutine frames, not 5.9 KB (2.1 KB, not
+  10.5 KB, with `high_speed_card`): the search for a lost card has a frame of its own,
+  taken only then. Images grow by up to 4 KB.
+- Fixed: a request that ended because a coroutine frame was refused left the card in use
+  for good, so every later one was refused with `no_buffer_space`; one that ended within a
+  transfer also left the card in a data state. It can be used again, and is identified
+  again first.
 - Fixed: a request to an empty slot no longer succeeds with zeros over a controller that
   reports no error for it (the BCM2835's SDHOST): a data command's response must say
   `tran`. A read that ends at the card's last block no longer fails for the OUT_OF_RANGE a

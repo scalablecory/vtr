@@ -76,7 +76,10 @@
 // nothing.
 //
 // Coroutine frames: each operation (init, read_blocks, write_blocks, flush) is a task, and
-// each command it sends one more under it.
+// each command it sends one more under it. The search for a lost card has a frame of its own,
+// larger than a request's and taken only then. A frame that is refused throws out_of_space from
+// any operation, init() too; one refused within a transfer leaves the card marked lost, so the
+// next request identifies it again.
 //
 // The bodies of card's operations are in detail/card_impl.hpp.
 #pragma once
@@ -196,10 +199,15 @@ private:
     ~in_use() {
       card_->req_.buffer.reset();
       card_->busy_ = false;
+      card_->lost_ |= transfers_;
     }
+    // From a data command until the card is back in the transfer state: a request that ends in
+    // between leaves the card in a data state, and the next one identifies it again.
+    void transfers(bool on) noexcept { transfers_ = on; }
 
   private:
     card* card_;
+    bool transfers_ = false;
   };
   std::uint32_t address(std::uint64_t lba) const noexcept {
     return static_cast<std::uint32_t>(info_.high_capacity ? lba : lba * block_bytes);

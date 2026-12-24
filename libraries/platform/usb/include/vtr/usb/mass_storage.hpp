@@ -50,7 +50,12 @@
 // is until detach().
 //
 // Coroutine frames: each operation is a task, with one for the command and one for its stages
-// under it.
+// under it. What a transfer seldom needs has a frame of its own only while it runs, also where
+// the compiler puts awaited frames in their caller's (Clang): the reset recovery, the clear of a
+// halt, and each step of start() and find_medium(). A frame that is refused throws out_of_space
+// from any operation, start() and find_medium() too. The disk can be used after it: a command it
+// broke off is recovered by the next request, and find_medium() comes first where ready() says
+// so.
 //
 // The bodies are in detail/mass_storage_impl.hpp.
 #pragma once

@@ -23,7 +23,8 @@
 // interrupts that leaves it to the next.
 //
 // Errors, values and the throwing operations are sd::card's. Coroutine frames: one per
-// operation over sd::card's, and while a card is identified three more at most.
+// operation over sd::card's, and while a card is identified three more at most, the first of
+// which is no part of a request's (card.hpp has why, and what a refused frame does).
 //
 // The bodies are in detail/high_speed_impl.hpp.
 #pragma once

@@ -77,13 +77,17 @@
 - `.claude/rules/code.md` says "A coroutine awaits each callee coroutine from one call site"
   and tells you to list the largest Clang frame at the first build. Both clients broke it,
   some of it written before the rule. It leaves out the larger part here: *different* callees
-  that never run together add up as well, and a task in a variable is the way out.
+  that never run together add up as well, and a task in a variable is the way out. In USB,
+  done next, the variable alone was not enough: when Clang inlines the call that makes the
+  task, a second pass puts its frame in the caller all the same. `[[gnu::noinline]]` on the
+  callee prevents that.
 
 ## 8. Recommendations
 
 - script: `frames.py list` with several binaries, a lower limit and one line for each name;
   then a check at 16 KB with exceptions that may only fall, outside `ci.sh deps`.
 - rule: add to `code.md`'s call-site bullet, "Callees that never run together add up too:
-  where one more allocation is acceptable, make the task in a variable and
-  `co_await std::move(step)`."
+  where one more allocation is acceptable, make the callee `[[gnu::noinline]]`, make its
+  task in a variable and `co_await std::move(step)`. The step can then be refused a frame on
+  Clang too: test what that leaves."
 - script: `compliance.py check` names a missing test's file when it exists and is untracked.

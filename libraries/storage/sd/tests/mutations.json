@@ -105,8 +105,8 @@
  },
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
-  "from": "  if (!lost_)\n    co_return io::result<void>{};",
-  "to": "  if (true)\n    co_return io::result<void>{};",
+  "from": "std::move(buffer));\n  in_use now(*this);\n  if (lost_) {",
+  "to": "std::move(buffer));\n  in_use now(*this);\n  if (lost_ && false) {",
   "test": "sd_test",
   "filter": "identified again",
   "why": "a card marked lost is checked before the next request (pulled and put back; the slot reports it)"
@@ -160,5 +160,9 @@
  {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "    if (auto r = check_tran(*s); !r)", "to": "    if (auto r = check_r1(*s); !r)", "test": "sd_test", "filter": "an empty slot that answers with zeros", "why": "a flush of an empty slot succeeds"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/high_speed_impl.hpp", "from": "      r = card_.check_tran(q.response[0]);", "to": "      r = card_.check_r1(q.response[0]);", "test": "sd_test", "filter": "with no error reported, fails init", "why": "CMD6's answer is taken from an empty slot"},
  {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "status::errors & ~expected)", "to": "status::errors & ~(expected & 0))", "test": "sd_test", "filter": "OUT_OF_RANGE from CMD12", "why": "a read of the card's last blocks fails"},
- {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "lba + count == info_.blocks ? status::out_of_range : 0;", "to": "lba + count <= info_.blocks ? status::out_of_range : 0;", "test": "sd_test", "filter": "OUT_OF_RANGE from CMD12", "why": "OUT_OF_RANGE is ignored after any read"}
+ {"file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp", "from": "lba + count == info_.blocks ? status::out_of_range : 0;", "to": "lba + count <= info_.blocks ? status::out_of_range : 0;", "test": "sd_test", "filter": "OUT_OF_RANGE from CMD12", "why": "OUT_OF_RANGE is ignored after any read"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "      card_->lost_ |= transfers_;", "to": "      (void)transfers_;", "test": "sd_refused_test", "filter": "request that is refused", "why": "a card left in a data state by a refused frame is identified again first"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "      card_->busy_ = false;", "to": "      (void)0;", "test": "sd_refused_test", "filter": "request that is refused", "preset": "linux-clang", "why": "a request that a refused frame ended leaves the card free for the next"},
+ {"file": "libraries/storage/sd/include/vtr/sd/card.hpp", "from": "[[gnu::noinline]] task<io::result<void>> find_card(", "to": "task<io::result<void>> find_card(", "test": "sd_frames", "preset": "linux-clang", "why": "the search for a lost card has no part in a request's frame"},
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "[[gnu::noinline]] task<io::result<void>> settle(", "to": "task<io::result<void>> settle(", "test": "sd_frames", "preset": "linux-clang", "why": "the identification and the switch have no part in a request's frame"}
 ]
