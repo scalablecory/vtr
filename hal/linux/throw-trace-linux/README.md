@@ -43,9 +43,8 @@ target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw
 Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
 where the runtime's `__cxa_throw` was found).
 
-Untrusted input: a program file's appended name table (throw-trace's
-`name_table::appended_at` and `open` check it): `throw_trace_names_fuzz`. Footprint gate:
-`throw-trace-linux_footprint`.
+Untrusted input: a program file's appended name table (`throw_trace_names_fuzz`).
+Footprint gate: `throw-trace-linux_footprint`.
 
 ## Files
 - `include/vtr/throw_trace/linux.hpp`: the interposition's contract, `next_definition`
