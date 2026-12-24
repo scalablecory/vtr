@@ -29,6 +29,9 @@ API:
   `service_change`, `browse_stats`.
 - `vtr/mdns/names.hpp`: `valid_hostname`, `valid_service_type`, `valid_txt`.
 - `vtr/mdns/text_error.hpp`: `text_error`, what is wrong with a name or a service.
+- `vtr/mdns/answer.hpp`: `address_in`, the answer to a question for one host's address.
+- `vtr/mdns/trouble.hpp`: `trouble`, why a machine has no name.
+- On the native stack `net-config` makes one object of these.
 - The DNS message codec it uses is `vtr/dns/message.hpp` in the `dns` library.
 
 Untrusted input: DNS messages from the network, fuzzed by `mdns_responder_fuzz`, by `mdns_browse_fuzz` and by `dns_message_fuzz` of the `dns` library.
@@ -50,6 +53,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
   contracts; `include/vtr/mdns/detail/browse_impl.hpp`: the bodies.
 - `include/vtr/mdns/detail/shown_text.hpp`: a stranger's name as text that is safe to show.
 - `include/vtr/mdns/text_error.hpp`: the codes for a name or service that is not allowed.
+- `include/vtr/mdns/answer.hpp`: `address_in`, and which addresses a host can have.
+- `include/vtr/mdns/trouble.hpp`: `trouble` and its words.
 
 ## Ownership, cancellation, allocation
 
@@ -250,7 +255,7 @@ constructor and `set_services` do not throw.
 - `mdns_split_test`: eight services that no packet holds, over both families, to a
   neighbor that does not reassemble.
 - `mdns_browse_test`: `browse_table` with time as a number: when it asks, what it tells,
-  floods, no memory, hostile names, cut messages (29 cases).
+  floods, no memory, hostile names, cut messages; and `address_in` (35 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - The examples run on the simulated network, each against its expected output.
@@ -259,7 +264,8 @@ constructor and `set_services` do not throw.
 - `mdns_responder_fuzz` (`fuzz/responder_fuzz.cpp`) drives the responder's `handle()` with
   two services, IPv4 or dual stack, over time, from the seeds in `fuzz/corpus/`; the codec
   is fuzzed in `dns`. `mdns_browse_fuzz` (`fuzz/browse_fuzz.cpp`, seeds in
-  `fuzz/browse_corpus/`) holds a `browse_table` to its places and to readable questions.
+  `fuzz/browse_corpus/`) holds a `browse_table` to its places and to readable questions, and
+  reads each message with `address_in`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
   `tests/mutations.json`, without the DNS-SD logic's (`tests/README.md` says what was
   lost).

@@ -18,9 +18,9 @@ used before anybody has checked that it is free.
 
 The wishes are Claude's, from writing the guides, and the PC lead chose among them. The
 owner has not asked for them. The target programs were written out in full before the
-library: `coffee_machine.cpp` and `router_comes_later.cpp`, now in `net-config`'s
-`examples/`, and `dhcp6_target.cpp`, `mdns_target.cpp` and `dns_target.cpp` in the
-`examples/` of `dhcp6`, `mdns` and `dns`.
+library: `coffee_machine.cpp`, `router_comes_later.cpp` and `coffee_and_neighbors.cpp`, now
+in `net-config`'s `examples/`, and one for `dhcp6` and one for `dns`, which come with the
+part that they need.
 
 Bounds: `dhcp`'s source is the Linux lead's, and so are `netstack`, `platforms/web-host`
 and the log's lines in `dns` and `mdns`. `hello_web` uses the clients and the responder as
@@ -98,12 +98,15 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   there is none; `wait_for_name` and `wait_for_change` are as in item 3. A text that is
   not allowed throws `invalid_argument` with one of six codes of `mdns::text_error`, which
   says whether it is the host name, a service's name, its type or its size.
-  `last_trouble()` is an `mdns::trouble` of its own.
+  `now()` gives the name with an `mdns::trouble`, in the form that the addresses have. The
+  machine's address is looked at once a second, because the stack tells nobody of an IPv4
+  address; `address_changed()` says it at once, and `.address_poll` zero ends the looking.
   `names.find("grinder.local", limit, stop)` asks from a port of its own (RFC 6762 5.1)
   and takes the first answer.
 - **7. `service_browser`** is made of `names`, whose socket it shares, because port 5353
-  can be bound once; or of a machine and a loop, where nobody has a name. One
-  `machine_name` has any number of browsers, one for each type of service. A second one
+  can be bound once. Where nobody has a name there is `lone_service_browser`, made of a
+  machine and a loop: a type of its own, so that the usual browser has no field for a
+  socket. One `machine_name` has any number of browsers, one for each type of service. A second one
   costs its object, the frame of its `run`, its questions, and one more reading of each
   message that comes. The responder hands what others send to the group on to an observer
   that has `heard(message, from)`, and one without it compiles to today's code (measured:
@@ -116,7 +119,7 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
   - `next(stop)` gives what came, moved or went, with a copy of the name, host, address
     and port. Each place remembers what the program was told, so nothing is queued: a
     service that came and went in between is not told of, and one that moved twice is told
-    once. One task calls it. `all()` is for who draws a list anew;
+    once. One task calls it. `each(visit)` is for who draws a list anew;
   - a service is told of when it is whole: name, host, port and address;
   - names are what strangers send, and UTF-8 is legal in them: "Küche" stays "Küche". A
     question mark replaces only a control character (U+0000 to U+001F, U+007F to U+009F),
@@ -230,15 +233,15 @@ their size is part of its frame:
 | `leased_address` | 1,072 (928 on 32 bits): the client is 544 | a pool's first pages, when the first message goes |
 | `any_address` | 1,352 (1,136): and the agent, 184 | the same |
 | `any_address6` | 1,440 (1,264): the client is 760 | the same |
-| `machine_name` | 1.6 KB, 2.9 KB with a service: the responder is 1,328 or 2,560 | the same |
-| `service_browser` | 0.5 KB: the type's name, the questions' times | about 450 for each service found, from the frame pool |
+| `machine_name` | 1,720 (1,536), and 2,992 (2,760) with a service: the responder is 1,328 or 2,560 | the same |
+| `service_browser` | 464 (432): the type's name, the questions' times. A lone one has its socket too: 704 (576) | about 450 for each service found, from the frame pool |
 | `net::resolver` | 3.4 KB: `dns::resolver` with its 8 answers is 3,120, and 600 without | the same as the addresses |
 | `system_resolver` | 3.6 KB | the same, and the two files' text |
 
-The three addresses are measured, on x86-64 and on `qemu-cortex-m`. They are a third larger
-than was estimated: the copy of the host name, the two copies of the counters that the
-trouble is judged by, and for IPv6 the routers' name servers. Of the others the clients, the
-responder and `dns::resolver` were measured for the guides, and the sums are estimates.
+All but the two resolvers are measured, on x86-64 and on `qemu-cortex-m`. The addresses are a
+third larger than was estimated: the copy of the host name, the two copies of the counters
+that the trouble is judged by, and for IPv6 the routers' name servers. `dns::resolver` was
+measured for its guide, and the last two sums are estimates.
 
 ### Memory, and what a stranger can do
 

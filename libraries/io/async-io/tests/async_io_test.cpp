@@ -686,12 +686,14 @@ TEST_CASE("async-io: IPv6 addresses format as RFC 5952 says") {
   CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 1, 1, 1, 1, 1)),
            "2001:db8:0:1:1:1:1:1");
   CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0, 0, 1, 0, 0, 0, 1)), "2001:0:0:1::1");
-  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)), "2001:db8::1:0:0:1");
+  CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)),
+           "2001:db8::1:0:0:1");
   CHECK_EQ(written(ipv6_address::from_groups(0x2001, 0xDB8, 0xABCD, 0x12, 0, 0, 0, 0)),
            "2001:db8:abcd:12::");
   CHECK_EQ(written(ipv6_address::any()), "::");
   CHECK_EQ(written(ipv6_address::loopback()), "::1");
-  CHECK_EQ(written(ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1))), "::ffff:192.0.2.1");
+  CHECK_EQ(written(ipv6_address::mapped(ipv4_address::from_octets(192, 0, 2, 1))),
+           "::ffff:192.0.2.1");
   CHECK_EQ(written(ipv6_address::from_groups(0xfe80, 0, 0, 0, 0x0200, 0x5eff, 0xfe00, 0x5301)),
            "fe80::200:5eff:fe00:5301");
   // The longest text, and the endpoint bound.

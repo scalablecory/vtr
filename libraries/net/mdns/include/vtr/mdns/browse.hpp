@@ -131,7 +131,20 @@ public:
 
   // The earliest time at which write_question() or take_news() can have something that they
   // do not have at `now`.
-  [[nodiscard]] time::instant next_due(time::instant now) const noexcept;
+  [[nodiscard]] time::instant next_due(time::instant now) const noexcept {
+    return std::min(next_question(now), next_news(now));
+  }
+  // The two parts of it, for a driver whose program takes its news in its own time: news that
+  // nobody has taken is due at `now`, for as long as it waits.
+  [[nodiscard]] time::instant next_question(time::instant now) const noexcept;
+  [[nodiscard]] time::instant next_news(time::instant now) const noexcept;
+
+  // The host is in the network anew, or in another one: the type is asked for as at the
+  // start (5.2). What is known stays until its time runs out.
+  void ask_anew(time::instant now) noexcept {
+    ask_type_ = now + between_ms(20, 120);
+    type_wait_ = time::seconds(1);
+  }
 
   // Calls `visit(const service_news&)` for each service that is complete at `now`, whether the
   // program was told of it or not.

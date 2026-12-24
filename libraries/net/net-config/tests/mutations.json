@@ -1,6 +1,6 @@
 [
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "  changed.set();\n  changed.reset();",
   "to": "  changed.reset();",
   "test": "net_config_test",
@@ -8,7 +8,7 @@
   "why": "a change wakes who waits"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "      if (!(state == seen))\n        co_return state;",
   "to": "      if (!(state.address == seen.address))\n        co_return state;",
   "test": "net_config_test",
@@ -16,7 +16,7 @@
   "why": "a change of any part is told"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "      ++self_->ends_;",
   "to": "      self_->ends_ += 0;",
   "test": "net_config_test",
@@ -24,7 +24,7 @@
   "why": "the end of a run is seen by the waits"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "      ++self_->ends_;\n      wake_all(self_->changed_);",
   "to": "      ++self_->ends_;",
   "test": "net_config_test",
@@ -32,7 +32,7 @@
   "why": "the end of a run wakes the waits"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "return before.over || ends_ != before.ends;",
   "to": "return ends_ != before.ends;",
   "test": "net_config_test",
@@ -40,7 +40,7 @@
   "why": "a wait after the end of a run does not last for ever"
  },
  {
-  "file": "libraries/net/net-config/include/vtr/net_config/detail/address_waits.hpp",
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
   "from": "return {ends_, ends_ != 0 && !running_};",
   "to": "return {ends_, ends_ != 0};",
   "test": "net_config_test",

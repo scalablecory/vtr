@@ -9,14 +9,16 @@
 //   stop.request_cancel();
 //   const bool ended = office.run_to_the_end();
 //
-// One cable with a machine that has no address yet, a DHCP server and a DHCPv6 server on
-// 10.0.0.1, and a router's advertisements. It needs the `simulation` component, which the test
-// links. Not for images.
+// One cable with a machine that has no address yet, a DHCP server and a DHCPv6 server on 10.0.0.1,
+// and a router's advertisements. Neighbors with names come with add_neighbor. It needs the
+// `simulation` component, which the test links. Not for images.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
@@ -30,6 +32,8 @@
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/testing/sim_network.hpp>
+#include <vtr/net_config/machine_name.hpp>
+#include <vtr/net_config/testing/neighbor.hpp>
 #include <vtr/net_config/testing/servers.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
@@ -76,6 +80,8 @@ public:
   office& operator=(const office&) = delete;
   // The program's tasks have ended before (run_to_the_end).
   ~office() {
+    for (neighbor& n : neighbors_)
+      n.switch_off();
     close_.request_cancel();
     (void)network.run_until([this] { return loop.stats().live_tasks == 0; });
   }
@@ -89,8 +95,33 @@ public:
   // Lets time go by until every task that the test spawned has ended: false when one has not
   // after an hour.
   [[nodiscard]] bool run_to_the_end() {
-    return network.run_until([this] { return loop.stats().live_tasks == own_tasks_; },
-                             time::seconds(3600));
+    const auto ended = [this] {
+      std::size_t others = own_tasks_;
+      for (const neighbor& n : neighbors_)
+        others += n.running() ? 1 : 0;
+      return loop.stats().live_tasks == others;
+    };
+    return network.run_until(ended, time::seconds(3600));
+  }
+
+  // Gives the machine the address 10.0.0.2, for a test that is not about addresses.
+  void give_addresses() { machine.configure({addr(2), 24, {}}); }
+  // A neighbor that is called `name` and offers `service`, or nothing: the first has the
+  // address 10.0.0.10. Thirty of them at most. The service's texts must outlive the office.
+  neighbor& add_neighbor(const char* name) { return add(name, nullptr); }
+  neighbor& add_neighbor(const char* name, const mdns::service& service) {
+    return add(name, &service);
+  }
+  // Where a laptop on this network finds "coffee.local": nothing after three seconds.
+  [[nodiscard]] std::optional<io::ipv4_address> laptop_finds(const char* name) {
+    if (!laptop_)
+      laptop_.emplace(network.add_host(9).net, loop,
+                      machine_name_config{.seed = {9, 9}, .hostname = "laptop"});
+    std::optional<io::ipv4_address> found;
+    bool over = false;
+    loop.spawn(look_for(name, found, over));
+    (void)network.run_until([&over] { return over; }, time::seconds(5));
+    return found;
   }
 
   // The router speaks now, and not only once a minute.
@@ -101,6 +132,18 @@ public:
 
 private:
   static constexpr io::mac_address router_mac{{0x02, 0, 0, 0, 0, 0x99}};
+
+  neighbor& add(const char* name, const mdns::service* service) {
+    const auto last = static_cast<std::uint8_t>(10 + neighbors_.size());
+    return neighbors_.emplace_back(network.add_host(last).net, loop, random::key{last, 1}, name,
+                                   service);
+  }
+  task<void> look_for(const char* name, std::optional<io::ipv4_address>& found, bool& over) {
+    const auto answer = co_await laptop_->find(name, time::seconds(3));
+    if (answer)
+      found = *answer;
+    over = true;
+  }
 
   task<void> wake_at(time::instant when, bool& over) {
     (void)co_await loop.sleep_until(when);
@@ -170,6 +213,8 @@ private:
   sim::packet_port router_{network.seg, router_mac};
   io::cancel_source close_; // ends the office's own tasks
   std::size_t own_tasks_ = 0;
+  std::deque<neighbor> neighbors_; // each stays where it is
+  std::optional<machine_name<>> laptop_;
 };
 
 } // namespace vtr::net::testing

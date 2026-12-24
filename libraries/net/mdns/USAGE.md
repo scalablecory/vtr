@@ -14,8 +14,13 @@ the computers and phones that you care about, and show the bare address as well.
 whole computer. Take this library when the network stack is in your program:
 `vtr::net::stack`, in an image that boots by itself or in a Linux process on a TAP device.
 
-**The library gives a name; it does not look for others.** For that this page has a small
-class to copy, [`finder`](#find-the-others), which asks and listens for a few seconds.
+**On that stack you probably want [`net-config`](../net-config/USAGE.md),** which has this
+library inside: `net::machine_name` is the name and its services in one object, with the
+reason when there is no name, and `find` gives the address of `grinder.local`.
+`net::service_browser` tells which printers there are, and which come and go. This page is
+about the responder itself: for another network stack, to see what happens in there, and to
+learn what the others see. It has a small class to copy, [`finder`](#find-the-others), which
+asks and listens for a few seconds.
 
 The names work in one network only: in a house, not through a router and not from outside.
 And they prove nothing. Any machine there can say that it is `coffee.local`. Let TLS tell
@@ -489,7 +494,9 @@ stop_network.request_cancel(); // the address goes here, and not before
 
 ## Find the others
 
-[`finder.hpp`](examples/finder.hpp) is for your program to take. This is what you call:
+On the native stack `net::machine_name` finds one machine, and `net::service_browser`
+follows a service for as long as you like ([net-config](../net-config/USAGE.md)). Another
+program can take [`finder.hpp`](examples/finder.hpp), which asks once. This is what you call:
 
 <!-- example: examples/finder.hpp#finder -->
 ```cpp
@@ -849,22 +856,16 @@ happens, and with the same seeds every run is the same.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The responder itself is ready for work: Avahi and `dig` find the names that it gives, in
-this repository's tests. What is missing is around it: it takes a class to set it up, and
-another to find anybody.
+this repository's tests. By itself it takes a class to set it up. On the native stack
+[`net-config`](../net-config/USAGE.md) has that class, the reason why there is no name, and
+the search for others, so this list is of what remains.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `class finder {` breaks 4: half of what people want from such names is to find others.
-  Wanted: `mdns::browser`, which also tells when a service comes and goes.
 - `class name_tag {` breaks 1: a socket on the one possible port, the one possible group,
-  buffers, and an address to look up, before there is a name. Wanted:
-  `mdns::responder names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);`.
-- `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
-  breaks 4: the responder knows best what it met last. Wanted:
-  `mdns::describe(names.last_trouble())`.
+  buffers, and an address to look up, before there is a name. Wanted: a responder that
+  takes its socket whole and throws its failures.
 - `if (!names.set_services(web_page)) {` breaks 2: false for five different mistakes, and
   a name that is too long is found out only by a `run` that returns. Wanted: an exception
-  that names the text.
-- "The configured name again after a rename" breaks 3: a machine that had to take
-  `coffee-2` once does not try `coffee` again. Wanted: `config::reclaim_after`.
+  that names the text, as `net::machine_name` throws.
 - Held by the release check: `vtr/mdns/responder.hpp config`.

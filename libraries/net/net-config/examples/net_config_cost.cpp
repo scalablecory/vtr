@@ -1,16 +1,22 @@
-// What the address objects take: their bytes, and the messages of a day.
+// What the objects take: their bytes, and an address's messages in a day.
 #include <cstdio>
 #include <vtr/net_config/any_address.hpp>
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/leased_address.hpp>
+#include <vtr/net_config/machine_name.hpp>
+#include <vtr/net_config/service_browser.hpp>
 #include <vtr/net_config/testing/office.hpp>
 
 namespace net = vtr::net;
 
 int main() {
-  std::printf("leased_address: %zu bytes\n", sizeof(net::leased_address));
-  std::printf("any_address:    %zu bytes\n", sizeof(net::any_address));
-  std::printf("any_address6:   %zu bytes\n", sizeof(net::any_address6));
+  std::printf("leased_address:  %zu bytes\n", sizeof(net::leased_address));
+  std::printf("any_address:     %zu bytes\n", sizeof(net::any_address));
+  std::printf("any_address6:    %zu bytes\n", sizeof(net::any_address6));
+  std::printf("machine_name:    %zu bytes, with a service %zu\n", sizeof(net::machine_name<>),
+              sizeof(net::machine_name<1>));
+  std::printf("service_browser: %zu bytes\n", sizeof(net::service_browser));
+  std::printf("lone_service_browser: %zu bytes\n", sizeof(net::lone_service_browser));
 
   net::testing::office office;
   net::any_address address(office.machine, office.card, office.loop,

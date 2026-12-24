@@ -77,6 +77,8 @@
 #include <vtr/net_config/any_address.hpp>
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/leased_address.hpp>
+#include <vtr/net_config/machine_name.hpp>
+#include <vtr/net_config/service_browser.hpp>
 #include <vtr/pci/pci.hpp>
 #include <vtr/phy/link_follower.hpp>
 #include <vtr/platform/platform.hpp>
@@ -109,6 +111,8 @@
 template class vtr::net::basic_leased_address<>;
 template class vtr::net::basic_any_address<>;
 template class vtr::net::basic_any_address6<>;
+template class vtr::net::machine_name<1>;
+template class vtr::net::basic_lone_service_browser<>;
 
 namespace {
 // Exceptions and RTTI through the in-tree runtime (libraries/core/unwind and cxxabi, which

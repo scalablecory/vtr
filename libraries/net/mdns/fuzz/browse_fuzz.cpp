@@ -1,7 +1,8 @@
 // Fuzzes mdns::browse_table: messages of strangers, time that passes between them, a program
 // that looks rarely, and a memory that refuses. Whatever comes, the table keeps to its
 // places, writes messages that can be read, tells of a service's end only after its
-// beginning, and never asks to be woken for nothing.
+// beginning, and never asks to be woken for nothing. address_in (answer.hpp) reads each
+// message too.
 //
 // Input: byte 0: bits 0-2 the places (1 to 8), bit 3 a question has 512 bytes of room, else
 // 1,472; bit 4 every fourth block of memory is refused. Then messages, each
@@ -17,6 +18,7 @@
 #include <new>
 #include <span>
 #include <string>
+#include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/browse.hpp>
 
 using namespace vtr;
@@ -128,6 +130,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       table.heard({message.get(), length},
                   io::ipv6_address::mapped(io::ipv4_address{0x0a000000u + (flags & 7u)}), now);
       require(table.known() <= most && blocks == table.known());
+      dns::name host;
+      require(host.assign("printer.local"));
+      if (const auto address = mdns::address_in({message.get(), length}, host))
+        require(!address->is_any() && !address->is_multicast());
       if ((flags & 8) != 0)
         someone.look(now);
       in = in.subspan(4 + length);

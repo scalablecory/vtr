@@ -8,6 +8,7 @@
 #include <cstring>
 #include <new>
 #include <vtr/core/endian.hpp>
+#include <vtr/mdns/answer.hpp>
 #include <vtr/mdns/browse.hpp> // IWYU pragma: keep
 #include <vtr/mdns/detail/shown_text.hpp>
 
@@ -27,11 +28,6 @@ inline bool name_in_data(std::span<const std::byte> message, std::span<const std
   dns::reader r(message);
   r.seek(start + at);
   return r.read_name(out) && r.offset() == start + rdata.size();
-}
-
-// Whether a host can have this address, as far as anybody can tell from outside.
-constexpr bool reachable_address(io::ipv4_address a) noexcept {
-  return !a.is_any() && !a.is_broadcast() && !a.is_multicast() && !a.is_loopback();
 }
 } // namespace detail
 
@@ -272,9 +268,9 @@ void browse_table<Memory>::on_service(std::span<const std::byte> message,
   dns::name host; // the root as the host means "not here" (RFC 2782)
   if (p == nullptr || !detail::name_in_data(message, rr.rdata, 6, host) || host.size <= 1)
     return;
-  const std::uint16_t port = load_be16(rr.rdata.data() + 4);
+  const std::uint16_t offered_at = load_be16(rr.rdata.data() + 4); // its port
   const bool same_host = equal(host, p->host);
-  if (same_host && port == p->port) {
+  if (same_host && offered_at == p->port) {
     believe(p->srv, rr.ttl, now);
     return;
   }
@@ -284,7 +280,7 @@ void browse_table<Memory>::on_service(std::span<const std::byte> message,
       (rr.rclass & detail::flush_bit) != 0 && now - p->srv.heard > time::seconds(1);
   if (rr.ttl == 0 || (p->srv.alive(now) && !replaces))
     return;
-  p->port = port;
+  p->port = offered_at;
   believe(p->srv, rr.ttl, now);
   if (same_host)
     return;
@@ -488,13 +484,11 @@ std::optional<service_news> browse_table<Memory>::take_news(time::instant now) n
 }
 
 template <alloc::allocator Memory>
-time::instant browse_table<Memory>::next_due(time::instant now) const noexcept {
+time::instant browse_table<Memory>::next_question(time::instant now) const noexcept {
   if (more_known_)
     return now;
   time::instant due = ask_type_;
   for (const place* p = first_; p != nullptr; p = p->next) {
-    if (has_news(*p, now))
-      return now;
     due = std::min(due, p->ptr.ask_at);
     if (p->srv.alive(now))
       due = std::min(due, p->srv.ask_at);
@@ -502,10 +496,20 @@ time::instant browse_table<Memory>::next_due(time::instant now) const noexcept {
       due = std::min(due, p->addr.ask_at);
     if (p->ask_missing != time::instant::max())
       due = std::min(due, std::max(p->ask_missing, missing_allowed()));
+  }
+  return std::max(due, now);
+}
+
+template <alloc::allocator Memory>
+time::instant browse_table<Memory>::next_news(time::instant now) const noexcept {
+  time::instant due = time::instant::max();
+  for (const place* p = first_; p != nullptr; p = p->next) {
+    if (has_news(*p, now))
+      return now;
     if (p->told) // then it is whole: when it stops to be
       due = std::min({due, p->ptr.until, p->srv.until, p->addr.until});
   }
-  return std::max(due, now);
+  return due;
 }
 
 template <alloc::allocator Memory>

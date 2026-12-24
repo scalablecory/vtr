@@ -1,6 +1,5 @@
-// Target program of decision 0244: a coffee machine that gives itself a name, finds the grinder
-// and follows the printers, and its test. In no CMakeLists.txt: it does not compile until the
-// calls exist.
+// A coffee machine that gives itself a name, finds the grinder and follows the printers, and
+// its test.
 #include <cstdio>
 #include <vtr/exec/when_all.hpp>
 #include <vtr/net_config/machine_name.hpp>
@@ -64,11 +63,3 @@ int main() {
   return office.run_to_the_end() ? 0 : 1;
 }
 // guide: end
-// Prints:
-//   the grinder: 10.0.0.10
-//   came: Laser, 10.0.0.11:631
-//   came: Küche, 10.0.0.12:7000
-//   a laptop finds coffee.local: yes
-//   gone: Laser, 10.0.0.11:631
-//   came: Laser, 10.0.0.11:631
-//   gone: Laser, 10.0.0.11:631

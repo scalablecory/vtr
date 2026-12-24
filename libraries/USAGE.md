@@ -115,7 +115,7 @@ No guide yet: async-io.
 - [ip](net/ip/USAGE.md): read, answer and make IP packets. **shippable**
 - [linklocal](net/linklocal/USAGE.md): an address when nobody gives one. **informed demo**
 - [mdns](net/mdns/USAGE.md): give this machine a name. **informed demo**
-- [net-config](net/net-config/USAGE.md): an address for your machine, and why it has none. **shippable**
+- [net-config](net/net-config/USAGE.md): an address and a name for your machine, and why it has none. **shippable**
 - [phy](net/phy/USAGE.md): is the cable in, and how fast is the link?. **informed demo**
 - [tcp](net/tcp/USAGE.md): a connection without a socket. **shippable**
 - [udp](net/udp/USAGE.md): datagrams made and read without a socket. **shippable**

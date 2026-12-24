@@ -4,10 +4,10 @@ Status: experimental (0.1.0). Decision 0244.
 
 Names: target `vtr::net-config`, include `<vtr/net_config/...>`, namespace `vtr::net`.
 
-What a machine on the native stack needs to be reached, one object for each thing. The
-protocols are in `dhcp`, `dhcp6` and `linklocal`; this component puts them on
-`vtr::net::stack`: the port, the buffers, the hooks, the waits, and the reason when there
-is no address. Not for a program that uses the system's sockets, where the system has the
+What a machine on the native stack needs to be reached and to find others, one object for
+each thing. The protocols are in `dhcp`, `dhcp6`, `linklocal` and `mdns`; this component
+puts them on `vtr::net::stack`: the port, the buffers, the hooks, the waits, and the reason
+when there is no address or no name. Not for a program that uses the system's sockets, where the system has the
 addresses. [USAGE.md](USAGE.md) shows it in use.
 
 - `leased_address`: an IPv4 address from a DHCP server.
@@ -17,16 +17,21 @@ addresses. [USAGE.md](USAGE.md) shows it in use.
   a router's prefix, and the name servers of both (RFC 8106).
 - Each has `run`, `now`, `wait_for_address`, `wait_for_change` and `cable_in`, and one
   enumeration, `address_trouble`, of why there is no address.
-- A network with servers of good or bad manners, in the program, for tests.
+- `machine_name`: a name under `.local` with the services offered, the next name after a
+  conflict, one enumeration of why there is none, and `find` for a neighbor's address.
+- `service_browser`: which services of one type come, move and go, on the port of a
+  `machine_name`; `lone_service_browser` is for a machine without one.
+- A network with servers of good or bad manners and neighbors, in the program, for tests.
 
 API: `vtr/net_config/leased_address.hpp`, `vtr/net_config/any_address.hpp`,
 `vtr/net_config/any_address6.hpp`, `vtr/net_config/address_state.hpp`,
-`vtr/net_config/reports.hpp`, and for tests `vtr/net_config/testing/office.hpp`.
+`vtr/net_config/reports.hpp`, `vtr/net_config/machine_name.hpp`,
+`vtr/net_config/service_browser.hpp`, and for tests `vtr/net_config/testing/office.hpp`.
 
-Untrusted input: none (`dhcp`, `dhcp6` and the stack parse; this reads their results).
+Untrusted input: none (`dhcp`, `dhcp6`, `mdns` and the stack parse; this reads their results).
 Footprint gate: `net_config_footprint` (a program with one object links none of the others).
 Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.md`,
-`rfc8415.md`; the routers' name servers of RFC 8106 are row 47 of `rfc4861.md`.
+`rfc8415.md`, `rfc6762.md`; the routers' name servers of RFC 8106 are row 47 of `rfc4861.md`.
 
 ## Files
 - `include/vtr/net_config/address_state.hpp`: `address_state`, `address_state6`,
@@ -36,18 +41,31 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 - `include/vtr/net_config/any_address6.hpp`: `any_address6` and its config.
 - `include/vtr/net_config/reports.hpp`: `address_loss_report` and `router_flags_report`, the
   stack's hooks as objects, also for a program that runs a client itself.
-- `include/vtr/net_config/detail/address_waits.hpp`: the waits that the three share.
+- `include/vtr/net_config/machine_name.hpp`: `machine_name`, its config and `name_state`.
+- `include/vtr/net_config/service_browser.hpp`: `basic_service_browser`,
+  `basic_lone_service_browser`, their limits and config.
+- `include/vtr/net_config/detail/run_waits.hpp`: waits that end with a change, a limit, a
+  token or a `run`.
+- `include/vtr/net_config/detail/address_waits.hpp`: those of the three address objects.
+- `include/vtr/net_config/detail/mdns_port.hpp`: port 5353 and the group, `find`, and the
+  list of browsers that hear what comes.
+- `include/vtr/net_config/detail/message_buffers.hpp`: the pool for messages.
 - `include/vtr/net_config/detail/question_log.hpp`: from a client's counters to a trouble.
 - `include/vtr/net_config/detail/dhcp_part.hpp`: the DHCP client with its port and buffers.
 - `include/vtr/net_config/detail/router_servers.hpp`: the routers' name servers, each for its
   time.
 - `include/vtr/net_config/testing/office.hpp`: `office`, a network in the program.
 - `include/vtr/net_config/testing/servers.hpp`: its DHCP server and DHCPv6 server.
+- `include/vtr/net_config/testing/neighbor.hpp`: its neighbors with names.
 
 ## Ownership, cancellation, allocation
 An address object owns its socket, its buffers and the client. The stack, the loop and the
 network card must outlive it, and its `run` must have ended before it goes. It is not moved
 or copied; the host name is copied. Its destructor takes back the stack's hooks.
+
+A `machine_name` copies its host name and its services, but not the services' texts, which
+must outlive it. It must outlive the browsers made of it. `next` of a browser is for one
+task at a time; `each` may be called at any time.
 
 `run(stop)` works until `stop` is requested, and may be called again after it has ended.
 Any number of tasks may wait. A wait ends with the address or the new state, with
@@ -56,14 +74,19 @@ by an exception. A wait begun before the first `run` lasts until that one has en
 
 Buffers come from the pages of `Pages`, a template parameter, `alloc::pages` unless named:
 one of 2048 bytes for each message, and none between two. Coroutine frames come from the
-default pool. Nothing else is allocated.
+default pool, and from there come the 450 bytes or so for each service that a browser
+knows, unless the program names another allocator. Nothing else is allocated.
 
 ### Errors
 - The constructors throw `state_conflict` (`address_in_use`) when the client's port is taken
   on this stack, by another address object for one, or, for `any_address6`, when somebody has
   the stack's `set_ipv6_events`; `out_of_space` when the stack has no place for a socket;
   `invalid_argument` for a host name that is not allowed, a negative time, and a stack
-  without IPv6 (`unsupported`). Nothing of a refused object stays on the stack.
+  without IPv6 (`unsupported`). `machine_name` and the browsers throw the same three:
+  `state_conflict` for port 5353, and `invalid_argument` with a code of `mdns::text_error`
+  for a text. Nothing of a refused object stays on the stack.
+- `find` throws `invalid_argument` for what is no name under `.local`, and `out_of_space`
+  when the stack has no place for its socket. Nobody there is a value, `timed_out`.
 - `run` throws `out_of_space` when there is no memory for a coroutine frame, and nothing for
   what the network does. The address is given up first, and every wait ends with `canceled`.
   `run` may be called again.
@@ -76,13 +99,20 @@ default pool. Nothing else is allocated.
   a DHCP server's list only the first, because `dhcp::lease_info` has one.
 - A host name has 63 characters at most.
 - Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1440
-  (`examples/net_config_cost.cpp` holds them).
+  (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1264.
+- `machine_name` 1720 bytes and 2992 with one service, `service_browser` 464,
+  `lone_service_browser` 704; on `qemu-cortex-m` 1536, 2760, 432 and 576.
+- Up to 8 services with a `machine_name`, as `mdns::responder` has them. A browser knows 32,
+  or as many as the program says; `left_out()` counts the rest.
 
 Frames on x86-64, in bytes, by `tools/frames/frames.py`, GCC 14 (debug) and then Clang 20
 (optimized, which puts callees into their caller): `wait_for_address` 200 and 160,
 `wait_for_change` 392 and 352, both until they return, and one of `io::within` with a limit;
 `run` of `leased_address` 104 and 440, of `any_address` 176 and 1432, of `any_address6` 112
-and 232, beside those of the clients, which their READMEs give.
+and 232, beside those of the clients, which their READMEs give. `wait_for_name` 216 and
+168, `find` 1312 and 712, `next` 976 and 944; `run` of `machine_name` 232 and 1208, beside
+the responder's, of `service_browser` 528 and 264, and of `lone_service_browser` 168 and
+1064 with another of 760 and 408 for what it hears.
 
 ## Known hazards
 - **An address is no proof of a cable.** Nothing here sees the network card's link. In
@@ -98,11 +128,17 @@ and 232, beside those of the clients, which their READMEs give.
   and the card stays so after the object has gone.
 - **The trouble is that of the last question.** A client waits up to 65 seconds between two,
   so what changed in the network shows no earlier.
+- **One name on a stack.** Port 5353 can be bound once, so a `machine_name`, a
+  `lone_service_browser` and the program's own `mdns::responder` exclude each other: the
+  second throws `state_conflict`.
+- **The machine tells everybody about itself.** Name, services and address go to all who are
+  on the network, unasked, and a browser tells what it looks for.
 
 ## Not supported
 - A fixed address: `stack::configure` is one line.
 - Keeping a DHCP lease over a restart: `dhcp::client` with a store does.
 - More than one network card.
+- Names and services over IPv6, and a service's texts (TXT) in a browser.
 - Name servers of a router for IPv4-only machines, and search lists.
 
 ## Verification
@@ -111,9 +147,11 @@ trouble with a server that causes it and its order after another, a lease that e
 address that a neighbor has or takes, another network, a second object on a stack, no
 memory for a buffer, the change between a server's address and the machine's own in both
 directions, ARP sent to all, IPv6 with a server, a prefix, both and neither, and the routers'
-name servers with their times. All on the native stack in the simulator, under fixed seeds.
-`coffee_machine_runs`, `router_comes_later_runs`, `sensor_on_ipv6_runs` and
-`net_config_cost_runs`: the guide's programs. `freestanding_link_probe` compiles and links
+name servers with their times. Names: a conflict, refused texts, no memory, sends that fail,
+the goodbye before the address goes, `find` with nobody there and with strangers. Browsers:
+two on one port, a neighbor without power, another address, no room, no memory, and each end
+of `next`. All on the native stack in the simulator, under fixed seeds. The guide's programs
+run against their expected output. `freestanding_link_probe` compiles and links
 every member on the no-OS presets. Mutations: `tests/mutations.json`. Not run against a real
 server: the clients' READMEs name their peers.
 

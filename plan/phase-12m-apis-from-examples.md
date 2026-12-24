@@ -997,22 +997,26 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`,
         `vtr/dhcp6/dhcp6.hpp config`.
 - [ ] `mdns` ([guide](../libraries/net/mdns/USAGE.md)): a name in one line, and a way to
-      find others. Target example: examples/mdns_target.cpp (new): a coffee machine that
-      gives itself a name, finds the grinder and lists the printers, with its test, in
-      forty lines, no class for the name or the search written.
-      - `class finder {` breaks 4: wanted `mdns::browser`, which also tells when a service
-        comes and goes. First, because half of what people want from such names is to find
-        others, and the example's class asks once and forgets.
-      - `class name_tag {` breaks 1: wanted
-        `mdns::responder names(machine, loop, {.seed = secret, .hostname = "coffee"}, web_page);`,
-        which binds the one possible port and joins the one possible group.
-      - `const char* why_not_found(const vtr::mdns::responder_stats& before, const name_tag& tag) {`
-        breaks 4: wanted `mdns::describe(names.last_trouble())`.
+      find others. Target example:
+      `libraries/net/net-config/examples/coffee_and_neighbors.cpp`: a coffee machine that
+      gives itself a name, finds the grinder and follows the printers, with its test, in
+      sixty lines, no class for the name or the search written.
+      - [x] On the native stack (decision 0244) `net::machine_name` binds the port, joins the
+        group, copies the services, throws with the `mdns::text_error` of a bad text, says
+        why there is no name, and finds a neighbor's address. `net::service_browser` tells of
+        each service that comes, moves or goes. The office for tests has neighbors that are
+        switched off or lose their power (2026-12-24; `net_config_test`,
+        `mdns_browse_test`). Of the responder only the hook `heard` is new.
+      - [x] `config::reclaim_after` is refused in decision 0244: two machines with one name
+        would take turns.
+      - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
+        throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
-        text; false stands for five mistakes, and a long name shows only in a `run` that
-        returns.
-      - "The configured name again after a rename" breaks 3: wanted
-        `config::reclaim_after`.
+        text, as `net::machine_name` throws, with the same conversion.
+      - [ ] The browser over IPv6 alone, and the texts of a service (TXT): decision 0244,
+        "Not now".
+      - Holds 3: the socket, clock, buffers, frames and times are the program's to choose.
+      - Holds 4: a name, its services and the search for others, with `net-config`.
       - Holds 5: no example reaches inside the library.
       - Held by the release check: `vtr/mdns/responder.hpp config`.
 - [ ] `linklocal` ([guide](../libraries/net/linklocal/USAGE.md)): an address from a server

@@ -10,7 +10,8 @@ vtr_test(NAME mdns_test SOURCES tests/mdns_test.cpp tests/mdns_codec_test.cpp
 vtr_test(NAME mdns6_test SOURCES tests/mdns6_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns_sd_test SOURCES tests/mdns_sd_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns_split_test SOURCES tests/mdns_split_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
-vtr_test(NAME mdns_browse_test SOURCES tests/mdns_browse_test.cpp DEPS mdns)
+vtr_test(NAME mdns_browse_test SOURCES tests/mdns_browse_test.cpp tests/mdns_answer_test.cpp
+         DEPS mdns)
 vtr_test(NAME mdns_heard_test SOURCES tests/mdns_heard_test.cpp DEPS mdns netstack executor simulation)
 # The responder's coroutine frames in mdns_sd_test, as linux-gcc and linux-clang build it,
 # against tests/frames.json.
