@@ -133,6 +133,30 @@ TEST_CASE("spi_nor: a part with a protection bit set opens for reading only") {
   CHECK(!f.dev.read_only());
 }
 
+TEST_CASE("spi_nor: bit 5 alone protects nothing on a Winbond part, and may on another") {
+  for (const std::uint8_t maker : {0xef, 0xc2}) {
+    setup s;
+    s.model.id.manufacturer = maker;
+    auto f = std::make_unique<fixture>(s);
+    f->chip.protect(0, 0, 0x20);
+    CHECK(f->open().completed);
+    CHECK_EQ(f->dev.read_only(), maker != 0xef);
+    CHECK_EQ(int{f->dev.protection()}, 0x20); // shown, whatever it means
+    CHECK(f->erase(0, 4096).completed == (maker == 0xef));
+    f->chip.protect(0, 4096, 0x24); // beside another bit it only says which end
+    CHECK(f->open().completed);
+    CHECK(f->dev.read_only());
+    CHECK_EQ(int{f->dev.protection()}, 0x24);
+  }
+  setup knows; // a caller that looked bit 5 up for its part
+  knows.model.id.manufacturer = 0xc2;
+  knows.driver.protection_bits = 0x1c;
+  fixture g(knows);
+  g.chip.protect(0, 0, 0x20);
+  CHECK(g.open().completed);
+  CHECK(!g.dev.read_only());
+}
+
 TEST_CASE("spi_nor: failure flags left from before are cleared at open, and protect nothing") {
   for (const failure_flags flags : {failure_flags::status_30h, failure_flags::status_82h}) {
     setup s;
