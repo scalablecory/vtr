@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `cdc::ecm_device::run` begun before the first `start()` returned at once, so
+  nobody followed the link of an adapter that was plugged in later. It waits for the start.
+- Fixed: `cdc::ecm_device` before its first `start()` failed receives and sends with
+  `closed`, which ends `net::receive_loop` for good. It says `not_connected`, as after a
+  loss, so the loop waits for the adapter.
+- Fixed: a receive that was canceled, or failed, inside a frame left the rest of it to the
+  next receive, which delivered it as a frame. The rest is dropped (`rx_discarded`).
 - Fixed: a control request that ran into `request_limit` said `canceled`, as if its caller
   had stopped it. It says `timed_out` now, and so do `enumerate`, `read_configuration`,
   the hub's requests and the class drivers' `start`. What read `canceled` as a stop went

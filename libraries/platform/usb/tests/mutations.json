@@ -291,8 +291,8 @@
  },
  {
   "file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp",
-  "from": "std::unexpected(d_->lost_ || d_->gone_ ? io::error::not_connected : io::error::closed);",
-  "to": "std::unexpected(io::error::closed);",
+  "from": "    result_ = std::unexpected(io::error::not_connected);",
+  "to": "    result_ = std::unexpected(io::error::closed);",
   "test": "usb_test",
   "filter": "detach cancels",
   "why": "a receive on a detached function answers not_connected, not closed"
@@ -381,7 +381,7 @@
   "why": "the supervisor waits its period between checks and after failures"
  },
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!result_ && result_.error() == io::error::unsupported)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "to": "  if (false)\n    vtr::raise<vtr::io_failure>(io::error::unsupported);", "test": "usb_test", "filter": "ECM receive throws io_failure with the transfer's error", "why": "a second STALL is the device's io_failure (unsupported), not raise_packet_failure's invalid_argument"},
- {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "    io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "    io::raise_packet_failure(io::error::not_connected);", "to": "    io::raise_packet_failure(io::error::closed);", "test": "usb_test", "why": "a send to a lost function throws io_failure (not_connected), not state_conflict"},
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (l.size() == 0 || l.size() > f_.max_segment)", "to": "  if (l.size() > f_.max_segment)", "test": "usb_test", "filter": "ECM passes the packet contract", "why": "an empty frame throws invalid_argument"},
  {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (!d_->ready_ || d_->gone_) { // lost", "to": "  if (!d_->ready_) { // lost", "test": "usb_test", "filter": "ECM refuses receives and sends at once once a transfer found it gone", "why": "a receive on a function a transfer found gone throws at once (the contract's failed_device_throws)"},
  {"file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp", "from": "        in_.toggle = false;", "to": "        (void)0;", "test": "usb_hid_test", "filter": "halted endpoint is cleared", "why": "a cleared keyboard endpoint restarts at DATA0"},
@@ -434,5 +434,7 @@
  {"file": "libraries/platform/usb/include/vtr/usb/enumerate.hpp", "from": "  if (!c.status && c.status.error() == io::error::canceled && !stop.requested())", "to": "  if (false)", "test": "usb_test", "filter": "longer than a request's limit", "why": "one request to the hub that takes too long ends the watch, and the sink is not told"},
  {"file": "libraries/platform/usb/include/vtr/usb/enumerate.hpp", "from": "  if (!c.status && c.status.error() == io::error::canceled && !stop.requested())", "to": "  if (false)", "test": "usb_test", "filter": "is lost, and brought back", "why": "a function behind a silent hub counts as present for good"},
  {"file": "libraries/platform/usb/include/vtr/usb/enumerate.hpp", "from": "io::error::canceled && !stop.requested())", "to": "io::error::canceled)", "test": "usb_test", "filter": "its caller stops is canceled", "why": "a request that its caller stopped is not one that took too long"},
- {"file": "libraries/platform/usb/include/vtr/usb/recovery.hpp", "from": "      if (r.error() == io::error::not_connected || r.error() == io::error::timed_out ||", "to": "      if (r.error() == io::error::not_connected ||", "test": "usb_test", "filter": "is silent is not asked", "why": "a silent device is asked for each of its configurations, 5 s each"}
+ {"file": "libraries/platform/usb/include/vtr/usb/recovery.hpp", "from": "      if (r.error() == io::error::not_connected || r.error() == io::error::timed_out ||", "to": "      if (r.error() == io::error::not_connected ||", "test": "usb_test", "filter": "is silent is not asked", "why": "a silent device is asked for each of its configurations, 5 s each"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "  if (started_ && !f_.notify)", "to": "  if (!ready_ || !f_.notify)", "test": "usb_test", "filter": "plugged in after its loops began", "why": "run() ends when it begins before the first start, and no link is followed"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "if (t.buffer.size() != 0 && !discarding_)", "to": "if (false)", "test": "usb_test", "filter": "canceled inside a frame", "why": "a receive that ends inside a frame drops the frame's rest"}
 ]

@@ -2,6 +2,10 @@
 
 Status: experimental (0.1.0). Decision 0081.
 
+Names: target `vtr::lan95xx`, include `<vtr/lan95xx/...>`, namespace `vtr::lan95xx`.
+
+New here? [USAGE.md](USAGE.md) wakes a PC over the network from a Raspberry Pi 3B.
+
 A driver for the SMSC (Microchip) LAN95xx USB 2.0 Ethernet controllers: the LAN9500 and
 LAN9500A, and the Ethernet function of the LAN9512/LAN9514 on the Raspberry Pi 1 B+, 2 B
 and 3 B. `lan95xx::device<Host, Timers>` is an `io::packet_device` over any
@@ -11,7 +15,7 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
 - Recognising the function: vendor and product, one interface with bulk IN, bulk OUT
   and interrupt IN.
 - Register access by vendor control requests; Lite Reset and PHY reset with bounded
-  polls; the MAC address given (the Pi firmware's) or the EEPROM's.
+  polls; the MAC address given (`use_address`: the Pi firmware's) or the EEPROM's.
 - One frame per bulk IN transfer, delivered in place without its status word and FCS;
   every malformed transfer dropped and counted.
 - TX command words in the lease's headroom (or the frame moved up); a transfer of whole
@@ -27,8 +31,8 @@ over CDC-ECM. It does not drive the LAN78xx (Pi 3B+) and uses none of the chip's
   `usb::cdc::hub_path` with `function_finder`: `detach()` (the link down, sends and
   receives `not_connected` until the next start, every transfer canceled and completed, bounded
   by `detach_limit`), `start()` again with the address the device had, and `run()` going
-  on across the loss (it reads nothing while the device is down). The Pi 3B's LAN9514
-  build uses it (`examples/web-app/rpi_usb.hpp`).
+  on across the loss (it reads nothing while the device is down, or not started yet). The
+  Pi 3B's LAN9514 build uses it (`examples/web-app/rpi_usb.hpp`).
 - The internal PHY: 10/100 auto-negotiation, link interrupts on the interrupt endpoint,
   duplex set from what both ends advertise.
 
@@ -36,8 +40,11 @@ API: `vtr/lan95xx/lan95xx.hpp` (`device`, its `tx_limit`; it includes `function.
 with `is_lan95xx`, `find_function`, `function_finder`, and `registers.hpp`); the
 contracts are in their comments.
 
-Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`
-Footprint gate: `lan95xx_footprint`
+Examples: the guide's, `lan95xx_first` and `lan95xx_faults` on the model, and
+`lan95xx_pi`, the board's code, which is only compiled.
+
+Untrusted input: the bulk IN transfers (RX status words, lengths) and interrupt reports, fuzzed by `lan95xx_rx_fuzz`.
+Footprint gate: `lan95xx_footprint`.
 
 ## Files
 
@@ -75,14 +82,15 @@ register requests keep their `io::result` codes. A receive throws from its await
 in its pool first; `try_transmit` throws before taking the frame, which goes back to its
 pool during unwinding.
 
-- `io_failure` (`not_connected`): every receive and send after a disconnect, a cut send
+- `io_failure` (`not_connected`): every receive and send before the first `start()`
+  (unless `stop()` was called), and after a disconnect, a cut send
   (`gone()`) or `detach()`, a receive the loss canceled included, until the next
   `start()`. The code is kept, so `net::receive_loop` backs off and retries rather than
   ending.
 - `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
   cleared, or whose clear stalled; `io_failure` with the controller's code for a receive
   whose transfer failed otherwise.
-- `state_conflict` (`closed`): after `stop()`, or before `start()`.
+- `state_conflict` (`closed`): after `stop()`.
 - `invalid_argument` (`invalid_argument`): a frame that is empty or longer than the MTU
   and header, 4 bytes more with a VLAN tag (`io::frame_fits`); a frame whose lease has
   no room for the TX command words; a receive lease short of `receive_room()`.
@@ -146,7 +154,9 @@ requests: it counts the frame (`no_memory`) and makes them again after `notify_p
   one it never took. The driver then goes on, with the device inside that frame.
 
 To verify on hardware: whether the device drops a cut frame at the next short packet. The
-documentation does not say; if it does, the stop is not needed.
+documentation does not say; if it does, the stop is not needed. Also MAC_CR.RCVOWN in half
+duplex, the lamps of the socket (LED_GPIO_CFG is never written), and that HW_CFG.RXDOFF is
+0 after a reset, which the driver relies on.
 
 ## Not supported
 
@@ -161,8 +171,9 @@ control (pause frames), EEPROM programming, Wake-on-LAN and USB suspend, the LAN
   that never finish, short and stalled register requests), the packet contract at 64- and
   512-byte packets, RX and TX framing (the zero-length packet included), the transmit
   deadline, sends cut inside their frame, link changes through PHY interrupts, halted
-  endpoints, `stop()` and a second `start()`, a device gone from the bus, and detach and
-  recovery.
+  endpoints, `stop()` and a second `start()`, a device gone from the bus, detach and
+  recovery, receives cut inside a frame, and `use_address`, `run()`, `stop()`, sends and
+  receives before the first start.
 - `lan95xx_refused_test`: `start()` and `run()` with coroutine frames refused;
   `lan95xx_frames`: the frames' sizes.
 - `lan95xx_rx_fuzz`: hostile bulk IN transfers.

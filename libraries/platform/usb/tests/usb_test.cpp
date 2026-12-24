@@ -630,6 +630,47 @@ TEST_CASE("usb: ECM receive throws io_failure with the transfer's error, and can
   CHECK(!r.buffer.empty());
 }
 
+TEST_CASE("usb: an ECM receive canceled inside a frame does not leave its rest as the next frame") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  f.b.fn.to_host.push_back(f.frame(300, 1));
+  io::cancel_source stop;
+  io::completion<std::size_t> cut{std::unexpected(io::error::closed), {}};
+  io::testing::caught thrown{};
+  start_detached(
+      io::testing::receive_caught(f.e, f.b.pool.try_acquire(), &cut, &thrown, stop.token()),
+      nullptr);
+  const std::uint64_t before = f.b.hc.packets;
+  for (int i = 0; i < 10 && f.b.hc.packets < before + 2; ++i)
+    (void)f.b.hc.poll();
+  REQUIRE(f.b.hc.packets == before + 2); // two packets of five
+  stop.request_cancel();
+  f.settle();
+  CHECK(!cut.status && cut.status.error() == io::error::canceled);
+  f.b.fn.to_host.push_back(f.frame(100, 9));
+  const auto next = f.receive_now();
+  REQUIRE(next.status.has_value());
+  CHECK_EQ(*next.status, 100u);
+  CHECK(next.buffer.bytes()[0] == std::byte{9});
+  CHECK_EQ(f.e.stats().rx_frames, 1u);
+  CHECK_EQ(f.e.stats().rx_discarded, 1u);
+}
+
+TEST_CASE("usb: ECM before its first start is not connected, so that a receive loop waits for it") {
+  bench b;
+  ecm e(b.hc, b.ex);
+  const io::testing::caught absent{io::testing::thrown::io_failure, io::error::not_connected};
+  io::completion<std::size_t> out{std::unexpected(io::error::closed), {}};
+  io::testing::caught thrown{};
+  REQUIRE(b.run(ecm_fixture::receive_for(b.ex, e, b.pool.try_acquire(), time::milliseconds(50), out,
+                                         thrown)));
+  CHECK(thrown == absent);
+  lease frame = b.pool.try_acquire();
+  (void)frame.append(60);
+  CHECK(io::testing::caught_from([&] { (void)e.try_transmit(std::move(frame)); }) == absent);
+  CHECK_EQ(b.pool.available(), b.pool.count());
+}
+
 TEST_CASE("usb: ECM refuses receives and sends at once once a transfer found it gone") {
   ecm_fixture f;
   REQUIRE(f.ok);

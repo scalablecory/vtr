@@ -958,6 +958,33 @@ parts of the same area, each closed as a batch.
         while the question waits said "no router answers", and so did a pool without
         buffers. The reader found that `shutdown` of a card that was pulled panicked, and
         that a frame of less than 17 bytes went to a chip that refuses it. Both are fixed.
+  - [x] `sdhci`: an informed demo, read and corrected; its board code boots on QEMU's Pi 3.
+        `today:` a file under Linux; Circle without it; not measured. A fresh
+        agent wrote a program that counts its starts in one block; it had to guess how a
+        block is written, so an example does it now. The reader found that the door log
+        never wrote again after one power cut, and that the example of a card put back
+        stayed stuck: both corrected. In the driver, two writes to one register now keep
+        the time that the Pi's block needs.
+  - [x] `dwc2`: an informed demo, read and corrected; its board code boots on QEMU's Pi 3.
+        `today:` Linux; Circle; not measured. A fresh agent wrote a list of sticks that
+        come and go: a header and the clock's type were missing from the guide. The reader
+        found that the keyboard example turned off a real Pi 3B's network chip, which the
+        guide says now, and that `usb`'s requests said `canceled` for their own time limit,
+        which ended the watch of a slow hub: fixed in `usb`.
+  - [x] `cadence`: an informed demo, read and corrected; its board code boots on QEMU's
+        ZCU102. `today:` Linux's `macb`; AMD's `emacps` and `uartps`; not measured. A fresh
+        agent wrote a listener that compiled and ran at the first try. The reader compared
+        the driver with Linux's and found that a failed frame woke nobody and cost the next
+        one, that an empty bus passed for the controller, and that the serial port was used
+        before its reset had ended: all fixed. The guide now says that on a real chip the
+        driver must not run without the setting for the caches.
+  - [x] `lan95xx`: an informed demo, read and corrected; its board code only compiles, as
+        QEMU has no such chip, and no real one was met. `today:` Linux's `smsc95xx`;
+        Circle and U-Boot without it; not measured. A fresh agent wrote a greeter that ran
+        at the first try, but found its frames gone from the bench. The reader found that a
+        receive loop begun before the first start ended for good, and that a receive
+        stopped inside a frame left its rest to pass for the next one: both fixed, here
+        and in `usb`'s `ecm_device`.
   - [x] The faults behind these, looked for in every driver of `hal/`: a function that
         ends several requests and resumes a caller before its own state is final. `nvme`,
         `virtio`'s disk, `sdhci` and `bcm2835`'s SDHOST had it and are fixed, each with a

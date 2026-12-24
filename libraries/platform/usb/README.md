@@ -207,14 +207,13 @@ hubs and the supervisor keep their `io::result` codes. A receive throws from its
 in its pool first; `try_transmit` throws before taking the frame, which goes back to its
 pool during unwinding.
 
-- `io_failure` (`not_connected`): every receive and send once the function is lost: a
-  transfer failed with `not_connected` (`gone()`), or `detach()` tore it down; until the
-  next `start()`. The code is kept, so `net::receive_loop` backs off and retries rather
+- `io_failure` (`not_connected`): every receive and send before the first `start()`, and
+  once the function is lost: a transfer failed with `not_connected` (`gone()`), or
+  `detach()` tore it down; until the next `start()`. The code is kept, so `net::receive_loop` backs off and retries rather
   than ending as it does on `closed`.
 - `io_failure` (`unsupported`): a receive whose bulk IN stalled again after its halt was
   cleared; `io_failure` with the controller's code for a receive whose transfer or halt
   clear failed otherwise.
-- `state_conflict` (`closed`): before `start()`.
 - `invalid_argument` (`invalid_argument`): a frame that is empty or longer than
   `max_segment()` (with wMaxSegmentSize clamped to 1514, an 802.1Q-tagged frame of the
   MTU is refused: the packet contract runs with `refuses_vlan_tag`), and a receive lease

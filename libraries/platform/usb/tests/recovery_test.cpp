@@ -546,4 +546,22 @@ TEST_CASE("usb: P13B-C1 the ECM reader and the supervisor run on their periods, 
   CHECK_EQ(x.e.in_flight(), 0u);
 }
 
+task<void> plugged_in_later(recovery<root>& x) {
+  co_await x.b.ex.sleep_for(time::milliseconds(500));
+  x.b.hc.attach(&x.b.fn);
+  CHECK(co_await until_up(x, time::seconds(10)));
+  x.b.fn.notify_connection(false);
+  co_await x.b.ex.sleep_for(time::milliseconds(300));
+  CHECK(!x.e.link_up());
+  x.stop.request_cancel();
+}
+
+TEST_CASE("usb: a function plugged in after its loops began comes up, and its link is followed") {
+  bench b;
+  b.hc.detach();
+  recovery<root> x(b);
+  REQUIRE(b.run(paced_scenario(x, plugged_in_later(x)), time::seconds(30), 200'000));
+  CHECK_EQ(x.sup.stats().recoveries, 1u);
+}
+
 } // namespace

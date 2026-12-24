@@ -2524,6 +2524,36 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
         has not the component's name.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
+- [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
+      finds its chip, its address and its cable by itself.
+      Target example: examples/lan95xx_target.cpp (new): a PC woken over the network,
+      without the card, the path and the keeper, on public headers.
+      - `using path_type = vtr::usb::cdc::hub_path<Host, executor, pool, vtr::lan95xx::function_finder>;`
+        breaks 1: wanted `pi::network_socket socket(usb, time);`, in `bcm2835`.
+      - `usb::cdc::root_path` finds only a CDC-ECM adapter: an adapter with a LAN9500 that is
+        plugged in without a hub has no path. Wanted the finder as a parameter, as
+        `hub_path` has it.
+      - `co_await vtr::exec::when_any(stop, socket.keeper.run(until), socket.card.run(until),`
+        breaks 1: wanted `socket.run(until)`, for `usb`'s adapter too.
+      - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
+      - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
+        `dwc2`'s item.
+      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
+        the shared item on models.
+      - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
+            during an attempt, does not hold `no_buffer_space` when the pool had no scratch
+            buffer, and is never cleared after a start that succeeded.
+      - [ ] A chip that takes nothing of any frame (its transmitter answers NAK for good) is
+            never started again: only `tx_timeouts` counts it.
+      - [ ] `receive_room()` before the first start is smaller than after it (1526, then
+            2048 at high speed), so a pool sized by it too early is refused later.
+      - [ ] To check in the manual, or on a real Pi: MAC_CR.RCVOWN in half duplex (is it
+            wanted set, so that the chip does not hear itself?), LED_GPIO_CFG (never
+            written: do the socket's lamps work?), and HW_CFG.RXDOFF, which the driver
+            expects to be 0 after a reset.
+      - Holds 2: the keeper keeps the last error, and `to_string` says why the chip does not
+        start.
+      - Holds 3: the same `wake` runs on the model and compiles for the board.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
