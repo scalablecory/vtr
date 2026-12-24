@@ -15,6 +15,10 @@ cache, and its reads leave the thread free.
 
 - **Not for speed alone.** Against overlapped calls on a completion port, it saved 2% to 8%
   with 32 transfers under way, and cost 3% with one ([README](README.md#benchmarks)).
+- **Not for a file that is in Windows' cache,** as most small ones are after the first
+  read. There a plain `ReadFile` of 4 KiB took 2.3 µs in a try on a busy machine, less than
+  the 3.8 µs of a read through the ring. The ring pays when the disk has to be asked, for
+  then your thread goes on.
 - **Not to read a configuration file** at the start. `std::ifstream` does that.
 - **Not on Windows 10,** nor on the first Windows 11: writing through a ring came with
   version 22H2. [Asio](https://think-async.com/Asio/) reads and writes files on older ones,
@@ -24,6 +28,8 @@ cache, and its reads leave the thread free.
   grows.
 
 You need Clang 20 on Linux, in WSL for example, as [`iocp`'s guide](../iocp/USAGE.md) says.
+If you know Linux' io_uring, this is the same idea, but for files alone: the sockets stay
+on the completion port.
 
 ## A first program
 
@@ -155,12 +161,17 @@ disk's. A power cut then takes them, or half of them.
 
 <!-- example: examples/ioring_save.cpp#save -->
 ```cpp
+// One save or load at a time.
 struct save_file {
   ioring::block_file file;
   vtr::paged_buffer_pool<> buffers{page_size};
+  std::optional<std::uint64_t> newest_number{}; // in the file, once `load` has looked
 
   // True once the state is on the disk. The state before it stays in the other page.
   vtr::task<bool> save(saved state) {
+    if (!newest_number) // or a program that starts again would count from 1 again
+      (void)co_await load();
+    state.number = *newest_number + 1;
     state.sum = state.right_sum();
     vtr::lease page = buffers.try_acquire();
     if (!page)
@@ -170,7 +181,10 @@ struct save_file {
     std::memcpy(bytes.data(), &state, sizeof state);
     const auto done = co_await file.write_blocks(state.number % 2, std::move(page), {},
                                                  vtr::io::block_write::fua);
-    co_return done.status.has_value();
+    if (!done.status)
+      co_return false; // the next save goes to the same page
+    newest_number = state.number;
+    co_return true;
   }
 
   // The newest state that is whole. A page that the disk cannot read counts as not whole.
@@ -190,6 +204,7 @@ struct save_file {
         std::printf("page %d: %s\n", static_cast<int>(at), e.what());
       }
     }
+    newest_number = newest ? newest->number : 0;
     co_return newest;
   }
 };
@@ -200,11 +215,17 @@ struct save_file {
 saved: yes, yes
 we are at the dragon's cave
 after half a save, we are at the dragon's cave
+the next day, we are at the castle
 ```
 
-- **`block_write::fua` waits until the disk has the bytes** for good. That takes
-  milliseconds, during which the thread serves others. The `{}` before it is the place of a
-  token. For a file in Windows' cache it flushes the whole file.
+- **`block_write::fua` waits until the disk says that it has the bytes** for good. That
+  takes milliseconds, during which the thread serves others. A disk may say so too early,
+  and no program can tell. The `{}` before it is the place of a token. For a file in
+  Windows' cache it flushes the whole file.
+- **The number goes on from the file's,** also in a program that starts again. If it began
+  at 1 again, `save` would say yes and `load` would bring the older state.
+- **One save at a time, from one program.** Two at once would take the same number and the
+  same page. Nothing locks the file: a second copy of your program can open it, too.
 - **It does not make a write whole.** A power cut may still leave half a page. That is why
   the old state stays in the other page, and why each has a sum. The sum in this program is
   a simple one; take a CRC-32 for data that matters.
@@ -301,6 +322,10 @@ nothing but the port.
 ## When it goes wrong
 
 - **`unsupported` when the ring is made:** this Windows has no ring that writes files.
+- **`I/O failure` from `open`:** the file does not exist, another program has it for itself,
+  it is a directory, or you may not write to it. For a read-only file give
+  `{.read_only = true}`. The library does not say which it was; `std::filesystem::status`
+  tells the first and the third.
 - **`invalid argument` from `open`:** the block size is no power of two from 512 up, the
   file is smaller than one block, or, with `direct`, the disk's sectors are larger than
   your blocks.
@@ -339,6 +364,10 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
   breaks 1: a file's name takes a conversion and a cast. Wanted:
   `ioring::block_file::open(ring, path, {.block_size = page_size});`.
+- `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
+  breaks 2: a file that is missing and one that another program holds are both
+  `I/O failure`. Wanted: `e.is(vtr::io::error::not_found)`, and a code of its own for each
+  of the others.
 - "Creating, growing and naming files" breaks 4: a program needs a second library to make
   the file. Wanted: `ioring::block_file::create(ring, path, {.blocks = 256});`.
 - "It is a block device over an existing file" breaks 3: a log or a text has no blocks.

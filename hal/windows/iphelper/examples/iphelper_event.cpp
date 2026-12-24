@@ -4,6 +4,8 @@
 #include <array>
 #include <cstdio>
 #include <exception>
+#include <memory>
+#include <optional>
 #include <vtr/iphelper/network.hpp>
 
 namespace io = vtr::io;
@@ -34,19 +36,24 @@ void show(const network& now) {
 // guide: event
 // Shows the network at the start and after each change, for `looks` looks.
 void follow(int looks) {
-  const ::HANDLE changed = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
-  {
-    const iphelper::change_watch watch([](void* event) noexcept { ::SetEvent(event); }, changed);
-    network last;
-    for (int i = 0; i < looks; ++i) {
-      ::WaitForSingleObject(changed, 500); // a new name server sets no event, so look anyway
+  // Made before the watch, so that it is closed after the watch has ended.
+  const std::unique_ptr<void, decltype(&::CloseHandle)> changed(
+      ::CreateEventW(nullptr, FALSE, FALSE, nullptr), &::CloseHandle);
+  const iphelper::change_watch watch([](void* event) noexcept { ::SetEvent(event); },
+                                     changed.get());
+  std::optional<network> last;
+  for (int i = 0; i < looks; ++i) {
+    // A new name server sets no event, so look after half a second anyway.
+    ::WaitForSingleObject(changed.get(), 500);
+    try {
       const network now = look();
-      if (i == 0 || now != last)
+      if (now != last)
         show(now);
       last = now;
+    } catch (const std::exception& e) { // the next look is another chance
+      std::printf("the network: %s\n", e.what());
     }
-  } // the watch ends before its event does
-  ::CloseHandle(changed);
+  }
 }
 // guide: end
 

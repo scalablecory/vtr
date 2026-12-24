@@ -7,6 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A usage guide, `USAGE.md`, and its examples: a game server that takes its players' moves
   and answers them all in one call, bursts against the receives that are posted, a map cut
   into packets, and what a server takes from memory.
+- `rio_server_bench`: the cycles of a UDP server's thread for each packet, against blocking
+  calls and `iocp`'s socket. `rio_bench` has rows for blocking calls.
 - First version (decision 0213): an engine of registered memory and one completion queue on
   an `iocp::port`, both growing with use under optional limits, TCP streams that keep their
   socket until the peer has closed too, and UDP sockets with posted receives, batched

@@ -34,6 +34,11 @@ included. Your project keeps its own C++ standard and gets none of vtr's tests o
 examples; a target that links a `vtr::` library is compiled as C++23. You need CMake 3.28
 and Python 3. A test builds this project, on Linux, with GCC 14 and with Clang 20.
 
+For a program that runs on Windows, build on Linux, in WSL for example, with Clang 20, and
+configure with `-DCMAKE_TOOLCHAIN_FILE=vtr/cmake/toolchains/windows-x86_64.cmake`. It finds
+Microsoft's library and the Windows SDK where Visual Studio's Build Tools put them, or
+where you say; the beginning of the file tells how.
+
 Two other ways are tested too:
 
 - **`add_subdirectory(vtr/libraries/core/coro)`** in place of the `include` and the

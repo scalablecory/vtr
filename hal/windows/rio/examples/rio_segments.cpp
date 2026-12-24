@@ -63,8 +63,10 @@ vtr::task<void> show(vtr::exec::executor& loop, iocp::port& port, rio::engine& e
     const auto got = co_await player.receive_from(packets.try_acquire(), late.token());
     if (!got.status)
       break;
-    ++count;
     const auto packet = got.buffer.bytes();
+    if (packet.empty()) // anybody may send one without a number
+      continue;
+    ++count;
     const std::size_t at = static_cast<std::size_t>(packet[0]) * piece;
     if (at + packet.size() - 1 <= received.size())
       std::ranges::copy(packet.subspan(1), received.begin() + static_cast<std::ptrdiff_t>(at));

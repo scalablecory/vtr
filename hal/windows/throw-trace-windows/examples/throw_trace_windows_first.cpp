@@ -7,6 +7,7 @@
 #include <dbghelp.h>
 #include <exception>
 #include <initializer_list>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vtr/throw_trace/trace.hpp>
@@ -39,6 +40,8 @@ void print_function(std::uintptr_t address) {
 }
 
 void print_trace(const std::exception& e) {
+  static std::mutex dbghelp; // hold it for every other call of DbgHelp's in the program, too
+  const std::scoped_lock alone(dbghelp);
   if (const auto trace = vtr::throw_trace::find(e))
     for (int i = 0; i < trace->count; ++i)
       print_function(trace->frames[i] - 1); // a frame says where its call returns to

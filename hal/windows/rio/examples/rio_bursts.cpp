@@ -1,5 +1,8 @@
 // A hundred packets at once, at sockets with room for more or fewer of them, and at an
 // ordinary socket.
+#define NOMINMAX // or Windows makes a macro of `max`, and vtr's headers do not compile
+#include <winsock2.h>
+
 #include <cstdio>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
@@ -52,7 +55,13 @@ vtr::task<void> compare(vtr::exec::executor& loop, iocp::port& port, rio::engine
                 receives, count, burst, static_cast<int>(to.stats().dry), to.locked_bytes());
   }
   // guide: end
+  // guide: room
   auto ordinary = iocp::udp_socket::bind(port, this_machine);
+  const int room = 4 << 20; // bytes
+  if (::setsockopt(static_cast<SOCKET>(ordinary.socket()), SOL_SOCKET, SO_RCVBUF,
+                   reinterpret_cast<const char*>(&room), sizeof room) != 0)
+    std::puts("the buffer stays as it is");
+  // guide: end
   const int count = co_await arrived(loop, from, ordinary, packets);
   std::printf("iocp's socket: %3d of %d arrived\n", count, burst);
 }

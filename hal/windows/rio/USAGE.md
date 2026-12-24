@@ -7,19 +7,31 @@ leaves empty buffers with Windows, which fills them as packets arrive, and puts 
 round of answers in a queue that one call hands over. In plain C++ that is a completion
 queue, registered memory, offsets and a rule for every step. Here it is a UDP socket.
 
-The gain, on a Ryzen 9 5950X, over loopback: both ends are in one program, and no packet
-leaves the machine. Each row is one packet of 1,200 bytes, sent and received, in bursts of
-32, with a coroutine for each receive and each send:
+**What it saves is the processor's time for receiving.** 100,000 packets of 1,200 bytes a
+second, in bursts of 32, on a Ryzen 9 5950X. These are the processor cycles that the
+server's thread took for each packet:
 
-| | |
-|---|---|
-| an ordinary socket on a completion port ([`iocp`](../iocp/USAGE.md)) | 10.1 µs |
-| `rio` | 5.7 µs |
-| `rio`, each burst one send that Windows cuts | 2.7 µs |
+| | receives | receives and answers |
+|---|---|---|
+| `recvfrom` and `sendto`, which block | 2,900 | 23,400 |
+| a socket on a completion port ([`iocp`](../iocp/USAGE.md)) | 7,200 | 27,500 |
+| `rio` | 800 | 20,500 |
 
-We have not measured it over a real network card. There, every row also pays for the card's
-driver and its interrupts, so we expect a smaller gain in proportion. Some cards cut a
-large send themselves, which would help the last row.
+So a server that mostly listens, for measurements or log lines, gains a lot. One that
+answers every packet gains little: a send costs far more than a receive, and putting many
+in one call takes away only the call.
+
+**It is not faster than blocking calls.** Sending a packet and receiving it, both on one
+thread, took 5.7 µs with `recvfrom` and `sendto`, 5.7 with `rio` and 10.1 with `iocp`.
+The blocking calls had it easy: each burst was read after all of it was sent, so none ever
+waited. When Windows cuts one large send into a burst, it was 3.0 and 2.7.
+
+What blocking calls cannot do is wait for many things at once. Here one thread serves any
+number of sockets, connections, files and time limits.
+
+All of this is over loopback: both ends are on one machine, and Windows delivers a packet
+while it is being sent, which makes sends look dear. We have not measured a real network
+card. The [README](README.md#benchmarks) has the numbers in full.
 
 **Do you need it?**
 
@@ -28,6 +40,8 @@ large send themselves, which would help the last row.
   Here, what finds no empty buffer is lost. [`iocp`](../iocp/USAGE.md) has such a socket,
   used the same way, and so have Winsock and
   [Asio](https://think-async.com/Asio/).
+- **Not for one socket that has a thread to itself,** if that thread keeps up. Take
+  `recvfrom` and `sendto`.
 - **To send one large thing,** a plain Winsock socket does as well: its option
   `UDP_SEND_MSG_SIZE` has Windows cut a send, as below. Of vtr's sockets, only `rio`'s do
   that.
@@ -47,12 +61,14 @@ You need Clang 20 on Linux, in WSL for example, as `iocp`'s guide says.
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <string_view>
+#include <span>
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/random/bcrypt.hpp>
+#include <vtr/random/siphash.hpp>
 #include <vtr/rio/datagram.hpp>
 
 namespace io = vtr::io;
@@ -63,20 +79,34 @@ namespace {
 
 constexpr io::ipv4_endpoint this_machine{io::ipv4_address::from_octets(127, 0, 0, 1), 0};
 constexpr int most_players = 32;
+constexpr int most_tickets = 64; // on their way at once
+constexpr vtr::time::duration longest_silence = vtr::time::seconds(10);
 
-vtr::lease packet_of(vtr::buffer_pool& packets, std::string_view text) {
+// What every packet begins with. A player sends 0 at first, and then the ticket it was given.
+using ticket = std::uint64_t;
+
+vtr::lease packet_of(vtr::buffer_pool& packets, std::span<const std::byte> bytes) {
   vtr::lease packet = packets.try_acquire();
   if (packet)
-    std::memcpy(packet.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
-                text.size());
+    std::ranges::copy(bytes, packet.append(static_cast<std::uint32_t>(bytes.size())).begin());
   return packet;
 }
+vtr::lease packet_of(vtr::buffer_pool& packets, const ticket& number) {
+  return packet_of(packets, std::as_bytes(std::span(&number, 1)));
+}
+
+struct player {
+  io::ipv4_endpoint at;
+  vtr::time::instant heard; // its last move
+};
 
 struct game {
   vtr::exec::executor& loop;
   rio::udp_socket socket;
+  vtr::random::key secret;
   vtr::paged_buffer_pool<> packets{256};
-  std::vector<io::ipv4_endpoint> players{};
+  std::vector<player> players{};
+  int tickets_out = 0; // on their way
 
   // Takes the moves as they come, until `stop`.
   vtr::task<void> listen(io::cancel_token stop) {
@@ -85,55 +115,90 @@ struct game {
       try {
         if (vtr::lease packet = packets.try_acquire()) {
           const auto move = co_await socket.receive_from(std::move(packet), stop);
-          failed = !move.status;
+          failed = false; // a packet, `stop`, or word of one packet that did not arrive
           if (move.status)
-            welcome(move.status->source);
+            hear(move.status->source, move.buffer.bytes());
         }
-      } catch (const vtr::failure& e) {
+      } catch (const std::exception& e) { // a vtr::failure, or no memory for a player
         std::printf("a move: %s\n", e.what());
       }
       if (failed) // never ask again at once
         (void)co_await loop.sleep_for(vtr::time::milliseconds(10), stop);
     }
   }
-  void welcome(io::ipv4_endpoint player) {
-    const bool known = std::ranges::find(players, player) != players.end();
-    if (!known && players.size() < most_players)
-      players.push_back(player);
+
+  // Anybody can write another's address on a packet. Only who gets the packets sent to an
+  // address can know its ticket, and the server remembers nobody before it has seen that.
+  ticket ticket_for(io::ipv4_endpoint from) const {
+    const std::uint64_t address[] = {std::uint64_t{from.address().value} << 16 | from.port()};
+    return vtr::random::siphash24_words(secret, address);
+  }
+  void hear(io::ipv4_endpoint from, std::span<const std::byte> packet) {
+    ticket shown = 0;
+    if (packet.size() < sizeof shown) // nor is an answer ever longer than the question
+      return;
+    std::memcpy(&shown, packet.data(), sizeof shown);
+    if (shown != ticket_for(from)) {
+      if (tickets_out < most_tickets) // the others ask again, and the news keeps its places
+        loop.spawn(give_ticket(from));
+      return;
+    }
+    const auto known = std::ranges::find(players, from, &player::at);
+    if (known != players.end())
+      known->heard = loop.now();
+    else if (players.size() < most_players)
+      players.push_back({from, loop.now()});
+  }
+  vtr::task<void> give_ticket(io::ipv4_endpoint to) {
+    ++tickets_out;
+    try {
+      if (vtr::lease packet = packet_of(packets, ticket_for(to)))
+        (void)co_await socket.send_to(std::move(packet), to);
+    } catch (const vtr::failure& e) {
+      std::printf("a ticket: %s\n", e.what());
+    }
+    --tickets_out;
   }
 
   // One packet to each player. Nobody waits for the one before, so all go to Windows
   // together, when the loop turns next.
-  void tell_all(std::string_view news) {
+  void tell_all(std::span<const std::byte> news) {
+    std::erase_if(players, [&](const player& p) { return loop.now() - p.heard > longest_silence; });
     try {
-      for (const io::ipv4_endpoint& player : players)
-        loop.spawn(tell(player, news));
+      for (const player& p : players)
+        loop.spawn(tell(p.at, news));
     } catch (const vtr::out_of_space&) { // no memory: the rest will hear the next news
     }
   }
-  vtr::task<void> tell(io::ipv4_endpoint player, std::string_view news) {
+  vtr::task<void> tell(io::ipv4_endpoint to, std::span<const std::byte> bytes) {
     try {
-      if (vtr::lease packet = packet_of(packets, news))
-        (void)co_await socket.send_to(std::move(packet), player);
+      if (vtr::lease packet = packet_of(packets, bytes))
+        (void)co_await socket.send_to(std::move(packet), to);
     } catch (const vtr::failure& e) {
       std::printf("a player: %s\n", e.what());
     }
   }
 };
 
-// A player moves once, and waits a second for the news.
+// A player asks for a ticket, moves once, and waits a second for the news.
 vtr::task<void> play(vtr::exec::executor& loop, iocp::port& port, io::ipv4_endpoint server,
                      vtr::buffer_pool& packets, int& heard) {
   auto socket = iocp::udp_socket::bind(port, this_machine);
-  (void)co_await socket.send_to(packet_of(packets, "left"), server);
   io::cancel_source late;
   const vtr::exec::executor::deadline second(loop, late, loop.now() + vtr::time::seconds(1));
+  (void)co_await socket.send_to(packet_of(packets, ticket{0}), server);
+  auto mine = co_await socket.receive_from(packets.try_acquire(), late.token());
+  if (!mine.status)
+    co_return;
+  (void)co_await socket.send_to(std::move(mine.buffer), server); // and here the move would follow
   const auto news = co_await socket.receive_from(packets.try_acquire(), late.token());
   if (news.status)
     ++heard;
 }
 
 vtr::task<void> evening(iocp::port& port, rio::engine& engine, game& g) {
+  auto stranger = iocp::udp_socket::bind(port, this_machine); // sends, and never listens
+  (void)co_await stranger.send_to(packet_of(g.packets, ticket{1234}), g.socket.local_endpoint());
   int heard = 0;
   for (int i = 0; i < most_players; ++i)
     g.loop.spawn(play(g.loop, port, g.socket.local_endpoint(), g.packets, heard));
@@ -141,7 +206,7 @@ vtr::task<void> evening(iocp::port& port, rio::engine& engine, game& g) {
   std::printf("%zu players moved\n", g.players.size());
 
   const auto before = engine.stats().commits;
-  g.tell_all("the dragon wakes");
+  g.tell_all(std::as_bytes(std::span("the dragon wakes")));
   (void)co_await g.loop.sleep_for(vtr::time::milliseconds(100));
   std::printf("%d of them heard the news, handed to Windows in %d call(s)\n", heard,
               static_cast<int>(engine.stats().commits - before));
@@ -156,11 +221,19 @@ int main() {
   // No buffers of its own: those are for TCP.
   rio::engine engine(port, {.buffer_size = 0, .close_wait = vtr::time::seconds(1)});
 
-  game g{loop, rio::udp_socket::bind(engine, this_machine,
-                                     {.receives = 128, // packets that may come between two turns
-                                      .receive_size = 256,   // the longest of them
-                                      .sends = most_players, // under way at once
-                                      .send_size = 256})};
+  vtr::random::bcrypt_source windows;
+  vtr::random::key secret{0, 0};
+  if (!vtr::random::make_key(windows, secret)) {
+    std::puts("Windows gives no random numbers");
+    return 1;
+  }
+  game g{loop,
+         rio::udp_socket::bind(engine, this_machine,
+                               {.receives = 128,     // packets that may come between two turns
+                                .receive_size = 256, // the longest of them
+                                .sends = most_players + most_tickets, // under way at once
+                                .send_size = 256}),
+         secret};
   io::cancel_source stop;
   loop.spawn(g.listen(stop.token()));
   vtr::exec::run(loop, evening(port, engine, g), port);
@@ -176,6 +249,13 @@ int main() {
 32 of them heard the news, handed to Windows in 1 call(s)
 ```
 
+- **A newcomer has to answer before it is a player.** Whoever sends a UDP packet can write
+  another's address on it. So the server sends a number to that address, and takes only
+  who brings it back. Without that, 32 forged packets would fill the game, and the news
+  would go to 32 people who never asked. The number is worked out from the address and a
+  secret, so nothing is kept for strangers. Who is silent for ten seconds is dropped. It
+  proves an address and hides nothing: that takes encryption.
+- **A player that hears nothing asks again.** This one does not, for the sake of brevity.
 - **The `engine`** is the part that belongs to Registered I/O: one queue for all its
   sockets, served by the same `port` and `loop` as everything else in the program. If
   `port`, `loop`, `spawn` and `drain` are new to you, [`iocp`'s guide](../iocp/USAGE.md)
@@ -190,7 +270,9 @@ int main() {
   must not wait for one another: a loop that says `co_await socket.send_to(...)` for one
   player after the other makes a call for each. That is why `tell_all` spawns them.
 - **`sends` is how many may be on their way at once.** One more ends at once, with
-  `io::error::no_buffer_space` in its status. Here that player hears the next news.
+  `io::error::no_buffer_space` in its status. Here that player hears the next news. The
+  tickets may take 64 places and no more, so that a crowd of strangers cannot take those
+  of the news.
 - **`tell` copies the text before it first waits**, so `news` may be gone when `tell_all`
   returns.
 - **What a program expects comes as a value,** in the `status`: after `stop` it holds
@@ -204,7 +286,8 @@ int main() {
 - **A packet may get lost, as with any UDP.** A completed send says that Windows has it,
   not that the player does.
 
-Link `vtr::rio`, `vtr::executor` and `vtr::pools`.
+Link `vtr::rio`, `vtr::executor`, `vtr::pools` and, for the secret,
+[`vtr::random-windows`](../random-windows/USAGE.md).
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -249,8 +332,17 @@ No depth is safe for good. We sent 200,000 packets a second in bursts of 32 to a
 that only received, with Windows' own calls and not through this library. 128 receives lost
 1%, and 512 lost none in most runs but 5% in one. An ordinary socket with a buffer of 4 MiB
 lost none, and its program took about twenty times as many processor cycles for each packet
-([README](README.md#benchmarks)). The table at the top is another measurement: sending
-counts there, too.
+([README](README.md#benchmarks)). `iocp`'s socket has no option for such a buffer yet, so
+ask Winsock, right after `bind`:
+
+<!-- example: examples/rio_bursts.cpp#room -->
+```cpp
+auto ordinary = iocp::udp_socket::bind(port, this_machine);
+const int room = 4 << 20; // bytes
+if (::setsockopt(static_cast<SOCKET>(ordinary.socket()), SOL_SOCKET, SO_RCVBUF,
+                 reinterpret_cast<const char*>(&room), sizeof room) != 0)
+  std::puts("the buffer stays as it is");
+```
 
 ## Send one large thing as many packets
 
@@ -308,29 +400,29 @@ A server that answers a thousand packets with their own bytes:
 <!-- example: examples/rio_cost.cpp#answer -->
 ```cpp
 // Answers each packet with its own bytes, for `rounds` packets.
-vtr::task<void> answer(std::allocator_arg_t, frames&, rio::udp_socket& socket,
-                       vtr::buffer_pool& packets) {
-  try {
-    for (int i = 0; i < rounds; ++i) {
-      vtr::lease packet = packets.try_acquire();
-      if (!packet)
-        co_return;
-      auto got = co_await socket.receive_from(std::move(packet));
-      if (!got.status)
-        co_return;
-      const auto sent = co_await socket.send_to(std::move(got.buffer), got.status->source);
-      if (!sent.status)
-        co_return;
+vtr::task<void> answer(std::allocator_arg_t, frames&, vtr::exec::executor& loop,
+                       rio::udp_socket& socket, vtr::buffer_pool& packets) {
+  for (int i = 0; i < rounds; ++i) {
+    bool failed = true;
+    try {
+      if (vtr::lease packet = packets.try_acquire()) {
+        auto got = co_await socket.receive_from(std::move(packet));
+        failed = false;
+        if (got.status)
+          (void)co_await socket.send_to(std::move(got.buffer), got.status->source);
+      }
+    } catch (const vtr::failure& e) { // the next packet is another chance
+      std::printf("the server: %s\n", e.what());
     }
-  } catch (const vtr::failure& e) {
-    std::printf("the server: %s\n", e.what());
+    if (failed) // to receive: never ask again at once
+      (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
   }
 }
 ```
 
 <!-- output: examples/rio_cost.out -->
 ```text
-the server, 1000 rounds: 1 frame(s), the largest 464 bytes
+the server, 1000 rounds: 1 frame(s), the largest 472 bytes
 the socket object:       40 bytes
 locked in RAM for it:    53248 bytes
 ```
@@ -393,7 +485,9 @@ whole of it.
   `receive_from` a token, and cancel it before `drain`.
 - **A client's machine says that nobody listens there.** You do not hear of that, for a
   server would hear of all its former clients. `{.report_unreachable = true}`, the last
-  argument of `bind`, turns it on.
+  argument of `bind`, turns it on. A `receive_from` then ends with `connection_refused` for
+  each such word, whoever it was about. Ask for the next packet at once, as `listen` does:
+  a pause there would let the others wait.
 
 ## Testing your program
 
@@ -418,7 +512,7 @@ README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `loop.spawn(tell(player, news));` breaks 1: a batch takes a coroutine for each packet,
+- `loop.spawn(tell(p.at, news));` breaks 1: a batch takes a coroutine for each packet,
   though none of them has anything to wait for. Wanted:
   `co_await socket.send_batch(packets);`.
 - `rio::engine engine(port, {.buffer_size = 0, .close_wait = vtr::time::seconds(1)});`

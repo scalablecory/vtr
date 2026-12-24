@@ -27,7 +27,7 @@ int show(const char* name) {
   const std::uint32_t index =
       name != nullptr ? iphelper::find_interface(name) : iphelper::default_interface();
   if (index == 0) {
-    std::puts(name != nullptr ? "no such connection" : "no network");
+    std::puts(name != nullptr ? "no such connection" : "no IPv4 network");
     return name != nullptr ? 1 : 0;
   }
   const iphelper::interface_state home = iphelper::read_interface(index, {});

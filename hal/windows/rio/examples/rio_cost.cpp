@@ -19,22 +19,22 @@ constexpr int rounds = 1000;
 
 // guide: answer
 // Answers each packet with its own bytes, for `rounds` packets.
-vtr::task<void> answer(std::allocator_arg_t, frames&, rio::udp_socket& socket,
-                       vtr::buffer_pool& packets) {
-  try {
-    for (int i = 0; i < rounds; ++i) {
-      vtr::lease packet = packets.try_acquire();
-      if (!packet)
-        co_return;
-      auto got = co_await socket.receive_from(std::move(packet));
-      if (!got.status)
-        co_return;
-      const auto sent = co_await socket.send_to(std::move(got.buffer), got.status->source);
-      if (!sent.status)
-        co_return;
+vtr::task<void> answer(std::allocator_arg_t, frames&, vtr::exec::executor& loop,
+                       rio::udp_socket& socket, vtr::buffer_pool& packets) {
+  for (int i = 0; i < rounds; ++i) {
+    bool failed = true;
+    try {
+      if (vtr::lease packet = packets.try_acquire()) {
+        auto got = co_await socket.receive_from(std::move(packet));
+        failed = false;
+        if (got.status)
+          (void)co_await socket.send_to(std::move(got.buffer), got.status->source);
+      }
+    } catch (const vtr::failure& e) { // the next packet is another chance
+      std::printf("the server: %s\n", e.what());
     }
-  } catch (const vtr::failure& e) {
-    std::printf("the server: %s\n", e.what());
+    if (failed) // to receive: never ask again at once
+      (void)co_await loop.sleep_for(vtr::time::milliseconds(10));
   }
 }
 // guide: end
@@ -60,7 +60,7 @@ int main() {
   auto socket = rio::udp_socket::bind(
       engine, this_machine, {.receives = 128, .receive_size = 256, .sends = 32, .send_size = 256});
   frames counted;
-  loop.spawn(answer(std::allocator_arg, counted, socket, packets));
+  loop.spawn(answer(std::allocator_arg, counted, loop, socket, packets));
   vtr::exec::run(loop, ask(port, socket.local_endpoint(), packets), port);
   vtr::exec::drain(loop, port);
 

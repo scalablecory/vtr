@@ -60,6 +60,9 @@ machine with six interfaces, during which the calling thread does nothing else.
   is waiting.
 - **A read holds up its thread for milliseconds.** On a server's loop, read at start and
   after a change only.
+- **`default_interface` is wrong under some VPNs.** It looks at routes of length 0 alone. A
+  VPN that lays 0.0.0.0/1 and 128.0.0.0/1 over the default route takes the packets, and the
+  answer is still the interface under it.
 
 ## Not supported
 

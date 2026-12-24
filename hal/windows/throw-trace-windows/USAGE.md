@@ -69,9 +69,9 @@ int main() {
 6.00 euros
 invalid stod argument
 ...
-  price_of, throw_trace_windows_first.cpp:52
-  add_up, throw_trace_windows_first.cpp:57
-  main, throw_trace_windows_first.cpp:64
+  price_of, throw_trace_windows_first.cpp:55
+  add_up, throw_trace_windows_first.cpp:60
+  main, throw_trace_windows_first.cpp:67
 ...
 ```
 
@@ -86,6 +86,7 @@ This is the function that prints them:
 #include <dbghelp.h>
 #include <exception>
 #include <initializer_list>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vtr/throw_trace/trace.hpp>
@@ -118,6 +119,8 @@ void print_function(std::uintptr_t address) {
 }
 
 void print_trace(const std::exception& e) {
+  static std::mutex dbghelp; // hold it for every other call of DbgHelp's in the program, too
+  const std::scoped_lock alone(dbghelp);
   if (const auto trace = vtr::throw_trace::find(e))
     for (int i = 0; i < trace->count; ++i)
       print_function(trace->frames[i] - 1); // a frame says where its call returns to
@@ -125,6 +128,8 @@ void print_trace(const std::exception& e) {
 
 } // namespace
 ```
+
+DbgHelp serves one thread at a time, so a program with several threads needs the lock.
 
 An exception that is kept in a `std::exception_ptr` and thrown again later still shows its
 first place. In a program that logs with [`log-windows`](../log-windows/USAGE.md), log the

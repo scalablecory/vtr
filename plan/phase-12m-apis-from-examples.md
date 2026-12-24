@@ -1406,6 +1406,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `std::signal(SIGINT, &on_signal);` breaks 4: wanted `co_await iocp::ctrl_c(port);`.
       - "It does no name resolution" breaks 4: wanted
         `co_await iocp::connect(port, "example.com", 443);`.
+      - No option of `udp_options` for the receive buffer's size breaks 4: `rio`'s example
+        `rio_bursts.cpp` calls Winsock's `setsockopt` itself. Wanted
+        `iocp::udp_socket::bind(port, at, {.receive_buffer = 4 << 20});`, and the same in
+        `uring` if it lacks it.
       - "A link-local IPv6 address (`fe80::`) is out of reach" breaks 4:
         `io::ipv6_endpoint` has no scope number, and both `iocp` (`src/port.cpp`) and
         `uring` (`src/net.cpp`) give the system 0. From reading, not run. Right for the
@@ -1418,7 +1422,7 @@ Each batch of 12l appends its components' items under its own heading below.
       a UDP server takes no numbers.
       Target example: examples/rio_target.cpp (new): the game server, its news to all
       players in one `co_await`, and receives that grow with the bursts.
-      - `loop.spawn(tell(player, news));` breaks 1: wanted
+      - `loop.spawn(tell(p.at, news));` breaks 1: wanted
         `co_await socket.send_batch(packets);`, without a coroutine for each packet.
         `io::datagram_socket` would gain it, for `sendmmsg` or io_uring on Linux too.
       - `rio::engine engine(port, {.buffer_size = 0, .close_wait = vtr::time::seconds(1)});`
@@ -1435,6 +1439,12 @@ Each batch of 12l appends its components' items under its own heading below.
       doorbell, and a test in which the network changes.
       Target example: examples/iphelper_target.cpp (new): a responder that follows the
       machine from one network to the next, name servers included.
+      - `const std::uint32_t index = iphelper::default_interface();` breaks 3: a defect.
+        It looks at routes of length 0 alone, so under a VPN that lays 0.0.0.0/1 and
+        128.0.0.0/1 over the default route it names the interface that the packets do not
+        use. Shown with a made-up table: `select_default` gives 7 for the routes
+        `0.0.0.0/0` by 7 and the two halves by 42. Wanted the longest route to a given
+        address, or `GetBestInterfaceEx`; claimed as `iphelper-defects`.
       - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
@@ -1443,7 +1453,6 @@ Each batch of 12l appends its components' items under its own heading below.
       - "a real change, since the tests alter no setting" breaks 5: wanted a test in a
         virtual machine whose network it may change.
       - Holds 2: a failure throws a kind that says what happened, and "none" is a value.
-      - Holds 3: a program without coroutines uses the same reads and the same watch.
 - [ ] `ioring` ([guide](../hal/windows/ioring/USAGE.md)): a file that a program can make
       and let grow, opened by its path.
       Target example: examples/ioring_target.cpp (new): the page checker, on a file that
@@ -1451,13 +1460,15 @@ Each batch of 12l appends its components' items under its own heading below.
       - `checker all{ioring::block_file::open(ring, reinterpret_cast<const char*>(name.c_str()),`
         breaks 1: wanted `ioring::block_file::open(ring, path, {.block_size = page_size});`,
         with a `std::filesystem::path` or its `wchar_t` text.
+      - `} catch (const vtr::failure& e) { // no such file, or a Windows without I/O rings`
+        breaks 2: a missing file, one that another program holds, a directory and a refused
+        permission are all `io_failure`, since `iocp::from_win32` knows none of the four.
+        Wanted `io::error::not_found` for the first and a code for each of the others.
       - "Creating, growing and naming files" breaks 4: wanted
         `ioring::block_file::create(ring, path, {.blocks = 256});`.
       - "It is a block device over an existing file" breaks 3: a log or a text has no
         blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
         `random_access_file` has it.
-      - Holds 2: a disk that fails throws a kind that says what happened, and what is
-        expected is a value.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): a generator that
       cannot be used before it has its secret.

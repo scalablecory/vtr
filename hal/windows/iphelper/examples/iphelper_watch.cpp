@@ -45,7 +45,7 @@ struct follower {
     }
   }
 
-  void look() {
+  void look() { // holds the loop, and all that it serves, for about 1.5 ms
     ++looked;
     try {
       const std::uint32_t index = iphelper::default_interface();
