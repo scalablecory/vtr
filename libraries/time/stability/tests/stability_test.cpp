@@ -326,6 +326,33 @@ TEST_CASE("stability: update after several pushes equals update after each push"
   }
 }
 
+TEST_CASE("stability: a GCODEV sum too narrow for its terms reports the overflow") {
+  // Every product fits the accumulator, a quarter of its range each: the additions overflow.
+  const auto check = [](auto gc, std::int64_t step, double first, int fits, bool opposed) {
+    std::vector<history<>::entry> sa(8), sb(8);
+    history<> a(sa), b(sb);
+    for (int k = 0; k < 6; ++k) {
+      const std::int64_t x = k % 2 != 0 ? step : 0; // second differences of +-2 steps
+      a.push(x);
+      b.push(opposed ? -x : x);
+      gc.update(a, b);
+      const int terms = k - 1;
+      if (terms < 1)
+        continue;
+      if (terms <= fits)
+        CHECK(*gc.deviation(0) == (opposed ? -first : first));
+      else
+        CHECK(gc.covariance(0).error() == error::overflow);
+    }
+  };
+  const std::array<std::uint64_t, 1> m{1};
+  // Up, 2^63 is one too many; down, -2^63 still fits.
+  check(gcodev<1, 64>(m, 1), std::int64_t{1} << 30, std::sqrt(0x1p61), 1, false);
+  check(gcodev<1, 64>(m, 1), std::int64_t{1} << 30, std::sqrt(0x1p61), 2, true);
+  check(gcodev<1, 128>(m, 1), std::int64_t{1} << 62, std::sqrt(0x1p125), 1, false);
+  check(gcodev<1, 128>(m, 1), std::int64_t{1} << 62, std::sqrt(0x1p125), 2, true);
+}
+
 // Review NM-9: a factor wider than the ring was skipped silently, and the value then said
 // too_few_samples forever.
 TEST_CASE("stability: a factor wider than the history reports history_too_small") {

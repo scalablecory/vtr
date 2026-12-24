@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed in `wide`: `gcodev<K, 64>` and `gcodev<K, 128>` did not see their sum overflow and
+  gave a wrong covariance, of the wrong sign at first. With `gcodev<1, 128>` and phases
+  that alternate between 0 and 2^62 in both series, the second term did it; with 64 bits,
+  phases of 0 and 2^30. The default, 256 bits, cannot overflow so (it would take more than
+  2^120 terms), and `holdover`'s sum of squares overflows before its sum, and was
+  reported.
 - A usage guide, `USAGE.md`, and its examples: a day's record, three clocks told apart,
   the loss of a reference, clocks whose answer is known. They replace `adev_report.cpp`.
 - Hazards named in the README: "An estimator does not see that its history was cleared",
