@@ -262,6 +262,9 @@ public:
 
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
   // removes the address.
+  //
+  // Throws: `out_of_space` (`no_space`) when the frame allocator refuses a frame, and what
+  // the socket throws. The address is removed first; nothing is released.
   vtr::task<void> run(io::cancel_token stop);
 
 private:
@@ -351,6 +354,8 @@ private:
 
   // The task of the state the client is in, not started.
   vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
+  // However run() ends: the interface has no address of this client's.
+  void end_run() noexcept;
 
   // Neither flag: until the flags change.
   vtr::task<void> do_idle(std::allocator_arg_t, state_frames&, io::cancel_token stop);

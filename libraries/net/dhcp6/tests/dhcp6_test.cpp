@@ -322,8 +322,18 @@ struct test_frames {
   }
 };
 
+// The stack's socket, whose receives throw once `*broken` is set.
+struct breaking_socket : net::legacy::udp6_socket {
+  bool* broken;
+  auto receive_from(lease into, io::cancel_token until) {
+    if (*broken)
+      raise<io_failure>(errc::io_failure);
+    return net::legacy::udp6_socket::receive_from(std::move(into), until);
+  }
+};
+
 using client_type =
-    dhcp6::client<net::legacy::udp6_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
+    dhcp6::client<breaking_socket, exec::executor, net::dhcp6_host_adapter, test_frames>;
 
 struct lab {
   // `client_stack`, when given, changes the client's stack configuration.
@@ -341,14 +351,19 @@ struct lab {
   io::cancel_source stop, client_stop;
   test_frames frames;
   fixed_buffer_pool<2048, 8> pool;
-  bool client_done = false, servers_done = false;
+  bool client_done = false, client_threw = false, servers_done = false;
+  bool broken = false; // the client's socket (breaking_socket)
   bool release_on_stop = true;
   dhcp6::client_stats last_stats{}; // when the client's run() had returned
   std::vector<net::v6::address_slot> at_end; // the client's addresses when `until` held
   net::stack& client_stack() { return n.hosts[1]->net; }
 
   task<void> run_client(client_type& c) {
-    co_await c.run(client_stop.token());
+    try {
+      co_await c.run(client_stop.token());
+    } catch (const io_failure&) {
+      client_threw = true;
+    }
     last_stats = c.stats();
     client_done = true;
   }
@@ -368,14 +383,15 @@ struct lab {
     if (two_servers)
       n.add_host(3);
     auto& cs = client_stack();
-    auto sock = net::legacy::udp6_bind(cs, dhcp6::client_port);
-    VTR_ASSERT(sock.has_value());
+    auto opened = net::legacy::udp6_bind(cs, dhcp6::client_port);
+    VTR_ASSERT(opened.has_value());
+    breaking_socket sock{std::move(*opened), &broken};
     net::dhcp6_host_adapter host(cs);
     dhcp6::config cfg{.seed = {0x6468, 0x6336}};
     cfg.release_on_stop = release_on_stop;
     if (client_cfg)
       client_cfg(cfg);
-    client_type c(*sock, n.ex, host, cs.mac(), pool, cfg, frames);
+    client_type c(sock, n.ex, host, cs.mac(), pool, cfg, frames);
     net::report_router_flags(cs, c);
     n.ex.spawn(run_servers(two_servers));
     n.ex.spawn(run_client(c));
@@ -1101,6 +1117,21 @@ TEST_CASE("dhcp6: a Release that could not be sent is not counted as one") {
   CHECK_EQ(t.last_stats.releases, 0u);
   CHECK_EQ(t.last_stats.send_no_buffer, 1u);
   CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
+}
+
+TEST_CASE("dhcp6: an exception that ends the client removes its address first") {
+  lab t;
+  REQUIRE(t.scenario(
+      true, false,
+      [&](client_type& c, net::dhcp6_host_adapter&) {
+        t.broken = c.bound(); // the Renew's receive throws
+        return t.client_done;
+      },
+      seconds(100), [](auto&, auto&) {}));
+  CHECK(t.client_threw);
+  CHECK_EQ(t.last_stats.renews, 1u);
+  CHECK(t.client_stack().find_ipv6_address(leased(0x50)) == nullptr);
+  CHECK_EQ(t.script.count(dhcp6::message_type::release), 0u);
 }
 
 TEST_CASE("dhcp6: a Request unanswered REQ_MAX_RC times is given up; after the failure wait "

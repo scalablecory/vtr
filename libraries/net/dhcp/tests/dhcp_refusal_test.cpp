@@ -113,6 +113,16 @@ struct slot_store {
   void clear() noexcept { slot->reset(); }
 };
 
+// The stack's socket, whose receives throw once `*broken` is set.
+struct breaking_socket : net::legacy::udp_socket {
+  bool* broken;
+  auto receive_from(lease into, io::cancel_token until) {
+    if (*broken)
+      raise<io_failure>(errc::io_failure);
+    return net::legacy::udp_socket::receive_from(std::move(into), until);
+  }
+};
+
 // The server at 10.0.0.1 and a running client on a host without an address, with `stored`
 // as the lease it remembers.
 struct refusal_world {
@@ -124,7 +134,11 @@ struct refusal_world {
     network.ex.spawn(run_client());
   }
   task<void> run_client() {
-    co_await client.run(stop.token());
+    try {
+      co_await client.run(stop.token());
+    } catch (const io_failure&) {
+      client_threw = true;
+    }
     client_ended = true;
   }
   refusal_world(const refusal_world&) = delete;
@@ -168,11 +182,12 @@ struct refusal_world {
   duration initial_delay;
   bool release_on_stop;
   fixed_buffer_pool<2048, 8> pool;
-  net::legacy::udp_socket socket = *net::legacy::udp_bind(client_host.net, dhcp::client_port);
+  bool broken = false;
+  breaking_socket socket{*net::legacy::udp_bind(client_host.net, dhcp::client_port), &broken};
   net::dhcp_host_adapter host{client_host.net};
   io::cancel_source stop, server_stop;
-  bool client_ended = false;
-  dhcp::client<net::legacy::udp_socket, exec::executor, net::dhcp_host_adapter, slot_store> client{
+  bool client_ended = false, client_threw = false;
+  dhcp::client<breaking_socket, exec::executor, net::dhcp_host_adapter, slot_store> client{
       socket,
       network.ex,
       host,
@@ -468,6 +483,22 @@ TEST_CASE("dhcp: a release that could not be sent is not counted, and its addres
   CHECK_EQ(world.client.stats().send_no_buffer, 1u);
   CHECK(world.slot.has_value()); // the server holds it for this client yet
   CHECK(world.address().is_any());
+}
+
+TEST_CASE("dhcp: an exception that ends the client leaves the interface without an address") {
+  refusal_world world;
+  REQUIRE(world.binds(seconds(20)));
+  world.broken = true; // the renewal's receive throws
+  REQUIRE(world.network.run_until([&] { return world.client_ended; }, seconds(100)));
+  CHECK(world.client_threw);
+  CHECK(world.address().is_any());
+  CHECK(world.server.released.empty());
+  CHECK(world.slot.has_value()); // to be asked for when a program runs the client again
+  world.client.link_changed(true); // no run() to tell
+  world.broken = world.client_ended = false;
+  world.network.ex.spawn(world.run_client());
+  CHECK(world.binds(seconds(20)));
+  CHECK(world.address() == addr(50));
 }
 
 // --- what it counts ----------------------------------------------------------------------

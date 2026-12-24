@@ -5,6 +5,23 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME dhcp KIND portable HEADER_ONLY DEPS core random allocators coro time async-io pools)
 vtr_test(NAME dhcp_test SOURCES tests/dhcp_test.cpp tests/dhcp_readdress_test.cpp
          tests/dhcp_lease_times_test.cpp tests/dhcp_refusal_test.cpp DEPS dhcp netstack executor simulation TIMEOUT 300)
+# The client's coroutine frames in dhcp_test, as linux-gcc and linux-clang build it, against
+# tests/frames.json. Mirrored in ../dhcp6/CMakeLists.txt: change both.
+set(dhcp_frames_key "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING)
+  # no key: another target's frames
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(dhcp_frames_key "GNU-Debug")
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(dhcp_frames_key "Clang-RelWithDebInfo")
+endif()
+if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND dhcp_frames_key AND TARGET dhcp_test)
+  add_test(NAME dhcp_frames COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/frames.json $<TARGET_FILE:dhcp_test> ${dhcp_frames_key})
+  set_tests_properties(dhcp_frames PROPERTIES LABELS "build-target:dhcp_test"
+    TIMEOUT 60 SKIP_RETURN_CODE 77)
+endif()
 vtr_fuzz(NAME dhcp_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dhcp CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_example(NAME dhcp_example SOURCES examples/dhcp_example.cpp DEPS dhcp RUN FOOTPRINT dhcp)
 vtr_benchmark(NAME dhcp_bench SOURCES benchmarks/dhcp_bench.cpp DEPS dhcp)

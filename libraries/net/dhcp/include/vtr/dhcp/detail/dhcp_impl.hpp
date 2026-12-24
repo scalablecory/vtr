@@ -344,31 +344,31 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
   // One block for every state's frame (decision 0040): it grows to the largest state's
   // frame once, then serves each state the client enters for as long as it runs.
   state_frames frames(frames_.get());
-  while (!stop.requested() || owes_release()) {
-    // A check that owes a release is not ended by a stop, only by a returning link or
-    // another MAC.
-    io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
-    wake_ = &phase.source();
-    // Named, not awaited at once: Clang would then place the frame of every state in this
-    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
-    vtr::task<void> step = next_state(frames, phase.token());
-    co_await std::move(step);
-    wake_ = nullptr;
-    if (address_lost_ && !stop.requested()) {
-      address_lost_ = false;
-      link_returned_ = false;
-      ++stats_.addresses_lost;
-      lose_lease();
-      continue;
+  try {
+    while (!stop.requested() || owes_release()) {
+      // A check that owes a release is not ended by a stop, only by a returning link or
+      // another MAC.
+      io::linked_cancel_source phase(owes_release() ? io::cancel_token{} : stop);
+      wake_ = &phase.source();
+      // Named, not awaited at once: Clang would then place the frame of every state in this
+      // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+      vtr::task<void> step = next_state(frames, phase.token());
+      co_await std::move(step);
+      wake_ = nullptr;
+      if (address_lost_ && !stop.requested()) {
+        address_lost_ = false;
+        link_returned_ = false;
+        ++stats_.addresses_lost;
+        lose_lease();
+        continue;
+      }
+      if (link_returned_ && !stop.requested()) {
+        link_returned_ = false;
+        state_ = bound_ ? state::rebooting : state::init;
+      }
     }
-    if (link_returned_ && !stop.requested()) {
-      link_returned_ = false;
-      state_ = bound_ ? state::rebooting : state::init;
-    }
-  }
-  running_ = false;
-  if (bound_) {
-    if (cfg_.release_on_stop) {
+    running_ = false;
+    if (bound_ && cfg_.release_on_stop) {
       request_fields f = make_fields(message_type::release, next_xid());
       f.ciaddr = lease_.address;
       f.server_id = lease_.server;
@@ -379,8 +379,22 @@ vtr::task<void> client<Socket, Timers, Host, Store, Frames>::run(io::cancel_toke
         store_.clear();
       }
     }
-    unbind();
+  } catch (...) { // a refused frame, or what the socket throws
+    end_run();
+    throw;
   }
+  end_run();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
+          class Frames>
+void client<Socket, Timers, Host, Store, Frames>::end_run() noexcept {
+  running_ = false;
+  wake_ = nullptr;
+  if (state_ == state::probing)
+    host_->probe_done();
+  unbind();
+  state_ = state::init;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,

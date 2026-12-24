@@ -220,26 +220,38 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host,
 vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop) {
   running_ = true;
   state_frames frames(frames_.get());
-  while (!stop.requested()) {
-    io::linked_cancel_source phase(stop);
-    wake_ = &phase.source();
-    // Named, not awaited at once: Clang would then place the frame of every state in this
-    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
-    vtr::task<void> step = next_state(frames, phase.token());
-    co_await std::move(step);
-    wake_ = nullptr;
-    if (link_returned_ && !stop.requested()) {
-      link_returned_ = false;
-      // Unbound, it may be on another link: what was offered there is asked for no more.
-      state_ = bound_ ? state::confirming : state::soliciting;
+  try {
+    while (!stop.requested()) {
+      io::linked_cancel_source phase(stop);
+      wake_ = &phase.source();
+      // Named, not awaited at once: Clang would then place the frame of every state in this
+      // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+      vtr::task<void> step = next_state(frames, phase.token());
+      co_await std::move(step);
+      wake_ = nullptr;
+      if (link_returned_ && !stop.requested()) {
+        link_returned_ = false;
+        // Unbound, it may be on another link: what was offered there is asked for no more.
+        state_ = bound_ ? state::confirming : state::soliciting;
+      }
     }
+    running_ = false;
+    if (bound_ && cfg_.release_on_stop) {
+      const bool sent = co_await release();
+      if (sent)
+        (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
+    }
+  } catch (...) { // a refused frame, or what the socket throws
+    end_run();
+    throw;
   }
+  end_run();
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+void client<Socket, Timers, Host, Frames>::end_run() noexcept {
   running_ = false;
-  if (bound_ && cfg_.release_on_stop) {
-    const bool sent = co_await release();
-    if (sent)
-      (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
-  }
+  wake_ = nullptr;
   unbind();
   state_ = state::idle;
 }
