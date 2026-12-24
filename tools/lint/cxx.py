@@ -278,6 +278,9 @@ def _classify(head):
     if re.search(r'\bconcept\b', h):
         m = re.search(r'\bconcept\s+(\w+)', h)
         return 'concept', m.group(1) if m else '?'
+    if size_check.opens_requires_body(h):
+        return 'init', ''  # the statement goes on after it
+    h = size_check.without_requires(h)
     paren = h.find('(')
     before = h if paren < 0 else h[:paren]
     if _ASSIGN.search(_outside_parens(h)) and 'operator' not in before:

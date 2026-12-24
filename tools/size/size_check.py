@@ -156,6 +156,77 @@ def _strip_template_heads(head):
     return ''.join(out)
 
 
+_REQUIRES = re.compile(r'\brequires\b')
+
+
+def _paren_end(text, i):
+    """The offset past the `(` group that begins at text[i], or None when it does not end."""
+    depth = 0
+    for j in range(i, len(text)):
+        depth += {'(': 1, ')': -1}.get(text[j], 0)
+        if not depth:
+            return j + 1
+    return None
+
+
+def opens_requires_body(head):
+    """Whether the `{` after `head` opens the body of a requires-expression: `requires {`,
+    or `requires (T t) {` where an expression stands. `void f() requires (N > 1) {` is a
+    clause, and its `{` the function's."""
+    if 'requires' not in head:
+        return False
+    last = None
+    for last in _REQUIRES.finditer(head):
+        pass
+    if last is None:
+        return False
+    rest = head[last.end():]
+    if not rest.strip():
+        return True
+    lead = len(rest) - len(rest.lstrip())
+    if rest[lead] != '(' or _paren_end(rest.rstrip(), lead) != len(rest.rstrip()):
+        return False
+    before = head[:last.start()].rstrip()
+    if before.endswith('&&'):  # of `void f() &&`, or of the expression begun before
+        return bool(re.search(r'\brequires\b|(?<![=!<>])=(?!=)', before))
+    return bool(re.search(r'(?:[=(!,]|\|\||\brequires)$', before))
+
+
+def without_requires(head):
+    """`head` with the bodies of its requires-expressions, and the requires-clause after a
+    function's parameters, as spaces: what is left is what the patterns above know."""
+    if 'requires' not in head:
+        return head
+    pos = 0
+    while (m := _REQUIRES.search(head, pos)) is not None:
+        pos = brace = m.end()
+        while brace < len(head) and head[brace].isspace():
+            brace += 1
+        if brace < len(head) and head[brace] == '(':
+            brace = _paren_end(head, brace) or len(head)
+            while brace < len(head) and head[brace].isspace():
+                brace += 1
+        if brace < len(head) and head[brace] == '{':
+            end, depth = brace, 0
+            while end < len(head):
+                depth += {'{': 1, '}': -1}.get(head[end], 0)
+                end += 1
+                if not depth:
+                    break
+            head = head[:pos] + _spaces(head[pos:end]) + head[end:]
+    for m in _REQUIRES.finditer(head):
+        close = head.rfind(')', 0, m.start())
+        if close < 0 or not _FUNC_TAIL.match(head[close + 1:m.start()]):
+            continue
+        depth, end = 0, m.end()  # to the constructor's `:`, or to the end
+        while end < len(head) and (depth or head[end] != ':' or
+                                   ':' in (head[end - 1], head[end + 1:end + 2])):
+            depth += {'(': 1, ')': -1}.get(head[end], 0)
+            end += 1
+        return head[:m.start()] + _spaces(head[m.start():end]) + head[end:]
+    return head
+
+
 def functions(text, blanked=None):
     """[(name, first line, last line)] of the function bodies at namespace or class scope.
     `blanked` is blank(text) when the caller has it already."""
@@ -167,14 +238,16 @@ def functions(text, blanked=None):
     for m in re.finditer(r'[{};]', code):
         i, c = m.start(), m.group(0)
         if c == ';':
-            head_start = i + 1
+            if not stack or stack[-1][0] != 'init':  # one in a requires-expression ends no head
+                head_start = i + 1
         elif c == '{':
             head = code[head_start:i]
             if depth_in_func:
                 kind = 'block'
-            elif stack and stack[-1][0] == 'init':
+            elif stack and stack[-1][0] == 'init' or opens_requires_body(head):
                 kind = 'init'
             else:
+                head = without_requires(head)
                 close = head.rfind(')')
                 after = head[close + 1:] if close >= 0 else None
                 # `struct alignas(8) s {` has a `)` too: a class key before the first `(`

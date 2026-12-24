@@ -582,6 +582,22 @@ Done:
 - [ ] **C18.** A command that `tools/check.py` stops at its time limit (`run`) leaves its
   children alive: only the process it started is killed. `tools/mutate/contain.py` ends
   them all. (From the refusals, stage logs and fuzz campaign self-review, 2026-12-23.)
+- [ ] **C19.** The source checks and the size rule read what follows a function with a
+  requires-clause. (Found by the PC's lead; the PC's tools batch 6, 2026-12-23.)
+  - [x] The body after `void f() requires X` was taken for an initializer that runs to the
+    next `;`, so later members were lost, and a `private:` with them; a
+    requires-expression's or a concept's body counted as a function's. Now 499
+    declarations stand where 233 wrong ones did, in the whole tree. Two ratchet entries
+    went (`pipelined_client::request` is private; `e1000/nic.hpp` has 326 of its 678 lines
+    in bodies), and 13 findings in code already on main were recorded.
+  - [ ] Those 13 names, each given a word: `t` of `gpio_bank::pin::wait_edge` (bcm2835);
+    `t` of `wait_edge` and of `wait_level`, `b` and `t` of `level_awaiter`'s constructor
+    and `h` of its `await_suspend` (rp1); the local `p` of `split_send` and of
+    `split_ended` (dwc2); `p` of `allocator_ref::deallocate`, `d` of
+    `local::atomic::fetch_sub`, `a` and `b` of its `compare_exchange_strong` (allocators);
+    `n` of `bounded::resize` (json).
+  - [ ] A default argument in braces (`wait_edge(io::cancel_token t = {}) noexcept`) still
+    cuts the head: `size_check.py` names that function `?`.
 
 Done:
 

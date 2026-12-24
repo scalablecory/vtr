@@ -982,7 +982,9 @@ def record_files(files, checks, root=ROOT, path=RATCHET, out=print):
     the entries a move or merge left out go back without hand-written JSON. A file with no
     finding loses its entry; header-bodies holds its line count when over the limit. Prints
     each change (tools/lint/ratchet_diff.py's lines). Moves and merges only: a new finding
-    is fixed, never recorded."""
+    is fixed, never recorded. The one exception is a check that begins to see code it could
+    not read before: what it finds in code already on main, and only that, is recorded in
+    the commit that widens the check."""
     import ratchet_diff
     ratchet = load_ratchet(path)
     before = json.loads(json.dumps(ratchet))
