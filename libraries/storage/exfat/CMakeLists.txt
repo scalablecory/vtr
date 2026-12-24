@@ -9,6 +9,7 @@ vtr_test(NAME exfat_test SOURCES tests/exfat_test.cpp DEPS exfat block TIMEOUT 6
 vtr_test(NAME exfat_check_test SOURCES tests/exfat_check_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_cache_test SOURCES tests/exfat_cache_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_run_test SOURCES tests/exfat_run_test.cpp DEPS exfat block)
+vtr_test(NAME exfat_lookup_test SOURCES tests/exfat_lookup_test.cpp DEPS exfat block)
 vtr_test(NAME exfat_repair_check_test SOURCES tests/exfat_repair_check_test.cpp DEPS exfat block)
 vtr_fuzz(NAME exfat_fuzz SOURCES fuzz/exfat_fuzz.cpp DEPS exfat block
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

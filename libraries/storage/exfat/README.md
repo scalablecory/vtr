@@ -51,7 +51,10 @@ Header-only.
   sets.
 - `include/vtr/exfat/detail/scan.hpp`: the volume's directory scans
   (`read_system_entries`, `finish_set`, `scan_step`): the root's system entries, entry
-  sets decoded, broken sets, entries outside a set and misplaced primaries classified.
+  sets decoded, broken sets, entries outside a set and misplaced primaries classified,
+  and a lookup's early rejection of other names' sets (`may_be_wanted`).
+- `include/vtr/exfat/detail/bitmap.hpp`: the search for a clear bit in one sector of the
+  allocation bitmap, 64 clusters at a time.
 - `include/vtr/exfat/detail/check_impl.hpp`: the checker's passes over the volume, and its
   marking, cutting and rewriting of one set.
 - `include/vtr/exfat/detail/check_scan.hpp`: `checker::scan`, the checker's walk of one
@@ -191,8 +194,12 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
 - The checker needs a bitmap of `check_bitmap_words(layout)` words (a bit a cluster:
   reached), a repair `repair_bitmap_words(layout)` (a second bit: claimed twice); both
   walk directories to depth `max_check_depth` (32). A repair walks the tree four times.
-- Allocation scans the bitmap from a hint, a bit at a time: a nearly full large volume
-  makes it slow.
+- Allocation scans the bitmap from a hint, 64 clusters at a time and a bitmap sector after
+  another: with a nearly full large volume, most of its time is reading those sectors.
+- A lookup reads the whole directory up to the name. It leaves a set at the first entry
+  that shows another name (its length, then 15 characters an entry); only a set with the
+  name is summed, so another file's bad checksum costs nothing there. The stored NameHash
+  is not used to reject: a file whose hash alone is wrong (`check()` counts it) is found.
 
 ## Known hazards
 
@@ -244,6 +251,9 @@ TRIM.
   conversion to a chain, rename, no space, a failing device and a read-only mount.
 - `exfat_cache_test`: an entry set of two or three sectors updated from a cache full of
   dirty data, usual and smallest.
+- `exfat_lookup_test`: a lookup against a listing over 300 damaged directories (wrong
+  checksums, types, hashes, one name twice), and the search for a free cluster against one
+  that tests a bit at a time: random bitmaps, and a volume filled over and over.
 - `exfat_run_test`: data in runs of sectors: requests with and without a chain, cached
   sectors inside a run, failures in the middle, buffers and limits a run does not fit,
   broken chains, the valid data length read and written past, and power cut at each write.

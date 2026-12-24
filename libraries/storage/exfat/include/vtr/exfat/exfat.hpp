@@ -44,10 +44,11 @@
 //
 // The bodies are in detail/: exfat_impl.hpp (the boot sector, mount, sync, paths and file
 // operations), exfat_table_impl.hpp (the sector cache, the boot region, the FAT, the
-// bitmap, allocation and chains), exfat_dir_impl.hpp (writes and entry sets) and scan.hpp
-// (the directory scans).
+// bitmap, allocation and chains) with bitmap.hpp (the search in one bitmap sector),
+// exfat_dir_impl.hpp (writes and entry sets) and scan.hpp (the directory scans).
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -61,6 +62,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/exfat/detail/bitmap.hpp>
 #include <vtr/exfat/name.hpp>
 #include <vtr/io/concepts.hpp>
 
@@ -514,6 +516,9 @@ private:
     set_bytes buf{};
     name16 units;
     std::uint8_t count = 0, total = 0, broken_n = 0;
+    // For a lookup: only a set of this name (up-cased) is returned. The others are dropped at
+    // the first entry that differs, unchecked, so what is counted below is not complete.
+    const name16* wanted = nullptr;
     std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
     std::uint32_t bad_sets = 0, orphans = 0; // for the checker
     // 8.2: a directory but the root holds no critical primary entry other than a file. The
@@ -532,6 +537,10 @@ private:
   // The set in s.buf (s.total entries): checked, decoded into s.e and s.units
   // (detail/scan.hpp).
   bool finish_set(scan_state& s) const noexcept;
+
+  // Whether the set in s.buf can be the wanted one, by its last entry: the stream entry's
+  // name length, or the characters of a name entry. (detail/scan.hpp)
+  bool may_be_wanted(const scan_state& s) const noexcept;
 
   // Scans on from the cursor through cached sectors to the next valid file entry set: ok
   // (in s.e), end (the end marker or the directory's end), miss (sector `miss` of kind `mk`
