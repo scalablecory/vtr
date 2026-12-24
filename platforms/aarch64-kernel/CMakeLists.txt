@@ -313,6 +313,17 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
+  # The board code of the usage guides of devicetree, pci and regs, booted: their example
+  # files themselves, on virt.
+  set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
+  vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
+    ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
+    ${guides}/regs/examples/regs_board.cpp DEPS aarch64-kernel regs)
+  vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
+    ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
+    EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
+    "guides: pci: a network card at 00:05.0" "Hello from wherever I am." "guides demo ok")
+
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
   # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.
   vtr_kernel_image(NAME kernel_sd_pci_demo SOURCES demo/sd_pci_demo.cpp

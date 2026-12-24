@@ -248,10 +248,10 @@ bool find_tables(acpi::tables& pc, std::uint64_t rsdp) {
 }
 ```
 
-The build compiles this for an x86-64 without an operating system. The search is for a
-BIOS, and not for all of them: some leave the pointer in the first KiB of the extended
-BIOS data area. An Arm server with UEFI has the same tables, with its interrupt controller
-in entries that `madt()` does not read.
+A test boots this in an x86-64 image on QEMU, with the pointer that UEFI gives. The search
+is compiled and has not been booted. It is for a BIOS, and not for all of them: some leave
+the pointer in the first KiB of the extended BIOS data area. An Arm server with UEFI has
+the same tables, with its interrupt controller in entries that `madt()` does not read.
 
 `acpi::identity` alone, which `init` takes when you give no function, reads any address
 that a table holds. A wrong one then stops the machine, unless all of memory is mapped.

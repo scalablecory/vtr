@@ -40,7 +40,8 @@ API: `vtr/devicetree/devicetree.hpp` (`blob`, `node`, `property`, `reg_entry`,
 Examples: `examples/devicetree_board.cpp` (what a board is),
 `examples/devicetree_driver.cpp` (what a driver needs of it),
 `examples/devicetree_damaged.cpp` (trees with a byte wrong or an end missing),
-`examples/devicetree_image.cpp` (from a boot loader's pointer, compiled only).
+`examples/devicetree_image.cpp` (from a boot loader's pointer; booted by
+`kernel_guides_virt_qemu`).
 
 Untrusted input: the blob; fuzzed by `devicetree_fuzz`.
 Footprint gate: `devicetree_footprint`.

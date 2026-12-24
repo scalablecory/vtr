@@ -195,10 +195,13 @@ bool hello_at(std::uintptr_t address) {
 }
 ```
 
-The build compiles this for a Cortex-M and does not run it. With a fixed address the types
-leave nothing behind: a write of a constant is one store instruction, and a `set` is a
-load, the masks and a store. A test reads the machine code for that, from GCC 14 and Clang
-20 at `-O2`, on x86-64.
+QEMU has no RP2350, so `hello` is compiled for a Cortex-M and not run. `hello_at` has been
+booted: a test runs it in a 64-bit Arm image on QEMU, whose UART has these registers in
+the same places.
+
+With a fixed address the types leave nothing behind: a write of a constant is one store
+instruction, and a `set` is a load, the masks and a store. A test reads the machine code
+for that, from GCC 14 and Clang 20 at `-O2`, on x86-64.
 
 The bus only loads and stores. The address has to be mapped as device memory. When the
 device also uses your memory, a DMA engine for instance, two barriers are yours, from the
