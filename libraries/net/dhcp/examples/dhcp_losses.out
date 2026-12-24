@@ -1,0 +1,39 @@
+the server
+     6 s: 10.0.0.50
+    60 s: (the server dies)
+  3060 s: (it is back, in time)
+  6060 s: (it dies for good)
+  8642 s: no address
+ 10060 s: (the machine is switched off)
+the server refuses to renew
+     6 s: 10.0.0.50
+    60 s: (the server wants the address back)
+  1746 s: no address
+  1756 s: 10.0.0.51
+  1806 s: (the machine is switched off)
+  1806 s: no address
+a neighbor
+     6 s: 10.0.0.50
+    60 s: (a neighbor is given the same address by hand)
+    60 s: no address
+    65 s: 10.0.0.51
+   120 s: (the machine is switched off)
+   120 s: no address
+the cable
+     6 s: 10.0.0.50
+    60 s: (the cable is out)
+   120 s: (it is in again, on the same network)
+   180 s: (it is in another network's socket)
+   180 s: no address
+   190 s: 10.0.0.51
+   240 s: (the machine is switched off)
+   240 s: no address
+the machine is carried away
+     6 s: 10.0.0.50
+    60 s: (it is in the socket of a network whose server does not know it)
+   660 s: still 10.0.0.50, which is of no use here
+   660 s: no address
+   660 s: (it asks anew)
+   666 s: 10.0.0.51
+   720 s: (the machine is switched off)
+   720 s: no address

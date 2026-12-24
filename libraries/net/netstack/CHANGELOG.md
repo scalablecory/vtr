@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Known hazard named: "A peer that stops acknowledging holds its lent writes until
+  retransmission gives up" (the README's Known hazards), with its bounds.
+
 - Fixed: `tcp_stream::write_owned` completed whenever a send range was free and kept the
   lease until its ACK, so a reader that stopped reading let one writer hold eight
   buffers, and an event stream's small flushes held a buffer each for a round trip (the

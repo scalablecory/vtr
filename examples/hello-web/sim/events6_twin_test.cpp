@@ -32,7 +32,7 @@ namespace {
 constexpr std::string_view upstream_date = "Mon, 14 Dec 2026 12:00:00 GMT";
 
 // One upstream connection: the request read to its blank line, then a 200 with a Date and no
-// body; the peer's address to `peer`. As events_twin_test.cpp's upstream_connection, over the
+// body; the peer's address to `peer`. As events_twin.hpp's upstream_connection, over the
 // dual-stack listener (mirrored there: change both).
 task<void> upstream_connection(net::legacy::tcp6_stream s, buffer_pool& pool,
                                io::ipv6_address* peer, io::cancel_token stop) {

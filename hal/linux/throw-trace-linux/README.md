@@ -3,8 +3,8 @@
 Status: experimental (0.1.0). Decision 0107 (items 7 and 10a).
 
 Names: target `vtr::throw-trace-linux`, include `<vtr/throw_trace/linux.hpp>` and
-`<vtr/throw_trace/appended.hpp>`, namespace `vtr::throw_trace::linux_runtime`: throw-trace's
-capture on Linux, and a program's own name table.
+`<vtr/throw_trace/appended.hpp>`, namespace `vtr::throw_trace::linux_runtime`:
+throw-trace's capture on Linux, and a program's own name table.
 
 throw-trace (`libraries/core/throw-trace`) records the stack of every throw in a program
 that opts in (`vtr::throw-trace-capture`). In an image the linker's `--wrap` sends
@@ -20,8 +20,9 @@ linking this alone.
 - The runtime's definitions are looked up at the first call and kept: a throw during
   static initialization works.
 - A sanitizer's interceptor of the throw (compiler-rt's ASan and TSan) stays in the path.
-- Any thread may throw: the capture keeps a ring per thread when hosted (throw-trace's
-  `src/capture.cpp`), so each thread finds the records of its own throws.
+- Any thread may throw: the capture keeps one table of `hosted_slots` (16) records for all
+  threads (throw-trace's `src/capture.cpp`), without a lock, so no throw waits for
+  another thread, also in a child of `fork()`.
 - A program's own name table (`appended_names`, header-only): the table
   `tools/image-builder/trace_names.py --append` writes after the executable's last byte
   (CMake's `vtr_trace_names`), mapped read-only from the file, so a trace's frames are
@@ -42,7 +43,7 @@ target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw
 Example: `examples/interpose_example.cpp` (a `vector::at` throw caught with its trace, and
 where the runtime's `__cxa_throw` was found).
 
-Untrusted input: a program file's appended name table (throw-trace's `name_table::appended_at` and `open` check it): `throw_trace_names_fuzz`.
+Untrusted input: a program file's appended name table (`throw_trace_names_fuzz`).
 Footprint gate: `throw-trace-linux_footprint`.
 
 ## Files
@@ -84,14 +85,16 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (10 cases): the runtime's `__cxa_throw` and
+- `throw_trace_linux_test` (12 cases): the runtime's `__cxa_throw` and
   `__cxa_allocate_exception` found in libstdc++.so, a name defined only before the caller
-  found by the default search, the caller's own definition never answered, an unknown
-  name not found, and with no definition the line on standard error and the abort (in a
-  child process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught
-  with their traces, eight threads each finding all 2,000 of their own throws.
-  a retained trace found after the producing thread exits, with its final release on
-  another thread. linux-gcc, linux-clang, linux-asan, linux-tsan.
+  found by the default search, the caller's own definition never answered, an unknown name
+  not found, and with no definition the line on standard error and the abort (in a child
+  process), `vector::at`'s and `bad_alloc`'s throws from inside libstdc++.so caught with
+  their traces, eight threads each finding all 2,000 of their own throws, 300 children of
+  `fork()` that throw while six threads of the parent do, 3,000 signals whose handler
+  finds a trace while its thread throws, and a retained trace found after the producing
+  thread exits, with its final release on another thread. linux-gcc, linux-clang,
+  linux-asan, linux-tsan.
 - `throw_trace_linux_appended_test` (5 cases): a table after a program part read from the
   file (mapped from inside a page); none for a file without a footer, with the footer cut
   off, shorter than a footer, or missing; none for a footer whose size runs past the file
