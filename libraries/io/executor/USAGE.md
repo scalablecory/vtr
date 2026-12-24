@@ -431,7 +431,10 @@ What else can happen, by what you see:
 - **`assertion failed: live_ == 0`**. A `task_scope` was left without `join`. `drain` does
   not wait for the tasks of a scope.
 - **Nothing, for ever.** Every task waits and nothing can wake them. `this_machine` says
-  so and exits. A program with sockets cannot know it: somebody may still call.
+  so and exits, and in a test the simulator says what waits. A program with sockets cannot
+  know it: somebody may still call.
+- **A `vtr::out_of_space` from `exec::run`.** There was no memory to start your task, and
+  nothing of it has run. Catch it around `run`, if your program can go on without.
 - **A task does not notice what another thread did.** An executor, its tasks, sources and
   tokens belong to one thread, and no other may call them, not even `request_cancel()`.
   What comes from outside, such as a key or a signal, has to come through `poll` and
@@ -453,7 +456,7 @@ task<void> selfish_course(exec::executor&, bool& done) {
 task<void> polite_course(exec::executor& ex, bool& done) {
   for (int step = 0; step < 20; ++step) {
     compute(time::milliseconds(10));
-    co_await ex.yield(); // whoever is ready goes first
+    co_await ex.yield(); // first the others, the clock and the sockets
   }
   done = true;
 }
@@ -463,7 +466,7 @@ task<void> polite_course(exec::executor& ex, bool& done) {
 ```cpp
 exec::executor ex{time::clock_ref(machine)};
 ex.set_stall_threshold(time::milliseconds(150)); // count each step that takes longer
-exec::run(ex, exec::loop_config{.ready_budget = 1}, two_flights(ex), machine);
+exec::run(ex, two_flights(ex), machine);
 std::printf("steps over 150 ms: %s\n", ex.stats().stalls > 0 ? "yes" : "no");
 ```
 
@@ -476,14 +479,14 @@ steps over 150 ms: yes
 
 The threshold counts, and a function that you pass as its second argument is called with
 the time of each long step, so that you can stop there with a debugger. What a task does
-before its first wait is not counted.
+before its first wait is not counted. Begin a task with `co_await ex.yield()` to have all
+of it counted.
 
-`ready_budget` is part of the cure. It says how many steps the tasks may take before the
-executor looks at clocks and sockets again, and unless you say otherwise that is 64. A
-task that yields alone uses up all of them: with steps of 5 ms, a timer can go off 320 ms
-late. With 1, the executor looks after each step, which costs a program with sockets a
-question to the system each time. A wait whose time is already past does not step aside at
-all, so `sleep_for(time::nanoseconds(1))` is no cure.
+A `yield` lets each task that is ready have one step, and then the executor looks at the
+clock and the sockets. So a timer is late by one step of everybody who computes: with
+steps of 5 ms, one such task delays a sleep of 1 ms to 9 ms, and ten delay it to 99. Many
+of them at once need shorter steps. A wait whose time is already past does not step aside
+at all, so `sleep_for(time::nanoseconds(1))` is no cure.
 
 ## Testing your program
 
@@ -509,10 +512,6 @@ void check(const valve_case& c) {
   io::cancel_source stop;
   exec::executor ex{time::clock_ref(clock)};
   world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
-  world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends
-    std::puts("stuck");
-    std::exit(1);
-  });
 
   bool open = false;
   exec::run(ex, keep(open_in_time(ex, c.turns, stop.token()), open), world);
@@ -536,11 +535,10 @@ needs one too many     ok
 stopped after two      ok
 ```
 
-Keep the line with `world.after`. When every task waits for something that never comes,
-the simulated clock stands still and `run` never returns. The hour gives it somewhere to
-jump to, so that the test ends and says what happened. A task that yields for ever still
-hangs it, since the clock moves only when all wait: a time limit in the test runner helps
-there. Link `vtr::simulation`, whose
+When every task waits for something that never comes, the test ends with `nothing can
+happen any more in the simulated world`, and says which sockets were waited for and since
+when. A task that yields for ever hangs it, since the clock moves only when all wait: a
+time limit in the test runner helps there. Link `vtr::simulation`, whose
 [guide](../simulation/USAGE.md) also has networks that lose packets.
 
 ## Where it stands
@@ -573,10 +571,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `} catch (...) { // no memory for one more` breaks 5: this `catch` is
   there only because a scope must not be left by a throw. Wanted: a scope that stops its
   tasks and waits for them, however it is left.
-- `co_await ex.yield(); // whoever is ready goes first` breaks 5: with the usual budget it
-  lets no timer and no socket in. Wanted: a `yield` that does.
-- `world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends`
-  breaks 5: without it, a test in which nothing can go on never ends. Wanted: a `run` that
-  reports it.
 - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
 - Held by the release check: `tests/timer_owner_test.cpp`.

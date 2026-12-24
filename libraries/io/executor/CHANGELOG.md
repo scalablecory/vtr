@@ -6,9 +6,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `USAGE.md`, a guide with seven programs that ctest runs; `ticker` is gone, and
   `executor_launch` takes its place in the footprint gate.
-- Known hazards (README): A task that only yields can hold up timers and I/O.
-- Known hazards (README): `run` over `sim::world` never returns when every task waits for
-  something that cannot happen.
+- `run` throws `out_of_space` when there is no memory to start its task, and is no longer
+  `noexcept`. It waited for ever for the task it had not started.
+- `yield` ends the pass once the tasks that were ready before it have run, so timers and
+  sources are looked at before its task's next turn. A 1 ms sleep beside one task that
+  yields every 5 ms wakes after 9 ms, not 324. A lone task's yield costs a pass of the
+  loop.
+- The loop calls `stalled(live_tasks)` of a blocking source that has it when nothing is
+  ready, no timer is armed and no source has a deadline. `sim::world` panics there.
+- `set_stall_threshold` says that a task's first step is not timed.
+- Known hazards (README): Many ready tasks hold up timers and I/O.
+- Known hazards (README): A main task that nothing can wake never returns.
+- Known hazards (README): Stall detection does not see a task's first step.
 - Known hazards (README): A throw between a `task_scope`'s first spawn and its join panics.
 - `executor::spawn` and `task_scope::spawn` return `bool`: false when the detached
   starter's frame was refused (decision 0124), the task destroyed unstarted. A test pins
@@ -19,7 +28,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   rethrows that exception. `when_any`'s and `exec::when_all`'s tasks, awaited at once,
   have their frames elided into the caller's under Clang (`coro`'s
   `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT`).
-- `run`, `event_loop` and `drain` are `noexcept` (decision 0096 item 6): the loop has no
+- `event_loop` and `drain` are `noexcept` (decision 0096 item 6): the loop has no
   landing pad, and the unwinder it linked into every image goes (19 to 21 KB).
 - Exceptions (decision 0096 items 6 and 16): a `task_scope` keeps its first child's
   exception, requests cancellation through its token, and `join` rethrows it once every

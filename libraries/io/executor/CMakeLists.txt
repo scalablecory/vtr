@@ -16,6 +16,13 @@ vtr_test(NAME timer_owner_test SOURCES tests/timer_owner_test.cpp DEPS executor 
 if(TARGET timer_owner_test)
   target_compile_definitions(timer_owner_test PRIVATE VTR_DEBUG_CHECKS)
 endif()
+vtr_test(NAME executor_refused_test SOURCES tests/executor_refused_test.cpp
+  DEPS executor simulation allocators)
+if(TARGET executor_refused_test)
+  # It brings a page source of its own (vtr/allocators/testing/refused_frames.hpp).
+  set_target_properties(executor_refused_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(executor_refused_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
 vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)
 vtr_example(NAME executor_launch SOURCES examples/executor_launch.cpp examples/this_machine.hpp
   DEPS executor OUTPUT examples/executor_launch.out FOOTPRINT executor)

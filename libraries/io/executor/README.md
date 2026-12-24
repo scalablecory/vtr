@@ -1,8 +1,10 @@
 # executor
 
-Status: preview (0.4.0). Single core per executor; multicore runs one per core (decisions 0016, 0029).
+Status: preview (0.4.0). Single core per executor; multicore runs one per core (decisions
+0016, 0029).
 
-Names: target `vtr::executor`, include `<vtr/exec/...>`, namespace `vtr::exec` (decision 0035).
+Names: target `vtr::executor`, include `<vtr/exec/...>`, namespace `vtr::exec` (decision
+0035).
 
 **[How to use it](USAGE.md)**: a first program, time limits, services that run until they
 are stopped, what a task costs, and what to do when one fails.
@@ -64,14 +66,19 @@ Footprint gate: `executor_footprint`
   when it is off. `when_any`, `when_all`, scopes and interrupts are separate headers.
 
 ### Errors
-The executor throws nothing of its own (decision 0096 items 6 and 16):
+Only `run` throws of its own (decision 0096 items 6 and 16):
 
-- `run`, `event_loop`, `drain`, `spawn`, the timer callbacks and the cancellation
-  callbacks are `noexcept`: a source's `poll` or `wait` that throws ends in
+- `run` throws `out_of_space` (`no_space`) when its starter's frame is refused. The task
+  is then destroyed unstarted, no source was polled, and the executor is as it was: call
+  `run` again when there is memory.
+- `event_loop`, `drain`, `spawn`, the timer callbacks and the cancellation callbacks are
+  `noexcept`, and `run`'s loop is one: a source's `poll` or `wait` that throws ends in
   `std::terminate`, the platform's panic.
 - An exception that leaves a task given to `spawn` or `run` panics: "exception escaped
   the detached task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A
   service loop catches its failures itself, counts them and suspends before retrying.
+  That includes `out_of_space` from a call that makes a task, a `when_all` or a
+  `when_any` in the main task.
 - `spawn` and `task_scope::spawn` start the task now, to its first suspension, and
   return `bool`: false when the starter's frame was refused (out of memory, decision
   0124; the task destroyed unstarted, uncounted). The task's own frame was made by the
@@ -120,12 +127,17 @@ The executor throws nothing of its own (decision 0096 items 6 and 16):
   destroyed with children live, which it asserts. The call that makes a second child is
   enough: `scope.spawn(g())` throws `out_of_space` when `g`'s frame is refused. Make the
   tasks before the first spawn, or catch, cancel and join.
-- **A task that only yields can hold up timers and I/O.** `yield` goes to the back of the
-  ready queue, and a pass resumes up to `loop_config::ready_budget` tasks (64) before it
-  looks at the clock and the sources. A lone task that yields every 5 ms makes a timer
-  late by up to 320 ms; a budget of 1 looks after every step.
-- **`run` over `sim::world` never returns when every task waits for something that
-  cannot happen:** the world has no event to go to, so the loop spins.
+- **Many ready tasks hold up timers and I/O.** Each task that was ready before a yield
+  has its turn before the loop looks at the clock and the sources, up to
+  `loop_config::ready_budget` tasks (64) a pass, and a woken task goes behind those that
+  are ready. With steps of 5 ms, a 1 ms sleep wakes 9 ms after its start beside one task
+  that yields, 99 ms beside 10 and 5.3 s beside 1,000. A smaller budget does not help
+  the woken task: it still waits for its turn.
+- **A main task that nothing can wake never returns.** `run` cannot tell it from one that
+  waits for a peer, unless the blocking source can: `sim::world` panics and says what
+  waits (`stalled`, in `event_loop.hpp`).
+- **Stall detection does not see a task's first step:** `run` and `spawn` start a task
+  outside a timed pass. A task that begins with `co_await ex.yield()` is timed whole.
 
 ## Not supported
 
@@ -137,9 +149,10 @@ The executor throws nothing of its own (decision 0096 items 6 and 16):
 
 Deterministic tests under `simulation` of the queue, the timers, spawning, draining,
 scopes and races, a threaded interrupt test under TSan, and the ways an exception leaves a
-task, with the panics' names. The timer ownership checks have a binary of their own, built
-with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too. What each file covers and
-where its mutations are is in `tests/README.md`.
+task, with the panics' names. A sweep refuses each coroutine frame of `run`, `spawn`,
+scopes and races in turn, and each program ends. The timer ownership checks have a binary
+of their own, built with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too. What
+each file covers and where its mutations are is in `tests/README.md`.
 
 ## Benchmarks
 
@@ -151,13 +164,28 @@ machine is shared). Reproduce with `tools/bench/collect.py executor_bench`.
 |---|---|
 | yield round trip through the ready queue | 10.6 |
 
+That is a yield without a pass of the loop, which a lone task's yield takes since: the
+instructions below have both.
+
 2026-12-14, same machine and preset, median of five runs at a load of 1.6 to 2.0
 (provisional: the lock taken at `--max-load 2.0`): before (E6) and after the loop became
 `noexcept` and exceptions cross `co_await`, the yield round trip is 11.7 and 11.1 ns,
 unchanged within the noise.
 
-Instructions (`tools/perf/insn.py`, linux-clang, 2026-12-23): a pass of the loop that
-finds nothing to do is 46.1 with no timer armed and 50.1 with one, about 27 of them the
-clock's reading through `std::chrono`. Skipping the reading when no timer is armed makes
-the first 12.1 and the second 52.1. It is not done: 3 of the 387,351 passes of
-hello-web's twin had no timer armed, so it would add to nearly every pass.
+Instructions (`tools/perf/insn.py`, 2026-12-24), before and after a yield began to end
+the pass:
+
+| Benchmark | linux-clang | linux-gcc |
+|---|---|---|
+| a lone task's yield, now with a pass of the loop | 64.2, 146.1 | 142.8, 274.1 |
+| a pass that finds nothing to do, no timer armed | 46.1, 45.1 | 108.1, 97.1 |
+| a pass that finds nothing to do, a timer armed | 50.1, 49.1 | 123.1, 112.1 |
+| a pass that resumes one task | 100.1, 101.1 | 232.1, 228.1 |
+| a spawn | 269.7, 269.7 | 795.5, 795.5 |
+
+About 27 of a pass's instructions under Clang are the clock's reading through
+`std::chrono`. Skipping it when no timer is armed made an idle pass 12.1 without one and
+52.1 with one (2026-12-23). It is not done: 3 of the 387,351 passes of hello-web's twin
+had no timer armed, so it would add to nearly every pass. Timing a task's first step for
+stall detection would add 17 instructions to each spawn under Clang and 15 under GCC, in
+programs without a threshold too, so it is not done either.
