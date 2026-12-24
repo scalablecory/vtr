@@ -1,0 +1,6 @@
+ 1 s: the cable is in, 1000 Mbit/s
+ 4 s: the cable is out
+ 8 s: the cable is in, 1000 Mbit/s
+frames that did not go out: 1
+300 frames while nobody looks: 44 are lost
+does not start: another or an older controller is at this address, or none

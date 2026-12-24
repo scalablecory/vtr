@@ -23,7 +23,7 @@ Where it works today:
 | VMware's `e1000e` | not tried; it says that it is an 82574L |
 | a real card with an 82574L or an 82576 | not tried |
 | the network socket on your PC's mainboard | most likely no: there are many other chips |
-| a Raspberry Pi | no: Pis have other chips, and [`cadence`](../cadence/README.md) drives the Pi 5's |
+| a Raspberry Pi | no: Pis have other chips |
 
 On Linux, `lspci -nn` shows which one you have: `[8086:10d3]` is the 82574L and
 `[8086:10c9]` the usual 82576. **The driver has not met a real card yet.** Linux does a

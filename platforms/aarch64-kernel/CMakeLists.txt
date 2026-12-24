@@ -370,6 +370,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     EXPECT "QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz" "guides sd demo ok")
   vtr_qemu_test(NAME kernel_guides_no_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
     ARGS ${raspi3b} --expect-status 35 EXPECT "no SD card answers: the slot is empty")
+  # The image code of dwc2's usage guide: a hub, as a Pi 3B has, with a keyboard and a stick.
+  vtr_kernel_image(NAME kernel_guides_usb_demo SOURCES demo/guides_usb_demo.cpp
+    ${hal_guides}/dwc2/examples/dwc2_pi.cpp
+    DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor pools usb)
+  vtr_qemu_test(NAME kernel_guides_usb_qemu IMAGE kernel_guides_usb_demo TIMEOUT 60
+    ARGS ${raspi3b} ${stick_file} 64 --device usb-hub,port=1 --device usb-kbd,port=1.3
+    --device usb-storage,drive=d0,port=1.4
+    EXPECT "socket 3: 0627:0001, a keyboard" "socket 4: 46f4:0001, a stick or a disk"
+    "guides usb demo ok")
+  # The board code of cadence's usage guide, on QEMU's own network of a router and a name server.
+  vtr_kernel_image(NAME kernel_guides_cadence_demo SOURCES demo/guides_cadence_demo.cpp
+    ${hal_guides}/cadence/examples/cadence_board.cpp
+    DEPS aarch64-kernel aarch64 cadence ethernet executor pools)
+  vtr_qemu_test(NAME kernel_guides_cadence_qemu IMAGE kernel_guides_cadence_demo TIMEOUT 60
+    ARGS ${zcu102} --netdev user,id=n0
+    EXPECT "10.0.2.2 is 52:55:0a:00:02:02" "10.0.2.3 is 52:55:0a:00:02:03" "2 machines")
 
   # An SD card behind sdhci-pci on virt (decision 0080): the controller's ADMA2 moves every
   # block, and the same checks as the Pi 3B's card (rpi_3b_sd_qemu) hold.

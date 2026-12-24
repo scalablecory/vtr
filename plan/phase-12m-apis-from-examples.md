@@ -2503,7 +2503,27 @@ Each batch of 12l appends its components' items under its own heading below.
         the shared item on models.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
+      - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
+        their errors, and `text()` of the examples is one `switch` over them.
       - Holds 3: the same `list_sockets` runs on the model and on QEMU's Pi.
+- [ ] `cadence` ([guide](../hal/cadence/USAGE.md)): a network card that sets its own speed,
+      and a serial port that a program can wait for.
+      Target example: examples/cadence_target.cpp (new): the list of a network's machines
+      on the model and on a board, on public headers.
+      - `using memory = vtr::aarch64::identity_dma; // the controller sees the processor's caches`
+        breaks 4: wanted the GEM over `noncoherent_dma`, as the Pi's drivers have it.
+      - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
+        wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
+        transmit clock.
+      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
+        errors.
+      - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
+        `co_await port.read_line(line)`, for every serial port.
+      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
+        shared item on models.
+      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
+        has not the component's name.
+      - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `xhci` ([guide](../hal/xhci/USAGE.md)): a port that gives its device in one call, and
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of

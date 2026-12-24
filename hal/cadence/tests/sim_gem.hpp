@@ -154,7 +154,9 @@ struct sim_gem_options {
   unsigned tx_ignore_starts = 0; // the next starts are lost (written while busy, on silicon)
   // The next frame sent fails with these transmit status bits: not sent, its descriptor
   // left as it was, the queue pointer back at the base, the transmitter stopped (UG1085).
+  // The status bits' interrupt causes are raised with it.
   std::uint32_t tx_fail_bits = 0;
+  bool tx_fail_writes_back = false; // its descriptor comes back all the same, with an error
 };
 
 class sim_gem {
@@ -402,8 +404,14 @@ private:
         return;
       }
       if (o_.tx_fail_bits != 0) {
-        reg_or(gem_reg::txstatus::offset, std::exchange(o_.tx_fail_bits, 0u));
-        raise(1u << 6); // transmit frame corruption (the cause QEMU raises for an AXI error)
+        const std::uint32_t why = std::exchange(o_.tx_fail_bits, 0u);
+        reg_or(gem_reg::txstatus::offset, why);
+        raise((why & gem_bits::txstatus_retry_limit ? gem_bits::isr_tx_retry_limit : 0) |
+              (why & gem_bits::txstatus_underrun ? gem_bits::isr_tx_underrun : 0) |
+              (why & gem_bits::txstatus_amba_error ? gem_bits::isr_tx_corrupt : 0) |
+              (why & gem_bits::txstatus_resp_not_ok ? gem_bits::isr_resp_not_ok : 0));
+        if (o_.tx_fail_writes_back)
+          store32(d + 4, w1 | gem_bits::tx_used | (1u << 29));
         tx_ptr_ = tx_base();
         return;
       }

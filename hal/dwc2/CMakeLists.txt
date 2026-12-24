@@ -27,9 +27,18 @@ vtr_fuzz(NAME dwc2_channel_fuzz SOURCES fuzz/channel_fuzz.cpp DEPS dwc2 executor
   simulation CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME dwc2_bench SOURCES benchmarks/dwc2_bench.cpp DEPS dwc2 executor pools
   simulation)
-vtr_example(NAME dwc2_example SOURCES examples/dwc2_example.cpp DEPS dwc2 executor pools
-  simulation RUN FOOTPRINT dwc2)
-foreach(t dwc2_channel_fuzz dwc2_bench dwc2_example)
+vtr_example(NAME dwc2_first SOURCES examples/dwc2_first.cpp examples/usb_list.hpp
+  examples/pi_bench.hpp DEPS dwc2 executor pools simulation OUTPUT examples/dwc2_first.out
+  FOOTPRINT dwc2)
+foreach(example dwc2_keys dwc2_faults)
+  vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/usb_list.hpp
+    examples/pi_bench.hpp examples/why.hpp DEPS dwc2 executor pools simulation
+    OUTPUT examples/${example}.out)
+endforeach()
+# Booted by kernel_guides_usb_qemu (platforms/aarch64-kernel).
+vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp examples/why.hpp
+  DEPS dwc2 executor pools bcm2835 aarch64 machine regs usb BOARD aarch64)
+foreach(t dwc2_channel_fuzz dwc2_bench)
   if(TARGET ${t})
     target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   endif()
