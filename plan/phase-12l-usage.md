@@ -955,6 +955,26 @@ parts of the same area, each closed as a batch.
         interrupt handler has to turn the interrupt off; the block's clock, reset and pins
         are the program's. The example took the sensor's 0x8000, "not measured yet", for
         -256 degrees.
+  - [x] `sciosense`: an informed demo, read and corrected. `today:` own SPI code after the
+        data sheet; not measured, and nothing here has run on a chip. A fresh agent wrote
+        a meter for a bullet's speed, right the first time; it missed the headers to
+        include, that `drain` counts inputs from 1 and the model from 0, and the order of
+        the edges. A second reader held the guide against the code: 19 points, all
+        corrected. Those that cost something: a data line held low reads as edges at
+        period 0 (0.0000 m on every shot, now an error of the example, a hazard and a 12m
+        line); edges left from one shot spoilt the next; the board's loop never started a
+        converter again that had lost its power; the 24-bit count is the driver's reading
+        and not a fact.
+  - [x] `skyworks`: an informed demo, read and corrected. `today:` own register writes
+        after the manual, or an oscillator with a control voltage; not measured, and
+        nothing here has run on a chip. A fresh agent wrote an output whose frequency
+        follows a sine, through a power failure; right the first time, but nothing told it
+        when to open its `dco` again, so `poll` says so now. A second reader held the
+        guide against the code: 22 points, all corrected. Those that cost something: a
+        slide after a failed one took the fast frequency for the right one; the loop asked
+        a chip for its status before it was ready; a trim by opening the `dco` anew adds
+        to the last one; OEb, RSTb and the pull-ups; a guide for 1.8 V whose loop told the
+        chip 3.3 V.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

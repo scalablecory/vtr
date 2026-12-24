@@ -51,7 +51,9 @@ bool rangefinder(void (*show)(std::expected<double, const char*>)) {
   rp::gpio<registers> pins(
       {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
   rp::gpio_chip_selects<registers, 1> selects(pins, {9});
-  if (!pins.output(14, false) || !selects.open() || !pins.configure(8, rp::function::spi) ||
+  // The pull-up on the data output makes a loose wire read as no edges, not as wrong ones.
+  if (!pins.output(14, false) || !selects.open() ||
+      !pins.configure(8, rp::function::spi, {.pull_mode = rp::pull::up}) ||
       !pins.configure(10, rp::function::spi) || !pins.configure(11, rp::function::spi))
     return false;
   rp::spi_master controller(registers(rp::base::spi1), resets, rp::block_reset::spi1, selects,
@@ -62,14 +64,19 @@ bool rangefinder(void (*show)(std::expected<double, const char*>)) {
   vtr::serial_bus::spi_device bus(
       controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});
   as6500::tdc tdc(bus, delay);
-  if (!tdc.start({.stops = 0b0011, .rstidx_pin = false})) // STOP1 and STOP2; RSTIDX not used
+  constexpr as6500::config setup{.stops = 0b0011, .rstidx_pin = false};
+  if (!tdc.start(setup))
     return false;
   while (true) {
-    show(distance(tdc, delay, [&] {
+    const auto away = distance(tdc, delay, [&] {
       pins.write(14, true);
       delay.wait_us(1);
       pins.write(14, false);
-    }));
+    });
+    show(away);
+    if (!away) // it may have lost its power for a moment, and its settings with it
+      if (const auto again = tdc.start(setup); !again)
+        show(std::unexpected(describe(again.error())));
     delay.wait_us(100'000);
   }
 }

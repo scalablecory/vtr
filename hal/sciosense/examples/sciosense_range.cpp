@@ -18,7 +18,8 @@ int main() {
   vtr::serial_bus::spi_device bus(
       controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});
   as6500::tdc tdc(bus, clock);
-  if (const auto started = tdc.start({}); !started) {
+  // The inputs STOP1 and STOP2, a bit for each, and not the pin RSTIDX, which nothing drives.
+  if (const auto started = tdc.start({.stops = 0b0011, .rstidx_pin = false}); !started) {
     std::puts(describe(started.error()));
     return 1;
   }
@@ -28,15 +29,15 @@ int main() {
   const auto aim = [&](const char* at, double metres) {
     const auto fire = [&] {
       period += 1000;
-      part.stop(0, period, 40'000);
+      part.stop(0, period, 40'000); // an edge on STOP1: the model counts the inputs from 0
       const auto back = 40'000 + static_cast<std::uint32_t>(metres / 149.896'229e-6 + 0.5);
       if (metres > 0)
         part.stop(1, period + back / 100'000, back % 100'000);
     };
     if (const auto away = distance(tdc, clock, fire))
-      std::printf("%-14s %9.4f m\n", at, *away);
+      std::printf("%-15s %9.4f m\n", at, *away);
     else
-      std::printf("%-14s %s\n", at, away.error());
+      std::printf("%-15s %s\n", at, away.error());
   };
   aim("a wall", 12.345);
   aim("1 mm further", 12.346);
@@ -44,4 +45,7 @@ int main() {
   aim("the sky", 0);
   part.absent = true;
   aim("a loose wire", 12.345);
+  part.absent = false;
+  part.miso_stuck_low = true; // the converter's data output touches ground
+  aim("a short circuit", 12.345);
 }

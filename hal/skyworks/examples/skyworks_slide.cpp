@@ -16,6 +16,8 @@ vtr::serial_bus::result<void> slide(auto& output, auto& delay, double seconds) {
   using vtr::serial_bus::device_error;
   if (!(seconds >= -100e-9 && seconds <= 100e-9))
     return std::unexpected(device_error::out_of_range);
+  if (!output.known()) // the last slide did not end: call set_offset with your trim first
+    return std::unexpected(device_error::sequence);
   const double before = output.offset(); // it may be trimmed already
   const double step = seconds > 0 ? 1e-7 : -1e-7;
   if (output.resolution() > 1e-9)
@@ -31,7 +33,7 @@ vtr::serial_bus::result<void> slide(auto& output, auto& delay, double seconds) {
     back = output.set_offset(before);
   }
   if (!back)
-    return std::unexpected(back.error()); // it may be fast or slow still: bring the chip up again
+    return std::unexpected(back.error()); // it may be fast or slow still
   return moving.transform([](double) {});
 }
 // guide: end
@@ -44,7 +46,7 @@ int main() {
   vtr::serial_bus::i2c_device bus(controller, 0x74);
   si534x::synth chip(bus, clock);
   constexpr std::array<si534x::reg_write, 3> plan{{{0x0112, 0x06}, {0x0113, 0x09}, {0x0114, 0x3b}}};
-  if (!chip.bring_up(plan))
+  if (!chip.bring_up(plan) || !chip.enable_outputs(true))
     return 1;
 
   // guide: use
@@ -73,5 +75,10 @@ int main() {
                      .error = vtr::serial_bus::bus_error::timeout,
                      .count = 0}); // and now for good
   report("a dead bus:", slide(*output, clock, 25e-9));
+
+  controller.clear(); // the bus works again
+  report("and again:", slide(*output, clock, 25e-9));
+  report("the trim:", output->set_offset(0)); // 0 here: this output has none
+  report("20 ns later:", slide(*output, clock, -20e-9));
   // guide: end
 }

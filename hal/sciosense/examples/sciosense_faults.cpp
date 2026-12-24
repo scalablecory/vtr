@@ -11,7 +11,7 @@ using vtr::gpsdo::tdc_raw;
 namespace {
 
 void start(const char* when, auto& tdc) {
-  const auto started = tdc.start({});
+  const auto started = tdc.start({.stops = 0b0001, .rstidx_pin = false});
   std::printf("%-15s %s\n", when, started ? "it measures" : describe(started.error()));
 }
 
@@ -61,13 +61,19 @@ int main() {
   edges(2); // these two are not taken either
   read("right after:", tdc);
 
-  edges(3);
-  controller.inject(
-      {.transaction = controller.transactions() + 1, .error = vtr::serial_bus::bus_error::timeout});
+  edges(3); // the second is lost: the transfer that fetches it fails after its last byte
+  controller.inject({.transaction = controller.transactions() + 1,
+                     .at_byte = 25,
+                     .error = vtr::serial_bus::bus_error::timeout});
   read("bus trouble:", tdc);
+  read("once more:", tdc);
 
-  part.absent = true;
+  part.power_on(); // its power was gone for a moment
   edges(3);
-  read("unplugged:", tdc);
+  read("power back:", tdc);
+
+  start("started again:", tdc);
+  part.miso_stuck_low = true; // its data output touches ground
+  read("short circuit:", tdc);
   // guide: end
 }

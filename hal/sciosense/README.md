@@ -19,9 +19,10 @@ here knows a board. [USAGE.md](USAGE.md) shows it in use.
 API: `vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`): `config` and `config_image`,
 `converter_for`, the driver `tdc` (`start`, `restart`, `read_channel`, `drain`) and its
 `drain_report`, and the bus constants (`spi_mode_required`, `max_hz`, `t_por_us`,
-`fifo_depth`); the header's comments are the contract. `start` runs spiopc_power, tPOR, the
-image written and read back, spiopc_init and tPOR; a read-back of all zeros or all ones is
-`wrong_id`, any other difference `verify_failed`, and measurement is then not started.
+`fifo_depth`); the header's comments are the contract. `start` runs spiopc_power, tPOR,
+the image written and read back, spiopc_init and tPOR; a read-back of all zeros or all
+ones is `wrong_id`, any other difference `verify_failed`, and measurement is then not
+started.
 
 Examples: `examples/sciosense_range.cpp` (a laser rangefinder: two edges, picoseconds
 apart), `examples/sciosense_pps.cpp` (an oscillator against a pulse per second),
@@ -34,8 +35,8 @@ Footprint gate: `sciosense_footprint`.
 
 ## Files
 - `include/vtr/sciosense/as6500.hpp`: opcodes, the configuration image, the driver.
-- `include/vtr/sciosense/testing/as6500_model.hpp`: the AS6500 register model, for the tests
-  of programs that use the part.
+- `include/vtr/sciosense/testing/as6500_model.hpp`: the AS6500 register model, for the
+  tests of programs that use the part.
 
 ### Where it lives, and why
 `hal/sciosense`, a driver component named for the vendor, as `hal/arm` and
@@ -58,9 +59,10 @@ caller gives each edge its index and time.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. The driver holds pointers to its endpoint and delay, which must
-outlive it. `drain` calls the sink synchronously, channel by channel within a round; a sink
-may not call back into the same driver, and `drain` is `noexcept`, so a sink that throws
-ends the program. Every call is synchronous, and nothing is left in flight to cancel.
+outlive it. `drain` calls the sink synchronously, channel by channel within a round; a
+sink may not call back into the same driver, and `drain` is `noexcept`, so a sink that
+throws ends the program. Every call is synchronous, and nothing is left in flight to
+cancel.
 
 ## Limits and frames
 `drain`: at most `max_rounds` bursts of 25 bytes (default 17, 9 or 5 by resolution). The
@@ -72,15 +74,21 @@ waits: tPOR (100 us) after the reset and after init, two per `start`, one per
   for two stops after it is read, and says nothing. `drain_report::full` flags a channel
   that gave a full FIFO's worth in one drain; a FIFO that filled and drained between two
   drains without being full at a read is not seen. The two stops lost after a full drain
-  are not flagged in the next one. The capture code downstream (gpsdo) must treat a missing
-  edge as missing, which its windows do.
+  are not flagged in the next one. The capture code downstream (gpsdo) must treat a
+  missing edge as missing, which its windows do.
 - **A failed burst loses results.** The chip pops a channel's FIFO as its last byte goes
   out; a transfer that fails after that has taken results the driver never saw
   (`lost_bursts` counts such drains). Results of the rounds before it went to the sink.
-- **An absent converter reads as empty.** With nothing on MISO every result reads
-  0xFFFFFF, the empty marker. `start`'s read-back catches a converter that is missing at
-  start; one that drops off later looks like one with no edges. So does one that lost its
-  power for a moment: it comes back with no configuration and does not measure.
+- **An absent converter reads as empty.** With nothing on MISO, and MISO pulled up, every
+  result reads 0xFFFFFF, the empty marker. `start`'s read-back catches a converter that is
+  missing at start; one that drops off later looks like one with no edges. So does one
+  that lost its power for a moment: it comes back with no configuration and does not
+  measure.
+- **A MISO that is held low reads as edges.** Six zero bytes are a valid result, index 0
+  and time 0. With MISO low (a short circuit, or a loose wire on an input that is pulled
+  down) every `drain` runs to its bound, gives such results on all four channels, whether
+  enabled or not, and sets `full` and `pending`. Pull MISO up, and take `full` for an
+  error where a full FIFO is not expected.
 - **An unused RSTIDX pin counts.** `config::rstidx_pin` is on by default. An input that
   nothing drives can restart the index at any time: tie it low, or turn it off.
 - **The FIFO's rounds do not pair channels.** The nth result of one channel and the nth of
@@ -117,9 +125,9 @@ DS000640 v4-00 disagrees with itself in places; these are open until the bench (
 - An interval between two edges as a number: the program subtracts two results.
 
 ## Verification
-- `sciosense_test` (18 cases): the configuration image and its refusals, `start`'s sequence
-  and waits and what each way of failing returns, `read_channel`, and `drain`: its order,
-  bound, flags and errors. Case by case: [tests/README.md](tests/README.md).
+- `sciosense_test` (18 cases): the configuration image and its refusals, `start`'s
+  sequence and waits and what each way of failing returns, `read_channel`, and `drain`:
+  its order, bound, flags and errors. Case by case: [tests/README.md](tests/README.md).
 - `sciosense_as6500_fuzz`: a converter whose every MISO byte (and bus faults) come from
   the input; `start` succeeds only on a matching read-back, `drain` stays within its
   bound, every result delivered is in range for the configuration.

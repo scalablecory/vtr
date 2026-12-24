@@ -1,6 +1,8 @@
  2000 ms: +37.2 parts in a billion
  4000 ms: +37.2 parts in a billion
- 7000 ms: no pulse: is the antenna connected?
+ 7000 ms: no pulse: check the antenna, the converter's clock and INTERRUPT
 11000 ms: +37.2 parts in a billion
+12000 ms: +37.2 parts in a billion
 13000 ms: +37.2 parts in a billion
-16000 ms: another part answers here, or nothing is connected: check the wiring
+16000 ms: edges, but none a second after another: noise, or a bad clock
+19150 ms: another part answers here, or nothing is connected: check the wiring

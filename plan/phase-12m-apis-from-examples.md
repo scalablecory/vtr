@@ -2476,6 +2476,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
       - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
         settings back.
+      - "Six zero bytes are a valid result" breaks 2: a data line that is held low gives
+        edges at period 0. Wanted an error from `drain` when every channel, enabled or not,
+        reads zeros.
       - Held by the release check: `vtr/sciosense/as6500.hpp config`.
       - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
         on the model and on a board.
@@ -2486,20 +2489,22 @@ Each batch of 12l appends its components' items under its own heading below.
       and a chip that keeps itself running.
       Target example: examples/skyworks_target.cpp (new): the chip started from an export's
       text, polled from a loop, trimmed and slid in a line each.
-      - `if (auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6)) // at most 20 ppm off`
-        breaks 1: wanted `chip.dco(0, 20e-6)`.
-      - `done = output->set_offset(trim).transform([](double) {});` breaks 1: wanted
+      - `auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6);` breaks 1: wanted
+        `chip.dco(0, 20e-6)`.
+      - `return moving.transform([](double) {});` breaks 1: wanted
         `output->offset()` for what was set, and no result to drop.
       - "the program holds the plan as a list of registers" breaks 4: wanted
         `chip.bring_up(si534x::clockbuilder(text))`.
-      - `then(step::load, now_ms + 330); // the chip needs 300 ms, and the start took up to 22`
-        breaks 4: wanted `chip.poll(now)`.
+      - `then(step::load, now_ms + 400); // the chip needs 300 ms from the end of the preamble`
+        breaks 4: wanted `chip.poll(now)`, which also sees a supply that failed between two
+        steps (the preamble's registers read back before the plan).
       - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
         `output->slide(25e-9)`.
-      - Holds 2: each step returns why it failed, with a text, and every wait ends.
+      - "A chip that lost its power answers as before" breaks 2: wanted an error from
+        `set_offset`, the open item below.
       - Holds 3: the bus and the delay are types that the caller gives, and the same steps
         run at once or from a loop.
-      - Holds 5: no divider is left half written, whatever the bus does.
+      - Holds 5: no half-written divider is made active, whatever the bus does.
   - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
         success, and because the driver believes page 3 where the chip is on page 0, its
         bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has

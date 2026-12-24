@@ -7,8 +7,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - `USAGE.md`, the usage guide, with four examples whose output is tested (a clock trimmed,
   its edges moved, started from a loop, the faults) and one, the RP2350 side, that is
   compiled for the chip; they replace `skyworks_example.cpp`.
-- README: the common sections; two hazards more, "A chip that lost its power answers as
-  before" and "`dco::open` takes the divider as it finds it".
+- README: the common sections; three hazards more, "A chip that lost its power answers as
+  before", "`dco::open` takes the divider as it finds it" and "The board can keep the outputs
+  off".
 - The register model keeps its identity registers (0x0002 to 0x0005) when they are written.
 - The register model is public, for a program's own tests:
   `vtr/skyworks/testing/si5340_model.hpp` (`testing::si5340_model`).

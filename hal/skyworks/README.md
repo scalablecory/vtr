@@ -7,9 +7,9 @@ Names: target `vtr::skyworks`, include `<vtr/skyworks/...>`, namespace `vtr::sky
 Skyworks (formerly Silicon Labs) timing parts on I2C, as the GPSDO HAT uses them: the
 Si534x clock generator, an Si5340B on the HAT, which makes the ensemble outputs from the
 OCXO and steers them by stepping its output divider's numerator. A header-only driver over
-a `serial-bus` endpoint. It does not compute a frequency plan: the plan (the register list)
-is the composition's, exported from ClockBuilder Pro, and nothing here knows a board.
-[USAGE.md](USAGE.md) shows it in use.
+a `serial-bus` endpoint. It does not compute a frequency plan: the plan (the register
+list) is the composition's, exported from ClockBuilder Pro, and nothing here knows a
+board. [USAGE.md](USAGE.md) shows it in use.
 
 - Bring-up in the order the reference manual requires: DEVICE_READY, IO_VDD_SEL, the
   identity, the preamble and its 300 ms, the register list, the soft reset and
@@ -20,9 +20,9 @@ is the composition's, exported from ClockBuilder Pro, and nothing here knows a b
 API: `vtr/skyworks/si534x.hpp` (`vtr::skyworks::si534x`): `synth` (bring-up as separate
 steps or through `bring_up`, status, outputs, the N dividers), `list_writable`, `dco`
 (offsets from a fractional divider's nominal) and `i2c_address`; the header's opening
-comment gives the bring-up order and the frequency step, and each declaration its contract.
-A step called out of order is `sequence` and sends nothing. On the HAT the address is 0x74,
-and a DCO's resolution is about 7e-13.
+comment gives the bring-up order and the frequency step, and each declaration its
+contract. A step called out of order is `sequence` and sends nothing. On the HAT the
+address is 0x74, and a DCO's resolution is about 7e-13.
 
 Examples: `examples/skyworks_first.cpp` (a chip started and trimmed),
 `examples/skyworks_slide.cpp` (the output's edges moved by nanoseconds),
@@ -36,8 +36,8 @@ Footprint gate: `skyworks_footprint`.
 
 ## Files
 - `include/vtr/skyworks/si534x.hpp`: registers, bring-up, status, N dividers and `dco`.
-- `include/vtr/skyworks/testing/si5340_model.hpp`: the Si5340 register model, for the tests of
-  programs that use the part.
+- `include/vtr/skyworks/testing/si5340_model.hpp`: the Si5340 register model, for the
+  tests of programs that use the part.
 
 ### Where it lives, and why
 `hal/skyworks`, a driver component named for the vendor, as `hal/arm` and `hal/cadence`
@@ -66,8 +66,8 @@ synchronous, and nothing is left in flight to cancel.
 ## Limits and frames
 Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 `poll_us` + 2 polls, lock at most `lock_max_us` (500 ms) / `poll_us` + 2, the preamble's
-300 ms once in `bring_up`. A bus error ends a wait at once. `dco::open` takes a bound below
-1e-3. No coroutines.
+300 ms once in `bring_up`. A bus error ends a wait at once. `dco::open` takes a bound
+below 1e-3. No coroutines.
 
 ## Known hazards
 - **bring_up blocks for over 300 ms.** The preamble's wait goes through the delay. A
@@ -80,13 +80,16 @@ Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 - **The page after a soft reset is assumed unknown.** The RM does not say whether
   SOFT_RST resets PAGE; the driver writes PAGE again after it.
 - **A chip that lost its power answers as before.** The driver does not see it: `loaded()`
-  stays true, and a DCO step succeeds with nothing behind it (its bytes may land on page 0,
-  where the chip starts and the driver believes page 3). `read_status` shows it: the chip is
-  not locked, or its sticky flags, which starting sets, are up again if it locks by itself
-  from its NVM. Look at both regularly, and bring the chip up again.
+  stays true, and a DCO step succeeds with nothing behind it (its bytes may land on page
+  0, where the chip starts and the driver believes page 3). `read_status` shows it: the
+  chip is not locked, or its sticky flags, which starting sets, are up again if it locks
+  by itself from its NVM. Look at both regularly, and bring the chip up again.
 - **`dco::open` takes the divider as it finds it.** Opened while an offset is applied (the
-  program restarted and the chip did not), it takes the steered frequency for the nominal.
-  Bring the chip up first, with a list that holds the divider.
+  program restarted and the chip did not), or after a numerator write that failed part of
+  the way, it takes what the registers hold for the nominal. Bring the chip up first, with
+  a list that holds the divider.
+- **The board can keep the outputs off.** `enable_outputs` writes the register; with the
+  OEb pin high no output runs, and nothing here reads the pin.
 
 ### Datasheet questions
 - **The preamble's other writes.** RM 7.2 gives new values for 0x0B24 and 0x0B25 only;

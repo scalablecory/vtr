@@ -22,7 +22,7 @@ int main() {
     si534x::synth chip(bus, clock);
     const auto from = clock.now_us();
     const auto found = chip.bring_up(list);
-    std::printf("%-12s %s (%llu ms)\n", when, found ? "the clock runs" : describe(found.error()),
+    std::printf("%-12s %s (%llu ms)\n", when, found ? "it has locked" : describe(found.error()),
                 static_cast<unsigned long long>((clock.now_us() - from) / 1000));
   };
   start("healthy:", plan);

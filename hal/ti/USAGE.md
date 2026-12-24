@@ -60,7 +60,7 @@ no TMP117 answers
 
 The driver believes that it is talking to a real part: it checks the identity, waits for
 the start-up, starts a conversion and polls for the result, and the model takes as long
-over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_bus`.
+over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial-bus`.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
