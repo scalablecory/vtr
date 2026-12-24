@@ -1,0 +1,4 @@
+8 ports
+port 1, USB 3: 46f4:0001, a stick or a disk
+port 5, USB 2: 0627:0001, a keyboard
+port 8, USB 2: 0409:55aa, a hub

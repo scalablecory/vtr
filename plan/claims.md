@@ -56,7 +56,8 @@ Claude's reading, the protocol both leads follow:
   `hal/virtio` and `hal/hyperv`.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`.
+  `skyworks` and `ti`. Also `xhci-pc`: a `kvm-x86_64` demo image and boot test in
+  `platforms/` that finds an xHCI controller which firmware has set up.
 - **PC lead, `executor-defects`** (2026-12-24): source and tests of `libraries/io/executor`
   and of `libraries/io/simulation`'s world (its datagram socket stays yours): a program that
   waits for ever without memory for its first task, a world that spins when nothing can

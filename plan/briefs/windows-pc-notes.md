@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`xhci` has a usage guide,** the first of the device drivers (12l batch 15). It says on
+  its first page where the driver works: QEMU's `virt`; not tried on a PC; not on the Pi 4B
+  and 5, whose DMA is not coherent (two items in 13f, for M10 and later). `xhci_example` is
+  gone, `xhci_first` takes its place.
 - **A test can refuse exactly the n-th coroutine frame of an operation**
   (`vtr/allocators/testing/refuse_nth.hpp`, `vtr_test(... REFUSES_NTH)`), at any depth. An
   emptied pool reaches only the first frame after it. It found that `exfat`'s `rename` can

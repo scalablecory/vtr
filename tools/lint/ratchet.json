@@ -792,7 +792,6 @@
   "hal/x86_64/include/vtr/x86_64/x86_64.hpp": ["parameter `a` of `pci_config_access::read32`", "parameter `a` of `pci_config_access::through_ecam`", "parameter `a` of `pci_config_access::write32`", "parameter `a` of `port_config_access::read32`", "parameter `a` of `port_config_access::write32`", "parameter `n` of `format`", "parameter `n` of `vformat`", "parameter `n` of `write`", "parameter `p` of `identity_memory::phys_of`", "parameter `s` of `apic_lines::set_sink`", "parameter `s` of `serial_console::write`", "parameter `s` of `write`", "parameter `s` of `write`", "parameter `v` of `pci_config_access::write32`", "parameter `v` of `port_config_access::write32`", "parameter `v` of `x86_rng::rand`", "parameter `v` of `x86_rng::seed`"],
   "hal/x86_64/src/machine.cpp": ["local `n` in `fatal_exception`"],
   "hal/xhci/benchmarks/xhci_bench.cpp": ["member `t` of `ticking`"],
-  "hal/xhci/examples/xhci_example.cpp": ["member `t` of `ticking`"],
   "hal/xhci/fuzz/event_fuzz.cpp": ["local `t` in `LLVMFuzzerTestOneInput`", "member `t` of `ticking_clock`"],
   "hal/xhci/include/vtr/xhci/detail/xhci_events.hpp": ["local `c` in `on_command`", "local `e` in `on_command`", "local `e` in `on_transfer`", "local `r` in `snoop`", "local `s` in `on_command`", "local `s` in `on_transfer`"],
   "hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp": ["local `e` in `command_for`", "local `e` in `queue_td`", "local `p` in `bind`", "local `p` in `command_for`", "local `p` in `queue_td`", "local `s` in `service`", "local `t` in `queue_td`"],
