@@ -49,8 +49,8 @@ unsigned tear_writes(const std::vector<std::byte>& image, tear_shape shape, unsi
     of = last;
   for (unsigned draw = 0; draw < draws; ++draw) {
     Disk disk(image);
-    disk.dev.cut_power_after_writes(
-        last - draw % of, {.seed = draw, .keep = false, .lose = false, .shape = shape});
+    disk.dev.cut_power_after_writes(last - draw % of,
+                                    {.seed = draw, .keep = false, .lose = false, .shape = shape});
     work(disk);
     if (disk.dev.powered())
       return draw;

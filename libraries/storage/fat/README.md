@@ -75,9 +75,11 @@ lost, torn or reordered):
 1. **Order.** Dirty sectors are written by `sync()` in three groups, each followed by a
    device flush: file data and the sectors of clusters allocated since the last sync (a
    new directory's first cluster included), then the FATs (every copy) and FSInfo, then
-   directory sectors. A dirty FAT or directory sector the cache must evict makes a full
-   `sync()` first. Data that reached the device between syncs (evicted from the cache, or
-   written there directly by `write`) is flushed before the next FAT write.
+   directory sectors. When a file got its first cluster since the last sync, the directory
+   sectors go out twice, the first time with a size of 0 in that file's entry (point 5),
+   and a flush follows each. A dirty FAT or directory sector the cache must evict makes a
+   full `sync()` first. Data that reached the device between syncs (evicted from the
+   cache, or written there directly by `write`) is flushed before the next FAT write.
 2. **remove and shrinking truncate** make the directory change durable (a `sync()`)
    before any cluster is freed, so a cluster is never named by a durable entry and
    reused at once.

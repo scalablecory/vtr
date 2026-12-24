@@ -169,7 +169,7 @@ vtr::task<bool> begin(storage& on) {
     co_return false;
   if (on.volume.needs_repair()) { // the power went while the card was in use
     std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(on.volume.geometry()));
-    (co_await fat::repair(on.volume, bitmap, {.on_shared = fat::shared_clusters::copy})).value();
+    (co_await fat::repair(on.volume, bitmap)).value();
   }
   const auto made = co_await on.volume.mkdir("/log");
   if (!made && made.error() != fat::error::exists)
@@ -331,7 +331,7 @@ station two hundred times on a card that is too small for that:
 ```text
 This card has no FAT file system. It may hold something else.
 To erase it and use it for the log, press the button for ten seconds.
-280 power cuts: synced lines were missing after 0
+300 power cuts: synced lines were missing after 0
 a card of 64 KB after 200 starts: files 119 to 200, the last of 2026-12-24 with 351 bytes
 ```
 
@@ -350,16 +350,16 @@ nothing                     240       0      0       0
 format a card of 8 MiB     3552       1     12       2
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
-make a directory          18192       2      0       0
+make a directory          18512       2      7       3
 open a new file in it     18032       2      0       0
-the first line, sync       2736       2      4       3
+the first line, sync       2736       2      5       4
 one more, sync             2656       2      2       2
 write 64 KiB, sync         2736       2      4       3
 read 64 KiB                1808       3      0       0
 the next name in a list    5808       1      0       0
 remove the file           11824       3      1       1
 repair                     6176      38      0       0
-the volume: 416 bytes, and 4096 for its sectors
+the volume: 520 bytes, and 4096 for its sectors
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which
@@ -367,13 +367,14 @@ the volume: 416 bytes, and 4096 for its sectors
   the table is what the measurement itself takes.
 - **How large are the frames?** Large, when a name is looked up: 12 to 18 KB here. An
   optimizing Clang 20 makes one frame of a call and all that it calls, and
-  [needs](examples/fat_cost.clang.out) up to 37 KB, for a repair 43. Reading, writing and
+  [needs](examples/fat_cost.clang.out) up to 38 KB, for a repair 43. Reading, writing and
   syncing take much less. On a small controller, open your files at the start.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
-  one more write for each of the card's two tables, and a flush. A card wears with each
-  write, so sync many small lines together, as `record` does, and accept that the last
-  ones can be lost.
+  one more write for each of the card's two tables, and a flush. The first line of a new
+  file costs a write and a flush on top of that, so that a power cut cannot give the file
+  another one's place. A card wears with each write, so sync many small lines together, as
+  `record` does, and accept that the last ones can be lost.
 - **What does a repair need?** Two bits of memory for each cluster of the card, and time:
   it reads the whole table and every directory. The 38 reads above are for an empty card
   of 8 MiB. An empty card of 32 GB takes 45,771 and 488 KB of memory, and that is before
@@ -578,7 +579,7 @@ something in it unreadable while it saves:
 
 <!-- output: examples/fat_power.out -->
 ```text
-350 power cuts: the old settings 274 times, the new ones 76, neither 0
+400 power cuts: the old settings 323 times, the new ones 77, neither 0
 6 blocks that could not be read: the old settings 4 times, the new ones 2, neither 0
 ```
 

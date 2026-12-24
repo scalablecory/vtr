@@ -1,7 +1,7 @@
 // fat: a power cut that tears one directory sector, byte by byte. A new entry in a deleted
 // one's slot never names the old cluster, a cut during format leaves nothing that mounts, and
-// repair() gives back what a torn entry hides. Each sweep has enough draws that the code
-// without its fix failed at least 20 of them (tests/README.md has the counts).
+// repair() gives back what a torn entry hides. tests/README.md says how many draws of each
+// sweep the code without its fix failed; the seeds are fixed, so the same ones fail again.
 #include "harness.hpp"
 
 #include <vtr/block/testing/torn_writes.hpp>
@@ -392,6 +392,7 @@ TEST_CASE("fat: repair keeps the synced bytes of a file whose size was torn, whe
             CHECK(begins_with(f.get(numbered("/LOG", i)), synced(i)));
         });
     std::printf("torn sizes, %s: %d with a file cut short\n", name_of(shape), torn);
+    CHECK_EQ(cuts, 5000u);
     CHECK(torn >= 20);
   }
 }

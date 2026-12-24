@@ -14,10 +14,18 @@
 // FATs (every copy) and FSInfo, then directory sectors. A dirty FAT or directory sector
 // evicted from the cache makes a full sync. remove() and a shrinking truncate() make the
 // directory change durable (a sync) before the clusters are freed, so a cluster is never
-// referenced by an old entry and a new file at once. A create in a deleted entry's slot first
-// clears the cluster and size that one still names, in a sync of its own, so that a torn write
-// of the new entry cannot bring them back. While mounted for writing, the
-// volume's dirty flag (FAT16, FAT32) is set on disk and cleared by unmount().
+// referenced by an old entry and a new file at once.
+//
+// A torn write can mix a cluster's number from the old and the new one, so a number is only
+// written into an entry that claims nothing: one of size 0, whatever it names, or a deleted
+// one. A sync writes an entry that got its first cluster with the size 0 first, then with its
+// size (the directory sectors twice, a flush after each); truncate() to 0 makes the size
+// durable before it takes the cluster's number away; mkdir() puts the number into the slot
+// before the name; and a create in a slot whose deleted entry names a cluster clears that
+// first. The last two make a sync of their own.
+//
+// While mounted for writing, the volume's dirty flag (FAT16, FAT32) is set on disk and
+// cleared by unmount().
 //
 // Ownership: the volume owns its cache memory (the caller's span, which must outlive it)
 // and lends sectors to the device one request at a time, awaiting each; operations are
@@ -280,7 +288,8 @@ public:
   task<result<void>> unmount();
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
-  // fresh clusters), the FATs and FSInfo, directories.
+  // fresh clusters), the FATs and FSInfo, directories, which go out twice when a file has got
+  // its first cluster since the last sync.
   task<result<void>> sync();
 
   // --- paths --------------------------------------------------------------------------------
@@ -561,9 +570,8 @@ private:
   // with the size 0 first: a torn write may mix the cluster's number from two, and without a
   // size it has no claim on what it names.
   struct new_file {
-    slot_pos at{};
-    std::uint32_t size = 0; // while it is hidden
-    bool hidden = false;
+    std::uint32_t lba = 0, offset = 0; // its entry: a FAT volume has less than 2^32 sectors
+    std::uint32_t size = 0;            // while it is hidden; 0: it is not
   };
   // Takes the sizes of new_ out of the cached directory sectors; false: there are none.
   bool hide_new_sizes() noexcept;

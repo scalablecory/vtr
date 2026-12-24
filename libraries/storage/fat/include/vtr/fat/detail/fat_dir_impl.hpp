@@ -1,8 +1,8 @@
-// The bodies of fat::volume's writes (write_bytes, undo_extend), directory entries
-// (write_short, to_file, update_entry, dir_step, scan_step, search, dir_is_empty,
-// walk_to_parent, create_entry) and FSInfo. Their declarations and contracts are in
-// `../fat.hpp`, which includes this file at its end; included first, it includes
-// fat.hpp, which then finishes this file's definitions.
+// The bodies of fat::volume's writes (write_bytes, undo_extend), directory entries (write_short,
+// to_file, update_entry, hide_new_sizes, show_new_sizes, dir_step, scan_step, search, dir_is_empty,
+// walk_to_parent, set_claims, create_entry) and FSInfo. Their declarations and contracts are in
+// `../fat.hpp`, which includes this file at its end; included first, it includes fat.hpp, which
+// then finishes this file's definitions.
 #pragma once
 
 #include <vtr/fat/fat.hpp> // IWYU pragma: keep
@@ -180,7 +180,7 @@ task<result<void>> volume<D, CacheSectors>::update_entry(const file& f) {
   }
   std::byte* p = s + f.entry.offset;
   if (f.first_cluster != 0 && f.first_cluster != first_cluster(p))
-    new_[new_count_++] = {.at = f.entry};
+    new_[new_count_++] = {static_cast<std::uint32_t>(f.entry.lba), f.entry.offset};
   p[11] = std::byte{f.attributes};
   store_le16(p + 20, static_cast<std::uint16_t>(f.first_cluster >> 16));
   store_le16(p + 22, time_);
@@ -194,16 +194,16 @@ template <io::block_device D, std::size_t CacheSectors>
 bool volume<D, CacheSectors>::hide_new_sizes() noexcept {
   bool any = false;
   for (new_file& f : std::span(new_).first(new_count_)) {
-    f.hidden = false;
+    f.size = 0;
     for (std::size_t i = 0; i < CacheSectors; ++i) {
       const cache_entry& e = cache_[i];
       // A clean one was in a directory's new cluster, written with the data.
-      if (!e.valid || !e.dirty || e.lba != f.at.lba)
+      if (!e.valid || !e.dirty || e.lba != f.lba)
         continue;
-      std::byte* size = memory(i) + f.at.offset + 28;
+      std::byte* size = memory(i) + f.offset + 28;
       f.size = load_le32(size);
       store_le32(size, 0);
-      f.hidden = any = true;
+      any |= f.size != 0;
     }
   }
   return any;
@@ -212,8 +212,8 @@ bool volume<D, CacheSectors>::hide_new_sizes() noexcept {
 template <io::block_device D, std::size_t CacheSectors>
 void volume<D, CacheSectors>::show_new_sizes() noexcept {
   for (const new_file& f : std::span(new_).first(new_count_))
-    if (f.hidden) // its sector is still cached: writing sectors back takes no slot
-      store_le32(fast(f.at.lba, kind::dir, access::write) + f.at.offset + 28, f.size);
+    if (f.size != 0) // its sector is still cached: writing sectors back takes no slot
+      store_le32(fast(f.lba, kind::dir, access::write) + f.offset + 28, f.size);
 }
 
 template <io::block_device D, std::size_t CacheSectors>

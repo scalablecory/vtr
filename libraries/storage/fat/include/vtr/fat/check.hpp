@@ -4,16 +4,15 @@
 // bitmap, and the FAT compared with what was found.
 //
 // Errors (check_report::clean() is false with any): a chain that reaches a free, bad or
-// out-of-range cluster (bad_chains), a cluster reached twice (cross_links, which also
-// stops directory loops), a file whose size needs more clusters than its chain has or
-// fewer than it has (size_mismatches; one of size 0 claims no cluster, whatever it names, so
-// its chain is not walked), a directory without its "." and ".." entries or
-// with wrong clusters in them (bad_dot_entries, once per directory), long-name entries
-// that belong to no short entry or whose checksum or sequence is wrong (orphan_lfns),
-// allocated clusters nothing reaches (lost_clusters), FAT copies that differ
-// (fat_copy_mismatches, sectors), and directories deeper than max_check_depth (too_deep,
-// not walked). Notes that are not errors: the dirty flag (`dirty`), FSInfo's free count
-// differing from the count (`fsinfo_stale`: a hint, recomputed by fsck.fat).
+// out-of-range cluster (bad_chains), a cluster reached twice (cross_links, which also stops
+// directory loops), a file whose size needs more clusters than its chain has or fewer than it has
+// (size_mismatches; one of size 0 claims no cluster, whatever it names, so its chain is not
+// walked), a directory without its "." and ".." entries or with wrong clusters in them
+// (bad_dot_entries, once per directory), long-name entries that belong to no short entry or whose
+// checksum or sequence is wrong (orphan_lfns), allocated clusters nothing reaches (lost_clusters),
+// FAT copies that differ (fat_copy_mismatches, sectors), and directories deeper than
+// max_check_depth (too_deep, not walked). Notes that are not errors: the dirty flag (`dirty`),
+// FSInfo's free count differing from the count (`fsinfo_stale`: a hint, recomputed by fsck.fat).
 //
 // repair() fixes what a power cut can leave (README "Crash consistency") and what a
 // damaged volume shows in the same shapes, so that check() then finds it clean: a chain
