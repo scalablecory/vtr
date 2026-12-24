@@ -70,7 +70,9 @@
 // fail with not_connected until the next start, every transfer is canceled) and returns
 // once each has completed, or timed_out if not within its limit (call it again). start()
 // brings it back with the address it had (unless one is passed). run() goes on across a
-// loss, reading nothing while the device is down, one notify_period at a time.
+// loss, reading nothing while the device is down, one notify_period at a time; and across a
+// coroutine frame that is refused, counted in no_memory: what it was for is done again a
+// period later.
 //
 // Link (run()): the interrupt endpoint reports INT_STS; on PHY_INT the PHY's interrupt
 // source is read (which clears it), then BMSR's link bit, the duplex the link partner and
@@ -161,6 +163,7 @@ struct device_stats {
   std::uint64_t link_changes = 0;
   std::uint64_t notify_errors = 0;   // interrupt reads that failed or were short
   std::uint64_t register_errors = 0; // register requests after start() that failed
+  std::uint64_t no_memory = 0;       // run() was refused a coroutine frame (tried again later)
 };
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots = 16>
@@ -185,9 +188,9 @@ public:
   // requests' (host.hpp); timed_out for a reset that does not finish; io_failure for a
   // register read that returns fewer than 4 bytes; invalid_argument for a scratch lease
   // too small or no usable address.
-  task<io::result<void>> start(usb::device& d, const function& f, vtr::lease scratch,
-                               io::cancel_token stop,
-                               std::optional<io::mac_address> mac = std::nullopt);
+  [[gnu::noinline]] task<io::result<void>> start(usb::device& d, const function& f,
+                                                 vtr::lease scratch, io::cancel_token stop,
+                                                 std::optional<io::mac_address> mac = std::nullopt);
 
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   // A transfer found the device gone (not_connected), or a send was cut inside its frame
@@ -203,9 +206,10 @@ public:
   // have not within `limit` (call it again: nothing is reused until they have); a wait
   // that cannot be armed fails with its error. Does nothing before the first start.
   task<io::result<void>> detach(io::cancel_token stop, time::duration limit = detach_limit);
-  // Nothing of the device's is with the host: every send, receive and halt clear is done.
+  // Nothing of the device's is with the host: every send, receive and halt clear is done, and
+  // run()'s read and register requests.
   [[nodiscard]] bool idle() const noexcept {
-    return busy_slots_ == 0 && receives_ == 0 && !out_clearing_;
+    return busy_slots_ == 0 && receives_ == 0 && !out_clearing_ && run_ops_ == 0;
   }
   // Refuses new sends and receives (closed) and cancels every transfer of the device's,
   // sends, receives and halt clears; the host completes them from its poll(), and idle()
@@ -233,9 +237,13 @@ public:
   time::duration notify_period = time::milliseconds(100);
 
 private:
-  // One read of the interrupt endpoint and what it reports, with the requests that follow
-  // (the PHY's, a halt's clear); `t` is canceled by run()'s caller or by stop().
-  task<void> read_notification(io::cancel_token t);
+  // What a read of the interrupt endpoint brought, counted; whether the endpoint is halted.
+  bool take_notification(const io::completion<std::size_t>& c) noexcept;
+  // The requests that follow it. `t` is canceled by run()'s caller or by stop(). They and the
+  // register accesses are noinline, so that each takes its coroutine frame only while it runs:
+  // Clang otherwise makes it a part of the caller's (coro's VTR_CORO_AWAIT_ELIDABLE).
+  [[gnu::noinline]] task<void> handle_phy(io::cancel_token t);
+  [[gnu::noinline]] task<void> clear_notify_halt(io::cancel_token t);
 
 public:
   // --- packet_device ---------------------------------------------------------------------
@@ -317,8 +325,14 @@ private:
   bool take(usb::transfer& t) noexcept;
 
   // --- register access -------------------------------------------------------------------
-  task<io::result<std::uint32_t>> read(std::uint16_t r, io::cancel_token stop);
-  task<io::result<void>> write(std::uint16_t r, std::uint32_t v, io::cancel_token stop);
+  // The scratch lease's memory for one request, which the device keeps: a request whose
+  // coroutine frame is refused does not take it along.
+  vtr::lease register_buffer() noexcept {
+    return vtr::lease::borrow({scratch_.storage(), scratch_.capacity()});
+  }
+  [[gnu::noinline]] task<io::result<std::uint32_t>> read(std::uint16_t r, io::cancel_token stop);
+  [[gnu::noinline]] task<io::result<void>> write(std::uint16_t r, std::uint32_t v,
+                                                 io::cancel_token stop);
   // Sets `bit` of `r` and polls until the device clears it.
   task<io::result<void>> reset_until_clear(std::uint16_t r, std::uint32_t bit,
                                            io::cancel_token stop);

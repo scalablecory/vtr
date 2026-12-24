@@ -243,6 +243,7 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
     s.count = 0;
     if (finish_set(s))
       return step::ok;
+    s.wanted_broken = s.wanted != nullptr;
     s.count = n;
     if (drop())
       return step::broken;

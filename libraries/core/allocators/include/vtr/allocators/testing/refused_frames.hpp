@@ -1,7 +1,11 @@
 // A default pool that can be emptied, for a test of what a refused coroutine frame does: the
-// program's system page source is a few chunks of its own (CMakeLists.txt leaves the build's
-// out), and `emptied_pool` holds everything the pool still has. Mirrored in
-// libraries/platform/usb/tests/refused_frames.hpp: change both. One source file includes it.
+// program's system page source is a few chunks of its own, and `emptied_pool` holds everything
+// the pool still has. One source file of the program includes this header, which defines
+// take_system_chunks and give_system_chunks (pages.hpp). The program leaves the build's page
+// source out, and has the default pool use this one under the sanitizers as well:
+//
+//   set_target_properties(TEST PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+//   target_compile_definitions(TEST PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 #pragma once
 
 #include <array>
@@ -12,7 +16,7 @@
 #include <vtr/allocators/pages.hpp>
 #include <vtr/allocators/pool.hpp>
 
-namespace refused_frames {
+namespace vtr::refused_frames {
 inline constexpr std::size_t chunk = VTR_ALLOC_PAGE_CHUNK_BYTES;
 // Room for the page that each of the pool's block sizes may keep once it was emptied.
 inline constexpr std::size_t chunks = 8;
@@ -21,7 +25,7 @@ inline std::array<bool, chunks> taken{};
 inline std::byte* first_chunk() noexcept {
   return room + (chunk - reinterpret_cast<std::uintptr_t>(room) % chunk) % chunk;
 }
-} // namespace refused_frames
+} // namespace vtr::refused_frames
 
 namespace vtr::alloc {
 void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
@@ -33,13 +37,13 @@ void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
       return first_chunk() + i * chunk;
   return nullptr;
 }
-void give_system_chunks(void* p, std::size_t) noexcept {
+void give_system_chunks(void* block, std::size_t) noexcept {
   using namespace refused_frames;
-  taken[static_cast<std::size_t>(static_cast<std::byte*>(p) - first_chunk()) / chunk] = false;
+  taken[static_cast<std::size_t>(static_cast<std::byte*>(block) - first_chunk()) / chunk] = false;
 }
 } // namespace vtr::alloc
 
-namespace refused_frames {
+namespace vtr::refused_frames {
 
 // Everything the default pool still has, for as long as this lives. A block freed meanwhile is
 // the pool's again.
@@ -71,4 +75,4 @@ inline std::uint64_t frames_given() noexcept {
   return s.allocations + s.large;
 }
 
-} // namespace refused_frames
+} // namespace vtr::refused_frames

@@ -8,5 +8,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   watch for changes, from Windows' IP Helper API.
 - A usage guide (`USAGE.md`) with two examples whose output is checked, and a benchmark of
   how long each question takes.
+- `default_interface` takes the longest route to an address outside, not the route of length
+  0. Under a VPN that lays 0.0.0.0/1 and 128.0.0.0/1 over the default route it named the
+  interface under the VPN.
+- `default_interface6`, the same for IPv6, and `change_watch` also calls for a change of the
+  IPv6 routes.
 - Known hazards (README): Destroying a watch inside its own call never ends. A read holds up
-  its thread for milliseconds. `default_interface` is wrong under some VPNs.
+  its thread for milliseconds. Under a VPN that takes all traffic, the default interface is
+  the VPN's.

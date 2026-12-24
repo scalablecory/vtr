@@ -28,6 +28,20 @@ enum class write_error : std::uint8_t {
   bad_value,         // a time out of range, or a decimal with more than 18 fraction digits
 };
 
+namespace detail {
+// The integers a field takes.
+template <class T>
+concept field_integer =
+    std::integral<T> && !std::same_as<T, char> && !std::same_as<T, bool> && sizeof(T) <= 8;
+
+// What converts to `char` in silence but is no character. It asks for no integer type by
+// name: whether `std::integral` holds for `__int128` depends on the compiler's options and
+// on the standard library.
+template <class T>
+concept misleads_char = !field_integer<T> && !std::same_as<T, char> && !std::is_class_v<T> &&
+                        !std::is_union_v<T> && std::convertible_to<T, char>;
+} // namespace detail
+
 // A field written as "0x" and upper-case hex digits ($PSTMSETPAR's masks).
 struct hex_field {
   std::uint64_t value = 0;
@@ -82,8 +96,7 @@ public:
   constexpr writer& field(char c) noexcept { return field(std::string_view(&c, 1)); }
 
   // An integer of up to 64 bits in decimal ('-' for a negative one).
-  template <std::integral T>
-    requires(!std::same_as<T, char> && !std::same_as<T, bool> && sizeof(T) <= 8)
+  template <detail::field_integer T>
   constexpr writer& field(T v) noexcept {
     if (!begin_field())
       return *this;
@@ -97,9 +110,10 @@ public:
     put_uint(static_cast<std::uint64_t>(v));
     return *this;
   }
-  // A compiler's 128-bit integer: without this it would become a character.
-  template <std::integral T>
-    requires(sizeof(T) > 8)
+  // A `double`, a `bool`, an enumeration or a compiler's 128-bit integer: without this each
+  // would become the character of its value. Write a fraction as a `decimal`, the others as
+  // an integer of up to 64 bits.
+  template <detail::misleads_char T>
   writer& field(T) = delete;
 
   // A decimal with exactly its scale's fraction digits: {-5, 2} is "-0.05". A scale above

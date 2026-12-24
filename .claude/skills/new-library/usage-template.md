@@ -95,7 +95,7 @@ yours. Replace every `<...>`.
 # <name>: <what it is for, in under ten words>
 
 <One paragraph: the problem, as the reader meets it, and what this library makes of it.
-The last sentence says who should look elsewhere, when that is a real question.>
+The last sentence names what the reader has today without it, and when that is enough.>
 
 ## A first program
 

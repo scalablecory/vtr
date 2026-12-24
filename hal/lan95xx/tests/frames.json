@@ -1,0 +1,34 @@
+{
+ "why": "Per-coroutine frame budgets of lan95xx::device (lan95xx_frames, tools/frames/frames.py check): each the measured frame plus 64 bytes, rounded up to 64. run() is there all the time; a register access, a PHY interrupt's handling and a halt's clear take frames of their own while they run: without noinline they would be part of start() and run() under Clang (coro's VTR_CORO_AWAIT_ELIDABLE). Raise a budget only with the reason in the commit; keys are the compiler and build type of linux-gcc and linux-clang.",
+ "pattern": "^vtr::lan95xx::device<.*>::",
+ "budgets": {
+  "GNU-Debug": {
+   "vtr::lan95xx::device<>::clear_notify_halt": 320,
+   "vtr::lan95xx::device<>::detach": 320,
+   "vtr::lan95xx::device<>::handle_phy": 256,
+   "vtr::lan95xx::device<>::mdio_read": 320,
+   "vtr::lan95xx::device<>::mdio_write": 320,
+   "vtr::lan95xx::device<>::mii_wait": 192,
+   "vtr::lan95xx::device<>::read": 320,
+   "vtr::lan95xx::device<>::reset_until_clear": 448,
+   "vtr::lan95xx::device<>::run": 704,
+   "vtr::lan95xx::device<>::start": 1344,
+   "vtr::lan95xx::device<>::update_link": 320,
+   "vtr::lan95xx::device<>::write": 384
+  },
+  "Clang-RelWithDebInfo": {
+   "vtr::lan95xx::device<>::clear_notify_halt": 640,
+   "vtr::lan95xx::device<>::detach": 256,
+   "vtr::lan95xx::device<>::handle_phy": 1536,
+   "vtr::lan95xx::device<>::mdio_read": 320,
+   "vtr::lan95xx::device<>::mdio_write": 320,
+   "vtr::lan95xx::device<>::mii_wait": 192,
+   "vtr::lan95xx::device<>::read": 640,
+   "vtr::lan95xx::device<>::reset_until_clear": 320,
+   "vtr::lan95xx::device<>::run": 512,
+   "vtr::lan95xx::device<>::start": 3904,
+   "vtr::lan95xx::device<>::update_link": 1216,
+   "vtr::lan95xx::device<>::write": 640
+  }
+ }
+}

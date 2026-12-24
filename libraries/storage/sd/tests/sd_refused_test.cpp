@@ -3,9 +3,9 @@
 // pool emptied one turn of the loop later, so that every frame taken on the way is refused once;
 // afterwards the card has to work as before. Also how many frames a transfer takes.
 #include "fixture.hpp"
-#include "refused_frames.hpp"
 
 #include <optional>
+#include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/sd/high_speed.hpp>
 

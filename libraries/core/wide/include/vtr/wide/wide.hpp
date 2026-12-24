@@ -16,13 +16,12 @@
 #include <array>
 #include <bit>
 #include <compare>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <type_traits>
 
 #include <vtr/core/panic.hpp>
+#include <vtr/wide/detail/builtin.hpp>
 
 namespace vtr::wide {
 
@@ -207,11 +206,11 @@ public:
   std::array<limb, limbs> w{}; // least significant limb first
 
   constexpr UInt() noexcept = default;
-  template <std::unsigned_integral T>
+  template <detail::builtin_unsigned T>
   constexpr UInt(T v) noexcept { // NOLINT: implicit from built-in unsigned, like widening
     if constexpr (sizeof(T) <= sizeof(limb)) {
       w[0] = static_cast<limb>(v);
-    } else { // with -std=gnu++23 T can be unsigned __int128
+    } else {
       for (std::size_t i = 0; i < limbs && i * limb_bits < sizeof(T) * 8; ++i)
         w[i] = static_cast<limb>(v >> (i * limb_bits));
     }
@@ -454,7 +453,7 @@ public:
   UInt<Bits> u; // the two's complement bit pattern
 
   constexpr Int() noexcept = default;
-  template <std::integral T>
+  template <detail::builtin_integer T>
   constexpr Int(T v) noexcept;
   // Sign-extends or truncates.
   template <std::size_t B2>

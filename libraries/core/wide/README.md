@@ -15,10 +15,10 @@ sums, fixed-point time, exact rational results). [USAGE.md](USAGE.md) shows it i
   truncates toward zero; `>>` is arithmetic.
 - `mul_full(a, b)`: the full A + B bit product; `square(Int)`: the square as a twice-wide
   magnitude; `isqrt`: floor square root; `divmod`.
-- Conversions: implicit from built-in integers (with the compiler's extensions on, as
-  `-std=gnu++23` has them, `__int128` too), explicit between widths (zero- or
-  sign-extending, or truncating), `low64()`, `to_double()` (correctly rounded),
-  `to_chars` and `from_decimal` (decimal text).
+- Conversions: implicit from built-in integers (`__int128` too, where the compiler has it,
+  whatever its options), explicit between widths (zero- or sign-extending, or truncating),
+  `low64()`, `to_double()` (correctly rounded), `to_chars` and `from_decimal` (decimal
+  text).
 - Aliases `uint128`, `uint256`, `int128`, `int256`.
 
 API: `vtr/wide/wide.hpp`.
@@ -62,16 +62,16 @@ digits (with a leading `-` for `Int`), assembly or SIMD paths.
 
 ## Verification
 `tests/wide_tests.hpp`, built three times (`wide_test` with the native limb, `wide32_test`
-with 32-bit limbs, `wide_gnu_test` with the compiler's extensions on, which adds the
-conversions from `__int128`): 20,000 random 128-bit add, sub, mul, div, mod, shifts and
-comparisons against `unsigned __int128` and `__int128` (overflow flags against
-`__builtin_*_overflow`), operands drawn from edge patterns (zero, all ones, top bit, runs)
-at random lengths; division of 192 to 1024 bits against bit-by-bit long division; Knuth
-D's add-back and double-correction patterns; multiplication identities; `isqrt` bounds;
-correctly rounded `to_double` including ties above 128 bits; decimal round trips; the
-overflow functions at 64 and 128 bits with the result in either operand or both, and
-`divmod` so, against the compiler's; and `static_assert`s that the operations work in
-constant expressions. Mutations: `tests/mutations.json`.
+with 32-bit limbs, `wide_gnu_test` with the compiler's extensions on, where the standard
+library's traits may count `__int128` among the integers): 20,000 random 128-bit add, sub,
+mul, div, mod, shifts and comparisons against `unsigned __int128` and `__int128` (overflow
+flags against `__builtin_*_overflow`), operands drawn from edge patterns (zero, all ones,
+top bit, runs) at random lengths; division of 192 to 1024 bits against bit-by-bit long
+division; Knuth D's add-back and double-correction patterns; multiplication identities;
+`isqrt` bounds; correctly rounded `to_double` including ties above 128 bits; decimal round
+trips; the overflow functions at 64 and 128 bits with the result in either operand or
+both, and `divmod` so, against the compiler's; and `static_assert`s that the operations
+work in constant expressions. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/wide_bench.cpp` (`wide_bench`). Measured 2026-12-09, Intel Core i7-4810MQ

@@ -270,7 +270,7 @@
   "from": "bounced_ = true; // back where",
   "to": "bounced_ = false; // back where",
   "test": "usb_test",
-  "filter": "repeated flaps",
+  "filter": "goes down and up between two calls",
   "why": "an outage that went down and back up between two calls is still reported"
  },
  {
@@ -421,5 +421,8 @@
  {"file": "libraries/platform/usb/include/vtr/usb/controller.hpp", "from": "    if (r)\n      free_pipe(t);", "to": "    free_pipe(t);", "test": "usb_test", "filter": "keeps its pipe until its completion", "why": "a failed transfer keeps its pipe until its completion has run"},
  {"file": "libraries/platform/usb/include/vtr/usb/controller.hpp", "from": "    if (t.holds_pipe)", "to": "    if (t.p != nullptr)", "test": "usb_test", "filter": "leaves its pipe to the one running", "why": "a transfer that never ran does not free the pipe of the one running"},
  {"file": "libraries/platform/usb/include/vtr/usb/controller.hpp", "from": "    t.untouched = true;", "to": "    t.untouched = false;", "test": "usb_test", "filter": "keeps its pipe until its completion", "why": "a transfer that never left the queue is untouched"},
- {"file": "libraries/platform/usb/include/vtr/usb/testing/detail/sim_host_impl.hpp", "from": "  t.untouched = false; // taken, or an error", "to": "  (void)0; // taken, or an error", "test": "usb_test", "filter": "whether the device took none", "why": "the simulated host says that a packet went out"}
+ {"file": "libraries/platform/usb/include/vtr/usb/testing/detail/sim_host_impl.hpp", "from": "  t.untouched = false; // taken, or an error", "to": "  (void)0; // taken, or an error", "test": "usb_test", "filter": "whether the device took none", "why": "the simulated host says that a packet went out"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "        } catch (const vtr::out_of_space&) { // still halted", "to": "        } catch (const vtr::io_failure&) { // still halted", "test": "usb_refused_test", "filter": "a halted notification endpoint", "preset": "linux-gcc", "why": "a halt's clear that is refused a coroutine frame ends ecm_device::run"},
+ {"file": "libraries/platform/usb/include/vtr/usb/detail/cdc_ecm_impl.hpp", "from": "          ++stats_.no_memory;\n        }\n        --notify_ops_;", "to": "          ++stats_.no_memory;\n          ++notify_ops_;\n        }\n        --notify_ops_;", "test": "usb_refused_test", "filter": "a halted notification endpoint", "preset": "linux-gcc", "why": "a refused clear stays counted as in flight, so no detach() ends again"},
+ {"file": "libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp", "from": "        } catch (const vtr::out_of_space&) { // still halted", "to": "        } catch (const vtr::io_failure&) { // still halted", "test": "usb_refused_test", "filter": "a halted keyboard is cleared", "preset": "linux-gcc", "why": "a halt's clear that is refused a coroutine frame ends keyboard::run"}
 ]

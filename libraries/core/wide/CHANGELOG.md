@@ -10,7 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `sub_overflow` with the result in its first operand: the sign was read after the result
   was written. The three functions, and `divmod`, may write into their operands.
 - Fixed: with the compiler's extensions on (`-std=gnu++23`, CMake's default) an
-  `unsigned __int128` or `__int128` became its low 64 bits. It converts whole.
+  `unsigned __int128` or `__int128` became its low 64 bits. It converts whole, and does so
+  with every standard option and library: with `-std=c++23`, or on Windows, it did not
+  compile.
 - `Int` has `& | ^ ~`, `++`, `--` and the assignments that `UInt` has; `UInt` has `^=`.
 - `to_double`, `isqrt` and `Int`'s constructor have their bodies in
   `detail/wide_impl.hpp`, which `wide.hpp` includes.

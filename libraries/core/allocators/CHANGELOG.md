@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `testing/refused_frames.hpp`: a default pool that a test can empty, for tests of what a
+  refused coroutine frame does. `usb`'s, `sd`'s and `lan95xx`'s use it.
+  Usage guide unchanged: the header is for tests.
 - `vtr::allocators` links the system's page source in a hosted build, as the archive
   `vtr::system-pages`, which is also in its installed package (decision 0113 item 5). A
   program outside this repository linked `vtr_allocators_hosted_pages` by hand, or did not

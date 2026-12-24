@@ -90,8 +90,8 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "if (e == io::error::unsupported && !t.requested()) { // halted: clear it (9.4.5)",
-  "to": "if (false) { // halted: clear it (9.4.5)",
+  "from": "  return e == io::error::unsupported;",
+  "to": "  return false;",
   "test": "lan95xx_test",
   "filter": "halted interrupt endpoint",
   "why": "a halted interrupt endpoint is cleared"
@@ -170,8 +170,8 @@
  },
  {
   "file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp",
-  "from": "if (ok)\n        phy_pending_ = false;",
-  "to": "if (true)\n        phy_pending_ = false;",
+  "from": "if (ok)\n    phy_pending_ = false;",
+  "to": "if (true)\n    phy_pending_ = false;",
   "test": "lan95xx_test",
   "filter": "failing after a PHY interrupt",
   "why": "a PHY interrupt whose handling failed is handled again"
@@ -229,5 +229,13 @@
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  disconnected_ = true;\n  ++stats_.tx_cut;", "to": "  ++stats_.tx_cut;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "a cut device does not say gone(), so no supervisor restarts it"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  ++stats_.tx_cut;\n  stop();", "to": "  ++stats_.tx_cut;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "what waits behind a cut send goes to the device"},
  {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (auto r = co_await reset_until_clear(reg::hw_cfg, bits::hw_cfg_lrst, stop); !r)\n    co_return r;", "to": "  (void)0;", "test": "lan95xx_test", "filter": "with part of its frame taken", "why": "a start without the Lite Reset leaves the cut frame open"},
- {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {", "to": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {\n  s.deadline.reset();", "test": "lan95xx_test", "filter": "until the host lets go", "why": "a send behind one that is stuck has no deadline of its own"}
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {", "to": "void device<H, T, Slots>::launch(tx_slot& s, vtr::lease buffer) noexcept {\n  s.deadline.reset();", "test": "lan95xx_test", "filter": "until the host lets go", "why": "a send behind one that is stuck has no deadline of its own"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "      } catch (const vtr::out_of_space&) { // still pending", "to": "      } catch (const vtr::io_failure&) { // still pending", "test": "lan95xx_refused_test", "filter": "run() refused a frame", "why": "a refused coroutine frame ends run()"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "        ++stats_.no_memory;\n      }\n      --run_ops_;", "to": "        ++stats_.no_memory;\n        ++run_ops_;\n      }\n      --run_ops_;", "test": "lan95xx_refused_test", "filter": "run() refused a frame", "why": "a refused frame leaves run()'s request counted as in flight, so no detach() ends again"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "dev_->ep0, s, register_buffer(), stop);", "to": "dev_->ep0, s, std::exchange(scratch_, {}), stop);\n  const auto got = c.buffer.size();\n  scratch_ = std::move(c.buffer);\n  c.buffer = register_buffer();\n  (void)c.buffer.append(got);", "test": "lan95xx_refused_test", "filter": "run() refused a frame", "why": "a register read whose frame is refused takes the scratch lease along"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/detail/lan95xx_impl.hpp", "from": "  if (auto r = co_await update_link(stop); !r)\n    co_return r;\n  ready_ = true;", "to": "  ready_ = true;\n  if (auto r = co_await update_link(stop); !r)\n    co_return r;", "test": "lan95xx_refused_test", "filter": "a start that is refused", "why": "a start() that ended in the link's requests says ready()"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": " && !out_clearing_ && run_ops_ == 0;", "to": " && !out_clearing_;", "test": "lan95xx_test", "filter": "detach cancels the notification read", "why": "run()'s read in flight is not counted by idle(), so start() and detach() do not wait for it"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<io::result<std::uint32_t>> read(", "to": "  task<io::result<std::uint32_t>> read(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "a register read's frame is a part of its caller's, once per call"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<void> handle_phy(", "to": "  task<void> handle_phy(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "run() holds the frames of a PHY interrupt's handling while it waits"},
+ {"file": "hal/lan95xx/include/vtr/lan95xx/lan95xx.hpp", "from": "  [[gnu::noinline]] task<void> clear_notify_halt(", "to": "  task<void> clear_notify_halt(", "test": "lan95xx_frames", "preset": "linux-clang", "why": "run() holds the frame of a halt's clear while it waits"}
 ]

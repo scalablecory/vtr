@@ -20,7 +20,8 @@
 // oldest.
 //
 // A halted endpoint (a read answered with STALL) is cleared, CLEAR_FEATURE(ENDPOINT_HALT)
-// with the toggle back to DATA0 (USB 2.0 9.4.5), and read again the next period.
+// with the toggle back to DATA0 (USB 2.0 9.4.5), and read again the next period. A clear with
+// no memory for its coroutine frame is counted, and tried again after the next read.
 // Endpoints of 8 to 64 bytes are taken (a boot report is 8; the read buffer holds 64).
 #pragma once
 
@@ -30,6 +31,7 @@
 #include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
@@ -158,6 +160,7 @@ struct keyboard_stats {
   std::uint64_t events_dropped = 0; // the ring was full
   std::uint64_t read_errors = 0;    // interrupt reads that failed (not NAKs)
   std::uint64_t idle_refused = 0;   // SET_IDLE stalled
+  std::uint64_t no_memory = 0;      // run() was refused a coroutine frame (tried again later)
 };
 
 template <host_controller H, io::timer_service T, std::size_t Events = 32>
@@ -241,10 +244,14 @@ public:
       } else if (c.status.error() == io::error::unsupported) { // halted: clear it (9.4.5)
         ++stats_.read_errors;
         in_.toggle = false;
-        auto r =
-            co_await control(*h_, *timers_, dev_->ep0, clear_halt(in_address_), vtr::lease{}, stop);
-        if (r.status)
-          ++stats_.halts;
+        try {
+          auto r = co_await control(*h_, *timers_, dev_->ep0, clear_halt(in_address_), vtr::lease{},
+                                    stop);
+          if (r.status)
+            ++stats_.halts;
+        } catch (const vtr::out_of_space&) { // still halted: the next read says so again
+          ++stats_.no_memory;
+        }
       } else if (c.status.error() != io::error::timed_out) {
         ++stats_.read_errors;
       }

@@ -130,7 +130,8 @@ private:
 // one. A write returning false means the response failed (the stream reset, no response
 // buffer, or no progress for write_timeout): stop writing. finish() is called for the
 // handler if it returns without. Trailers (add_trailer) follow the body in a HEADERS frame
-// that ends the stream.
+// that ends the stream. add_field has no count limit, as http::response's: the fields past
+// inline_fields go to the response's memory.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 class server_connection<Stream, Timers, Handler, Storage>::response_stream
     : public http::response_fields {
@@ -160,8 +161,6 @@ public:
         http::detail::owned_by_connection(name, http::prepared_for::response, 0))
       return false;
     http::response_more& held = more();
-    if (held.memory() == nullptr && !held.holds()) // the first: memory to keep them in
-      held = http::response_more(s_->resp_pool_, c_->arena.memory());
     auto* at = static_cast<char*>(held.scratch(name.size() + value.size(), 1));
     if (at == nullptr)
       return false;
@@ -262,8 +261,10 @@ public:
 
 private:
   friend class server_connection;
+  // Its memory (the fields past inline_fields, the trailers) is the response's own over the
+  // stream's arena memory, with resp_pool's buffers, as http::response's.
   response_stream(server_connection& s, stream_ctx& c, io::cancel_token stop) noexcept
-      : s_(&s), c_(&c), stop_(stop) {}
+      : http::response_fields(s.resp_pool_, c.arena.memory()), s_(&s), c_(&c), stop_(stop) {}
 
   bool fail() noexcept {
     failed_ = true;
@@ -667,7 +668,7 @@ void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept 
     }
     c.resp = std::move(q.posted);
     q.end_after = q.end;
-    if (q.out->more().holds() && q.end)
+    if (q.end)
       keep_trailers(c);
     c_->set_pending(c.id, n, q.end);
     took(q, false);
@@ -676,10 +677,11 @@ void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept 
 
 // Its body all posted, what the writer's memory holds (its trailers, the fields past
 // inline_fields the head was written from) goes with the stream, for fill_output to send
-// the trailers last (end_with_more) and release with it.
+// the trailers last (write_more) and release with it.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::keep_trailers(stream_ctx& c) noexcept {
-  c.more = std::move(c.body.out->more());
+  if (c.body.out->more().holds())
+    c.more = std::move(c.body.out->more());
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -688,7 +690,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
   if (out_.tailroom() < response_room + 64)
     return false; // after the flush
   // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
-  // fill_output (end_with_more), not with its head.
+  // fill_output (write_more), not with its head.
   const bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
   const std::uint64_t* length =
       q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;

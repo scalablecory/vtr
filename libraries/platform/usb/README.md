@@ -112,8 +112,8 @@ Footprint gate: `usb_footprint`.
   `tests/recovery_test.cpp` (the transmit deadline, teardown and recovery) and
   `tests/usb_hub_watch_test.cpp` (hot-plug on a hub's ports) make one `usb_test`;
   `tests/sim_bench.hpp` is the simulated bus they share.
-- `tests/usb_refused_test.cpp`: refused coroutine frames, over `tests/refused_frames.hpp`,
-  a default pool that a test can empty.
+- `tests/usb_refused_test.cpp`: refused coroutine frames, over
+  `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
 
 ## Ownership, cancellation, allocation
 
@@ -205,13 +205,13 @@ fails or times out after `try_transmit` returned is counted (`tx_errors`, `tx_ti
 not reported to the sender. The callers' conversion boundary is netstack's
 `attach_device` and receive loops (`libraries/net/netstack`, README, Errors).
 
-`hub_watcher::run` and `cdc::supervisor::run` are conversion boundaries for a coroutine
-frame that is refused (`out_of_space`), the sink's frames included: they count it
-(`no_memory`), wait, and make the step again. The devices of a lost hub are told gone in
-the same way, before `run` returns; if it is stopped first, `taken()` has those that the
-sink was not told of. A frame refused within `enumerate` may leave the device at address
-0: reset or disable its port before another device is enumerated.
-`hub_device::enumerate_port` does it for a port whose enumeration broke off.
+`hub_watcher::run`, `cdc::supervisor::run`, `ecm_device::run` and `hid::keyboard::run` are
+conversion boundaries for a coroutine frame that is refused (`out_of_space`), the sink's
+frames included: they count it (`no_memory`), wait, and make the step again. The devices
+of a lost hub are told gone in the same way, before `run` returns; if it is stopped first,
+`taken()` has those that the sink was not told of. A frame refused within `enumerate` may
+leave the device at address 0: reset or disable its port before another device is
+enumerated. `hub_device::enumerate_port` does it for a port whose enumeration broke off.
 
 ## Limits and frames
 
@@ -369,12 +369,11 @@ usb-net is unplugged. Hot-plug on a hub runs there over xHCI
 (`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (42 cases, the
 block contract among them), `dwc2_storage_test` and `xhci_storage_test` over the register
 models, and QEMU's `usb-storage` over both controllers with FAT and exFAT on it.
-`usb_refused_test`: the disk, the hub watcher and the supervisor with coroutine frames
-refused. `usb_frames`, `usb_mass_storage_frames`: the frames' sizes. The examples of the
-usage guide run as tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`)
-types on `examples/usb_pi.cpp`. The cases each test covers are in `tests/README.md`; the
-mutation specs, each killed, are in `tests/mutations.json` and
-`tests/mass_storage_mutations.json`.
+`usb_refused_test`: the disk and every `run` with coroutine frames refused. `usb_frames`,
+`usb_mass_storage_frames`: the frames' sizes. The examples of the usage guide run as
+tests, and `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on
+`examples/usb_pi.cpp`. The cases each test covers are in `tests/README.md`; the mutation
+specs, each killed, are in `tests/mutations.json` and `tests/mass_storage_mutations.json`.
 
 ## Benchmarks
 

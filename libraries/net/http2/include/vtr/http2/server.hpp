@@ -132,9 +132,18 @@ struct server_config {
   // conn_pool buffer; more are refused (REFUSED_STREAM, retryable), so one client cannot
   // take the pool from the others by opening streams it never finishes.
   std::uint32_t max_request_buffers = 4;
+  // A request's whole receipt, from its HEADERS to its END_STREAM, whatever arrives in
+  // between (HTTP/1.1's head_timeout and body_timeout together): past it a request whose
+  // body is buffered is answered 408 and its stream ended (RST_STREAM NO_ERROR, RFC 9113
+  // 8.1), and a pulled body fails its reader with timed_out (408 when the response has not
+  // started), counted in request_timeouts; the connection's other streams go on. Zero: no
+  // such deadline (a peer that sends a frame before each read_timeout keeps its request
+  // open). The handler's own time, after END_STREAM, is not counted.
+  time::duration request_timeout{};
 
   // Refuses a protocol config that is not valid, a timeout or accept backoff that is not
-  // positive (a backoff of 0 would spin on a failing accept), a negative linger, and no
+  // positive (a backoff of 0 would spin on a failing accept), a negative linger or
+  // request_timeout, and no
   // request buffers (every request with a body would be refused). serve() returns at once
   // and a server_connection closes its stream at once (counted in invalid_config) when the
   // config is not valid. A server_connection whose handler's always_fields are not a
@@ -142,7 +151,8 @@ struct server_config {
   [[nodiscard]] constexpr bool valid() const noexcept {
     const time::duration zero{};
     return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&
-           linger >= zero && accept_backoff > zero && max_request_buffers > 0;
+           linger >= zero && accept_backoff > zero && max_request_buffers > 0 &&
+           request_timeout >= zero;
   }
 };
 
@@ -173,6 +183,8 @@ struct server_stats {
   // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
   // the streams reset (CANCEL) when it still did not fit after read_timeout.
   std::uint64_t parked = 0, parked_resets = 0;
+  // Requests still arriving when server_config::request_timeout passed.
+  std::uint64_t request_timeouts = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
   // serve()'s failure path: each connection's end wakes an accept out of descriptors.
@@ -374,6 +386,9 @@ private:
     http::response_more more;
     http::retained fwd; // or a forwarded body
     std::size_t fwd_sent = 0;
+    // When the request must have ended (server_config::request_timeout); zero: no deadline
+    // (none configured, the request ended at its HEADERS, or it already passed).
+    time::instant request_until{};
     bool request_done = false; // END_STREAM received
     bool answered = false;     // a response went out (an error answer, the rest dropped)
     bool sent = false;         // its response ended while its task still ran (tasked kinds)
@@ -453,8 +468,9 @@ private:
   // Answers for every ended handler while out_ has room for a response head (the rest wait
   // for the next turn, after a flush), and drops a reset stream's.
   void answer_ended() noexcept;
-  // Requests the stop of every handler still running.
-  void stop_handlers() noexcept;
+  // Requests the stop of every handler still running. Out of line: once per connection, its
+  // loop over the slots is not run()'s to carry.
+  [[gnu::cold, gnu::noinline]] void stop_handlers() noexcept;
   // A handler ended: the connection's read, when one is waiting, is canceled, so the loop
   // answers it; at the connection's end, the waiting loop is resumed instead (returned).
   std::coroutine_handle<> handler_ended() noexcept;
@@ -555,13 +571,24 @@ private:
               response* rs = nullptr, vtr::lease* body = nullptr) noexcept;
   void response_done(stream_ctx& c) noexcept;
   void fill_output() noexcept;
-  // The last DATA, or the trailers, of a response holding more than its buffer
+  // The next DATA, or the trailers, of a response holding more than its buffer
   // (server_answer.hpp).
-  [[gnu::cold, gnu::noinline]] data_written end_with_more(stream_ctx& c,
-                                                          std::span<const std::byte> rest) noexcept;
+  [[gnu::cold, gnu::noinline]] data_written write_more(stream_ctx& c) noexcept;
   // A streamed response's last post: its trailers move to the stream (server_stream.hpp).
   [[gnu::cold, gnu::noinline]] static void keep_trailers(stream_ctx& c) noexcept;
   static bool needs_room(const event& ev) noexcept;
+  // The request deadline (server_config::request_timeout) of a stream whose HEADERS did not
+  // end it, from now; next_request_until_ set when no deadline is pending. Out of line, as
+  // the rest of the deadline's code: a connection without one pays a compare per turn.
+  [[gnu::noinline]] void start_deadline(stream_ctx& c) noexcept;
+  // Whether a request's deadline has passed: next_request_until_ is set and the clock is
+  // past it.
+  [[gnu::cold, gnu::noinline]] bool requests_due() const noexcept;
+  // When a request's deadline has passed, ends each request whose deadline passed
+  // (server_config::request_timeout's contract) and sets next_request_until_ to the earliest
+  // left. A buffered one waits for room in out_ for its 408 (it is tried again after the
+  // flush).
+  [[gnu::cold, gnu::noinline]] void expire_requests() noexcept;
   // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
   void note_buffers() noexcept;
   // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
@@ -581,6 +608,9 @@ private:
   Storage storage_{};
   connection* c_ = nullptr;
   vtr::lease in_, out_; // out_ is empty while a read waits
+  // The earliest request_until of the streams still arriving; zero when none has one. Set
+  // by on_request, recomputed by expire_requests.
+  time::instant next_request_until_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.

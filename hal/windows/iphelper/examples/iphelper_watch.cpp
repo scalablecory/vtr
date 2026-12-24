@@ -50,7 +50,8 @@ struct follower {
     try {
       const std::uint32_t index = iphelper::default_interface();
       const iphelper::interface_state now = iphelper::read_interface(index, {});
-      if (looked == 1 || now.address != home.address) // most calls concern something else
+      // Most calls concern something else.
+      if (looked == 1 || now.index != home.index || now.address != home.address)
         announce(now.address);
       home = now;
     } catch (const std::exception& e) { // the next change is another chance

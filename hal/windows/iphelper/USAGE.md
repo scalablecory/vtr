@@ -14,8 +14,7 @@ calls you when it is time to look again.
   your own, such as [vtr's](../../../libraries/net/dns/USAGE.md).
 - **For your own address alone,** `connect` a UDP socket to an address outside, and ask
   `getsockname`. Nothing is sent. It is the address that Windows would use for that way, a
-  VPN included, which this library can get wrong
-  ([below](#when-it-goes-wrong)).
+  VPN included.
 - **To listen for clients,** bind to any address, and you need not know yours.
 - **For more than this**, such as names of networks, speeds, metered connections or all
   addresses of all adapters, call `GetAdaptersAddresses` yourself, or the Windows Runtime's
@@ -92,9 +91,10 @@ connected:   yes
 - **`name_servers` fills your array,** and says how many it wrote, so never more than fit.
   They are those of all connections that are up, in the order in which Windows prefers the
   connections, and each comes once.
-- **`default_interface` is the connection of Windows' default route for IPv4,** as a
-  number. That is the one your packets leave by, but not under every VPN
-  ([below](#when-it-goes-wrong)). Whether they arrive is not tested.
+- **`default_interface` is the connection by which your IPv4 packets to the Internet
+  leave,** as a number. While a VPN takes them, it is the VPN
+  ([below](#when-it-goes-wrong)). Whether they arrive is not tested. `default_interface6`
+  is the same for IPv6.
 - **`find_interface` takes a name instead,** the one that Windows shows in its settings, in
   UTF-8. Text from `argv` is in UTF-8 only if your program asks Windows for it, so a name
   like `Büro` may not be found.
@@ -180,7 +180,8 @@ struct follower {
     try {
       const std::uint32_t index = iphelper::default_interface();
       const iphelper::interface_state now = iphelper::read_interface(index, {});
-      if (looked == 1 || now.address != home.address) // most calls concern something else
+      // Most calls concern something else.
+      if (looked == 1 || now.index != home.index || now.address != home.address)
         announce(now.address);
       home = now;
     } catch (const std::exception& e) { // the next change is another chance
@@ -201,6 +202,8 @@ a call from Windows, and nothing that concerns us
 - **A call says "look again", and not what is new.** Most are about another adapter, and
   one change of network brings many. That is why `look` compares, and why `follow` waits a
   moment. The 200 ms are our guess.
+- **It compares the connection too, not the address alone.** Two networks may give you the
+  same `192.168.1.5`, and the new neighbours have not heard of you.
 - **The first calls come at once,** on your thread, before the constructor returns. The
   first look and the later ones are then the same code.
 - **The constructor throws** a `vtr::failure` when Windows refuses to watch.
@@ -221,11 +224,10 @@ the calls that Windows makes at the start.
   [README](README.md#benchmarks) has the times.
 - **The address is `0.0.0.0`.** There is no connection, or it has no IPv4 address yet. Wait
   for the next call.
-- **The address is not the one your packets carry.** Some VPNs, OpenVPN with
-  `redirect-gateway def1` for one, leave the default route as it is and lay two routes
-  over it, `0.0.0.0/1` and `128.0.0.0/1`. Packets then go through the VPN, and
-  `default_interface` still names the cable. We mean to put this right. Until then, take
-  the connected UDP socket at the top.
+- **Your neighbours cannot reach the address.** While a VPN takes all traffic,
+  `default_interface` names the VPN's connection, and the printer next door is behind the
+  cable. A program for the local network lets its user name the connection, and asks
+  `find_interface`.
 - **The address is one that nobody else can reach.** In a virtual machine or a container,
   the connection that leads out may be a virtual one.
 - **A name server is missing.** Left out are those of connections that are down, IPv6
@@ -252,9 +254,6 @@ README.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::uint32_t index = iphelper::default_interface();` breaks 3: under a VPN that
-  lays two half routes over the default one, it is the wrong connection. Wanted: the
-  connection that Windows takes for an address you give.
 - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
   breaks 1: a cast of a `void*`, where the program wants to say which doorbell. Wanted:
   `iphelper::change_watch watch(bell);`.

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- With Clang the coroutine frames are far smaller: `start()` 3.8 KB, not 33 KB, and
+  `run()` 400 bytes while it waits, not 13.9 KB. A register access takes a frame of its
+  own.
+- Fixed: a coroutine frame that was refused ended `run()`, after which `detach()` timed out
+  for good; it could take the scratch lease along; and a `start()` that it ended could
+  leave the device `ready()`. `run()` now goes on, counted in `device_stats::no_memory`.
+- `idle()` counts `run()`'s read and register requests too, as `detach()` did, so `start()`
+  refuses to run while one is in flight. `ready()` is true once the link has been read.
 - Fixed: a send that ended with part of its frame taken left the device inside that frame,
   and the next frames could go out misframed until a restart. The device now stops:
   `gone()` is true, so the supervisor restarts it. New: `device_stats::tx_cut`. Hazards: a
