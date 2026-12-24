@@ -31,6 +31,11 @@ memory still goes back after a burst (0113 item 3).
   1,600,000. Cut into bounded pieces it does not finish: in a scattered order all chunks
   empty within the last few thousand frees, and no frees come after to do the rest.
   And 105 (scattered) to 391 (in order) of 391 chunks stayed until the next burst.
+- **Sort less while merging an inbox**, since the caller is about to take those blocks
+  again: nothing below 1536, 4608 or 8704 listed blocks, not 512. Merging and allocating
+  4096 blocks again falls from 7 or more ns a block to 3.3 with either of the larger two,
+  and the counts stay linear, but memory stays behind: 3 to 6 chunks after a burst, not 2,
+  as the last frees find more unsorted blocks than one free may sort (item 2).
 - **Never give back while the load is there, only on a call or a timer.** The pool has no
   timer, and nobody would make the call.
 
@@ -59,10 +64,12 @@ memory still goes back after a burst (0113 item 3).
 - A chunk's header is 1040 bytes, not 64: 0.4% of 256 KiB, about 2.5% of the 16 KiB of
   Cortex-M.
 - A load that goes up and down by far more than 512 blocks over a level one pays for the
-  sorting each time: 2.5 to 3 ns an allocate and free at 1000 blocks (9.3 before).
+  sorting each time: 2.5 to 3 ns an allocate and free at 1000 blocks (9.3 before). A
+  server meets it whose connections come and go by more than 512 blocks a CPU at a time.
 - A chunk is still held by one block in it (0113).
 - Merging an inbox still takes all that waits there in one call. When far more than 512
-  wait, they are sorted and taken one by one: 4.6 ns a block more (Evidence).
+  wait, they are sorted and taken one by one: 4.6 ns a block more (Evidence). A thread
+  that allocates what another frees meets it when it falls that far behind.
 - The page heap's give-back of a 2 MiB chunk walks its free runs. For the pool's chunks
   that stays under 0.12 runs looked at a free up to 800 MB, so it is left as it is. For
   single pages freed in a scattered order it is quadratic, 27, 101 and 202 runs a free at
