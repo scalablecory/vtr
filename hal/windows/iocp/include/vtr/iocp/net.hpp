@@ -294,6 +294,8 @@ public:
   // thrown.
   static basic_udp_socket bind(port& on, const E& ep, const options_type& options = {});
 
+  // Let one coroutine receive: more receives waiting at once make each datagram dearer (the
+  // README, "Known hazards"). What arrives in between waits in the socket's buffer.
   io::slot_awaiter<recv_ops> receive_from(vtr::lease buffer, io::cancel_token token = {}) noexcept {
     return {socket_.owner(),
             std::move(buffer),
