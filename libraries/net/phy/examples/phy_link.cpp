@@ -1,8 +1,8 @@
 // Brings an Ethernet port up: finds the PHY, lets it negotiate, waits for the link.
-#include "sim_phy.hpp"
 #include <cstdio>
 #include <expected>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 

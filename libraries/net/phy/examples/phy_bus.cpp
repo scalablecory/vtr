@@ -1,9 +1,9 @@
 // The way to a PHY through a network device of your own: a bus is two functions.
-#include "sim_phy.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <expected>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 

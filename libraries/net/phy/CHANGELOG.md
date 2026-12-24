@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The simulated MDIO bus is public: `<vtr/phy/testing/sim_mdio.hpp>`, for tests of programs
+  that use this library. It was `tests/sim_phy.hpp`.
 - A usage guide, `USAGE.md`, with four tested examples (`phy_link`, `phy_bus`,
   `phy_follow`, `phy_ten_gig`) in place of `phy_example`.
 - Fixed: a PHY that is gone (all ones on the bus) read as a link of the highest mode, and

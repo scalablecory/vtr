@@ -60,9 +60,8 @@ stack) go together.
       `tests/` cannot be included by a program outside the repository, so nobody can test
       a program without the part. It is so for `ti` ([guide](../hal/ti/USAGE.md)),
       `sciosense`, `skyworks`, `bcm2835` and `rp2350`, whose examples include `../tests/`,
-      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices, and
-      for `phy` ([guide](../libraries/net/phy/USAGE.md)), whose `tests/sim_phy.hpp`
-      `cadence`'s tests use too.
+      and for `virtio` ([guide](../hal/virtio/USAGE.md)), whose models are of devices.
+      Done for `phy`: `<vtr/phy/testing/sim_mdio.hpp>`.
       Recommended: move each model to include/vtr/NAME/testing/ as it is. It is the tree's
       rule for a model that a second component uses (`.claude/rules/drivers.md`), and the
       GPSDO HAT's twin is that second user for some

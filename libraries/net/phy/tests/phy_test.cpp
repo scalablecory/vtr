@@ -1,10 +1,9 @@
-// The generic PHY drivers against the simulated MDIO bus (sim_phy.hpp): identification and
+// The generic PHY drivers against the simulated MDIO bus (sim_mdio.hpp): identification and
 // scanning, reset (and a reset that never ends), auto-negotiation's advertisement and its
 // resolution (Annex 28B.3 priority, table 28B-3 pause), forced modes, loopback, the
 // latched-low link bit, bus failures at every access, the MMD indirect registers, and
 // clause 45 PHYs.
-#include "sim_phy.hpp"
-
+#include <vtr/phy/testing/sim_mdio.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;

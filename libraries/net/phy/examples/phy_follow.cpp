@@ -1,9 +1,9 @@
 // Follows a link for as long as a device runs: cables pulled, a bus that hangs, a PHY gone.
-#include "sim_phy.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <optional>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 

@@ -37,9 +37,9 @@ Footprint gate: `phy_footprint`.
   tables, `c22_phy`, `c45_phy`, `find_c22`, declared with their contracts.
 - `include/vtr/phy/detail/phy_impl.hpp`: the bodies of `resolve_autoneg`, `c45_speed`,
   `find_c22` and the two PHYs' member functions.
-- `tests/sim_phy.hpp`: a register model of clause 22 and 45 PHYs on one bus (latched
-  link, negotiation against a partner, reset, MMD indirect access, QEMU's GEM PHY
-  behaviour, bus failures); the cadence tests use it too.
+- `include/vtr/phy/testing/sim_mdio.hpp`: for tests, not for images: a register model of
+  clause 22 and 45 PHYs on one bus (latched link, negotiation against a partner, reset, MMD
+  indirect access, QEMU's GEM PHY behaviour, bus failures).
 
 ## Ownership, cancellation, allocation
 A PHY driver holds a bus reference, an address and the last link state reported
@@ -83,7 +83,7 @@ not: call it again. A bus whose `read` or `write` throws ends the program.
   1000BASE-T), next pages, clause 45 vendor MMDs.
 
 ## Verification
-`tests/phy_test.cpp` (35 cases) against the register model `tests/sim_phy.hpp`: both
+`tests/phy_test.cpp` (35 cases) against the register model `testing/sim_mdio.hpp`: both
 drivers' identification, reset, negotiation, forced modes, loopback, status and latched
 drops, the priority and pause tables row by row, and a bus failure, or the PHY's
 disappearance, at every access of every operation. The `cadence` tests drive these drivers

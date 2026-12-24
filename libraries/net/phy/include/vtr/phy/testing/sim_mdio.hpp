@@ -1,4 +1,4 @@
-// A simulated MDIO bus with PHYs on it, for the PHY drivers' tests, written from IEEE 802.3
+// Not for images. A simulated MDIO bus with PHYs on it, for tests, written from IEEE 802.3
 // clauses 22, 28, 40 and 45 (not from any driver):
 //  - a clause 22 PHY: BMCR reset restores the defaults (self-clearing, or stuck), restart
 //    of auto-negotiation completes it against the link partner's abilities (ANLPAR and

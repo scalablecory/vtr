@@ -32,10 +32,10 @@ This brings a port up, and works for any bus:
 <!-- example: examples/phy_link.cpp -->
 ```cpp
 // Brings an Ethernet port up: finds the PHY, lets it negotiate, waits for the link.
-#include "sim_phy.hpp"
 #include <cstdio>
 #include <expected>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 
@@ -332,8 +332,8 @@ back with its defaults. [phy_link.cpp](examples/phy_link.cpp) and
 [phy_follow.cpp](examples/phy_follow.cpp) do these things.
 
 It has no time in it: a negotiation is over when it starts. After the cable came back a
-real PHY negotiates by itself, and for this one your test calls `start_autoneg`. It is in
-this library's `tests/sim_phy.hpp`, so a program outside this repository has to copy it.
+real PHY negotiates by itself, and for this one your test calls `start_autoneg`. It is
+`<vtr/phy/testing/sim_mdio.hpp>`, for tests only.
 
 ## Where it stands
 
@@ -355,8 +355,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   itself the first time.
 - `link.error() == phy::error::absent ? "no PHY on the bus" : "the PHY failed");` breaks 2:
   the errors have no text, and the bus's own reason is gone. Wanted: `describe(error)`.
-- `#include "sim_phy.hpp"` breaks 4: the simulated bus is a file of the tests, out of reach
-  for others. Wanted: `<vtr/phy/testing/sim_mdio.hpp>`.
 - "Vendor registers, PHY interrupts" breaks 4: many boards need one of a PHY's own
   registers set before its link works. Wanted: a place for that step, and the common ones
   done.

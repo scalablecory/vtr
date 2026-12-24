@@ -1,6 +1,6 @@
 # phy's tests
 
-`phy_test.cpp`, against `sim_phy.hpp`:
+`phy_test.cpp`, against `<vtr/phy/testing/sim_mdio.hpp>`:
 
 - identification and absence, the scan, reset and the bounded stuck reset;
 - advertisement (all modes, a subset, none), the Annex 28B.3 priority at each step of its

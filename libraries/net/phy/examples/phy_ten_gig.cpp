@@ -1,7 +1,7 @@
 // Reads the link of a 10 gigabit PHY, whose registers are of the newer kind (clause 45).
-#include "sim_phy.hpp"
 #include <cstdio>
 #include <vtr/phy/phy.hpp>
+#include <vtr/phy/testing/sim_mdio.hpp>
 
 namespace phy = vtr::phy;
 
