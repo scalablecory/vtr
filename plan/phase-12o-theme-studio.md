@@ -7,6 +7,10 @@ allow a user to create a color theme visually, with the output being a snip of C
 that defines the theme using vtr theme. what do you think? it feels genuinely useful, it
 dogfoods the library, it is an ambitious showcase. i think it has a lot to love."
 
+Shown the lead's proposal (the items below, placed in M5c), the owner: "i love all of
+this. put it into the plan." (2026-12-24). That is said of the proposal as a whole; its
+details stay Claude's reading.
+
 Claude's reading:
 - The theming library is 12g (j6a) (M5): this phase starts once it has landed.
 - Placed in M5c, beside the other showcases of one library (decided by the lead). The
