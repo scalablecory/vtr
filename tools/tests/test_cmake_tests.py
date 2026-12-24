@@ -40,6 +40,17 @@ class GlobalProperties(unittest.TestCase):
         self.assertEqual(it.tests, ['once'])
 
 
+class LinksAndWords(unittest.TestCase):
+    def test_links_gather_every_call_without_the_scope_words(self):
+        it = run('add_library(a STATIC a.cpp)\ntarget_link_libraries(a PUBLIC b PRIVATE c)\n'
+                 'target_link_libraries(a INTERFACE d)\ntarget_link_libraries(e f)\n')
+        self.assertEqual(it.links, {'a': ['b', 'c', 'd'], 'e': ['f']})
+
+    def test_words_are_the_tests_whole_command(self):
+        it = run('set(m --machine virt)\nadd_test(NAME t COMMAND python3 r.py ${m} "a b")\n')
+        self.assertEqual(it.words, {'t': ['python3', 'r.py', '--machine', 'virt', 'a b']})
+
+
 class EmptyListItems(unittest.TestCase):
     def test_list_length_counts_empty_items(self):
         it = run('set(L "" a "" b)\nlist(LENGTH L n)\n')

@@ -239,6 +239,8 @@ class Interp:
         self.sources = {}  # executable name -> absolute source paths
         self.commands = {}  # test name -> its COMMAND's first word
         self.wrapped = {}  # test name -> the targets whose files its later words name
+        self.words = {}  # test name -> its COMMAND's words
+        self.links = {}  # target -> what target_link_libraries names for it
         self.dirs = {}  # test name -> the source directory whose CMakeLists added it
         self.test_names = set()  # every add_test so far, for if(TEST name)
         # A directory's tests, then its subdirectories' in the order they were added: the
@@ -796,6 +798,10 @@ class Interp:
             kind = self.targets.get(a[2], kind)
         self._target(a[0], kind)
 
+    def c_target_link_libraries(self, a, raw):
+        named = [x for x in a[1:] if x not in ('PRIVATE', 'PUBLIC', 'INTERFACE')]
+        self.links.setdefault(a[0], []).extend(named)
+
     def c_add_custom_target(self, a, raw):
         self._target(a[0], 'UTILITY')
 
@@ -808,6 +814,7 @@ class Interp:
         name = a[a.index('NAME') + 1] if 'NAME' in a else a[0]
         rest = a[a.index('COMMAND') + 1:] if 'COMMAND' in a else a[1:]
         self.commands[name] = rest[0] if rest else ''
+        self.words[name] = rest
         self.wrapped[name] = re.findall(r'\$<TARGET_FILE:([^>]+)>', ' '.join(rest[1:]))
         self.dirs[name] = self.dir
         self.node['tests'].append(name)
