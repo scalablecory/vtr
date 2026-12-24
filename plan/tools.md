@@ -1834,6 +1834,12 @@ Done:
   writes in its working directory): one reached main's merge from `speed`
   (2026-12-23); `.gitignore` now ignores them, and the test that wrote it should write
   under `build/` (`LLVM_PROFILE_FILE`). (The lead, 2026-12-23.)
+- [ ] **H60.** `tools/perf/uprof.py bench --filter` with a space in the text fails: uProf
+  splits the program's arguments, the benchmark prints its usage, and the tool says only
+  "the benchmark did not finish under uProf". It should quote the argument, or refuse the
+  text at once; and show the program's standard error. Names in `rio_bench` cannot be
+  chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
+  2026-12-24.)
 
 Done:
 
