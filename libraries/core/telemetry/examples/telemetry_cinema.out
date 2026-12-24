@@ -1,0 +1,5 @@
+tickets.sold 11
+tickets.refused 1
+tickets.free_seats 69 gauge
+popcorn.queue 3 gauge
+popcorn.longest_queue 4 peak

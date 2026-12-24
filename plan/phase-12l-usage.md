@@ -298,6 +298,23 @@ parts of the same area, each closed as a batch.
         the guide now gives them, and `spare()` with `commit()`. Claim cut: that what a
         slice's last copy calls stays on its thread. Found: nothing in the tree uses
         `share`, `chain` or `io_vector` (12m).
+  - [x] `sync`: an informed demo. A fresh agent wrote a kitchen (a queue of orders, two
+        ovens, an opening, a waiter who gives up) and a logger fed by two threads: both
+        compiled and ran right the first time, and the event, the shape of `mpsc_ring` and
+        what a ring left over does are now in the guide. Corrected: the README said that
+        every wait takes a token, which `mutex::lock` does not.
+  - [x] `log`: an informed demo. A fresh agent wrote a lift's log (categories, settings, a
+        sink that adds up floors, a burst, a test) from the guide. Its questions are
+        answered there: which member of a value to read, whose clock the time is, and that
+        a sink never sees an event that was left out.
+  - [x] `telemetry`: an informed demo. A fresh agent wrote a ferry's page (three threads,
+        a kitchen, a fixed buffer, a check) from the guide, and it was right the first
+        time. It nearly read the peak of a sum as the ferry's: the guide now says what it
+        is.
+  - [x] `random`: an informed demo. A fresh agent wrote a lottery (two draws, tickets
+        nobody can forge, a source that fails) from the guide; it guessed one header's
+        name wrong, which the guide now gives, and missed that a key must be kept for the
+        codes to outlive the program. Found: `between` is wrong for wide ranges (12m).
 - [ ] Batch 2, I/O and the runtime's corners: `executor`, `async-io`, `simulation`,
       `charconv`, `parse`, `wide`, `fmath`, `linalg`, `throw-trace`, `unwind`, `cxxabi`,
       `core-cache`.

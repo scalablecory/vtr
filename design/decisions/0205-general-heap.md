@@ -137,6 +137,13 @@ Three records written after or beside that research bind the design:
     page did not change that; another class cannot use them, so the heap grows sooner; and
     the heap on one core got 72 bytes of code over its bound. A form that keeps pages in one
     segment only would bound the first of these; it is not tried.
+  - `collect()` answers `now`, `later` or `none` (2026-12-24). It said whether it had found
+    something, so an idle loop that stopped at `false` left the segments it had not come to
+    and the cache. `now` holds until a whole round has found nothing, and ends, because each
+    call finds something or moves the round on; `later` is a delay or a kept empty page, and
+    the owner needs to wake for it. The alternative, a `bool` that is true while anything is
+    left, makes a loop spin for the whole delay; a time to wake at would say more, but the
+    store without a clock has none to give.
 - **11. The provider contract gains page sizes, a huge request and `decommit`**, as the
   concept `alloc::paging_provider`, which refines `memory_provider`:
   - `page_sizes()` says which sizes the provider can back memory with now. It is a hint

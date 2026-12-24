@@ -195,9 +195,12 @@ class Deps(unittest.TestCase):
         self.assertEqual(calls[-1], 'tools/decisions.py check')
 
     # What needs the configured linux-gcc, and the unit tests that read no document.
-    LEFT_OUT = ['tools/ci/unit_tests.py', 'tools/check-deps/check_deps.py build/linux-gcc',
+    # The tool tests are those the change reaches, or with --full every one.
+    LEFT_OUT = ['tools/ci/unit_tests.py --affected',
+                'tools/check-deps/check_deps.py build/linux-gcc',
                 'tools/tests/build_target_labels.py --configured --check',
                 'tools/check-deps/typeinfo_names.py', 'tools/cmake_tests.py --self-test']
+    FULL = ['tools/ci/unit_tests.py'] + LEFT_OUT[1:]
 
     def run_reach(self, status, *args):
         """(process, calls) of a deps for which deps_reach.py exits with `status`."""
@@ -229,8 +232,18 @@ class Deps(unittest.TestCase):
     def test_full_runs_everything_and_asks_nothing(self):
         p, calls = self.run_reach(10, '--full')
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual([c for c in calls if c in self.LEFT_OUT], self.LEFT_OUT)
+        self.assertEqual([c for c in calls if c in self.FULL], self.FULL)
         self.assertNotIn('tools/ci/deps_reach.py', calls)
+        self.assertNotIn('tools/ci/unit_tests.py --affected', calls)
+
+    def test_each_part_s_time_is_on_a_line_of_the_log(self):
+        p, _ = self.run_reach(0)
+        log = Path(re.search(r'log: (/\S+)$', p.stdout, re.M)[1]).read_text().splitlines()
+        times = [line for line in log if line.startswith('[time] deps: ')]
+        self.assertEqual([re.sub(r' \d+ s$', ' N s', t) for t in times], [
+            '[time] deps: the documents and sources done at N s',
+            '[time] deps: the linux-gcc configure done at N s',
+            '[time] deps: the tool tests done at N s'])
 
     def test_a_failure_among_the_kept_checks_or_the_document_tests_fails(self):
         for failing in ('mutate.py --self-test', 'unit_tests.py --documents'):
@@ -287,6 +300,11 @@ class DepsLogs(unittest.TestCase):
         """The log a run's output names."""
         return Path(re.search(r'log: (/\S+)$', '\n'.join(lines), re.M)[1])
 
+    @staticmethod
+    def text(log):
+        """A log's text without the lines that time the stage's parts."""
+        return ''.join(l for l in log.read_text().splitlines(True) if not l.startswith('[time]'))
+
     def test_the_failed_tests_are_named_in_the_last_lines(self):
         status, lines = self.deps(
             'echo "FAIL: test_x (test_a.A.test_x) (argv=(1, 2))"\n'
@@ -311,13 +329,13 @@ class DepsLogs(unittest.TestCase):
     def test_a_failed_log_survives_the_runs_after_it(self):
         _, lines = self.deps('echo "the only record"\nexit 1\n')
         failed = self.log_of(lines)
-        self.assertEqual((self.logs / 'deps.log').read_text(), 'the only record\n')
+        self.assertEqual(self.text(self.logs / 'deps.log'), 'the only record\n')
         status, lines = self.deps('echo passed\n')
         self.assertEqual((status, len(lines)), (0, 1))
         self.assertEqual(self.log_of(lines), self.logs / 'deps.log')
-        self.assertEqual((self.logs / 'deps.log').read_text(), 'passed\n')
+        self.assertEqual(self.text(self.logs / 'deps.log'), 'passed\n')
         self.deps('echo "failed again"\nexit 1\n')
-        self.assertEqual(failed.read_text(), 'the only record\n')
+        self.assertEqual(self.text(failed), 'the only record\n')
 
     def test_a_run_beside_a_failing_one_leaves_its_log_whole(self):
         """The second run starts and ends while the first's unit tests run."""
@@ -325,8 +343,8 @@ class DepsLogs(unittest.TestCase):
         inner.write_text('echo "the run beside it"\n')
         _, lines = self.deps('echo before\nVTR_FAKE_TESTS=%s sh %s deps >/dev/null\n'
                              'echo after\nexit 1\n' % (inner, self.ci))
-        self.assertEqual(self.log_of(lines).read_text(), 'before\nafter\n')
-        self.assertEqual((self.logs / 'deps.log').read_text(), 'before\nafter\n')
+        self.assertEqual(self.text(self.log_of(lines)), 'before\nafter\n')
+        self.assertEqual(self.text(self.logs / 'deps.log'), 'before\nafter\n')
 
     def test_old_failed_logs_are_dropped_and_other_stages_kept(self):
         runs = self.logs / 'runs'

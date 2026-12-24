@@ -130,10 +130,8 @@ On `tools` with main merged in:
 
 ## How the work reaches main
 
-- The branch is `tools`, made from main. The PC's lead merges main into it at least once a
-  day and before each push, and pushes only that branch: never main, never a force-push.
-  The Linux lead reviews it, merges it into main with `git merge --no-ff`, runs
-  `tools/ci.sh deps` and pushes main, as for the PC's other branches.
+- Since 2026-12-24 as [windows-pc.md](windows-pc.md) says: the PC's lead merges into main
+  itself, under a claim in [claims.md](../claims.md).
 - Commit each coherent unit with its tick. Every commit message ends with the attribution
   lines the session's instructions give.
 - When a batch is ready, push it, with what the Linux lead must know in
