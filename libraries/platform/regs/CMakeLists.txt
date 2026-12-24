@@ -28,7 +28,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endforeach()
   # A statically selected write is the volatile store and nothing else (x86-64 code).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-    add_test(NAME regs_asm_check COMMAND Python3::Interpreter
+    add_test(NAME regs_asm_check COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_check.py ${CMAKE_CXX_COMPILER}
       ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/tests/asm_probe.cpp)
     set_property(TEST regs_asm_check APPEND PROPERTY LABELS
