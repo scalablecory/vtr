@@ -1,0 +1,150 @@
+# 0237: The asynchronous log: operations as start, progress and end records, and run-time levels
+
+- Status: proposed
+- Date: 2026-12-24
+- Phase: 12g (item (j), parts j1 and j2)
+- Governs: `libraries/core/log/`
+
+## Context
+
+The owner (2026-12-24) wants the showcase to make concurrency visible: "the current log
+looks like things might be happening sequentially"; "a log line that evolves -- an async
+i/o could indicate its current status, some graphical spinner could be shown while it's in
+progress, the log line itself would support a 'started' and 'finished' time"; "cheap to
+emit, give breadcrumbs for the UI"; "easy to turn off (like log level filters at runtime
+*and* compiletime)".
+
+Decision 0108 items 20 to 23 made each record a one-shot event: an instant, a level, a
+category, a static message template and up to six typed fields, 192 bytes, put in a
+per-core ring by the call site and formatted only by the sinks. Filtering is compile-time
+only. Item 24 routes the protocol libraries' events through the host's seams (`Reports`,
+`on_event`, observers), so no protocol library depends on `log`.
+
+A renderer that draws an operation as a line that evolves (the display's waterfall, 12g
+(j3); the browser's, (j4)) needs, for each operation: when it started and ended, what it
+is, what it is doing now, what it is part of, and how it ended. Those must come out of the
+same stream of records, at the cost of a record each, with nothing kept for open
+operations anywhere but in the operation's own frame.
+
+## Alternatives
+
+- **Formatting at emit**: the call site renders a status text ("fetching upstream.test")
+  into the record. Every emit then pays the formatting the sinks do today only once per
+  sink, on the drain's core and not the caller's, and a structured sink loses the fields.
+  Refused: it moves the cost to the hot path, which item 20 exists to avoid.
+- **A span table in the drain**: the logger keeps a table of open operations (id, start,
+  label, state), updated by the records, and renderers read the table. It bounds the
+  operations open at once (a table full of slow lookups refuses new ones, or grows: every
+  logger pays its size whether it traces or not), it must be shared by the drain and the
+  call sites (atomics in the multicore form), and its state duplicates what the records
+  already carry. Refused: the stream alone is enough when each record of an operation
+  carries the operation's id, parent and start.
+- **Breadcrumbs in the protocol libraries** (proposed by the worker; refused by the lead,
+  2026-12-24): each library type that runs an operation (`ntp::full_client`,
+  `dns::resolver`, the mDNS responder, the DHCP client, the TLS and HTTP connections)
+  takes one more template parameter, a tracer (`log::off`, empty, or a pointer to a
+  logger), and writes the breadcrumbs under its own category. It sees every step, but it
+  gives each library a dependency on `log` and a template parameter, against item 24.
+  Chosen instead: item 9 below.
+- **A run-time level as a branch on a global**: one flag per category, a global variable.
+  It costs every program a global and a load, also one that never changes a level, and
+  two loggers of one program share it. Refused for a `Config` choice, item 6.
+
+## Decision
+
+- **1. Kinds**: a site (item 20's static call-site description) gains a kind: `event`
+  (item 20's record, the default), `start`, `progress`, `done`, `failed`, `cancelled`,
+  and `drops` (the drain's drop warning, item 21). The kind is static, in the site, so
+  a record does not grow for it and a sink tells the kinds apart by one load.
+- **2. Fields**: a record of an operation carries its id (32 bits, in the record's four
+  bytes of padding: the record stays 192 bytes), its parent's id (0: none) and the
+  instant it started, in the last of its six field slots. Every record of an operation
+  carries all three, so a renderer that lost the `start` to a drop still draws the
+  operation from its `end`: its bar from the start instant, under its parent. An
+  operation's message therefore takes at most five fields (a compile error past that).
+  The text and arguments are a site's and fields as today: a `start` is its label
+  ("query {server}"), a `progress` its state ("request sent"), an end its result
+  ("offset {ms} ms"). An end's elapsed time is its instant less the start, which the
+  console prints and a renderer computes.
+- **3. Ids**: a counter in the logger, 32 bits, 0 skipped; one per core, with the id
+  `n * cores + core`, in the multicore form, so no atomic is needed in either form. Ids
+  wrap after 2^32 operations (a core's in the multicore form): a renderer that keeps an
+  operation open that long may see its id again.
+- **4. The token**: `lg.start<C, "label {x}">(x)` returns an operation token, or
+  `lg.start<C, "...">(parent.id(), x)` with a parent. The token is move-only, allocates
+  nothing and lives where the caller keeps it (a coroutine frame, a connection's state).
+  It holds the logger's address, its id, its parent and its start instant (24 bytes on
+  both pointer widths). `op.progress<"state {s}">(s)` writes a `progress`;
+  `op.done<"...">(...)` and `op.failed<"...">(...)` write the end and close it; a closed
+  token ignores further calls. Its destructor writes `cancelled` when nothing ended it,
+  so no line is left open by an exception or a cancelled coroutine. Moving a token moves
+  the operation; assigning one ends the operation the target held as cancelled first.
+- **5. Levels of an operation**: the start's level and category filter it (item 22's
+  compile-time filter, then item 6's run-time one). Its `progress` and end records are
+  written whenever the operation is open, whatever the level is by then, so an operation
+  started while its category is on always ends. A `done` is at the start's level; a
+  `failed` at warning or the start's level when higher; either may name another level
+  (`op.done<level::notice, "404">()`), which colours it and does not filter it.
+- **6. Run-time levels**: `Config::level_slots` (0 by default) gives the logger a table
+  of that many minimum levels, one byte each, indexed by category id, set while it runs
+  (`set_level(cat, level)`, `set_off(cat)`, `set_all(level)`). A call whose level and
+  category the compile-time filter keeps then makes one compare against its category's
+  byte; with 0 slots there is no table and no compare. A call site in a category whose
+  id is not below `level_slots` does not compile. In the multicore form the bytes are
+  relaxed atomics (a plain load on every target). A threshold set while records of the
+  category are in the rings does not remove them.
+- **7. Compiled out**: when the start's level or category is compiled out, the token is
+  an empty type and every call on it is nothing: no clock read, no id, no copy, no field.
+  An empty local that lives across a `co_await` may still take a byte of a coroutine
+  frame; a host keeps its tokens as `[[no_unique_address]]` members of state that is in
+  the frame already, so compiled out they take nothing (measured in the evidence).
+  Turned off at run time, the token is inert: its logger pointer is null, and each call
+  on it is one branch.
+- **8. Drops**: an operation's records go through the ring as any record, and a full ring
+  drops them as any (item 21). The drain's drop warning (kind `drops`, with its core)
+  tells a renderer that any operation open on that core may have lost its records: it
+  marks those lines unknown until another record of theirs arrives. A `start` that is
+  dropped still opens its operation (the token holds the id), so its `progress` and end
+  are written after the drop warning.
+- **9. Where the breadcrumbs are made** (the lead, 2026-12-24, keeping item 24): in the
+  host, at the seams that exist: the request wrapper (`logged_handler`) for HTTP
+  requests, `https_server`'s handshake for TLS, the resolvers that report (DNS lookups),
+  the mDNS part's observer, the address-change hooks (DHCP), `ntp::full_client`'s
+  `on_event` (NTP queries), and the fetcher (the upstream fetch). Where a state is visible
+  only inside a library (an NTP query's reply, a DHCP exchange's messages, an mDNS
+  probe's rounds, a TLS handshake's steps), the library reports it through an event
+  callback in item 24's shape: a callable or an optional observer member, defaulted to
+  nothing, so an unset one adds no code and no field; the event is the library's own type
+  (an enum or a struct), not log text. The host's callback turns it into a breadcrumb.
+  Each library stays usable and testable without `log`.
+- **10. The console**: the console sink prints an operation's records as lines tied by
+  id, after the level letter and the category: `> #41 label (in #40)` for a start (the
+  parent when it has one), `~ #41 state` for a progress, and `< #41 (23 ms) result` for
+  an end (`x` in place of `<` for `failed`, the result text "cancelled" for a cancelled
+  one). The elapsed time is short: microseconds below a millisecond, a decimal below ten
+  milliseconds, whole milliseconds below a second, then seconds with a decimal. The
+  markers are ASCII, so the serial console, the display's font and the screen replay
+  (`screen_text.py`) all read them. With colours the marker takes the result's colour
+  (green done, red failed, yellow cancelled).
+
+## Consequences
+
+- An operation costs a record per start, progress and end: a request with three steps is
+  five records where it was one line. Rings sized for one-shot events drop under the same
+  load; a host sizes its rings from its own measured peak (12g (j) item 8's test).
+- A program that logs no operation pays nothing for this (no code at a call site, no
+  field in a record or the logger); one with `level_slots` 0 pays nothing for run-time
+  levels. A logger with level slots pays its table and a load and compare per kept call.
+- A record of an operation has five fields where an event has six.
+- The kinds and the fields are the contract the display ((j3)), the browser ((j4)) and
+  any structured sink read; a change to them changes theirs.
+- Revisit if renderers need an operation's label at its end without its start (a record
+  could carry it, at the end's cost), or if 32-bit ids wrap within an operation's life on
+  a real load.
+
+## Evidence
+
+To be filled from the first build: the token's size on both pointer widths, the frame
+sizes of an instrumented HTTP request's and TLS handshake's coroutines in each mode (on,
+off at run time, compiled out), `log_call_site_footprint` for a compiled-out operation,
+and log_bench's ns per operation in each mode.
