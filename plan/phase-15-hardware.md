@@ -23,11 +23,11 @@ item 2) turns its subsystems on in order. Each step does three things:
   fails without the fix.
 
 Each target's results go in `design/hardware/`, with each difference from the emulated
-machine explained. Each run on a board is recorded from its log with `tools/boards.py
-record`, which moves the board's support page (`platforms/support/`) to "tested"; the
-test and the lines its log must have go in the board's manifest there first
-(`hardware_tests`; phase 12n). Each target's cycle and latency costs are taken with 13k item 4's
-harness, where the target has the part:
+machine explained. Each run on a board is recorded from its log with
+`tools/boards.py record`, which moves the board's support page (`platforms/support/`) to
+"tested"; the test and the lines its log must have go in the board's manifest there first
+(`hardware_tests`; phase 12n). Each target's cycle and latency costs are taken with 13k
+item 4's harness, where the target has the part:
 - interrupt entry and exit cycles;
 - GPIO write latency, and UART, SPI and I²C transaction latency;
 - the DMA setup crossover;
