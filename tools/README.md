@@ -234,32 +234,32 @@ Components:
 - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
   how to retake them): takes the measurement lock (`perf/lock.py`; refuses a machine that
   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,
-  drives HTTP/1.1 and HTTP/2 traffic (`h2.py`, a minimal HTTP/2 client), takes the QEMU
-  display with QMP's `screendump`, renders `/fail`'s and `/fail/plain`'s pages in a
-  headless browser, loads the dashboard (`/`) live in headless Chromium over its DevTools
-  pipe (`cdp.py`, standard library only: waits until the page's script has filled each
-  panel, drives requests the server panel and the log then show, and fails on any script
-  exception, console error or failed request), and writes them under
-  `examples/hello-web/docs/` through `png.py`
-  (indexed when it can be, then the first PNG optimizer found: oxipng, zopflipng, optipng;
-  none refuses). Dev tools (decision 0111): oxipng from `cargo install --locked oxipng`
-  (rustup's cargo; the binary lands in `~/.cargo/bin`, or with `--root ~/.local` in
-  `~/.local/bin`, both searched), and Playwright's headless Chromium
-  (`npx playwright install chromium` puts `chromium_headless_shell-*` in
-  `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
-  (no GIF tool needed). HTTP starts after basic readiness and the first NTP clock
-  adjustment; final capture still waits for genuine live ensemble refinement.
-  Boot and background convergence play at 4x, driven HTTP at 2x.
+  drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`h2.py`, a minimal HTTP/2 client; HTTP/3
+  through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run refused
+  without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s and
+  `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in headless
+  Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until the page's
+  script has filled each panel, drives requests the server panel and the log then show,
+  and fails on any script exception, console error or failed request), and writes them
+  under `examples/hello-web/docs/` through `png.py` (indexed when it can be, then the
+  first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
+  (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary
+  lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched),
+  and Playwright's headless Chromium (`npx playwright install chromium` puts
+  `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event log's
+  animation is written by `gif.py` (no GIF tool needed). HTTP starts after basic readiness
+  and the first NTP clock adjustment; final capture still waits for genuine live ensemble
+  refinement. Boot and background convergence play at 4x, driven HTTP at 2x.
   `capture-timing.json` records boot to first request, first response and ensemble
-  readiness in real seconds, separately from encoded playback timing.
-  Tests `tools/tests/test_screenshots.py`,
-  `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
-  `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`) and
-  `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
-  a local stand-in for the image; about 25 s) (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 143 entries: two expected survivors, the run's
-  traffic start (recorded only under QEMU) and the dashboard's wait on its log lines (the
-  fixture's lines always come before the server panel's refresh, which is waited on too).
+  readiness in real seconds, separately from encoded playback timing. Tests
+  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
+  `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
+  `fake_cdp_browser.py`) and `test_screenshots_dashboard.py` (the real page and scripts in
+  headless Chromium against a local stand-in for the image; about 25 s) (fixtures, no
+  QEMU), mutations `tools/tests/screenshots_mutations.json`, 152 entries: two expected
+  survivors, the run's traffic start (recorded only under QEMU) and the dashboard's wait
+  on its log lines (the fixture's lines always come before the server panel's refresh,
+  which is waited on too).
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

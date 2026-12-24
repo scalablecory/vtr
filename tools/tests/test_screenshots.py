@@ -24,6 +24,7 @@ TRAFFIC = [
     ('h1', ('GET', '/', None, 200, None)),
     ('h2', [('GET', '/a', None, 200, None), ('POST', '/b', {'n': 1}, 201, None)]),
     ('h1', ('GET', '/fail', None, 500, 'fail.html')),
+    ('h3', [('GET', '/c', None, 200, None), ('GET', '/d', None, 404, None)]),
 ]
 
 
@@ -49,12 +50,16 @@ class Recorder:
         self.calls.append(('h2', batch))
         return [self.status(path) for _, path, _ in batch]
 
+    def h3(self, batch):
+        self.calls.append(('h3', batch))
+        return [self.status(path) for _, path, _ in batch]
+
 
 class DriveTest(unittest.TestCase):
     def test_http_is_driven_before_live_ensemble_waits(self):
         events = []
 
-        def drive(traffic, request, h2):
+        def drive(traffic, request, h2, h3):
             events.append('http')
             request('GET', '/', None)
             return {'body': 'ok'}
@@ -70,7 +75,8 @@ class DriveTest(unittest.TestCase):
                 mock.patch.object(shots.lab, 'plain',
                                   return_value=' ntp  a queried\n ntp  b queried'):
             kept, started, responded, finished, requested = shots.drive_before_ensemble(
-                None, args, '192.0.2.1', SimpleNamespace(requests=None))
+                None, args, '192.0.2.1', SimpleNamespace(requests=None),
+                SimpleNamespace(requests=None))
         self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
@@ -81,33 +87,74 @@ class DriveTest(unittest.TestCase):
     def test_steps_run_in_order_and_h2_requests_go_as_one_batch(self):
         fake = Recorder(TRAFFIC)
         pauses = []
-        shots.drive(TRAFFIC, fake.h1, fake.h2, pause=lambda: pauses.append(1))
+        shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: pauses.append(1))
         self.assertEqual(fake.calls, [
             ('h1', 'GET', '/', None),
             ('h2', [('GET', '/a', None), ('POST', '/b', {'n': 1})]),
-            ('h1', 'GET', '/fail', None)])
-        self.assertEqual(len(pauses), 3)
+            ('h1', 'GET', '/fail', None),
+            ('h3', [('GET', '/c', None), ('GET', '/d', None)])])
+        self.assertEqual(len(pauses), 4)
 
     def test_the_bodies_asked_for_are_kept(self):
         fake = Recorder(TRAFFIC)
-        kept = shots.drive(TRAFFIC, fake.h1, fake.h2, pause=lambda: None)
+        kept = shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
         self.assertEqual(kept, {'fail.html': 'body of /fail'})
 
     def test_a_wrong_h1_status_stops_the_run(self):
         fake = Recorder(TRAFFIC, wrong={'/': 503})
         with self.assertRaisesRegex(RuntimeError, r"h1 GET /: 503, wanted 200"):
-            shots.drive(TRAFFIC, fake.h1, fake.h2, pause=lambda: None)
+            shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
         self.assertEqual(len(fake.calls), 1)
 
     def test_a_wrong_status_in_an_h2_batch_stops_the_run(self):
         fake = Recorder(TRAFFIC, wrong={'/b': 400})
         with self.assertRaisesRegex(RuntimeError, r"h2 POST /b: 400, wanted 201"):
-            shots.drive(TRAFFIC, fake.h1, fake.h2, pause=lambda: None)
+            shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
 
     def test_an_undecoded_h2_status_stops_the_run(self):
         fake = Recorder(TRAFFIC, wrong={'/a': None})
         with self.assertRaisesRegex(RuntimeError, r"h2 GET /a: None"):
-            shots.drive(TRAFFIC, fake.h1, fake.h2, pause=lambda: None)
+            shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
+
+    def test_a_wrong_status_in_an_h3_batch_stops_the_run(self):
+        fake = Recorder(TRAFFIC, wrong={'/d': 200})
+        with self.assertRaisesRegex(RuntimeError, r"h3 GET /d: 200, wanted 404"):
+            shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
+
+
+class Http3Test(unittest.TestCase):
+    """Http3 over a stand-in for h3_fetch.fetch."""
+
+    @staticmethod
+    def client(answers=None, why=None):
+        calls = []
+
+        def fetch(interpreter, host, port, pin, paths):
+            calls.append((interpreter, host, port, pin, list(paths)))
+            if why:
+                return None, why
+            return {p: (answers[p.partition('|')[0]], 10, 'd') for p in paths}, None
+        return shots.Http3('192.0.2.7', 'PIN', '/py', fetch), calls
+
+    def test_a_batch_is_one_fetch_asking_json_with_the_pin(self):
+        client, calls = self.client({'/a': 200, '/b': 404})
+        self.assertEqual(client.requests([('GET', '/a', None), ('GET', '/b', None)]),
+                         [200, 404])
+        self.assertEqual(calls, [('/py', '192.0.2.7', 443, 'PIN',
+                                  ['/a|application/json', '/b|application/json'])])
+
+    def test_a_failed_connection_stops_the_run(self):
+        client, _ = self.client(why='close 0 TimeoutError')
+        with self.assertRaisesRegex(RuntimeError, r'^h3: close 0 TimeoutError$'):
+            client.requests([('GET', '/a', None)])
+
+    def test_only_gets_without_a_body_on_distinct_paths_are_sent(self):
+        client, calls = self.client({'/a': 200})
+        for batch in ([('POST', '/a', None)], [('GET', '/a', {'n': 1})],
+                      [('GET', '/a', None), ('GET', '/a', None)]):
+            with self.assertRaises(RuntimeError):
+                client.requests(batch)
+        self.assertEqual(calls, [])
 
 
 class TrafficTest(unittest.TestCase):
@@ -115,7 +162,7 @@ class TrafficTest(unittest.TestCase):
 
     def requests(self, kind):
         return [r for k, what in shots.TRAFFIC if k == kind
-                for r in (what if k == 'h2' else [what])]
+                for r in (what if k != 'h1' else [what])]
 
     def test_the_versions_alternate(self):
         kinds = [kind for kind, _ in shots.TRAFFIC]
@@ -138,6 +185,15 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(kept, {'/fail': 'fail.html', '/fail/plain': 'fail-plain.html'})
         pages = [source for _, source, _ in shots.SHOTS if source.endswith('.html')]
         self.assertEqual(sorted(pages), sorted(kept.values()))
+
+    def test_http3_sends_gets_at_once_on_distinct_paths(self):
+        steps = [what for k, what in shots.TRAFFIC if k == 'h3']
+        self.assertGreaterEqual(len(steps), 2)
+        self.assertTrue(any(len(what) >= 2 for what in steps))
+        for what in steps:
+            self.assertEqual([r for r in what if r[0] != 'GET' or r[2] is not None], [])
+            self.assertEqual(len({r[1] for r in what}), len(what))
+            self.assertEqual([r for r in what if r[1] == '/'], [])
 
     def test_there_is_a_404(self):
         self.assertIn(404, [r[3] for r in self.requests('h1') + self.requests('h2')])
@@ -330,6 +386,18 @@ class AnimationTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
+    def test_no_aioquic_python_refuses_before_booting(self):
+        args = SimpleNamespace(lan_tap=None, live_ntp=False)
+        with mock.patch.object(shots, 'browser', return_value='make'), \
+                mock.patch.object(shots, 'headless_shell', return_value='shell'), \
+                mock.patch.object(shots.h3_fetch, 'python', return_value=None), \
+                mock.patch.object(shots.lab.netns, 'reexec_in_netns') as netns, \
+                mock.patch.object(shots, 'boot') as boot:
+            with self.assertRaisesRegex(RuntimeError, 'no aioquic Python'):
+                shots.take(args, ('oxipng', 'x'))
+        netns.assert_not_called()
+        boot.assert_not_called()
+
     def test_no_optimizer_refuses_before_anything_runs(self):
         # --out a temporary directory: a mutant that drops the refusal writes the captions
         # there, not over the checkout's docs/README.md.

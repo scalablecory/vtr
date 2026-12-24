@@ -29,35 +29,37 @@ must resolve time.local: the guest's NTP resolver currently uses unicast DNS. Th
 mode also allows only one boot. Production pool traffic is bounded by the ordinary
 NTP poll schedule; unlike --live-ntp it has no relay request cap.
 
-To retake fixtures (after a change to the event log's lines or colors, the status line,
-the error page, the dashboard, the routes): run it with no arguments (about five minutes, most of
-it the dashboard's stability charts waiting on NTP), look at the pictures, and
-commit them with docs/README.md. It builds hello_web on kvm-x86_64 (--image IMG and --no-build use
-an image already built), then takes the measurement lock (tools/perf/lock.py: the 1-minute load
-under --max-load, 1.0, and no build running, waiting up to --wait seconds, 60, else it refuses with
-exit 75; the lead takes the set in a quiet window, `measure` skill): the request times on the log
-are the machine's, so a run under load shows them slow and uneven. docs/README.md records the load
-at the start and the end. --unlocked takes a draft without the lock, and docs/README.md says so:
-such a set is for looking at, not for committing. Then in an unprivileged network namespace (the lab
-of examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org)
-boots it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale
-1, 100 columns for the status line and 29 rows of log, so the log fills the picture). From the
-grid's first picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's
-first adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew:
-QEMU's RTC follows the host's clock, so it is usually a slew). It then drives TRAFFIC;
-live modes wait for distinct-server queries and ensemble acquisition and refinement
-after the HTTP requests, before taking their final pictures. TRAFFIC is HTTP/1.1 on port
-80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one connection (one handshake line,
-then its requests), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console
-quiet, the last screendump; and each failing route's page (fetched as text/html during the traffic)
-rendered by headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless`
-at --page-width pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless
-Chromium (driven over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the
-page's script has filled each panel (PANELS: the clock, the NTP sources, both stability charts,
-the server panel and LOG_LINES lines of the log over SSE; up to --dashboard-wait seconds, 360:
-the charts need regularly spaced phase measurements), then DASHBOARD_TRAFFIC driven until the
-server panel and the log show it, and the page taken whole. Any script exception, console error,
-failed request or status of 400 or more on the page fails the run, naming each.
+To retake fixtures (after a change to the event log's lines or colors, the status line, the error
+page, the dashboard, the routes): run it with no arguments (about five minutes, most of it the
+dashboard's stability charts waiting on NTP), look at the pictures, and commit them with
+docs/README.md. It builds hello_web on kvm-x86_64 (--image IMG and --no-build use an image already
+built), then takes the measurement lock (tools/perf/lock.py: the 1-minute load under --max-load,
+1.0, and no build running, waiting up to --wait seconds, 60, else it refuses with exit 75; the lead
+takes the set in a quiet window, `measure` skill): the request times on the log are the machine's,
+so a run under load shows them slow and uneven. docs/README.md records the load at the start and the
+end. --unlocked takes a draft without the lock, and docs/README.md says so: such a set is for
+looking at, not for committing. Then in an unprivileged network namespace (the lab of
+examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org) boots
+it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale 1, 100
+columns for the status line and 29 rows of log, so the log fills the picture). From the grid's first
+picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's first
+adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC
+follows the host's clock, so it is usually a slew). It then drives TRAFFIC; live modes wait for
+distinct-server queries and ensemble acquisition and refinement after the HTTP requests, before
+taking their final pictures. TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the
+HTTP/2 requests on one connection (one handshake line, then its requests), with HTTP/3 GETs on UDP
+443 among them (aioquic's client, examples/hello-web/tests/h3_client.py, a QUIC connection a step;
+without aioquic's Python the run refuses before booting), JSON GETs and POSTs, a 404, a 400 and the
+two failing routes. Then, the console quiet, the last screendump; and each failing route's page
+(fetched as text/html during the traffic) rendered by headless Chromium (Playwright's, in
+~/.cache/ms-playwright) or else `firefox --headless` at --page-width pixels, cropped to its content.
+Last, the dashboard: GET / loaded live in headless Chromium (driven over its DevTools pipe, cdp.py)
+--dashboard-width pixels wide, waited on until the page's script has filled each panel (PANELS: the
+clock, the NTP sources, both stability charts, the server panel and LOG_LINES lines of the log over
+SSE; up to --dashboard-wait seconds, 360: the charts need regularly spaced phase measurements), then
+DASHBOARD_TRAFFIC driven until the server panel and the log show it, and the page taken whole. Any
+script exception, console error, failed request or status of 400 or more on the page fails the run,
+naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (PLAYBACK_SPEED during driven
@@ -98,6 +100,7 @@ import self_signed_check  # noqa: E402
 import cdp  # noqa: E402
 import gif  # noqa: E402
 import h2  # noqa: E402
+import h3_fetch  # noqa: E402  (examples/hello-web/tests: aioquic's client, as hello_qemu_test)
 import png  # noqa: E402
 import importlib.util  # noqa: E402
 import live_ntp  # noqa: E402
@@ -131,18 +134,22 @@ MAX_GIF_BYTES = 1_000_000
 # The traffic, in order: ('h1', request) is one HTTP/1.1 request on a kept-alive
 # connection to port 80; ('h2', [request, ...]) sends its requests at once as streams of
 # the one HTTP/2 connection to port 443 (opened at the first such step) and waits for all
-# of them. A request is (method, path, JSON body or None, the status wanted, the file its
-# body is saved as or None).
+# of them; ('h3', [request, ...]) sends its GETs at once on a QUIC connection of its own
+# to UDP port 443 (Http3). A request is (method, path, JSON body or None, the status
+# wanted, the file its body is saved as or None).
 TRAFFIC = [
     ('h1', ('GET', '/', None, 200, None)),
     ('h2', [('GET', '/items/1', None, 200, None), ('GET', '/items/2', None, 200, None)]),
     ('h1', ('POST', '/items', {'name': 'over HTTP/1.1'}, 201, None)),
+    ('h3', [('GET', '/items/1', None, 200, None), ('GET', '/now', None, 200, None)]),
     ('h2', [('GET', '/now', None, 200, None), ('GET', '/items/9', None, 404, None)]),
     ('h1', ('GET', '/items/3', None, 200, None)),
     ('h2', [('POST', '/items', {'name': 'over HTTP/2'}, 201, None)]),
     ('h1', ('GET', '/fail', None, 500, 'fail.html')),
     ('h2', [('GET', '/items/4', None, 200, None), ('GET', '/ntp', None, 200, None),
             ('GET', '/cert', None, 200, None)]),
+    ('h3', [('GET', '/items/2', None, 200, None), ('GET', '/items/99', None, 404, None),
+            ('GET', '/metrics', None, 200, None)]),
     ('h1', ('POST', '/items', {'name': 7}, 400, None)),
     ('h2', [('GET', '/stability', None, 200, None), ('GET', '/now', None, 200, None)]),
     ('h1', ('GET', '/fail/plain', None, 500, 'fail-plain.html')),
@@ -161,7 +168,8 @@ SHOTS = [
      'HTTP starts after the first clock adjustment, before refinement. Boot and '
      'background convergence play at 4x, driven HTTP at 2x. HTTP/1.1 requests '
      'scrolling in interleaved '
-     'with HTTP/2 ones on one TLS connection (one handshake, then its requests), JSON GETs '
+     'with HTTP/2 ones on one TLS connection (one handshake, then its requests) and '
+     'HTTP/3 ones over QUIC, JSON GETs '
      'and POSTs, a 404, a 400, and the two failing routes in red.'),
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
@@ -249,12 +257,14 @@ def parse_args(argv):
     return ap.parse_args(argv)
 
 
-def drive(traffic, h1_request, h2_requests, pause=lambda: time.sleep(STEP_PAUSE_S)):
-    """Runs TRAFFIC: h1_request(method, path, body) and h2_requests([(method, path, body),
-    ...]) return (status, body) and [status, ...]. Each status is checked against the one
-    wanted. {file: body} of the requests whose body is kept; a RuntimeError on the first
-    status that is not the one wanted."""
+def drive(traffic, h1_request, h2_requests, h3_requests=None,
+          pause=lambda: time.sleep(STEP_PAUSE_S)):
+    """Runs TRAFFIC: h1_request(method, path, body) returns (status, body);
+    h2_requests([(method, path, body), ...]) and h3_requests (the same) return [status, ...].
+    Each status is checked against the one wanted. {file: body} of the requests whose body
+    is kept; a RuntimeError on the first status that is not the one wanted."""
     kept = {}
+    batches = {'h2': h2_requests, 'h3': h3_requests}
     for kind, what in traffic:
         requests = [what] if kind == 'h1' else what
         if kind == 'h1':
@@ -263,7 +273,7 @@ def drive(traffic, h1_request, h2_requests, pause=lambda: time.sleep(STEP_PAUSE_
             if what[4]:
                 kept[what[4]] = body
         else:
-            got = h2_requests([r[:3] for r in what])
+            got = batches[kind]([r[:3] for r in what])
         for request, status in zip(requests, got):
             if status != request[3]:
                 raise RuntimeError('%s %s %s: %r, wanted %d' % (
@@ -324,6 +334,29 @@ class Http2:
             streams.append(self.conn.send(method, path, data, fields))
         statuses = self.conn.wait(streams)
         return [statuses[s] for s in streams]
+
+
+class Http3:
+    """HTTP/3 GETs, each batch at once on a QUIC connection of its own to ADDR's UDP port
+    443 (h3_fetch.fetch: h3_client.py run by INTERPRETER, aioquic's Python), the leaf's key
+    pinned to PIN, the one the console printed. Each asks for JSON, as Http2 does; a batch
+    names each path once (the client's answers are by path)."""
+
+    def __init__(self, addr, pin, interpreter, fetch=h3_fetch.fetch):
+        self.addr, self.pin, self.interpreter, self.fetch = addr, pin, interpreter, fetch
+
+    def requests(self, batch):
+        paths = []
+        for method, path, body in batch:
+            if method != 'GET' or body is not None:
+                raise RuntimeError('h3 %s %s: the HTTP/3 client sends only GETs' % (method, path))
+            paths.append(path + '|application/json')
+        if len(set(paths)) != len(paths):
+            raise RuntimeError('h3: a path twice in one batch: %r' % [p for _, p, _ in batch])
+        answers, why = self.fetch(self.interpreter, self.addr, 443, self.pin, paths)
+        if why:
+            raise RuntimeError('h3: %s' % why)
+        return [answers[p][0] for p in paths]
 
 
 def build_note(run=subprocess.run):
@@ -497,7 +530,7 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
-def drive_before_ensemble(out, args, addr, secure):
+def drive_before_ensemble(out, args, addr, secure, quic):
     """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
     traffic = time.monotonic()
     first_request = None
@@ -513,7 +546,7 @@ def drive_before_ensemble(out, args, addr, secure):
             first_response = time.monotonic()
         return response
 
-    kept = drive(TRAFFIC, request, secure.requests)
+    kept = drive(TRAFFIC, request, secure.requests, quic.requests)
     traffic_end = time.monotonic()
     if args.live_ntp or args.lan_tap:
         wait_for(out, r' ntp  ensemble acquired: ', 120)
@@ -524,9 +557,10 @@ def drive_before_ensemble(out, args, addr, secure):
     return kept, traffic, first_response, traffic_end, first_request
 
 
-def boot(args, tmp, shell):
+def boot(args, tmp, shell, interpreter):
     """One boot of the image: its frames from the display's first picture through
-    TRAFFIC, the quiet screen's last picture, the bodies kept and the dashboard's PNG
+    TRAFFIC (its HTTP/3 steps run by INTERPRETER, aioquic's Python), the quiet screen's
+    last picture, the bodies kept and the dashboard's PNG
     (taken by SHELL, the headless Chromium shell, as shoot_dashboard does), or None when the console
     has no line for NTP's first adjustment (the move to NTP's time is in the pictures: boot
     again)."""
@@ -562,8 +596,9 @@ def boot(args, tmp, shell):
         if seen is None:
             raise RuntimeError('no certificate printed on the console')
         secure = Http2(addr, seen[0], self_signed_check.fingerprint_of)
+        quic = Http3(addr, seen[1], interpreter)
         kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
-            out, args, addr, secure)
+            out, args, addr, secure, quic)
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
                   'boot_to_ensemble_ready_s':
@@ -656,6 +691,10 @@ def take(args, optimizer):
     if shell is None:
         raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
                            'DevTools pipe): `npx playwright install chromium`')
+    interpreter = h3_fetch.python()
+    if interpreter is None:
+        raise RuntimeError('no aioquic Python for the HTTP/3 traffic (VTR_AIOQUIC_PYTHON, or '
+                           '~/.local/opt/aioquic-*/bin/python, as hello_qemu_test.py finds it)')
     peers = json.loads(os.environ.get(live_ntp.ENV, '[]'))
     peer = dns = transport = None
     if not args.lan_tap:
@@ -679,7 +718,7 @@ def take(args, optimizer):
         attempts = 1 if args.live_ntp or args.lan_tap else ATTEMPTS
         for attempt in range(attempts):
             tmp = tempfile.mkdtemp(prefix='vtr-shots-')
-            run = boot(args, tmp, shell)
+            run = boot(args, tmp, shell, interpreter)
             if run:
                 break
             if attempt + 1 < attempts:
