@@ -16,7 +16,9 @@ Waiting:
   registry's Windows list, less the valgrind check: its 23 tests pass there.
   `crypto_aead_fuzz_replay`, `crypto_bench_smoke` and `tls_bench_smoke` pass with it on
   linux-gcc and linux-clang, and with it and `quic-32-bit.patch` (branch `hyperv`)
-  `freestanding_link_probe` builds on qemu-cortex-m and qemu-riscv32.
+  `freestanding_link_probe` builds on qemu-cortex-m and qemu-riscv32. Made anew on
+  2026-12-23, when `x509` and the network stack joined the registry's list on the branch
+  `windows`: it applies after that branch's merge, and to nothing before it.
 
 The Linux lead applied the seven before it on 2026-12-23 (`pools`,
 `upper-layers`, `web-arena`, `web-host-crypto`, `linux-nodelay`, `quic-ring-copy`,
