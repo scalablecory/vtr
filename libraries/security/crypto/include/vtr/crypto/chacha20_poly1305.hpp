@@ -70,6 +70,10 @@ public:
                           std::span<std::byte> out) const noexcept;
 
 private:
+  friend class box; // opens to where `open` refuses to write
+  // Whether `sealed`, at least a tag long, is a box of this key, nonce and aad.
+  [[nodiscard]] bool genuine(std::span<const std::byte, 12> nonce, std::span<const std::byte> aad,
+                             std::span<const std::byte> sealed) const noexcept;
   std::array<std::byte, 16> tag(std::span<const std::byte, 12> nonce,
                                 std::span<const std::byte> aad,
                                 std::span<const std::byte> ciphertext) const noexcept;

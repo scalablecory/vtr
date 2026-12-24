@@ -1051,25 +1051,25 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
-      of chance are nobody's choice. Target example: examples/crypto_target.cpp (new):
-      today's backup and webhook, each a call.
-      - `if (!chance.fill(nonce)) // a new one for each box: never the same twice with one key`
-        breaks 5: wanted `crypto::box(key).lock(name, content)`. First, because the mistake
-        it prevents gives away the key.
-      - `return crypto::equal(right, *sent); // not ==, see below` breaks 5: wanted
-        `hmac<sha256>::verify(secret, body, signature)`.
+      of chance are nobody's choice. The target is met: examples/crypto_backup.cpp and
+      examples/crypto_webhook.cpp are the programs that it asked for.
+      - [x] `if (!chance.fill(nonce))` broke 5: `crypto::box(key, chance).lock(name, content)`
+            draws it (0242 item 2), and a key cannot be empty (item 1).
+      - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
+            `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
       - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
         the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
         missing end; a construction of its own, so with a decision record.
-      - `digits += std::format("{:02x}", std::to_integer<int>(b));` breaks 1: wanted
-        `crypto::hex(hash.finish())` and its opposite.
-      - `byte_view bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
-        breaks 1: wanted functions that take text as it is.
-      - `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` breaks 3:
-        wanted `generate` from the system's source, and `seed()`.
-      - `using system_entropy = vtr::random::getrandom_source;` breaks 3: wanted one name
-        for the source of the system that the program is built for, in `random`.
+      - [x] `digits += std::format("{:02x}", std::to_integer<int>(b));` broke 1:
+            `crypto::hex` and `crypto::from_hex<N>` (0242 item 5).
+      - [x] `byte_view bytes(std::string_view text)` broke 1: the functions take text as it
+            is (0242 item 5).
+      - [x] `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` broke 3:
+            `ed25519::key::generate(chance)` and `view()`, of which a signer is made (0242
+            item 1).
+      - [x] `using system_entropy = vtr::random::getrandom_source;` broke 3:
+            `random::system_source`, by `vtr::random-system` (0242 item 8).
       - "Not independently reviewed" breaks 4: wanted a review by people outside the
         project. It is not work for a session: the owner decides when to ask for one.
       - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.
@@ -1078,6 +1078,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
         `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
         `tests/x25519_test.cpp`.
+      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in a
+            quiet window, at cfca41241 against 36a483949: the check for overlapping bytes
+            (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
       one call. Target example: examples/x509_target.cpp (new): the first program for a
@@ -1094,7 +1097,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
         breaks 1: wanted one call that makes the key and the certificate, in
         `x509-crypto`, as `x509` knows no algorithm.
-      - `bool is_signed = true;` breaks 5: wanted a signer that can say no to `issue`.
+      - [x] `bool is_signed = true;` broke 5: a signer can say no to `issue` now, which
+            throws (0242 item 12).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 3: the verifier, the signer, the clock and the trusted ones are the
         program's.
@@ -1112,9 +1116,8 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
         breaks 1: wanted functions that take text as it is, with `crypto`'s.
       - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
-        `x509_crypto::verify_chain`, which takes no verifier. And `x509::verify_chain`
-        should take a `const` one, or refuse it by its concept: today the error comes from
-        inside (`invalid conversion from 'const void*' to 'void*'`, `path.hpp`).
+        `x509_crypto::verify_chain`, which takes no verifier. `x509::verify_chain` takes a
+        `const` one now (0242 item 13).
       - "Not independently reviewed" breaks 4: as for `crypto`.
       - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
         draws a warning.

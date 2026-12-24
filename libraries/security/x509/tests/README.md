@@ -21,7 +21,7 @@ and subject, validity, key, the five extensions and their criticality, the SAN n
 order, the signature); host-name and address matches; a leaf signed with a generated
 P-256 key verifying under its own key through `x509_crypto::verifier`, cross-checked with
 OpenSSL, and failing on a changed TBS byte; no subjectAltName without names; each refusal
-(`invalid_argument`); `out_of_space` for every buffer shorter than the certificate; and
+(`invalid_argument`), a signer that says no among them; `out_of_space` for every buffer shorter than the certificate; and
 `leaf_bound` at most 8 octets over the largest profiles of each shape.
 
 ## x509_der_test
@@ -51,7 +51,8 @@ libcrypto, and an accept-all verifier for the path logic: unordered chains with 
 unknown issuers, validity of each certificate at both boundaries, backtracking past
 failed candidates, basicConstraints, keyUsage and extKeyUsage of issuers and leaf, key
 identifiers, pathLenConstraint and self-issued certificates, v1 anchors, unsupported
-algorithms, a self-signed trusted leaf, unparsable intermediates, the four search bounds,
+algorithms, a self-signed trusted leaf, unparsable intermediates, a `const` verifier, the
+four search bounds,
 the identity, a name constraints matrix (40 pairs: directory names across string types,
 case, spaces, BMPString, a non-ASCII value failing closed, domainComponent; a self-issued
 leaf still constrained) and constraints over intermediates.

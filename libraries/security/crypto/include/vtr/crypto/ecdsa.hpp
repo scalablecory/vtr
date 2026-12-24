@@ -23,6 +23,8 @@
 #include <vtr/crypto/concepts.hpp>
 #include <vtr/crypto/detail/weierstrass.hpp>
 #include <vtr/crypto/error.hpp>
+#include <vtr/crypto/input.hpp>
+#include <vtr/crypto/key.hpp>
 #include <vtr/crypto/secret.hpp>
 #include <vtr/crypto/sha2.hpp>
 
@@ -52,11 +54,22 @@ struct ecdsa {
                                        std::span<const std::byte> raw) noexcept;
   [[nodiscard]] static bool verify_digest(public_key key, std::span<const std::byte> digest,
                                           std::span<const std::byte> der) noexcept;
+  template <text T>
+  [[nodiscard]] static bool verify(public_key key, const T& message,
+                                   std::span<const std::byte> der) noexcept {
+    return verify(key, bytes_of(message), der);
+  }
+
+  // The private key to keep, big-endian; a signer is made of it.
+  using key = basic_key<ecdsa, scalar_size>;
+  // For basic_key: whether they are above 0 and below the group's order, which is public.
+  [[nodiscard]] static bool is_key(std::span<const std::byte, scalar_size> bytes) noexcept;
 
   class signer {
   public:
     using signature = ecdsa::signature;
 
+    explicit signer(const key& kept) noexcept;
     [[nodiscard]] static std::expected<signer, error> generate(hmac_drbg& drbg) noexcept;
     // A known private key, big-endian: error::invalid_private_key unless 0 < d < n.
     [[nodiscard]] static std::expected<signer, error>
@@ -69,9 +82,28 @@ struct ecdsa {
     sign(hmac_drbg& drbg, std::span<const std::byte> message) const noexcept;
     [[nodiscard]] std::expected<raw_signature, error>
     sign_raw(hmac_drbg& drbg, std::span<const std::byte> message) const noexcept;
+    // The same with bytes straight from a source, for a program that signs now and then and
+    // keeps no DRBG. Throws: `io_failure` when `chance` cannot deliver; there is then no
+    // signature.
+    template <random::entropy_source E>
+    [[nodiscard]] signature sign(E& chance, input message) const {
+      secret<scalar_size> extra;
+      detail::fill_or_raise(chance, extra.view());
+      const auto s = sign_with(extra.view(), message.view());
+      if (!s)
+        raise<io_failure>(s.error());
+      return *s;
+    }
 
   private:
     signer() noexcept = default;
+    // `extra` is RFC 6979 3.6's k'. Fails only with error::retries_exhausted.
+    [[nodiscard]] std::expected<raw_signature, error>
+    sign_raw_with(std::span<const std::byte, scalar_size> extra,
+                  std::span<const std::byte> message) const noexcept;
+    [[nodiscard]] std::expected<signature, error>
+    sign_with(std::span<const std::byte, scalar_size> extra,
+              std::span<const std::byte> message) const noexcept;
     secret<scalar_size> private_;
     std::array<std::byte, public_key_size> public_{};
   };

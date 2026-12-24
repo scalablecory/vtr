@@ -283,6 +283,16 @@ TEST_CASE("path: an intermediate that does not parse is left out") {
   CHECK_EQ(run({"unknown_critical_extension", "ica"}, {"root"}), "unknown_critical_extension");
 }
 
+TEST_CASE("path: a const verifier is asked, and its answer counts") {
+  struct answers {
+    bool yes;
+    bool verify(signature_algorithm, const public_key_view&, bytes, bytes) const { return yes; }
+  };
+  const answers yes{true}, no{false};
+  CHECK_EQ(run_with(yes, {"leaf", "ica"}, {"root"}).what, "ok");
+  CHECK_EQ(run_with(no, {"leaf", "ica"}, {"root"}).what, "bad_signature");
+}
+
 TEST_CASE("path: more certificates than the workspace holds") {
   accept_all v;
   std::vector<bytes> chain(9, der_of("ica"));

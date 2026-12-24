@@ -57,6 +57,7 @@ template <entropy_source E>
 // simulator's entropy; also useful for tests and replay. Not for production secrets.
 class seeded_source {
 public:
+  static constexpr bool predictable = true; // for random::predictable_source
   explicit constexpr seeded_source(std::uint64_t seed) noexcept
       : k_(derive(key{seed, ~seed}, 0x656e74726f7079ull)) {}
   [[nodiscard]] bool fill(std::span<std::byte> out) noexcept {

@@ -129,16 +129,14 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     usable[i] = true;
   }
   verified_path<MaxPeerCerts> out;
-  const detail::search_input in{std::span<const certificate>(certs).first(peer_chain.size()),
-                                std::span<const bool>(usable).first(peer_chain.size()),
-                                anchors,
-                                now,
-                                &identity,
-                                &options,
-                                [](void* ctx, signature_algorithm a, const public_key_view& k,
-                                   bytes m,
-                                   bytes s) { return static_cast<V*>(ctx)->verify(a, k, m, s); },
-                                &verifier};
+  const detail::search_input in{
+      std::span<const certificate>(certs).first(peer_chain.size()),
+      std::span<const bool>(usable).first(peer_chain.size()), anchors, now, &identity, &options,
+      [](void* ctx, signature_algorithm a, const public_key_view& k, bytes m, bytes s) {
+        return static_cast<V*>(ctx)->verify(a, k, m, s);
+      },
+      // V keeps the const of a const verifier.
+      const_cast<void*>(static_cast<const void*>(&verifier))};
   if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r)
     return std::unexpected(r.error());
   return out;
