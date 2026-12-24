@@ -660,11 +660,14 @@ def check_announced_late(out):
 IMPLAUSIBLE_LINE = r' W ntp  the RTC\'s %sT[0-9:]+Z is implausible: no time until NTP\'s$'
 LINK_LOCAL_LINE = re.compile(r'IPv6 address (fe80::[0-9a-f:]+) at \d+ ms since power-on')
 LEASE_LINE = re.compile(r' I dhcp address (192\.168\.100\.\d+), DNS server ')
-# How soon after dnsmasq starts the lease comes: the DISCOVER after it (the client's third,
-# 7 to 9 s after its second, RFC 2131 4.1), dnsmasq's 3 s ping, the probe of the address
-# (RFC 5227, about 2 s) and a margin. The REQUEST may leave once the image holds its
-# 169.254/16 address: it leaves from 0.0.0.0 all the same, or dnsmasq's host would drop it.
-LEASE_AFTER_DHCP_S = 15
+# How soon after dnsmasq starts the lease comes: the DISCOVER after it (dnsmasq starts about
+# 20 s after power-on, after the screendump, between the client's third and fourth, which
+# are 15 to 17 s apart, RFC 2131 4.1), dnsmasq's 3 s ping, the probe of the address before
+# the lease's line (dhcp::config's RFC 5227 times: up to 1 s, three probes up to 2 s apart,
+# 2 s for late answers, 7 s at most) and a margin. The REQUEST may leave once the image
+# holds its 169.254/16 address: it leaves from 0.0.0.0 all the same, or dnsmasq's host
+# would drop it.
+LEASE_AFTER_DHCP_S = 30
 
 
 # The status line before any address or time (format_status: no IPv4 or global IPv6
