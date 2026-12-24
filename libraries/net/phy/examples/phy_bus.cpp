@@ -53,8 +53,15 @@ private:
                                                        std::uint32_t rest) {
     if (address > phy::max_address || reg > phy::max_c22_register)
       return std::unexpected(phy::mdio_error::bad_frame);
+    if (const auto last = finished(); !last) // the one before, which we may have given up on
+      return last;
     device_->write_management(1u << 31 | std::uint32_t{address} << 21 | std::uint32_t{reg} << 16 |
                               rest);
+    return finished();
+  }
+
+  // Waits until the device has no access under way, and returns what the last one read.
+  std::expected<std::uint16_t, phy::mdio_error> finished() {
     for (int tries = 0; tries < 10'000; ++tries) // an access takes 26 us or more
       if (const std::uint32_t v = device_->read_management(); (v & 1u << 31) == 0)
         return static_cast<std::uint16_t>(v);

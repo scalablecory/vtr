@@ -54,7 +54,7 @@ std::span<const std::byte> pack(packet_room& room, const tcp::connection& connec
 class page_server {
 public:
   // `random` gives numbers that nobody can guess: who guesses the first number of a
-  // connection can write into it from anywhere.
+  // connection can write into it from anywhere. A `page` over 4096 bytes is refused.
   page_server(ip::interface_config net, std::uint16_t port, std::string_view page,
               std::uint32_t (*random)())
       : net_(net), me_{net.address, port}, page_(page), random_(random) {}
@@ -76,11 +76,11 @@ public:
     const bool busy = !visitor_.finished() && visitor_.current() != tcp::state::time_wait;
     if (to_us && visitor == who_ && !visitor_.finished()) {
       visitor_.on_segment(*in, now);
-    } else if (to_us && !busy && in->flags == tcp::flag::syn) {
+    } else if (to_us && !busy && asks_to_connect(*in)) {
       who_ = visitor;
       request_end_ = 0;
-      visitor_.reset(received_, sending_, {});
-      visitor_.open_passive(*in, tcp::seq{random_()}, now);
+      visitor_.reset(received_, sending_, {}, &few_objections_);
+      visitor_.open_passive(*in, tcp::seq{random_()}, now, random_());
       give_up_ = now + vtr::time::seconds(20);
     } else if (!in->has(tcp::flag::rst)) {
       refuse(*in, visitor, send);
@@ -91,7 +91,7 @@ public:
   // Call this when next_deadline() has come.
   void on_timer(instant now, auto&& send) {
     visitor_.on_timer(now);
-    answer(now);
+    answer();
     const bool served = visitor_.finished() || visitor_.current() == tcp::state::time_wait;
     if (!served && now >= give_up_)
       visitor_.abort(); // too slow, or gone: the next one, please
@@ -111,19 +111,28 @@ private:
            (net_.prefix_length >= 31 || from != net_.subnet_broadcast());
   }
 
+  // The first segment of a connection. The two other marks say that it knows about `ecn`.
+  static bool asks_to_connect(const tcp::segment& in) {
+    return (in.flags & ~(tcp::flag::ece | tcp::flag::cwr)) == tcp::flag::syn;
+  }
+
   // Reads up to the empty line that ends a request, and then answers, whatever it was.
-  void answer(instant now) {
+  void answer() {
     std::byte b[1];
-    while (!visitor_.write_shut() && visitor_.read(b) == 1) {
+    while (visitor_.read(b) == 1) {
+      if (visitor_.write_shut()) // answered: read what else comes, and forget it
+        continue;
       constexpr std::string_view end = "\r\n\r\n";
       const char c = std::to_integer<char>(b[0]);
       request_end_ = c == end[request_end_] ? request_end_ + 1 : c == '\r' ? 1 : 0;
       if (request_end_ < end.size())
         continue;
-      visitor_.write(std::as_bytes(std::span(page_))); // it fits: see sending_
+      if (visitor_.write(std::as_bytes(std::span(page_))) < page_.size())
+        return visitor_.abort(); // larger than sending_: no page is better than half of one
       visitor_.shutdown_write();
-      visitor_.orphan(now); // we want to hear no more
     }
+    if (visitor_.eof())
+      visitor_.shutdown_write(); // the visitor will ask for nothing more
   }
 
   // Tells the sender of a segment that belongs to nothing here to stop.
@@ -142,9 +151,10 @@ private:
 
   ip::interface_config net_;
   address_and_port me_;
-  std::string_view page_; // at most 4096 bytes, the size of sending_
+  std::string_view page_; // it has to fit into sending_
   std::uint32_t (*random_)();
   std::array<std::byte, 4096> received_, sending_;
+  tcp::challenge_limiter few_objections_; // ten answers a second to forged resets
   tcp::connection visitor_;
   address_and_port who_{};
   std::size_t request_end_ = 0; // how much of the empty line has come

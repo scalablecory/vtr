@@ -11,8 +11,9 @@ int main() {
 
   // guide: port
   phy::c45_phy port(bus, 1);
-  if (!port.identify()) { // first: it finds out which parts this PHY has
-    std::puts("no such PHY at address 1");
+  // First: it finds out which parts this PHY has.
+  if (const auto id = port.identify(); !id) {
+    std::puts(id.error() == phy::error::absent ? "no such PHY at address 1" : "the bus failed");
     return 1;
   }
   const auto show = [&] {

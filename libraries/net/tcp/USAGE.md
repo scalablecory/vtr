@@ -73,12 +73,15 @@ lost  fastest   middle  slowest
 
 One segment lost in a hundred, and the usual download takes six times as long. The line is
 not slower: the sender takes a loss for a sign that it is full, and halves what it has
-under way. This is the default way of slowing down, Reno. Other senders, and other losses, give
-other times.
+under way. That rule is called Reno, and there is another, CUBIC, which you choose when
+you configure the build: `-DVTR_TCP_CUBIC=1`.
 
 `write` takes what there is room for and returns how much that was, `read` gives what has
-arrived. All between the two is in `line`, the example's own network of one file, and it
-is the part that you replace by a real one. Link `vtr::tcp`.
+arrived. Between the two is `line`, a small network that this example simulates. In a
+program for a real network, your own code takes its place.
+
+Include `<vtr/tcp/tcp.hpp>` and link `vtr::tcp`. In all listings here `tcp` is short for
+`vtr::tcp`, and `instant` for `vtr::time::instant`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -183,15 +186,16 @@ private:
 Whatever carries the segments, the loop has these four parts:
 
 - **Send:** call `next_output(now)` until it returns nothing, after everything that you do
-  with a connection. `copy_payload` fills in the data. Keep nothing for later: what gets
-  lost, the connection sends again by itself.
+  with a connection. `copy_payload` fills in the data. Once a segment is on its way you
+  can forget it: if it gets lost, the connection makes it again.
 - **Receive:** `on_segment(segment, now)`. The data is copied, so the packet may go.
 - **Wait** no longer than `next_deadline()`, and then call `on_timer(now)`. A call that
-  comes early does no harm. One that never comes means that nothing lost is sent again.
-- **Open:** `open_active` calls, `open_passive` answers a segment that wants to connect.
+  comes early does no harm, and one that comes late only delays what was due. Without any,
+  a loss at the end of what you send is never made good.
+- **Open:** `open_active` calls, `open_passive` answers. It takes any segment for the
+  start of a connection, so look first whether it is one, as `asks_to_connect` does below.
 
-`now` is a `vtr::time::instant`, nanoseconds from any starting point, on a clock that
-never goes back.
+`now` counts nanoseconds from any starting point, on a clock that never goes back.
 
 ## A web server that is the whole computer
 
@@ -235,7 +239,7 @@ Around it, a server for one visitor at a time:
 class page_server {
 public:
   // `random` gives numbers that nobody can guess: who guesses the first number of a
-  // connection can write into it from anywhere.
+  // connection can write into it from anywhere. A `page` over 4096 bytes is refused.
   page_server(ip::interface_config net, std::uint16_t port, std::string_view page,
               std::uint32_t (*random)())
       : net_(net), me_{net.address, port}, page_(page), random_(random) {}
@@ -257,11 +261,11 @@ public:
     const bool busy = !visitor_.finished() && visitor_.current() != tcp::state::time_wait;
     if (to_us && visitor == who_ && !visitor_.finished()) {
       visitor_.on_segment(*in, now);
-    } else if (to_us && !busy && in->flags == tcp::flag::syn) {
+    } else if (to_us && !busy && asks_to_connect(*in)) {
       who_ = visitor;
       request_end_ = 0;
-      visitor_.reset(received_, sending_, {});
-      visitor_.open_passive(*in, tcp::seq{random_()}, now);
+      visitor_.reset(received_, sending_, {}, &few_objections_);
+      visitor_.open_passive(*in, tcp::seq{random_()}, now, random_());
       give_up_ = now + vtr::time::seconds(20);
     } else if (!in->has(tcp::flag::rst)) {
       refuse(*in, visitor, send);
@@ -272,7 +276,7 @@ public:
   // Call this when next_deadline() has come.
   void on_timer(instant now, auto&& send) {
     visitor_.on_timer(now);
-    answer(now);
+    answer();
     const bool served = visitor_.finished() || visitor_.current() == tcp::state::time_wait;
     if (!served && now >= give_up_)
       visitor_.abort(); // too slow, or gone: the next one, please
@@ -292,19 +296,28 @@ private:
            (net_.prefix_length >= 31 || from != net_.subnet_broadcast());
   }
 
+  // The first segment of a connection. The two other marks say that it knows about `ecn`.
+  static bool asks_to_connect(const tcp::segment& in) {
+    return (in.flags & ~(tcp::flag::ece | tcp::flag::cwr)) == tcp::flag::syn;
+  }
+
   // Reads up to the empty line that ends a request, and then answers, whatever it was.
-  void answer(instant now) {
+  void answer() {
     std::byte b[1];
-    while (!visitor_.write_shut() && visitor_.read(b) == 1) {
+    while (visitor_.read(b) == 1) {
+      if (visitor_.write_shut()) // answered: read what else comes, and forget it
+        continue;
       constexpr std::string_view end = "\r\n\r\n";
       const char c = std::to_integer<char>(b[0]);
       request_end_ = c == end[request_end_] ? request_end_ + 1 : c == '\r' ? 1 : 0;
       if (request_end_ < end.size())
         continue;
-      visitor_.write(std::as_bytes(std::span(page_))); // it fits: see sending_
+      if (visitor_.write(std::as_bytes(std::span(page_))) < page_.size())
+        return visitor_.abort(); // larger than sending_: no page is better than half of one
       visitor_.shutdown_write();
-      visitor_.orphan(now); // we want to hear no more
     }
+    if (visitor_.eof())
+      visitor_.shutdown_write(); // the visitor will ask for nothing more
   }
 
   // Tells the sender of a segment that belongs to nothing here to stop.
@@ -323,9 +336,10 @@ private:
 
   ip::interface_config net_;
   address_and_port me_;
-  std::string_view page_; // at most 4096 bytes, the size of sending_
+  std::string_view page_; // it has to fit into sending_
   std::uint32_t (*random_)();
   std::array<std::byte, 4096> received_, sending_;
+  tcp::challenge_limiter few_objections_; // ten answers a second to forged resets
   tcp::connection visitor_;
   address_and_port who_{};
   std::size_t request_end_ = 0; // how much of the empty line has come
@@ -344,30 +358,39 @@ the next one: refused
 the place is free after 21 s
 ```
 
-Eight packets, from the first to the last. Linux takes this for a web server: on a virtual
-network device, `curl` got a page of 4000 bytes from it ten times out of ten, five of them
-while one packet in ten was thrown away in each direction. That was tried once, by hand,
-and is no test of this repository.
+Eight packets, from the first to the last. A real browser's TCP gets on with it too: over
+a virtual network device, Linux's `curl` fetched a page of 4000 bytes, also when every
+tenth packet was thrown away. We tried that by hand; no test here repeats it.
 
-Four things in it are not TCP, and a server without them works until it meets the wrong
+Five things in it are not TCP, and a server without them works until it meets the wrong
 visitor:
 
-- **The first number of a connection must be a secret.** Take it from a random number
-  generator made for that, never from a counter or the clock.
+- **Two numbers must be secrets,** the first number of a connection and the offset of its
+  timestamps, `open_passive`'s last argument. Take both from a random number generator
+  made for that. Who guesses the first can write into the connection, and without the
+  second every segment tells how long your device has been running.
 - **Someone connects and says nothing.** To TCP that is a perfectly good connection, for
   years. So `give_up_`.
+- **Someone says more than you want to hear.** Read it and drop it, as `answer` does. A
+  connection that ends with something unread resets the other end, which may then lose
+  the last part of your answer.
 - **A segment for a connection that you do not have** gets a refusal, `rst`. Without it,
   the other end tries for minutes.
 - **The address that a packet comes from** may be nonsense, even your own.
 
-A flood of visitors who never finish connecting is a fifth, and one place is soon taken.
-[netstack](../netstack/README.md) has an answer to that, and this example has not.
+Two things are missing. Visitors who never finish connecting soon take the only place, and
+[netstack](../netstack/README.md) has an answer to that. And a router that finds a packet
+too large says so by ICMP, which this server does not read. The connection finds out by
+itself after a second or so; `set_path_mtu` would tell it at once.
 
 ## When it goes wrong
 
-Nothing throws. When a connection has ended badly, `finished()` is true and `error()` says
-why; after a good end `error()` is empty. This is how trouble looks from the side that
-called:
+Nothing throws. When a connection has ended, `finished()` is true, and if it ended badly
+`error()` holds the reason, a `vtr::io::error` whose text is `vtr::io::to_string(*error)`.
+A connection that was never opened counts as finished too, without an error, so look only
+after `open_active` or `open_passive`.
+
+This is how trouble looks from the side that called:
 
 <!-- output: examples/tcp_trouble.out -->
 ```text
@@ -380,27 +403,46 @@ the same, with keepalive   timed out after 149 s
 the other end never reads  still open after a day
 ```
 
-The two that stay open are not mistakes. TCP sends nothing when there is nothing to say,
-so nobody notices the cut cable; and an end that does not read, but answers, is alive.
+The two that stay open are not mistakes:
 
-- For the first, turn on `keepalive` in `tcp::config`: it asks now and then. By default it
-  waits two hours before it starts. The example took a minute.
-- For the second you need a limit of your own, as `give_up_` above. `abort()` ends a
-  connection at once and tells the other end.
+- **A cut cable, with nothing to say.** TCP then sends nothing, so nobody notices. Set
+  `keepalive` in `tcp::config`, and it asks after `keepalive_idle`, two hours by default,
+  and then `keepalive_probes` times, 9, with `keepalive_interval`, 75 seconds, between
+  them. The example sets the first to a minute and the last to ten seconds. Turn it off
+  with `set_keepalive(false, now)` before you call `shutdown_write()`: after that it ends
+  the connection without asking, though the other end may be alive (a mistake in the
+  library, in the list below).
+- **An end that does not read, but answers.** It is alive, so you need a limit of your
+  own, as `give_up_` above.
 
-A normal end takes both sides. `shutdown_write()` says "that was all from me", and `eof()`
-turns true when the other end has said so. If you will read no more either, call
-`orphan(now)` after it, so that the connection does not wait for a goodbye that never
-comes. The side that says it first stays in `time_wait` for a minute, to answer a lost
-goodbye: keep calling `on_timer`, or `reset` it for the next one if you must.
+`max_syn_retransmissions` and `max_retransmissions` set how long the second and the fourth
+line take. `abort()` ends a connection at once and tells the other end. Keep taking
+segments from it: that message is one, and it may be sent twice.
+
+A normal end takes both sides:
+
+- `shutdown_write()` says "that was all from me". Everything written before it still
+  goes out.
+- `eof()` turns true when the other end has said the same. There may still be data to
+  read then, so read until `read` gives 0.
+- `finished()` turns true at the side that said it last. The other stays in `time_wait`
+  for a minute, to answer if its last segment got lost. If you `reset` it earlier for a
+  new connection, the other end may see an error after a good end.
+
+Beware of `orphan(now)`, which says that you will read no more. If something is unread, or
+still arrives, it resets the connection, and what the other end has not got by then is
+lost.
 
 ## What it costs
 
 - **Memory:** 1488 bytes for a `tcp::connection` on a 64-bit machine, and the two buffers
   that you give to `reset`, which must outlive it. The first is for what arrived and is
   not read yet, the second for what is sent and not confirmed yet. Nothing is allocated.
-- **Speed over distance:** one buffer's worth in each round trip, no more. With 4 KB and
-  40 ms that is 100 KB a second, on any line.
+- **Speed over distance:** at most one buffer's worth in each round trip, and the smaller
+  buffer counts, the sender's `sending` or the receiver's `received`. With 4 KB and 40 ms
+  that is 100 KB a second, on any line. So a buffer should hold the speed that you want
+  times the round trip. A connection also starts slowly and speeds up, so a short transfer
+  stays below that.
 - **Coroutines:** none.
 
 The size falls to 848 bytes when everything optional is left out, when you configure the
@@ -412,7 +454,8 @@ them is for.
 
 `tcp_line.hpp` is what the examples test with, a hundred lines. Copy it: cut the line, let
 it lose what you want, and let a day pass. The clock is a number, so nothing waits, and
-the random numbers have a fixed start, so a failure comes again.
+the random numbers have a fixed start, so a failure comes again. It can be long and lose
+packets, but not narrow: any amount arrives after the same delay.
 
 To try your packets against another TCP, a TUN device gives them to Linux's. A program in
 `unshare -rn` can make one without being root, in a network of its own.
@@ -437,8 +480,14 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   from, to)`, the whole function `pack`.
 - `no.acknowledgment = in.sequence + in.length();` breaks 4: each program writes the
   refusal, by a rule that is easy to get wrong. Wanted: `tcp::refusal(segment)`.
-- `visitor_.orphan(now); // we want to hear no more` breaks 2: to close takes two calls
-  with names that do not say so. Wanted: `close(now)`.
+- `if (visitor_.write_shut()) // answered: read what else comes, and forget it` breaks 4:
+  a safe end is a loop that each program writes, and `orphan`, which looks like the short
+  way, can lose the answer. Wanted: `close(now, limit)`, which does what the loop does.
+- `s.options.keepalive = true;` breaks 5: after `shutdown_write()` it counts questions that
+  it never sends, and ends a connection whose other end is alive. Wanted: it asks.
+- `visitor_.abort(); // too slow, or gone: the next one, please` breaks 5: some of the
+  ended connection's timers run on, and minutes later it may send a second reset. Wanted:
+  one reset, and then nothing.
 - `if (!served && now >= give_up_)` breaks 4: a limit for a visitor who is slow or silent
   is written by each program. Wanted: `config::give_up_after`.
 - Held by the release check: `vtr/tcp/tcp.hpp config`.

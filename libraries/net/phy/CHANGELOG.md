@@ -6,8 +6,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide, `USAGE.md`, with four tested examples (`phy_link`, `phy_bus`,
   `phy_follow`, `phy_ten_gig`) in place of `phy_example`.
-- Known hazards (README): a vanished PHY reads as a link; a clause 45 PHY needs `identify`
-  first; a board may need more.
+- Known hazards (README):
+  - A vanished PHY reads as a link.
+  - A PHY that lost its power has lost its settings.
+  - A failed read can swallow a drop.
+  - A clause 45 PHY needs `identify` first.
+  - A clause 45 speed is only as good as one register.
+  - A board may need more.
+- README: `link_status` is 12 bytes, not 8; `c22_phy` leaves an address out of range to the
+  bus.
 - `phy.hpp` keeps the declarations and their contracts; the bodies of the resolution
   functions, `find_c22` and the PHYs' member functions moved, unchanged, into
   `detail/phy_impl.hpp`, which it includes. No change in behaviour or API.

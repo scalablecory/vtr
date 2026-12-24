@@ -6,8 +6,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A usage guide, `USAGE.md`, with three tested examples (`tcp_loss`, `tcp_trouble`,
   `tcp_page`) in place of `tcp_example`. The README has the common shape.
-- Known hazards (README), both older than their entry: the caller makes the secrets;
-  segments leave `next_output` without ports.
+- Known hazards (README), all older than their entry:
+  - The caller makes the secrets.
+  - Segments leave `next_output` without ports.
+  - `orphan` can lose the end of an answer.
+  - Keep-alive aborts a half-closed connection unasked.
+  - An ended connection can keep timers.
+- README: a silent peer with a closed window is reset after 7 to 13 minutes, not "about
+  six".
 - Added: `connection::owned_room`, `copies_owned` and `lend_room`, the admission for a
   writer that holds a buffer per write (decision 0117 amendment A1): a write of at most a
   segment is copied; a larger one is lent only when less than a segment of the newest

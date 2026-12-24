@@ -73,7 +73,10 @@ int main() {
     s.buffer = 8 * 1024;
     line wire(s);
     connect(wire);
-    wire.client.tcp.write(data); // and the server never reads
+    std::span<const std::byte> rest = data; // and the server never reads
+    do {
+      rest = rest.subspan(wire.client.tcp.write(rest));
+    } while (wire.server.tcp.readable_bytes() < s.buffer && wire.step());
     show("the other end never reads", wire);
   }
 }

@@ -10,6 +10,11 @@ What a PHY has to answer is standardized, so one piece of code can ask most of t
 is that code: it finds the PHY, lets it negotiate, reads the link, and notices when it
 goes. The bus is yours: a type with two functions.
 
+You could write this yourself in thirty lines from the data sheet, and it would work until
+a cable is out for half a second, or the PHY loses its power and reads as a perfect link.
+Those cases are what [Follow the link](#follow-the-link) is about. On Linux, the kernel
+does all this.
+
 | Where it works today | |
 |---|---|
 | QEMU's Cadence device (`xlnx-zcu102`), through [hal/cadence](../../../hal/cadence/README.md) | yes: its PHY is identified, and a web server's network runs behind it |
@@ -87,10 +92,17 @@ an old switch: 100 Mb/s, full duplex
 no cable: no link
 ```
 
-`start_autoneg` offers everything that the PHY can do, and both ends then take the best
-that they share. A real one needs seconds for that, hence the loop. The bus here is the
-simulated one that this library's tests use, with a PHY on it that is done at once. Your
-network device needs `mbps` and `full_duplex` before it sends. Link `vtr::phy`.
+`start_autoneg` offers every speed that the PHY has, and both ends then take the best that
+they share. To offer less, say so: `start_autoneg({.mbps1000 = false})`. A real PHY needs
+seconds for that, hence the loop. The bus here is the simulated one that this library's
+tests use, with a PHY on it that is done at once. Your network device needs `mbps` and
+`full_duplex` before it sends.
+
+`c22` stands for clause 22 of the Ethernet standard, IEEE 802.3, which describes the
+registers of PHYs of up to a gigabit. `find_c22` takes the first PHY that answers; with
+several, `find_c22(bus, 4)` looks from address 4 on.
+
+Link `vtr::phy`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -121,8 +133,15 @@ private:
                                                        std::uint32_t rest) {
     if (address > phy::max_address || reg > phy::max_c22_register)
       return std::unexpected(phy::mdio_error::bad_frame);
+    if (const auto last = finished(); !last) // the one before, which we may have given up on
+      return last;
     device_->write_management(1u << 31 | std::uint32_t{address} << 21 | std::uint32_t{reg} << 16 |
                               rest);
+    return finished();
+  }
+
+  // Waits until the device has no access under way, and returns what the last one read.
+  std::expected<std::uint16_t, phy::mdio_error> finished() {
     for (int tries = 0; tries < 10'000; ++tries) // an access takes 26 us or more
       if (const std::uint32_t v = device_->read_management(); (v & 1u << 31) == 0)
         return static_cast<std::uint16_t>(v);
@@ -149,10 +168,14 @@ PHY 7: maker 005043, model 12, revision 2
 stuck: the bus failed
 ```
 
-Every wait has an end, so a port that hangs is an error and not a program that stands
-still. Say `timeout` only if your device did not finish. If nobody answers on the wire,
-that reads as ones in every bit, which is not the bus's business: `find_c22` takes it for
-an empty address and goes on to the next, up to 31.
+Two things to keep when you write yours:
+
+- **Every wait has an end,** so a port that hangs is an error and not a program that
+  stands still. And there is a wait before each access, not only after it: without the
+  first, a device that finished late hands you the answer to the question before.
+- **`timeout` means that your device did not finish.** An address where nobody answers is
+  no error. It reads as ones in every bit; pass them on. `find_c22` takes them for an
+  empty address and goes on to the next, up to 31.
 
 ## Follow the link
 
@@ -161,19 +184,25 @@ asks once a second:
 
 <!-- example: examples/phy_follow.cpp#follower -->
 ```cpp
-// Asks a PHY how its link is, and tells `on_change` when that is not what it was.
+// Starts a PHY, asks it how its link is, and tells `on_change` when that is not what it was.
 template <phy::mdio_bus Bus>
 class follower {
 public:
-  follower(Bus& bus, std::uint8_t address) : bus_(bus), port_(bus, address) {}
+  follower(Bus& bus, std::uint8_t address, const phy::advertisement& offer = {})
+      : bus_(bus), port_(bus, address), offer_(offer) {}
 
   // Call this once, then again after the seconds that it returns.
   std::uint32_t poll(auto&& on_change) {
     if (const auto id = port_.identify(); !id)
       return id.error() == phy::error::absent ? gone(on_change) : later();
+    if (!started_ && !port_.start_autoneg(offer_))
+      return later();
+    started_ = true;
     const auto change = port_.link_changed();
     if (!change)
       return later();
+    if (const auto id = port_.identify(); !id && id.error() == phy::error::absent)
+      return gone(on_change); // while we asked: what it said means nothing
     pause_.answered();
     if (change->has_value())
       tell(**change, on_change);
@@ -186,7 +215,9 @@ private:
     return pause_.interval;
   }
   std::uint32_t gone(auto&& on_change) {
-    port_ = phy::c22_phy(bus_, port_.address()); // forgets the link that it had
+    // When the PHY comes back it has forgotten its link and what we set, so we do too.
+    port_ = phy::c22_phy(bus_, port_.address());
+    started_ = false;
     if (told_.up)
       tell({}, on_change);
     return later();
@@ -198,6 +229,8 @@ private:
 
   Bus& bus_;
   phy::c22_phy<Bus> port_;
+  phy::advertisement offer_;
+  bool started_ = false;
   phy::poll_backoff pause_;
   phy::link_status told_;
 };
@@ -224,26 +257,31 @@ and has it again
 - **A cable that was out for a moment** is up again when the program looks. The PHY
   remembers that it was not, and `link_changed` reports the drop first and the return at
   the next call. That matters: the cable may lead to another network now.
-- **A bus that hangs** costs its whole time limit for each question. `poll_backoff` doubles
-  the pause up to 64 seconds, so the program does not spend its life waiting. The link
-  stays what it was last known to be, since nobody knows better.
-- **A PHY without power** answers with all ones, and read as a link state that is a
-  perfect one. So the program asks for its name first, `identify`, two reads more each
-  time.
+- **A bus that hangs** costs its whole time limit for each question, 10,000 tries in the
+  bus above. `poll_backoff` doubles the pause up to 64 seconds, so the program does not
+  spend its life waiting. The price is that it can be a minute late: with the link, too,
+  which counts as unchanged until the bus answers. If that is too long, set
+  `pause_.cap = 8`. If a wrong "up" is worse for you than a wrong "down", report `down`
+  in `later()`.
+- **A PHY without power** answers with all ones. Read as a link state, that is a perfect
+  link. So the program asks for its name, `identify`, before and after. When the PHY is
+  back it has its defaults again, so the program starts it anew, with your `offer`. It
+  asks an absent PHY less and less often as well.
 
-One question takes about ten reads of 26 us each on a bus at the usual speed. The
-functions stand still meanwhile, and allocate nothing.
+One poll takes about twelve reads of 26 us each on a bus at the usual speed. The functions
+stand still meanwhile, and allocate nothing. For several PHYs, take one `follower` each.
 
 ## A 10 gigabit PHY
 
-Faster PHYs have another set of registers. Their class is `c45_phy`, and its bus has two
-functions with one more argument, `read45` and `write45`:
+Faster PHYs have another set of registers, clause 45 of the same standard. Their class is
+`c45_phy`, and its bus has two functions with one more argument, `read45` and `write45`:
 
 <!-- example: examples/phy_ten_gig.cpp#port -->
 ```cpp
 phy::c45_phy port(bus, 1);
-if (!port.identify()) { // first: it finds out which parts this PHY has
-  std::puts("no such PHY at address 1");
+// First: it finds out which parts this PHY has.
+if (const auto id = port.identify(); !id) {
+  std::puts(id.error() == phy::error::absent ? "no such PHY at address 1" : "the bus failed");
   return 1;
 }
 const auto show = [&] {
@@ -272,7 +310,9 @@ ones: `mmd_over_c22` makes one bus out of the other.
 Every function returns a `std::expected` and none throws. The errors are
 
 - `bus`: the bus's function returned an error. Which one is not passed on.
-- `absent`: nothing at this address, or a PHY without power or still in reset.
+- `absent`: nothing at this address, or a PHY without power. Only `identify` and
+  `find_c22` say this. All other functions take an empty address for a PHY that agrees to
+  everything, with a gigabit link.
 - `reset_timeout`: `reset()` was still not done after 100,000 reads, which is seconds.
 - `unsupported`: the PHY does not have this. `force(1000, true)` is always that, since a
   gigabit over copper has to be negotiated. `start_autoneg` says it when you leave no
@@ -290,13 +330,15 @@ has. `status()` cannot tell that from a missing cable.
 ## Testing your program
 
 `phy::testing::sim_mdio` is a bus with models of both kinds of PHY on it. Pull the cable
-with `set_cable`, set what the other end can do in `c22p[address].lp`, let the bus fail
-from a certain access on with `fail_from`, or take the PHY away with `present`. The
-examples above do each of these.
+with `set_cable(address, false)` and set what the other end can do in `c22p[address].lp`.
+`fail_from = 0` lets every access fail from now on, and `-1` ends that.
+`c22p[address].present = false` takes the PHY's power, and `add_c22(address)` brings it
+back with its defaults. [phy_link.cpp](examples/phy_link.cpp) and
+[phy_follow.cpp](examples/phy_follow.cpp) do these things.
 
-It has no time in it: a negotiation is over when it starts, and one is needed after the
-cable came back, which a real PHY does by itself. It is in this library's
-`tests/sim_phy.hpp`, so a program outside this repository has to copy it.
+It has no time in it: a negotiation is over when it starts. After the cable came back a
+real PHY negotiates by itself, and for this one your test calls `start_autoneg`. It is in
+this library's `tests/sim_phy.hpp`, so a program outside this repository has to copy it.
 
 ## Where it stands
 
@@ -311,12 +353,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `for (int tries = 0; tries < 50; ++tries) {` breaks 4: every program writes the wait for
   the first link. Wanted: `port.wait_for_link(clock, 5s)`, and one that a task can await.
 - `if (const auto id = port_.identify(); !id)` breaks 5: a PHY that is gone looks like the
-  best of links, and the caller has to know. Wanted: `link_changed()` returns `absent`.
-- `port_ = phy::c22_phy(bus_, port_.address()); // forgets the link that it had` breaks 4:
-  when to ask next, and what to make of a failure, is written by each program. Wanted: the
-  class above, in the library.
-- `if (!port.identify()) { // first: it finds out which parts this PHY has` breaks 5: a
-  call that is forgotten makes the next one wrong, not refused. Wanted: `status()` asks by
+  best of links, and the caller has to know. Wanted: every function returns `absent`.
+- `port_ = phy::c22_phy(bus_, port_.address());` breaks 4: when to ask next, what to make
+  of a failure, and starting a PHY again are written by each program. Wanted: the class
+  above, in the library.
+- `if (const auto id = port.identify(); !id) {` breaks 5: with a 10 gigabit PHY, a call
+  that is forgotten makes the next one wrong, not refused. Wanted: `status()` asks by
   itself the first time.
 - `link.error() == phy::error::absent ? "no PHY on the bus" : "the PHY failed");` breaks 2:
   the errors have no text, and the bus's own reason is gone. Wanted: `describe(error)`.

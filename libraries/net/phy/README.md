@@ -43,13 +43,14 @@ Footprint gate: `phy_footprint`.
 
 ## Ownership, cancellation, allocation
 A PHY driver holds a bus reference, an address and the last link state reported
-(`sizeof(c22_phy<B>)` is a pointer, a byte and a `link_status` of 8 bytes). Nothing
+(`sizeof(c22_phy<B>)` is 24 on a 64-bit machine, 12 of them the `link_status`). Nothing
 allocates; nothing suspends: every call is a bounded sequence of bus accesses, so there
 is nothing to cancel.
 
 ### Errors
 Every operation is `noexcept` and returns a `std::expected`: `bus` when an access failed
-(the bus's own `mdio_error` is not passed on), `absent`, `reset_timeout`, `unsupported`.
+(the bus's own `mdio_error` is not passed on), `absent` (from `identify` and `find_c22`
+alone), `reset_timeout`, `unsupported`.
 They are values because a caller that polls a link goes on after each of them. After an
 error in `start_autoneg` or `force`, some of the PHY's registers may be written and others
 not: call it again. A bus whose `read` or `write` throws ends the program.
@@ -57,8 +58,8 @@ not: call it again. A bus whose `read` or `write` throws ends the program.
 ## Limits and frames
 - `reset_polls` (100000): reads of the reset bit before a reset is reported as
   `reset_timeout`.
-- Addresses 0 to 31, clause 22 registers 0 to 31; out of range is `bad_frame` without a
-  bus access.
+- Addresses 0 to 31, clause 22 registers 0 to 31. `mmd_over_c22` answers `bad_frame` to
+  others without a bus access; the PHY classes pass them on, and the bus refuses them.
 - No coroutine frames.
 
 ## Known hazards
@@ -66,11 +67,20 @@ not: call it again. A bus whose `read` or `write` throws ends the program.
   the bus says so; a bus that returns all ones for an absent PHY reads as `absent` from
   `identify`, but `status` of a vanished PHY reads 0xffff as "every bit set".
   `link_changed` then reports what the bits say (a link of the highest common mode); the
-  fuzz target checks only that the state is consistent. A composition that must notice a
-  vanished PHY calls `identify` again.
+  fuzz target checks only that the state is consistent. `start_autoneg`, `force` and
+  `set_loopback` succeed there too. A composition that must notice a vanished PHY calls
+  `identify` before and after it reads the link.
+- **A PHY that lost its power has lost its settings.** It comes back with its defaults,
+  and nothing here notices: call `start_autoneg` again after an `absent`.
+- **A failed read can swallow a drop.** The PHY forgets a drop once it is read. If that
+  read's answer is lost between the PHY and the caller (the MAC's port timed out, say),
+  `link_changed` never reports it.
 - **A clause 45 PHY needs `identify` first.** `c45_phy` learns there which MMDs the PHY
   has. Before it, `status` asks the PMA/PMD alone, not the PCS or the negotiation, and
   `restart_autoneg` is `unsupported`.
+- **A clause 45 speed is only as good as one register.** `c45_phy` reports what PMA/PMD
+  control 1 says. Whether a multi-gigabit PHY puts the speed it negotiated there has been
+  tried on none.
 - **A board may need more.** Real PHYs take seconds to negotiate, and some need vendor
   setup (RGMII delays, strap overrides) before the standard registers mean anything.
 

@@ -74,8 +74,9 @@ Every function is `noexcept`. `parse` returns nothing for a segment it refuses, 
 reason, because a peer chooses how often that happens. A connection that ended badly is
 `finished()` and `error()` holds an `io::error`: `connection_refused`, `connection_reset`,
 `timed_out`, `connection_aborted` (our own `abort`), or what `on_icmp_error` reported.
-`write` returns how many bytes it took, 0 on a connection that takes no more; `read` 0 when
-nothing is there, and `eof()` says whether more can come.
+`write` returns how many bytes it took, 0 on a connection that takes no more; `read` 0
+when nothing is there. `eof()` says that the peer has ended its side; data may still be
+unread. A connection that was never opened is `finished()` too, without an error.
 
 ## Limits and frames
 The two rings' sizes (the composition's), 4 out-of-order ranges, 8 send ranges, a window
@@ -251,7 +252,19 @@ Without timestamps the connection has none of those options.
 - **A zero window lasts as long as the peer answers.** Persist probes keep a closed window
   open indefinitely while the peer acknowledges them (RFC 1122 4.2.2.17), so a live peer
   that never reads holds the connection (and its slot) until the application times it
-  out; one that stops answering is reset after 12 unanswered probes (about six minutes).
+  out; one that stops answering is reset after 12 unanswered probes (7 to 13 minutes, by
+  how far the interval between them had grown).
+- **`orphan` can lose the end of an answer.** With data unread, or when data arrives after
+  it, it resets the connection (RFC 9293 3.6.1), and what was written and not yet
+  delivered is dropped. A server whose client may still be sending reads and discards
+  until `eof()` instead, with a time limit.
+- **Keep-alive aborts a half-closed connection unasked.** After `shutdown_write` and its
+  acknowledgment (FIN-WAIT-2), `on_timer` counts probes that `next_output` never sends,
+  so the connection ends as `timed_out` though the peer is alive. Turn it off before
+  `shutdown_write`.
+- **An ended connection can keep timers.** After `abort` with data in flight, on a
+  connection with RACK, `next_deadline()` still comes and a second reset goes out minutes
+  later. A `reset` for the next connection ends it.
 - **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be
