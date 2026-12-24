@@ -411,11 +411,9 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::next_state(state_frames& frames,
                                                                         bool stopping,
                                                                         io::cancel_token stop) {
-  if (stopping && state_ != state::probing)
-    return do_answer(std::allocator_arg, frames, stop);
-  switch (state_) {
-  case state::probing:
+  if (stopping || state_ == state::probing)
     return do_probe(std::allocator_arg, frames, stop);
+  switch (state_) {
   case state::bound:
     return do_bound(std::allocator_arg, frames, stop);
   case state::rebooting:
@@ -547,27 +545,6 @@ bool client<Socket, Timers, Host, Store, Frames>::take_ack(const message& m,
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
           class Frames>
-vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_answer(std::allocator_arg_t,
-                                                                       state_frames&,
-                                                                       io::cancel_token stop) {
-  for (;;) {
-    auto m = co_await receive(answer_xid_, answer_until_, stop);
-    if (!m)
-      co_return;
-    if (*m->type == message_type::ack && take_ack(*m)) {
-      state_ = state::probing;
-      co_return;
-    }
-    if (*m->type == message_type::nak) {
-      ++stats_.naks;
-      lose_lease();
-      co_return;
-    }
-  }
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, lease_store Store,
-          class Frames>
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_init(std::allocator_arg_t,
                                                                      state_frames&,
                                                                      io::cancel_token stop) {
@@ -650,6 +627,18 @@ template <io::datagram_socket Socket, io::timer_service Timers, dhcp_host Host, 
 vtr::task<void> client<Socket, Timers, Host, Store, Frames>::do_probe(std::allocator_arg_t,
                                                                       state_frames&,
                                                                       io::cancel_token stop) {
+  while (state_ != state::probing) { // run() was stopped before the answer came
+    auto m = co_await receive(answer_xid_, answer_until_, stop);
+    if (!m)
+      co_return;
+    if (*m->type == message_type::ack && take_ack(*m)) {
+      state_ = state::probing;
+    } else if (*m->type == message_type::nak) {
+      ++stats_.naks;
+      lose_lease();
+      co_return;
+    }
+  }
   bool conflict = false;
   time::duration wait = random_between(time::duration{}, cfg_.probe_wait);
   for (unsigned i = 0; i < cfg_.probe_num && !conflict; ++i) {

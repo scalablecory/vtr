@@ -3,20 +3,18 @@
  "pattern": "^vtr::dhcp::client<.*>::",
  "budgets": {
   "GNU-Debug": {
-   "vtr::dhcp::client<>::do_answer": 384,
    "vtr::dhcp::client<>::do_bound": 640,
    "vtr::dhcp::client<>::do_init": 640,
-   "vtr::dhcp::client<>::do_probe": 576,
+   "vtr::dhcp::client<>::do_probe": 768,
    "vtr::dhcp::client<>::do_reboot": 512,
    "vtr::dhcp::client<>::receive": 1152,
    "vtr::dhcp::client<>::run": 512,
    "vtr::dhcp::client<>::send": 384
   },
   "Clang-RelWithDebInfo": {
-   "vtr::dhcp::client<>::do_answer": 1088,
    "vtr::dhcp::client<>::do_bound": 1280,
    "vtr::dhcp::client<>::do_init": 1280,
-   "vtr::dhcp::client<>::do_probe": 320,
+   "vtr::dhcp::client<>::do_probe": 1216,
    "vtr::dhcp::client<>::do_reboot": 1216,
    "vtr::dhcp::client<>::receive": 832,
    "vtr::dhcp::client<>::run": 448,

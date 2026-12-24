@@ -362,11 +362,9 @@ private:
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
-  // After a stop: the answer to the last REQUEST. An ACK ends in PROBING, a refusal or
-  // silence until answer_until_ leaves nothing to release.
-  vtr::task<void> do_answer(std::allocator_arg_t, state_frames&, io::cancel_token stop);
-
-  // Probes the acknowledged address (RFC 5227 2.1.1); declines it on conflict.
+  // Probes the acknowledged address (RFC 5227 2.1.1); declines it on conflict. In another
+  // state, after a stop, it first receives the answer to the last REQUEST: a refusal, or
+  // silence until answer_until_, leaves nothing to probe or to release.
   vtr::task<void> do_probe(std::allocator_arg_t, state_frames&, io::cancel_token stop);
   time::duration random_between(time::duration lo, time::duration hi) noexcept;
 
