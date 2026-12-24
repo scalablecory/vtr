@@ -1142,6 +1142,13 @@ Done:
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
   which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+- [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
+  with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
+  time ("Unable to find build dependency", then "Failed test dependencies"), and the same
+  test passes in a gate, which builds the whole component. `fat_card_runs` has the same
+  shape. ctest adds the fixture's test by itself; `test_build_targets` has to add its
+  targets, from the properties FIXTURES_REQUIRED and FIXTURES_SETUP. (From the
+  self-review of `errors-and-models`, 2026-12-24.)
 
 Done:
 
