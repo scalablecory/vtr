@@ -576,6 +576,9 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C61.** `check.py lint --fix` runs `usage.py sync` for the example files that it
+  reformats, and `tools/lint/rewrap.py` keeps a README's hazard titles on one line. (From
+  the 12m coro-gheap and core-defects self-review, 2026-12-24.)
 - [ ] **C60.** `check.py lint` ignores a file given by its absolute path and still prints
   `[ok]`: it takes the path, or fails. (From the tools batch 12 self-review, 2026-12-24.)
 - [x] **C0.** A gate runs the `interop-runner` label (40 Docker cases, serial, 921 s on

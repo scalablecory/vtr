@@ -81,7 +81,7 @@ struct backed_run {
 //     True when the pages went back, false when the provider kept them; neither is a
 //     failure. In a run of huge pages, a span that is not a whole number of them may break
 //     one, or be refused.
-// None throws.
+// One that never takes pages back may say so when compiled (may_take_pages). None throws.
 template <class P>
 concept paging_provider =
     memory_provider<P> && requires(P& p, const P& c, std::size_t n, std::span<std::byte> s) {
@@ -89,6 +89,16 @@ concept paging_provider =
       { p.allocate_huge(n, n, n) } noexcept -> std::same_as<std::expected<backed_run, alloc_error>>;
       { p.decommit(s) } noexcept -> std::same_as<bool>;
     };
+
+// Whether P's decommit can ever return true: false for a provider whose `static constexpr bool
+// takes_pages` is, so that its users leave out what only pages given back need.
+template <paging_provider P>
+inline constexpr bool may_take_pages = [] {
+  if constexpr (requires { P::takes_pages; })
+    return P::takes_pages;
+  else
+    return true;
+}();
 
 // Why allocate_huge refuses these arguments, or nothing. For providers.
 constexpr std::optional<alloc_error> huge_request_error(std::size_t bytes, std::size_t align,
@@ -117,6 +127,8 @@ inline bool whole_pages(std::span<const std::byte> span, std::size_t page) noexc
 template <memory_provider Inner, page_size_set Map>
 class mapped_provider {
 public:
+  static constexpr bool takes_pages = false; // may_take_pages
+
   constexpr explicit mapped_provider(Inner& inner) noexcept : inner_(&inner) {
     VTR_ASSERT(inner.page_size() == Map.smallest());
   }
