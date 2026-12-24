@@ -190,8 +190,9 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
         200 left, are 129 MiB resident and not 326, unasked, where glibc's `malloc` has 83
         (2026-12-24, Ryzen 9 5950X, `gheap_cache`).
     - [ ] A program that swings between full and a tenth pays page faults until the bound has
-          risen: 20 rounds take 543 ms and not 441, 200 rounds 3660 and not 3369 (`gheap-linux`'s
-          README, "A load that swings"). Accepted for the memory (decision 0205 item 10).
+          risen: 20 rounds take 19 and 23% longer in two runs with the same faults, a difference
+          nobody has explained; 200 rounds, 9% (`gheap-linux`'s README, "A load that swings").
+          Accepted for the memory (decision 0205 item 10).
     - [ ] Blocks to 2 kB with nine of ten freed stay at 224 MiB, glibc's at 199: few of their
           pages of 64 KiB empty, so the bound has nothing to return.
   - [ ] No provider without an operating system takes free pages of a segment back: the system
