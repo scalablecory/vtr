@@ -2,7 +2,6 @@
 #include "valve.hpp"
 
 #include <cstdio>
-#include <cstdlib>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/sim/world.hpp>
 
@@ -29,10 +28,6 @@ void check(const valve_case& c) {
   io::cancel_source stop;
   exec::executor ex{time::clock_ref(clock)};
   world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
-  world.after(time::seconds(3600), [] { // no test lasts an hour: something never ends
-    std::puts("stuck");
-    std::exit(1);
-  });
 
   bool open = false;
   exec::run(ex, keep(open_in_time(ex, c.turns, stop.token()), open), world);

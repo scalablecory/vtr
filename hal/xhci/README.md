@@ -49,7 +49,8 @@ line is re-armed after); `poll()` alone works without an interrupt.
 Examples: `examples/xhci_first.cpp` (what is plugged in), `examples/xhci_watch.cpp` (what
 comes and goes), `examples/xhci_stick.cpp` (a stick read), `examples/xhci_drawer.cpp`
 (devices that fail, and the next one), `examples/xhci_faults.cpp` (a controller that does
-not start, or stops) and `examples/xhci_board.cpp` (the board's side, booted on QEMU).
+not start, or stops), and the board's side, booted on QEMU: `examples/xhci_pc.cpp` (a PC)
+and `examples/xhci_board.cpp` (64-bit Arm), over `examples/xhci_board.hpp`.
 
 Untrusted input: what the controller writes into the event ring (transfer events with their pointers, codes and residues, command completions, port changes), fuzzed by `xhci_event_fuzz`, and its capability registers and extended capability list (where its register sets are), fuzzed by `xhci_caps_fuzz`.
 Footprint gate: `kernel_xhci_footprint`.
@@ -207,7 +208,8 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
 - `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
 - QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`
   tests, with a network function, a keyboard, a hub, hot-plug and sticks, and
-  `kernel_guides_virt_qemu`, which boots `examples/xhci_board.cpp`.
+  `kernel_guides_virt_qemu`, which boots `examples/xhci_board.cpp`. On `q35` (`-p
+  kvm-x86_64`): `guides_qemu`, which boots `examples/xhci_pc.cpp`.
 
 Per-test evidence is in `tests/README.md`, the mutations in `tests/mutations.json`.
 

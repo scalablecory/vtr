@@ -259,19 +259,24 @@ TEST_CASE("executor: destroying a sleeping task disarms its timer") {
 }
 
 namespace {
-task<void> busy(exec::executor& ex, sim::world& w) {
-  co_await ex.yield(); // from here on the executor resumes (and measures) this task
-  // Simulate a long computation by advancing virtual time inside one resumption.
-  w.after(milliseconds(50), [] {});
+// Simulates a long computation by advancing virtual time inside one resumption.
+void compute(sim::world& w, duration d) {
+  w.after(d, [] {});
   w.wait(instant::max());
+}
+task<void> busy(exec::executor& ex, sim::world& w) {
+  compute(w, milliseconds(90)); // inside run, which does not measure it
+  co_await ex.yield();          // from here on the executor resumes (and measures) this task
+  compute(w, milliseconds(50));
 }
 } // namespace
 
-TEST_CASE("executor: stall detection reports long resumptions") {
+TEST_CASE("executor: stall detection reports long resumptions, not a task's first step") {
   env e;
   static int hook_calls = 0;
   e.ex.set_stall_threshold(milliseconds(10), [](duration) noexcept { ++hook_calls; });
   exec::run(e.ex, busy(e.ex, e.w), e.w);
+  CHECK(e.ex.stats().longest_resume < milliseconds(90));
   CHECK_EQ(e.ex.stats().stalls, 1u);
   CHECK_EQ(hook_calls, 1);
   CHECK(e.ex.stats().longest_resume >= milliseconds(50));
@@ -454,24 +459,100 @@ struct counting_source {
     return false;
   }
 };
-task<void> yield_n(exec::executor& ex, int n) {
+// Posts the caller, as an event does that somebody has set already.
+struct woken_at_once {
+  exec::executor& ex;
+  exec::schedule_node node{};
+  bool await_ready() const noexcept { return false; }
+  void await_suspend(std::coroutine_handle<> h) noexcept {
+    node.handle = h;
+    ex.post(node);
+  }
+  void await_resume() const noexcept {}
+};
+task<void> woken_n(exec::executor& ex, int n) {
   for (int i = 0; i < n; ++i)
-    co_await ex.yield();
+    co_await woken_at_once{ex};
 }
 std::size_t polls_with(exec::loop_config cfg) {
   env e;
   counting_source src;
-  exec::run(e.ex, cfg, yield_n(e.ex, 100), e.w, src);
+  exec::run(e.ex, cfg, woken_n(e.ex, 100), e.w, src);
   return src.polls;
 }
+task<void> yield_n(exec::executor& ex, int n) {
+  for (int i = 0; i < n; ++i)
+    co_await ex.yield();
+}
+task<void> yielders(exec::executor& ex, int tasks, int n) {
+  exec::task_scope scope(ex);
+  for (int i = 0; i < tasks; ++i)
+    scope.spawn(yield_n(ex, n));
+  co_await scope.join();
+}
+std::size_t polls_while(int tasks, int n) {
+  env e;
+  counting_source src;
+  exec::run(e.ex, yielders(e.ex, tasks, n), e.w, src);
+  return src.polls;
+}
+
+// A clock that moves only when a task computes, and with the loop's waits.
+struct computing {
+  instant time{};
+  [[nodiscard]] instant now() const noexcept { return time; }
+  static bool poll() noexcept { return false; }
+  void wait(instant deadline) noexcept { time = deadline; }
+};
+task<void> compute_and_yield(exec::executor& ex, computing& machine, const bool& stop) {
+  while (!stop) {
+    machine.time = machine.time + milliseconds(5);
+    co_await ex.yield();
+  }
+}
+task<void> latest_wake(exec::executor& ex, computing& machine, int tasks, duration& late,
+                       bool& stop) {
+  for (int i = 0; i < tasks; ++i)
+    ex.spawn(compute_and_yield(ex, machine, stop));
+  for (int i = 0; i < 20; ++i) {
+    const instant due = machine.now() + milliseconds(1);
+    co_await ex.sleep_until(due);
+    late = std::max(late, machine.now() - due);
+  }
+  stop = true;
+}
+// The most that a sleep of 1 ms wakes late, beside `tasks` that yield every 5 ms.
+duration latest_beside(int tasks) {
+  computing machine;
+  exec::executor ex{clock_ref(machine)};
+  duration late{};
+  bool stop = false; // the tasks read it until drain
+  exec::run(ex, latest_wake(ex, machine, tasks, late, stop), machine);
+  exec::drain(ex, machine);
+  return late;
+}
 } // namespace
+
+TEST_CASE("executor: a task that yields has the loop look at timers and sources before its next "
+          "turn") {
+  // Due after 1 ms, seen at 5, and behind the task's next step.
+  CHECK(latest_beside(1) == milliseconds(9));
+  CHECK(latest_beside(10) <= milliseconds(100)); // each has two turns
+  CHECK(polls_while(1, 100) >= 100u);
+}
+
+TEST_CASE("executor: tasks that yield share a pass, up to its budget") {
+  const std::size_t polls = polls_while(10, 100);
+  CHECK(polls >= 100u); // no task has two turns in one pass
+  CHECK(polls < 120u);  // and not a pass for each of the 1000 yields
+}
 
 TEST_CASE("executor: the loop's ready budget is the caller's choice") {
   // The budget was a constant inside event_loop: a caller could not change it.
   const std::size_t every = polls_with({.ready_budget = 1});
   const std::size_t batched = polls_with({});
   CHECK(every >= 100u); // a poll between every resumption
-  CHECK(batched < 10u); // 100 yields in batches of 64
+  CHECK(batched < 10u); // 100 turns in batches of 64
 }
 
 TEST_CASE("executor: posting a node twice is refused") {

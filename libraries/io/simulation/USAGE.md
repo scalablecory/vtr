@@ -51,7 +51,6 @@ sockets on that network:
 #include "pizza.hpp"
 
 #include <cstdint>
-#include <cstdlib>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
@@ -75,10 +74,6 @@ inline outcome evening(std::uint64_t seed, sim::datagram_config weather, bool ca
   sim::virtual_clock clock(world);
   sim::io_backend devices(world);
   sim::datagram_network air(devices, weather);
-  world.after(time::seconds(3600), [seed] { // no evening lasts an hour
-    std::printf("evening %d never ends\n", static_cast<int>(seed));
-    std::exit(1);
-  });
 
   const io::ipv4_endpoint shop{io::ipv4_address::from_octets(10, 0, 0, 1), 7000};
   const io::ipv4_endpoint home{io::ipv4_address::from_octets(10, 0, 0, 2), 7000};
@@ -386,10 +381,14 @@ each machine has an address and a network card. The guides of
 
 ## When it goes wrong
 
-- **The test never ends.** Every task waits for something that cannot happen, and `run`
-  of the executor goes on looking. The line with `world.after` in `evening` ends it and
-  says which evening it was. A task that yields for ever still hangs the test, so let your
-  test runner have a time limit, too.
+- **`nothing can happen any more in the simulated world of seed 45`**, and the program is
+  over. Every task waits, and nothing is on its way that could wake one. The message goes
+  on with what waits for a device and since when, such as `receive_from on the socket at
+  10.0.0.1:7000, since 0.080000 s`. Usually that is the message whose loss nobody thought
+  of: the wait needs a time limit. What is not listed waits for another task. To have the
+  list at any other moment, print `world.who_waits()`.
+- **The test never ends.** A task yields for ever or waits again and again, and the clock
+  has always somewhere to go. Let your test runner have a time limit.
 - **It works here and not outside.** The world knows latency and loss, and nothing of how
   long your code computes: a second of work takes no time in it. Two more things are not
   in it. A real socket may throw a `vtr::failure` when the system reports one, so in a

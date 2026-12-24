@@ -1,6 +1,7 @@
 #include <vtr/sim/devices.hpp>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace vtr::sim {
@@ -23,6 +24,20 @@ void remove_id(std::deque<io::op_id>& q, io::op_id id) {
   if (it != q.end())
     q.erase(it);
 }
+
+// Has the operation in `s` wait in `q`, for a completion or list_waiting.
+void wait_in(std::deque<io::op_id>& q, io_backend& b, io_backend::table_type::slot& s) {
+  s.payload.since = b.w().now();
+  q.push_back(b.table().id_of(s));
+}
+
+// endpoint::list_waits for an endpoint whose waiting operations are in `q`.
+void list_waiting(const std::deque<io::op_id>& q, io_backend& b, const std::string& what,
+                  std::string& out) {
+  for (const io::op_id id : q)
+    if (const auto* s = b.table().lookup(id))
+      append_wait(out, what, s->payload.since);
+}
 } // namespace
 
 // ---------------------------------------------------------------------------------------
@@ -32,7 +47,7 @@ namespace detail {
 struct stream_end;
 void serve_readers(stream_end& e);
 
-struct stream_end {
+struct stream_end final : endpoint {
   io_backend* b = nullptr;
   stream_end* peer = nullptr;
   stream_config cfg;
@@ -45,6 +60,10 @@ struct stream_end {
   instant last_delivery{}; // keeps deliveries to the peer in order
   std::uint64_t tag = 0;
   stream_option_counts options;
+
+  void list_waits(std::string& out) const override {
+    list_waiting(readers, *b, "read on stream " + std::to_string(tag), out);
+  }
 
   // Schedules the peer's EOF after everything already scheduled for it.
   void shut_write() {
@@ -130,7 +149,7 @@ io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, str
     return true;
   }
   s.payload.object = e;
-  e->readers.push_back(b.table().id_of(s));
+  wait_in(e->readers, b, s);
   return false;
 }
 
@@ -283,7 +302,7 @@ struct queued_datagram {
   std::vector<std::byte> bytes;
   io::ipv4_endpoint from;
 };
-struct datagram_end {
+struct datagram_end final : endpoint {
   datagram_net* n = nullptr;
   io::ipv4_endpoint local{};
   std::deque<queued_datagram> q;
@@ -293,6 +312,12 @@ struct datagram_end {
   // next receive completes with connection_refused. Set on that delivery, cleared by the
   // receive that reports it.
   bool refused = false;
+
+  void list_waits(std::string& out) const override {
+    char at[io::ipv4_endpoint::text_max];
+    const std::string socket(at, io::format(local, at));
+    list_waiting(readers, *n->b, "receive_from on the socket at " + socket, out);
+  }
 };
 
 std::int64_t fill_datagram(datagram_end&, io_backend::table_type::slot& s, queued_datagram& d) {
@@ -379,7 +404,7 @@ io::result<bool> datagram_recv_ops::submit(io_backend& b, table_type::slot& s,
     s.result = fill_datagram(*e, s, d);
     return true;
   }
-  e->readers.push_back(b.table().id_of(s));
+  wait_in(e->readers, b, s);
   return false;
 }
 
@@ -450,7 +475,7 @@ struct segment_impl {
   link_config cfg;
   std::vector<port_impl*> ports;
 };
-struct port_impl {
+struct port_impl final : endpoint {
   segment_impl* seg = nullptr;
   io::mac_address mac{};
   std::deque<std::vector<std::byte>> rx;
@@ -460,6 +485,14 @@ struct port_impl {
   duration egress{}; // added to every frame this port sends (an asymmetric path)
   packet_port::stats_t stats;
   bool failed = false; // packet_port::fail() was called: every operation fails, for good
+
+  void list_waits(std::string& out) const override {
+    char what[64];
+    std::snprintf(what, sizeof what, "receive on the port %02x:%02x:%02x:%02x:%02x:%02x",
+                  unsigned{mac.bytes[0]}, unsigned{mac.bytes[1]}, unsigned{mac.bytes[2]},
+                  unsigned{mac.bytes[3]}, unsigned{mac.bytes[4]}, unsigned{mac.bytes[5]});
+    list_waiting(readers, *seg->b, what, out);
+  }
 };
 
 std::int64_t fill_frame(io_backend::table_type::slot& s, const std::vector<std::byte>& f) {
@@ -575,7 +608,7 @@ io::result<bool> packet_port::recv_ops::submit(io_backend& b, table_type::slot& 
     s.result = detail::fill_frame(s, f);
     return true;
   }
-  p->readers.push_back(b.table().id_of(s));
+  wait_in(p->readers, b, s);
   return false;
 }
 
