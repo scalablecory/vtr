@@ -791,9 +791,11 @@ Done:
     ls-files` lists nothing; `packages` with no released library, a name that is none
     (G21) or a library with no public header. `stage_preset` already refused an empty
     selection.
-    - [ ] The `interop-runner` stage still passes with all 40 cases skipped (it says so
-      in its note). Decision 0221 has a missing image skip; whether a last line whose
-      only interop work skipped may pass is the owner's call, so it was left.
+    - [x] The `interop-runner` stage fails when none of its cases ran (all skipped, as
+      with no Docker image), saying why; some skipped and the rest passed still passes,
+      listing the skips (`stage_preset`'s `must_run`; `tools/tests/test_ci_run_select.py`,
+      `Interop`; four entries in `tools/tests/ci_run_mutations.json`, killed). Decided by
+      the lead under the owner's "go autonomously" (2026-12-23).
     - [ ] `HEADER_ONLY` is matched as text in the component's `CMakeLists.txt` (a comment
       naming it would exempt a library): a `compiled` field in `vtr-manifest.json`,
       the next time `cmake/vtr.cmake` changes for another reason.
@@ -863,6 +865,69 @@ Done:
   of 1,487 s beside the outer-tier worker's runs (load 12). Each sets a wall-clock limit
   for a stand-in oracle; drive the limit by a fake clock or a signal the test sends, not
   real time. (The lead, 2026-12-23.)
+- [x] **E21 (F-outer).** One run of a tier is its budget, and outer runs one compiler (the
+  owner, 2026-12-23: `plan/rules.md`, "A budget is the run's length"). Before, on main
+  after header-wide merges, the old outer (format, deps, compliance, linux-gcc,
+  linux-clang, tidy, linux-tsan, linux-fma, kvm-x86_64) took five runs: linux-gcc build
+  449 s and tests 211 s, linux-clang 811 s and 452 s, tidy 573 s and 413 s, linux-tsan
+  609 s still building, linux-fma and kvm-x86_64 never started (the lead's numbers).
+  Landed in `tools/ci/run.py`:
+  - [x] Outer is format, regenerate, deps, compliance, linux-gcc (its whole tree and
+    tests) and `tidy-changed`; linux-clang, linux-tsan, linux-fma, kvm-x86_64 and the full
+    tidy are the last line's, which keeps every stage (`Tiers` in
+    `tools/tests/test_ci_run_select.py`).
+  - [x] A stage builds what its selection runs: every preset but linux-gcc and
+    linux-clang builds the targets its selected tests' `build-target:` labels name, and a
+    selected test naming none fails the stage. On main's trees: linux-tsan 64 of 2,121
+    build steps, linux-fma 32 of 1,835, kvm-x86_64 369 of 372. The web app's hand-written
+    twin tests (`m1_sim_props`, 163 tests) gained their labels; a fresh tree listed them
+    as naming nothing. linux-gcc's tests need 2,196 of its 2,199 steps, so it builds the
+    whole tree.
+  - [x] Tidy: outer's `tidy-changed` analyzes the library and hal sources changed since
+    the last completed tidy and one source per changed header (from linux-gcc's recorded
+    dependencies), instead of every source that includes it (about a thousand after a
+    `failure.hpp` change). The full tidy analyzes 1,191 compile commands for 954 database
+    sources: 237 are configuration variants (different macros: different code, so kept),
+    26 identical commands (2 %, left), and the headers' share is parse work that
+    `HeaderFilterRegex` does not reduce.
+  - [x] linux-gcc compiles with `-fno-var-tracking`: one compile alone, quiet (load 1.0),
+    26.6 s to 20.4 s for `connection_test.cpp`, 15.3 s to 12.2 s for
+    `web_serve_test.cpp`; all 1,312 tests pass on it. `-O0` would save 13 % more but
+    made the test run nearly four times longer (F6, 2026-12-13: 619 s against 167 s);
+    no `-g` saves 5 % more.
+  - [x] A run that stops at the budget fails ("the tier FAILED: over its 1200 s budget",
+    exit 3); each ledger entry names its run, and an entry counts only for that run or
+    once it completed inside the budget (`build/ci-state/runs.json`), so a later run
+    redoes the stopped run's work; `--budget` above the tier's is the tier's; `status`
+    prints the last run against the budget and the over-budget runs' total since the last
+    completed one (`OverBudget` in `tools/tests/test_ci_run.py`). Entries written before
+    this record count as not done: the first runs after the merge redo everything.
+  - [x] Every preset stage and `regenerate` configure from the preset each run (seconds),
+    so a flag a preset gains reaches an existing tree.
+  - [ ] **A cold outer run does not fit.** Measured in a worktree (load 0.94 when the lock
+    admitted it, 13.50 at the end; `CCACHE_DISABLE=1`, a comment added to `failure.hpp`):
+    format 18 s, regenerate 3 s, deps 21 s, compliance 3 s, then linux-gcc's build was
+    at step 2,122 of 2,199 when the budget stopped it (1,156 s). Its tests alone: 1,312
+    in 246 s (user 885 s, sys 120 s; load 2.34 to 5.76); at `-j12` 243 s. So a cold pass
+    is about 1,480 s, a quarter over. The build is CPU-bound on this machine's four cores
+    (eight threads) throughout; the tests are too (1,005 CPU-seconds in 246 s), so running
+    them beside the build (item 4) gains nothing and was not built. What would: CMake's
+    unity build, whose first probe failed on file-local names defined twice (charconv,
+    http, web, x509, http3, hyperv, the netstack test variants, the hello-web twins,
+    `m1_sim_https`); targets of several sources hold 38 % of the compile time.
+  - [ ] **The last line's one-run worst case is not measured.** Estimated from the stages'
+    cold builds (gcc about 1,190 s, clang and asan each longer, linux-aarch64's whole
+    tree, linux-fuzz about 30 minutes, the full tidy about 1,000 s): several hours, not
+    3,600 s.
+  - [ ] The `m1_sim_props` labels have no mutation: the oracle needs a fresh configure
+    (a configured tree's tests name their built program).
+  - Top translation units on linux-gcc, cold at eight jobs beside the rest (edge seconds,
+    four to five times their time alone): `tls_connection_option_test` and
+    `tls_connection_test` (`connection_test.cpp`, 134 and 128), `hello_web_memory` (118),
+    `hello_web_sim` and `hello_web` (`hello.cpp`, 104 and 97), `fmath_test` (94), the
+    hello-web hyperv twin's `twin_https.cpp` and `twin_h3.cpp` (85 and 83), `http_test`
+    (79), `quic_tls_test` (77). None is out of line with its siblings by more than its
+    variants: no single file's fix is a real gain.
 - [x] `tools/cmake_tests.py` takes a toolchain that sets `CMAKE_SYSTEM_NAME` as
   cross-compiling, as CMake does: a freshly configured linux-aarch64 tree failed `ci.sh
   deps` with 44 host-only tests counted (c9b4af913, 2026-12-23).
