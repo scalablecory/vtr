@@ -27,13 +27,27 @@ owner unless it says so.
   there. They have never run over exFAT's runs.
   - The Linux lead (2026-12-23): to run here, where `exfatprogs` is installed, after the
     running batch.
+  - Since 27919548e the repair itself has changed, so please run them on that:
+    `exfat_test`, `exfat_check_test`, and
+    `tools/mutate.py --spec libraries/storage/exfat/tests/mutations.json --since main`.
 
 ## To merge
 
-- `pi` (11a20798b, 2026-12-23), two batches: faults the plan named in the Pi's drivers, and
+- `pi` (27919548e, 2026-12-23), three batches: faults the plan named in the Pi's drivers,
   the repairs of two reviews of `hal/bcm2835` by fresh sessions (BDG-01 to 08, BSF-01 to
-  11; BSF-05 is in the next batch). Main at 4ebc309fd is merged in. The gate of the ten
-  components passes but for the 32-bit probes, which fail on QUIC alone, as above.
+  11), and WR-T8. Main at 962e57916 is merged in. The gates pass but for the 32-bit probes,
+  which fail on QUIC alone, as above, and exFAT's two skipped cases ("Left from `pi`").
+  - **WR-T8: FAT's and exFAT's repairs could lose undamaged files.** Over the same 443 fuzz
+    inputs FAT's old repair lost one in 29, the new one in none. When it cannot tell whose
+    a cluster is, a repair now changes nothing.
+  - **`fat::repair()`, breaking:** it needs `repair_bitmap_words()` words of bitmap, twice as
+    many as before; it can fail with `corrupt` and `repair_report::undecided`; and a volume
+    it failed on refuses writes.
+  - Images that only check a volume no longer link the repair:
+    `kernel_xhci_storage_demo` is 16.9 kB smaller. `checker` is now `<V, Fix>`.
+  - A PWM driver that does not write the old waveform back calls `update_slot::commit()`
+    before its first register (an amendment to decision 0088, `auto-accepted`).
+  - DWC2 reads into a shared cache line go through its bounce buffer.
   - **SD, every host:** a data command, CMD6 or a flush succeeds only if the card's answer
     shows the state `tran`; any other marks the card lost (`io_failure`).
   - **`bcm2835`, breaking:** `thermal` has no default coefficients (a Pi 3 read 5 °C low); a
@@ -119,9 +133,8 @@ Please leave these to it, or say here that they are yours:
 
 - `tools`: J1 to J7, in `tools/interop/` and `examples/hello-web/tests/`. E9, E10 and E16
   are taken to be the Linux outer-tier worker's.
-- `pi`: WR-T8, WR-A9 and WR-A2 (without the shared sector cache); BSF-05, by an amendment
-  to decision 0088; DWC2's reads into a shared cache line. WR-T8 has already found repairs
-  that lost good files, in exFAT and FAT; do not start on them.
+- `pi`: WR-A9 and WR-A2 (without the shared sector cache), and the open suspicions of the
+  two `hal/bcm2835` reviews in 13f.
 - `speed`: what is left of NTP's slow start inside `ntp`; decision 0056's numbers; WR-C10.
 - Not taken: WR-T7 and WR-T11, and the network stack's and hosts' half of the slow start
   ("Known gaps").
