@@ -564,9 +564,10 @@ QEMU models the blocks of the first six items; the last has register models.
         - [ ] Only what goes through the `shared_bus` is covered. A program that has a hub
               and a root port and no such bus still has the hazard (`usb`'s README), and
               no image uses one yet: the models only, no QEMU run.
-      - [ ] Mutations not proven again since the models of `xhci` and `usb` changed: 96
-            entries of `xhci`, 93 of `usb` and 28 of `dwc2`, 40 to 110 minutes. Run them
-            in parts of under 20 minutes, one component at a time.
+      - [x] The mutations proven again after the models of `xhci` and `usb` changed: all of
+            `xhci`'s and `dwc2`'s, and `usb`'s but 33 (of #81 to #116), which no change
+            since touches. One survived: `xhci`'s test of a transfer that waits as the
+            controller halts polled once too often, and is stricter now.
 - [x] SDIO bus and function protocol, against a simulated SDIO card written from the SDIO
       simplified specification (decision 0219): `libraries/storage/sdio`, and the SDIO
       option of `hal/sdhci` (`sdio_slot`), which adds nothing to a memory card's image.
