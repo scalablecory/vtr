@@ -1056,6 +1056,78 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 6, security
 
+- [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
+      message checked in one line each, in which the nonce, the comparison and the source
+      of chance are nobody's choice. Target example: examples/crypto_target.cpp (new):
+      today's backup and webhook, each a call.
+      - `if (!chance.fill(nonce)) // a new one for each box: never the same twice with one key`
+        breaks 5: wanted `crypto::box(key).lock(name, content)`. First, because the mistake
+        it prevents gives away the key.
+      - `return crypto::equal(right, *sent); // not ==, see below` breaks 5: wanted
+        `hmac<sha256>::verify(secret, body, signature)`.
+      - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
+        the caller gives.
+      - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
+        missing end; a construction of its own, so with a decision record.
+      - `digits += std::format("{:02x}", std::to_integer<int>(b));` breaks 1: wanted
+        `crypto::hex(hash.finish())` and its opposite.
+      - `byte_view bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
+        breaks 1: wanted functions that take text as it is.
+      - `const auto maker = crypto::ed25519::signer::from_seed(seed.view());` breaks 3:
+        wanted `generate` from the system's source, and `seed()`.
+      - `using system_entropy = vtr::random::getrandom_source;` breaks 3: wanted one name
+        for the source of the system that the program is built for, in `random`.
+      - "Not independently reviewed" breaks 4: wanted a review by people outside the
+        project. It is not work for a session: the owner decides when to ask for one.
+      - Holds 2: an unsafe public key is refused, and a dropped answer draws a warning.
+      - Held by the release check: `vtr/crypto/hmac_drbg.hpp hmac_drbg_config`, and the
+        names of `tests/aead_test.cpp`, `tests/aes_gcm_test.cpp`, `tests/ct_test.cpp`,
+        `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
+        `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
+        `tests/x25519_test.cpp`.
+- [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
+      lies on the disk, errors that name the certificate, and a device's own certificate in
+      one call. Target example: examples/x509_target.cpp (new): the first program for a
+      PEM file, without a cast, and `own_certificate.hpp` gone.
+      - "reading PEM files (only DER)" breaks 4: wanted `x509::read_pem(text)`, and
+        `x509::system_anchors()` in a component of `hal/`. First, because nearly every
+        certificate on a disk is PEM.
+      - "A revoked certificate validates until it expires" breaks 4: wanted a decision
+        first: decision 0046 leaves revocation out.
+      - `std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),`
+        breaks 1: wanted `for (std::string_view name : cert->dns_names())`.
+      - `std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));`
+        breaks 2: wanted which certificate of the chain it is, and its date.
+      - `std::vector<std::byte> own_certificate(const signer& key, crypto::hmac_drbg& chance,`
+        breaks 1: wanted one call that makes the key and the certificate, in
+        `x509-crypto`, as `x509` knows no algorithm.
+      - `bool is_signed = true;` breaks 5: wanted a signer that can say no to `issue`.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: the verifier, the signer, the clock and the trusted ones are the
+        program's.
+      - Held by the release check: the names of `tests/certificate_test.cpp`,
+        `tests/der_test.cpp`, `tests/hostname_test.cpp`, `tests/limbo_test.cpp`,
+        `tests/path_test.cpp`.
+- [ ] `x509-crypto` ([guide](../libraries/security/x509-crypto/USAGE.md)): whether a
+      certificate's holder signed a text, asked in one line. Target example:
+      examples/x509_crypto_target.cpp (new): today's bill, with no algorithm named.
+      - `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
+        breaks 5: wanted `x509_crypto::signed_by(certificate, text, signature)`, with one
+        algorithm fixed for each kind of key (an elliptic key goes with two that x509
+        knows, an RSA key with six), and a look at keyUsage. First, because today only the
+        caller's care stands between a key and a use that its certificate forbids.
+      - `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
+        breaks 1: wanted functions that take text as it is, with `crypto`'s.
+      - `vtr::x509_crypto::verifier signatures;` breaks 1: wanted
+        `x509_crypto::verify_chain`, which takes no verifier. And `x509::verify_chain`
+        should take a `const` one, or refuse it by its concept: today the error comes from
+        inside (`invalid conversion from 'const void*' to 'void*'`, `path.hpp`).
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 2: a signature that does not fit is `false`, and an answer that is dropped
+        draws a warning.
+      - Holds 3: a program links only the algorithms that it names.
+      - Held by the release check: the name of `tests/verifier_test.cpp`.
+
 ### Batch 7, storage
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power

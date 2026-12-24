@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased, phase 10)
 
+- A usage guide (`USAGE.md`) and two examples whose output is tested.
 - Fix: a certificate whose issuer's Ed25519 key has small order (32 zero bytes, for one) is
   refused; anybody could sign under such a key. `verify` is `[[nodiscard]]`.
 - Experimental: the X.509 signature verifier on `vtr::crypto` (review P10C-6 of

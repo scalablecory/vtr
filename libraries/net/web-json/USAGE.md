@@ -115,22 +115,25 @@ Link `vtr::web-json`, and for this server on Linux `vtr::uring`, `vtr::executor`
 
 ### What it costs, and who can reach it
 
-Half of `main` is the server's memory: 64 buffers of 16 KB for what comes in, one for each
-connection and some to spare, and 64 of 4 KB for the answers. A body is kept beside them,
-in memory that is taken for the request and given back after it, so 48 clients with the
-largest body allowed cost some megabytes more.
+Two lines of `main` are the server's memory: 64 buffers of 16 KB for what comes in, one
+for each connection and some to spare, and 64 of 4 KB for the answers. A body is kept
+beside them, in memory that is taken for the request and given back after it. With the 500
+bytes allowed here that is little. [Without a limit](#set-limits) a body may have 64 KB,
+which is 3 MB for 48 clients.
 
 **A 49th connection is answered with 503, or sees the connection end.** Whoever holds all
 48 without asking anything keeps everybody else out for 30 seconds at a time.
 
-**Only programs on this machine reach it,** because of the `127, 0, 0, 1`. That is right
-as long as there is no login, no HTTPS and no CORS header, and there is none here. For a
-phone, put a server in front that has them, such as nginx or Caddy. One hole remains even
-so: a web page can give its own name the address 127.0.0.1 and then talk to your program
-from the browser on this machine ("DNS rebinding"). `web::host<"127.0.0.1">` after a
-function, from `<vtr/web/predicates.hpp>`, answers 404 to a request for any other name.
+**Only programs on this machine reach it,** because of the `127, 0, 0, 1`. Leave it so, as
+there is no login and no HTTPS here. For a phone, put a server in front that has them,
+such as nginx or Caddy. One hole remains even so. Whoever runs a web site can make its
+name lead to 127.0.0.1, and in the browser on this machine that page may then talk to your
+program ("DNS rebinding"). `web::host<"127.0.0.1">`, from `<vtr/web/predicates.hpp>`,
+answers 404 to a request for any other name. Put it after every function of the table.
+`localhost` is refused then as well, and a server in front has to send
+`Host: 127.0.0.1`.
 
-In this repository a program can leave all of `main` to a host and write
+In this repository a program can leave all of `main` to a ready-made one and write
 `web::run<house_api>(house{})`, as [hello-web](../../../examples/hello-web/README.md)
 does, which then runs on Linux or boots by itself. Take care: **that one listens on every
 address of the machine,** so everybody in the network can set your heating.
@@ -216,21 +219,23 @@ using house_api = web::routes<web::get<"/rooms", all_rooms>, web::get<"/rooms/{i
 
 - **A parameter that is a struct with `json::fields` is read from the body.** A function
   can have one, for POST, PUT and PATCH. `house&` is your own object, and `id` comes from
-  the `{id}` in the path. Where they stand among the parameters does not matter; with two
-  `{...}` in a path, the first goes to the first number or text.
-- **What you return is written as JSON:** a struct, or a `std::span<const room>` as a
-  list. `web::result` names the other answers that a function may give, here `not_found`,
-  `unprocessable` and `insufficient_storage`; one that it does not name does not compile.
-  There are also `bad_request`, `unauthorized`, `forbidden`, `conflict`, `no_content` and
-  `unavailable`, each with a type that ends in `_t`, in `<vtr/web/results.hpp>`.
-  `web::created` answers 201.
+  the `{id}` in the path. Where they stand among the parameters does not matter. With two
+  `{...}` in a path, the first goes to the first parameter that is a number or a
+  `std::string_view`, whatever the names are.
+- **What you return is written as JSON:** a struct with `json::fields`, or a
+  `std::span<const room>` as a list. A text goes out as plain text. `web::result` names
+  the other answers that a function may give, here `not_found`, `unprocessable` and
+  `insufficient_storage`; one that is missing from the list does not compile. With no list
+  at all, `web::result<room>`, everything is allowed. There are also `bad_request`,
+  `unauthorized`, `forbidden`, `conflict`, `no_content` and `unavailable(seconds)`, each
+  with a type that ends in `_t`, in `<vtr/web/results.hpp>`. `web::created` answers 201.
 - **The span is read after your function has returned,** so it must point into something
   that stays, such as `house`, and never into a local variable. For a list that you put
   together, return a struct with a `json::bounded<room, 8>` in it.
 - **A member is required unless it is a `std::optional`.** One that is missing is a 400.
 - **`wish` is what a client may send, `room` what it sees.** With one struct for both, a
   client could set `measured`. `json::refuse_unknown` lets it know that it cannot; without
-  that word, a member that you do not have is skipped.
+  that, a member that is not in your struct is skipped.
 - **JSON knows types, not sense.** That 95 degrees is no wish for a room is for `sensible`
   to say.
 
@@ -246,8 +251,10 @@ An object like `house` needs no lock: there is one core, and one of these functi
 to its end before the next begins. For the same reason nobody else is served while a
 function waits or works for long. Two things to know:
 
-- A sensor that is read in another thread may not write to `house`. Read it in a task of
-  the same executor.
+- A sensor that is read in another thread may not write to `house`. Read it in a coroutine
+  on the same `executor` as the server, with a read that is awaited. If the sensor can
+  only be read by waiting, leave it in its thread, and let a coroutine here fetch the
+  value from there ([`sync`](../../core/sync/USAGE.md)). This page shows neither.
 - `web` also takes functions that are coroutines
   ([its README](../web/README.md)). These let others in at each `co_await`, so what you
   read before it may have changed after it.
@@ -258,14 +265,16 @@ away. With `web::delete_`, give each room a number of its own and look for it.
 ### Set limits
 
 `web::json_limit<500>` after a function says how many bytes its body may have; more is
-413. The server's own limit, `config.limits.max_body`, holds as well. It is 64 KB, and to
-allow more you raise that one.
+413. The server's own limit, `config.limits.max_body`, holds as well: 64 KB, unless you
+set it before `serve` gets the `config`. The smaller of the two counts.
 
 **An answer has to fit into the free buffers of `answers`,** as a whole, and all clients
-share them. With the 64 of 4 KB above, a list of 248 KB went out, and one of 270 KB was a
-500. A client that reads slowly keeps its buffers for up to 30 seconds, and meanwhile a
-long list for somebody else can fail as well. So give long lists out in pieces, such as
-`/rooms?from=100`, or set more memory aside.
+share them. In a trial with the 64 of 4 KB above, a list of 248 KB went out, and one of
+270 KB was a 500. A client has 30 seconds for each buffer, so one that reads slowly on
+purpose can hold a long list for many minutes. Meanwhile a long list for somebody else is
+a 500, and when no buffer is left at all, every request is a 503. So give long lists out
+in pieces, such as `/rooms?from=100`, with a parameter `web::query<"from", std::uint32_t, 0>`,
+or set more memory aside.
 
 ## When it goes wrong
 
@@ -273,21 +282,23 @@ long list for somebody else can fail as well. So give long lists out in pieces, 
 |---|---|---|
 | 400 | the body is not the JSON of your struct | JSON: `detail` in words, `pointer` to the member |
 | 400 | the request is broken, or a number in the path is too large for its type | text |
-| 404 | no such path, or your `web::not_found()` | text |
+| 404 | no such path, `/rooms/seven` and `/rooms/-1` among them, or your `web::not_found()` | text |
 | 405 | the path exists, with another method | text |
-| 413 | the body is larger than its limit | text, `Client Error` |
-| 415 | `Content-Type` is missing or is not JSON, or the body is compressed | text |
+| 413 | the body is larger than its limit | text, which differs with the limit |
+| 415 | `Content-Type` is missing or is not JSON, or names another `charset` than UTF-8, or the body is compressed | text |
 | 422 | your `web::unprocessable()` | text |
-| 500 | your function threw; the answer found no buffer, or holds a number that is infinite or none, or text that is not UTF-8 | none |
-| 503 | all connections are taken | text |
+| 500 | your function threw; the answer found too few buffers, or holds an infinite number, a NaN, or text that is not UTF-8 | none |
+| 503 | all connections are taken, or no buffer is left to begin an answer; or your `web::unavailable(seconds)` | none for the first, else text |
 | 507 | your `web::insufficient_storage()` | text, `Server Error` |
 
 HTTP itself adds a few, such as 408 for a body that comes too slowly and 431 for a head
-over 8 KB. So a client looks at the status and the `Content-Type` before it reads a body
-as JSON.
+over about 8 KB. So a client looks at the status and the `Content-Type` before it reads a
+body as JSON.
 
 **After a 500, what your function had changed stays changed.** Check first and change
-last, as `change_room` does.
+last, as `change_room` does: that helps when a function throws. It does not when the
+answer could not be written. The change is made then, the client sees a 500, and one that
+repeats its POST adds a second room.
 
 The 400 for a body follows RFC 9457, "problem details", and tells the first mistake only.
 `pointer` is empty when no single member is meant, as with the missing bracket above.
@@ -369,7 +380,11 @@ afterwards. The headers are `<vtr/arena/arena.hpp>`, `<vtr/pools/buffer_pool.hpp
 
 `ask` differs from the server in this: an answer of more than about 3000 bytes is a 500,
 because there is one buffer, an exception comes out of `ask`, and `max_body` is not looked
-at. It is for plain functions like these; one that is a coroutine has to be awaited.
+at. With `web::host` in the table, set `head.host`, or everything is a 404.
+
+**It is for tables of plain functions only.** As soon as one function in the table is a
+coroutine, `ask` works for none of them: nothing runs, and every answer is a 200 without a
+body. What `app(request, response)` returns has to be awaited then.
 
 ## Where it stands
 

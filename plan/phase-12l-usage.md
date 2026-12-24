@@ -481,6 +481,12 @@ parts of the same area, each closed as a batch.
         function changed; coroutines do interleave; a web page can reach 127.0.0.1 by DNS
         rebinding. All corrected. For `web`, the Linux lead's: 409, 415 and 422 go out
         with the word "Status" as their reason, and 413 and 507 have no text of their own.
+        A last reader took only what had changed since in `uri`'s and `web-json`'s pages:
+        five and fifteen sentences were wrong or too wide. The worst: with one coroutine
+        in the table the guide's own `ask` runs nothing and answers 200 (`web`'s
+        `pulled_response` can be dropped without a warning; the Linux lead's); a relative
+        `<base>` skipped every link; `https:/` typed for the site's address was accepted.
+        All corrected.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
   - [x] `udp`: an informed demo. Today: an operating system's socket, which the page says
@@ -565,6 +571,34 @@ parts of the same area, each closed as a batch.
         `verify` refuses every public key of small order now (decision 0045, amendment of
         2026-12-24), at 0.2 % more instructions and 96 bytes; a dropped `fill`, `equal` or
         answer about a certificate draws a warning.
+  - [x] `crypto`: an informed demo. Today: libsodium, Monocypher on a small board, and
+        OpenSSL for TLS; the page sends everybody there who protects something that
+        matters. Three readers, the third on the rewritten page. It found: a key that was
+        never filled in locks and opens without a word, sealing in place at another offset
+        loses the content and says `true`, the constant-time check did not run at the
+        `-O3` of CMake's `Release` (it does now, and passes), and "nine times faster with
+        AES" as the section that nobody would miss (cut to a sentence).
+  - [x] `x509`: an informed demo. Today: OpenSSL, or Mbed TLS. The newcomer's two programs,
+        a folder of certificates by date and a chain by hand, compiled at once. The second
+        reader found 23 points. The worst: "put the authority on your list" for
+        `unknown_issuer` is how somebody in between gets in; a copied certificate passes a
+        comparison of fingerprints; the advised tests passed a verifier that believes
+        everything; OpenSSL checks no withdrawals unless told to; the device's key could
+        not be kept. All corrected, in the programs where one showed it.
+  - [x] `x509-crypto`: an informed demo. Today: OpenSSL. The newcomer's program, for ECDSA
+        and RSA, compiled at once, from a guess for one name that the page now gives. The
+        second reader found 19 points. The worst: "check it first with `verify_chain`" for
+        a certificate that comes with a bill is met by anybody with any certificate; the
+        page did not say that only the key is taken from the certificate; "as this
+        repository's TLS" was false, for TLS has code of its own. All corrected.
+  - [x] An intent review of `json`, `uri`, `field-coding`, `web-json`, `crypto`, `x509` and
+        `x509-crypto` (2026-12-24): it serves the ask, no findings. One number was
+        corrected after it: the 21 chains that `x509` takes and x509-limbo refuses are
+        those by choice, without the withdrawn ones. Decided by Claude, and the owner's to
+        change: `json`, `uri` and `web-json` name the better-known library before their
+        own first program (the alternative: after it); an outside review counts among
+        what keeps the security libraries from "shippable" (the alternative: grade the
+        interface alone, and state the review beside it).
 - [x] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
   - [x] Grades: all eight are informed demos, each with a 12m item.
