@@ -10,5 +10,11 @@ vtr_test(NAME sciosense_test SOURCES tests/sciosense_test.cpp DEPS sciosense ser
 vtr_fuzz(NAME sciosense_as6500_fuzz SOURCES fuzz/as6500_fuzz.cpp DEPS sciosense serial-bus gpsdo
          CORPUS ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_benchmark(NAME sciosense_bench SOURCES benchmarks/sciosense_bench.cpp DEPS sciosense serial-bus gpsdo)
-vtr_example(NAME sciosense_example SOURCES examples/sciosense_example.cpp
-            DEPS sciosense serial-bus gpsdo RUN FOOTPRINT sciosense)
+vtr_example(NAME sciosense_range SOURCES examples/sciosense_range.cpp examples/sciosense_range.hpp
+  DEPS sciosense serial-bus gpsdo OUTPUT examples/sciosense_range.out FOOTPRINT sciosense)
+vtr_example(NAME sciosense_board SOURCES examples/sciosense_board.cpp
+  DEPS sciosense gpsdo rp2350 regs BOARD arm)
+vtr_example(NAME sciosense_pps SOURCES examples/sciosense_pps.cpp
+  DEPS sciosense serial-bus gpsdo OUTPUT examples/sciosense_pps.out)
+vtr_example(NAME sciosense_faults SOURCES examples/sciosense_faults.cpp
+  DEPS sciosense serial-bus gpsdo OUTPUT examples/sciosense_faults.out)

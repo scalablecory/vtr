@@ -245,6 +245,22 @@ TEST_CASE("si534x: a numerator write takes effect at its update, whole") {
   CHECK(r.syn.write_numerator(4, num).error() == sb::device_error::out_of_range);
 }
 
+TEST_CASE("si534x: a chip that lost its power after a DCO step is brought up again") {
+  rig r;
+  REQUIRE(r.syn.bring_up({}));
+  auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
+  REQUIRE(output);
+  REQUIRE(output->set_offset(5e-7)); // the driver believes page 3
+  r.hw.power_on();                   // the chip is on page 0
+  r.clock.advance(20'000);
+  CHECK(output->set_offset(-5e-7).has_value()); // nothing refuses it, and it changes nothing
+  CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
+  const auto status = r.syn.read_status();
+  REQUIRE(status);
+  CHECK(!status->locked());
+  CHECK(r.syn.bring_up({}).has_value());
+}
+
 TEST_CASE("si534x: a numerator write cut short is never made active") {
   for (std::size_t at = 1; at <= 7; ++at) {
     rig r;

@@ -2,11 +2,14 @@
 
 Status: experimental (0.1.0). Decisions 0025, 0036, 0086.
 
+Names: target `vtr::skyworks`, include `<vtr/skyworks/...>`, namespace `vtr::skyworks`.
+
 Skyworks (formerly Silicon Labs) timing parts on I2C, as the GPSDO HAT uses them: the
 Si534x clock generator, an Si5340B on the HAT, which makes the ensemble outputs from the
 OCXO and steers them by stepping its output divider's numerator. A header-only driver over
-a `serial-bus` endpoint; nothing here knows a board, and the frequency plan (the register
-list) is the composition's, exported from ClockBuilder Pro.
+a `serial-bus` endpoint. It does not compute a frequency plan: the plan (the register list)
+is the composition's, exported from ClockBuilder Pro, and nothing here knows a board.
+[USAGE.md](USAGE.md) shows it in use.
 
 - Bring-up in the order the reference manual requires: DEVICE_READY, IO_VDD_SEL, the
   identity, the preamble and its 300 ms, the register list, the soft reset and
@@ -14,29 +17,35 @@ list) is the composition's, exported from ClockBuilder Pro.
 - Paged register access with bursts, the page written only when it changes.
 - Phase-continuous frequency steps through an N divider's numerator (`dco`).
 
-Untrusted input: the synthesizer's register bytes (DEVICE_READY, identity, status, divider values), fuzzed by `skyworks_si534x_fuzz`
-Footprint gate: `skyworks_footprint`
+API: `vtr/skyworks/si534x.hpp` (`vtr::skyworks::si534x`): `synth` (bring-up as separate
+steps or through `bring_up`, status, outputs, the N dividers), `list_writable`, `dco`
+(offsets from a fractional divider's nominal) and `i2c_address`; the header's opening
+comment gives the bring-up order and the frequency step, and each declaration its contract.
+A step called out of order is `sequence` and sends nothing. On the HAT the address is 0x74,
+and a DCO's resolution is about 7e-13.
 
-## Where it lives, and why
-`hal/skyworks`, a driver component named for the vendor, as `hal/arm` and `hal/cadence`
-are: it names a device and its registers (decision 0025: `hal/`, kind `driver`) but no OS
-or MCU, taking its bus through the `serial-bus` concepts (decision 0036). The HAT's other
-parts are in `hal/ti` and `hal/sciosense`.
+Examples: `examples/skyworks_first.cpp` (a chip started and trimmed),
+`examples/skyworks_slide.cpp` (the output's edges moved by nanoseconds),
+`examples/skyworks_loop.cpp` (started from a program's own loop, and again after a power
+loss), `examples/skyworks_faults.cpp` (what each way of failing says),
+`examples/skyworks_board.cpp` (on an RP2350's I2C block; compiled for the chip, never run
+on one).
 
-## API
-`vtr/skyworks/si534x.hpp` (`vtr::skyworks::si534x`):
-`synth` (bring-up as separate steps or through `bring_up`, status, outputs, the N
-dividers), `list_writable`, `dco` (offsets from a fractional divider's nominal) and
-`i2c_address`; the header's opening comment gives the bring-up order and the frequency
-step, and each declaration its contract. A step called out of order is `sequence` and
-sends nothing. On the HAT the address is 0x74, and a DCO's resolution is about 7e-13.
+Untrusted input: the synthesizer's register bytes (DEVICE_READY, identity, status, divider values), fuzzed by `skyworks_si534x_fuzz`.
+Footprint gate: `skyworks_footprint`.
 
 ## Files
 - `include/vtr/skyworks/si534x.hpp`: registers, bring-up, status, N dividers and `dco`.
 - `include/vtr/skyworks/testing/si5340_model.hpp`: the Si5340 register model, for the tests of
   programs that use the part.
 
-## Register model
+### Where it lives, and why
+`hal/skyworks`, a driver component named for the vendor, as `hal/arm` and `hal/cadence`
+are: it names a device and its registers (decision 0025: `hal/`, kind `driver`) but no OS
+or MCU, taking its bus through the `serial-bus` concepts (decision 0036). The HAT's other
+parts are in `hal/ti` and `hal/sciosense`.
+
+### Register model
 `testing::si5340_model`: 16 pages of 256 registers, PAGE at 0x01 and DEVICE_READY at 0xFE
 on every page, auto-increment wrapping within the page; identity Si5340B rev D (settable);
 DEVICE_READY after 12 ms. It counts every access before DEVICE_READY, every write before
@@ -46,16 +55,19 @@ preamble, and a soft reset or postamble out of order. SOFT_RST calibrates and re
 active by Nx_UPDATE or N_UPDATE; N0's output (Fvco 14 GHz, N0 = 700, R0 = 2: 10 MHz)
 integrates its phase over simulated time, and every numerator made active is recorded.
 Faults: never ready, never locked, another part, grade or revision, a bypassed phase
-interpolator, NAKs.
+interpolator, NAKs. The frequency plan is fixed: a register list changes registers and not
+the output's nominal frequency.
 
 ## Ownership, cancellation, allocation
 Nothing is allocated. The driver holds pointers to its endpoint and delay; a `dco` holds
-a pointer to its `synth`, which must outlive it. Every call is synchronous.
+a pointer to its `synth`, which must outlive it and stay where it is. Every call is
+synchronous, and nothing is left in flight to cancel.
 
 ## Limits and frames
 Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 `poll_us` + 2 polls, lock at most `lock_max_us` (500 ms) / `poll_us` + 2, the preamble's
-300 ms once in `bring_up`. A bus error ends a wait at once. No coroutines.
+300 ms once in `bring_up`. A bus error ends a wait at once. `dco::open` takes a bound below
+1e-3. No coroutines.
 
 ## Known hazards
 - **bring_up blocks for over 300 ms.** The preamble's wait goes through the delay. A
@@ -67,13 +79,16 @@ Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
   until a later call succeeds; the caller (the ensemble outputs, L6) rewrites.
 - **The page after a soft reset is assumed unknown.** The RM does not say whether
   SOFT_RST resets PAGE; the driver writes PAGE again after it.
+- **A chip that lost its power answers as before.** The driver does not see it: `loaded()`
+  stays true, and a DCO step succeeds with nothing behind it (its bytes may land on page 0,
+  where the chip starts and the driver believes page 3). `read_status` shows it: the chip is
+  not locked, or its sticky flags, which starting sets, are up again if it locks by itself
+  from its NVM. Look at both regularly, and bring the chip up again.
+- **`dco::open` takes the divider as it finds it.** Opened while an offset is applied (the
+  program restarted and the chip did not), it takes the steered frequency for the nominal.
+  Bring the chip up first, with a list that holds the divider.
 
-## Not supported
-- NVM programming (the HAT loads registers at every boot), FINC/FDEC stepping (the DCO
-  writes numerators directly, RM 6.1.2), denominator steps, M-divider DCO, input
-  switching and the Si5341's extra outputs beyond the register list.
-
-## Datasheet questions
+### Datasheet questions
 - **The preamble's other writes.** RM 7.2 gives new values for 0x0B24 and 0x0B25 only;
   the driver writes the rest of RM 7.1's preamble (0x0502, 0x0505, 0x0957, 0x0B4E)
   unchanged, as ClockBuilder Pro's Rev D exports do. Whether a Rev D export's postamble
@@ -89,18 +104,17 @@ Bursts of at most 32 bytes. Waits: DEVICE_READY at most `ready_max_us` (20 ms) /
 - **Reads.** RM Figure 8.5 shows the register address written and stopped before the
   read; the driver does that (two transactions), not a repeated START.
 
+## Not supported
+- NVM programming (the HAT loads registers at every boot), FINC/FDEC stepping (the DCO
+  writes numerators directly, RM 6.1.2), denominator steps, M-divider DCO, input
+  switching and the Si5341's extra outputs beyond the register list.
+- Reading a ClockBuilder Pro export: the program holds the plan as a list of registers.
+
 ## Verification
-- `skyworks_test`: the I2C address; `bring_up` in order and on time (nothing before
-  DEVICE_READY, IO_VDD_SEL before any other configuration write, the list after 300 ms,
-  soft reset then postamble, locked, sticky flags cleared); bursts and page writes
-  counted; never ready (untouched, bounded), another part, an old revision's values,
-  never locked (bounded), absent; lists that would undo bring-up refused whole; steps out
-  of order refused before the bus; the page forgotten after a bus error; outputs on and
-  off; status and sticky flags; divider reads; a numerator write made active whole; a
-  numerator write cut at every byte never made active; a DCO offset's frequency and its
-  phase (+1e-7 for 1 s gains one 10 MHz cycle) and the numerators made active (nominal,
-  stepped, nominal); negative offsets and the bound; DCO refused on a bypassed divider
-  and an integer grade; a failed update's `known()`.
+- `skyworks_test` (21 cases): bring-up in order and on time and what each way of failing
+  returns; register lists refused whole; steps out of order; pages and bursts; status and
+  outputs; divider reads and writes, torn ones never made active; a DCO offset's frequency
+  and phase, its bound and its refusals. Case by case: [tests/README.md](tests/README.md).
 - `skyworks_si534x_fuzz`: a synthesizer whose every byte and acknowledgement comes from
   the input; bring-up within its bound of waits, DCO offsets within their bound, and no
   update written after a failed numerator burst.

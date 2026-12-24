@@ -71,10 +71,13 @@ stack) go together.
         (clang 20 and GCC 14, `-O0`, `-Og` and `-O2`).
       - The test, in the component's own: each value has a text of its own, and a value
         outside the enumeration gives "unknown error".
-      - `return "a damaged WAV file";` breaks 2: wanted `describe(used.error())`.
-      - `return "too loud for this format";` breaks 2: wanted `describe(result.error())`.
-      - `return "nothing at this address: check the wiring and the address pin";` breaks
-        2: wanted `describe(reading.error())`.
+      - [x] `wav`, `audio-sample`, `serial-bus`, `i2c`, `spi`, `i2s`, `gpio`, `pwm`,
+            `adc`,
+        `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
+        `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
+        one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [ ] The other libraries with an error enumeration and no text have none yet:
+        `git grep "enum class .*error"` finds them. Each belongs to the work on its guide.
 - [ ] Shared: register models where a user can include them. A model in a driver's
       `tests/` cannot be included by a program outside the repository, so nobody can test
       a program without the part. It is so for `virtio`
@@ -1231,7 +1234,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `sys_days day = year(date.year) / date.month / date.day;` breaks 4: wanted
         `fix->utc(released)`, which corrects the week rollover.
       - "standard types (VTG, GLL, GST, TXT and so on" breaks 4: wanted a decoder for each.
-      - `if (const auto sent = w.finish())` breaks 2: the shared item on error texts.
+      - [x] A sentence that cannot be written, or decoded, says why in words.
       - Holds 3: the port, the length limit, a decoder of one's own and a machine without
         an operating system change a type or a line.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1297,7 +1300,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `hour`, `minute` and `second`, or `timebase::format(*utc)`.
       - `static_cast<unsigned long long>(parts.units));` breaks 4: wanted the same
         `format`, with the number of digits.
-      - `if (!utc)` breaks 2: the shared item on error texts.
+      - [x] A time that cannot be converted says why in words.
       - "time zones; a moment as text" breaks 4: wanted a fixed offset at least.
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
@@ -1426,8 +1429,7 @@ Each batch of 12l appends its components' items under its own heading below.
         the use of a flag that `fields` does not list refused by the compiler.
       - `static void take(void* self, sim_space<2>::slot&, std::uint64_t byte) noexcept {`
         breaks 1: wanted a lambda that captures the model.
-      - `const char* text_of(fault_kind kind) {` breaks 2: wanted
-        `describe(port.chip.first_fault())`, as the shared item on errors asks.
+      - [x] The faults of the simulated space have a text, `describe(first.kind)`.
       - "`modify` can set every field of the register" breaks 4: wanted `set` of a
         read-only field or a flag refused inside `modify` too.
       - "indexed register arrays" breaks 4: wanted
@@ -1479,8 +1481,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: wanted the number that there are, beside the list.
       - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: wanted
         `pc.interrupt_input(4)`, for a legacy interrupt.
-      - `std::println("no ACPI tables here");` breaks 2: wanted
-        `acpi::describe(tables.error())`, as the shared item on errors asks.
+      - [x] `init` returns why there are no tables, and `describe` has a text for it.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `pci` ([guide](../libraries/platform/pci/USAGE.md)): from a class of device to its
       mapped registers and interrupts in one call, and names for what the specification
@@ -1544,8 +1545,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `chip.read_registers(0x00, r)`.
       - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
         `return done;`.
-      - `return "the bus failed";` breaks 2: wanted `describe(wrote.error())`, the shared
-        item above.
+      - [x] Its two error types have a text for each value.
       - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
         breaks 2: wanted a compiler warning when a result is dropped, for the library's own
         transfers too.
@@ -1556,10 +1556,10 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const auto answer = sb::i2c_device(bus, address).read(byte);` breaks 4: wanted
         `bus.probe(address)`; `rp2350`'s controller refuses an empty write, and the
         concept does not say that one may.
-      - `std::puts("a line is held low: look for a short, a missing pull-up or a stuck chip");`
-        breaks 4: wanted `bus.recover()` in the concept.
-      - `if (!chip.transfer({}, in)) {` breaks 4: wanted `chip.exchange(out, in)`, full
-        duplex.
+      - `return; // and it would be so at every other address` breaks 4: wanted
+        `bus.recover()` in the concept.
+      - `if (const auto done = chip.transfer({}, in); !done) {` breaks 4: wanted
+        `chip.exchange(out, in)`, full duplex.
       - `pins_.select(true);` breaks 4: wanted `sb::pin_spi bus(clock, out, in, select);`,
         on `gpio` pins.
       - Held by the release check: `vtr/serial_bus/serial_bus.hpp spi_config`.
@@ -1593,7 +1593,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 4: wanted `i2c::when_ready(memory, 10ms)`.
       - `vtr::task<void> keep(vtr::task<i2c::result<std::uint32_t>> work,` breaks 1: the
         shared item above.
-      - `std::puts("a line is held low");` breaks 2: wanted `describe(number.error())`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.
   - [x] The Pi's BSC says `fault` when `poll()` came too late for a repeated START
@@ -1615,8 +1615,7 @@ Each batch of 12l appends its components' items under its own heading below.
         the shared item above.
       - `vtr::task<void> keep(vtr::task<spi::result<who::identity>> work,` breaks 1: the
         shared item above.
-      - `std::puts(found.error() == spi::error::timeout ? "the controller does not finish"`
-        breaks 2: wanted `describe(found.error())`.
+      - [x] Its errors have a text each.
       - "a chip select held across transactions" breaks 4: wanted `chip.hold()`.
       - Held by the release check: `vtr/spi/spi.hpp device_config`.
       - Holds 3: the same task runs on the simulated bus and on a board's.
@@ -1631,7 +1630,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: wanted `for (const auto [left, right] : got.frames())`.
       - `controller.advance_to(controller.next_due()); // simulated time` breaks 4: the
         shared item above.
-      - `const char* say(i2s::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2s/i2s.hpp stream_config`.
       - Holds 3: one task plays on the simulated port and on a board's.
       - Holds 5: a gap is reported in both directions.
@@ -1646,8 +1645,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: the shared item above.
       - `struct no_sleep { // the loop asks again and again` breaks 1: wanted `exec::run`
         without it.
-      - `std::puts(end == gpio::error::canceled ? "stopped" : "failed");` breaks 2: wanted
-        `describe(end)`.
+      - [x] Its errors have a text each.
       - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.
       - Holds 3: a capability that a chip lacks does not compile, and a write is one store.
       - Holds 5: an edge between two waits is kept.
@@ -1662,7 +1660,7 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 1: the shared item above.
       - `for (; timer.next_due() != vtr::time::instant::max(); timer.poll())` breaks 4: the
         shared item above.
-      - `const char* say(pwm::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Holds 3: one set of calls for each controller, and `quantize` asks without acting.
       - Holds 5: the simulated timer cut no pulse in 1151 changes at random times.
 - [ ] `adc` ([guide](../libraries/platform/adc/USAGE.md)): a reading in volts. Target
@@ -1678,7 +1676,7 @@ Each batch of 12l appends its components' items under its own heading below.
         item above.
       - `struct in_step {` breaks 4: the shared item above; wanted
         `exec::run(time, task, world, converter)`.
-      - `const char* say(adc::error why) {` breaks 2: wanted `describe(why)`.
+      - [x] Its errors have a text each.
       - Holds 3: the channel brings its scale, so one task runs on any converter.
       - Holds 5: a hole in a capture is reported.
 - [ ] `usb` ([guide](../libraries/platform/usb/USAGE.md)): from a port to a keyboard in one
@@ -1746,7 +1744,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `wav::reader reader(source);`.
       - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: wanted
         `for (auto block : reader.samples())`.
-      - Texts for its errors: the shared item above.
+      - [x] Its errors have a text each.
       - `wav::write_header(format, frames + samples.size() / format.channels, header)`
         breaks 4: wanted a writer whose `finish()` puts the length in.
       - "An odd payload needs a pad byte" breaks 4: wanted a writer that adds it.
@@ -1767,7 +1765,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `encode(format, sound, bytes, dither)`.
       - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
         breaks 2: wanted `name(f)`.
-      - Texts for its errors: the shared item above.
+      - [x] Its errors have a text each.
       - Holds 1: a conversion is one call over two spans.
       - Holds 3: a format is a value, and the storage is the caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -2183,8 +2181,7 @@ Each batch of 12l appends its components' items under its own heading below.
       - `const uefi::memory_map map{taken.map, taken.size, taken.desc_size};` breaks 1:
         wanted `taken.memory`.
       - `if (taken.failure) {` breaks 2: wanted a `std::expected`, as `validate` returns.
-      - `describe(now.error()).data()));` breaks 2: wanted one kind of text for the three
-        `describe`s, as in the shared item above.
+      - [x] The three `describe`s return one kind of text.
       - "Other boot services (events, file access" breaks 4: wanted
         `uefi::read_file(*firmware, image, u"settings.txt")`.
       - `extern "C" void* memcpy(void* to, const void* from, std::size_t size) {` breaks 5:
@@ -2469,6 +2466,46 @@ Each batch of 12l appends its components' items under its own heading below.
       - [x] `start()` could only fail on the RP2040 and RP2350, whose IC_COMP_PARAM_1 reads
             0: `fifo_depth` in the configuration says what the block does not
             (`designware_i2c_test`).
+- [ ] `sciosense` ([guide](../hal/sciosense/USAGE.md)): the time between two edges as a
+      number, and a chip that says whether it is still there.
+      Target example: examples/sciosense_target.cpp (new): the rangefinder and the gauge,
+      with no arithmetic on periods and no guess by the time.
+      - `return periods * 100'000 + to.stop - from.stop;` breaks 1: wanted
+        `tdc.picoseconds(from, to)`.
+      - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
+        breaks 1: wanted `as6500::tdc tdc(controller, 0, clock);`.
+      - `if (now_ms - heard_ms_ < 3000)` breaks 2: wanted `tdc.check()`, which reads the
+        settings back.
+      - Held by the release check: `vtr/sciosense/as6500.hpp config`.
+      - Holds 3: the bus and the delay are types that the caller gives, so `distance` runs
+        on the model and on a board.
+      - Holds 4: every setting of the four inputs, the queues and the clock has a name, and
+        `gpsdo` goes on where a time scale is needed.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `skyworks` ([guide](../hal/skyworks/USAGE.md)): a plan taken from the export as it is,
+      and a chip that keeps itself running.
+      Target example: examples/skyworks_target.cpp (new): the chip started from an export's
+      text, polled from a loop, trimmed and slid in a line each.
+      - `if (auto output = si534x::dco<decltype(chip)>::open(chip, 0, 20e-6)) // at most 20 ppm off`
+        breaks 1: wanted `chip.dco(0, 20e-6)`.
+      - `done = output->set_offset(trim).transform([](double) {});` breaks 1: wanted
+        `output->offset()` for what was set, and no result to drop.
+      - "the program holds the plan as a list of registers" breaks 4: wanted
+        `chip.bring_up(si534x::clockbuilder(text))`.
+      - `then(step::load, now_ms + 330); // the chip needs 300 ms, and the start took up to 22`
+        breaks 4: wanted `chip.poll(now)`.
+      - `const double step = seconds > 0 ? 1e-7 : -1e-7;` breaks 4: wanted
+        `output->slide(25e-9)`.
+      - Holds 2: each step returns why it failed, with a text, and every wait ends.
+      - Holds 3: the bus and the delay are types that the caller gives, and the same steps
+        run at once or from a loop.
+      - Holds 5: no divider is left half written, whatever the bus does.
+  - [ ] A chip that lost its power is not noticed by a DCO step: `set_offset` reports
+        success, and because the driver believes page 3 where the chip is on page 0, its
+        bytes go to other registers (N2's to SOFT_RST among them, 0x001C). The README has
+        it as a hazard, and `skyworks_test` ("a chip that lost its power after a DCO step")
+        shows today's behaviour. A fix to weigh: the page written with each step, and the
+        numerator read back before its update.
 - [ ] `ti` ([guide](../hal/ti/USAGE.md)): a DAC that takes volts.
       Target example: examples/ti_target.cpp (new): the thermometer and the voltage, with
       the bench from public headers.

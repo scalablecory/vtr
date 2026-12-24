@@ -1,0 +1,5 @@
+healthy:     the clock runs (412 ms)
+not there:   nobody answers at this address: check the wiring and the address pins (0 ms)
+not ready:   the device did not get ready in time (22 ms)
+no lock:     the device did not get ready in time (814 ms)
+wrong plan:  the device does not accept this value (0 ms)

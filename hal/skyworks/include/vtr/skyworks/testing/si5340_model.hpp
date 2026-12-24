@@ -186,6 +186,8 @@ private:
     const auto full = static_cast<std::uint16_t>(page_ << 8 | a);
     const std::uint64_t now = clock_->now_us();
     ++writes;
+    if (full >= 0x0002 && full <= 0x0005) // the identity is read-only
+      return;
     if (full == 0x0943) {
       set(full, static_cast<std::uint8_t>(v & 1u));
       if ((v & 1u) != 0 && !io_vdd_) {

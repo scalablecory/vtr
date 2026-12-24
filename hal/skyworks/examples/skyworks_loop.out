@@ -1,0 +1,6 @@
+  430 ms: the clock runs
+ 2030 ms: not locked, so from the beginning
+ 2461 ms: the clock runs
+ 4061 ms: nobody answers at this address: check the wiring and the address pins
+ 5061 ms: nobody answers at this address: check the wiring and the address pins
+7988 turns of the loop, and the clock runs

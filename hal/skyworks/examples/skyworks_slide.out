@@ -1,0 +1,4 @@
+25 ns earlier:   +25.000 ns, done
+40 ns later:     -15.000 ns, done
+15 ns earlier:    +0.300 ns, done
+a dead bus:      +27.200 ns, the transfer did not finish in time: on I2C, a device may hold the clock line
