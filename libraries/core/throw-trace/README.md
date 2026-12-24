@@ -11,7 +11,7 @@ an image and on Windows, ELF interposition on Linux), so it sees every throw (a
 `vtr::raise`, an application's own `throw`, the standard library's), and only a program
 linked with `vtr::throw-trace-capture` has it: every other program, and `vtr::raise`
 itself, holds nothing of it. It holds return addresses; naming them is the host's (web's
-error page, decision 0105).
+error page, decision 0105). [USAGE.md](USAGE.md) shows it in use.
 
 - A trace per throw, the frame that threw first, taken with the Itanium ABI's
   `_Unwind_Backtrace` (libgcc on Linux, `libraries/core/unwind` in an image) or the
@@ -29,7 +29,6 @@ error page, decision 0105).
   builds, from an exception to the one it was thrown in place of, each with its own
   record; `made_around` names a nest by the class it was made around, not the runtime's
   `std::_Nested_exception<T>`.
-
 - An image's embedded name table (`TRACE_NAMES`, decision 0107 item 10): the reader of the
   front-coded function and type names `tools/image-builder/trace_names.py` writes into an
   image that refers to it, so the image names its own frames with no tool, and tells the
@@ -48,22 +47,16 @@ links `hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw`
 `__cxa_allocate_exception` the capture's and calls libstdc++.so's through
 `dlsym(RTLD_NEXT)`, so the throws inside the standard library reach the capture too. On
 Windows it links `hal/windows/throw-trace-windows`, a capture of its own. A program that
-calls `find` without it fails to link (`undefined symbol: __real___cxa_allocate_exception`,
-or `find` itself on Windows) rather than finding no trace.
+calls `find` without it fails to link
+(`undefined symbol: __real___cxa_allocate_exception`, or `find` itself on Windows) rather
+than finding no trace.
 
-```cpp
-try {
-  mount();
-} catch (const std::exception& e) {
-  if (const auto trace = vtr::throw_trace::find(e))
-    for (std::uint8_t i = 0; i < trace->count; ++i)
-      log(trace->frames[i]); // return addresses, the throw first
-}
-```
+Examples: `examples/throw_trace_example.cpp` (a throw of the standard library, caught),
+`examples/throw_trace_uncaught.cpp` (one that nobody catches) and
+`examples/throw_trace_awaited.cpp` (one in a coroutine). They run on Linux and share
+`examples/print_trace.hpp`, which names the addresses.
 
-Example: `examples/throw_trace_example.cpp` (a raise two calls deep and its addresses).
-
-Untrusted input: an image's name table and an appended table's footer (`name_table` checks every offset against its size): `throw_trace_names_fuzz`.
+Untrusted input: a name table and an appended one's footer (`throw_trace_names_fuzz`).
 Footprint gate: `throw-trace_footprint`.
 
 ## Files
@@ -90,19 +83,21 @@ Footprint gate: `throw-trace_footprint`.
   Windows capture; not for applications.
 
 ## Ownership, cancellation, allocation
-Storage is static: images have one record per exception slot per configured core;
-Linux has `hosted_slots` (16) entries shared by all threads, protected by a lock, and
-Windows 32, since a held or rethrown exception is a copy there with a record of its own.
-Nothing allocates of its own. Backtrace and awaited walks happen outside the lock.
-On Linux the throw installs a destructor trampoline only when a free entry exists;
-final release removes it before invoking the original destructor outside the lock.
-Null destructors and destructors that themselves throw and catch are supported.
-`find` returns a synchronized copy, including when an exception_ptr crosses threads
-or outlives the thread that threw it. `cause_of` reaches a cause by rethrowing it:
-the C++ runtime takes one
-more exception (in an image, a pool slot) until it returns, and a full pool panics there.
-On Windows it rethrows nothing: it reads where the cause is from the throw's own record.
-The cause it returns is the nest's own object, valid while the outer exception lives.
+Storage is static: images have one record per exception slot per configured core; Linux
+has `hosted_slots` (16) entries shared by all threads, and Windows 32, since a held or
+rethrown exception is a copy there with a record of its own. Nothing allocates of its own.
+On Linux there is no lock, and a throw, `find` and an exception's release wait for no
+other thread: they work in a signal handler, whatever its thread was doing, and in a child
+of `fork()`, which has none of the other threads. (What the C++ runtime and `malloc` do in
+these places is theirs.) Windows' table is under a lock, held for a few steps. On Linux
+the throw installs a destructor trampoline only when a free entry exists; final release
+frees the entry before invoking the original destructor. Null destructors and destructors
+that themselves throw and catch are supported. `find` returns a copy, including when an
+exception_ptr crosses threads or outlives the thread that threw it. `cause_of` reaches a
+cause by rethrowing it: the C++ runtime takes one more exception (in an image, a pool
+slot) until it returns, and a full pool panics there. On Windows it rethrows nothing: it
+reads where the cause is from the throw's own record. The cause it returns is the nest's
+own object, valid while the outer exception lives.
 
 ### Errors
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
@@ -118,17 +113,31 @@ thrown, or whose hosted capture was dropped because the table was full.
   stress image; it does not change ordinary images.
 - Linux and Windows admit at most `hosted_slots` live traced exceptions across all threads
   (on Windows each copy counts). Further throws have no trace; `stats::dropped` counts
-  them. Releasing a traced exception restores admission capacity.
+  them. Releasing a traced exception restores admission capacity. Threads that throw at
+  once share the entries: of 64,000 throws on 32 threads at once, 9834 to 11,914 had no
+  trace (Linux, 32 hardware threads, two runs).
 - Counters are 32-bit and wrap independently of record identity and lookup. Hosted
   counters remain per calling thread; image counters count all cores.
 
 ## Known hazards
+- **An address outside the program can get a wrong name.** `name_table` takes offsets of
+  32 bits from the program's start. A trace holds addresses in shared libraries too,
+  further away than that: cut to 32 bits, one can fall on some function. Compare the whole
+  offset first, and take the program's own start: in a shared library `__ehdr_start` is
+  the library's. `examples/print_trace.hpp` does both.
+- **Some of an application's functions are classed as the platform's.** `trace_names.py`
+  classes a function by the file that its first instruction comes from. Where that is an
+  inlined call of a library's, as in optimized Clang builds, `application_at` says false,
+  for `main` in one of the examples too.
 - Image exception references stay on their throwing core, as cxxabi requires. Storage
   is per configured core, so a selected multicore profile reserves records for every
   configured core even before it starts them.
 - A coroutine's machine frames are the resume path, not who awaited it; the awaited part
   says who did, but only once the exception leaves a coroutine's body: one caught in the
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
+- **A child of `fork()` starts with the entries that other threads had taken.** Those
+  threads are not in the child and never give them back, so where all 16 were taken at the
+  fork, no later throw in the child has a trace.
 - A record's awaited part is written at the first boundary the exception crosses;
   hosted table exhaustion can leave the exception without a record.
 - A group child (dns's race children: no async frame header, decision 0107 item 1) is
@@ -142,10 +151,10 @@ thrown, or whose hosted capture was dropped because the table was full.
 - On Windows `cause_of` finds the nest's own object through a `std::exception_ptr`, whose
   two words point to a record of the exception and to its reference count. Microsoft's
   headers describe the record but not those words (their source is the toolset's
-  `crt/src/stl/excptptr.cpp`), and a newer runtime can change them. `cause_of` compares the words with each other before it follows one,
-  and the record's marks before it reads the rest. Where one differs, the cause is there
-  without a name (`nested`, and a null `exception`). `throw_trace_causes_test` fails on
-  such a runtime.
+  `crt/src/stl/excptptr.cpp`), and a newer runtime can change them. `cause_of` compares
+  the words with each other before it follows one, and the record's marks before it reads
+  the rest. Where one differs, the cause is there without a name (`nested`, and a null
+  `exception`). `throw_trace_causes_test` fails on such a runtime.
 - On Linux, a C++ runtime that binds its own throws inside the library (built with
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
@@ -159,74 +168,21 @@ thrown, or whose hosted capture was dropped because the table was full.
   only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
 - A hosted program that opts in and links libstdc++ statically (`throw-trace-linux`'s
   README).
-- Naming a Windows trace offline: `tools/symbolize/symbolize.py` reads ELF files, not a PDB
-  (`throw-trace-windows`'s README says how `llvm-symbolizer` does it).
+- Naming a Windows trace offline: `tools/symbolize/symbolize.py` reads ELF files, not a
+  PDB (`throw-trace-windows`'s README says how `llvm-symbolizer` does it).
 
 ## Verification
-- `throw_trace_test` (16 cases): a raise through two named functions, an application's
-  own throw, `std::vector::at`'s throw from the standard library, a catch of a base at
-  another address, truncation at 16, `throw;` and a copied `exception_ptr` rethrown (the
-  original throw's trace), a caught exception replaced by another (the replacement's), a
-  newer throw caught inside a catch, `make_exception_ptr` (none, at a reused address), a
-  retained record, four exceptions across eight later throws, bounded exhaustion and
-  restored capacity, null destructors, a reentrant original destructor, the counter.
-  linux-gcc, linux-clang (optimized), linux-asan, windows-clang; on
-  Linux the standard library's throw is libstdc++.so's own, reached by interposition.
-- `throw_trace_awaited_test` (7 cases): the chain from three awaits deep, innermost first,
-  ending at the detached starter, or at the top task when it is resumed by its handle; a
-  `when_all` child's through the runner to the awaiting task; a `task_scope` child's up to
-  its starter, kept through join's rethrow, without the joining task; none for a throw
-  caught where it was thrown; exactly sixteen kept whole, a longer chain cut and said so.
-  linux-gcc, linux-clang and windows-clang (each frame read as the walk reads it, elided or
-  not).
-- `throw_trace_image_test` (3 cases): actual image capture and slot accessor sources
-  over two portable runtime pools, with a stand-in platform index and final throw
-  handoff. Identical slot indices on distinct cores keep independent records;
-  dependents name their primary; foreign-core access and an invalid platform index
-  panic. This complements the five real image profiles and preserves core locality.
-- `throw_trace_causes_test` (11 cases): two wraps give three exceptions, each with its own
-  trace (the cause's deeper); a cause found twice is one object, whole after the call,
-  also where the `std::exception` is not at its start or is a virtual base, or a copy of
-  the cause would throw; none outside a nest or in a nest made outside a handler; a cause
-  of another type is there, unnamed; each level named by the class it was made around, an
-  application's own `nested_exception` class by itself; a failure kind (final) thrown with
-  `throw_with_nested` drops its cause. linux-gcc, linux-clang and windows-clang.
-  `windows_error_page_test` (`tests/windows/`) renders web's error page there.
-- `throw_trace_causes_microsoft_test` (2 cases, windows-clang): with one word of a real
-  nest's `exception_ptr` or record changed, the cause is there without a name.
-- `throw_trace_windows_test` (throw-trace-windows): how records follow Windows' copies.
-- `throw_causes_qemu` (`tests/freestanding/throw_causes.cpp`) wraps twice in an image and
-  prints three traces, each level named by its class, the nest holding three pool slots
-  and none after: kvm-x86_64,
-  qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m.
-- `coro_exceptions_qemu` (coro's image, with the capture) prints a caught exception's
-  awaited part, eleven frames from nine awaits deep to the detached starter, each named
-  from the ELF by `tools/symbolize/symbolize.py`, on the same five profiles.
-- `throw_lifetime_qemu` (`tests/freestanding/throw_lifetime.cpp`) retains four primaries
-  across eight more throws, compares every original frame, checks dependent-to-primary
-  slot identity, exact five/four/zero pool occupancy, and never-thrown absence on all
-  five profiles. Only this image selects the typed five-slot runtime and capture.
-  `throw_lifetime_capacity_refused` checks a mismatched six-slot accessor cannot link.
-- `throw_default_lifetime_qemu` additionally retains three primaries across eight
-  throws in the ordinary four-slot runtime on all five profiles. It selects the
-  test-only `VTR_THROW_DEFAULT_LIFETIME` source variant of throw_causes.cpp; the
-  original cause image remains a stable footprint control.
-- `throw_lifetime_without_tests` configures the real root with tests disabled and
-  checks ordinary compositions remain while all new lifetime/stress targets are absent.
-- `throw_trace_needs_capture`: a program that calls `find` without the capture does not
-  link.
-- `throw_trace_names_test` (13 cases) on the table `trace_names.py --fixture` writes:
-  every function by any offset inside it, gaps and ends, a 255-byte name and a short
-  buffer, types by exact offset, refused headers, a cut name, a restart past the end,
-  `open_at`, the application's functions in a classed table and none in an unclassed one,
-  an appended table's footer placed and refused (`appended_at`);
-  `throw_trace_names_fuzz` with its seeds (a table, and one appended to a file). The
-  writer's own tests are `tools/tests/test_trace_names.py`; in an image,
-  `hello_web_qemu` (names on the page); appended to a Linux program, throw-trace-linux's
-  `throw_trace_linux_appended_test`, `hello_web_twin` and `hello_web_linux`.
-- The example runs, and the footprint gate holds it to throw-trace's closure.
-- Without the capture: `web_footprint_unused`, `hello_minimal_footprint_no_trace` (no wrap,
-  none of the capture) and core's `core_raise_footprint` (`vtr::raise` is its throw alone).
+`tests/README.md` says what each test shows, and has the measurements of storage.
+- Hosted: `throw_trace_test` (16 cases), `throw_trace_awaited_test` (7 cases),
+  `throw_trace_causes_test` (11 cases), `throw_trace_image_test` (4 cases),
+  `throw_trace_names_test` (13 cases) with `throw_trace_names_fuzz`, and on Windows
+  `throw_trace_causes_microsoft_test` (2 cases).
+- In images, on five no-OS presets: `throw_causes_qemu`, `throw_lifetime_qemu`,
+  `throw_default_lifetime_qemu` and `coro_exceptions_qemu`.
+- `throw_trace_needs_capture`: `find` without the capture does not link. A program that
+  has no capture has none of its code: `web_footprint_unused`,
+  `hello_minimal_footprint_no_trace`, `core_raise_footprint`.
+- The examples' outputs are compared on linux-gcc, linux-clang and linux-asan.
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
 - Mutations: `tests/mutations.json`; the ones that survive by design say why there.
 
@@ -241,5 +197,15 @@ measurement lock in a lead quiet window. One-minute load: 0.66 at start, 0.71 at
 | throw-trace: raise and catch, the trace captured | 3119.9 |
 | throw-trace: find a caught failure's record | 20.4 |
 
-These measure the current lifetime table and destructor trampoline. There is no
-before/after comparison or instruction-count claim for this implementation.
+What the capture adds: `std::stod`'s throw, caught, in a program without the capture and
+with it. `research/exception-traces/capture_cost.cpp`, 2026-12-24, Ryzen 9 5950X under
+WSL2, Clang 20 at `-O2`, one-minute load 4, best of 15 rounds, two runs:
+
+| Calls between the throw and the catch | without | with |
+|---|---:|---:|
+| 1 | 1.7 µs | 2.9 to 3.0 µs |
+| 6 | 2.4 µs | 4.0 µs |
+| 21 | 4.5 µs | 6.5 µs |
+
+A call that throws nothing took the same in both. The program grew by 2.9 KB of code
+(`text`) and 4.8 KB of zeroed memory (`bss`), which is 3 KB and 5 KB in round numbers.

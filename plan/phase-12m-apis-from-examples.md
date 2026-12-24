@@ -381,15 +381,30 @@ Each batch of 12l appends its components' items under its own heading below.
         slower than the general heap.
       - Holds 2: an empty lease or handle is the one answer for "none left".
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `object_pool` is slower than the heap when objects go back in random order
-        (2026-12-24, Ryzen 9 5950X, `-O2`, GCC 14, load about 3, best of 9; the numbers
-        wait for a quiet window). One object given back and another taken, for 20 and
-        1500 bytes: 1000 alive, 17.9 and 17.9 ns against `new`'s 9.8 and 19.5 and
-        `gheap`'s 10.0 and 19.7; 100,000 alive, 52.8 and 120.6 against 27.4 and 93.7 and
-        19.6 and 60.7. One object again and again: 5.4 and 5.4 against 9.7 and 27.1 and
-        10.6 and 10.6. `INTENT.md` names pools for things of one size that are reused
-        constantly, so random order counts. A slot of 20 bytes takes 64.
-        A guess from the code, not profiled: no slab is searched for (the lease carries
+  - [ ] `object_pool` is slower than the heap when objects go back in random order, and
+        when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
+        `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
+        another taken, in ns:
+
+        | Alive | Goes back | 20 B: pool, `new`, `gheap` | 1500 B: pool, `new`, `gheap` |
+        |---|---|---|---|
+        | 1 | the same | 6.3, 10.1, 11.3 | 5.1, 26.0, 11.8 |
+        | 1000 | the oldest | 9.7, 9.9, 8.8 | 9.4, 16.7, 7.0 |
+        | 1000 | any | 18.9, 10.2, 9.7 | 16.6, 18.6, 18.1 |
+        | 100,000 | the oldest | 9.1, 10.0, 6.6 | 25.1, 16.9, 17.0 |
+        | 100,000 | any | 56.8, 28.6, 20.3 | 115.1, 91.5, 59.2 |
+
+        `INTENT.md` names pools for things of one size that are reused constantly, so both
+        count: a queue of packets is the second. A slot of 20 bytes takes 64.
+        **Oldest first:** measured, the pool turns slower than `new` between 20,000 and
+        30,000 objects of 1500 bytes, which is where they outgrow the 32 MiB of L3 that
+        this machine's cores share; `new` stays at 18 ns, and both make the next object
+        where the last one was. A guess, not measured: a slab has 5 such places, so every
+        fifth pair moves two slabs between the lists and writes to their neighbours'
+        records, and each pair reads the slab's record and the object, which are far apart
+        and by then both out of the cache; glibc's header lies beside its block. Counting
+        cache misses (`perf stat`, not possible under WSL2) settles it.
+        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
         it), but almost every pair moves two of them. The slab of the object that goes
         back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
@@ -398,7 +413,8 @@ Each batch of 12l appends its components' items under its own heading below.
         write to the records of neighbouring slabs too, and with 100,000 alive those are
         not in the cache. Before any fix, count the list moves per pair in the benchmark's
         random order: near four confirms the guess, near none refutes it.
-        The probe is `research/object-pool-order/op_fair.cpp`; its cases belong in
+        The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
+        with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
@@ -412,6 +428,46 @@ Each batch of 12l appends its components' items under its own heading below.
         `try_acquire` clears those three words, and what that costs.
 
 ### Batch 2, I/O and the runtime's corners
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
+      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
+      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
+      line with file and line number where the program has its debug information.
+      - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
+        wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
+        also says when a trace was cut and which file a function without a name is in.
+      - `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: wanted a
+        `name_table` that takes the address and refuses one outside the program.
+      - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
+        inlined functions too, with file and line.
+      - "Further throws have no trace" breaks 4: wanted a number of places that one can
+        choose, since 32 threads that throw at once lose one trace in six.
+      - `} catch (...) { // no std::exception: it has no trace that one can ask for`
+        breaks 4: wanted a `find` for the exception that is being handled, whatever its
+        type.
+      - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
+      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+  - [ ] `trace_names.py` classes some of an application's functions as the platform's
+        (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
+        "Function start filename", which for a function that begins with an inlined call is
+        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
+        gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
+        `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
+        `main`'s address shows it). hello-web's error page shades frames by this class.
+        Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
+        `llvm-dwarfdump`'s `decl_file`.
+  - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
+        child of `fork()` that throws, and a signal handler that calls `find`, get on
+        whatever other threads were doing (`throw_trace_linux_test`).
+  - [ ] An exception that leaves a detached task ends the program with `vtr panic:
+        exception escaped the detached task` and its type, but without its trace, even in
+        a program that has the capture (`escaped_detached`,
+        `libraries/core/coro/include/vtr/coro/detached.hpp`). Wanted: the frames and the
+        waiting tasks after that line, as an image's panic prints its own.
+  - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
+        and fails a link with `-s`, each at build time. Wanted: a CMake error, at
+        configure time, that names the package.
+  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
+        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
 
 ### Batch 3, the web stack
 
