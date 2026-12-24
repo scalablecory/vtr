@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
+  the address kept over a power cut, what can go wrong with it, a program's test on a
+  simulated network, and the memory that the client takes. The README has the common shape.
+
+- Hazards that were there before, and that the README now names:
+  "The address-lost hook outlives the client",
+  "A stored address costs a minute in another network",
+  "A stored address is erased after a minute of silence",
+  "Silence keeps an address in the wrong network",
+  "A stop during the probes releases nothing" and
+  "Whoever answers is believed".
+
 - Fixed: a server that offers an address and refuses each request for it (DHCPNAK) was
   asked again without a pause, 12,500 broadcast DISCOVERs a second on a simulated network.
   The first NAK since an address was bound still starts over at once; from the second on

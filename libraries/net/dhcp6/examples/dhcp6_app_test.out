@@ -1,0 +1,18 @@
+an honest server:
+     1 s: starting
+    12 s: http://[2001:db8::50]
+    60 s: http://[2001:db8::50]
+   150 s: http://[2001:db8::50]
+   at the end: coffee only
+a server without addresses at first:
+     1 s: starting
+    12 s: coffee only
+    60 s: coffee only
+   150 s: http://[2001:db8::50]
+   at the end: coffee only
+a network whose machines make their own:
+     1 s: starting
+    12 s: http://[2001:db8:0:1:5aa2:f4fd:28fd:e426]
+    60 s: http://[2001:db8:0:1:5aa2:f4fd:28fd:e426]
+   150 s: http://[2001:db8:0:1:5aa2:f4fd:28fd:e426]
+   at the end: coffee only

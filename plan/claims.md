@@ -53,7 +53,13 @@ Claude's reading, the protocol both leads follow:
   and tests of `libraries/net/dhcp` and `dhcp6`: `run`'s coroutine frame under Clang, 30 KB
   in `dhcp6`. Their API does not change.
 - **PC lead, what `gheap` retains** (2026-12-23, after `core-defects`): `libraries/core/gheap`,
-  `hal/linux/gheap-linux`; decision 0205.
+  `hal/linux/gheap-linux`; decision 0205; `libraries/core/allocators`' `paging.hpp`.
+- **PC lead, `consumer-build`** (2026-12-24): `cmake/vtr.cmake` and the install rules,
+  `tools/release/package_test.py`, `libraries/core/allocators`' and `hal/linux`'s CMake
+  lines for the hosted page source: using vtr from a project outside the tree, where a
+  second `add_subdirectory` fails and an installed `pools` does not link.
+- **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
+  headers, source and tests: what a torn directory sector does to synced data.
 - **PC lead, 12l batch 2** (2026-12-24): guides, examples and READMEs of `throw-trace`,
   `unwind`, `cxxabi`, `core-cache`, `charconv`, `parse`, `wide`, `fmath`, `linalg`,
   `simulation` and `executor`. Not `async-io`, while its datagram socket is claimed.
