@@ -13,10 +13,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   was bound, against RFC 2131 4.1, and a server whose host drops datagrams from a source
   it has no route to (Linux's reverse-path filter) never saw the REQUEST: no lease came
   while the link-local address was held. With a socket that names its source
-  (`unspecified_source`: the native stack's `send_from`) they leave from 0.0.0.0; a
-  renewal still leaves from the lease. A host without the concept sends as before.
-  Usage guide unchanged: no call changes, and no host the guide shows is a
-  `broadcast_host`.
+  (`unspecified_source`: the native stack's `send_from`) they leave from 0.0.0.0, on
+  every host: INIT-REBOOT's REQUEST after the link returns also left from the lease it
+  confirms on a host that is not a `broadcast_host`. A renewal still leaves from the
+  lease. `unspecified_source` is now a concept of the socket alone
+  (`unspecified_source<Socket>`). Usage guide unchanged: no call it shows changes.
 
 - Added: a usage guide, `USAGE.md`, and its examples: a first address, why there is none,
   the address kept over a power cut, what can go wrong with it, a program's test on a
