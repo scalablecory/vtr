@@ -13,7 +13,8 @@ state: those are `netstack`'s, which uses it. [USAGE.md](USAGE.md) shows it in u
 - Writing in place, before data that is there already.
 - Writing the header alone, for data kept elsewhere (a datagram sent in fragments, or
   from two pieces).
-- Checksum offload: only the pseudo-header's sum, for a device that completes it.
+- Checksum offload, for a datagram in one piece: only the pseudo-header's sum, for a
+  device that completes it.
 
 API: `vtr/udp/udp.hpp` (`parse`, `finish`, `write_header`, `header`, `parsed`).
 
@@ -46,6 +47,7 @@ coroutines, no frames.
 - IPv6. The IPv6 pseudo-header, the rule that a zero checksum is refused there and the
   header over it are in `netstack` (`stack_udp6.cpp`).
 - Sending without a checksum, which RFC 768 allows over IPv4: one is always made.
+- Offload for a header kept apart from its data (`write_header`).
 - UDP-Lite (RFC 3828), and fragmenting a datagram.
 
 ## Verification

@@ -89,6 +89,13 @@ preconditions are under "Known hazards"). Every function is `noexcept`.
 ## Known hazards
 - **The payload's checksum is the caller's.** `parse` checks the IPv4 header's sum alone,
   and `icmp::parse_error` and `icmp6::parse_error` do not check their message's.
+- **The parsers of neighbor discovery do not look at the type.** `nd::parse_ns`,
+  `parse_na`, `parse_ra` and `parse_redirect` check a message's length, code, checksum and
+  hop limit, and read any type as their own: the caller compares the type first.
+- **An ICMP error may quote a later fragment.** Then `error_info::transport` holds data of
+  the middle, not a transport header; `icmp::parse_error` does not tell.
+- **`subnet_broadcast` on a /31.** A link of two hosts (RFC 3021) has no broadcast
+  address, and `interface_config::subnet_broadcast` returns one of the two.
 - **Lengths are not checked on output.** The writers need a buffer that holds what they
   write, and `total_length` and `payload_length` are written as given.
 - **Reassembly costs a buffer per datagram for 30 s.** A peer that sends first
@@ -114,6 +121,7 @@ query parser's, IPv6 jumbograms.
 - `tests/ip_igmp_test.cpp`: the IGMP codecs, the Router Alert walk, and
   `igmp_query_fuzz`'s oracle (`fuzz/igmp_fuzz_check.hpp`). Mutations:
   `tests/mutations.json`.
+- `tests/ipv6_test.cpp`: the IPv6 header, the extension chain, ICMPv6, ND and MLD.
 - The stack-level behavior is in `netstack_ipv4_test`; hostile packets through
   `netstack_input_fuzz`.
 

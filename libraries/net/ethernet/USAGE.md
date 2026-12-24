@@ -7,10 +7,10 @@ the same of others, remember what they said, ask again when they are silent, and
 at some point. This library reads and writes those frames and keeps that memory. It never
 touches the device or a clock: you hand it bytes and the time.
 
-An operating system does all of this for its programs. This is for those that have the
-wire to themselves: a board without a system, a virtual machine's network, a tool that
-watches. For a whole network stack over the same device, take
-[netstack](../netstack/README.md).
+An operating system does all of this for its programs, and shows what it knows (`ip neigh`
+on Linux). This is for those that get whole frames: a board without a system, a virtual
+machine's network, a tool that reads a raw socket or a TAP device. For a whole network
+stack over the same device, take [netstack](../netstack/README.md).
 
 ## A first program
 
@@ -41,7 +41,8 @@ bool answer(std::span<std::byte> frame) {
     return false;
   const auto body = frame.subspan(ethernet::header_size);
   const auto asked = ethernet::parse_arp(body);
-  if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip)
+  if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip ||
+      asked->sender_mac.is_multicast()) // the answer would go to many
     return false;
 
   ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});
@@ -97,36 +98,48 @@ came. `parse` and `parse_arp` return nothing for bytes that are something else, 
 
 ## Send to somebody
 
-An IP packet says for which address it is, and a frame needs a machine. If the address is
-on your own wire, that is the machine which has it, and otherwise it is the router.
-`neighbor_cache` remembers who has which address. This class puts the two together, with
-`interface_config` from [ip](../ip/USAGE.md), which knows what is on the wire:
+A packet names an IP address, and a frame needs a MAC address, the number of a network
+card. If the IP address is on your own wire, it is the card of the machine that has it,
+and otherwise the router's. `neighbor_cache` remembers which card belongs to which
+address. This class puts the two together, with `interface_config` from
+[ip](../ip/USAGE.md), which knows what is on the wire. `my_mac` and `transmit` stand for
+your device:
 
 <!-- example: examples/ethernet_send.cpp#port -->
 ```cpp
+enum class outcome {
+  sent,
+  wait,  // the machine is being asked for: try again after the next on_arp
+  never, // too long for a frame, or for another network and there is no router
+};
+
 class port {
 public:
   explicit port(ip::interface_config net) : net_(net) {}
 
-  // Sends one IPv4 packet. False: not sent, since the way is not known, or not yet.
-  bool send(std::span<const std::byte> packet, ipv4_address to, instant now) {
-    std::array<std::byte, 1514> frame;
+  // Sends one IPv4 packet.
+  outcome send(std::span<const std::byte> packet, ipv4_address to, instant now) {
+    std::array<std::byte, 1514> frame{};
     const std::size_t size = ethernet::header_size + packet.size();
     const ipv4_address hop = net_.next_hop(to); // `to` itself, or the router
     if (hop.is_any() || size > frame.size())
-      return false;
+      return outcome::never;
     const auto mac = find(hop, now);
     if (!mac)
-      return false;
+      return outcome::wait;
     ethernet::write(frame, {*mac, my_mac, ethernet::type_ipv4});
     std::ranges::copy(packet, frame.begin() + ethernet::header_size);
-    transmit(std::span(frame).first(size), now);
-    return true;
+    transmit(std::span(frame).first(std::max(size, shortest)), now);
+    return outcome::sent;
   }
 
   // Each ARP packet that comes in, question or answer.
   void on_arp(const ethernet::arp_packet& heard, instant now) {
-    if (heard.sender_ip == net_.address) // another machine has our address
+    if (heard.sender_ip == net_.address) { // two machines with one address: neither works
+      std::printf("another machine has %s too\n", text(net_.address).chars);
+      return;
+    }
+    if (!net_.on_link(heard.sender_ip)) // none of ours, and it would take a place
       return;
     neighbors_.learn(heard.sender_ip, heard.sender_mac, now, heard.target_ip == net_.address);
   }
@@ -143,8 +156,8 @@ private:
   std::optional<mac_address> find(ipv4_address hop, instant now) {
     if (hop.is_multicast())
       return mac_address::for_ipv4_multicast(hop);
-    if (hop.is_broadcast() || hop == net_.subnet_broadcast())
-      return mac_address::broadcast();
+    if (hop.is_broadcast() || (net_.prefix_length < 31 && hop == net_.subnet_broadcast()))
+      return mac_address::broadcast(); // a wire of two machines, /31, has none
     const auto known = neighbors_.lookup(hop, now);
     if (!known && neighbors_.want_request(hop, now)) // true once a second, four times
       ask(hop, now);
@@ -152,7 +165,7 @@ private:
   }
 
   void ask(ipv4_address who, instant now) {
-    std::array<std::byte, 60> frame{};
+    std::array<std::byte, shortest> frame{};
     ethernet::write(frame, {mac_address::broadcast(), my_mac, ethernet::type_arp});
     ethernet::write_arp(std::span(frame).subspan(ethernet::header_size),
                         {ethernet::arp_op::request, my_mac, net_.address, {}, who});
@@ -183,20 +196,40 @@ everyone on the wire, and then to an address that no machine has:
 the second packet has to wait
 ```
 
-- **`send` returned false: the packet is still yours.** Keep it and send it again after
-  the next `on_arp`, or drop it, as IP allows. The cache keeps no packets.
-- **Call `on_timer` when `next_deadline()` has come.** It sends the question again after a
-  second, three times, and one second later says who did not answer. Without it, an
-  address whose question was lost is never asked for again. `next_deadline()` is
-  `instant::max()` while there is nothing to wait for.
+- **A packet that has to wait is still yours.** Keep it and send it again after the next
+  `on_arp`, or drop it, as IP allows. The cache keeps no packets. Drop it at the latest
+  when its machine is reported silent.
+- **Call `on_timer` when `next_deadline()` has come.** The cache then has the question
+  sent again, up to four times in all, a second apart, and a second after the last it
+  says who did not answer. Without it, only your next `send` asks again, and after the
+  fourth time nothing ever does. `next_deadline()` is `instant::max()` while there is
+  nothing to wait for.
 - **What was heard is good for a minute.** The first packet after that still goes to the
-  machine known last, and the next ones wait until it has answered again, as the last two
-  lines show. A device that sends all the time meets that once a minute.
+  card known last. The next ones wait until the machine has answered again, as the last
+  two lines show. A device that sends all the time meets that once a minute.
 
-The numbers are settings: `neighbor_cache<16>` remembers 16 machines, and
-`neighbor_cache<16>::config` has the minute (`reachable`), the second (`retry`) and the
-three (`max_retries`). When a seventeenth comes, the one that was not used for the longest
-time is forgotten. All of it is inside the object, less than a kilobyte for 16, and
+Time is a `vtr::time::instant`, nanoseconds on a clock that never goes back, and the
+distance between two is a duration: `now + vtr::time::milliseconds(2)`.
+
+What each call of the cache does to an entry:
+
+| Call | |
+|---|---|
+| `learn(ip, mac, now, create)` | known, for a minute from now. `create` adds an address that is not there yet: say `true` only if the machine spoke to you |
+| `lookup(ip, now)` | the MAC address. Only this makes an old entry one that has to be asked for |
+| `want_request(ip, now)` | adds the address if it is missing. `true`: send a question now |
+| `service(now, ask, silent)` | asks again for all that wait, and forgets those that were silent |
+
+To watch whether a machine is still there, call `lookup` from time to time, more seldom
+than an entry stays good, and let `service` do the rest. `want_request` alone never asks
+again about one that is known.
+
+The numbers are settings, `neighbor_cache<16>::config` with `reachable`, `retry` and
+`max_retries`, for the constructor: `neighbor_cache<16> cache({.reachable =
+vtr::time::seconds(30)})`. When a seventeenth address comes, the one that was not used for
+the longest time is forgotten, **without a word**, even if it is being asked for and a
+packet waits for it. `known(ip)` tells. A stranger who asks for you in many names can
+push out your router so. It is all inside the object, less than a kilobyte for 16, and
 nothing is allocated.
 
 ## Notice a stranger
@@ -221,8 +254,11 @@ public:
 
     const auto known = owners_.find(heard->sender_ip);
     if (known == owners_.end()) {
-      if (owners_.size() == 4096) // a stranger may invent addresses without end
+      if (owners_.size() == most) { // a stranger may invent addresses without end
+        if (!std::exchange(full_, true))
+          std::puts("too many addresses: new ones are not watched");
         return;
+      }
       owners_.emplace(heard->sender_ip, heard->sender_mac);
       std::printf("%s is at ", address);
       show(heard->sender_mac);
@@ -238,7 +274,9 @@ private:
     const auto& b = mac.bytes;
     std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);
   }
+  static constexpr std::size_t most = 4096;
   std::map<ipv4_address, mac_address> owners_;
+  bool full_ = false;
 };
 ```
 
@@ -250,34 +288,38 @@ CHANGED: 192.168.1.1 is now at 06:66:00:00:00:13
 ```
 
 A change is not always an attack: a new router, or a spare machine that took over, looks
-the same. And it hears only what reaches this device. Questions go to everyone, but a
-switch sends an answer only to who asked, so a lie told to the phone alone passes by.
+the same. It trusts whom it hears first, and hears only what reaches this device.
+Questions go to everyone, but a switch sends an answer only to who asked, so a lie told to
+the phone alone passes by.
 
 ## When it goes wrong
 
-Nothing throws. A frame that `parse` refuses is shorter than 14 bytes or older than
-Ethernet II, with a length where the type should be. `parse_arp` refuses what is cut off,
-what is not about IPv4 over Ethernet, and what is neither a question nor an answer.
+Nothing throws, and a frame that is refused gives an empty optional. `parse` refuses what
+is shorter than 14 bytes, and frames with a length where the type should be (802.3, which
+switches use among themselves). `parse_arp` refuses what is cut off, what is not about
+IPv4 over Ethernet, and what is neither a question nor an answer.
 
-What it lets through is yours to check:
+What they let through is yours to check:
 
-- **For whom a frame is.** Compare `destination` with your own address, unless you know
-  that the device does so.
+- **For whom a frame is.** Take it if `destination` is your own address, or
+  `is_broadcast()`, as the questions of ARP are, or a group that you want to hear. Many
+  devices sort that out themselves.
 - **Tagged frames.** On a wire with virtual networks the type is `0x8100`, and the real
   one comes four bytes later. This library does not take tags apart.
-- **Lies.** `learn` believes any ARP packet, as the protocol asks. It refuses only what no
-  machine can have: a broadcast or multicast address.
+- **Lies.** `learn` believes any ARP packet, as the protocol asks. It refuses only the
+  addresses 0.0.0.0, 255.255.255.255 and those of groups, and a MAC address of a group.
 
-`write` and `write_arp` do not check their buffer: they need 14 and 28 bytes. A frame of
-Ethernet has 60 or more, so a short one is filled up with zeros, by you or by the device.
-If you do not see your answers leave, look there first.
+`write` and `write_arp` do not check their buffer: they need 14 and 28 bytes, and go past
+the end of a shorter one. A frame of Ethernet has 60 or more, so a short one is filled up
+with zeros, by you or by the device. If your answers do not leave the device, look first
+whether they are too short.
 
 ## Testing your program
 
 There is no device in any of these functions, so a test writes the frame that a machine
-would send and calls yours. `ethernet_who_has.cpp` plays the phone that way. Time is a
-number that you pass in: the example above goes through a minute in no time, and comes
-out the same in each run.
+would send and calls yours. `ethernet_who_has.cpp` plays the phone that way. You pass the
+time in, so the example above goes through a minute in no time, and comes out the same in
+each run.
 
 ## Where it stands
 
@@ -295,9 +337,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 4: the way from an address to a frame, with its broadcasts and its question, is
   written by each user, and `netstack` has it too. Wanted: a resolver that says "send to
   this machine", "ask this" or "wait".
-- `if (!eth.send(packet, far_away, now))` breaks 4: once a minute a machine that is there
-  and talks to us is treated like one that is not known. Wanted: `lookup` goes on giving
-  its address while it is asked again.
+- `if (eth.send(packet, far_away, now) == outcome::wait)` breaks 4: once a minute a
+  machine that is there and talks to us is treated like one that is not known. Wanted:
+  `lookup` goes on giving its address while it is asked again.
+- `ethernet::neighbor_cache<16> neighbors_; // 16 machines; the one unused longest gives way`
+  breaks 4: one that gives way while it is asked for is not reported, so its packets wait
+  for good. Wanted: `service` reports it as silent.
 - `std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);`
   breaks 1: an IP address has `io::format`, and a MAC address has not. Wanted:
   `io::format(mac, chars)`.

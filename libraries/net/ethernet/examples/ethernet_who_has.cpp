@@ -21,7 +21,8 @@ bool answer(std::span<std::byte> frame) {
     return false;
   const auto body = frame.subspan(ethernet::header_size);
   const auto asked = ethernet::parse_arp(body);
-  if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip)
+  if (!asked || asked->op != ethernet::arp_op::request || asked->target_ip != my_ip ||
+      asked->sender_mac.is_multicast()) // the answer would go to many
     return false;
 
   ethernet::write(frame, {asked->sender_mac, my_mac, ethernet::type_arp});

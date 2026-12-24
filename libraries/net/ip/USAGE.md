@@ -6,8 +6,9 @@ header whose length may lie, a checksum, options that nobody has used for decade
 packet in three pieces. This library takes them apart and tells you whether they hold
 together, for IPv4 and IPv6, and writes the ones you send.
 
-It keeps nothing and decides nothing. A program on an operating system that wants to talk
-to another needs a socket and none of this. For a stack that does the deciding, over the
+It decides nothing. A program on an operating system that wants to talk to another needs a
+socket and none of this, and for a look at the way to a machine it has `ping` and
+`traceroute`. For a stack that does the deciding, over the
 same functions, there is [netstack](../netstack/README.md).
 
 ## A first program
@@ -32,16 +33,22 @@ void finish_icmp(std::span<std::byte> message, std::uint8_t type) {
   vtr::store_be16(message.data() + 2, ip::checksum(message));
 }
 
-// Turns a ping of `me` into the answer, in place. False: the packet is something else.
-bool answer_ping(std::span<std::byte> packet, ipv4_address me) {
+// Whether another machine can have this address. An answer to one that cannot goes to
+// everybody, or to ourselves.
+bool is_a_machine(ipv4_address from, const ip::interface_config& net) {
+  const auto first = from.octet(0);
+  if (first == 0 || first == 127 || first >= 224 || from == net.address)
+    return false;
+  return net.prefix_length >= 31 || from != net.subnet_broadcast();
+}
+
+// Turns a ping of our address into the answer, in place. False: it is something else.
+bool answer_ping(std::span<std::byte> packet, const ip::interface_config& net) {
   const auto got = ip::parse(packet, true); // true: check the header's sum
-  if (!got || got->h.destination != me || got->h.protocol != ip::proto::icmp)
+  if (!got || got->h.destination != net.address || got->h.protocol != ip::proto::icmp)
     return false;
-  if (got->h.is_fragment() || !got->options.empty())
+  if (got->h.is_fragment() || !got->options.empty() || !is_a_machine(got->h.source, net))
     return false;
-  const ipv4_address from = got->h.source;
-  if (from == me || from.is_any() || from.is_broadcast() || from.is_multicast())
-    return false; // an address that nobody can send from
 
   const auto message = packet.subspan(got->h.header_length, got->payload.size());
   if (message.size() < ip::icmp::header_size || ip::checksum(message) != 0 ||
@@ -50,8 +57,8 @@ bool answer_ping(std::span<std::byte> packet, ipv4_address me) {
   finish_icmp(message, ip::icmp::echo_reply);
 
   ip::header back = got->h;
-  back.source = me;
-  back.destination = from;
+  back.source = got->h.destination;
+  back.destination = got->h.source;
   back.ttl = 64;
   ip::write(packet, back);
   return true;
@@ -67,21 +74,31 @@ void show(std::span<const std::byte> packet) {
 }
 
 int main() {
-  constexpr auto me = ipv4_address::from_octets(192, 168, 1, 20);
-  // The bench: a ping of 56 bytes, as a phone sends it.
-  std::array<std::byte, 84> packet{};
-  const auto message = std::span(packet).subspan(ip::header_size);
-  finish_icmp(message, ip::icmp::echo_request);
-  ip::write(packet, {.total_length = packet.size(),
-                     .protocol = ip::proto::icmp,
-                     .source = ipv4_address::from_octets(192, 168, 1, 7),
-                     .destination = me});
+  constexpr ip::interface_config net{.address = ipv4_address::from_octets(192, 168, 1, 20),
+                                     .prefix_length = 24};
+  constexpr auto phone = ipv4_address::from_octets(192, 168, 1, 7);
+  // The bench: a packet of 56 bytes behind the headers, as a phone's ping has them.
+  const auto from = [&](ipv4_address source, std::uint8_t type) {
+    std::array<std::byte, 84> packet{};
+    finish_icmp(std::span(packet).subspan(ip::header_size), type);
+    ip::write(packet, {.total_length = packet.size(),
+                       .protocol = ip::proto::icmp,
+                       .source = source,
+                       .destination = net.address});
+    return packet;
+  };
 
-  show(packet);
-  if (!answer_ping(packet, me))
+  auto ping = from(phone, ip::icmp::echo_request);
+  show(ping);
+  if (!answer_ping(ping, net))
     return 1;
-  show(packet);
-  std::printf("the answer again: %s\n", answer_ping(packet, me) ? "answered" : "left alone");
+  show(ping);
+
+  auto answer = from(phone, ip::icmp::echo_reply);
+  std::printf("an answer: %s\n", answer_ping(answer, net) ? "answered" : "left alone");
+  auto everyone = from(net.subnet_broadcast(), ip::icmp::echo_request);
+  std::printf("a ping \"from\" 192.168.1.255: %s\n",
+              answer_ping(everyone, net) ? "answered" : "left alone");
 }
 ```
 
@@ -89,13 +106,15 @@ int main() {
 ```text
 192.168.1.7 > 192.168.1.20: type 8, 64 bytes, ttl 64
 192.168.1.20 > 192.168.1.7: type 0, 64 bytes, ttl 64
-the answer again: left alone
+an answer: left alone
+a ping "from" 192.168.1.255: left alone
 ```
 
 `parse` checks the version, the lengths and the header's checksum, and cuts off what the
 network added behind the packet. `payload` is a view into your buffer, so the buffer must
-outlive it. The checks in the middle are yours, because only you know what `me` is. The
-last line shows why the type is one of them: two machines that answer answers never stop.
+outlive it. The checks in the middle are yours, because only you know your address. Anyone
+can write any source address, so the last two matter: two machines that answer answers
+never stop, and an answer to 192.168.1.255 goes to all.
 
 With this function behind a virtual network device, Linux's own `ping` gets its answers.
 What a frame on a wire needs besides is in [ethernet](../ethernet/USAGE.md). Link
@@ -110,7 +129,7 @@ tells the sender. So a ping with `ttl` 1 names the first router, one with 2 the 
 
 <!-- example: examples/ip_way.cpp#ping -->
 ```cpp
-// A ping that `hops` routers pass on, no more: the last one reports it instead.
+// A ping that router number `hops` drops and reports, if there are so many on the way.
 ping make_ping(ipv4_address to, std::uint8_t hops) {
   ping packet{};
   const auto message = std::span(packet).subspan(ip::header_size);
@@ -153,10 +172,12 @@ for (std::uint8_t hops = 1; hops <= 30; ++hops) {
 ```
 
 `net` is a small internet of the example's own, whose second router keeps silent, as many
-do. On a real one, wait a second for each answer.
+do. On a real one other packets come in meanwhile, so go on reading for a second, until
+`read_answer` finds something.
 
-The answer is an ICMP error, which quotes the beginning of the packet that it is about.
-`parse_error` finds the quote's parts, and `transport` is where our own number is again:
+A router's answer is an ICMP error, which quotes the beginning of the packet that it is
+about. `parse_error` finds the quote's parts. `transport` is what stood behind the IP
+header, 8 bytes or more, and there our own number is again:
 
 <!-- example: examples/ip_way.cpp#read -->
 ```cpp
@@ -178,10 +199,12 @@ std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_addre
            vtr::load_be16(message.data() + 6) == hops;
   };
 
-  // An error quotes the beginning of the packet that it is about.
+  // An error quotes our packet's beginning, and 8 bytes or more of what was in it.
   if (const auto error = ip::icmp::parse_error(got->payload, got->h.source)) {
-    if (error->original_destination != to || error->protocol != ip::proto::icmp ||
-        !is_ours(error->transport))
+    if (error->type != ip::icmp::time_exceeded && error->type != ip::icmp::dest_unreachable)
+      return {}; // only advice: the ping went on
+    if (error->original_source != me || error->original_destination != to ||
+        error->protocol != ip::proto::icmp || !is_ours(error->transport))
       return {};
     return finding{error->reporter, false, error->type};
   }
@@ -195,9 +218,13 @@ std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_addre
 Anybody can send an error, so compare the quote with what you have sent before you believe
 it. `parse_error` does not check the ICMP checksum, and the function above does.
 
-The other errors are read the same way. When a packet was too big for a link and was not
-allowed to be cut (`dest_unreachable` with the code `fragmentation_needed`),
-`next_hop_mtu` says what would fit.
+The other errors are read the same way. A packet that you write with `.dont_fragment =
+true` and that is too big for a link comes back as `dest_unreachable`, its `code`
+`icmp::fragmentation_needed`. Then `next_hop_mtu` is the largest whole packet, header
+included, that would fit. Do not trust it blindly: an old router says 0
+(`icmp::plateau_below(error->quoted_length)` is the usual guess then), and a stranger can
+say anything, so take only what is smaller than what you sent, and nothing below 68. Some
+routers drop such a packet and say nothing at all.
 
 ## Put the pieces together
 
@@ -214,21 +241,24 @@ public:
   // until the next call; empty otherwise.
   std::span<const std::byte> add(const ip::parsed& piece, instant now) {
     slot& s = slot_for(piece.h, now);
+    if (s.spoiled)
+      return {};
     const auto result =
         s.pieces.add(s.data, piece.h.fragment_offset * 8u, piece.payload, piece.h.more_fragments);
     using enum ip::fragment_tracker::result;
-    if (result == incomplete)
-      return {};
-    s.free = true; // it is whole, or the pieces do not fit together
-    if (result != complete)
-      return {};
-    return std::span(s.data).first(s.pieces.payload_length());
+    if (result == complete) {
+      s.free = true;
+      return std::span(s.data).first(s.pieces.payload_length());
+    }
+    s.spoiled = result != incomplete; // too big, or two pieces that contradict each other
+    return {};
   }
 
 private:
   struct slot {
     bool free = true;
-    ip::header head; // of its first piece to come
+    bool spoiled = false; // takes the packet's other pieces, and forgets them
+    ip::header head;      // of its first piece to come
     instant until;
     ip::fragment_tracker pieces;
     std::array<std::byte, 4096> data;
@@ -242,7 +272,7 @@ private:
     // A free slot, or one whose time is over, or the oldest.
     slot& s = *std::ranges::min_element(
         slots_, {}, [](const slot& x) { return x.free ? instant::min() : x.until; });
-    s.free = false;
+    s.free = s.spoiled = false;
     s.head = h;
     s.until = now + vtr::time::seconds(30);
     s.pieces.reset();
@@ -260,42 +290,50 @@ the first again: not whole
 the middle: 3000 bytes, as sent
 another packet: not whole
 a piece that writes over it: not whole
-its middle, all the same: not whole
+the right one again: not whole
+and the rest: not whole
 a third packet: not whole
 its end, too late: not whole
 ```
 
 What costs something here is not the pieces but the waiting. A stranger can send first
-pieces only, and each holds a slot for 30 seconds. So the slots are few, and the oldest
-gives way. A piece that would write over other data ends its packet: programs that took
-such pieces have been tricked into seeing another packet than their firewall did.
+pieces only, and each holds a slot for 30 seconds. So there is a fixed number of slots,
+and the oldest gives way, which means that four small packets from a stranger lose you a
+real one. Take pieces only if you must.
 
-A packet may have up to 65,515 bytes of data behind its header, and up to eight parts
-with gaps between them at a time. What needs more is refused (`too_big`,
+A piece that would write over other data spoils its packet, and what still comes of it is
+thrown away: programs that took such pieces have been tricked into seeing another packet
+than their firewall did.
+
+A packet may have up to 65,515 bytes of data behind its header. What has arrived of it may
+lie in up to eight places with gaps between them. More is refused (`too_big`,
 `too_many_holes`).
 
 ## The same for IPv6
 
-Two questions decide whether a device can be reached over IPv6. "Who has this address?" is
-an ICMPv6 message there, and the other is the ping:
+A device that can be reached over IPv6 answers two questions, both of them ICMPv6
+messages: "who has this address?", and the ping:
 
 <!-- example: examples/ip_six.cpp#answer -->
 ```cpp
-// Writes the answer to `packet` into `room` and returns it; empty if there is none.
+// Writes the answer to `packet` into `room` and returns it; empty if there is none, or if
+// `room` is too small. As many bytes as the packet has are enough, but at least 72.
 std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::byte> room) {
   const auto got = v6::parse(packet);
-  if (!got || got->h.source.is_multicast() || got->h.source == me)
+  if (!got || got->h.source.is_multicast() || got->h.source.is_loopback() || got->h.source == me)
     return {};
   const auto inside = v6::walk(*got, nullptr); // past the extension headers
-  if (!inside || inside->protocol != v6::next::icmp6)
+  if (!inside || inside->protocol != v6::next::icmp6 || inside->upper.empty() ||
+      room.size() < v6::header_size + 32) // 32: the answer to the first question
     return {};
   const ipv6_address from = got->h.source;
   const auto message = inside->upper;
   const auto out = room.subspan(v6::header_size);
 
   // "Who has this address?" goes to a group that our address belongs to.
-  if (const auto asked = icmp6::nd::parse_ns(got->h, message)) {
-    if (asked->target != me)
+  if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {
+    const auto asked = icmp6::nd::parse_ns(got->h, message);
+    if (!asked || asked->target != me || inside->fragment) // nobody sends this in pieces
       return {};
     const bool nobody = from.is_any(); // asked by one who wants to take the address
     const auto size = icmp6::nd::write_na(out, me, !nobody, true, my_mac);
@@ -339,17 +377,26 @@ a bit flipped: no answer
 
 `walk` is what IPv4 does not need: other headers can stand between the IPv6 header and the
 message, and it steps over those that a host may ignore. When it refuses one, its second
-argument gets the code and the place that an ICMPv6 error to the sender would name.
-`parse_ns` checks its message whole, the checksum and the hop limit included. For the
-ping, `verify` is our own call. Type 136 is the neighbour's answer, 129 the ping's.
+argument gets the code and the place that an ICMPv6 error to the sender would name; send
+one only if its `icmp` is true.
 
-The device needs one more thing before a phone finds it: its network card must pass on
-what goes to the group `ipv6_address::solicited_node(me)`.
+`parse_ns` checks the message's length, its checksum and the hop limit, but not that it is
+this question at all: compare the type first, as above, for it and for `parse_na`,
+`parse_ra` and `parse_redirect`. For the ping, `verify` is our own call. Type 136 is the
+neighbour's answer, 129 the ping's.
+
+On a wire, this function is not enough to be found. The network card must pass on what
+goes to the group `ipv6_address::solicited_node(me)`, and some switches want to be told
+that you are in it (`icmp6::mld`). The answer goes to the machine whose MAC address the
+question carries, in `asked->opts.source_link_layer`, and to a group's own address if it
+goes to a group (`mac_address::for_ipv6_multicast`). And before a device uses an address,
+it asks whether somebody has it.
 
 ## When it goes wrong
 
-Nothing here throws or allocates. A parser returns nothing, and two of them say why:
-`ip::parse` and `v6::parse` take a `parse_error*` as the last argument.
+Nothing here throws or allocates. A parser that refuses returns an empty optional. Most do
+not say why; `ip::parse` and `v6::parse` do, if you give them the address of a
+`parse_error` as the last argument.
 
 | `parse_error` | What it is |
 |---|---|
@@ -361,7 +408,8 @@ Nothing here throws or allocates. A parser returns nothing, and two of them say 
 Some things pass that you may not want:
 
 - **A piece of a packet is a packet** to `parse`. Without `is_fragment()` you would take
-  the middle of some data for a header.
+  the middle of some data for a header. For IPv6, `walk` stops there, with the protocol
+  `v6::next::fragment`.
 - **IPv4 options** are in `options`, unread. `check_options` says whether they are well
   formed, and whether they try to choose the packet's way (`source_route`), which hosts
   refuse.
@@ -381,8 +429,9 @@ look at the answer. The bench of `ip_way.cpp` is a whole internet in twenty line
 silent router included. To see the packets of a real network, `tcpdump -x` prints their
 bytes.
 
-For the parsers themselves you need no tests of random bytes: three programs here do that
-([README](README.md)). Your own function that takes the parsed packet does need them.
+For the parsers themselves you need no tests of random bytes: this repository has them
+([README](README.md#verification)). Your own function that takes the parsed packet does
+need them.
 
 ## Where it stands
 
@@ -402,9 +451,15 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `ip::icmp::parse_echo(message)`.
 - `const auto got = ip::parse(packet, true); // true: check the header's sum` breaks 2:
   the word `true` says nothing. Wanted: `ip::verify::yes`.
-- `if (from == me || from.is_any() || from.is_broadcast() || from.is_multicast())` breaks
-  4: each program lists the senders that cannot be, and forgets one. Wanted:
-  `from.can_send()`.
+- `bool is_a_machine(ipv4_address from, const ip::interface_config& net) {` breaks 4: each
+  program lists the senders that cannot be, and forgets one. Wanted:
+  `net.can_answer(from)`.
+- `if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {` breaks 5: without
+  this line, `parse_ns` takes any other message for the question, and a program answers an
+  answer. Wanted: the parsers of `nd` compare the type.
+- `room.size() < v6::header_size + 32) // 32: the answer to the first question` breaks 2:
+  a writer goes past the end of a buffer that is too small, so the program has to know the
+  size of what it writes. Wanted: writers that refuse.
 - `slot& slot_for(const ip::header& h, instant now) {` breaks 4: the slots, their time and
   whose turn it is are written by each user of `fragment_tracker`. Wanted: the collector
   above, in the library.

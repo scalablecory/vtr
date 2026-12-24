@@ -20,21 +20,24 @@ public:
   // until the next call; empty otherwise.
   std::span<const std::byte> add(const ip::parsed& piece, instant now) {
     slot& s = slot_for(piece.h, now);
+    if (s.spoiled)
+      return {};
     const auto result =
         s.pieces.add(s.data, piece.h.fragment_offset * 8u, piece.payload, piece.h.more_fragments);
     using enum ip::fragment_tracker::result;
-    if (result == incomplete)
-      return {};
-    s.free = true; // it is whole, or the pieces do not fit together
-    if (result != complete)
-      return {};
-    return std::span(s.data).first(s.pieces.payload_length());
+    if (result == complete) {
+      s.free = true;
+      return std::span(s.data).first(s.pieces.payload_length());
+    }
+    s.spoiled = result != incomplete; // too big, or two pieces that contradict each other
+    return {};
   }
 
 private:
   struct slot {
     bool free = true;
-    ip::header head; // of its first piece to come
+    bool spoiled = false; // takes the packet's other pieces, and forgets them
+    ip::header head;      // of its first piece to come
     instant until;
     ip::fragment_tracker pieces;
     std::array<std::byte, 4096> data;
@@ -48,7 +51,7 @@ private:
     // A free slot, or one whose time is over, or the oldest.
     slot& s = *std::ranges::min_element(
         slots_, {}, [](const slot& x) { return x.free ? instant::min() : x.until; });
-    s.free = false;
+    s.free = s.spoiled = false;
     s.head = h;
     s.until = now + vtr::time::seconds(30);
     s.pieces.reset();
@@ -102,7 +105,8 @@ int main() {
   std::vector<std::byte> other(3000); // zeros
   hear("another packet", piece(2, whole, 0, 1480));
   hear("a piece that writes over it", piece(2, other, 8, 1480));
-  hear("its middle, all the same", piece(2, whole, 1480, 1480));
+  hear("the right one again", piece(2, whole, 0, 1480));
+  hear("and the rest", piece(2, whole, 1480, 1520));
 
   hear("a third packet", piece(3, whole, 0, 2960));
   now += vtr::time::seconds(31);

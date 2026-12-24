@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <map>
 #include <span>
+#include <utility>
 #include <vtr/ethernet/ethernet.hpp>
 
 namespace ethernet = vtr::ethernet;
@@ -26,8 +27,11 @@ public:
 
     const auto known = owners_.find(heard->sender_ip);
     if (known == owners_.end()) {
-      if (owners_.size() == 4096) // a stranger may invent addresses without end
+      if (owners_.size() == most) { // a stranger may invent addresses without end
+        if (!std::exchange(full_, true))
+          std::puts("too many addresses: new ones are not watched");
         return;
+      }
       owners_.emplace(heard->sender_ip, heard->sender_mac);
       std::printf("%s is at ", address);
       show(heard->sender_mac);
@@ -43,7 +47,9 @@ private:
     const auto& b = mac.bytes;
     std::printf("%02x:%02x:%02x:%02x:%02x:%02x\n", b[0], b[1], b[2], b[3], b[4], b[5]);
   }
+  static constexpr std::size_t most = 4096;
   std::map<ipv4_address, mac_address> owners_;
+  bool full_ = false;
 };
 // guide: end
 

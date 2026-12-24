@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with four tested examples (`phy_link`, `phy_bus`,
+  `phy_follow`, `phy_ten_gig`) in place of `phy_example`.
+- Known hazards (README): a vanished PHY reads as a link; a clause 45 PHY needs `identify`
+  first; a board may need more.
 - `phy.hpp` keeps the declarations and their contracts; the bodies of the resolution
   functions, `find_c22` and the PHYs' member functions moved, unchanged, into
   `detail/phy_impl.hpp`, which it includes. No change in behaviour or API.

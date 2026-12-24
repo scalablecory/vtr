@@ -1,3 +1,4 @@
 192.168.1.7 > 192.168.1.20: type 8, 64 bytes, ttl 64
 192.168.1.20 > 192.168.1.7: type 0, 64 bytes, ttl 64
-the answer again: left alone
+an answer: left alone
+a ping "from" 192.168.1.255: left alone

@@ -50,6 +50,12 @@ often that happens, so it is a value. The writers cannot fail (their preconditio
   next ones return nothing. A caller that keeps no packet meanwhile loses those.
 - **Without `service`, a resolution can stay open for good.** `want_request` answers no
   after the last retry, and only `service` drops the entry so that it can start again.
+- **An evicted resolution is not reported.** When the cache is full, a new address takes
+  the place of the least recently used one, even while that one is being resolved, and
+  `service` then never calls `failed` for it. A caller that keeps packets asks `known`
+  too. Any host that asks for our address in many names can evict entries so.
+- **`lookup` alone ages an entry.** `want_request` answers no for a complete entry,
+  however old, so a caller that polls whether a host is there calls `lookup`.
 - **Buffers are not checked on output.** `write` needs 14 bytes and `write_arp` 28.
 
 ## Not supported

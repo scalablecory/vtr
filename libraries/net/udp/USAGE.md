@@ -3,12 +3,13 @@
 A door sensor has one line to say, and its processor has a network port but no operating
 system. A tunnel gets whole packets and has to know what is in them. Both need the eight
 bytes that UDP puts before the data, and the checksum in them, which covers addresses from
-another header and has a rule of its own for zero. This library writes and checks those
-eight bytes, and leaves everything else to you.
+another header. This library writes and checks those eight bytes for IPv4, and leaves
+everything else to you.
 
 If your program runs on an operating system and wants to send a datagram, use a socket:
 that is three calls, and the system fills in what this page shows. For sockets without an
-operating system there is [netstack](../netstack/README.md), which uses this library.
+operating system, and for IPv6, there is [netstack](../netstack/README.md), which uses
+this library.
 
 ## A first program
 
@@ -65,13 +66,14 @@ c0 a8 01 02 9c 40 02 02 00 1d 2f 80 3c 31 34 3e
 6e
 ```
 
-The data goes in first, `udp::finish` writes the header before it, and `ip::write` the one
-before that. The order matters: each checksum covers what is there when it is made. Link
-`vtr::udp`, which brings [ip](../ip/USAGE.md).
+The data has to be there before `udp::finish`, which reads it for the checksum and writes
+the header in front of it. `ip::write` adds the header before that. An address is a number
+here; `ipv4_address::from_octets(192, 168, 1, 2)` is the same one, and `vtr::io::format`
+makes text of it. Link `vtr::udp`, which brings [ip](../ip/USAGE.md).
 
-This is what a tunnel device or a raw socket takes. On Ethernet, 14 more bytes go in
-front: [ethernet](../ethernet/USAGE.md) writes them, and finds out whose address belongs
-there.
+A tunnel takes these bytes as they are, if its own limit allows so many. On Ethernet, 14
+more go in front: [ethernet](../ethernet/USAGE.md) writes them, and finds out whose
+address belongs there.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -87,36 +89,46 @@ struct question {
   std::span<const std::byte> text; // inside the packet
 };
 
-// What a received packet asks of `service` at `me`, or nothing if it is not for us.
-std::optional<question> read_question(std::span<const std::byte> packet, ipv4_address me,
-                                      std::uint16_t service) {
+// Whether another machine can have this address. An answer to one that cannot goes to
+// everybody, or to ourselves.
+bool is_a_machine(ipv4_address from, const ip::interface_config& net) {
+  const auto first = from.octet(0);
+  if (first == 0 || first == 127 || first >= 224 || from == net.address)
+    return false;
+  return net.prefix_length >= 31 || from != net.subnet_broadcast();
+}
+
+// What a received packet asks of our `service`, or nothing if it is not for us.
+std::optional<question> read_question(std::span<const std::byte> packet,
+                                      const ip::interface_config& net, std::uint16_t service) {
   const auto outer = ip::parse(packet, true); // true: check the header's sum
-  if (!outer || outer->h.protocol != ip::proto::udp || outer->h.destination != me)
-    return {};
-  if (outer->h.is_fragment()) // only a piece of a datagram
+  if (!outer || outer->h.protocol != ip::proto::udp || outer->h.destination != net.address)
     return {};
   const ipv4_address from = outer->h.source;
-  if (from == me || from.is_any() || from.is_broadcast() || from.is_multicast())
-    return {}; // an address that nobody can send from
-  const auto inner = udp::parse(outer->payload, from, me, true);
+  if (outer->h.is_fragment() || !is_a_machine(from, net)) // a fragment: not a whole datagram
+    return {};
+  const auto inner = udp::parse(outer->payload, from, net.address, true); // its sum, too
   if (!inner || inner->h.destination_port != service || inner->h.source_port == 0)
+    return {};
+  if (inner->h.source_port == service) // the answer of another service like this one
     return {};
   return question{from, inner->h.source_port, inner->payload};
 }
 ```
 
 `udp::parse` gets the addresses too, because the checksum covers them. It returns the
-ports and the data, a view into the packet, so the packet must outlive it. The rest of the
-function is what a socket does for its program: is this for me, is it whole, can it be
-answered? The answer swaps the two ends:
+ports and the data, a view into the packet, so the packet must outlive it. The data may be
+empty. The rest of the function is what a socket does for its program: is this for me, is
+it whole, can it be answered? The answer swaps the two ends:
 
 <!-- example: examples/udp_answer.cpp#write -->
 ```cpp
-// Writes `text` as a datagram from `me` to who asked. Empty: `room` is too small.
+// Writes `text` as a datagram from `me` to who asked. Empty: `room` is too small, or the
+// answer would be longer than the question.
 std::span<std::byte> write_answer(std::span<std::byte> room, std::string_view text,
                                   const question& asked, ipv4_address me, std::uint16_t service) {
   const std::size_t size = ip::header_size + udp::header_size + text.size();
-  if (size > room.size() || size > 1500)
+  if (size > room.size() || size > 1500 || text.size() > asked.text.size())
     return {};
   const auto datagram = room.first(size).subspan(ip::header_size);
   std::ranges::copy(std::as_bytes(std::span(text)), datagram.begin() + udp::header_size);
@@ -130,7 +142,7 @@ std::span<std::byte> write_answer(std::span<std::byte> room, std::string_view te
 }
 ```
 
-The example asks it six times:
+The example asks it eight times, as a phone would, or a stranger:
 
 <!-- output: examples/udp_answer.out -->
 ```text
@@ -139,18 +151,24 @@ another port         no answer
 a bit flipped        no answer
 the same, no sum     34 bytes, to port 40001
 cut off              no answer
-from 255.255.255.255 no answer
+a short one          no answer
+from port 7007       no answer
+from 192.168.1.255   no answer
 ```
 
 The fourth line is no mistake. Over IPv4 a sender may leave the checksum out and write
-zero, and then nobody notices the flipped bit. If your data must be right, refuse it: the
-checksum is the two bytes at `outer->payload[6]`, and `parse` does not say that they were
-zero.
+zero, and then nobody notices the flipped bit. `parse` does not tell you. If your data
+must be right, look yourself: bytes 6 and 7 of `outer->payload` are both zero then.
 
-Two things to know before you put a service like this on a network. Anyone can write any
-source address, so keep the answer no longer than the question, or others will use you to
-flood a third party. And never answer an answer: two such services that hear each other
-would go on for good.
+Three of the refusals are there because anyone can write any source address:
+
+- **A question shorter than the answer.** Otherwise a stranger asks in somebody else's
+  name, and your device floods that machine with more than the stranger had to send. If
+  your answers are longer, have the question filled up with zeros to the same length.
+- **A question from the service's own port.** Two such services would take each other's
+  answers for questions, and never stop. Against a service on another port this does not
+  help: there, a byte in the data has to say whether it is a question or an answer.
+- **A question from the address of everybody**, which the answer would go to.
 
 ## Send from where the data lies
 
@@ -194,13 +212,14 @@ for (std::span<const std::byte> rest = picture; !rest.empty();) {
 1084 bytes on the wire, checksum right
 ```
 
-`send` stands for your device. The data must stay as it is until the device has sent it: a
-picture that changes meanwhile no longer fits its checksum.
+`send` stands for your device, and is done with both pieces when it returns. One that
+sends later needs both to stay as they are until then: `before` is gone with each turn of
+this loop, and a picture that changes meanwhile no longer fits its checksum.
 
-Many devices make the checksum themselves. Then `udp::finish(datagram, 40000, 5004, me,
-screen, true)` stores only the part that covers the addresses and the length, and the
-device adds the rest. Tell the device so: a packet that leaves with only this part is
-dropped by whoever gets it.
+Many devices make the checksum themselves. If the datagram is in one piece, `finish` with
+`true` as its last argument stores only the part that covers the addresses and the
+length, and the device adds the rest. Tell the device so: a packet that leaves with only
+this part is dropped by whoever gets it. `write_header` cannot do that.
 
 ## When it goes wrong
 
@@ -208,9 +227,9 @@ dropped by whoever gets it.
 
 - there are fewer than 8 bytes, or fewer than the header says;
 - the length in the header is below 8;
-- the checksum is wrong. That is also so when you give it other addresses than the
-  packet's, or when the sender left the checksum to a device that never made it, as
-  happens between programs on one machine.
+- the checksum is wrong, if the last argument is `true`. That is also so when you give it
+  other addresses than the packet's, or when the sender left the checksum to a device that
+  never made it, as happens between programs on one machine.
 
 It does not say which. Bytes after the datagram's end are left out of `payload`.
 
@@ -219,7 +238,7 @@ avoid:
 
 - **A buffer shorter than 8 bytes** is written past its end.
 - **More than 65,535 bytes**, header included, do not fit the length field, which then
-  holds a wrong number without a word. An IPv4 packet has room for 65,507 bytes of data.
+  silently holds a wrong number. An IPv4 packet has room for 65,507 bytes of data.
   Most networks want far less: 1472 fit in one Ethernet frame, and more must be cut into
   fragments, which this library does not do.
 
@@ -257,9 +276,13 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   2: two ports and two addresses in a row, and nothing notices when two are swapped.
   Wanted: `udp::finish(datagram, {from, 40000}, {to, 514})`, with the endpoints that
   sockets take.
-- `const auto inner = udp::parse(outer->payload, from, me, true);` breaks 2: `true` says
-  nothing where it is read, and a refusal has no reason. Wanted:
-  `udp::parse(*outer, ip::verify::yes, &why)`.
+- `const auto inner = udp::parse(outer->payload, from, net.address, true); // its sum, too`
+  breaks 2: `true` says nothing where it is read, a refusal has no reason, and nothing
+  tells that no checksum was sent. Wanted: `udp::parse(*outer, ip::verify::yes, &why)`,
+  and `inner->checked`.
+- `udp::write_header(udp_part, 40000, 5004, me, screen, data);` breaks 4: a device that
+  makes the checksum cannot take the data from where it lies. Wanted: the same with the
+  part for the addresses alone, as `finish` has it.
 - "The IPv6 pseudo-header" breaks 4: a program that speaks both writes the header for one
   of them by hand, as `netstack` does. Wanted: `finish` and `parse` for
   `io::ipv6_address`.

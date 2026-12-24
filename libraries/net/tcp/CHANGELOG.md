@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A usage guide, `USAGE.md`, with three tested examples (`tcp_loss`, `tcp_trouble`,
+  `tcp_page`) in place of `tcp_example`. The README has the common shape.
+- Known hazards (README), both older than their entry: the caller makes the secrets;
+  segments leave `next_output` without ports.
 - Added: `connection::owned_room`, `copies_owned` and `lend_room`, the admission for a
   writer that holds a buffer per write (decision 0117 amendment A1): a write of at most a
   segment is copied; a larger one is lent only when less than a segment of the newest

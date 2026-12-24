@@ -15,7 +15,7 @@ constexpr std::uint16_t my_id = 0x7a11; // tells our pings from another program'
 using ping = std::array<std::byte, ip::header_size + ip::icmp::header_size>;
 
 // guide: ping
-// A ping that `hops` routers pass on, no more: the last one reports it instead.
+// A ping that router number `hops` drops and reports, if there are so many on the way.
 ping make_ping(ipv4_address to, std::uint8_t hops) {
   ping packet{};
   const auto message = std::span(packet).subspan(ip::header_size);
@@ -51,10 +51,12 @@ std::optional<finding> read_answer(std::span<const std::byte> packet, ipv4_addre
            vtr::load_be16(message.data() + 6) == hops;
   };
 
-  // An error quotes the beginning of the packet that it is about.
+  // An error quotes our packet's beginning, and 8 bytes or more of what was in it.
   if (const auto error = ip::icmp::parse_error(got->payload, got->h.source)) {
-    if (error->original_destination != to || error->protocol != ip::proto::icmp ||
-        !is_ours(error->transport))
+    if (error->type != ip::icmp::time_exceeded && error->type != ip::icmp::dest_unreachable)
+      return {}; // only advice: the ping went on
+    if (error->original_source != me || error->original_destination != to ||
+        error->protocol != ip::proto::icmp || !is_ours(error->transport))
       return {};
     return finding{error->reporter, false, error->type};
   }

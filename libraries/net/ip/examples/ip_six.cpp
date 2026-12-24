@@ -29,21 +29,24 @@ std::span<std::byte> finish(std::span<std::byte> room, std::size_t size, ipv6_ad
 // guide: end
 
 // guide: answer
-// Writes the answer to `packet` into `room` and returns it; empty if there is none.
+// Writes the answer to `packet` into `room` and returns it; empty if there is none, or if
+// `room` is too small. As many bytes as the packet has are enough, but at least 72.
 std::span<std::byte> answer(std::span<const std::byte> packet, std::span<std::byte> room) {
   const auto got = v6::parse(packet);
-  if (!got || got->h.source.is_multicast() || got->h.source == me)
+  if (!got || got->h.source.is_multicast() || got->h.source.is_loopback() || got->h.source == me)
     return {};
   const auto inside = v6::walk(*got, nullptr); // past the extension headers
-  if (!inside || inside->protocol != v6::next::icmp6)
+  if (!inside || inside->protocol != v6::next::icmp6 || inside->upper.empty() ||
+      room.size() < v6::header_size + 32) // 32: the answer to the first question
     return {};
   const ipv6_address from = got->h.source;
   const auto message = inside->upper;
   const auto out = room.subspan(v6::header_size);
 
   // "Who has this address?" goes to a group that our address belongs to.
-  if (const auto asked = icmp6::nd::parse_ns(got->h, message)) {
-    if (asked->target != me)
+  if (message[0] == std::byte{icmp6::type::neighbor_solicitation}) {
+    const auto asked = icmp6::nd::parse_ns(got->h, message);
+    if (!asked || asked->target != me || inside->fragment) // nobody sends this in pieces
       return {};
     const bool nobody = from.is_any(); // asked by one who wants to take the address
     const auto size = icmp6::nd::write_na(out, me, !nobody, true, my_mac);
