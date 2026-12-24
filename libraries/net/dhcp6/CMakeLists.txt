@@ -4,6 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME dhcp6 KIND portable HEADER_ONLY DEPS core random allocators coro time async-io pools)
 vtr_test(NAME dhcp6_test SOURCES tests/dhcp6_test.cpp tests/dhcp6_codec_test.cpp
+  tests/dhcp6_sweep_test.cpp
   DEPS dhcp6 netstack executor simulation TIMEOUT 300)
 # The client's coroutine frames in dhcp6_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in ../dhcp/CMakeLists.txt: change both.

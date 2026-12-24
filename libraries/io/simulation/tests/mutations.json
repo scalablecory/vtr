@@ -1,4 +1,10 @@
 [
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  run_for(network, plan.arrival);\n  return world.left();", "to": "  run_for(network, plan.arrival);\n  return \"\";", "test": "simulation_stop_sweep_test", "filter": "a lease left at the peer is found", "why": "what a stopped run leaves is asked for"},
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  return wrong.empty() ? world.works() : wrong;", "to": "  return wrong;", "test": "simulation_stop_sweep_test", "filter": "a second run that does nothing is found", "why": "the second run is asked for its work"},
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  if (took > plan.bound)", "to": "  if (took > plan.bound && false)", "test": "simulation_stop_sweep_test", "filter": "ends later than its bound is found", "why": "a stop has a bound"},
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  if (state.threw)\n    return \"the run ended with an exception\";", "to": "", "test": "simulation_stop_sweep_test", "filter": "throws or returns before its stop", "why": "an exception is told from an end"},
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "    event(*swept.world);", "to": "    (void)event;", "test": "simulation_stop_sweep_test", "filter": "an event that the run does not take in", "why": "the event happens"},
+ {"file": "libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp", "from": "  network.w.at(until, [] {}); // or", "to": "  // or", "test": "simulation_stop_sweep_test", "filter": "a lease left at the peer is found", "why": "a stop comes at its moment and not at the next event"},
  {
   "file": "libraries/io/simulation/src/devices.cpp",
   "from": "    p->reset = true;\n    serve_readers(*p);",

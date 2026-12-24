@@ -5,7 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME mdns KIND portable HEADER_ONLY DEPS core dns random allocators coro time async-io pools
   charconv)
 vtr_test(NAME mdns_test SOURCES tests/mdns_test.cpp tests/mdns_codec_test.cpp
-         tests/mdns_rerun_test.cpp tests/mdns_reach_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
+         tests/mdns_rerun_test.cpp tests/mdns_reach_test.cpp
+         tests/mdns_sweep_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns6_test SOURCES tests/mdns6_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 vtr_test(NAME mdns_sd_test SOURCES tests/mdns_sd_test.cpp DEPS mdns netstack executor simulation TIMEOUT 300)
 # The responder's coroutine frames in mdns_sd_test, as linux-gcc and linux-clang build it,

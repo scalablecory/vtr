@@ -63,6 +63,13 @@ Since a596484f9:
     more write and flush at their sync; an append costs nothing. A volume object is 104
     bytes larger, `storage_demo_uefi` 5.3 KB. Repair a card after a cut before another
     system writes to it. The PC goes on with the same questions for `exfat`.
+- **For your `ntp`, `http` and `quic`: a header that tries every moment** (`protocol-list`),
+  `libraries/io/simulation/include/vtr/net/testing/stop_sweep.hpp`. `sweep_stops` stops a
+  run at each moment and runs the same object again; `sweep_events` lets something happen at
+  each. `dns`, `dhcp`, `dhcp6`, `mdns` and `linklocal` are held to the list with it. It found
+  one defect, `dns`'s doubled wait overflowing after 32 rounds of servers that fail at once.
+  The fix is one line, and entry 411 of `examples/hello-web/tests/mutations.json`, which
+  quoted the line, changed with it.
 - **The eight Windows libraries have guides** (12l batch 13b), and what they measured bears on
   a Windows web host and on QUIC there: keep **one** receive waiting on an `iocp` UDP socket.
   Windows charges 6,800 cycles a packet with 32 waiting and 2,900 with one, about what

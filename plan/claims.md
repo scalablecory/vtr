@@ -54,9 +54,9 @@ Claude's reading, the protocol both leads follow:
   `__int128` cut to 64 bits under gnu++23, also in the integer fields of `json`, `log` and
   `nmea` (one condition and a test each). Tests of `libraries/time/stability`, which sums
   that way, and of `tests/consumer/`.
-- **PC lead, `protocol-list`** (2026-12-24): tests and defects of `libraries/net/dns`, `dhcp`,
-  `dhcp6`, `mdns` and `linklocal`, held to the list of batch 5's self-review; a shared sweep
-  of stops as a testing header.
+- **PC lead, `dns-failures`** (2026-12-24): `libraries/net/dns`: failures remembered and
+  queries limited (RFC 9520), with its rows in `research/protocols/`; `dhcp` and `dhcp6`: a
+  stop between a Request and its answer gives the lease back.
 - **PC lead, `exfat-defects`** (2026-12-24): headers, source and tests of
   `libraries/storage/exfat`: what a power cut does to it. Later corrections to `fat`.
 - **PC lead, `iphelper-defects`** (2026-12-24): `hal/windows/iphelper`: the default

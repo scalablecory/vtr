@@ -209,6 +209,9 @@ child's own body records no chain at the child and gets the connect's chain at i
   (2048 bytes in a typical pool; a longer one fails, `too_long`).
 - **`no_resources` comes at once**, so a caller that repeats the lookup pauses first: a
   loop that does not would spin until a buffer or a socket is free.
+- **A failure is not remembered.** Only answers are cached, so a lookup repeated while the
+  servers fail asks each of them `attempts` times again, at once if they answer SERVFAIL
+  (RFC 9520 3.2 wants a failure kept for a second at least). Pause between such lookups.
 - **A silent first server delays every lookup** that the cache does not answer: the
   servers are always asked in the order given.
 - **The cache is flushed by `set_servers`.**
@@ -216,33 +219,32 @@ child's own body records no chain at the child and gets the connect's chain at i
 ## Not supported
 
 TCP for anything but a truncated answer's retry (no TCP-first queries, no pipelining or
-connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS
-(RFC 6891), DNSSEC validation, record types other than A and AAAA,
-search lists, `/etc/hosts` (nor `localhost`, which goes to the name server as any name),
-merging concurrent identical lookups (each asks on its own), and more than
-`max_addresses` (4) addresses per answer (the rest are counted in `response::dropped`,
-which `result` does not carry).
-Of Happy Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC 6724 6's
-rules that need each destination's source address (1 to 5, 7 and 9: no stream source
-gives it), answers processed after the connect for the cache (section 5's 1 s), servers
-ordered by family or more than three (section 3.1), NAT64 and DNS64 (section 7), and a
-First Address Family Count other than one.
+connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
+DNSSEC validation, record types other than A and AAAA, search lists, `/etc/hosts` (nor
+`localhost`, which goes to the name server as any name), merging concurrent identical
+lookups (each asks on its own), caching failures (RFC 9520), and more than `max_addresses`
+(4) addresses per answer (the rest are counted in `response::dropped`, which `result` does
+not carry). Of Happy Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC
+6724 6's rules that need each destination's source address (1 to 5, 7 and 9: no stream
+source gives it), answers processed after the connect for the cache (section 5's 1 s),
+servers ordered by family or more than three (section 3.1), NAT64 and DNS64 (section 7),
+and a First Address Family Count other than one.
 
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
 caching, failover, timeouts, forged answers, the TCP retry, addresses as hosts, the source
 contracts, the parser's limits and `named_pool`. `dns_exhaustion_test` (11 cases) takes
 the buffers and sockets away at each step of a lookup, and makes resolvers without naming
-their types. `dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (25
-cases) over dual-stack streams, with the races over timed lookups and simulated
-connections; `dns_happy_eyeballs_test` (15 cases) checks the decisions alone,
-`dns_connect_trace_test` (2 cases) what a child's exception records,
-`dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes the reader and
-`parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser. The examples run against
-a small server over kernel sockets (`dns_first`, `dns_banner`, `dns_cost`) and on the
-simulated network (`dns_both`, `dns_trouble`, `dns_app_test`). `examples/sntp-tool`
-resolves an NTP server by name against dnsmasq and in its twin `sntp_sim`. Per-test
-evidence is in `tests/README.md`, the mutation specs in `tests/mutations.json`.
+their types. `dns_sweep_test` (8 cases) stops a lookup, or changes its servers, at every 5
+ms; refuses each frame; floods it with forgeries; asks for a year. `dns_connect_test`
+connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack streams,
+with the races over timed lookups and simulated connections; `dns_happy_eyeballs_test` (15
+cases) checks the decisions alone, `dns_connect_trace_test` (2 cases) what a child's
+exception records, `dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes
+the reader and `parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser. The
+examples run against kernel sockets and on the simulated network, `examples/sntp-tool`
+against dnsmasq and in its twin `sntp_sim`. Evidence: `tests/README.md`; mutations:
+`tests/mutations.json`.
 
 ## Benchmarks
 

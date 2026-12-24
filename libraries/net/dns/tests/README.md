@@ -35,6 +35,16 @@ connect, write and read), or the stack itself ends a send or a receive with
 further server and is counted. One free buffer is enough for a lookup. A last case makes
 resolvers without naming their types, which is what GCC 14 refused.
 
+## dns_sweep_test
+
+`tests/dns_sweep_test.cpp`: a program that looks a name up again and again, 20 ms from its
+servers, the first silent and the second answering over TCP alone. It is stopped at each 5
+ms of a lookup (121 moments), and must end within a millisecond with every buffer, socket,
+connection and frame back; the next lookups work. The same moments with `set_servers`. Each
+frame refused; 1,000 forged answers a second; servers that fail for ever; servers at
+addresses that none can have; three servers over a hundred rounds; a lookup an hour for a
+year. Left out: a link that goes and comes back, of which the resolver keeps no state.
+
 ## dns_message_fuzz
 
 `fuzz/message_fuzz.cpp` fuzzes the reader, a name round trip and `parse_response`,

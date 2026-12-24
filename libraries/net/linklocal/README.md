@@ -94,7 +94,9 @@ rewrite on crafted frames, and the agent over the simulator's executor with a sc
 host. `linklocal_stack_test`: the agent on native stacks in the simulator (distinct
 addresses, an address in use passed over, a lost address replaced, a lease kept on stop,
 ARP replies seen broadcast by a third NIC, another host's probe for the candidate, a DHCP
-client's probe series while the agent probes). `linklocal_example_runs`: a claim past a
+client's probe series while the agent probes; a stop, and `lost()`, at each 100 ms on a
+quiet link and past a taken candidate: `tests/linklocal_sweep_test.cpp`, 2 cases). No year
+of simulated time: a bound agent has no timer. `linklocal_example_runs`: a claim past a
 taken address. Mutations: `tests/mutations.json`. The hosts' fallback runs in the
 hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
 
