@@ -27,6 +27,7 @@ struct lease_times {
 struct timed_server {
   lease_times times;
   bool naks_renewals = false;
+  bool ignores_renewals = false;            // a REQUEST from a bound address gets no answer
   std::vector<instant> discovers, requests; // when each arrived; renewals are requests
   io::cancel_source stop;
 
@@ -80,6 +81,8 @@ task<void> serve(net::stack& st, timed_server& server) {
     else if (message->type == dhcp::message_type::request)
       server.requests.push_back(st.now());
     else
+      continue;
+    if (server.ignores_renewals && !message->ciaddr.is_any())
       continue;
     lease out = pool.try_acquire();
     out.commit(server.write_reply(out.spare(), *message));
@@ -235,6 +238,32 @@ TEST_CASE("dhcp: a host that follows the exchange is told each state change once
       "bound>renewing 10.0.0.50 1",     "renewing>bound 10.0.0.50 2"};
   CHECK_EQ(world.host.changes, want);
   CHECK(!dhcp::state_host<net::dhcp_host_adapter>); // a host without it: nothing called
+}
+
+TEST_CASE("dhcp: a renewal sent again is no state change: the host hears renewing and "
+          "rebinding once each") {
+  // A lease long enough that each state sends again: RFC 2131 4.4.5's wait is half the time
+  // left, at least 60 s.
+  lease_world world({.lease = 1000, .t1 = {}, .t2 = {}});
+  REQUIRE(world.requests(1, seconds(60)));
+  world.run(seconds(1)); // its ACK
+  world.server.ignores_renewals = true;
+  const std::size_t bound_at = world.server.requests.size();
+  world.run(seconds(990)); // past T2 (875 s) to just before the lease ends
+  // Renewals and rebinds were sent again, several in each state.
+  REQUIRE(world.client.stats().renewals >= 2u);
+  REQUIRE(world.client.stats().rebinds >= 2u);
+  CHECK(world.server.requests.size() - bound_at >= 4u);
+  std::size_t renewing = 0, rebinding = 0;
+  for (const std::string& change : world.host.changes) {
+    const std::size_t arrow = change.find('>');
+    const std::size_t space = change.find(' ');
+    CHECK(change.substr(0, arrow) != change.substr(arrow + 1, space - arrow - 1));
+    renewing += change.starts_with("bound>renewing ") ? 1 : 0;
+    rebinding += change.starts_with("renewing>rebinding ") ? 1 : 0;
+  }
+  CHECK_EQ(renewing, 1u);
+  CHECK_EQ(rebinding, 1u);
 }
 
 TEST_CASE("dhcp: an ACK with a lease of zero is no lease: the client asks again with its "

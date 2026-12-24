@@ -710,5 +710,8 @@
   "test": "ntp_late_test",
   "filter": "half the clock readings late",
   "why": "the engine does not ask the filter for the sample's variance"
- }
+ },
+ {"file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp", "from": "          if (got.what == handled::reply)\n            report_reply(got.association, t4, on_event, ctx);", "to": "          if (false)\n            report_reply(got.association, t4, on_event, ctx);", "test": "ntp_full_client_test", "filter": "each reply taken is a replied event", "why": "a reply taken is a replied event"},
+ {"file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp", "from": "        return {.association = i, .what = handled::reply};", "to": "        return {.association = i, .what = handled::none};", "test": "ntp_full_client_test", "filter": "each reply taken is a replied event", "why": "handle says a reply was taken"},
+ {"file": "libraries/net/ntp/include/vtr/ntp/full_client.hpp", "from": "                                    .has_sample = after.has_sample,", "to": "                                    .has_sample = false,", "test": "ntp_full_client_test", "filter": "each reply taken is a replied event", "why": "the replied event carries whether the filter has a sample"}
 ]

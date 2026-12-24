@@ -1913,6 +1913,9 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
+      - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
+            responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
+            fail, so a mutant telling the observer there survives.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
