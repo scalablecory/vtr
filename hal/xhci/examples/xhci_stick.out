@@ -1,0 +1,4 @@
+port 1: 65536 blocks of 512 bytes
+port 1: the first byte is eb
+port 2: not connected
+port 5: that is no stick

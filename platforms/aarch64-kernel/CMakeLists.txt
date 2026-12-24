@@ -313,16 +313,25 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
       LABELS "footprint;build-target:kernel_pci_demo")
   endif()
 
-  # The board code of the usage guides of devicetree, pci and regs, booted: their example
-  # files themselves, on virt.
+  # The board code of the usage guides of devicetree, pci, regs and hal/xhci, booted: their
+  # example files themselves, on virt.
   set(guides ${CMAKE_CURRENT_LIST_DIR}/../../libraries/platform)
+  set(hal_guides ${CMAKE_CURRENT_LIST_DIR}/../../hal)
   vtr_kernel_image(NAME kernel_guides_demo SOURCES demo/guides_demo.cpp
     ${guides}/devicetree/examples/devicetree_image.cpp ${guides}/pci/examples/pci_image.cpp
-    ${guides}/regs/examples/regs_board.cpp DEPS aarch64-kernel regs)
+    ${guides}/regs/examples/regs_board.cpp ${hal_guides}/xhci/examples/xhci_board.cpp
+    DEPS aarch64-kernel aarch64 executor pci regs usb xhci)
   vtr_qemu_test(NAME kernel_guides_virt_qemu IMAGE kernel_guides_demo TIMEOUT 60
     ARGS ${virt} --device pcie-root-port,id=rp1,chassis=1,slot=1,addr=1 --device e1000e,addr=5
+    --device qemu-xhci,id=xhci,addr=6 --blank-disk 16
+    --drive "if=none,id=stick,format=raw,file={tmp}/disk.img"
+    --device usb-storage,drive=stick,bus=xhci.0,port=1
+    --device usb-kbd,bus=xhci.0,port=2 --device usb-hub,bus=xhci.0,port=4
     EXPECT "guides: devicetree: memory at 0x40000000, [0-9]+ MiB"
-    "guides: pci: a network card at 00:05.0" "Hello from wherever I am." "guides demo ok")
+    "guides: pci: a network card at 00:05.0" "Hello from wherever I am."
+    "guides: usb: port 1, USB 3: 46f4:0001, a stick or a disk"
+    "guides: usb: port 6, USB 2: 0627:0001, a keyboard"
+    "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides demo ok")
   # And of the bus libraries' guides, on raspi3b: an EEPROM on BSC1, a flash chip on
   # SPI0, a keyboard on the USB port. The same three keys again and again: the first ones come
   # before the keyboard is ready.
