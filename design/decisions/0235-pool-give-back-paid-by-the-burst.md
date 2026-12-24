@@ -61,7 +61,8 @@ memory still goes back after a burst (0113 item 3).
 - A load that goes up and down by far more than 512 blocks over a level one pays for the
   sorting each time: 2.5 to 3 ns an allocate and free at 1000 blocks (9.3 before).
 - A chunk is still held by one block in it (0113).
-- Merging an inbox still takes all that waits there in one call.
+- Merging an inbox still takes all that waits there in one call. When far more than 512
+  wait, they are sorted and taken one by one: 4.6 ns a block more (Evidence).
 - The page heap's give-back of a 2 MiB chunk walks its free runs. For the pool's chunks
   that stays under 0.12 runs looked at a free up to 800 MB, so it is left as it is. For
   single pages freed in a scattered order it is quadratic, 27, 101 and 202 runs a free at
@@ -74,14 +75,18 @@ Counts do not depend on the load; the times are to be compared with each other o
 
 Blocks looked at a free, 64-byte blocks (before: links followed), and the most in one:
 
-| Burst | Shuffled, before | In order, now | Shuffled, now |
+| Burst | Shuffled, before | Shuffled, now | In order, reversed, or one in 1000 kept to the end, now |
 |---|---|---|---|
-| 25,000 | 3.4 | 1.06, 988 | 1.07, 504 |
-| 100,000 | 12.6 | 1.06, 1024 | 1.07, 549 |
-| 400,000 | 49.3 (399,583 in one) | 1.07, 1024 | 1.07, 489 |
-| 1,600,000 | not run | 1.07, 1024 | 1.07, 489 |
+| 25,000 | 3.4 | 1.06, 988 | at most 1.07, 526 |
+| 100,000 | 12.6 | 1.06, 1024 | at most 1.07, 549 |
+| 400,000 | 49.3 (399,583 in one) | 1.07, 1024 | at most 1.07, 496 |
+| 1,600,000 | not run | 1.07, 1024 | at most 1.07, 552 |
 
 Two chunks are left in every case, of up to 3353, also with mixed and large blocks.
+
+A `std::map` of random keys destroyed, ms: 100,000 nodes 13 before and 1.5 to 2.7 now
+(malloc 1.7 to 2.1), 400,000 700 and 16 to 17 (malloc 24 to 31), 1,600,000 21,000 and 95
+to 100 (malloc 140 to 168).
 
 The orders that were fast stay so. Freed in order, ns a free, before and now, for bursts
 of 16 to 24 MB: 64-byte blocks 20.2 to 21.7 and 20.1 to 22.7 (clang 19.6 to 22.0 and 19.6
@@ -89,4 +94,18 @@ to 21.6); 640-byte blocks 180 to 199 and 167 to 188. Most of that is the system 
 burst whose larger headers take it over one more 2 MiB page chunk costs one more, 0.6 ms.
 
 A level load, ns an allocate and free with 3000 other blocks held: 100 up and down 9.4
-before and 9.0 now, 200 9.3 and 9.0, 1000 9.3 and 11.9.
+before and 9.0 now, 200 9.3 and 9.0, 1000 9.3 and 11.9. Merging 4096 blocks that another
+thread freed and allocating them again: 2.6 to 2.8 before and 7.2 to 7.3 now, a block.
+Putting 8 to 64 parked blocks back on the list at once saved 19 instructions a block there
+and no time (7.4 to 7.9 ns), so an allocation takes one.
+
+`insn.py` (linux-clang, `allocators_bench`): allocate and free of 256 bytes 34.0
+instructions before and now, at either bucket path; a block freed on another thread,
+merged in batches of 4096 and reused, 58.2 and 95.7.
+
+`footprint.py diff --symbols`, `hello_minimal` and `hello_web`: .text +1,520 and +1,504 on
+kvm-x86_64, +2,048 on qemu-aarch64 for both (symbols +1,482 and +1,500). `park_blocks` is
+605 and 552 bytes, `count_ran_out` 329 and 348 (the old `chunk_emptied` and
+`unlink_within` were 196 and 240), the parked take in `allocate_slow` +199 and +208, the
+new per-CPU lists' constructor +169 and +68; the rest is the carver's new chunk and lone
+chunk, now out of line, with the larger header to clear.

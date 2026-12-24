@@ -127,7 +127,7 @@ undefined (the page heap asserts its range).
   chunks, runs of tracked pages: each chunk's header counts its blocks out, and an empty
   chunk is kept as the CPU's one spare or goes back to the pages (decisions 0113 and
   0235). A CPU whose blocks are all back holds its current chunk and at most one spare. A
-  chunk's header is 1040 bytes of its 256 KiB (about 440 of 16 KiB on Cortex-M), most of
+  chunk's header is 1040 bytes of its 256 KiB (416 of 16 KiB on Cortex-M), most of
   it the lists of its parked blocks.
 - No coroutines, no frames (the frames are `coro`'s).
 
