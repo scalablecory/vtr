@@ -5,6 +5,7 @@
 #pragma once
 
 #include <vtr/block/legacy.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/fat/check.hpp>
 #include <vtr/fat/fat.hpp>
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string>
@@ -49,19 +51,37 @@ task<void> store(task<T> t, std::optional<T>& out) {
   out.emplace(co_await std::move(t));
 }
 
-// Runs `t` to completion over the device's completions.
+// Called, when set, before each request that a wait()ed operation may make: a test that lets one
+// of them fail (fat_step_test).
+inline void (*before_request)(device&) = nullptr;
+
+// Runs `t` to completion over the device's completions. Throws what the operation throws, and
+// out_of_space when the frame of the start itself is refused.
 template <class T>
 T wait(device& d, task<T> t) {
   std::optional<T> out;
   struct hook_t : detached_hook {
     bool done = false;
+    std::exception_ptr failure;
   } hook;
   hook.on_done = [](detached_hook* h) noexcept { static_cast<hook_t*>(h)->done = true; };
-  start_detached(store(std::move(t), out), &hook);
+  hook.on_failure = [](detached_hook* h, std::exception_ptr e) noexcept {
+    static_cast<hook_t*>(h)->failure = std::move(e);
+  };
+  if (before_request)
+    before_request(d);
+  if (!start_detached(store(std::move(t), out), &hook))
+    vtr::raise<vtr::out_of_space>(vtr::errc::no_space);
   // Bounded: an operation that asks the device again and again without end fails here.
-  for (long polls = 0; !hook.done && polls < 5'000'000 && d.poll(); ++polls) {
+  for (long polls = 0; !hook.done && polls < 5'000'000; ++polls) {
+    if (before_request)
+      before_request(d);
+    if (!d.poll())
+      break;
   }
   REQUIRE(hook.done);
+  if (hook.failure)
+    std::rethrow_exception(hook.failure);
   return std::move(*out);
 }
 

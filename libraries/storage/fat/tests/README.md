@@ -132,7 +132,8 @@ any of them, and without one there is nothing to decide.
 `tests/fat_torn_test.cpp`: a card that leaves the sector being written part old, part new,
 in two shapes: `any` (a torn range anywhere in it) and `new_prefix` (new bytes, then old
 ones). A sweep cuts at every write of its workload, or only at the directory sector's when
-the case is about the entry.
+the case is about the entry. A sanitizer's build and one without optimization take a fifth
+of the draws.
 
 | Case | draws | `any` | `new_prefix` |
 |---|---|---|---|
@@ -172,6 +173,27 @@ before and from after its victim, copied and emptied; a directory whose chain ru
 file, which is copied before the directory's repair writes into it; twenty pairs; a copy
 without room, tried twice, which gives back what it took; and what the notes and counts
 say, with tails kept and cut.
+
+## fat_step_test
+
+`tests/fat_step_test.cpp`, with `vtr/allocators/testing/refuse_nth.hpp`: an operation is
+run again and again, broken off at its first step, its second and so on: the n-th
+coroutine frame refused, the n-th request failed, alone or with all later ones. After it
+the volume takes a new file, no file has another's bytes, and `repair()` without a remount
+leaves nothing. A mount, on FAT16 and FAT32, works when it is called again. What stays, in
+steps of one fault alone (GCC takes a frame for every inner call, Clang for few):
+
+| Operation | GCC frames: steps, lost, long | Clang frames | Requests |
+|---|---|---|---|
+| create | 23, 0, 0 | 6, 0, 0 | 3, 0, 0 |
+| mkdir | 33, 12, 0 | 6, 0, 0 | 10, 0, 0 |
+| append 2000 bytes | 27, 0, 5 | 9, 0, 1 | 5, 0, 2 |
+| truncate to 700 of 3000 | 28, 1, 4 | 8, 0, 0 | 5, 0, 2 |
+| extend to 9000 | 71, 0, 49 | 31, 0, 23 | 16, 0, 13 |
+| open that empties | 23, 5, 4 | 5, 0, 0 | 4, 2, 2 |
+| remove | 20, 4, 0 | 5, 0, 0 | 4, 2, 0 |
+
+`lost`: a cluster that no file has; `long`: a chain longer than its file.
 
 ## fat_fuzz
 

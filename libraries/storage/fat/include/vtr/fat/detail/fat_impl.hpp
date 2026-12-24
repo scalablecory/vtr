@@ -93,31 +93,40 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
                                                   mount_options o) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
-  const io::block_geometry g = dev.geometry();
-  if (cache.size() < CacheSectors * g.block_size ||
-      reinterpret_cast<std::uintptr_t>(cache.data()) % g.buffer_alignment)
+  const io::block_geometry disk = dev.geometry();
+  if (cache.size() < CacheSectors * disk.block_size ||
+      reinterpret_cast<std::uintptr_t>(cache.data()) % disk.buffer_alignment)
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
+  // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
+  struct forget {
+    D** device;
+    ~forget() {
+      if (device != nullptr)
+        *device = nullptr;
+    }
+  } unless_mounted{&dev_};
   mem_ = cache;
-  ss_ = g.block_size;
-  limits_ = {
-      .sector_bytes = ss_, .max_sectors = g.max_transfer_blocks, .alignment = g.buffer_alignment};
+  ss_ = disk.block_size;
+  limits_ = {.sector_bytes = ss_,
+             .max_sectors = disk.max_transfer_blocks,
+             .alignment = disk.buffer_alignment};
   for (auto& e : cache_)
     e = {};
   need_flush_ = fsinfo_dirty_ = set_dirty_flag_ = was_dirty_ = claims_set_ = false;
   new_count_ = 0;
   l_ = {};
   l_.sector_size = ss_; // for the first read
-  l_.total_sectors = g.block_count;
+  l_.total_sectors = disk.block_count;
   ro_ = true; // nothing is written before the boot sector is checked
   auto boot = co_await sector(0, kind::boot, access::read);
   if (!boot)
-    co_return fail_mount(boot.error());
-  auto parsed = parse_boot_sector({*boot, ss_}, ss_, g.block_count);
+    co_return std::unexpected(boot.error());
+  auto parsed = parse_boot_sector({*boot, ss_}, ss_, disk.block_count);
   if (!parsed)
-    co_return fail_mount(parsed.error());
+    co_return std::unexpected(parsed.error());
   l_ = *parsed;
-  ro_ = o.read_only || g.read_only;
+  ro_ = o.read_only || disk.read_only;
   if (o.date != 0)
     set_time(o.date, o.time);
   free_count_ = 0xffffffffu;
@@ -125,7 +134,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   if (l_.type == fat_type::fat32 && l_.fsinfo_sector != 0) {
     auto fi = co_await sector(l_.fsinfo_sector, kind::boot, access::read);
     if (!fi)
-      co_return fail_mount(fi.error());
+      co_return std::unexpected(fi.error());
     const std::byte* p = *fi;
     if (load_le32(p) == 0x41615252 && load_le32(p + 484) == 0x61417272 &&
         load_le32(p + 508) == 0xaa550000) {
@@ -144,18 +153,13 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
   {
     auto dirty = co_await dirty_flag();
     if (!dirty)
-      co_return fail_mount(dirty.error());
+      co_return std::unexpected(dirty.error());
     was_dirty_ = *dirty;
   }
   // A power cut may have written FSInfo and lost FAT sectors (one sync group): its count
   // is not trusted on a dirty volume.
   if (was_dirty_)
     free_count_ = 0xffffffffu;
-  if (!ro_ && !was_dirty_) {
-    if (auto r = co_await set_dirty_flag(true); !r)
-      co_return fail_mount(r.error());
-    set_dirty_flag_ = true;
-  }
   needs_repair_ = !ro_ && was_dirty_;
   // FAT32's root chain is allocated: a cluster of it the FAT calls free would go to the
   // next file, and mkdir zeroes what it takes (P12S-20).
@@ -166,7 +170,7 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       std::uint64_t m = 0;
       while (!fat_peek(c, n, m))
         if (auto r = co_await load(m, kind::fat); !r)
-          co_return fail_mount(r.error());
+          co_return r;
       if (l_.is_eoc(n))
         break;
       if (!l_.valid_cluster(n) || steps > l_.cluster_count) { // free, bad, a loop
@@ -176,6 +180,13 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       c = n;
     }
   }
+  // The last step: a mount that fails before it leaves the volume clean.
+  if (!ro_ && !was_dirty_) {
+    if (auto r = co_await set_dirty_flag(true); !r)
+      co_return r;
+    set_dirty_flag_ = true;
+  }
+  unless_mounted.device = nullptr;
   co_return result<void>{};
 }
 
