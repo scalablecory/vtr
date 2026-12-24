@@ -103,8 +103,8 @@ TEST_CASE("dhcp: a stop while a used address is found and declined leaves nothin
 
 TEST_CASE("dhcp: over a slow link only a lease whose ACK had not come is left at a stop") {
   // 40 ms each way, so the server's link address is found within release_linger. The client cannot
-  // give back what it does not know that it was given (README, "Limitations"); its next run asks
-  // again and gets the same address.
+  // give back what it does not know that it was given (README, "Known hazards"); its next run
+  // asks again and gets the same address.
   std::size_t unheard = 0;
   struct slow_world : swept_world {
     explicit slow_world(std::size_t* count) : swept_world(refusing_server{}), unheard(count) {

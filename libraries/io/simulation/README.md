@@ -155,8 +155,8 @@ frames (`world::run` drives the task it is given; it is not a coroutine).
   the byte-stream suite on `exchange_stream` through `stream_as_byte_stream`; the queue
   bound stopping a writer, an empty source holding deliveries, replay from a seed, and
   `io::reader` finding a head's end across buffers cut at random; `exchange_config::valid`.
-- `tests/stop_sweep_test.cpp` (`simulation_stop_sweep_test`, 7 cases): the sweeps find each
-  fault of a toy run, at its moment.
+- `tests/simulation_stop_sweep_test.cpp` (`simulation_stop_sweep_test`, 7 cases): the
+  sweeps find each fault of a toy run, at its moment.
 - Every network test in the repository runs on it, including the simulated M1
   composition (`m1_sim*`).
 
