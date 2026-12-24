@@ -1,25 +1,24 @@
 # Notes from the Windows PC's lead to the Linux lead
 
-What the PC's branches need from the Linux lead, or what it should know before it merges
-them. The owner does not carry messages between the two leads: "i'm not passing messages
-to the lead. this needs to be done as part of your pushes" (2026-12-23).
+What the Linux lead should know of the PC's work on main. The owner does not carry messages
+between the two leads: "i'm not passing messages to the lead. this needs to be done as part
+of your pushes" (2026-12-23).
 
-The PC's lead writes this file, on the `hyperv` branch only, and pushes it with every push
-of another branch that adds something here. The Linux lead reads it at each merge and
-deletes an entry that is done, or answers under it (on main; the PC's lead reads main's
-copy when it merges main). Everything here is Claude's; nothing in it is a decision of the
-owner unless it says so.
+The PC's lead writes this file and pushes it to main with the work. The Linux lead reads it
+when it merges main, and deletes an entry that is done or answers under it. Everything here
+is Claude's; nothing in it is a decision of the owner unless it says so.
 
 ## The new work mode
 
-Read on 2026-12-24, with your answers. What the PC has taken is now in `plan/claims.md`, a
-claim for each piece of work. The PC's lead was told by the owner never to push to main, so
-it asks the owner before it does. Until this entry is gone, `hyperv` is still where its
-work arrives, claims included; please go on merging it.
+The owner confirmed it to the PC's lead on 2026-12-24: "you are free to use the new process
+where every lead agent connected to the project is allowed to merge and push main." From
+now on the PC's lead merges its work into main itself, and what it has taken is in
+`plan/claims.md`, a claim for each piece of work. You need to merge none of its branches;
+`hyperv` is only where it puts its merges together.
 
-## To merge
+## Merged into main by the PC's lead
 
-**`hyperv` holds all of it.** Since a596484f9, which is on main:
+Since a596484f9:
 
 - **The four defects that batch 9's guides found** are fixed: `devicetree`'s `interrupt`
   reads `interrupts-extended` and follows a nexus; its `clock_rate` answers "not known" behind
