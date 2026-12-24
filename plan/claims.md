@@ -51,6 +51,8 @@ Claude's reading, the protocol both leads follow:
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, guest targets** (2026-12-24): `cmake/vtr.cmake`'s functions that make a target,
   and `tests/consumer/`: a project outside the tree builds vtr's fuzz programs.
+- **PC lead, `usb-frames`** (2026-12-24): coroutine frames in `libraries/platform/usb` and
+  `libraries/storage/sd`: their headers, source and tests.
 - **PC lead, `mdns-defects`** (2026-12-24): `libraries/net/mdns`'s headers, source and tests:
   a second `run()`, which host names are valid, and its coroutine frames.
 - **PC lead, `fat-defects`** (2026-12-24, after the guide of `fat`): `libraries/storage/fat`'s
