@@ -19,6 +19,8 @@ with their chip (the RP2350's are in `hal/rp2350`). [USAGE.md](USAGE.md) shows i
 - `device_error`: what a device driver reports, the bus errors first, then wrong
   identity, failed read-back, never ready, empty, bad value, unsupported, out of range,
   out of sequence.
+- `describe(error)`: a `bus_error` or a `device_error` in words, for the person who runs the
+  program.
 - `delay`: `wait_us(n)`, how a driver waits; every wait on a device is a bounded number
   of these.
 - `sim.hpp`: simulated SPI and I2C controllers with byte-level targets (the device
@@ -73,7 +75,8 @@ linear search. One injected fault at a time. No coroutines.
 - `serial_bus_test`: bindings carry their chip select, mode and address; reads with no
   device are all ones (SPI) or `nak_address` (I2C); a target's NAK ends a transaction;
   injected faults at the address, a written byte, the repeated START, a read byte and the
-  STOP; a fault's count and `clear`.
+  STOP; a fault's count and `clear`; each error has a text of its own.
+- The mutation specs, each killed by `serial_bus_test`, are in `tests/mutations.json`.
 - The device drivers' tests (`hal/ti`, `hal/sciosense`, `hal/skyworks`) run every
   driver against its register model on these controllers.
 

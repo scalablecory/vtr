@@ -3,8 +3,7 @@
 A TMP117 reads a temperature in steps of 0.008 degrees, and a DAC8830 holds a voltage in
 one of 65536 steps. Each hangs on a few wires and a data sheet. This library has read the
 data sheets: you write `measure()` and `write(code)`, and try the whole program on models
-of the chips before the board exists. (The models come with this repository's tests, so
-for now that program has to live here too: [Where it stands](#where-it-stands).)
+of the chips before the board exists.
 
 ## A first program
 
@@ -14,9 +13,9 @@ model on a simulated bus, which stands in for the board.
 <!-- example: examples/ti_thermometer.cpp -->
 ```cpp
 // A thermometer on a TMP117, run on a simulated bus with a model of the sensor on it.
-#include "../tests/tmp117_model.hpp" // the model: only this file's main needs it
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp> // the model: only this file's main needs it
 #include <vtr/ti/tmp117.hpp>
 
 // The program. On a board, `bus` is the sensor on your I2C controller and `delay` your timer.
@@ -36,7 +35,7 @@ void show_temperature(auto& bus, auto& delay) {
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
-  vtr::ti::model::tmp117_model part(clock);
+  vtr::ti::testing::tmp117_model part(clock);
   controller.attach(0x48, part);
   vtr::serial_bus::i2c_device bus(controller, 0x48);
 
@@ -61,7 +60,7 @@ no TMP117 answers
 
 The driver believes that it is talking to a real part: it checks the identity, waits for
 the start-up, starts a conversion and polls for the result, and the model takes as long
-over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial_bus`.
+over it as the data sheet says. Link `vtr::ti` and, for the bench, `vtr::serial-bus`.
 
 [In your own program](../../libraries/USAGE.md#in-your-own-program): how CMake gets this
 library.
@@ -186,14 +185,14 @@ and its own `sensor`.
 ## Set a voltage
 
 The DAC sits on SPI, and its bench is made the same way: a simulated controller, and the
-model from `tests/dac8830_model.hpp`, whose `volts(reference)` is what a meter on the pin
-would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the clock it
-takes (`dac8830` is `vtr::ti::dac8830`).
+model from `vtr/ti/testing/dac8830_model.hpp`, whose `volts(reference)` is what a meter on
+the pin would show. The driver's header, `vtr/ti/dac8830.hpp`, knows the mode and the
+clock it takes (`dac8830` is `vtr::ti::dac8830`).
 
 <!-- example: examples/ti_voltage.cpp#bus -->
 ```cpp
 vtr::serial_bus::sim::spi_controller<1> controller; // the bench: one chip select
-vtr::ti::model::dac8830_model part;
+vtr::ti::testing::dac8830_model part;
 controller.attach(0, part);
 
 // From here on, as on a board.
@@ -232,27 +231,16 @@ write succeeds.
 
 A call returns its result or a `serial_bus::device_error`. The driver's own waits all end:
 a sensor that never finishes costs `measure()` 142 ms at eight averages. A loop of
-yours needs a bound of its own, like the 1000 turns above.
+yours needs a bound of its own, like the 1000 turns above. `describe` puts an error into
+words for the person in front of the program:
 
 <!-- example: examples/ti_faults.cpp#why -->
 ```cpp
-const char* why(device_error e) {
-  switch (e) {
-  case device_error::nak_address:
-    return "nothing at this address: check the wiring and the address pin";
-  case device_error::wrong_id:
-    return "another part answers at this address";
-  case device_error::not_ready:
-    return "the sensor answers but does not get ready";
-  case device_error::bad_value:
-    return "a temperature that no TMP117 measures: check the wiring";
-  case device_error::verify_failed:
-    return "the sensor did not keep the settings: configure it again";
-  case device_error::out_of_range:
-    return "the program asked for a setting that the part does not have";
-  default:
-    return "the bus failed: try again";
-  }
+void report(const char* fault, auto& bus, auto& delay) {
+  vtr::ti::tmp117::sensor sensor(bus, delay);
+  const auto found = sensor.probe();
+  const auto reading = found ? sensor.measure() : std::unexpected(found.error());
+  std::printf("%-12s %s\n", fault, reading ? "a temperature" : describe(reading.error()));
 }
 ```
 
@@ -260,7 +248,8 @@ const char* why(device_error e) {
 the part does not finish starting, and from `measure()` when it does not finish a
 conversion. After either, a refused address or a glitch, wait as long as your program can
 afford, then `probe()` and `configure()` again: a sensor that lost its power has lost its
-settings too. After `wrong_id`, look at the schematic.
+settings too. The texts are the same for every device on a bus, so say in yours which one
+it was.
 
 ## Testing your program
 
@@ -294,15 +283,15 @@ report("bus glitch:", bus, clock);
 <!-- output: examples/ti_faults.out -->
 ```text
 healthy:     a temperature
-unplugged:   nothing at this address: check the wiring and the address pin
-other part:  another part answers at this address
-stuck:       the sensor answers but does not get ready
-nonsense:    a temperature that no TMP117 measures: check the wiring
-bus glitch:  the bus failed: try again
+unplugged:   nobody answers at this address: check the wiring and the address pins
+other part:  another part answers here, or nothing is connected: check the wiring
+stuck:       the device did not get ready in time
+nonsense:    the device gave a value that it never gives: check the wiring
+bus glitch:  another controller took the bus, or a line is held low: look for a short, a missing pull-up or a stuck device
 ```
 
-`report` is a few lines of the example: it probes, measures and prints `why()`. An
-`i2c_controller<3>` takes three parts, each at its address, all on one clock.
+`report` is the function above, called once for each fault. An `i2c_controller<3>` takes
+three parts, each at its address, all on one clock.
 
 Time is simulated as well. A half-second conversion takes no time to test, and
 `clock.now_us()` says how long your program would have waited.
@@ -315,17 +304,12 @@ about pull-up resistors, noise or a sensor warmed by its neighbour.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 The drivers are thorough about what a bus can do to them. They have run on models only,
-not yet on the chips, and the models are not yet yours to use.
+not yet on the chips.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `#include "../tests/tmp117_model.hpp"` breaks 5: the model that this guide runs on is in
-  the library's own tests, where a program outside this repository cannot include it.
-  Wanted: `#include <vtr/ti/testing/tmp117_model.hpp>`.
 - `std::round(volts / reference * 65536)` breaks 4: the driver turns codes into volts and
   not volts into codes. Wanted: `dac.write_volts(3.3)`.
 - `{.chip_select = 0, .mode = dac8830::spi_mode_required, .max_hz = dac8830::max_hz}`
   breaks 1: two settings the driver knows, handed back to it. Wanted:
   `dac8830::dac dac(controller, 0);`.
-- `return "nothing at this address: check the wiring and the address pin";` breaks 2: the
-  errors have names in the source and no text. Wanted: `describe(reading.error())`.

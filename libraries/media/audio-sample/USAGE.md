@@ -158,33 +158,27 @@ The same goes for 24-bit sound on its way to 16 bits, only 48 dB further down: w
 ## When it goes wrong
 
 `encode` and `decode` look at the whole block first. Refused, they have written nothing,
-and say why:
+and return an error, which `describe` puts into words:
 
 <!-- example: examples/sample_refused.cpp#why -->
 ```cpp
-const char* why(audio::error e) {
-  switch (e) {
-  case audio::error::out_of_range:
-    return "too loud for this format";
-  case audio::error::nonfinite:
-    return "infinite, or not a number";
-  case audio::error::malformed_size:
-    return "it ends inside a sample";
-  case audio::error::short_output:
-    return "the output is too small";
-  default:
-    return "a mistake in the call";
-  }
-}
+const auto show = [](const char* what, const auto& result) {
+  std::printf("%-18s %s\n", what, result ? "fine" : describe(result.error()));
+};
+show("a sample of 1.2", audio::encode(pcm_s16, std::array{0.5f, 1.2f}, bytes));
+show("  as float32", audio::encode(float32, std::array{0.5f, 1.2f}, bytes));
+show("a sample of 0/0", audio::encode(pcm_s16, std::array{0.5f, std::nanf("")}, bytes));
+show("5 bytes of 16 bit", audio::decode(pcm_s16, std::span(bytes).first(5), samples));
+show("5 samples into 8", audio::encode(pcm_s16, std::array<float, 5>{}, bytes));
 ```
 
 <!-- output: examples/sample_refused.out -->
 ```text
-a sample of 1.2    too loud for this format
+a sample of 1.2    a sample is too loud for this format
   as float32       fine
-a sample of 0/0    infinite, or not a number
-5 bytes of 16 bit  it ends inside a sample
-5 samples into 8   the output is too small
+a sample of 0/0    a sample is infinite, or not a number
+5 bytes of 16 bit  the sound ends inside a sample
+5 samples into 8   there is no room for every sample
 ```
 
 A sample above 1 or below -1 is refused unless you say `clipping::hard`, so that a loud
@@ -216,6 +210,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `encode(format, sound, bytes, dither)`.
 - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
   breaks 2: a format cannot say its name. Wanted: `name(f)`.
-- `return "too loud for this format";` breaks 2: neither can an error. Wanted:
-  `describe(result.error())`.
 - Held by the release check: `tests/test.cpp`.

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `format` of a `mac_address`, six pairs of lower-case digits with colons.
 - Added: `legacy_datagram_socket::send_from`, the wrapped socket's `send_from` (an
   explicit IP source) in the old form, where it has one.
 - Added: `op_table_base::more(id)`, a multishot operation's completion before its last:

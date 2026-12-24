@@ -54,5 +54,6 @@
   "to": "(two_channel && c.channels != 2 && false) ||",
   "test": "i2s_test",
   "why": "an I2S, left- or right-justified frame of other than two channels is refused"
- }
+ },
+ {"file": "libraries/platform/i2s/include/vtr/i2s/i2s.hpp", "from": "\"the sound was stopped\"", "to": "\"canceled\"", "test": "i2s_test", "filter": "each error has a text", "why": "two values have the same text"}
 ]

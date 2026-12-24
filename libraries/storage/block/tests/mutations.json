@@ -1,14 +1,14 @@
 [
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "      ++stats_.fua_writes;\n      destage_all();",
-  "to": "      ++stats_.fua_writes;",
+  "from": "      if (r.through)\n        destage_completed();",
+  "to": "      if (false)\n        destage_completed();",
   "test": "block_test",
-  "why": "a FUA write first writes back the unflushed writes (killed once the FUA test overwrote an unflushed block)"
+  "why": "a FUA write is durable, with the writes before it, once it completes"
  },
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "    destage_all();\n    finish_later(s, 0);",
+  "from": "    destage_completed();\n    finish_later(s, 0);",
   "to": "    finish_later(s, 0);",
   "test": "block_test",
   "why": "a flush writes the unflushed writes back"
@@ -30,18 +30,25 @@
  },
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "records_[record_count_++] = {lba, count, in_cache};",
-  "to": "std::memcpy(at(media_, lba, count).data(), data.data(), data.size());",
+  "from": "      r.where = place::cache; // larger than the whole log",
+  "to": "      return (void)std::memcpy(at(media_, r.lba, r.count).data(), data.data(), data.size());",
   "test": "block_test",
   "why": "a write larger than the log stays unflushed (the cache holds it), not written through"
  },
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
-  "from": "if (overlaps_cached(p.lba, *count))\n        destage_all();",
-  "to": "if (false)\n        destage_all();",
+  "from": "      if ((r.where == place::cache || !r.completed) &&",
+  "to": "      if (!r.completed &&",
   "test": "block_test",
   "why": "a later write over a write held in the cache writes it back first"
  },
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "      if ((r.where == place::cache || !r.completed) &&", "to": "      if (r.where == place::cache &&", "test": "block_power_test", "filter": "a write over one still in flight", "why": "of two writes in flight to one block the later one stays, whichever completes first"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    settle([](const record& r) { return r.completed; }, [](const record&) { return true; });", "to": "    destage_all();", "test": "block_power_test", "filter": "a flush does not cover a write", "why": "a flush covers completed writes only"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "        r.log_offset = used;", "to": "        (void)used;", "test": "block_power_test", "filter": "a flush does not cover a write", "why": "a record that stays finds its data where it moved to"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "return rng_.below(2) == 0; }", "to": "return rng_.below(2) < 2; }", "test": "block_power_test", "filter": "what a failed flush covered", "why": "a failed flush may lose what it covered"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "return rng_.below(2) == 0; }", "to": "return rng_.below(2) == 2; }", "test": "block_power_test", "filter": "what a failed flush covered", "why": "and may have written it"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    finish_later(s, static_cast<std::int64_t>(data.size()));", "to": "    if (!opts_.volatile_cache)\n      destage_all();\n    finish_later(s, static_cast<std::int64_t>(data.size()));", "test": "block_power_test", "filter": "a power cut damages the write on its way", "why": "without a cache the write on its way can be cut too"},
+ {"file": "libraries/storage/block/include/vtr/block/memory_device.hpp", "from": "    finish_later(s, static_cast<std::int64_t>(data.size()));", "to": "    if (fua)\n      destage_all();\n    finish_later(s, static_cast<std::int64_t>(data.size()));", "test": "block_power_test", "filter": "a power cut damages the write on its way", "why": "and a FUA write with one"},
  {
   "file": "libraries/storage/block/include/vtr/block/memory_device.hpp",
   "from": "switch (rng.below(3)) {",

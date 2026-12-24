@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <vtr/audio_sample/convert.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_sample;
 TEST_CASE("audio-sample: every PCM16 code decodes against exact rational scale") {
@@ -75,4 +76,7 @@ TEST_CASE("audio-sample: unknown clipping policy cannot silently enable hard cli
   CHECK(encode(format::pcm_s16, input, out, static_cast<clipping>(99)).error() ==
         error::invalid_policy);
   CHECK(out == before);
+}
+TEST_CASE("audio-sample: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_format, error::out_of_range), "");
 }

@@ -30,12 +30,12 @@ TEST_CASE("tcp: URG is processed with a zero window (RFC 9293 MUST-66)") {
 
 TEST_CASE("tcp: an unanswered SYN is retried for at least 3 minutes (RFC 9293 MUST-22, MUST-23)") {
   harness h;
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   int syns = 0;
   while (h.c[0].current() != tcp::state::closed) {
     h.flush(0);
-    syns += static_cast<int>(h.w.q.size());
-    h.w.q.clear();
+    syns += static_cast<int>(h.w.on_way.size());
+    h.w.on_way.clear();
     h.now = h.c[0].next_deadline();
     h.c[0].on_timer(h.now);
   }
@@ -52,15 +52,15 @@ TEST_CASE("tcp: every second segment is acknowledged when the peer sends below o
   tcp::config c0 = test_config(), c1 = test_config();
   c1.mss = 1460;
   harness h(c0, c1, 8192, 65536, 65536);
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   h.flush(0);
-  packet p = std::move(h.w.q.front());
-  h.w.q.pop_front();
+  packet p = std::move(h.w.on_way.front());
+  h.w.on_way.pop_front();
   h.now = p.at;
   auto syn = tcp::parse(p.bytes, A, B, true);
   REQUIRE(syn.has_value());
   syn->mss = 1460;
-  h.c[1].open_passive(*syn, {5000}, h.now);
+  h.c[1].open_passive(*syn, {5000}, h.now, 0);
   REQUIRE(h.run_until([&] { return h.c[0].current() == tcp::state::established; }));
   REQUIRE(h.c[1].peer_mss() == 1460);
   const auto d = pattern(200000, 14);
@@ -75,13 +75,13 @@ TEST_CASE("tcp: every second segment is acknowledged when the peer sends below o
 
 TEST_CASE("tcp: an unacceptable ACK in SYN-RECEIVED draws <SEQ=SEG.ACK><CTL=RST>") {
   harness h;
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   auto syn_out = h.c[0].next_output(h.now);
   REQUIRE(syn_out.has_value());
   tcp::segment syn = syn_out->seg;
   syn.source_port = 1000;
   syn.destination_port = 80;
-  h.c[1].open_passive(syn, {5000}, h.now);
+  h.c[1].open_passive(syn, {5000}, h.now, 0);
   REQUIRE(h.c[1].current() == tcp::state::syn_received);
   auto synack = h.c[1].next_output(h.now);
   REQUIRE(synack.has_value());
@@ -112,7 +112,7 @@ TEST_CASE("tcp: an unacceptable ACK in SYN-RECEIVED draws <SEQ=SEG.ACK><CTL=RST>
 
 TEST_CASE("tcp: an unacceptable ACK in SYN-SENT draws a reset unless it carries one") {
   harness h;
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   REQUIRE(h.c[0].next_output(h.now).has_value()); // the SYN, ISS 1000
   tcp::segment synack;
   synack.flags = tcp::flag::syn | tcp::flag::ack;
@@ -134,8 +134,8 @@ TEST_CASE("tcp: an unacceptable ACK in SYN-SENT draws a reset unless it carries 
 
 TEST_CASE("tcp: simultaneous open (RFC 9293 3.5, MUST-10)") {
   harness h;
-  h.c[0].open_active({1000}, h.now);
-  h.c[1].open_active({5000}, h.now); // both send a SYN; each sees the other's
+  h.c[0].open_active({1000}, h.now, 0);
+  h.c[1].open_active({5000}, h.now, 0); // both send a SYN; each sees the other's
   REQUIRE(h.run_until([&] {
     return h.c[0].current() == tcp::state::established &&
            h.c[1].current() == tcp::state::established;
@@ -158,8 +158,8 @@ TEST_CASE("tcp: a simultaneous open with one side's SYN lacking timestamps leave
   // (RFC 7323 3.2: only in reply to a SYN that had them), nor any later segment.
   for (const bool ts1 : {false, true}) {
     harness h(ts_config(), ts1 ? ts_config() : test_config());
-    h.c[0].open_active({1000}, h.now);
-    h.c[1].open_active({5000}, h.now);
+    h.c[0].open_active({1000}, h.now, 0);
+    h.c[1].open_active({5000}, h.now, 0);
     bool synack_ts = false;
     REQUIRE(h.run_until([&] {
       if ((h.last[0].flags & tcp::flag::syn) && (h.last[0].flags & tcp::flag::ack))
@@ -270,8 +270,8 @@ TEST_CASE("tcp: SYNs carry MSS and a padded window scale; others no MSS (RFC 929
   harness h(tcp::config{}, tcp::config{});
   h.c[0].open_active({1000}, h.now, 0x01020304u);
   h.flush(0);
-  REQUIRE(h.w.q.size() == 1u);
-  const auto& b = h.w.q.front().bytes;
+  REQUIRE(h.w.on_way.size() == 1u);
+  const auto& b = h.w.on_way.front().bytes;
   // With timestamps (the default where built): NOP, NOP, TS (kind 8, length 10), TSval
   // the offset at time 0, TSecr 0. With SACK (likewise): NOP, NOP, SACK-permitted (kind
   // 4, length 2). 44 bytes with both.
@@ -295,15 +295,15 @@ TEST_CASE("tcp: SYNs carry MSS and a padded window scale; others no MSS (RFC 929
 
 TEST_CASE("tcp: a peer that sends no MSS option is sent 536-byte segments (RFC 9293 3.7.1)") {
   harness h;
-  h.c[0].open_active({1000}, h.now);
+  h.c[0].open_active({1000}, h.now, 0);
   h.flush(0);
-  packet p = std::move(h.w.q.front());
-  h.w.q.pop_front();
+  packet p = std::move(h.w.on_way.front());
+  h.w.on_way.pop_front();
   h.now = p.at;
   auto syn = tcp::parse(p.bytes, A, B, true);
   REQUIRE(syn.has_value());
   syn->mss = 0; // a SYN without the option
-  h.c[1].open_passive(*syn, {5000}, h.now);
+  h.c[1].open_passive(*syn, {5000}, h.now, 0);
   REQUIRE(h.run_until([&] { return h.c[1].current() == tcp::state::established; }));
   h.c[1].write(pattern(2000, 30));
   auto o = h.c[1].next_output(h.now);

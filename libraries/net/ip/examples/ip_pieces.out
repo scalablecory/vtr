@@ -1,10 +1,13 @@
 the last piece: not whole
 the first: not whole
 the first again: not whole
-the middle: 3000 bytes, as sent
+the middle: 3000 bytes from 192.168.1.7
 another packet: not whole
 a piece that writes over it: not whole
 the right one again: not whole
 and the rest: not whole
 a third packet: not whole
 its end, too late: not whole
+one that was never cut: 3000 bytes from 192.168.1.7
+1 whole, 1 spoiled, 1 given up
+over IPv6: 60000 bytes, as sent

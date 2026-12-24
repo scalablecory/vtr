@@ -1,11 +1,11 @@
 // Sets a DAC8830's output in volts, and holds the voltage a meter would show against it.
-#include "../tests/dac8830_model.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
 #include <vtr/ti/dac8830.hpp>
+#include <vtr/ti/testing/dac8830_model.hpp>
 
 namespace dac8830 = vtr::ti::dac8830;
 
@@ -21,7 +21,7 @@ bool set_volts(auto& dac, double volts) {
 int main() {
   // guide: bus
   vtr::serial_bus::sim::spi_controller<1> controller; // the bench: one chip select
-  vtr::ti::model::dac8830_model part;
+  vtr::ti::testing::dac8830_model part;
   controller.attach(0, part);
 
   // From here on, as on a board.

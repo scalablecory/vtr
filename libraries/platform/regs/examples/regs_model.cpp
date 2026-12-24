@@ -56,22 +56,6 @@ private:
 };
 // guide: end
 
-const char* text_of(fault_kind kind) {
-  switch (kind) {
-  case fault_kind::none:
-    return "no fault";
-  case fault_kind::unmapped:
-    return "no register there";
-  case fault_kind::width:
-    return "another width than the register's";
-  case fault_kind::read_write_only:
-    return "a read of a write-only register";
-  case fault_kind::write_read_only:
-    return "a write of a read-only register";
-  }
-  return "?";
-}
-
 int main() {
   const std::string page(200, 'x');
 
@@ -97,6 +81,6 @@ int main() {
 
   const sim_fault first = port.chip.first_fault();
   std::println("{} faults; the first at +{:02x}: {}, read as {:08x}", port.chip.faults(),
-               first.offset, text_of(first.kind), nothing);
+               first.offset, describe(first.kind), nothing);
   // guide: end
 }

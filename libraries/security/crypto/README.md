@@ -2,12 +2,12 @@
 
 Status: experimental (0.1.0). Not reviewed for production use. Decision 0045.
 
+Names: target `vtr::crypto`, include `<vtr/crypto/...>`, namespace `vtr::crypto`.
+
 Established cryptographic primitives, written from the standards, for the project's TLS
 stack and anything else that needs them. Portable (no OS or hardware API), freestanding,
-no allocation, no exceptions. Decision 0045's algorithm set: hashes, MAC and KDF, AEADs,
-key exchange, signatures and a DRBG.
-
-## API
+no allocation, no exceptions. No outsider has examined it, and it has no FIPS validation.
+[USAGE.md](USAGE.md) says for whom it is, and shows it in use.
 
 Each public header opens with its contract and standard; `## Files` says which holds
 what. The entry points:
@@ -23,8 +23,9 @@ what. The entry points:
   `rsa_pkcs1_*` and `rsa_pss_*` (verify only).
 - The contracts the TLS stack is written against: `vtr/crypto/concepts.hpp`.
 
-Examples: `examples/digest.cpp` (a digest, an HMAC tag and an HKDF key);
-`examples/tls_keys.cpp` (a DRBG, an X25519 agreement, an ECDSA P-256 signature).
+Examples: `examples/crypto_first.cpp` (a file's SHA-256), `examples/crypto_webhook.cpp`
+(whether GitHub made a call), `examples/crypto_backup.cpp` (a file sealed under a key),
+`examples/crypto_update.cpp` (a signed program for a device).
 
 The public-key code is one multiprecision core (`detail/mp.hpp`: fixed-size integers,
 Montgomery multiplication, constant-time selection), templated on the limb: 64-bit limbs
@@ -59,8 +60,8 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/chacha20_poly1305.hpp`: `chacha20_xor`, `chacha20_block`,
   `poly1305` and the `chacha20_poly1305` AEAD.
 - `include/vtr/crypto/x25519.hpp`: `x25519_function` and the `x25519` key-exchange share.
-- `include/vtr/crypto/ecdh.hpp`: `ecdh_p256` and `ecdh_p384` key-exchange shares, with full
-  validation of the peer's point.
+- `include/vtr/crypto/ecdh.hpp`: `ecdh_p256` and `ecdh_p384` key-exchange shares, with
+  full validation of the peer's point.
 - `include/vtr/crypto/ecdsa.hpp`: `ecdsa_p256_sha256` and `ecdsa_p384_sha384`, sign and
   verify with DER signatures.
 - `include/vtr/crypto/ed25519.hpp`: `ed25519` sign and strict verify (RFC 8032 pure).
@@ -117,9 +118,9 @@ names):
 Nothing allocates or blocks. Hash and HMAC objects hold their state inline (SHA-256 112
 bytes, SHA-512 216 bytes, an HMAC twice its hash) and wipe it in their destructors; the
 compression functions wipe their message schedules. Digests are returned by value as
-`std::array`; a caller that treats one as a secret (an HKDF PRK) wipes it. An AES-GCM
-key object is 1,232 bytes on x86-64 (the round keys in both byte and bitsliced form, and H); it
-wipes them in its destructor.
+`std::array`; a caller that treats one as a secret (an HKDF PRK) wipes it. An AES-GCM key
+object is 1,232 bytes on x86-64 (the round keys in both byte and bitsliced form, and H);
+it wipes them in its destructor.
 
 Private keys and shared secrets are `secret<N>` (wiped on destruction); key-share and
 signer objects own theirs. Public-key operations work on the stack: a P-384 scalar
@@ -157,27 +158,29 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
   caller derives nonces so they cannot repeat (TLS 1.3 XORs the record sequence number
   into the per-key IV, RFC 8446 5.3). Review P10C-9.
 - The SHA-2 code is portable scalar code with no secret-dependent branches or indices;
-  there is no SHA-NI or ARMv8 SHA path yet (the development machine has no SHA-NI).
-- The portable AES is bitsliced (four blocks at a time, the S-box computed as an
-  inversion in GF(2^8)) and the portable GHASH multiplies with integer products of
-  operands with every fourth bit kept, so neither indexes a table by a secret. Both are
-  slower than the accelerated paths; a target with neither instruction set pays that
-  (`tls_bench` seals 16 KiB records with the portable AES-GCM; its numbers, once taken,
-  go in tls's `## Benchmarks`). A target that guarantees the instructions (`-maes
-  -mpclmul -mssse3` or a -march with them; `__ARM_FEATURE_AES`) compiles neither, and its
-  keys carry no bitsliced round keys (272 bytes instead of 1,232). Integer multiplication is assumed constant-time; that
-  holds on x86-64 and the Cortex-A cores but not on some small cores (Cortex-M0's
-  optional 32-cycle multiplier), where the constrained profile should prefer
+  there is no SHA-NI or ARMv8 SHA path.
+- The portable AES is bitsliced (four blocks at a time, the S-box computed as an inversion
+  in GF(2^8)) and the portable GHASH multiplies with integer products of operands with
+  every fourth bit kept, so neither indexes a table by a secret. Both are slower than the
+  accelerated paths; a target with neither instruction set pays that (`tls_bench` seals 16
+  KiB records with the portable AES-GCM; its numbers, once taken, go in tls's
+  `## Benchmarks`). A target that guarantees the instructions (`-maes -mpclmul -mssse3` or
+  a -march with them; `__ARM_FEATURE_AES`) compiles neither, and its keys carry no
+  bitsliced round keys (272 bytes instead of 1,232). Integer multiplication is assumed
+  constant-time; that holds on x86-64 and the Cortex-A cores but not on some small cores
+  (Cortex-M0's optional 32-cycle multiplier), where the constrained profile should prefer
   ChaCha20-Poly1305.
 - The public-key arithmetic leans on the same assumption: the Montgomery core multiplies
   secret limbs. On a core whose multiplier takes data-dependent time (Cortex-M3's UMULL
-  terminates early on small operands) X25519, ECDH and signing leak through timing.
+  terminates early on small operands) X25519, ECDH and signing leak through timing, and so
+  may Poly1305 and the portable GHASH, which multiply by a secret too.
   Whether the Cortex-M33's and the Hazard3's (a configuration option) multipliers are
   fixed-latency is not verified here.
 - Constant time is checked by memcheck on x86-64 builds only: `crypto_ct_test` at the
   preset's level (gcc -Og in linux-gcc, clang -O2 in linux-clang), and
-  `crypto_ct_test_O2`, `crypto_ct_test_Os` and `crypto_ct_test_limb32` (32-bit limbs,
-  the Cortex-M and RV32 arithmetic, at -O3) with each preset's compiler (review P10C-7).
+  `crypto_ct_test_O2`, `crypto_ct_test_O3`, `crypto_ct_test_Os` and
+  `crypto_ct_test_limb32` (32-bit limbs, the Cortex-M and RV32 arithmetic, at -O3) with
+  each preset's compiler (review P10C-7).
   The AArch64, Cortex-M33 and RV32 machine code is not checked (valgrind does not run
   there), nor are variable-time instructions, which memcheck cannot see.
 - The accelerated AES-GCM paths wipe their key stream and the powers of H they make, and
@@ -187,31 +190,34 @@ holds 64 bytes of state, wiped in its destructor; it is movable, not copyable.
 - What is wiped: private keys, nonces and what they are made from, a nonce's inverse,
   shared secrets, the DRBG's state and output, SHA-2's message schedules, and the
   projective result of every secret multiplication with its z and 1/z: z tells bits of the
-  scalar (Naccache, Smart and Stern, 2004), and a few bits of many nonces give the key. The
-  table entry a multiplication's last digit chose is wiped too, and its negative.
-- `crypto_signing_test` searches the stack for these after a P-256 signature and agreement,
-  an X25519 agreement, an Ed25519 signature and their parts, with 64-bit limbs and one key
-  each, on linux-gcc, linux-clang and linux-aarch64: evidence for those builds, no
-  guarantee. It does not search for P-384's secrets (the same templates), for the points and
-  field elements inside a multiplication before the last step, for single words such as the
-  last digit, or for registers. A stack that outlives its secrets should still be cleared
-  by the caller.
-- Ed25519 verification is cofactorless and accepts small- and mixed-order public keys
-  (RFC 8032 allows both): a signer who chooses such a key can make signatures that
-  cofactored verifiers judge differently. Protocols that need strong unforgeability
-  across implementations (consensus) need more than this verifier.
+  scalar (Naccache, Smart and Stern, 2004), and a few bits of many nonces give the key.
+  The table entry a multiplication's last digit chose is wiped too, and its negative.
+- `crypto_signing_test` searches the stack for these after a P-256 signature and
+  agreement, an X25519 agreement, an Ed25519 signature and their parts, with 64-bit limbs
+  and one key each, on linux-gcc, linux-clang and linux-aarch64: evidence for those
+  builds, no guarantee. It does not search for P-384's secrets (the same templates), for
+  the points and field elements inside a multiplication before the last step, for single
+  words such as the last digit, or for registers. A stack that outlives its secrets should
+  still be cleared by the caller.
+- Ed25519 verification is cofactorless and refuses public keys of small order, zeros
+  included, which RFC 8032 allows. It accepts public keys of mixed order: a signer who
+  chooses such a key can make signatures that cofactored verifiers judge differently.
+  Protocols that need every implementation to agree (consensus) need more than this
+  verifier.
 - The generic Montgomery field is slower than specialized curve code (decision 0045
   expects two to three times for X25519); the numbers are pending, as below.
 
 ## Not supported
 
-SHA-1, MD5, SHA-224, SHA-512/224 and SHA-512/256, SHA-3; bit-oriented (non-byte)
-messages. AES-192; AES decryption and modes other than GCM; GCM nonces other than 96
-bits and tags shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and
-Ed25519ph; P-521 and other curves; compressed points; ECDSA with other hash pairings
-except through `verify_digest`; RSA signing, encryption and decryption, moduli below 2048
-or above 4096 bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and
-CTR_DRBG. RFC 7748's 1,000,000-iteration X25519 value is not run (about a minute in a
+SHA-1, MD5, SHA-224, SHA-512/224 and SHA-512/256, SHA-3; bit-oriented (non-byte) messages.
+AES-192; AES decryption and modes other than GCM; GCM nonces other than 96 bits and tags
+shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and Ed25519ph; P-521
+and other curves; compressed points; ECDSA with other hash pairings except through
+`verify_digest`; RSA signing, encryption and decryption, moduli below 2048 or above 4096
+bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG. Password
+hashing (Argon2, scrypt, PBKDF2). An AEAD over a message in pieces: the whole message is
+in memory at once. A nonce of 192 bits (XChaCha20). A build for macOS's own source of
+random bytes. RFC 7748's 1,000,000-iteration X25519 value is not run (about a minute in a
 debug build); the 1,000-iteration one is.
 
 ## Verification
@@ -228,12 +234,13 @@ debug build); the 1,000-iteration one is.
   random scalars against the general multiplication; the stack searched for secrets.
 - `crypto_ct_test`: decision 0045's constant-time check under valgrind, with the
   `crypto_ct_planted` control.
-- `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`.
+- `crypto_aead_fuzz` and `crypto_verify_fuzz`; `crypto_footprint_tls_minimal`;
+  `crypto_dropped_*`, a dropped answer draws a warning.
 
-Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths
-are in `tests/mutations.json`, those of signing, SHA-2's schedule and the wipes in
-`tests/signing_mutations.json`; the older ones are listed in `tests/README.md` as prose,
-with the equivalent mutants.
+Per-test evidence is in `tests/README.md`. The mutations of the accelerated AES-GCM paths,
+of the keys Ed25519 refuses and of dropped answers are in `tests/mutations.json`, those of
+signing, SHA-2's schedule and the wipes in `tests/signing_mutations.json`; the older ones
+are listed in `tests/README.md` as prose, with the equivalent mutants.
 
 ## Benchmarks
 
@@ -278,8 +285,8 @@ WSL's load average and not measured, so a difference under about 3% is not shown
 numbers. The 64-byte seal keeps the single-block loop: read its row as no slower, not as a
 gain.
 
-Before and after the generator's comb, the wipe by words and the SHA-2 schedule wiped once a
-call. The same day, machine, compiler, command and caveat; 1-minute load 0.93 to 1.00:
+Before and after the generator's comb, the wipe by words and the SHA-2 schedule wiped once
+a call. The same day, machine, compiler, command and caveat; 1-minute load 0.93 to 1.00:
 
 | Benchmark | Before (µs) | After (µs) |
 |---|---|---|
@@ -293,13 +300,18 @@ call. The same day, machine, compiler, command and caveat; 1-minute load 0.93 to
 | Ed25519 sign of 64 bytes | 127.2 | 130.5 |
 | RSA-2048 PKCS#1 v1.5 SHA-256 verify | 139.8 | 147.1 |
 
-The changes of 3% in the middle rows are at the limit of what these numbers can show. RSA's
-5% is seen in every run. Its product, `mont_mul` of 64 limbs, is the same 207 instructions
-in both programs and runs as many of them; only its address differs (its loops start 16
-bytes earlier within a cache line), so the likely cause is where the linker put it. The
-times are from before z and 1/z were wiped (Known hazards). By callgrind's count that adds
-1.2% to the instructions of a P-256 signature, 0.8% to X25519's and 0.7% to those of an
-Ed25519 signature; it was not timed.
+The changes of 3% in the middle rows are at the limit of what these numbers can show.
+RSA's 5% is seen in every run. Its product, `mont_mul` of 64 limbs, is the same 207
+instructions in both programs and runs as many of them; only its address differs (its
+loops start 16 bytes earlier within a cache line), so the likely cause is where the linker
+put it. The times are from before z and 1/z were wiped (Known hazards). By callgrind's
+count that adds 1.2% to the instructions of a P-256 signature, 0.8% to X25519's and 0.7%
+to those of an Ed25519 signature; it was not timed.
+
+Against tools that use the processor's SHA instructions, on a busy machine: a file of 1 GB
+took `crypto_first` (linux-gcc) 3.2 to 4.2 s of processor time in three runs, `sha256sum`
+0.45 to 0.50 s and `openssl sha256` 0.45 to 0.54 s. 2026-12-24, the same Ryzen 9 5950X,
+1-minute load 8 to 12, so only the ratio of about seven is worth something.
 
 GHASH was 72% of a 16 KiB seal and is 54%. Ciphering eight blocks side by side instead of
 four was measured and left out: 3,147 ns for 16 KiB, but 88.4 and 88.3 in two runs for 64

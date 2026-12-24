@@ -27,6 +27,7 @@
 #include <vtr/core/endian.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/random/siphash.hpp>
 #include <vtr/tcp/challenge_limiter.hpp> // IWYU pragma: export
 #include <vtr/time/time.hpp>
 
@@ -148,6 +149,10 @@ struct segment {
 #endif
   std::span<const std::byte> payload{};
   [[nodiscard]] bool has(std::uint8_t f) const noexcept { return flags & f; }
+  // Whether it asks for a new connection. ECE and CWR say that the sender knows about ECN.
+  [[nodiscard]] bool opens() const noexcept {
+    return (flags & ~(flag::ece | flag::cwr)) == flag::syn;
+  }
   // Sequence space consumed: payload plus SYN and FIN.
   [[nodiscard]] std::uint32_t length() const noexcept {
     return static_cast<std::uint32_t>(payload.size()) + (has(flag::syn) ? 1 : 0) +
@@ -182,6 +187,20 @@ constexpr std::size_t header_length(const segment& s) noexcept {
 // device that completes the checksum.
 void write(std::span<std::byte> out, const segment& s, io::ipv4_address src, io::ipv4_address dst,
            bool offload = false) noexcept;
+
+// The numbers that a connection starts from, which nobody else may guess: who knows the first
+// sequence number can write into the connection from anywhere.
+struct first_numbers {
+  seq iss;
+  std::uint32_t ts_offset = 0; // added to the timestamp clock (RFC 7323 7.1)
+};
+// A keyed hash of the two endpoints, and for the sequence number a clock of 4 microseconds, so
+// that a later connection between the same two does not meet the old one's segments (RFC 6528 3).
+// `secret` comes from the machine's entropy, once, and stays the same while it runs.
+inline first_numbers make_first_numbers(const random::key& secret, io::ipv4_endpoint me,
+                                        io::ipv4_endpoint peer, time::instant now) noexcept;
+inline first_numbers make_first_numbers(const random::key& secret, const io::ipv6_endpoint& me,
+                                        const io::ipv6_endpoint& peer, time::instant now) noexcept;
 
 // Congestion control interface: Reno is the default; replacements are selected at
 // compile time (no runtime dispatch).
@@ -451,9 +470,12 @@ struct config {
   enum class ecn_use : std::uint8_t { off, accept, request };
   ecn_use ecn = ecn_use::accept;
 #endif
-  // Keep-alive (RFC 1122 4.2.3.6): off by default; when on, probes after `keepalive_idle`
-  // without receiving anything, every `keepalive_interval`, and aborts after
-  // `keepalive_probes` unanswered probes.
+  // Keep-alive (RFC 9293 3.8.4): off by default; when on, probes after `keepalive_idle`
+  // without receiving anything, every `keepalive_interval`, and aborts (timed_out, with a
+  // reset) after `keepalive_probes` probes sent and unanswered. Only while nothing is
+  // unacknowledged or waits to be sent, whose own timers decide otherwise, and in the
+  // half-closed states too (CLOSE-WAIT, FIN-WAIT-2; an orphan's FIN-WAIT-2 has
+  // `orphan_fin_timeout` instead).
   bool keepalive = false;
   time::duration keepalive_idle = time::seconds(7200);
   time::duration keepalive_interval = time::seconds(75);
@@ -556,12 +578,26 @@ public:
              challenge_limiter* limiter = nullptr) noexcept;
 
   // `ts_offset` is added to the timestamp clock (RFC 7323 7.1: a per-connection value
-  // from a keyed hash, so timestamps reveal neither uptime nor other connections');
-  // unused in a build without timestamps.
-  void open_active(seq iss, time::instant now, std::uint32_t ts_offset = 0) noexcept;
+  // from a keyed hash, so timestamps reveal neither uptime nor other connections'). It has
+  // no default, as `iss` has none: both are secrets of the caller's. Unused in a build
+  // without timestamps.
+  void open_active(seq iss, time::instant now, std::uint32_t ts_offset) noexcept;
   // From a listener: `syn` is the peer's SYN.
   void open_passive(const segment& syn, seq iss, time::instant now,
-                    std::uint32_t ts_offset = 0) noexcept;
+                    std::uint32_t ts_offset) noexcept;
+  // The same with make_first_numbers, for an io::ipv4_endpoint or io::ipv6_endpoint.
+  template <class Endpoint>
+  void open_active(const random::key& secret, const Endpoint& me, const Endpoint& peer,
+                   time::instant now) noexcept {
+    const first_numbers n = make_first_numbers(secret, me, peer, now);
+    open_active(n.iss, now, n.ts_offset);
+  }
+  template <class Endpoint>
+  void open_passive(const segment& syn, const random::key& secret, const Endpoint& me,
+                    const Endpoint& peer, time::instant now) noexcept {
+    const first_numbers n = make_first_numbers(secret, me, peer, now);
+    open_passive(syn, n.iss, now, n.ts_offset);
+  }
   // From a listener's SYN cookie (RFC 4987 3.6): `ack` completes a handshake whose
   // SYN-ACK `cookie_syn_ack` sent, its acknowledgment one past the cookie the host checked;
   // `syn` is what the cookie and the echoed timestamp kept of the client's SYN
@@ -569,7 +605,7 @@ public:
   // (with any data on it) as in SYN-RECEIVED. Its handshake gives no RTT sample: the
   // echoed TSval carried options, not the time.
   void open_from_cookie(const segment& syn, const segment& ack, time::instant now,
-                        std::uint32_t ts_offset = 0) noexcept;
+                        std::uint32_t ts_offset) noexcept;
   // Timestamps negotiated (both SYNs carried the option).
   [[nodiscard]] bool timestamps_on() const noexcept {
 #if VTR_TCP_TIMESTAMPS
@@ -710,7 +746,10 @@ public:
   void set_nodelay(bool on) noexcept { cfg_.nodelay = on; }
   void set_quickack(bool on) noexcept { cfg_.quickack = on; }
   void set_keepalive(bool on, time::instant now) noexcept;
-  void abort() noexcept; // sends RST (if synchronized) and closes
+  // Closes at once, both buffers dropped. next_output then gives the one reset the peer is
+  // owed (none in SYN-SENT and TIME-WAIT, or once closed; one owed already still goes), and
+  // no timer is left: next_deadline() is max.
+  void abort() noexcept;
   // Application CLOSE resets for unread or accepted new data (RFC 9293 3.6.1 SHLD-3);
   // otherwise FIN-WAIT-2 waits at most `orphan_fin_timeout`. Call after shutdown_write.
   void orphan(time::instant now) noexcept;
@@ -725,6 +764,11 @@ public:
   [[nodiscard]] bool can_write() const noexcept;
   [[nodiscard]] std::optional<io::error> error() const noexcept { return error_; }
   [[nodiscard]] bool finished() const noexcept { return state_ == state::closed; }
+  // Whether nothing is lost if this object is reset for another peer: it is finished, or only
+  // waits for old segments to die out.
+  [[nodiscard]] bool reusable() const noexcept {
+    return state_ == state::closed || state_ == state::time_wait;
+  }
   [[nodiscard]] std::size_t unsent_or_unacked() const noexcept { return tx_.size(); }
   [[nodiscard]] const connection_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] std::uint32_t send_window() const noexcept { return snd_wnd_; }
@@ -755,9 +799,15 @@ private:
   void process_data(const segment& s, time::instant now) noexcept;
   void enter_closed(std::optional<io::error> e) noexcept;
   void enter_time_wait(time::instant now) noexcept;
+  void enter_orphan_wait(time::instant now) noexcept; // an orphan's time in FIN-WAIT-2
+  void stop_timers() noexcept;                        // all of them
   void arm_rto(time::instant now) noexcept;
   void reset_bare(seq s) noexcept;
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
+  // Everything written, and a queued FIN, has been sent and acknowledged.
+  bool idle() const noexcept {
+    return flight() == 0 && tx_.size() == 0 && (fin_sent_ || !fin_queued_);
+  }
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
   // next_output's steps, in its order; each returns the segment to send, or nothing to
@@ -1025,9 +1075,11 @@ inline constexpr std::uint16_t cookie_mss_values[8] = {64, 536, 1200, 1300, 1360
 // as for `open_passive`.
 [[nodiscard]] segment cookie_syn_ack(const segment& syn, seq cookie, const config& cfg,
                                      std::size_t rx_capacity, time::instant now,
-                                     std::uint32_t ts_offset = 0) noexcept;
+                                     std::uint32_t ts_offset) noexcept;
 // The client's SYN as `open_from_cookie` needs it, from the ACK and the cookie's MSS index.
 [[nodiscard]] segment cookie_syn(const segment& ack, std::uint8_t mss_index) noexcept;
 
 } // namespace VTR_TCP_ABI
 } // namespace vtr::tcp
+
+#include <vtr/tcp/detail/first_numbers_impl.hpp> // IWYU pragma: export

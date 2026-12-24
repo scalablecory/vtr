@@ -481,6 +481,12 @@ parts of the same area, each closed as a batch.
         function changed; coroutines do interleave; a web page can reach 127.0.0.1 by DNS
         rebinding. All corrected. For `web`, the Linux lead's: 409, 415 and 422 go out
         with the word "Status" as their reason, and 413 and 507 have no text of their own.
+        A last reader took only what had changed since in `uri`'s and `web-json`'s pages:
+        five and fifteen sentences were wrong or too wide. The worst: with one coroutine
+        in the table the guide's own `ask` runs nothing and answers 200 (`web`'s
+        `pulled_response` can be dropped without a warning; the Linux lead's); a relative
+        `<base>` skipped every link; `https:/` typed for the site's address was accepted.
+        All corrected.
 - [ ] Batch 4, the network stack, lower layers: `ethernet`, `ip`, `udp`, `tcp`,
       `netstack`, `phy`.
   - [x] `udp`: an informed demo. Today: an operating system's socket, which the page says
@@ -560,8 +566,73 @@ parts of the same area, each closed as a batch.
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
-- [ ] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
+  - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
+        never filled in, verified a signature that needs no key for 83 of 400 messages.
+        `verify` refuses every public key of small order now (decision 0045, amendment of
+        2026-12-24), at 0.2 % more instructions and 96 bytes; a dropped `fill`, `equal` or
+        answer about a certificate draws a warning.
+  - [x] `crypto`: an informed demo. Today: libsodium, Monocypher on a small board, and
+        OpenSSL for TLS; the page sends everybody there who protects something that
+        matters. Three readers, the third on the rewritten page. It found: a key that was
+        never filled in locks and opens without a word, sealing in place at another offset
+        loses the content and says `true`, the constant-time check did not run at the
+        `-O3` of CMake's `Release` (it does now, and passes), and "nine times faster with
+        AES" as the section that nobody would miss (cut to a sentence).
+  - [x] `x509`: an informed demo. Today: OpenSSL, or Mbed TLS. The newcomer's two programs,
+        a folder of certificates by date and a chain by hand, compiled at once. The second
+        reader found 23 points. The worst: "put the authority on your list" for
+        `unknown_issuer` is how somebody in between gets in; a copied certificate passes a
+        comparison of fingerprints; the advised tests passed a verifier that believes
+        everything; OpenSSL checks no withdrawals unless told to; the device's key could
+        not be kept. All corrected, in the programs where one showed it.
+  - [x] `x509-crypto`: an informed demo. Today: OpenSSL. The newcomer's program, for ECDSA
+        and RSA, compiled at once, from a guess for one name that the page now gives. The
+        second reader found 19 points. The worst: "check it first with `verify_chain`" for
+        a certificate that comes with a bill is met by anybody with any certificate; the
+        page did not say that only the key is taken from the certificate; "as this
+        repository's TLS" was false, for TLS has code of its own. All corrected.
+  - [x] An intent review of `json`, `uri`, `field-coding`, `web-json`, `crypto`, `x509` and
+        `x509-crypto` (2026-12-24): it serves the ask, no findings. One number was
+        corrected after it: the 21 chains that `x509` takes and x509-limbo refuses are
+        those by choice, without the withdrawn ones. Decided by Claude, and the owner's to
+        change: `json`, `uri` and `web-json` name the better-known library before their
+        own first program (the alternative: after it); an outside review counts among
+        what keeps the security libraries from "shippable" (the alternative: grade the
+        interface alone, and state the review beside it).
+- [x] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
       `spi-nor`.
+  - [x] Grades: all eight are informed demos, each with a 12m item.
+  - [x] Alternatives today, for the last six. `block`: a file with `fsync` and `rename`, or
+        SQLite, and for testing `kill -9`, which was measured: 200 kills of a program that
+        never flushes lost nothing, where the disk in memory lost the score in 423 of 1000
+        power cuts. `partition`: `sfdisk` and `sgdisk`, tried on the guide's images: both
+        list the same table and repair a damaged first copy. `flash`: the store of the
+        chip's maker, NVS or littlefs. `spi-nor`: Linux's mtd, the maker's code, SFUD.
+        `sd`: the driver of the board's maker; a PC's reader is a USB device. `sdio`:
+        Linux's own layer. Those of the last four were not measured, and each guide sends
+        there whoever is served better by them.
+  - [x] Newcomer check: a fresh agent wrote a program from each of the last six guides.
+        Four compiled and ran right at once: two counters that never disagree, with a wrong
+        version that the test catches (`block`), a copy of 64 blocks through a swapped card
+        (`sd`), only the changed units of an image rewritten (`spi-nor`), a name through
+        9,300 power cuts (`flash`). Two did not: `sdio`'s compiled and wrote nothing, since
+        no example showed `commit`; `partition`'s stopped at the name of the disk in memory.
+        The guides show both now, and no second newcomer has read them since.
+  - [x] Second readers for the last six. The findings that would have hurt a reader most:
+        `flash`'s log lost its newest entries after one failed write; `partition`'s `find`
+        said "no such partition" for a disk whose first block was erased; `sd`'s station
+        repaired a camera's card, and left a healthy one marked when it was full; `sd`'s
+        loop never came back from an empty slot; `sdio`'s loop did not stop while frames
+        came; `block` told a program to go on after a failed flush, which loses data on
+        Linux. The examples are corrected, and what is the library's is in 12m.
+  - [ ] What the guides say of real chips and cards beyond the sources in the tree is from
+        general knowledge: seconds for an erase of 64 KiB, a cell that reads differently a
+        day later, the volts of the chips. Not looked up.
+  - [x] Intent review of the last six: "serves", no findings. It proposed three corrections,
+        which are made: no wish waits for room (decision 0124), `partition`'s second example
+        prints the error's text and not its number, and `flash`'s guide sends the reader to
+        the data sheet for a unit's erases. `partition::describe` was added within this
+        phase, by the lead's order, as 12m's shared item on errors.
   - [x] `exfat`: an informed demo, read by a newcomer and by a second reader against the
         code. Alternatives today: the system's own exFAT driver and plain files, or `fat`
         for cards of up to 32 GB, and FatFs on a small controller; none was measured:
@@ -957,6 +1028,26 @@ parts of the same area, each closed as a batch.
         interrupt handler has to turn the interrupt off; the block's clock, reset and pins
         are the program's. The example took the sensor's 0x8000, "not measured yet", for
         -256 degrees.
+  - [x] `sciosense`: an informed demo, read and corrected. `today:` own SPI code after the
+        data sheet; not measured, and nothing here has run on a chip. A fresh agent wrote
+        a meter for a bullet's speed, right the first time; it missed the headers to
+        include, that `drain` counts inputs from 1 and the model from 0, and the order of
+        the edges. A second reader held the guide against the code: 19 points, all
+        corrected. Those that cost something: a data line held low reads as edges at
+        period 0 (0.0000 m on every shot, now an error of the example, a hazard and a 12m
+        line); edges left from one shot spoilt the next; the board's loop never started a
+        converter again that had lost its power; the 24-bit count is the driver's reading
+        and not a fact.
+  - [x] `skyworks`: an informed demo, read and corrected. `today:` own register writes
+        after the manual, or an oscillator with a control voltage; not measured, and
+        nothing here has run on a chip. A fresh agent wrote an output whose frequency
+        follows a sine, through a power failure; right the first time, but nothing told it
+        when to open its `dco` again, so `poll` says so now. A second reader held the
+        guide against the code: 22 points, all corrected. Those that cost something: a
+        slide after a failed one took the fast frequency for the right one; the loop asked
+        a chip for its status before it was ready; a trim by opening the `dco` anew adds
+        to the last one; OEb, RSTb and the pull-ups; a guide for 1.8 V whose loop told the
+        chip 3.3 V.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

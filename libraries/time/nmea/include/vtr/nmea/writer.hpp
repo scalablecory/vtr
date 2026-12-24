@@ -28,6 +28,23 @@ enum class write_error : std::uint8_t {
   bad_value,         // a time out of range, or a decimal with more than 18 fraction digits
 };
 
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(write_error why) noexcept {
+  switch (why) {
+  case write_error::no_space:
+    return "the sentence is too long";
+  case write_error::invalid_character:
+    return "a character that a sentence cannot have";
+  case write_error::bad_address:
+    return "the sentence's name must be capital letters and digits, given once";
+  case write_error::bad_start:
+    return "a sentence begins with $ or !";
+  case write_error::bad_value:
+    return "a time that no clock shows, or a number with too many digits";
+  }
+  return "unknown error";
+}
+
 namespace detail {
 // The integers a field takes.
 template <class T>

@@ -261,6 +261,11 @@ set, a 512-byte UTF-16 name and an entry of about 1 KiB).
   3. After an operation that failed, look at `needs_repair()`, and run `exfat::repair()`: no
   remount is needed, and the file has one name after it, either one. A pool that has nothing
   left refuses the operation's first frame, and that leaves nothing to repair.
+- **A `sync()` after a failed one can report success for lost data.** The sectors count as
+  written once the device took them, so when the flush behind them fails, the next `sync()`
+  asks for a flush alone. A device that lost them then reports success (Linux's `fsync`
+  does so too), and a power cut takes the file: 72 of 448 tries on `block`'s device in
+  memory. After a failed `sync()`, `unmount()` or operation, mount again and write again.
 - **A failed operation can leave clusters that no file has**: a `write`, `truncate` or
   `remove` that a device error or a refused frame broke off, or a chain longer than its
   file. They cost room and no data; `exfat::repair()` gives them back, also on a volume that

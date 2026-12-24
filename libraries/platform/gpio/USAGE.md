@@ -240,7 +240,7 @@ std::puts(!outside && outside.error() == gpio::error::invalid_argument ? "there 
 ```
 
 `arm` returns `unsupported` for a pin that has no edges, or not together with a level.
-And a wait returns a `gpio::error`:
+And a wait returns a `gpio::error`. `describe` has a text for each to show, and they mean:
 
 - `canceled`: its `stop` was requested.
 - `disarmed`: somebody called `disarm()` meanwhile. The first program ends that way.
@@ -297,7 +297,7 @@ vtr::exec::run(executor, show_end(lamp_switch(executor, *button, lamp, stop.toke
  128 ms: on
  728 ms: off
  920 ms: on
-stopped
+canceled
 ```
 
 Two seconds pass in no time. The two presses had ten edges each, and the short to ground
@@ -324,6 +324,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `const auto end = exec::run(executor, lamp_switch(...), idle, pins);`.
 - `struct no_sleep { // the loop asks again and again` breaks 1: a board with nothing to
   sleep on needs a type for it. Wanted: `exec::run` without it.
-- `std::puts(end == gpio::error::canceled ? "stopped" : "failed");` breaks 2: the errors
-  have names in the source and no text. Wanted: `describe(end)`.
 - Held by the release check: `vtr/gpio/gpio.hpp pad_config`, `tests/asm_probe.cpp`.

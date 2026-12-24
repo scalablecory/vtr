@@ -1,11 +1,11 @@
 // A garden gate's servo motor, by a PIO program that goes on by itself: it repeats the last
 // pulse until your program sends another width. On a PC, with a model of the chip's PIO.
-#include "../tests/pio_model.hpp" // the model: only this file needs it
 #include <cstddef>
 #include <cstdio>
 #include <vtr/rp2350/pio.hpp>
 #include <vtr/rp2350/pio_asm.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
+#include <vtr/rp2350/testing/pio_model.hpp> // the model: only this file needs it
 
 // guide: program
 namespace pio = vtr::rp2350::pio;
@@ -32,7 +32,7 @@ constexpr std::uint32_t width(unsigned microseconds) { return microseconds / 10 
 
 int main() {
   constexpr std::uint8_t pin = 7;
-  vtr::rp2350::model::pio_model chip;
+  vtr::rp2350::testing::pio_model chip;
   pio::block block(chip.s.bus());
 
   // guide: start

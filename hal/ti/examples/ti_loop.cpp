@@ -1,8 +1,8 @@
 // Reads a TMP117 from a program's own loop, which never stands still for the conversion, and
 // gives up on a sensor that does not answer in time.
-#include "../tests/tmp117_model.hpp"
 #include <cstdio>
 #include <vtr/serial_bus/sim.hpp>
+#include <vtr/ti/testing/tmp117_model.hpp>
 #include <vtr/ti/tmp117.hpp>
 
 namespace tmp117 = vtr::ti::tmp117;
@@ -35,7 +35,7 @@ void read_meanwhile(auto& sensor, auto work) {
 int main() {
   vtr::serial_bus::sim::clock clock;
   vtr::serial_bus::sim::i2c_controller<1> controller;
-  vtr::ti::model::tmp117_model part(clock);
+  vtr::ti::testing::tmp117_model part(clock);
   part.celsius = -4.125;
   controller.attach(0x48, part);
   vtr::serial_bus::i2c_device bus(controller, 0x48);

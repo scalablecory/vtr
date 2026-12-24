@@ -185,6 +185,7 @@ public:
   bool hang = false;        // requests are taken and never completed
   int lose_read_blocks = 0; // the next N blocks read are not put in the lease
   bool present = true;
+  bool locked = false; // the card's lock switch
   std::uint32_t clock_hz = 0, max_clock = 50'000'000;
   std::uint8_t width = 1;
   unsigned clock_sets = 0;
@@ -192,6 +193,7 @@ public:
   bool can_high_speed = true, high_speed = false;
 
   bool card_present() const noexcept { return present; }
+  bool write_protected() const noexcept { return locked; }
   io::result<std::uint32_t> set_clock(std::uint32_t hz) noexcept {
     ++clock_sets;
     clock_hz = std::min(hz, max_clock);

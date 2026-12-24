@@ -15,6 +15,7 @@
 #include <coroutine>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <new>
 #include <typeinfo>
 
@@ -40,6 +41,8 @@
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ethernet/frame.hpp>
+#include <vtr/ethernet/resolver.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -65,11 +68,13 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/reassembler.hpp>
 #include <vtr/mdns/responder.hpp>
 #include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/pci/pci.hpp>
+#include <vtr/phy/link_follower.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/pools/object_pool.hpp>
@@ -79,12 +84,14 @@
 #include <vtr/spi/sim.hpp>
 #include <vtr/spi/spi.hpp>
 #include <vtr/sync/sync.hpp>
+#include <vtr/tcp/limited_connection.hpp>
 #include <vtr/tcp/tcp.hpp>
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/terminal.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/time/timer_heap.hpp>
+#include <vtr/udp/packet.hpp>
 #include <vtr/udp/udp.hpp>
 #include <vtr/virtio/net.hpp>
 #include <vtr/virtio/pci_transport.hpp>
@@ -125,10 +132,57 @@ bool colors_agree() {
   return ground == theme::hex(0x0e0d14) && now == readable &&
          theme::terminal256(now) == in_a_terminal;
 }
+
+// An MDIO bus where nobody answers.
+struct empty_bus {
+  std::expected<std::uint16_t, vtr::phy::mdio_error> read(std::uint8_t, std::uint8_t) {
+    return std::uint16_t{0xffff};
+  }
+  std::expected<void, vtr::phy::mdio_error> write(std::uint8_t, std::uint8_t, std::uint16_t) {
+    return {};
+  }
+};
+
+// The header-only calls of decision 0240, which no image makes otherwise: a datagram through a
+// resolver, a frame, the reassembler and back, a connection that is closed, and a PHY's link.
+int network_calls() {
+  using namespace vtr;
+  constexpr io::ipv4_endpoint from{io::ipv4_address::from_octets(192, 168, 1, 7), 40000},
+      to{io::ipv4_address::from_octets(192, 168, 1, 20), 514};
+  constexpr io::mac_address mine{{2, 0, 0, 0, 0, 7}}, theirs{{2, 0, 0, 0, 0, 20}};
+  static std::array<std::byte, 128> room, frame;
+  static ethernet::resolver<4> neighbors(
+      mine, {.address = from.address(), .prefix_length = 24, .gateway = {}});
+  const time::instant now{};
+  if (neighbors.find(to.address(), now).answer != ethernet::answer::wait ||
+      !neighbors.next_output(frame, now))
+    return 24;
+  neighbors.learn({ethernet::arp_op::reply, theirs, to.address(), mine, from.address()}, now);
+  const auto way = neighbors.find(to.address(), now);
+  const auto packet = udp::write_packet(room, from, to, "it is warm");
+  if (!packet || way.answer != ethernet::answer::send ||
+      !ethernet::write_frame(frame, {way.mac, mine, ethernet::type_ipv4}, *packet))
+    return 24;
+  static ip::reassembler<1, 256> pieces;
+  const auto outer = ip::parse(*packet, ip::verify::yes);
+  const auto whole = outer ? pieces.add(*outer, now) : std::nullopt;
+  if (!whole || !udp::parse(*whole, ip::verify::yes))
+    return 25;
+  static std::array<std::byte, 256> buffers;
+  static tcp::limited_connection connection;
+  connection.reset(std::span(buffers).first(128), std::span(buffers).last(128), {});
+  connection.open_active(random::key{1, 2}, from, to, now); // this key is for a probe alone
+  connection.close(now, time::seconds(1));
+  empty_bus bus;
+  phy::link_follower port(phy::c22_phy(bus, 3));
+  return port.poll(now) || port.trouble() != phy::error::absent ? 26 : 0;
+}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
   if (const int failed = throws_and_catches(); failed != 0)
+    return failed;
+  if (const int failed = network_calls(); failed != 0)
     return failed;
   // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
   // its expected/error and floating arithmetic paths link on constrained targets.
@@ -253,7 +307,7 @@ int vtr::platform::app_main() noexcept {
   if (fmath::sqrt(two) != std::bit_cast<double>(std::uint64_t{0x3ff6a09e667f3bcd}))
     return 23;
   if (!colors_agree())
-    return 24;
+    return 27;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

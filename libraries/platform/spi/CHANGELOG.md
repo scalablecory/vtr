@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(error)`: what happened and what to look at, for the person who runs the
+  program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API: a
   knob on a converter, a flash chip that says who it is, with its faults, and the same on a
   Raspberry Pi 3, which QEMU boots. The README has the common sections.

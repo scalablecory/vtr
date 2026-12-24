@@ -6,8 +6,13 @@
 // root refused), S must be below L (5.1.7: non-canonical S is malleability). It then
 // checks the cofactorless equation [S]B = R + [k]A by encoding [S]B - [k]A and comparing
 // it with R's 32 bytes (RFC 8032 5.1.7 permits this form in place of the cofactored
-// [8][S]B = [8]R + [8][k]A; it is what ref10, libsodium and Go do). Small-order and
-// mixed-order public keys are not refused (RFC 8032 does not require it).
+// [8][S]B = [8]R + [8][k]A; Go, OpenSSL and BoringSSL compare an encoding too).
+//
+// A public key of small order (one of the eight points whose order divides the cofactor;
+// 32 zero bytes, a key that was never filled in, are one) is refused, which RFC 8032 does
+// not ask for: under such a key a signature that anybody can write fits a part of all
+// messages. Not refused: a small-order R, which under any other key only the private key's
+// holder can use, and a public key of mixed order, whose holder alone signs for it.
 //
 // Signing is deterministic (5.1.6): `sign` takes the DRBG only to meet the signer
 // contract, and draws nothing. Constant time in the private key.

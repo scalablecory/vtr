@@ -337,7 +337,7 @@ bool connection::process_ack(const segment& s, time::instant now) noexcept {
     if (state_ == state::fin_wait_1) {
       state_ = state::fin_wait_2;
       if (orphaned_)
-        time_wait_deadline_ = now + cfg_.orphan_fin_timeout;
+        enter_orphan_wait(now);
     } else if (state_ == state::closing)
       enter_time_wait(now);
     else if (state_ == state::last_ack)

@@ -19,5 +19,92 @@
   "to": "if (!next.extended() || at >= end ||",
   "test": "partition_test",
   "why": "the EBR chain only moves forward (a loop through an EBR holding no partition)"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "    return \"the partition table is damaged: its list of partitions does not end\";",
+  "to": "    return \"the partition table is damaged: its checksum does not match\";",
+  "test": "partition_test",
+  "filter": "each error has a text of its own",
+  "why": "each error is told apart by its text"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/partition.hpp",
+  "from": "  return \"unknown error\";",
+  "to": "  return \"the disk could not be read: check it and its connection\";",
+  "test": "partition_test",
+  "filter": "each error has a text of its own",
+  "why": "a value that is no error has no error's text"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/detail/partition_impl.hpp",
+  "from": "!(t.backup_ok && backup->entries_crc == primary->entries_crc &&",
+  "to": "!(t.backup_ok &&",
+  "test": "partition_test",
+  "filter": "other partitions are said to differ",
+  "why": "two sound copies with other partitions differ"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/detail/partition_impl.hpp",
+  "from": "      primary && backup &&\n",
+  "to": "      primary &&\n",
+  "test": "partition_test",
+  "filter": "a copy that is damaged",
+  "why": "damage is told by backup_ok, not as a difference"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "    if (part.type.is_zero() || ",
+  "to": "    if (",
+  "test": "partition_test",
+  "filter": "build_gpt refuses",
+  "why": "a type of zeros would make the partition an unused entry"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "part.first > part.last || ",
+  "to": "",
+  "test": "partition_test",
+  "filter": "build_gpt refuses",
+  "why": "a partition that ends before it starts is refused"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "part.first < layout.first_usable ||",
+  "to": "part.first == 0 ||",
+  "test": "partition_test",
+  "filter": "build_gpt refuses",
+  "why": "a partition over the table itself is refused"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "part.last > layout.last_usable)",
+  "to": "part.last > layout.last_usable + 1)",
+  "test": "partition_test",
+  "filter": "build_gpt refuses",
+  "why": "a partition over the backup table is refused, by one block too"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "part.first <= other.last && other.first <= part.last",
+  "to": "part.first < other.last && other.first < part.last",
+  "test": "partition_test",
+  "filter": "build_gpt refuses",
+  "why": "partitions that share one block overlap"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "  if (is_volume_boot_record(sector))\n    std::memset(sector.data(), 0, 440);",
+  "to": "",
+  "test": "whose_disk_test",
+  "why": "an MBR over a FAT or exFAT volume is one owner's disk, not two"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/build.hpp",
+  "from": "  if (is_volume_boot_record(sector))\n    std::memset(sector.data(), 0, 440);",
+  "to": "  std::memset(sector.data(), 0, 440);",
+  "test": "partition_test",
+  "filter": "build_mbr keeps boot code",
+  "why": "a disk's boot code is kept"
  }
 ]

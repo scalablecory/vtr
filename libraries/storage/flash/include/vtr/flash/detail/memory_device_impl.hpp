@@ -101,11 +101,11 @@ inline void memory_device::copy_out(std::uint64_t offset, std::span<std::byte> o
     std::ranges::copy(media_.subspan(static_cast<std::size_t>(offset), n), part.begin());
     if (state_of(offset) == unit_state::unspecified) {
       std::byte choice{};
-      noise_.fill({&choice, 1});
+      (void)noise_.fill({&choice, 1}); // a seeded source does not fail
       if (std::to_integer<unsigned>(choice) % 3 == 1)
         std::ranges::fill(part, std::byte{0xff});
       else if (std::to_integer<unsigned>(choice) % 3 == 2)
-        noise_.fill(part);
+        (void)noise_.fill(part);
     }
     out = out.subspan(n);
     offset += n;

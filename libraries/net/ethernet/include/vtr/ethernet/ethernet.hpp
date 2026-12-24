@@ -15,7 +15,8 @@
 namespace vtr::ethernet {
 
 inline constexpr std::size_t header_size = 14;
-inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd;
+inline constexpr std::uint16_t type_ipv4 = 0x0800, type_arp = 0x0806, type_ipv6 = 0x86dd,
+                               type_vlan = 0x8100; // a tag follows (frame.hpp's parse_tag)
 
 struct header {
   io::mac_address destination;
@@ -86,8 +87,14 @@ inline void write_arp(std::span<std::byte> out, const arp_packet& a) noexcept {
   store_be32(out.data() + 24, a.target_ip.value);
 }
 
-// Bounded neighbor cache. Entries are reachable (with an expiry) or incomplete (resolution
-// in progress, with a retry schedule). When full, the least recently used entry is reused.
+// Bounded neighbor cache. An entry has a MAC, or is being resolved (with a retry schedule).
+// One whose MAC was not confirmed for `reachable`, or is suspect, is asked for again from its
+// next lookup on, and its MAC stays in use meanwhile (as RFC 4861 7.3.3 has it for IPv6, and
+// Linux for both), but only for the time that the requests take: unanswered, it is gone.
+// When full, the least recently used entry with a MAC makes room for a new one. An entry
+// that is being resolved never does. want_request starts one only while fewer than half of
+// the N are being resolved, and refuses it otherwise, so that addresses that nobody has
+// cannot push out the neighbors in use.
 template <std::size_t N>
 class neighbor_cache {
 public:
@@ -99,43 +106,57 @@ public:
   struct entry {
     io::ipv4_address ip{};
     io::mac_address mac{};
-    time::instant expires{};    // reachable until
-    time::instant next_retry{}; // incomplete: when to send the next request
+    time::instant expires{};    // complete: reachable until; asked again: its MAC's last use
+    time::instant next_retry{}; // asking: when to send the next request, or give up
     time::instant used{};
-    unsigned retries = 0;
+    unsigned retries = 0; // asking: requests sent
     bool valid = false;
-    bool complete = false;
+    bool complete = false; // has a MAC
+    bool asking = false;   // requests go out; true whenever `complete` is false
   };
 
   neighbor_cache() noexcept = default;
   explicit neighbor_cache(config c) noexcept : cfg_(c) {}
 
-  // The MAC for `ip` if known and not expired.
+  // The MAC for `ip`, if known. The first lookup after it expired starts to ask for it
+  // again: next_deadline() is then due, and service() (or want_request) says to send the
+  // request. The MAC is given for as long as the requests take, `retry` for each of
+  // `max_retries` + 1, whether or not service() is called.
   std::optional<io::mac_address> lookup(io::ipv4_address ip, time::instant now) noexcept {
     entry* e = find(ip);
     if (!e || !e->complete)
       return std::nullopt;
     e->used = now;
     if (now >= e->expires) {
-      // Stale: keep using it but resolve again.
-      e->complete = false;
+      if (e->asking) { // and nobody answered
+        e->complete = false;
+        return std::nullopt;
+      }
+      e->asking = true;
+      e->expires = now + cfg_.retry * (std::int64_t{cfg_.max_retries} + 1);
       e->retries = 0;
       e->next_retry = now;
       earliest_ = std::min(earliest_, now);
-      return e->mac;
     }
     return e->mac;
   }
 
-  // Starts or continues resolution. Returns true if a request should be sent now.
+  // Starts or continues resolution. Returns true if a request should be sent now. False:
+  // none is due, or `ip` is refused, too many being resolved (known(ip) is then false, and
+  // nothing will say more of it: count the frame as dropped).
   bool want_request(io::ipv4_address ip, time::instant now) noexcept {
     entry* e = find(ip);
     if (!e) {
-      e = &victim();
-      *e = entry{ip, {}, {}, now, now, 0, true, false};
+      std::size_t resolving = 0;
+      for (const auto& other : entries_)
+        resolving += other.valid && !other.complete;
+      e = resolving < (N + 1) / 2 ? room() : nullptr;
+      if (!e)
+        return false;
+      *e = entry{ip, {}, {}, now, now, 0, true, false, true};
       earliest_ = std::min(earliest_, now);
     }
-    if (e->complete)
+    if (!e->asking)
       return false;
     if (now < e->next_retry || e->retries > cfg_.max_retries)
       return false;
@@ -145,8 +166,23 @@ public:
     return true;
   }
 
+  // Starts to resolve `ip` if it is not known, for next_due() to ask: false if it is refused, as
+  // for want_request.
+  bool begin(io::ipv4_address ip, time::instant now) noexcept {
+    if (find(ip))
+      return true;
+    if (!want_request(ip, now))
+      return false;
+    entry* const e = find(ip); // which counts a request that is still to be sent
+    e->retries = 0;
+    e->next_retry = now;
+    return true;
+  }
+
   // Records a mapping learned from an ARP packet. `create` adds a new entry (when the
   // packet was addressed to us); otherwise only existing entries are updated (RFC 826).
+  // False: nothing was recorded; for want of room only if no entry has a MAC, as after an
+  // outage that service() has yet to notice.
   bool learn(io::ipv4_address ip, io::mac_address mac, time::instant now, bool create) noexcept {
     if (ip.is_any() || ip.is_broadcast() || ip.is_multicast() || mac.is_multicast())
       return false;
@@ -154,22 +190,25 @@ public:
     if (!e) {
       if (!create)
         return false;
-      e = &victim();
+      e = room();
+      if (!e)
+        return false;
     }
-    *e = entry{ip, mac, now + cfg_.reachable, {}, now, 0, true, true};
+    *e = entry{ip, mac, now + cfg_.reachable, {}, now, 0, true, true, false};
     return true;
   }
 
   // Negative advice from a transport that is retransmitting to `ip` (RFC 1122 3.3.1.4,
-  // RFC 9293 MUST-20): the entry turns stale, so the next lookup resolves it again while
-  // frames still go to the MAC we know.
+  // RFC 9293 MUST-20): the entry expires now, so the next lookup asks for it again while
+  // frames still go to the MAC we know. One that is being asked for already is left as is.
   void suspect(io::ipv4_address ip, time::instant now) noexcept {
     entry* e = find(ip);
-    if (e && e->complete && e->expires > now)
+    if (e && !e->asking && e->expires > now)
       e->expires = now;
   }
 
-  // Whether lookup(ip, now) gives a MAC now (a complete entry, stale or not).
+  // Whether `ip` has a MAC, one that is being asked for again included: lookup() gives it,
+  // unless nobody answered and service(), which drops it, is overdue.
   [[nodiscard]] bool resolved(io::ipv4_address ip) const noexcept {
     for (auto& e : entries_)
       if (e.valid && e.complete && e.ip == ip)
@@ -189,12 +228,13 @@ public:
   // lower bound, exact after service(); early only when a resolution finished since, and
   // then service() finds nothing due and makes it exact again.
   [[nodiscard]] time::instant next_deadline() const noexcept { return earliest_; }
-  // Pending resolutions that should be retried at `now` (calls f(ip)); gives up after
-  // max_retries, calling failed(ip).
+  // The requests due at `now` (calls retry(ip)), for new entries and those asked for again.
+  // An entry not answered after `max_retries` + 1 requests is dropped: failed(ip). Every
+  // resolution that want_request started ends here or in learn().
   template <class F, class G>
   void service(time::instant now, F&& retry, G&& failed) noexcept {
     for (auto& e : entries_) {
-      if (!e.valid || e.complete || now < e.next_retry)
+      if (!e.valid || !e.asking || now < e.next_retry)
         continue;
       if (e.retries > cfg_.max_retries) {
         e.valid = false;
@@ -205,8 +245,35 @@ public:
     }
     earliest_ = time::instant::max();
     for (const auto& e : entries_)
-      if (e.valid && !e.complete && e.next_retry < earliest_)
+      if (e.valid && e.asking && e.next_retry < earliest_)
         earliest_ = e.next_retry;
+  }
+  // What is due at `now`, one at a time and without callbacks, instead of service(): a request to
+  // send, or an address that did not answer and is dropped. Call it until there is nothing.
+  struct due {
+    io::ipv4_address ip;
+    bool failed = false;
+  };
+  std::optional<due> next_due(time::instant now) noexcept {
+    if (now < earliest_)
+      return std::nullopt;
+    earliest_ = time::instant::max();
+    for (auto& e : entries_) {
+      if (!e.valid || !e.asking)
+        continue;
+      if (now >= e.next_retry) {
+        earliest_ = now; // there may be more
+        if (e.retries > cfg_.max_retries) {
+          e.valid = false;
+          return due{e.ip, true};
+        }
+        ++e.retries;
+        e.next_retry = now + cfg_.retry;
+        return due{e.ip, false};
+      }
+      earliest_ = std::min(earliest_, e.next_retry);
+    }
+    return std::nullopt;
   }
   void clear() noexcept {
     for (auto& e : entries_)
@@ -221,15 +288,16 @@ private:
         return &e;
     return nullptr;
   }
-  entry& victim() noexcept {
-    entry* v = &entries_[0];
+  // Where a new entry goes: a free one, else the least recently used with a MAC, else none.
+  entry* room() noexcept {
+    entry* oldest = nullptr;
     for (auto& e : entries_) {
       if (!e.valid)
-        return e;
-      if (e.used < v->used)
-        v = &e;
+        return &e;
+      if (e.complete && (!oldest || e.used < oldest->used))
+        oldest = &e;
     }
-    return *v;
+    return oldest;
   }
   config cfg_{};
   entry entries_[N]{};

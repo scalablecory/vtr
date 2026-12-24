@@ -39,19 +39,23 @@ enum class map_error {
   wraps,                // a range past the end of the 64-bit address space
   overlaps              // two descriptors share pages (the same memory given out twice)
 };
-inline const char* describe(map_error e) noexcept {
-  switch (e) {
+// `why` in words for the person who runs the program: a fault of the firmware each time.
+[[nodiscard]] constexpr const char* describe(map_error why) noexcept {
+  switch (why) {
   case map_error::descriptor_too_small:
+    return "the entries of the UEFI memory map are too small";
   case map_error::partial_descriptor:
-    return "malformed UEFI memory map";
+    return "the UEFI memory map ends inside an entry";
   case map_error::too_many_pages:
+    return "a range in the UEFI memory map is impossibly large";
   case map_error::unaligned:
+    return "a range in the UEFI memory map starts inside a page";
   case map_error::wraps:
-    return "malformed UEFI memory descriptor";
+    return "a range in the UEFI memory map ends past the last address";
   case map_error::overlaps:
-    return "overlapping UEFI memory descriptors";
+    return "two ranges in the UEFI memory map overlap";
   }
-  return "malformed UEFI memory map";
+  return "unknown error";
 }
 
 // RAM the image runs on and maps as such: loader, boot-services, conventional and ACPI

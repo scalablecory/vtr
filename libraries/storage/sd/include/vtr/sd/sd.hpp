@@ -241,6 +241,24 @@ concept high_speed_host = host_controller<H> && requires(H& h, const H& ch, bool
   { h.set_high_speed(on) } -> std::same_as<io::result<void>>;
 };
 
+// A host controller that can say how the lock switch of the card in its slot stands. The
+// switch is a slide on the card's edge; the card does not know of it, so only a slot with a
+// wire for it can tell, and nothing but the host keeps a locked card from being written.
+template <class H>
+concept lock_switch_host = host_controller<H> && requires(const H& ch) {
+  { ch.write_protected() } -> std::same_as<bool>;
+};
+
+// The host H of a slot that has that wire, as its owner says: a card over obeys_lock<H> is
+// read-only while it is locked (its geometry, and writes throw state_conflict (read_only)).
+// Without the wire a controller may call every card locked, so a plain H is not asked.
+template <lock_switch_host H>
+class obeys_lock : public H {
+public:
+  using H::H;
+  using asks_lock_switch = void; // what the card looks for
+};
+
 // Awaits one request the caller owns (it must stay where it is until the await ends).
 template <host_controller H>
 class request_awaiter {

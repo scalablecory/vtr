@@ -25,8 +25,7 @@ struct flash final : spi::sim::target {
 vtr::task<void> show(spi::device auto& chip, vtr::lease buffer) {
   const auto found = co_await who::who_is_there(chip, std::move(buffer));
   if (!found)
-    std::puts(found.error() == spi::error::timeout ? "the controller does not finish"
-                                                   : "the bus failed");
+    std::puts(describe(found.error()));
   else if (const auto [maker, kind, size] = *found; maker == 0)
     std::puts("nobody there");
   else

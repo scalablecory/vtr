@@ -1,6 +1,6 @@
 # tcp
 
-Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0234.
+Status: preview (0.4.0). Decisions 0019, 0022, 0042, 0234, 0240.
 
 Names: target `vtr::tcp`, include `<vtr/tcp/...>`, namespace `vtr::tcp`.
 
@@ -18,11 +18,18 @@ time in and pulls segments out. Sockets, listeners and demultiplexing live in `n
 - RFC 5961 challenge ACKs through a shared `challenge_limiter`; urgent data inline with
   the mark reported (`urgent_offset`, `mark_urgent`); keep-alive; ICMP errors
   (`on_icmp_error`); orderly and abortive close, TIME-WAIT.
+- Whole packets over IPv4 and IPv6 in one call each way, with the ECN bits; the reset that
+  refuses a segment; first numbers from a secret (RFC 6528).
+- `limited_connection`: a connection with a limit of its own and a safe `close`.
+- A simulated line between two connections, for tests.
 
 API: `vtr/tcp/tcp.hpp` (`connection`, `config`, `segment`, `parse`, `write`, `outgoing`,
-`state`, `connection_stats`), `vtr/tcp/challenge_limiter.hpp` (`challenge_limiter`).
+`state`, `connection_stats`, `make_first_numbers`), `vtr/tcp/packet.hpp` (`parse`,
+`write_packet`, `refusal`), `vtr/tcp/limited_connection.hpp` (`limited_connection`),
+`vtr/tcp/challenge_limiter.hpp` (`challenge_limiter`), `vtr/tcp/testing/line.hpp`
+(`testing::line`).
 
-Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`) and `netstack_input_fuzz`.
+Untrusted input: segments from the network, fuzzed by `tcp_connection_fuzz` (two connections over a wire the input drives: segment sequences, bursts cut as a device would, refused outputs, lent writes, path MTU changes, SYN-cookie handshakes; also built minimal, with CUBIC and with pacing: `tcp_connection_minimal_fuzz`, `tcp_connection_cubic_fuzz`, `tcp_connection_pacing_fuzz`), `tcp_packet_fuzz` (any bytes as a packet of either family, what was read written again, and its refusal) and `netstack_input_fuzz`.
 Footprint gate: `tcp_footprint`.
 Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.md`, `rfc3168.md`,
 `rfc5681.md`, `rfc5961.md`, `rfc6298.md`, `rfc6582.md`, `rfc7323.md`, `rfc8985.md`,
@@ -37,6 +44,12 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9293.md`, `rfc2018.m
   connection's storage, which `tcp.hpp` includes.
 - `include/vtr/tcp/challenge_limiter.hpp`: `challenge_limiter`, the budget of challenge
   ACKs that a stack's connections share (`tcp.hpp` includes it).
+- `include/vtr/tcp/detail/first_numbers_impl.hpp`: the keyed hash behind
+  `make_first_numbers`.
+- `include/vtr/tcp/packet.hpp`: segments in whole IPv4 and IPv6 packets, and `refusal`.
+- `include/vtr/tcp/limited_connection.hpp`: `limited_connection`, around a `connection`.
+- `include/vtr/tcp/testing/line.hpp`: for tests, not for images: two connections and a line
+  that delays, loses, reorders and marks, on a clock that jumps.
 - `src/tcp.cpp`: the segment codec, the send buffer and ring, and the connection's setup
   (reset, opens, SYN cookies), MSS and path MTU, state changes and the application's
   read, write and close.
@@ -70,8 +83,11 @@ Nothing waits, so there is nothing to cancel; `abort()` ends a connection at onc
 reset if the peer knows of it.
 
 ### Errors
-Every function is `noexcept`. `parse` returns nothing for a segment it refuses, without a
-reason, because a peer chooses how often that happens. A connection that ended badly is
+Every function is `noexcept`. The `parse` of `packet.hpp` returns a `std::expected` with an
+`ip::error` for a packet it refuses, and that of `tcp.hpp` nothing for a segment, without a
+reason: values, because a peer chooses how often that happens. `write_packet` says
+`no_room` for a buffer that is too small and leaves it as it was; `not_sent` then gives the
+segment back. A connection that ended badly is
 `finished()` and `error()` holds an `io::error`: `connection_refused`, `connection_reset`,
 `timed_out`, `connection_aborted` (our own `abort`), or what `on_icmp_error` reported.
 `write` returns how many bytes it took, 0 on a connection that takes no more; `read` 0
@@ -82,7 +98,7 @@ unread. A connection that was never opened is `finished()` too, without an error
 The two rings' sizes (the composition's), 4 out-of-order ranges, 8 send ranges, a window
 shift of at most 14. No coroutines, no frames: a connection is a state machine the stack
 drives. `sizeof(connection)` is 1488 bytes by default on LP64, 848 with every per-build
-feature off.
+feature off. A `limited_connection` has 16 more.
 
 ### Features chosen per build
 Decision 0042: `VTR_TCP_TIMESTAMPS`, `VTR_TCP_SACK`, `VTR_TCP_ECN`, `VTR_TCP_RACK`
@@ -103,7 +119,10 @@ timeout resends it (a fast retransmission resends the data alone; the FIN follow
 it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms, immediate
 for every second full segment and for anything out of order), window scaling offered,
 keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`, `set_quickack`
-and `set_keepalive` change them on a live connection.
+and `set_keepalive` change them on a live connection. Keep-alive asks whenever nothing is
+outstanding (RFC 9293 3.8.4), on a half-closed connection too; with data or a FIN
+outstanding, the retransmission or persist timer finds out instead. An orphan in
+FIN-WAIT-2 has its own limit, `orphan_fin_timeout`.
 
 The effective send MSS is the smaller of the negotiated MSS, the path's
 (`set_path_mtu(mtu)` from the host, `mtu - 40`, never below 536) and the interface's
@@ -258,13 +277,6 @@ Without timestamps the connection has none of those options.
   it, it resets the connection (RFC 9293 3.6.1), and what was written and not yet
   delivered is dropped. A server whose client may still be sending reads and discards
   until `eof()` instead, with a time limit.
-- **Keep-alive aborts a half-closed connection unasked.** After `shutdown_write` and its
-  acknowledgment (FIN-WAIT-2), `on_timer` counts probes that `next_output` never sends,
-  so the connection ends as `timed_out` though the peer is alive. Turn it off before
-  `shutdown_write`.
-- **An ended connection can keep timers.** After `abort` with data in flight, on a
-  connection with RACK, `next_deadline()` still comes and a second reset goes out minutes
-  later. A `reset` for the next connection ends it.
 - **Window scaling without PAWS.** With `window_scaling` on and a receive buffer above
   64 KiB, the shift is above 0. At 300 to 400 MB/s the sequence space then wraps in about
   10 s, and without timestamps an old duplicate segment from a previous wrap can be
@@ -274,22 +286,22 @@ Without timestamps the connection has none of those options.
   only with PAWS. In a build without timestamps, it must not negotiate scaling with
   those peers at all.
 - **Four out-of-order ranges.** The receiver tracks at most four ranges of out-of-order
-  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK
-  it never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data
-  SACKed and would resend it only after its RTO), so the data that would need a fifth
-  range is forgotten instead, unSACKed, and the sender resends it as a hole. Either way
+  data. Without SACK it keeps those nearest RCV.NXT, forgetting the farthest; with SACK it
+  never forgets a range it has reported (RFC 2018 8: the sender keeps SACKed data SACKed
+  and would resend it only after its RTO), so the data that would need a fifth range is
+  forgotten instead, unSACKed, and the sender resends it as a hole. Either way
   `ranges_dropped` counts it and the data must be sent again. A peer without SACK (or a
   build without it) learns of each hole only through duplicate ACKs or its retransmission
   timer. On a heavily reordering path a large window then recovers slowly (seconds, not
   minutes). The sender's scoreboard likewise keeps four ranges: holes above the fourth
   wait for the scoreboard to move up.
-- **The caller makes the secrets.** `open_active` and `open_passive` take the initial
-  sequence number, and a timestamp offset that is 0 unless given, and check neither. From a
-  counter or a clock, the first lets an outsider inject data into a connection, and the
-  second tells how long the machine has been up: both come from a keyed hash or an entropy
-  source, as the netstack's do.
-- **Segments leave `next_output` without ports.** `outgoing::seg` has zeros there; the
-  caller, who knows the addresses, fills them in before `write`.
+- **The caller makes the secrets.** `open_active` and `open_passive` take a key, or the
+  initial sequence number and the offset of the timestamps, and check none of them. A key
+  that somebody can guess, or a number from a counter or a clock, lets an outsider inject
+  data into a connection, and the offset tells how long the machine has been up. The key
+  comes from the machine's entropy.
+- **Segments leave `next_output` without ports.** `outgoing::seg` has zeros there.
+  `write_packet` fills them in; a caller of `write` does it before.
 
 ## Not supported
 Pacing of fast and RACK retransmissions, HyStart++ and CUBIC's spurious-loss undo, RACK's
@@ -312,7 +324,8 @@ delivery, ordinary half-close, duplicate/out-of-window payload and ACK/FIN contr
 virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle, the ACK
 policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "peer:" cases
 play the peer of every exchange the connection starts: a peer that accepts, refuses,
-answers late, twice or never. `tcp_differential_netns` sends the same segments to Linux's
+answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the first
+numbers and `limited_connection`. `tcp_differential_netns` sends the same segments to Linux's
 TCP over TAP and to this stack and compares the answers. SYN flood eviction is tested in
 `netstack_ipv4_test`; the fuzz targets are named under "Untrusted input". Per-test
 evidence is in `tests/README.md`.

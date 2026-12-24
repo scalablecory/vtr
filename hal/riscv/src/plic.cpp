@@ -93,7 +93,7 @@ void enable_line(unsigned line) noexcept {
     return;
   // Completes the claim the handler left open: the gateway forwards the source again. One
   // store, so no masking. A wait that is the line's first completes a claim that nobody
-  // made: the PLIC does not check that, and the gateway has nothing to wait for.
+  // made: the PLIC does not compare the ID with the last claim's ("Interrupt Completion").
   reg(claim_register()) = sources[line - first_line];
   cpu::fence();
 }

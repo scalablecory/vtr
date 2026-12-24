@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/uefi/gop.hpp>
 
@@ -246,4 +247,8 @@ TEST_CASE("uefi gop: the framebuffer's pages are asked for at their address as r
   CHECK(f.page_requests[0][1] == reserved);
   CHECK(f.page_requests[0][2] == 2u); // 0x80000000 to 0x80002000
   CHECK(f.page_requests[0][3] == 0x80000000u);
+}
+
+TEST_CASE("uefi gop: each reason for no display has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(display_absent::no_gop, display_absent::not_linked), "");
 }

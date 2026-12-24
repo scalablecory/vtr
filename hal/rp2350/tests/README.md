@@ -3,8 +3,9 @@
 The evidence behind the README's Verification section. The mutation specs are in
 `mutations.json`; rerun them with `tools/mutate.py --spec hal/rp2350/tests/mutations.json`.
 
-Every block is tested against a register model in `tests/` written from the datasheet,
-behind a bus with the atomic set/clear/XOR aliases (`model_bus.hpp`).
+Every block is tested against a register model written from the datasheet, in
+`hal/rp2350/include/vtr/rp2350/testing/`, behind a bus with the atomic set/clear/XOR
+aliases (`model_bus.hpp`).
 
 ## rp2350_clocks_test
 

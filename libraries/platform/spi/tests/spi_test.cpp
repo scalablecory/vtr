@@ -8,6 +8,7 @@
 #include <vtr/spi/sim.hpp>
 #include <vtr/spi/spi.hpp>
 #include <vtr/spi/testing/contract.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
@@ -348,4 +349,8 @@ TEST_CASE("spi: word helpers store little-endian and mask to the word size") {
   CHECK_EQ(spi::load_word(b, 1, 32), 0x12345678u);
   CHECK_EQ(spi::sim::reverse_bits(0x1, 12), 0x800u);
   static_assert(spi::word_bytes(1) == 1 && spi::word_bytes(9) == 2 && spi::word_bytes(17) == 4);
+}
+
+TEST_CASE("spi: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::fault), "");
 }

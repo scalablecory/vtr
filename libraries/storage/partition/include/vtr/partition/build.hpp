@@ -1,6 +1,10 @@
 // Writing partition tables into a disk image in memory: a GPT (protective MBR, primary
 // header and entry array, backup entry array and header, CRCs) or an MBR. For tests,
 // image tools and installers that hold the disk's first and last blocks in memory.
+//
+// Onto a disk that holds something, in this order: zeros over block 0, then a flush, so that
+// a power cut leaves no part of the old and the new in one; a GPT's blocks at the end of the
+// disk; those from block 1 on; a flush; block 0; a flush.
 #pragma once
 
 #include <cstring>
@@ -51,15 +55,30 @@ inline void put_header(std::byte* p, std::uint64_t my, std::uint64_t alt, const 
   store_le32(p + 88, array_crc);
   store_le32(p + 16, crc32(std::span<const std::byte>(p, 92)));
 }
+// Whether each partition has a type and lies in the usable range, and no two share a block.
+inline bool parts_fit(std::span<const gpt_spec> parts, const gpt_layout& layout) noexcept {
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    const gpt_spec& part = parts[i];
+    if (part.type.is_zero() || part.first > part.last || part.first < layout.first_usable ||
+        part.last > layout.last_usable)
+      return false;
+    for (const gpt_spec& other : parts.first(i))
+      if (part.first <= other.last && other.first <= part.last)
+        return false;
+  }
+  return true;
+}
 } // namespace detail
 
-// Writes a whole GPT into `image` (image.size() / block_size blocks). False if the image
-// is too small or there are more partitions than entries.
+// Writes a whole GPT into `image` (image.size() / block_size blocks). False, with nothing
+// written, if the image is too small, there are more partitions than entries, or a partition
+// has a type of zeros (a reader takes it for an unused entry), ends before it starts, leaves
+// the usable range (layout_for) or overlaps another.
 inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, const guid& disk,
                       std::span<const gpt_spec> parts, std::uint32_t entry_count = 128) noexcept {
   const std::uint64_t blocks = image.size() / block_size;
   const gpt_layout l = layout_for(blocks, block_size, entry_count);
-  if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count)
+  if (blocks < 2 * l.array_blocks + 4 || parts.size() > entry_count || !detail::parts_fit(parts, l))
     return false;
   const std::size_t array_bytes = std::size_t{entry_count} * 128;
   // The entry array, primary copy.
@@ -98,9 +117,12 @@ inline bool build_gpt(std::span<std::byte> image, std::uint32_t block_size, cons
 }
 
 // Writes an MBR with up to four entries into `sector` (512 bytes), keeping its first 440
-// bytes (boot code).
+// bytes (boot code), unless it is the boot sector of a FAT, exFAT or NTFS volume: those bytes
+// then describe the volume, which would go on being found beside the table, and are cleared.
 inline void build_mbr(std::span<std::byte> sector, std::span<const mbr_entry> entries,
                       std::uint32_t disk_signature) noexcept {
+  if (is_volume_boot_record(sector))
+    std::memset(sector.data(), 0, 440);
   store_le32(sector.data() + 440, disk_signature);
   std::memset(sector.data() + 444, 0, 66);
   for (std::size_t i = 0; i < entries.size() && i < 4; ++i) {

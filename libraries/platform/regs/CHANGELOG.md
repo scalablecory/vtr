@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `describe(fault_kind)`: what the simulated space would not accept, in words.
 - `USAGE.md`, the usage guide, with four examples that replace the one that only called the
   API. The README has the common sections and says which operations a write-only register's
   field and a self-clearing register allow. Its hazards are titled, two of them new: inside

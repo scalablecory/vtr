@@ -23,6 +23,7 @@ them) and pass this library's contract suite on their register models.
   `check_read`, `load_sample`, `store_sample` (little-endian, sign-extended to the
   storage width).
 - `transmitter`, `receiver`, `port` and `controller` concepts.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<Depth>` with a far end (`sim::sink`, `sim::source`), virtual time and
   faults.
 - `testing::run_case`: the contract suite and its `wire` far end.

@@ -237,9 +237,17 @@ TEST_CASE("partition: GPT entries outside the usable range, reversed or overlapp
           "refused") {
   const auto l = pt::layout_for(2048, 512);
   const auto refused = [&](pt::gpt_spec a, pt::gpt_spec b) {
-    disk d(2048);
-    const pt::gpt_spec parts[] = {a, b};
-    REQUIRE(pt::build_gpt(d.image, 512, disk_id, parts));
+    disk d = two_partitions();
+    std::byte* entry = d.block(2).data(); // build_gpt() refuses these: written over good ones
+    for (const pt::gpt_spec& part : {a, b}) {
+      store_le64(entry + 32, part.first);
+      store_le64(entry + 40, part.last);
+      entry += 128;
+    }
+    const std::span<const std::byte> image = d.image;
+    store_le32(d.block(1).data() + 88, pt::crc32(image.subspan(2 * 512, 128 * 128)));
+    reseal(d, 1);
+    d.block(2047)[0] = std::byte{0}; // no backup to turn to
     auto t = read(d);
     CHECK(!t);
     if (!t)
@@ -463,6 +471,106 @@ TEST_CASE("partition: a logical partition over the next EBR, or GPT over a heade
 TEST_CASE("partition: a device that fails its reads is an I/O error") {
   disk d = two_partitions();
   CHECK(read(d, true).error() == pt::error::io);
+}
+
+// The last blocks of a disk: the backup entry array and the backup header.
+void take_backup_of(disk& d, const disk& from) {
+  const std::size_t bytes = 33 * std::size_t{d.bs};
+  std::memcpy(d.image.data() + d.image.size() - bytes,
+              from.image.data() + from.image.size() - bytes, bytes);
+}
+
+TEST_CASE("partition: two sound GPT copies with other partitions are said to differ") {
+  disk same = two_partitions();
+  CHECK(!read(same)->copies_differ);
+  const auto usable = pt::layout_for(2048, 512);
+  const pt::gpt_spec moved[] = {
+      {pt::type_guid::efi_system, part_a, usable.first_usable, 999, 0, "EFI system"},
+      {pt::type_guid::linux_data, part_b, 1001, usable.last_usable, 1ull << 60, "data"},
+  };
+  disk other(2048);
+  for (const pt::guid& id : {disk_id, part_b}) { // the same disk, then another one
+    REQUIRE(pt::build_gpt(other.image, 512, id, moved));
+    disk d = two_partitions();
+    take_backup_of(d, other);
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(t->copies_differ);
+    CHECK(t->primary_ok);
+    REQUIRE(t->count == 2u); // still read, by the first copy
+    CHECK_EQ(t->parts[1].first, 1000u);
+    CHECK_EQ(t->backup_ok, id == disk_id);
+  }
+}
+
+TEST_CASE("partition: a copy that is damaged is not said to differ") {
+  for (const std::uint64_t header : {1u, 2047u}) {
+    disk d = two_partitions();
+    d.block(header)[56] ^= std::byte{1};
+    auto t = read(d);
+    REQUIRE(t);
+    CHECK(!t->copies_differ);
+    CHECK(t->primary_ok != t->backup_ok);
+  }
+}
+
+TEST_CASE("partition: build_mbr keeps boot code, and clears the boot sector of a volume") {
+  const pt::mbr_entry one[] = {{.type = 0x0c, .first = 64, .count = 1000}};
+  for (const bool volume : {false, true}) {
+    std::vector<std::byte> sector(512, std::byte{0x5a});
+    sector[0] = std::byte{0xeb};
+    sector[2] = std::byte{0x90};
+    if (volume)
+      std::memcpy(sector.data() + 3, "EXFAT   ", 8);
+    sector[510] = std::byte{0x55};
+    sector[511] = std::byte{0xaa};
+    std::vector<std::byte> before = sector;
+    pt::build_mbr(sector, one, 7);
+    if (volume)
+      std::memset(before.data(), 0, 440);
+    CHECK(std::memcmp(sector.data(), before.data(), 440) == 0);
+    CHECK(!pt::is_volume_boot_record(sector));
+    const auto made = pt::parse_mbr(sector, 2048);
+    REQUIRE(made);
+    CHECK_EQ(made->entries[0].count, 1000u);
+  }
+}
+
+TEST_CASE("partition: build_gpt refuses what the reader refuses, and leaves the image alone") {
+  const std::uint64_t first = pt::layout_for(2048, 512).first_usable;
+  const std::uint64_t last = pt::layout_for(2048, 512).last_usable;
+  const pt::guid type = pt::type_guid::linux_data;
+  const pt::gpt_spec good{type, part_a, first, last, 0, "all"};
+  const std::vector<std::vector<pt::gpt_spec>> bad{
+      {{type, part_a, first, last + 1, 0, "past the end"}},
+      {{type, part_a, first - 1, 999, 0, "over the table"}},
+      {{type, part_a, 1000, 999, 0, "backwards"}},
+      {{{}, part_a, 1000, 1999, 0, "of no type"}},
+      {{type, part_a, 1000, 1999, 0, "one"}, {type, part_b, 1999, 2000, 0, "over its end"}},
+      {{type, part_a, 1000, 1999, 0, "one"}, {type, part_b, 900, 1000, 0, "over its start"}},
+  };
+  std::vector<std::byte> image(2048 * 512, std::byte{0x5a});
+  const std::vector<std::byte> before = image;
+  for (const auto& parts : bad) {
+    CHECK(!pt::build_gpt(image, 512, disk_id, parts));
+    CHECK(image == before);
+  }
+  CHECK(pt::build_gpt(image, 512, disk_id, std::span(&good, 1)));
+  const pt::gpt_spec touching[] = {{type, part_a, first, 999, 0, "one"},
+                                   {type, part_b, 1000, last, 0, "right behind"}};
+  CHECK(pt::build_gpt(image, 512, disk_id, touching));
+}
+
+TEST_CASE("partition: each error has a text of its own, and no other value has one") {
+  constexpr unsigned errors = static_cast<unsigned>(pt::error::io) + 1; // io is the last
+  for (unsigned i = 0; i < errors; ++i) {
+    const std::string text = pt::describe(static_cast<pt::error>(i));
+    CHECK(text != "unknown error");
+    for (unsigned j = 0; j < i; ++j)
+      CHECK(text != pt::describe(static_cast<pt::error>(j)));
+  }
+  for (unsigned i = errors; i < 256; ++i)
+    CHECK_EQ(std::string(pt::describe(static_cast<pt::error>(i))), "unknown error");
 }
 
 TEST_CASE("partition: reads sgdisk's GPT and sfdisk's MBR; sgdisk accepts ours") {

@@ -4,6 +4,20 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME random KIND portable HEADER_ONLY DEPS core)
 vtr_test(NAME random_test SOURCES tests/random_test.cpp DEPS random)
+# A dropped `fill` draws a warning: tests/random_dropped.cpp.
+if(TARGET random_test)
+  set(dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/random_dropped.rsp)
+  file(GENERATE OUTPUT ${dropped_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:random_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2)
+    add_test(NAME random_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/random_dropped.cpp)
+    set_tests_properties(random_dropped_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+  endforeach()
+  set_tests_properties(random_dropped_1 random_dropped_2 PROPERTIES
+    PASS_REGULAR_EXPRESSION "nodiscard")
+endif()
 vtr_benchmark(NAME random_bench SOURCES benchmarks/random_bench.cpp DEPS random)
 vtr_example(NAME random_example SOURCES examples/random_example.cpp DEPS random
   OUTPUT examples/random_example.out FOOTPRINT random)

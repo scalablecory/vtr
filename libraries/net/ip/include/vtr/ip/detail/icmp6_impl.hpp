@@ -151,15 +151,16 @@ inline std::optional<options> parse_options(std::span<const std::byte> o) noexce
   return r;
 }
 
-inline bool valid_nd(const v6::header& h, std::span<const std::byte> msg,
+inline bool valid_nd(const v6::header& h, std::span<const std::byte> msg, std::uint8_t wanted,
                      std::size_t min) noexcept {
-  return h.hop_limit == 255 && msg.size() >= min && std::to_integer<std::uint8_t>(msg[1]) == 0 &&
-         verify(h.source, h.destination, msg) == 0;
+  return h.hop_limit == 255 && msg.size() >= min &&
+         std::to_integer<std::uint8_t>(msg[0]) == wanted &&
+         std::to_integer<std::uint8_t>(msg[1]) == 0 && verify(h.source, h.destination, msg) == 0;
 }
 
 inline std::optional<router_advertisement> parse_ra(const v6::header& h,
                                                     std::span<const std::byte> msg) noexcept {
-  if (!valid_nd(h, msg, 16) || !h.source.is_link_local())
+  if (!valid_nd(h, msg, type::router_advertisement, 16) || !h.source.is_link_local())
     return std::nullopt;
   auto o = parse_options(msg.subspan(16));
   if (!o)
@@ -178,7 +179,7 @@ inline std::optional<router_advertisement> parse_ra(const v6::header& h,
 
 inline std::optional<neighbor_solicitation> parse_ns(const v6::header& h,
                                                      std::span<const std::byte> msg) noexcept {
-  if (!valid_nd(h, msg, 24))
+  if (!valid_nd(h, msg, type::neighbor_solicitation, 24))
     return std::nullopt;
   auto o = parse_options(msg.subspan(24));
   if (!o)
@@ -198,7 +199,7 @@ inline std::optional<neighbor_solicitation> parse_ns(const v6::header& h,
 
 inline std::optional<neighbor_advertisement> parse_na(const v6::header& h,
                                                       std::span<const std::byte> msg) noexcept {
-  if (!valid_nd(h, msg, 24))
+  if (!valid_nd(h, msg, type::neighbor_advertisement, 24))
     return std::nullopt;
   auto o = parse_options(msg.subspan(24));
   if (!o)
@@ -217,7 +218,7 @@ inline std::optional<neighbor_advertisement> parse_na(const v6::header& h,
 
 inline std::optional<redirect_message> parse_redirect(const v6::header& h,
                                                       std::span<const std::byte> msg) noexcept {
-  if (!valid_nd(h, msg, 40) || !h.source.is_link_local())
+  if (!valid_nd(h, msg, type::redirect, 40) || !h.source.is_link_local())
     return std::nullopt;
   auto o = parse_options(msg.subspan(40));
   if (!o)

@@ -23,6 +23,7 @@ use.
 - `completion{status, transferred, buffer}`: the bytes moved, all of them on success.
 - `device` and `controller` concepts; `check_config` and `check`, the request checks
   every controller makes; `load_word`, `store_word`.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::controller<ChipSelects, Depth>` with targets, virtual time and faults.
 - `testing::run_case`: the contract suite.
 

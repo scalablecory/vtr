@@ -21,6 +21,7 @@ use.
   BCM2835's, the RP2350's SIO); a static one's write is one store of a constant.
 - `edge_input`, `edge_latch`, `edge_awaiter`: armed edges latched, awaited, coalesced.
 - `level_input`, `level_awaiter`, `level_waiters`: a one-shot wait for a level.
+- `describe(error)`: an error in words, for the person who runs the program.
 - `sim::bank<Count>`: a simulated bank with test-driven inputs and faults.
 - `testing::run_case`: the contract suite every implementation passes.
 
