@@ -45,6 +45,9 @@ the one that a real caller has over the one that shows a feature.
   card is somebody else's, when the table is not there?), and a second reader of the
   examples alone. Three storage examples lost data, and the prose around them was written
   twice.
+- Two questions of each example before a reader sees it: "what if this is called again after
+  it failed?" for each call, and "what does this read when the wire is loose, high or low?"
+  for each pin.
 - For a library that answers "is this genuine?", the example with the forgery is the first
   to write: the refusal stands beside the success. It takes its keys from the real source
   of entropy, and prints only what does not depend on them.

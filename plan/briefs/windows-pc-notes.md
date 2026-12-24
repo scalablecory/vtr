@@ -50,7 +50,10 @@ Since a596484f9:
   from configuring at all, and no tier saw it (E63).
 - **For `.claude/agents/vtr-worker.md`** (12l usage-formats self-review): the strings of an
   edit do not end in a space, which broke every preset's configuring twice; and a command
-  that has printed nothing for five minutes is looked at, not waited for.
+  that has printed nothing for five minutes is looked at, not waited for. (12m
+  errors-and-models self-review) A failure's log is read to its end before "cause unknown" is
+  written; and image sizes are written into the README and the showcase only by the lead who
+  claims them.
 - **`hello_web_trace_names_size` fails on main** (kvm-x86_64; `ci.sh outer` does not run it):
   the image's table of function names is 73,262 bytes, its budget 65,536. By the builds on
   this PC it was 60,575 bytes on 2026-12-22 (2,025 functions), 71,202 by 00:51 on
