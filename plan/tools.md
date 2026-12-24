@@ -80,6 +80,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 - [ ] **A0.** `mutate.py --append-batch FILE`: run a list of proposed entries and append
   the killed ones to their spec. (From the M5 dashboard-gaps self-review, 2026-12-23.)
+- [ ] **A0b.** `mutate.py --why-killed`: which check (file, line, message) killed each
+  mutant, instead of digging it out of `build/logs/`. (From the M5 HTTP-versions
+  self-review, 2026-12-23.)
 - [ ] **A6.** `--append-to` writes the entry's `"preset"` when `-p` is given, and takes
   several mutations in one call over one baseline, building and running each once. (From
   tools batch 5, 2026-12-16: a kvm-x86_64 `hello_web_qemu` entry written without its
@@ -726,6 +729,8 @@ Done:
   a margin. (From the 12d error-handler self-review, 2026-12-14; needs the images built.)
 - [ ] **D28.** `footprint.py diff --match REGEX`, to compare only the symbols that match.
   (From the 12k AES-GCM and Huffman self-review, 2026-12-23.)
+- [ ] **D29.** `footprint.py targets [-p PRESET]`: the image and program names `diff`
+  accepts. (From the M5 HTTP-versions self-review, 2026-12-23.)
 
 Done:
 
