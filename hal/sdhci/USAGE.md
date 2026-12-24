@@ -458,6 +458,10 @@ and again:      read from card 0000cafe
   `vtr::sdhci::host<vtr::sdhci::adma2<registers, dma>>` the controller fetches the data
   itself, where it can. The Pi's cannot.
   [`sd_pci_demo.cpp`](../../platforms/aarch64-kernel/demo/sd_pci_demo.cpp) shows it.
+- **The little lock on the side of a card** is looked at only in a slot that you declare
+  as `vtr::sd::obeys_lock<vtr::sdhci::host<registers>>`, from `<vtr/sd/sd.hpp>`, and only
+  a slot with a wire for it can tell. A write to a locked card then throws, with the code
+  `read_only`.
 - **A Wi-Fi chip in the place of a card:** `host<sdio_slot<registers>>` is for
   [`sdio`](../../libraries/storage/sdio/README.md).
 

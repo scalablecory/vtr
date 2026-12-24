@@ -67,9 +67,8 @@ it in use.
   request refused for want of a resource (no_buffer_space) or canceled as "present",
   and asks again at the next check. A hub that is silent for `request_limit` is a loss.
 
-Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from
-a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity,
-capacity and mode data (`usb_mass_storage_fuzz`). Footprint gate: `usb_footprint`.
+Untrusted input: descriptors, strings, notifications, hub status and keyboard reports from a USB device (`usb_descriptor_fuzz`), and a stick's status, data stages, sense, identity, capacity and mode data (`usb_mass_storage_fuzz`).
+Footprint gate: `usb_footprint`.
 
 ## Files
 
