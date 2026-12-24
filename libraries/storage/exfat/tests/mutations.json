@@ -38,6 +38,46 @@
   "why": "a growing directory's set is updated in place when its parent has no free run"
  },
  {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "std::as_bytes(std::span(&before, 1));",
+  "to": "std::as_bytes(std::span(&before, 1)).first(0);",
+  "test": "exfat_records_test",
+  "filter": "127 records of a deleted one",
+  "why": "a checksum of the record alone takes a deleted recording's records for its own"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "  if (last != 0) // every time",
+  "to": "  if (last != 0 && found.brought_back != 0) // every time",
+  "test": "exfat_records_test",
+  "filter": "lost its power at any of its writes",
+  "why": "a start that looks at the recording only after a note misses the one repaired before"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_power.cpp",
+  "from": "  if (volume.needs_repair()) {",
+  "to": "  if (!volume.needs_repair())\n    co_return found;\n  if (volume.needs_repair()) {",
+  "test": "exfat_records_test",
+  "filter": "another machine repaired",
+  "why": "a start that looks at the recording only after its own repair misses another machine's"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_first.cpp",
+  "from": "  for (int i = 2; !named && named.error() == exfat::error::exists; ++i)",
+  "to": "  for (int i = 2; false && !named; ++i)",
+  "test": "exfat_clips_test",
+  "filter": "three clips under one name",
+  "why": "a clip whose name is taken is erased by the next one"
+ },
+ {
+  "file": "libraries/storage/exfat/examples/exfat_first.cpp",
+  "from": "{.create = true, .truncate = true}",
+  "to": "{.create = true}",
+  "test": "exfat_clips_test",
+  "filter": "whenever the power goes",
+  "why": "a clip begins with what an unfinished one left"
+ },
+ {
   "file": "libraries/storage/exfat/include/vtr/exfat/detail/exfat_dir_impl.hpp",
   "from": "  if (tried)\n    of->require_repair();",
   "to": "  if (tried)\n    (void)0;",
