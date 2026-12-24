@@ -201,7 +201,9 @@ struct config {
   // (RFC 5227 MAX_CONFLICTS, RATE_LIMIT_INTERVAL).
   unsigned max_conflicts = 10;
   time::duration rate_limit_interval = time::seconds(60);
-  // Send DHCPRELEASE when stopped while holding a lease (RFC 2131 4.4.6).
+  // Send DHCPRELEASE when stopped while holding a lease (RFC 2131 4.4.6), after the check of
+  // an address that is not in use yet (client::run). When it cannot be sent, the lease stays
+  // in the store.
   bool release_on_stop = true;
   // How long the address stays configured after the RELEASE is sent, so resolving the
   // server's link address (which needs our address) can finish.
@@ -227,6 +229,10 @@ struct client_stats {
   std::uint64_t receive_errors = 0;    // a receive failed (not by timeout or stop)
   std::uint64_t send_no_buffer = 0;    // a send found the pool empty
   std::uint64_t send_short_buffer = 0; // a pool buffer was shorter than max_request_size
+  std::uint64_t send_errors = 0;       // the socket did not send a message
+  // ACKs for this client that gave it no lease: no address a host may have, no server, a
+  // lease time of 0, or another address than the one it asked to keep.
+  std::uint64_t unusable_acks = 0;
 };
 
 // `Frames`: where the client's coroutine frames come from, any allocator of the family
@@ -266,7 +272,11 @@ public:
   void set_mac(io::mac_address mac) noexcept;
 
   // Runs the client until `stop` is canceled; then releases the lease (if configured) and
-  // unconfigures the interface.
+  // unconfigures the interface. A stop while a new address is checked for conflicts lets the
+  // check end first, 7 s at most with the default times: only then may the address send its
+  // own RELEASE (RFC 5227 2.1), and without one the server would hold it for the whole lease.
+  // With release_on_stop false, run() ends at once. What the constructor was given stays
+  // alive until run() has ended.
   vtr::task<void> run(io::cancel_token stop);
 
 private:
@@ -305,9 +315,20 @@ private:
   }
 
   bool take_lease(const message& m) noexcept;
+  // Takes an ACK's lease, only for the address `wanted` unless that is any(), and counts the
+  // ACK as taken or unusable.
+  bool take_ack(const message& m, io::ipv4_address wanted = {}) noexcept;
+
+  // Whether an acknowledged address is being checked that a stop must still release.
+  [[nodiscard]] bool owes_release() const noexcept {
+    return state_ == state::probing && cfg_.release_on_stop;
+  }
 
   // The one frame block the state coroutines below take turns in (decision 0040).
   using state_frames = vtr::alloc::single_instance_over<Frames>;
+
+  // The task of the state the client is in, not started.
+  vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
 
   // INIT -> SELECTING -> REQUESTING; ends in PROBING (ACK) or back in INIT.
   vtr::task<void> do_init(std::allocator_arg_t, state_frames&, io::cancel_token stop);
@@ -319,7 +340,7 @@ private:
   // INIT-REBOOT and REBOOTING (RFC 2131 3.2, 4.3.2): REQUEST the known address with no
   // server identifier and no ciaddr. ACK confirms it, NAK sends us to INIT. With no answer,
   // a lease that is still running (link return) is kept (3.2 allows it); one loaded from
-  // storage, whose times are unknown, is dropped.
+  // storage, whose times are unknown, is not used, and DISCOVER asks for it.
   vtr::task<void> do_reboot(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // BOUND -> RENEWING -> REBINDING; returns in BOUND (renewed) or INIT (lost).
@@ -357,6 +378,7 @@ private:
   time::instant restart_at_{};
   bool running_ = false, bound_ = false, link_returned_ = false;
   state state_ = state::init;
+  // The lease. Before one is taken, only the address of an earlier one: what to ask for.
   lease_info lease_{};
   time::instant request_sent_{};
   client_stats stats_{};

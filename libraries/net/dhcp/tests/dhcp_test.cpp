@@ -218,6 +218,7 @@ struct setup {
   server_script script;
   io::cancel_source stop;        // the server
   io::cancel_source client_stop; // the client, stopped first so its RELEASE is seen
+  bool client_ended = false;     // its run() returned
   bool release_on_stop = true;
   unsigned max_conflicts = 10;
   test_frames frames; // the client's coroutine frames
@@ -238,6 +239,7 @@ struct setup {
   template <class C>
   task<void> run_client(C& c) {
     co_await c.run(client_stop.token());
+    client_ended = true;
   }
 };
 
@@ -288,7 +290,9 @@ scenario(setup& s,
   s.seen_routes_dropped = c.lease().routes_dropped;
   s.done_at = s.n.ex.now();
   s.client_stop.request_cancel();
-  co_await s.n.ex.sleep_for(milliseconds(200));
+  for (int tenths = 0; !s.client_ended && tenths < 100; ++tenths)
+    co_await s.n.ex.sleep_for(milliseconds(100)); // it may finish checking its address
+  VTR_ASSERT(s.client_ended);
   s.stop.request_cancel();
   co_await s.n.ex.sleep_for(milliseconds(1));
 }
@@ -325,13 +329,11 @@ TEST_CASE("dhcp: the client's coroutine frames all come from its Frames allocato
   setup s;
   s.frames.set = &frames;
   REQUIRE(binds_and_renews(s));
-  // The README's figure: at most 5 frames live at once (5 with GCC 14, 2 with Clang 20
-  // -O2, which merges callee frames, HALO).
+  // The README's figure: at most 5 frames live at once (5 with GCC 14; Clang 20 at -O2 puts
+  // the frame of a coroutine that is awaited at once in its caller's, run's here in the
+  // test's, but not the states', which run holds in one block).
   CHECK(frames.high_water <= 5u);
-  // Under an optimizing Clang the client's run is awaited at once, so it and every state
-  // it awaits are elided into the test's frame (coro's VTR_CORO_AWAIT_ELIDABLE): none
-  // is allocated at all.
-  CHECK(frames.allocations > 0 || vtr::testing::elides_awaited_frames);
+  CHECK(frames.allocations > 0);
   CHECK_EQ(frames.in_use(), 0u);
 }
 
@@ -348,8 +350,9 @@ TEST_CASE("dhcp: the run loop's states share one frame block") {
       },
       seconds(2000), &ok)));
   REQUIRE(ok);
-  // One per growth, at most one per kind of state; none where Clang -O2 folds the state's
-  // frame into the loop's (HALO).
+  // One per growth, at most one per kind of state. None would mean that the compiler put
+  // every state's frame in the loop's, side by side.
+  CHECK(s.frames.aligned_requests >= 1);
   CHECK(s.frames.aligned_requests <= 4);
 }
 
@@ -578,7 +581,8 @@ TEST_CASE("dhcp: a failing socket paces retries instead of spinning") {
     stop.request_cancel();
     (void)s.n.run_until([] { return false; }, milliseconds(10));
     return st.discovers >= 3 && st.discovers <= 8 && st.receive_errors >= 3 &&
-           st.receive_errors <= st.discovers && sock.receives == st.receive_errors;
+           st.receive_errors <= st.discovers && sock.receives == st.receive_errors &&
+           st.send_errors == st.discovers;
   };
   CHECK(vtr::testing::holds_in_child(waits, spin_limit));
 }

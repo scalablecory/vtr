@@ -223,40 +223,50 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::run(io::cancel_token stop)
   while (!stop.requested()) {
     io::linked_cancel_source phase(stop);
     wake_ = &phase.source();
-    const io::cancel_token t = phase.token();
-    if (bound_) {
-      if (state_ == state::confirming)
-        co_await do_confirm(std::allocator_arg, frames, t);
-      else
-        co_await do_bound(std::allocator_arg, frames, t);
-    } else if (host_->managed()) {
-      co_await do_acquire(std::allocator_arg, frames, t);
-    } else if (host_->other()) {
-      co_await do_information(std::allocator_arg, frames, t);
-    } else {
-      state_ = state::idle;
-      co_await wait_out(time::instant::max(), t);
-    }
+    // Named, not awaited at once: Clang would then place the frame of every state in this
+    // coroutine's, side by side, and leave the shared block unused (coro's README, "Elision").
+    vtr::task<void> step = next_state(frames, phase.token());
+    co_await std::move(step);
     wake_ = nullptr;
     if (link_returned_ && !stop.requested()) {
       link_returned_ = false;
-      if (bound_)
-        state_ = state::confirming;
+      // Unbound, it may be on another link: what was offered there is asked for no more.
+      state_ = bound_ ? state::confirming : state::soliciting;
     }
   }
   running_ = false;
-  if (bound_) {
-    if (cfg_.release_on_stop) {
-      ++stats_.releases;
-      request_fields f = fields(message_type::release, next_xid());
-      f.server = &lease_.server;
-      f.ia = true;
-      f.address = lease_.address;
-      co_await send(f);
+  if (bound_ && cfg_.release_on_stop) {
+    const bool sent = co_await release();
+    if (sent)
       (void)co_await timers_->sleep_until(timers_->now() + cfg_.release_linger);
-    }
-    unbind();
   }
+  unbind();
+  state_ = state::idle;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<void> client<Socket, Timers, Host, Frames>::next_state(state_frames& frames,
+                                                                 io::cancel_token stop) {
+  if (state_ == state::requesting)
+    return do_request(std::allocator_arg, frames, stop);
+  if (bound_ && state_ == state::confirming)
+    return do_confirm(std::allocator_arg, frames, stop);
+  if (bound_ && state_ == state::checking)
+    return do_check(std::allocator_arg, frames, stop);
+  if (bound_)
+    return do_bound(std::allocator_arg, frames, stop);
+  if (host_->managed())
+    return do_acquire(std::allocator_arg, frames, stop);
+  if (host_->other())
+    return do_information(std::allocator_arg, frames, stop);
+  return do_idle(std::allocator_arg, frames, stop);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<void> client<Socket, Timers, Host, Frames>::do_idle(std::allocator_arg_t, state_frames&,
+                                                              io::cancel_token stop) {
+  state_ = state::idle;
+  co_await wait_out(time::instant::max(), stop);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -286,19 +296,37 @@ vtr::task<bool> client<Socket, Timers, Host, Frames>::send(const request_fields&
     co_return false;
   }
   vtr::lease l = pool_->try_acquire();
-  if (l.empty() || l.spare().size() < max_request_size)
+  if (l.empty()) {
+    ++stats_.send_no_buffer;
     co_return false;
+  }
+  if (l.spare().size() < max_request_size) {
+    ++stats_.send_short_buffer;
+    co_return false;
+  }
   const std::size_t n = build(l.spare(), f);
   l.commit(static_cast<std::uint32_t>(n));
   auto r = co_await sock_->send_to(std::move(l), {all_servers, server_port});
+  if (!r.status)
+    ++stats_.send_errors;
   co_return r.status.has_value();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<std::optional<message>>
-client<Socket, Timers, Host, Frames>::receive(const request_fields& f, message_type want,
-                                              time::instant until, io::cancel_token stop) {
-  const bool renewing = f.type == message_type::renew || f.type == message_type::rebind;
+vtr::task<bool> client<Socket, Timers, Host, Frames>::release() {
+  request_fields f = fields(message_type::release, next_xid());
+  f.server = &lease_.server;
+  f.ia = true;
+  f.address = lease_.address;
+  const bool sent = co_await send(f);
+  if (sent)
+    ++stats_.releases;
+  co_return sent;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<void> client<Socket, Timers, Host, Frames>::receive(exchange& x, time::instant until,
+                                                              io::cancel_token stop) {
   while (!stop.requested() && timers_->now() < until) {
     io::linked_cancel_source src(stop);
     typename Timers::deadline dl(*timers_, src.source(), until);
@@ -306,7 +334,7 @@ client<Socket, Timers, Host, Frames>::receive(const request_fields& f, message_t
     if (l.empty()) {
       ++stats_.receive_no_buffer;
       co_await wait_out(until, stop);
-      co_return std::nullopt;
+      co_return;
     }
     auto c = co_await sock_->receive_from(std::move(l), src.token());
     if (!c.status) {
@@ -314,77 +342,82 @@ client<Socket, Timers, Host, Frames>::receive(const request_fields& f, message_t
         ++stats_.receive_errors;
         co_await wait_out(until, stop);
       }
-      co_return std::nullopt;
+      co_return;
     }
-    // RFC 8415 16.3, 16.10: the transaction ID, a Server Identifier, and our Client
-    // Identifier, or the message is discarded. So is a Reply to a Renew or Rebind without our
-    // IA (18.2.10.1): "the client MUST rate-limit its transmissions (see Section 14.1) and
-    // MAY just wait for the normal retransmission time (as if the Reply message had not been
-    // received)". It waits.
-    auto m = parse(c.buffer.bytes(), cfg_.iaid);
-    if (m && m->type == want && m->xid == f.xid && !m->server_id.empty() && m->client_id == duid_ &&
-        (m->has_ia || !renewing))
-      co_return m;
-    ++stats_.ignored;
+    if (hear(c.buffer.bytes(), x))
+      co_return;
   }
-  co_return std::nullopt;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<std::optional<message>>
-client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type want, retrans r,
-                                               io::cancel_token stop) {
+bool client<Socket, Timers, Host, Frames>::hear(std::span<const std::byte> datagram,
+                                                exchange& x) noexcept {
+  const bool renewing = x.sent == message_type::renew || x.sent == message_type::rebind;
+  // RFC 8415 16.3, 16.10: the transaction ID, a Server Identifier, and our Client
+  // Identifier, or the message is discarded. So is a Reply to a Renew or Rebind without our
+  // IA (18.2.10.1): "the client MUST rate-limit its transmissions (see Section 14.1) and
+  // MAY just wait for the normal retransmission time (as if the Reply message had not been
+  // received)". It waits.
+  const auto m = parse(datagram, cfg_.iaid);
+  if (!m || m->type != x.want || m->xid != x.xid || m->server_id.empty() ||
+      !(m->client_id == duid_) || (renewing && !m->has_ia)) {
+    ++stats_.ignored;
+    return false;
+  }
+  if (x.want == message_type::advertise) {
+    // SOL_MAX_RT is taken from any Advertise for us, even one discarded (18.2.9).
+    if (m->sol_max_rt)
+      sol_max_rt_ = time::seconds(*m->sol_max_rt);
+    if (!m->has_address || m->status_code == status::no_addrs_avail) {
+      ++stats_.ignored;
+      ++stats_.no_addresses;
+      return false;
+    }
+    ++stats_.advertises;
+    if (x.collecting && m->preference != 255) {
+      if (!x.answered || m->preference > x.out->preference)
+        *x.out = *m;
+      x.answered = true;
+      return false;
+    }
+  }
+  if (x.out)
+    *x.out = *m;
+  x.answered = true;
+  return true;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<bool> client<Socket, Timers, Host, Frames>::transact(request_fields f, message_type want,
+                                                               retrans r, message* out,
+                                                               io::cancel_token stop) {
   const time::instant started = timers_->now();
-  std::optional<message> best;
+  exchange x{.sent = f.type, .want = want, .xid = f.xid, .out = out};
   time::duration rt = jitter(r.irt, r.collect);
   for (unsigned sent = 0; !stop.requested(); ++sent) {
     const time::instant now = timers_->now();
     if ((r.mrc != 0 && sent >= r.mrc) || now >= r.end)
-      co_return std::nullopt;
+      co_return false;
     const std::int64_t cs = (now - started).ns / 10'000'000;
     f.elapsed_cs = static_cast<std::uint16_t>(std::min<std::int64_t>(cs, 0xffff));
     co_await send(f);
-    const time::instant until = std::min(r.end, now + rt);
-    while (!stop.requested()) {
-      auto m = co_await receive(f, want, until, stop);
-      if (!m)
-        break;
-      if (want == message_type::advertise) {
-        // SOL_MAX_RT is taken from any Advertise for us, even one discarded (18.2.9).
-        if (m->sol_max_rt) {
-          sol_max_rt_ = time::seconds(*m->sol_max_rt);
-          r.mrt = sol_max_rt_;
-          if (rt > r.mrt)
-            rt = jitter(r.mrt);
-        }
-        if (!m->has_address || m->status_code == status::no_addrs_avail) {
-          ++stats_.ignored;
-          continue;
-        }
-        ++stats_.advertises;
-        if (!r.collect || sent > 0 || m->preference == 255)
-          co_return m;
-        if (!best || m->preference > best->preference)
-          best = m;
-        continue;
-      }
-      co_return m;
-    }
-    if (best)
-      co_return best;
+    x.collecting = r.collect && sent == 0;
+    co_await receive(x, std::min(r.end, now + rt), stop);
+    if (x.answered)
+      co_return true;
+    if (want == message_type::advertise)
+      r.mrt = sol_max_rt_; // an Advertise that offered nothing may have changed it
     // RT = 2 RTprev + RAND RTprev, capped by MRT + RAND MRT.
     rt = jitter(rt) + rt;
     if (r.mrt > time::duration::zero() && rt > r.mrt)
       rt = jitter(r.mrt);
   }
-  co_return std::nullopt;
+  co_return false;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-bool client<Socket, Timers, Host, Frames>::take_lease(const message& m,
+void client<Socket, Timers, Host, Frames>::take_lease(const message& m,
                                                       time::instant sent) noexcept {
-  if (!m.has_address)
-    return false;
   lease l;
   l.address = m.address;
   l.preferred = m.preferred;
@@ -407,7 +440,6 @@ bool client<Socket, Timers, Host, Frames>::take_lease(const message& m,
     l.t1 = l.t2;
   lease_ = l;
   take_other(m);
-  return true;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -435,57 +467,89 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_acquire(std::allocator_
   ++stats_.solicits;
   request_fields f = fields(message_type::solicit, next_xid());
   f.ia = true;
-  auto adv =
+  message offer;
+  const bool offered =
       co_await transact(f, message_type::advertise,
-                        {time::seconds(1), sol_max_rt_, 0, time::instant::max(), true}, stop);
-  if (!adv)
+                        {time::seconds(1), sol_max_rt_, 0, time::instant::max(), true}, &offer, stop);
+  if (!offered || stop.requested())
     co_return;
+  lease_ = {};
+  lease_.address = offer.address;
+  lease_.server = offer.server_id;
   state_ = state::requesting;
-  if (!co_await request(adv->server_id, adv->address, stop)) {
-    co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
-    co_return;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<void> client<Socket, Timers, Host, Frames>::do_request(std::allocator_arg_t,
+                                                                 state_frames&,
+                                                                 io::cancel_token stop) {
+  // What is bound is in use until its lifetime ends, whatever becomes of the Request.
+  const time::instant end = bound_ ? lease_.valid_until() : time::instant::max();
+  ++stats_.requests;
+  request_fields f = fields(message_type::request, next_xid());
+  f.server = &lease_.server;
+  f.ia = true;
+  f.address = lease_.address;
+  const time::instant sent = timers_->now();
+  message m;
+  const bool answered = co_await transact(
+      f, message_type::reply, {time::seconds(1), time::seconds(30), 10, end}, &m, stop);
+  // After a refusal or a failure: do_bound for what is bound, else a Solicit.
+  state_ = bound_ ? state::bound : state::soliciting;
+  if (answered && m.has_address) { // taken even when stopping: run() then releases it
+    const bool renewed = bound_ && m.address == lease_.address;
+    if (bound_ && !renewed) { // the server gave another address instead
+      ++stats_.withdrawn;
+      unbind();
+    }
+    take_lease(m, sent);
+    ++stats_.replies;
+    host_->bind(lease_);
+    bound_ = true;
+    if (renewed)
+      co_return;
+    checked_ = false;
+    state_ = state::checking;
+    if (!host_->duplicate(lease_.address))
+      co_return;
+    // The host did not take it (dhcp6_host): no other host uses it, so it is not declined.
+    ++stats_.address_refused;
+    (void)co_await release();
+    unbind();
+    state_ = state::soliciting;
+  } else if (answered) {
+    ++stats_.no_addresses;
   }
+  co_await wait_out(std::min(end, timers_->now() + cfg_.failure_wait), stop);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
+vtr::task<void> client<Socket, Timers, Host, Frames>::do_check(std::allocator_arg_t, state_frames&,
+                                                               io::cancel_token stop) {
   // DAD before use (RFC 8415 18.2.10.1): the host has the address tentative until DAD
   // ends; its verdict is read only then.
-  state_ = state::checking;
   co_await wait_out(timers_->now() + cfg_.dad_wait, stop);
   while (!stop.requested() && host_->tentative(lease_.address))
     co_await wait_out(timers_->now() + cfg_.dad_poll, stop);
   if (stop.requested())
-    co_return; // run() releases it
-  if (host_->duplicate(lease_.address)) {
-    ++stats_.declines;
-    const duid server = lease_.server; // unbind() clears the lease
-    request_fields d = fields(message_type::decline, next_xid());
-    d.server = &server;
-    d.ia = true;
-    d.address = lease_.address;
-    unbind();
-    // DEC_TIMEOUT 1 s, DEC_MAX_RC 4 (18.2.8).
-    (void)co_await transact(d, message_type::reply, {time::seconds(1), {}, 4}, stop);
-    co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
+    co_return; // run() releases it, or confirms it after a link's return
+  if (!host_->duplicate(lease_.address)) {
+    checked_ = true;
+    state_ = state::bound;
     co_return;
   }
-  state_ = state::bound;
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<bool> client<Socket, Timers, Host, Frames>::request(duid server, io::ipv6_address addr,
-                                                              io::cancel_token stop) {
-  ++stats_.requests;
-  request_fields f = fields(message_type::request, next_xid());
-  f.server = &server;
+  ++stats_.declines;
+  request_fields f = fields(message_type::decline, next_xid());
+  f.server = &lease_.server;
   f.ia = true;
-  f.address = addr;
-  const time::instant sent = timers_->now();
-  auto m =
-      co_await transact(f, message_type::reply, {time::seconds(1), time::seconds(30), 10}, stop);
-  if (!m || !take_lease(*m, sent))
-    co_return false;
-  ++stats_.replies;
-  host_->bind(lease_);
-  bound_ = true;
-  co_return true;
+  f.address = lease_.address;
+  // Off the interface before the Decline (18.2.8); lease_ names it until that is over.
+  host_->unbind(lease_);
+  bound_ = false;
+  // DEC_TIMEOUT 1 s, DEC_MAX_RC 4 (18.2.8).
+  (void)co_await transact(f, message_type::reply, {time::seconds(1), {}, 4}, nullptr, stop);
+  lease_ = {};
+  co_await wait_out(timers_->now() + cfg_.failure_wait, stop);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -496,72 +560,55 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_bound(std::allocator_ar
   const time::instant t1 = std::min(lease::after(lease_.obtained, lease_.t1), expiry);
   const time::instant t2 = std::min(lease::after(lease_.obtained, lease_.t2), expiry);
   co_await wait_out(t1, stop);
-  if (stop.requested())
-    co_return;
-  if (timers_->now() < t2) {
-    // REN_TIMEOUT 10 s, REN_MAX_RT 600 s, MRD the time to T2 (18.2.4).
-    state_ = state::renewing;
-    ++stats_.renews;
-    if (co_await refresh(message_type::renew, t2, stop) || stop.requested() || !bound_)
+  message m;
+  // The Renew, then, unless it was answered, the Rebind.
+  while (!stop.requested()) {
+    const time::instant now = timers_->now();
+    if (now >= expiry) {
+      ++stats_.expirations;
+      unbind();
       co_return;
-  }
-  if (timers_->now() < expiry) {
-    // REB_TIMEOUT 10 s, REB_MAX_RT 600 s, MRD the time to expiry (18.2.5).
-    state_ = state::rebinding;
-    ++stats_.rebinds;
-    if (co_await refresh(message_type::rebind, expiry, stop) || stop.requested() || !bound_)
+    }
+    const bool renew = now < t2;
+    state_ = renew ? state::renewing : state::rebinding;
+    ++(renew ? stats_.renews : stats_.rebinds);
+    request_fields f = fields(renew ? message_type::renew : message_type::rebind, next_xid());
+    if (renew)
+      f.server = &lease_.server;
+    f.ia = true;
+    f.address = lease_.address;
+    // REN_ and REB_TIMEOUT 10 s, REN_ and REB_MAX_RT 600 s, MRD the time to T2 or to the
+    // expiry (18.2.4, 18.2.5).
+    const bool answered = co_await transact(
+        f, message_type::reply,
+        {time::seconds(10), time::seconds(600), 0, renew ? t2 : expiry}, &m, stop);
+    if (answered) {
+      take_refresh(m, renew, now);
       co_return;
-  }
-  if (timers_->now() >= expiry) {
-    ++stats_.expirations;
-    unbind();
+    }
   }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<bool> client<Socket, Timers, Host, Frames>::refresh(message_type t, time::instant end,
-                                                              io::cancel_token stop) {
-  request_fields f = fields(t, next_xid());
-  const duid server = lease_.server;
-  if (t == message_type::renew)
-    f.server = &server;
-  f.ia = true;
-  f.address = lease_.address;
-  const time::instant sent = timers_->now();
-  auto m = co_await transact(f, message_type::reply,
-                             {time::seconds(10), time::seconds(600), 0, end}, stop);
-  if (!m)
-    co_return false;
-  co_return co_await take_refresh(*m, t, sent, stop);
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
-vtr::task<bool> client<Socket, Timers, Host, Frames>::take_refresh(const message& m, message_type t,
-                                                                   time::instant sent,
-                                                                   io::cancel_token stop) {
+void client<Socket, Timers, Host, Frames>::take_refresh(const message& m, bool renew,
+                                                        time::instant sent) noexcept {
   // NoBinding to a Renew: the server lost the binding; a Request recreates it (18.2.10.1).
-  if (m.ia_status == status::no_binding && t == message_type::renew) {
+  if (m.ia_status == status::no_binding && renew) {
     ++stats_.no_binding;
-    const io::ipv6_address a = lease_.address;
-    co_return co_await request(m.server_id, a, stop);
+    lease_.server = m.server_id;
+    state_ = state::requesting;
+    return;
   }
   if (m.has_address && m.address == lease_.address) {
-    const lease old = lease_;
-    if (!take_lease(m, sent)) {
-      lease_ = old;
-      co_return false;
-    }
+    take_lease(m, sent);
     ++stats_.replies;
     host_->bind(lease_);
-    co_return true;
+    return;
   }
   // The server withdrew the address, gave another, or answered without one: the
   // binding is gone (18.2.10.1); start over.
-  if (m.has_ia || (m.address_withdrawn && m.withdrawn == lease_.address)) {
-    ++stats_.withdrawn;
-    unbind();
-  }
-  co_return false;
+  ++stats_.withdrawn;
+  unbind();
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, dhcp6_host Host, class Frames>
@@ -575,13 +622,14 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_confirm(std::allocator_
   request_fields f = fields(message_type::confirm, next_xid());
   f.ia = true;
   f.address = lease_.address;
-  auto m = co_await transact(
+  message m;
+  const bool answered = co_await transact(
       f, message_type::reply,
-      {time::seconds(1), time::seconds(4), 0, timers_->now() + time::seconds(10)}, stop);
+      {time::seconds(1), time::seconds(4), 0, timers_->now() + time::seconds(10)}, &m, stop);
   if (stop.requested())
     co_return;
-  state_ = state::bound;
-  if (m && m->status_code == status::not_on_link) {
+  state_ = checked_ ? state::bound : state::checking;
+  if (answered && m.status_code == status::not_on_link) {
     ++stats_.withdrawn;
     unbind();
   }
@@ -596,13 +644,15 @@ vtr::task<void> client<Socket, Timers, Host, Frames>::do_information(std::alloca
   if (stop.requested() || host_->managed() || !host_->other())
     co_return;
   ++stats_.information_requests;
-  auto m = co_await transact(fields(message_type::information_request, next_xid()),
-                             message_type::reply, {time::seconds(1), inf_max_rt_}, stop);
-  if (!m)
+  message m;
+  const bool answered =
+      co_await transact(fields(message_type::information_request, next_xid()), message_type::reply,
+                        {time::seconds(1), inf_max_rt_}, &m, stop);
+  if (!answered)
     co_return;
   ++stats_.replies;
-  take_other(*m);
-  std::uint32_t refresh = m->refresh_time.value_or(86400);
+  take_other(m);
+  std::uint32_t refresh = m.refresh_time.value_or(86400);
   if (refresh < 600)
     refresh = 600;
   co_await wait_out(lease::after(timers_->now(), refresh), stop);

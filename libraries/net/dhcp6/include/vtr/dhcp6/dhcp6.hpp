@@ -158,6 +158,10 @@ struct other_config {
   std::uint8_t dns_count = 0;
 };
 
+// What the client asks of the interface. bind() returns nothing: a host that did not take a
+// new address (its table is full) says so by calling it a duplicate at once, before DAD can
+// have ended. The client then gives the address back with a Release. A duplicate found later
+// is DAD's, and is declined, which tells the server that another host uses the address.
 template <class H>
 concept dhcp6_host =
     requires(H& h, const lease& l, const io::ipv6_address& a, const other_config& o) {
@@ -166,7 +170,7 @@ concept dhcp6_host =
       h.bind(l);                             // adds the address (again on renewal: new lifetimes)
       h.unbind(l);                           // removes it
       { h.tentative(a) } -> std::same_as<bool>; // DAD has not finished with `a` yet
-      { h.duplicate(a) } -> std::same_as<bool>; // DAD found `a` in use
+      { h.duplicate(a) } -> std::same_as<bool>; // `a` is in use, or the host has no place for it
       h.configure(o);                           // DNS servers, from either mode
     };
 
@@ -210,7 +214,14 @@ struct client_stats {
                 confirms = 0, releases = 0, declines = 0, information_requests = 0, expirations = 0,
                 ignored = 0, no_binding = 0, withdrawn = 0, link_changes = 0;
   std::uint64_t receive_no_buffer = 0, receive_errors = 0;
-  std::uint64_t rate_limited = 0; // transmissions over config::rate_limit, not sent
+  std::uint64_t rate_limited = 0;      // transmissions over config::rate_limit, not sent
+  std::uint64_t send_no_buffer = 0;    // a send found the pool empty
+  std::uint64_t send_short_buffer = 0; // a pool buffer was shorter than max_request_size
+  std::uint64_t send_errors = 0;       // the socket did not send a message
+  // Advertises (counted in `ignored` too) and Replies to a Request without an address that
+  // the client can use.
+  std::uint64_t no_addresses = 0;
+  std::uint64_t address_refused = 0; // the host did not take a leased address (dhcp6_host)
 };
 
 // `Frames`: where the client's coroutine frames come from (decision 0040), the default
@@ -231,6 +242,7 @@ public:
 
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
+  // The lease while bound(); otherwise it may name an address that was only offered.
   [[nodiscard]] const lease& current_lease() const noexcept { return lease_; }
   [[nodiscard]] bool bound() const noexcept { return bound_; }
   [[nodiscard]] const other_config& configuration() const noexcept { return other_; }
@@ -287,12 +299,29 @@ private:
   // transmission takes one. It starts full.
   bool take_token() noexcept;
 
+  // Whether the socket sent it; each way it was not is counted.
   vtr::task<bool> send(const request_fields& f);
 
-  // A server message of type `want` answering `f`, until `until`; nullopt on timeout,
-  // stop or failure (a failure waits out the attempt, as dhcp::client does).
-  vtr::task<std::optional<message>> receive(const request_fields& f, message_type want,
-                                            time::instant until, io::cancel_token stop);
+  // Gives the lease's address back: one Release (18.2.7), counted if it was sent.
+  vtr::task<bool> release();
+
+  // What one exchange waits for, and whether it came. A `message` is some 400 bytes, so an
+  // exchange has one, in the frame of the state that reads it.
+  struct exchange {
+    message_type sent, want;
+    std::uint32_t xid;
+    message* out;            // gets the answer; null when only its arrival matters
+    bool collecting = false; // a Solicit's first RT: the best Advertise, not the first
+    bool answered = false;   // *out is an answer
+  };
+
+  // Receives for `x` until it is answered, `until` or `stop`. A failure waits out the time,
+  // as dhcp::client does.
+  vtr::task<void> receive(exchange& x, time::instant until, io::cancel_token stop);
+
+  // One datagram: whether it ends the exchange. Kept out of receive, whose frame would hold
+  // the parsed message.
+  [[gnu::noinline]] bool hear(std::span<const std::byte> datagram, exchange& x) noexcept;
 
   // Every wait, a failure's included: until `until` or `stop` (io::pause_until).
   auto wait_out(time::instant until, io::cancel_token stop) noexcept {
@@ -300,10 +329,12 @@ private:
   }
 
   // One exchange (RFC 8415 15): `f` sent and retransmitted per `r` until a message of type
-  // `want` answers it. For a Solicit, the best Advertise of the first RT, or else the first
-  // after it (18.2.1); an Advertise without an address is ignored (16.3).
-  vtr::task<std::optional<message>> transact(request_fields f, message_type want, retrans r,
-                                             io::cancel_token stop);
+  // `want` answers it, which goes into `out` (null: only whether one came). For a Solicit,
+  // the best Advertise of the first RT, or else the first after it (18.2.1); an Advertise
+  // without an address is ignored (16.3). False without an answer. Each state below awaits
+  // it from one place, or Clang would put a copy of its frame in the state's for each.
+  vtr::task<bool> transact(request_fields f, message_type want, retrans r, message* out,
+                           io::cancel_token stop);
 
   void unbind() noexcept {
     if (bound_)
@@ -312,28 +343,36 @@ private:
     lease_ = {};
   }
 
-  // Takes the Reply's address as the lease (T1 and T2 0: 0.5 and 0.8 of the preferred
-  // lifetime, RFC 8415 21.4's recommendation). False if the Reply has no address for us.
+  // Takes the Reply's address, which it must have, as the lease (T1 and T2 0: 0.5 and 0.8
+  // of the preferred lifetime, RFC 8415 21.4's recommendation).
   // One copy: Clang would inline it into both callers, 600 bytes more in an image.
-  [[gnu::noinline]] bool take_lease(const message& m, time::instant sent) noexcept;
+  [[gnu::noinline]] void take_lease(const message& m, time::instant sent) noexcept;
   void take_other(const message& m) noexcept;
 
-  // Solicit -> Request -> DAD; ends bound, or back where it started after a failure wait.
+  // The task of the state the client is in, not started.
+  vtr::task<void> next_state(state_frames& frames, io::cancel_token stop);
+
+  // Neither flag: until the flags change.
+  vtr::task<void> do_idle(std::allocator_arg_t, state_frames&, io::cancel_token stop);
+
+  // Solicit: the chosen server and its address go into lease_, for do_request.
   vtr::task<void> do_acquire(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
-  // Request (18.2.2: REQ_TIMEOUT 1 s, REQ_MAX_RT 30 s, REQ_MAX_RC 10) for `addr` from
-  // `server`; binds the address the Reply gives.
-  vtr::task<bool> request(duid server, io::ipv6_address addr, io::cancel_token stop);
+  // Request (18.2.2: REQ_TIMEOUT 1 s, REQ_MAX_RT 30 s, REQ_MAX_RC 10) for the address in
+  // lease_ from the server in it: the one an Advertise offered, or, while bound, the one
+  // whose binding the server lost (NoBinding). Gives the Reply's address to the host. A
+  // failure is waited out, then the client solicits, or goes on with what is bound.
+  vtr::task<void> do_request(std::allocator_arg_t, state_frames&, io::cancel_token stop);
+
+  // Waits for DAD's verdict on a new address (18.2.10.1); declines it if it is in use.
+  vtr::task<void> do_check(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
   // Renew at T1, Rebind at T2, the address removed at the end of its valid lifetime.
   vtr::task<void> do_bound(std::allocator_arg_t, state_frames&, io::cancel_token stop);
 
-  // A Renew or Rebind until `end`. True if the lease was renewed (or replaced); false if
-  // no answer came, or the binding was lost (then the address is removed).
-  vtr::task<bool> refresh(message_type t, time::instant end, io::cancel_token stop);
-
-  vtr::task<bool> take_refresh(const message& m, message_type t, time::instant sent,
-                               io::cancel_token stop);
+  // What a Reply to a Renew or Rebind makes of the lease: renewed, to be requested again
+  // (NoBinding to a Renew), or gone.
+  void take_refresh(const message& m, bool renew, time::instant sent) noexcept;
 
   // The link came back (18.2.12): Confirm (CNF_MAX_DELAY 1 s, CNF_TIMEOUT 1 s, CNF_MAX_RT
   // 4 s, CNF_MAX_RD 10 s). NotOnLink removes the address; no answer keeps it (18.2.3).
@@ -353,12 +392,14 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   io::cancel_source* wake_ = nullptr;
   time::duration sol_max_rt_ = time::seconds(3600), inf_max_rt_ = time::seconds(3600);
-  bool running_ = false, bound_ = false, link_returned_ = false;
+  bool running_ = false, link_returned_ = false;
+  bool bound_ = false;   // the host has lease_'s address
+  bool checked_ = false; // and DAD's verdict on it was good; read only while bound_
   bool bucket_started_ = false;
   std::int64_t bucket_ns_ = 0; // the token bucket's content (take_token)
   time::instant bucket_at_{};
   state state_ = state::idle;
-  lease lease_{};
+  lease lease_{}; // while requesting unbound, only the offered address and its server
   other_config other_{};
   client_stats stats_{};
 };
