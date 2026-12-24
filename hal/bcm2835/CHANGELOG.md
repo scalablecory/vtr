@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a PWM apply canceled after its registers were written completed with its waveform,
+  and then the old one came back; one canceled between two register writes completed
+  `canceled` with one of them in effect. From the first write an apply now completes with
+  its waveform, which stays.
 - Breaking: `dma_channel` refuses a destination that shares a cache line with bytes outside
   its lease when the domain is not coherent (`unsupported`, both leases back); it took it,
   and could lose received bytes behind a success. Known hazard: "A DMA destination needs

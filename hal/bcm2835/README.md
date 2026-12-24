@@ -203,10 +203,9 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   too if the lines are low. `sd::card` therefore takes no data command as done whose
   response does not say `tran`. With pull-ups on the card's pins the data lines read high
   and the request ends as `timed_out`; `route()` sets no pulls.
-- **A canceled PWM apply can still take effect.** Once its registers are written the driver
-  waits for the boundary and writes nothing back, so the apply completes with its waveform.
-  Decision 0088 asks for the old waveform to be restored; `hal/rp1`'s driver does the same
-  as this one.
+- **A canceled PWM apply can still take effect.** From its first register write an apply is
+  past withdrawing: it completes with its waveform (decision 0088), and a newer apply waits
+  behind it. The result tells.
 - **The watchdog's tick is Linux's**: 65536 a second (`drivers/watchdog/bcm2835_wdt.c`), so
   16.0 s at most. No public document gives it, and QEMU does not count. Leave a margin
   between the keep-alive and the timeout. To verify on hardware, with whether a stop

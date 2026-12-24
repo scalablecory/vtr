@@ -122,7 +122,8 @@ and checks the model's `violations` and `faults()` at zero.
 - `bcm2835_gpclk_test` against `tests/clock_models.hpp` and `tests/gpio_model.hpp`.
 - `bcm2835_pwm_test` against `tests/pwm_model.hpp` (RNG and DAT in effect at the period's
   end or at once, the synchroniser's BERR): the PWM contract suite under both readings;
-  a canceled apply behind another due at once; the channels taking turns.
+  a canceled apply behind another due at once; a cancel at each step of an apply; the
+  channels taking turns.
 - `bcm2835_pcm_test` against `tests/pcm_model.hpp` (a bit clock at a time: the wire
   decoded by the frame's rules, FIFOs of 63 and 64 words, SYNC, TXSYNC and RXSYNC): the
   I²S contract suite; every format's wire; gaps at every phase of a frame in both

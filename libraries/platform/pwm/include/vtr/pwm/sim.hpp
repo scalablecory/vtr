@@ -30,6 +30,9 @@ struct options {
   std::uint64_t max_ticks = 0xffff'ffffu;
   bool can_invert = true;
   time::duration bound = time::milliseconds(100); // per apply, past the boundary it awaits
+  // Takes a loaded apply as past withdrawing, as the hardware drivers do (update_slot's
+  // commit()). Off, a cancel or a newer apply before the boundary is loaded over it.
+  bool commits = false;
 };
 
 template <std::size_t Channels>
@@ -193,11 +196,15 @@ private:
         s.slot.written(); // the restore of what is in effect
         return true;
       }
+      if (opts_.commits)
+        s.slot.commit();
       s.slot.written();
       s.loaded_at = now_;
       ++s.loads;
       if (s.slot.changing())
         s.deadline = next_boundary(s) + opts_.bound;
+      else
+        s.slot.boundary(); // what is in effect: no boundary is watched for
       return true;
     }
     return false;
