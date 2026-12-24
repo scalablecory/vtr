@@ -93,8 +93,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
   lead: "main just got a phase for a compile-time theming library and wasm-powered
   website. i'd like you to claim these and have another background task work on it."):
-  12g's (j6a) and the whole of phase 12o. New: `libraries/media/theme`, a WebAssembly
-  host layer in `hal/` with its preset and toolchain file, the studio in `examples/`,
+  12g's (j6a) and the whole of phase 12o. New: a component `theme` in `libraries/media/`, a
+  WebAssembly host layer in `hal/` with its preset and toolchain file, the studio in
+  `examples/`,
   decisions 0238 (the wasm target) and 0239 (the theme library, if it needs one). In
   `libraries/media/color` only additions: a new header for colour-vision simulation
   ((j6)'s matrix) with its tests. (j6) itself, hello-web's theme, stays yours.
