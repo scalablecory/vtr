@@ -235,7 +235,9 @@ QEMU models the blocks of the first six items; the last has register models.
       - [x] The portable GPIO concept library, `libraries/platform/gpio` (decision 0088... (done: plan/done/phase-13f-peripheral-drivers.md)
             - [ ] The adversarial review.
       - [x] The BCM2837 bank, `hal/bcm2835` `gpio.hpp` (decision 0092, proposed... (done: plan/done/phase-13f-peripheral-drivers.md)
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-04: a detector that firmware left on is
+                  turned off. BDG-06: a pin given back during a level wait can be waited
+                  for at once (in the gpio library; RP1's bank too).
 - [ ] Clocks (CPRMAN, or the mailbox where the firmware owns a clock); power domains
       through the firmware.
       - [x] `cprman.hpp` (decision 0092): PLL and channel rates are read; the ARM's... (done: plan/done/phase-13f-peripheral-drivers.md)
@@ -258,7 +260,17 @@ QEMU models the blocks of the first six items; the last has register models.
             - [ ] The model's readings (DEBUG.LITE on channels 7 to 14,
                   WAITING_FOR_OUTSTANDING_WRITES on a pause, the interrupt of an engine
                   error, and what decision 0215 lists) checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-01: a chain is done only with no write
+                  outstanding. BDG-02: a destination that shares a cache line is refused
+                  (`machine::owns_dma_lines`), also by designware's DMA queue; its SPI
+                  path and sdhci's ADMA2 move such a read without DMA. BDG-08: errors
+                  left in DEBUG are cleared at the start. The three surviving mutants
+                  are killed.
+            - [ ] DWC2 has the same fault as BDG-02 and is not repaired: `begin_data`
+                  (`hal/dwc2`, `detail/dwc2_impl.hpp`) maps an IN stage's lease after a
+                  check of 4 bytes only. Its one user in the tree reads into whole lines,
+                  so none loses bytes. A stage longer than the bounce buffer would have
+                  to be split over it, and the test's DMA domain is a coherent one.
 - [ ] Framebuffer through the mailbox, with the property channel's framebuffer tags
       (moved from 13b's mailbox item on 2026-12-13: `hal/bcm2835/firmware.hpp` has every
       other tag).
@@ -285,7 +297,17 @@ QEMU models the blocks of the first six items; the last has register models.
                   chip selects' half-clock lead and lag; decision 0215: TXW with a
                   segment's bytes all queued, the time left to queue a repeated START)
                   checked on silicon (phase 15).
-            - [ ] The adversarial review.
+            - [x] The adversarial review. BDG-03: `next_due()` is due after a queued
+                  transfer's cancel, here and in designware's SSI, I²C and DMA queue,
+                  sifive's SPI, RP1's ADC and the simulated ADC, which had the same
+                  fault. BDG-05: a canceled idle wait holds up no other device. BDG-07:
+                  the BSC's clock-stretching defect is in the README's "Known hazards",
+                  from a Broadcom engineer's note of 2013.
+            - [ ] Two suspicions of the review that only a board settles (decision 0215,
+                  "To verify on hardware"): C = CLEAR without I2CEN after an error may
+                  leave a START queued (Linux writes the same; no source shows a better
+                  order), and a START written as the STOP ends may show DONE without TA,
+                  which reads as `fault` (no source; the model's STOP takes no time).
       - [x] PCM/I²S (decision 0216): `pcm.hpp`, one port of one or two channels in all
             five formats, controller or target, its FIFOs served by `poll()`; the `i2s`
             contract suite and 20 more cases over a register model
@@ -314,7 +336,8 @@ QEMU models the blocks of the first six items; the last has register models.
       (`bcm2835_pl011_dma_test`, 20 cases). QEMU wires no DMA to its PL011.
       - [ ] The PL011's requests as the engine takes them (one word each, on UART0's DREQ
             12 and 14) checked on silicon (phase 15).
-      - [ ] The adversarial review.
+      - [x] The adversarial review (BDG, the review of 2026-12-23): no fault in its lap,
+            sleep and settle logic.
 
 ## Portable buses and protocols
 

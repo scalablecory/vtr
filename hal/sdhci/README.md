@@ -97,9 +97,10 @@ README's Errors): a `closed` from a shut-down controller becomes `state_conflict
 - After `shutdown()` (or before `init`), every request submitted is completed with
   `closed` at the next `poll()`, canceled or not: `sd::card`'s `command_limit` relies on
   the host completing its requests, and this one always does while polled.
-- ADMA2: 8 bytes of table for each 32 KiB of a request (16 for `sd::card`'s largest);
-  data and table on 4-byte addresses below 4 GiB, lengths that are multiples of 4, one
-  mapping each per request. Any other request goes through the data port
+- ADMA2: 8 bytes of table for each 32 KiB of a request (16 for `sd::card`'s largest); data
+  and table on 4-byte addresses below 4 GiB, lengths that are multiples of 4, one mapping
+  each per request; over a domain that is not coherent, a read into whole cache lines of
+  its lease (`machine::owns_dma_lines`). Any other request goes through the data port
   (`adma2_stats::by_port`). It made the image of `kernel_sd_pci_virt_qemu` 2.4 KiB larger
   than the same image with programmed I/O.
 - No coroutine frames: the driver is callback-driven; `sd::submit` is an awaiter.

@@ -441,13 +441,14 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   sensor's temperature against a long double reference of RP2040 4.9.5 for every code at
   three references; TS_EN; a capture paced by DIV with no CS read; a late poll's lost
   samples; a conversion in flight kept out of the next read; the refusals and rates; a
-  cancel of a running capture; clk_adc stopped; a dropped link; INTE clear when idle.
+  cancel of a running capture, and a queued one's making `poll()` due; clk_adc stopped; a
+  dropped link; INTE clear when idle.
 - `rp1_gpio_test`: decision 0088's GPIO contract with static pins polled and run-time pins
   over MSI-X; the order a pin is set up in (its line moves once); claims and give-back;
   Table 4 cell by cell; the pads, overrides and VOLTAGE_SELECT; an edge as an MSI re-armed
   by the acknowledge; IRQRESET per pin; an edge during the handler, one between STATUS's
   read and IRQRESET delivered once, and a pulse there lost; a level wait's one interrupt,
-  cancel, busy, give-back and destruction; spurious, stray and dropped-link interrupts;
+  cancel, busy, give-back (its next owner may wait at once) and destruction; spurious, stray and dropped-link interrupts;
   polled operation; an idle poll touching nothing.
 - `rp1_i2c_test` and `rp1_spi_test`: decision 0088's I²C and SPI contracts over designware's
   models attached as I2C1 and SPI0, polled and by MSI (native and GPIO selects); a poll per

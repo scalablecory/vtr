@@ -87,13 +87,15 @@ to memory before the doorbell and invalidates it after the answer, through the
 VideoCore wrote. The bus address it hands the VideoCore is the physical address plus the
 offset from the tree's `dma-ranges` (`0xc0000000` on the Pi 3, uncached alias).
 
-The bus drivers and the DMA channel hold a transfer's lease (or, for a DMA copy, both)
-in its op slot from submit to completion; an abandoned transfer keeps running until it
-ends or its bound passes, and its leases are given back then (a DMA copy's destination at
-completion, the source with the slot). `dma_channel::copy` keeps the destination in the
-awaiter until the slot takes it, so a refused or canceled copy returns both. The DMA
-channel borrows its control blocks from the caller for its life (unmapped in the
-destructor). A domain map failure, or an address past 32 bits, is `unaddressable`.
+The bus drivers and the DMA channel hold a transfer's lease (or, for a DMA copy, both) in
+its op slot from submit to completion. A transfer that is canceled or abandoned on a bus
+keeps running until it ends or its bound passes; on a DMA channel the next `poll()` stops
+it. Its leases are given back then (a DMA copy's destination at completion, the source
+with the slot). After a cancel `next_due()` is due at once, if that `poll()` has something
+to do. `dma_channel::copy` keeps the destination in the awaiter until the slot takes it,
+so a refused or canceled copy returns both. The DMA channel borrows its control blocks
+from the caller for its life (unmapped in the destructor). A domain map failure, or an
+address past 32 bits, is `unaddressable`.
 
 A stopped DMA channel may have writes under way. Until they have landed its memory is not
 given back: `dma_channel` and `pl011_dma` are `wedged()`, keep the leases, look again by
@@ -191,8 +193,22 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
 - The bus and DMA models read the manual where it is silent; phase 15 checks each on
   silicon: the BSC's DLEN counting a byte when it is loaded (not when acknowledged), a
   NACK dropping a queued START and ending with STOP and DONE, DONE staying until written
-  1; the SPI chip selects' half-clock lead and lag; the DMA engine's DEBUG.LITE on
-  channels 7 to 14 and WAITING_FOR_OUTSTANDING_WRITES on a pause.
+  1; SPI0's half-clock lead and lag; the DMA engine's DEBUG.LITE on channels 7 to 14 and
+  WAITING_FOR_OUTSTANDING_WRITES on a pause.
+- **A target that stretches the clock can corrupt a BSC transfer.** The BCM2835's block may
+  send a clock pulse that is too short when a target stretches SCL; the target can miss it
+  and the bytes after it shift, with no error to report. The manual (3.1) says that
+  stretching is supported. Against it: "2835 I2C interface" (22 March 2013) by G.J. van
+  Loo of Broadcom, a write-up with measurements (Advamation, August 2013: only a stretch
+  that begins right after a read's ACK and lasts over half a clock is safe), and Linux's
+  driver, which refuses devices that must stretch. No source says whether the BCM2711 has
+  it. For such a device use a lower bus rate or another controller. The register model
+  stretches cleanly, so no test here shows the defect.
+- **A DMA destination needs whole cache lines** when the domain is not coherent: one that
+  shares its first or last 64-byte line with bytes outside its lease is refused
+  (`unsupported`, `machine::owns_dma_lines`), because a CPU write to those bytes would put
+  old data over what the engine wrote. A pool's buffers are whole lines when their size is
+  a multiple of 64; a borrowed or offset lease may not be.
 - The BSC's repeated START is queued in the last byte's time on the wire. A poll that
   comes later gives STOP and START (the transaction still completes; `missed_restarts()`
   counts it): a device that loses its register pointer at a STOP needs `poll()` called
@@ -271,7 +287,7 @@ pointers, a run-time pin three.
 - SPI0: words other than 8 bits, LSB first, half duplex, LoSSI, DMA mode, the 3-wire
   bidirectional mode, chip-select set-up or hold above half a clock.
 - AUX SPI: LSB first, modes 1 and 3 (no CPHA), active-high chip selects, words over 24
-  bits.
+  bits, chip-select set-up above a clock or hold above half of one.
 - DMA: 2D mode, 128-bit widths, the DMA4 channels (BCM2711), the SPI, PCM and PWM drivers'
   DMA modes.
 - PCM: DMA and interrupts, more than two channels, PDM, gray-code input. PWM: the FIFO,

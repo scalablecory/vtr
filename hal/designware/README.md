@@ -220,6 +220,10 @@ through the FIFO where it fits, and is `unsupported` on a native select past the
   holds them until it is destroyed, and the channel refuses every later transfer.
 - **DMA memory must be coherent with the engine or mapped by the domain**: `axi_dmac` does
   its cache maintenance only through the domain's map and unmap.
+- **A DMA destination needs whole cache lines** when the domain is not coherent
+  (`machine::owns_dma_lines`): the queue refuses another one (`unsupported`), and an SPI
+  read into one goes through the FIFO, which a native select has only up to its depth.
+  `axi_dmac` itself does not look.
 - **With GPIO selects, SS_n 0 still toggles**: its pin must not be routed to a device.
 - **I²S gaps are measured from when poll() saw the FIFO empty.** Polled, that is up to a
   frame late, so a gap under one frame may go unreported; by interrupt it is exact to the
@@ -279,18 +283,18 @@ headers; phase 15 on a Pi 5):
 
 ## Verification
 Per-test detail is in `tests/README.md`.
-- `designware_i2c_test` (19 cases): the I²C contract polled, by interrupt and without
+- `designware_i2c_test` (20 cases): the I²C contract polled, by interrupt and without
   lines; the SCL counts; refusals; transfers past the FIFOs; NAKs, stretches, the bus clear.
-- `designware_ssi_test` (17 cases): the SPI contract on native and GPIO selects, polled and
+- `designware_ssi_test` (19 cases): the SPI contract on native and GPIO selects, polled and
   by interrupt; the probes and divider; past the FIFO; select timing; word sizes.
 - `designware_i2s_test` (21 cases): the I²S contract polled and by interrupt; the build and
   refusals; widths; streams past the FIFO, also polled only at next_due(); gaps reported and
   counted; cancels; stop; the target role; TXFO; a dropped link; the interrupt mask.
-- `designware_dma_test` (25 cases): start, the queue's config, claims, copies polled and by interrupt,
+- `designware_dma_test` (27 cases): start, the queue's config, claims, copies polled and by interrupt,
   chains, peripheral pacing, refusals, errors, bounds, cancels, the abort fallback, a
   wedged channel, an end with the enable held, stale tickets, a dropped link, the barrier,
   the decoders.
-- `designware_ssi_dma_test` (16 cases): the path's config; the SPI contract over DMA on native and GPIO
+- `designware_ssi_dma_test` (17 cases): the path's config; the SPI contract over DMA on native and GPIO
   selects, polled and by interrupt; a native select past the FIFO, also with a slow TX
   channel; a slow RX channel; handshake levels; chain errors before and after the select,
   a wedged channel, a refused lease, the bound, a dropped link.

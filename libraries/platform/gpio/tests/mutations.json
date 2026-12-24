@@ -92,7 +92,7 @@
  },
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
-  "from": "    if (bank_->level_waits().remove(*this))\n      bank_->end_level_wait(pin_);",
+  "from": "    if (bank_->level_waits().remove(*this))\n      end();",
   "to": "    (void)bank_->level_waits().remove(*this);",
   "test": "gpio_test",
   "filter": "a level waiter destroyed",
@@ -124,7 +124,7 @@
  },
  {
   "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
-  "from": "      w->bank_->end_level_wait(w->pin_);",
+  "from": "      w->end();",
   "to": "",
   "test": "gpio_test",
   "filter": "the contract with run-time pins",
@@ -153,5 +153,21 @@
   "test": "gpio_test",
   "filter": "a level waiter destroyed",
   "why": "removing a waiter drops those behind it"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "(w->pin_ != pin || w->settled_)",
+  "to": "w->pin_ != pin",
+  "test": "gpio_test",
+  "filter": "the next owner of a pin",
+  "why": "the next owner of a pin given back is refused with busy until the poll"
+ },
+ {
+  "file": "libraries/platform/gpio/include/vtr/gpio/level.hpp",
+  "from": "    if (bank_->level_waits().find(pin_) == nullptr)",
+  "to": "    if (true)",
+  "test": "gpio_test",
+  "filter": "the next owner of a pin",
+  "why": "the end of a pin's old wait turns the new one's interrupt off"
  }
 ]

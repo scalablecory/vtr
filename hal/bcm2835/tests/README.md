@@ -23,7 +23,8 @@ before the function, claims and give-back, the GPFSEL field, the pull's sequence
 refused pad options, the pad groups, edge kinds, stray status, give-back disarms; an edge
 at each step of a poll reported once (the model moves a pin right after a chosen register
 access); level waits: the detector off before the status is cleared, a pulse, edges
-refused beside one, a pin given back and a task destroyed.
+refused beside one, a pin given back (its next owner may wait at once) and a task destroyed;
+each of the six detectors left on by firmware, turned off on a stray status and by `arm`.
 
 `bcm2835_gpio_asm_check`: AArch64 code (clang-20, -O2) for `take_gpio<17>()`'s write
 over the run-time base (`ldr` of the base, `mov #0x20000`, `str [x, #28]`), with a fixed
@@ -92,8 +93,13 @@ and checks the model's `violations` and `faults()` at zero.
   channel and with `max_block_bytes`; a cancel in the second block (bytes moved across
   blocks); malformed and unreachable requests (both leases back); DREQ-paced transfers
   to and from a FIFO address; an engine error (fault, reset, usable after); the bound
-  (timeout, stuck writes counted); a cancel in flight; a queued cancel and an abandoned
-  copy whose leases come back when it ends.
+  (timeout, stuck writes counted); a cancel in flight; a queued cancel, and an abandoned
+  copy, which the next `poll()` stops and whose leases then come back; a chain whose last
+  write is still out with ACTIVE clear (the manual's CS bit 28), not done until it lands; a
+  destination that shares a cache line, refused; both priorities; an address past 32 bits;
+  errors an earlier owner left in DEBUG (the model's reset does not clear them).
+- `poll()` is due after the cancel of a queued transfer, on each bus and the DMA channel,
+  and a canceled wait for a chip select's idle time does not hold up another device.
 - By interrupt (decision 0215): the bus tests run their contract suite again with the
   driver polled only when the model's line is high or at `next_due()`, and check that the
   line ends low; with the interrupts lost, a transfer the FIFO holds completes at the

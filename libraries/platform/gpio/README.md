@@ -96,14 +96,15 @@ frames of its own: `wait_edge` and `wait_level` are awaiters in the caller's fra
   `hal/rp1`'s banks (decision 0088), which pass `testing/contract.hpp` on their models.
 
 ## Verification
-- `gpio_test`: the simulated bank passes the contract suite with static and run-time
-  pins (levels, toggle, input, rising and falling edges, edges latched before the wait,
-  arm discarding older edges, not armed, one waiter, cancel while waiting and before,
-  disarm while waiting, a level reached, already there, canceled and with one waiter, mux
-  and pads); claims; release on handle destruction, a level wait's too; abandoned and
-  destroyed waiters; latch destroyed under a waiter; a stuck line; a lost interrupt; a
-  pulse before the poll; a pin without edge detection; a refused pad option changing
-  nothing; contention; `mmio_pin` over a register model; `bank_bit`.
+- `gpio_test`: the simulated bank passes the contract suite with static and run-time pins
+  (levels, toggle, input, rising and falling edges, edges latched before the wait, arm
+  discarding older edges, not armed, one waiter, cancel while waiting and before, disarm
+  while waiting, a level reached, already there, canceled and with one waiter, mux and
+  pads); claims; release on handle destruction, a level wait's too, and the next owner's
+  wait before the poll; abandoned and destroyed waiters; latch destroyed under a waiter; a
+  stuck line; a lost interrupt; a pulse before the poll; a pin without edge detection; a
+  refused pad option changing nothing; contention; `mmio_pin` over a register model;
+  `bank_bit`.
 - `gpio_refused_1` to `_3`: a repeated or out-of-range static claim and a toggle on a
   layout without one do not compile; `gpio_refused_0`, the allowed uses, does.
 - `gpio_asm_check`: the code generated for static and run-time pins.

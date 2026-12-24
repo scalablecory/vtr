@@ -4,6 +4,24 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Breaking: `dma_channel` refuses a destination that shares a cache line with bytes outside
+  its lease when the domain is not coherent (`unsupported`, both leases back); it took it,
+  and could lose received bytes behind a success. Known hazard: "A DMA destination needs
+  whole cache lines".
+- Fixed: a DMA chain is done only once CS shows no write outstanding: the manual lets
+  ACTIVE clear before the last write has landed. Errors that an earlier owner left in DEBUG
+  are cleared by `init()`.
+- Fixed: `next_due()` of `dma_channel`, `bsc`, `spi0` and `aux_spi` is due at once after a
+  cancel that `poll()` can act on. A program that slept until `next_due()` let a canceled
+  DMA transfer run to its bound. A canceled wait for one chip select's idle time no longer
+  delays another device.
+- Fixed: a GPIO detector that firmware left on for a pin nobody armed held the interrupt
+  line for good; `poll()` turns it off when it fires, and `arm` turns all of a pin's
+  detectors off before it turns its own on. A pin given back during a level wait can be
+  waited for by its next owner before the next `poll()`.
+- `bsc` takes rates down to core clock / 65534 (`bsc_max_cdiv`, was 32768); `aux_spi` takes a
+  chip-select set-up of up to a whole clock.
+- Known hazard, new: "A target that stretches the clock can corrupt a BSC transfer".
 - `gpio_bank` takes `bool Levels` as its last template argument, off by default: its pins
   are then `gpio::level_input` (`wait_level`), by GPHEN and GPLEN. A pin armed for edges
   refuses a level wait, and the reverse (`unsupported`): GPEDS has one bit for both.
