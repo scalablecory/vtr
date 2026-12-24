@@ -1994,10 +1994,26 @@ line), each part's absence still proven by a footprint gate.
               - `brand` is the seed; `accent` leaves it only when it would not stand out
                 or could carry no text (alternative: always the seed, and an error).
               - What is no fault is a remark, never an error: a brand near the red of
-                `danger`, an override that blends in, more than four categories of one
-                lightness.
+                `danger`, a brand or override with less than 3 of contrast on a surface,
+                more than four categories of one lightness, a set near a status color it
+                was not told of, a role that nothing checks.
               - No APCA: its license allows web content only.
-              - The fingerprint covers the seeds alone, so an override never changes it.
+              - The fingerprint covers what the seeds give (the library's roles and two
+                sets of categories), so an override never changes it, nor does a role that
+                a later version adds.
+              - One object has both modes, `colors[accent][now]`, and both are checked
+                (alternative: `colors(dark)[accent]`). `checked<look, dark>` is one mode.
+              - A set's hues are chosen once for both modes, so a member keeps its hue
+                (alternative: the best set of each mode, where "the purple room" is green
+                at night).
+              - What a rule promises is checked of the color the role ends with. Several
+                `readable_on` add up.
+              - A set keeps clear of one color to every vision, and of several to normal
+                vision with a remark: four statuses leave no four colors beside them for a
+                color-blind reader.
+              - Contraction to fused multiply-add is not made harmless: about 5 colors of
+                84,000 differ by a step in a theme made at run time by GCC with it on. The
+                README's hazards and the guide say so.
             - [ ] Other code writes hex digits with loops of its own, which
               `charconv::format_hex` could do: `json`'s writer, `http`'s request head and
               server response, `web`'s error page, `log`'s text form, `core`'s printf and

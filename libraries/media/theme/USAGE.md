@@ -300,8 +300,8 @@ consteval app_colors pick(theme::mode now) {
 constexpr app_colors day_colors = pick(theme::light), night_colors = pick(theme::dark);
 ```
 
-On a Ryzen 9 5950X that second file takes GCC 14 1.8 seconds and Clang 20 3.7; a file that
-includes only the header takes a few hundredths. The program holds two constants of 40
+On a Ryzen 9 5950X with a load of 9, that second file takes GCC 14 1.9 seconds and Clang
+20 3.7; a file that includes only the header takes a few hundredths. The program holds two constants of 40
 bytes, and no code of the library; a test checks that.
 
 ## When it goes wrong
@@ -372,7 +372,7 @@ A later version of the library may derive better colors. To hear about it, keep 
 fingerprint: print `theme::fingerprint(look)` once and add `.expect(0x...)` with it to the
 recipe. Seeds that then give other colors, or sets that would be chosen differently, do
 not compile, and the error has the new number. Your overrides and additions do not change
-it. It adds a second or two to the compile time.
+it. It adds up to 1.2 seconds to the compile time.
 
 ## Where it stands
 

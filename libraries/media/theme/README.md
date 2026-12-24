@@ -171,6 +171,6 @@ the machine lock, at a load average of 8.9:
 | derive with a role and 8 categories, both modes | 382.2 |
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
-the same machine at a load average of 11, fastest of 3: 1.8 s of processor time with GCC
-14, 3.7 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.7
-and 1.7 s.
+the same machine at a load average of 9, fastest of 3: 1.9 s of processor time with GCC
+14, 3.7 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.4
+and 1.2 s.
